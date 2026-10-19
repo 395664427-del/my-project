@@ -74,6 +74,10 @@ class StubLLMClient:
         self._inflight = 0
 
     # -- 与真实客户端一致的接口 -------------------------------------------
+    #: 网关身份：真实客户端按 base_url 取哈希；桩固定一个值。
+    #: 缓存键含它（避免同名模型跨网关复用），所以桩必须也有——否则管线会在取缓存键时抛异常。
+    gateway_id = "stub-gateway"
+
     def check_payload(self, n_frames: int) -> None:
         if n_frames > 45:
             from panoptes.llm.client import PayloadLimitError

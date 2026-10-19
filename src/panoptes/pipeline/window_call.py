@@ -84,7 +84,10 @@ def run_window(
         width=spec.width,
         prompt_version=tpl.qualified,
         model=model,
-        gateway=client.gateway_id,      # 同名模型可能来自不同网关：不能跨网关复用缓存
+        # 同名模型可能来自不同网关：不能跨网关复用缓存。
+        # 用 getattr 而不是直接取属性：桩/替身客户端只保证"接口一致"，
+        # 少一个属性不该让整条管线失败（实测踩到：桩客户端没有它 → 0 窗口 → 端到端测试全红）。
+        gateway=getattr(client, "gateway_id", ""),
     )
 
     cached = cache.get(key)
