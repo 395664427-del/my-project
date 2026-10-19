@@ -199,7 +199,25 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 |---|---|---|
 | POST | `/api/model/config/restore` | `{history_id}` → 把某历史版本恢复为当前配置（密文原样回写，平台不解密、不新增明文） |
 | POST | `/api/admin/vault/backup` | `{note?}` → 立刻做一次 `platform.db` + `secret.key` 的一致性快照 |
-| GET | `/api/admin/model` | 另含 `vault`：系统级保全状态（密钥指纹、备份清单、`unreadable` 清单、历史条数） |
+| GET | `/api/admin/model` | 另含 `vault`（见下） |
+
+管理员侧的 `vault`（`vault.vault_status()`）：
+```json
+{"encrypted": true, "scheme": "Fernet(AES-128-CBC+HMAC)", "scope": "user",
+ "key_file": "var/secret.key", "key_fingerprint": "ae5a55bd",
+ "backups": [{"name":"20261019T211344Z","created_at":"…","files":["platform.db","secret.key"],
+              "key_fingerprint":"ae5a55bd","key_included":true,"size_bytes":143404,"note":"…"}],
+ "backup_count": 1,
+ "unreadable": [{"scope":"user","is_system":false,"owner":"alice","label":"火山方舟","saved_at":"…"}],
+ "unreadable_users": ["alice"],
+ "history_count": 3, "history_keep": 10}
+```
+
+- `unreadable[].is_system` 为真时 `owner` 是**空串**：**接口不带任何语言的文案**，
+  「（系统默认配置）」这类标签由前端按当前语言出（否则英文界面要么露中文、要么被迫做字符串匹配）。
+- `history_keep` 是每作用域保留的历史版本上限，页面不必写死数字。
+- 备份**不自动清理**（删备份不可逆，交给运维）；`key_included=false` 是危险态
+  （只还原它会让已存密钥全部无法解密），界面必须红色警示。
 
 **保护边界（必须与页面文案一致，不得夸大）**
 - 加密保存防的是"数据库/备份被单独拿走就能直接使用密钥"；
