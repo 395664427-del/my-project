@@ -151,6 +151,8 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：11 �
   一键恢复）；`python -m panoptes.platform backup` 把 **`platform.db` + `secret.key` 成对**快照
   （两者必须一起还原，否则已存密钥全部无法解密）；`doctor` 会报加密密钥指纹、备份数与
   "哪条配置已无法解密"。这些事实同时写在「模型与接入」页上，不靠口头约定。
+  该快照保全**账号/配置/任务记录**，**不含**上传视频与产物（`var/uploads`、`var/tasks`）——
+  那两类请单独做文件级或对象存储备份。
 
 
 ## 路线（详见方案文档 §9）

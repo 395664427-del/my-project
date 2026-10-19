@@ -93,6 +93,12 @@ def backup(settings: PlatformSettings, db: Database, box: SecretBox, *, note: st
         "key_fingerprint": fingerprint(settings.secret_key_path),
         "sizes": {p.name: p.stat().st_size for p in dest.iterdir()},
         "reminder": "恢复时 platform.db 与 secret.key 必须成对还原；只还原库会让已存密钥全部无法解密。",
+        # **明确写出这个快照不含什么**：否则运维会以为"备份过了就万事大吉"，
+        # 而实际上传的视频与任务产物并不在里面（它们体积大，应交给对象存储/文件级备份）。
+        "excludes": ["uploads/（上传的原始视频）", "tasks/（任务产物：观影包/报告/标注视频/证据帧）",
+                     "engine-cache/（引擎结果缓存，可重建）"],
+        "scope_note": "本快照保全的是**账号、配置与任务记录**；媒体与产物请单独做文件级/对象存储备份。"
+                      "只还原本快照时，任务列表仍完整，但原视频与产物会显示为不可用（平台会如实提示，不会假装还在）。",
     }
     (dest / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                                        encoding="utf-8")

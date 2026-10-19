@@ -115,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  加密密钥指纹：{info['key_fingerprint']}"
               f"{'' if info['key_included'] else '  ⚠️ 未包含 secret.key —— 只还原库将无法解密已存密钥'}")
         print("  恢复提醒：platform.db 与 secret.key 必须成对还原。")
+        print("  范围声明：本快照含**账号/配置/任务记录**，不含上传视频与任务产物"
+              "（它们在 var/uploads、var/tasks，请单独做文件级或对象存储备份）。")
         return 0
     if args.cmd == "import-local-model":
         from . import modelconfig
