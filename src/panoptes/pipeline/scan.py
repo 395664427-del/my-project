@@ -25,6 +25,7 @@ from ..models.signal import FreeSignalResult
 from ..scenario import loader as scenario_loader
 from ..scenario.schema import ScenarioPack
 from . import p0_profile, p1_sweep, player_package as package_mod
+from .progress import emit as _progress
 
 
 @dataclass
@@ -56,26 +57,33 @@ def run_scan(
     t_all = time.time()
     notes: list[str] = []
     warnings: list[str] = []
+    _progress(cfg, "start", "running", "scan（零 token）")
 
     try:
         pack = pack or scenario_loader.load(cfg.pack, cfg.scenario_pack_path)
     except Exception as exc:
+        _progress(cfg, "end", "failed", str(exc))
         return ScanResult(
             out_dir=Path(cfg.out_dir), exit_code=EXIT_USAGE, error=str(exc)
         )
 
+    _progress(cfg, "P0", "running")
     try:
         profile, plan = p0_profile.build(video_path, cfg, pack, count_frames=count_frames)
     except VideoProbeError as exc:
+        _progress(cfg, "P0", "failed", str(exc))
         return ScanResult(
             out_dir=Path(cfg.out_dir), exit_code=EXIT_UNREADABLE, error=str(exc)
         )
+    _progress(cfg, "P0", "done", "")
 
     notes.append(f"P0 {plan.rationale}")
     if profile.notes:
         warnings.extend(profile.notes)
 
+    _progress(cfg, "L0", "running", "免费信号全量扫描")
     l0, t_l0 = p1_sweep.run_l0(video_path, profile, cfg, pack)
+    _progress(cfg, "L0", "done", f"{len(l0.spikes)} 个突变时刻")
     notes.append(
         f"L0 免费信号 {t_l0:.2f}s，覆盖 {l0.coverage_s:.1f}s"
         f"（视频 {profile.duration_s:.1f}s 的 "
@@ -98,6 +106,7 @@ def run_scan(
     path = package_mod.write(out_dir, package)
     notes.append(f"观影包 {path.name}（模型层标 pending——界面必须如实显示「待执行」）")
     notes.append(f"总耗时 {time.time() - t_all:.2f}s")
+    _progress(cfg, "end", "done", "scan 完成（零 token）")
 
     return ScanResult(
         out_dir=out_dir,

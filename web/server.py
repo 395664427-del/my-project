@@ -40,30 +40,11 @@ from serve import RANGE_RE, RangeHandler  # noqa: E402  （该模块只依赖标
 # 产物扫描与推导
 # ---------------------------------------------------------------------------
 
-#: 阶段耗时在 run_log/观影包里的键名 → 界面阶段的映射（P3 与 P4 是并行执行的）
-_STAGE_DURATION_KEYS = {
-    "P0": ["P0"],
-    "P1": ["P1"],
-    "P2": ["P2"],
-    "P3": ["P3", "P3P4_parallel"],
-    "P4": ["P4", "P3P4_parallel"],
-    "P5": ["P5", "P5_render"],
-    "P6": ["P6"],
-}
-
-#: 阶段 ← 哪些层的状态能决定这一阶段的成败。
-#:
-#: **刻意不把 control 层映射进来**：对照窗"未标定"（阴性对照不足 2 个）是**质量事实**，
-#: 不是"P1 阶段失败"——把两者混为一谈会让界面报告一个根本没发生的失败（实测踩到过）。
-#: 对照结论由观演台的对照区与报告的「已知局限」承担。
-_STAGE_LAYERS = {
-    "P1": ["l0", "sweep"],
-    "P2": ["focus"],
-    "P4": ["measure"],
-    "P5": ["events"],
-}
-#: 没有层可依据的阶段，用"产物是否存在"判断（P0 的产物就是 video+plan；P3/P6 看耗时）
-_STAGE_ALWAYS_DONE = {"P0", "P3", "P6"}
+# 阶段与状态推导**不在这里实现**：与 003 平台后端共用同一份纯函数
+# （`src/panoptes/platform/derive.py`，只依赖标准库，所以零依赖预览也能直接 import）。
+# 两份实现必然会漂移——同一个任务在预览界面与平台界面上显示成两种状态（实测踩到过）。
+sys.path.insert(0, str(REPO / "src"))
+from panoptes.platform.derive import derive_stages, derive_status, event_stats  # noqa: E402
 
 
 def _read_json(path: Path):
@@ -71,53 +52,6 @@ def _read_json(path: Path):
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
-
-
-def derive_stages(pkg: dict, run_log: dict | None) -> dict:
-    """把 `stats.stage_durations_s` + 层状态 + 跳过登记，推导成 P0–P6 的阶段状态。
-
-    判定顺序（先坏后好，避免"跑挂"被显示成"已完成"）：
-      ① 对应层 `failed` → 阶段 `failed`（带层说明）；
-      ② 对应层 / 登记里 `skipped` → `skipped`（带原因）；
-      ③ 有耗时、或对应层 `measured`、或该阶段的产物天然存在（P0 video+plan / P3P4 并行耗时 / P6 报告耗时）→ `done`；
-      ④ 其余 → `pending`（**待执行 ≠ 没有异常**）。
-    """
-    durations = dict((pkg.get("stats") or {}).get("stage_durations_s") or {})
-    skipped = set(((pkg.get("budget") or {}).get("skipped_stages") or []))
-    layers = pkg.get("layers") or {}
-    has_artifact = {
-        "P0": bool(pkg.get("video")) and bool(pkg.get("plan")),
-        "P3": "P3P4_parallel" in durations or "P3" in durations,
-        "P6": "P6" in durations,
-    }
-    stages: dict[str, dict] = {}
-    for stage, keys in _STAGE_DURATION_KEYS.items():
-        dur = None
-        for k in keys:
-            if k in durations:
-                dur = (dur or 0.0) + float(durations[k])
-        mapped = _STAGE_LAYERS.get(stage, [])
-        layer_states = {l: layers.get(l, {}).get("state") for l in mapped}
-
-        state, note = "pending", ""
-        failed = [l for l, s in layer_states.items() if s == "failed"]
-        skipped_layers = [l for l, s in layer_states.items() if s == "skipped"]
-        measured = [l for l, s in layer_states.items() if s == "measured"]
-        if failed:
-            state = "failed"
-            note = next((layers.get(l, {}).get("note", "") for l in failed), "")
-        elif stage in skipped or skipped_layers:
-            state = "skipped"
-            note = "因预算降级跳过（见参数与成本）"
-        elif (dur is not None and dur > 0) or measured or has_artifact.get(stage):
-            state = "done"
-        stages[stage] = {
-            "state": state,
-            "duration_s": None if dur is None else round(dur, 3),
-            "parallel": stage in ("P3", "P4") and "P3P4_parallel" in durations,
-            "note": note or ("待执行（模型层未跑）" if state == "pending" and mapped else ""),
-        }
-    return stages
 
 
 def _load_pkg(run_dir: Path) -> dict | None:
@@ -133,54 +67,6 @@ def _run_dirs() -> list[Path]:
         return []
     out = [d for d in sorted(RUNS.iterdir()) if d.is_dir() and (d / "player_package.json").exists()]
     return sorted(out, key=lambda d: (d / "player_package.json").stat().st_mtime, reverse=True)
-
-
-def derive_status(pkg: dict) -> tuple[str, str]:
-    """任务级状态：`completed | partial | l0_only | failed`（前端只显示，不推导）。
-
-    两类"不完美"必须分开处理（否则会把根本没发生的事说成失败）：
-      · **层执行失败**（l0/sweep/focus/measure/events 任一 failed）→ `partial`，结论需谨慎；
-      · **对照窗未标定**（control failed，例如全片没有未命中窗）→ 状态仍是 `completed`，
-        但说明里必须写清"未检出的可信度依据缺失"（Principle VI 要的是这句话，
-        不是把整次运行降级成失败）。
-    """
-    layers = pkg.get("layers") or {}
-    model_layers = [k for k in layers if k not in ("l0", "budget")]
-    if model_layers and all(layers[k].get("state") == "pending" for k in model_layers):
-        return "l0_only", "仅跑了免费信号层（panoptes scan）；模型层待执行——这不等于「没有异常」"
-
-    control_bad = layers.get("control", {}).get("state") == "failed"
-    note = ("对照窗未标定：本条视频的假阳率基线不可信，「未检出」的可信度依据缺失（Principle VI）"
-            if control_bad else "")
-    creditable = [k for k in ("l0", "sweep", "focus", "measure", "events")
-                  if layers.get(k, {}).get("state") == "failed"]
-    if creditable:
-        return "partial", "；".join(filter(None, ["存在失败的层：见各层说明，结论需谨慎", note]))
-    if (pkg.get("budget") or {}).get("exhausted") or (pkg.get("budget") or {}).get("skipped_stages"):
-        return "partial", "；".join(filter(None, ["预算断路器触发了降级或跳阶段（见参数与成本）", note]))
-    if not pkg.get("events"):
-        return "completed", "；".join(filter(None, ["分析完成，未检出事件——请结合对照窗与配置有效性判断（Principle VI）", note]))
-    return "completed", note
-
-
-def _event_stats(events: list[dict], reportable_ids, non_reportable_ids) -> dict:
-    sev = {"high": 0, "medium": 0, "low": 0}
-    label = {"event": 0, "near_miss": 0}
-    suspected = 0
-    for e in events:
-        sev[e.get("severity", "medium")] = sev.get(e.get("severity", "medium"), 0) + 1
-        label[e.get("label", "event")] = label.get(e.get("label", "event"), 0) + 1
-        if e.get("state") == "suspected":
-            suspected += 1
-    return {
-        "total": len(events),
-        "suspected": suspected,
-        "confirmed": len(events) - suspected,
-        "severity": sev,
-        "label": label,
-        "reportable": len(reportable_ids or []),
-        "non_reportable": len(non_reportable_ids or []),
-    }
 
 
 def task_summary(run_dir: Path) -> dict | None:
@@ -210,7 +96,7 @@ def task_summary(run_dir: Path) -> dict | None:
         "status_note": status_note,
         "layers": pkg.get("layers") or {},
         "stages": derive_stages(pkg, run_log),
-        "events": _event_stats(events, pkg.get("reportable_event_ids"), pkg.get("non_reportable_event_ids")),
+        "events": event_stats(events, pkg.get("reportable_event_ids"), pkg.get("non_reportable_event_ids")),
         "cost": {
             "calls": (pkg.get("budget") or {}).get("calls", 0),
             "calls_budget": (pkg.get("budget") or {}).get("calls_budget", 0),

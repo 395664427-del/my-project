@@ -18,7 +18,8 @@
   import { loginView } from "./app/views/auth.js";
   // 默认语言沿用 i18n 的策略：用户偏好 → 浏览器语言（FR-048），并同步 <html lang>
   setLang(LANG);
-  loginView(document.getElementById("app"));
+  // 入口是 async：它会先探测数据面（决定「真登录」还是「诚实预览」）再渲染
+  await loginView(document.getElementById("app"));
 </script>
 </body>
 </html>

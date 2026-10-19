@@ -1,18 +1,32 @@
 /* ============================================================================
    数据访问层（唯一允许与后端说话的地方）
-   两种模式，同一套数据形状：
-     · dev  —— `web/server.py` 提供的本地数据面（读 runs/ 真实产物；003 后端就位后替换本层）
-     · demo —— `web/demo/*.json` 静态样例（设计目录的观影包导出，无需数据面即可开页）
+   三种模式，同一套数据形状（契约：specs/003-platform-backend/contracts/api.md §8）：
+     · api  —— 003 平台后端（FastAPI）：登录态、上传、任务、模型配置全部可用
+     · dev  —— `web/server.py` 只读预览数据面（读 runs/ 真实产物，无鉴权与写入）
+     · demo —— `web/demo/*.json` 静态样例（无需任何服务即可开页）
    纪律（FR-058）：视图只消费本层给的对象，不自己读文件、不自己算判定/测量结论。
    ========================================================================== */
 import { videoName } from "./format.js";
+import { LANG } from "./i18n.js";
 
 const HEALTH = "/api/health";   // 站点根绝对路径（页面在 /web/ 下，相对路径会解析成 /web/api/...）
 const DEMO = new URL("../demo/", import.meta.url);
 
+/** 后端错误：code 与 message 都由服务端按语言协商给出，页面直接展示 message */
+export class ApiError extends Error {
+  constructor({ code, message, status, requestId }) {
+    super(message || code || "request failed");
+    this.name = "ApiError";
+    this.code = code || "unknown";
+    this.status = status || 0;
+    this.requestId = requestId || "";
+  }
+}
+
 export const Store = {
-  mode: "unknown",          // dev | demo | none
-  origin: "",               // 数据面地址（dev）
+  mode: "unknown",          // api | dev | demo
+  origin: "",               // 数据面地址
+  session: null,            // {user, tenant, role, lang, capabilities}（api 模式）
   tasks: [],
   task: null,               // 当前任务详情（含包/日志/报告）
   packs: null,
@@ -22,16 +36,57 @@ export const Store = {
   lastError: null,
 };
 
-async function getJson(url, { timeout = 8000 } = {}) {
+// 语言头与界面语言严格对齐：服务端按 Accept-Language 协商错误消息等文案，
+// 若交给浏览器默认，切到 EN 后仍会收到中文报错（FR-032/034）。
+const HEADERS = () => ({ "X-Panoptes-Client": "web", "Accept-Language": LANG });
+
+async function req(path, { method = "GET", body, form, timeout = 20000, raw = false } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const r = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return await r.json();
+    const init = { method, signal: ctrl.signal, cache: "no-store", credentials: "same-origin", headers: HEADERS() };
+    if (form) init.body = form;                       // FormData：浏览器自带 boundary，不能手写 Content-Type
+    else if (body !== undefined) {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(body);
+    }
+    let r;
+    try {
+      r = await fetch(path, init);
+    } catch (e) {
+      throw new ApiError({
+        code: "unreachable", status: 0,
+        message: LANG === "en"
+          ? `Cannot reach the data plane (${e && e.message ? e.message : e})`
+          : `无法连接数据面（${e && e.message ? e.message : e}）`,
+      });
+    }
+    const rid = r.headers.get("X-Request-Id") || "";
+    if (raw) {
+      if (!r.ok) throw new ApiError({ code: "http_" + r.status, message: `HTTP ${r.status}`, status: r.status, requestId: rid });
+      return r;
+    }
+    let data = null;
+    try { data = await r.json(); } catch { /* 无体或非 JSON */ }
+    if (!r.ok) {
+      const err = (data && data.error) || {};
+      throw new ApiError({
+        code: err.code || "http_" + r.status,
+        message: err.message || `HTTP ${r.status}`,
+        status: r.status,
+        requestId: err.request_id || rid,
+      });
+    }
+    return data;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function getJson(url, { timeout = 8000 } = {}) {
+  const r = await fetch(url, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(timeout) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
 }
 
 /** 探测数据面；失败则退回静态样例（两条路径都在页面上写明，不静默） */
@@ -39,6 +94,14 @@ export async function boot() {
   Store.errors = [];
   try {
     const h = await getJson(HEALTH, { timeout: 4000 });
+    if (h && h.platform) {
+      Store.mode = "api";
+      Store.origin = h.origin || location.origin;
+      Store.notes = h.notes || [];
+      Store.updatedAt = new Date().toISOString();
+      Store.session = await session().catch(() => null);
+      return Store.mode;
+    }
     if (h && h.ok) {
       Store.mode = "dev";
       Store.origin = h.origin || "";
@@ -51,16 +114,50 @@ export async function boot() {
     Store.mode = "demo";
     Store.lastError = String(e && e.message ? e.message : e);
     Store.notes = [
-      "未连上本地数据面（web/server.py 未运行），已退回设计目录的静态样例数据。",
+      "未连上数据面（平台后端或 web/server.py 均未运行），已退回设计目录的静态样例数据。",
       "样例数据 = jilin 真实 L0 + 示例模型层，逐层标注，可直接体验全部页面。",
     ];
   }
   return Store.mode;
 }
 
+// ---------------------------------------------------------------------------
+// 登录态（仅 api 模式有真值；dev/demo 返回 null，页面据此提示"未接线"）
+// ---------------------------------------------------------------------------
+export async function session() {
+  if (Store.mode !== "api") return null;
+  Store.session = await req("/api/auth/session");
+  return Store.session;
+}
+
+export async function login(username, password) {
+  const r = await req("/api/auth/login", { method: "POST", body: { username, password } });
+  Store.session = r;
+  return r;
+}
+
+export async function register(fields) {
+  const r = await req("/api/auth/register", { method: "POST", body: fields });
+  Store.session = r;
+  return r;
+}
+
+export async function logout() {
+  try { await req("/api/auth/logout", { method: "POST" }); } finally { Store.session = null; }
+}
+
+export async function updatePrefs(patch) {
+  const r = await req("/api/auth/prefs", { method: "PATCH", body: patch });
+  if (Store.session) Store.session.lang = r.lang;
+  return r;
+}
+
+// ---------------------------------------------------------------------------
+// 任务与产物（三种模式同形状）
+// ---------------------------------------------------------------------------
 export async function listTasks({ force = false } = {}) {
   if (Store.tasks.length && !force) return Store.tasks;
-  const url = Store.mode === "dev" ? "/api/tasks" : new URL("tasks.json", DEMO).href;
+  const url = Store.mode === "demo" ? new URL("tasks.json", DEMO).href : "/api/tasks";
   const data = await getJson(url);
   Store.tasks = data.tasks || [];
   if (data.notes) Store.notes = [...Store.notes, ...data.notes];
@@ -70,9 +167,9 @@ export async function listTasks({ force = false } = {}) {
 
 export async function getTask(id, { force = false } = {}) {
   if (Store.task && Store.task.id === id && !force) return Store.task;
-  const url = Store.mode === "dev"
-    ? `/api/tasks/${encodeURIComponent(id)}`
-    : new URL(`task-${id}.json`, DEMO).href;
+  const url = Store.mode === "demo"
+    ? new URL(`task-${id}.json`, DEMO).href
+    : `/api/tasks/${encodeURIComponent(id)}`;
   const data = await getJson(url, { timeout: 15000 });
   Store.task = data;
   return data;
@@ -80,7 +177,7 @@ export async function getTask(id, { force = false } = {}) {
 
 export async function listPacks({ force = false } = {}) {
   if (Store.packs && !force) return Store.packs;
-  const url = Store.mode === "dev" ? "/api/packs" : new URL("packs.json", DEMO).href;
+  const url = Store.mode === "demo" ? new URL("packs.json", DEMO).href : "/api/packs";
   try {
     const data = await getJson(url);
     Store.packs = data.packs || [];
@@ -93,9 +190,9 @@ export async function listPacks({ force = false } = {}) {
   return Store.packs;
 }
 
-/** 观测数据（双速通道）：dev 由 server.py 聚合 run_log 里的逐窗时延与模型；demo 用静态快照 */
+/** 观测数据（双速通道）：api/dev 由数据面聚合逐窗时延与模型；demo 用静态快照 */
 export async function getObservability({ force = false } = {}) {
-  const url = Store.mode === "dev" ? "/api/observability" : new URL("observability.json", DEMO).href;
+  const url = Store.mode === "demo" ? new URL("observability.json", DEMO).href : "/api/observability";
   try {
     return await getJson(url);
   } catch (e) {
@@ -106,18 +203,130 @@ export async function getObservability({ force = false } = {}) {
   }
 }
 
-/** 媒体地址：dev 走数据面代理（带 Range），demo 用包里的相对路径 */
+// -- 平台写入能力（仅 api 模式）------------------------------------------------
+export const canWrite = () => Store.mode === "api";
+
+export async function listVideos() {
+  const d = await req("/api/videos");
+  return d.videos || [];
+}
+
+export function uploadVideo(file, { onProgress } = {}) {
+  const form = new FormData();
+  form.append("file", file);
+  // 进度只在浏览器支持 XHR 上传事件时可得；fetch 无上传进度，故这里用 XHR（仍走同一端点）
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/videos");
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("X-Panoptes-Client", "web");
+    xhr.upload.onprogress = (e) => {
+      if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* 忽略 */ }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        // 服务端的上传说明（例如"时长取自 ffprobe 解码实测"）必须带到界面，不能丢
+        resolve(Object.assign({}, data.video, { notes: data.notes || [] }));
+      }
+      else reject(new ApiError({
+        code: (data && data.error && data.error.code) || "http_" + xhr.status,
+        message: (data && data.error && data.error.message) || `HTTP ${xhr.status}`,
+        status: xhr.status,
+      }));
+    };
+    xhr.onerror = () => reject(new ApiError({
+      code: "unreachable",
+      message: LANG === "en" ? "Upload interrupted: the data plane is unreachable" : "上传中断：无法连接数据面",
+    }));
+    xhr.send(form);
+  });
+}
+
+export const deleteVideo = (id) => req(`/api/videos/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export async function submitTask(payload) {
+  const d = await req("/api/tasks", { method: "POST", body: payload, timeout: 30000 });
+  return d.task;
+}
+
+export async function cancelTask(id) {
+  return req(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+export const artifactUrl = (id, name) =>
+  `/api/tasks/${encodeURIComponent(id)}/artifact/${encodeURIComponent(name)}`;
+
+// -- API Key（US3）------------------------------------------------------------
+export async function listKeys() {
+  const d = await req("/api/keys");
+  return d.keys || [];
+}
+export const createKey = (label) => req("/api/keys", { method: "POST", body: { label } });
+export const revokeKey = (id) => req(`/api/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+// -- 模型配置（003 §7）--------------------------------------------------------
+export async function getModelPresets() {
+  return req("/api/model/presets");
+}
+export async function getModelConfig() {
+  return req("/api/model/config");
+}
+export const saveModelConfig = (cfg) => req("/api/model/config", { method: "PUT", body: cfg });
+export const clearModelConfig = () => req("/api/model/config", { method: "DELETE" });
+/** 连通性自测：真实发起 1 次极小调用（会略微产生费用），页面必须把这一点写出来 */
+export const testModel = (cfg) => req("/api/model/test", { method: "POST", body: cfg, timeout: 90000 });
+export const listAvailableModels = (q) => {
+  const p = new URLSearchParams(Object.entries(q || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+  return req(`/api/model/available?${p.toString()}`, { timeout: 30000 });
+};
+
+// -- 管理员（平台管理员角色）--------------------------------------------------
+export const adminGetModel = () => req("/api/admin/model");
+export const adminSaveModel = (cfg) => req("/api/admin/model", { method: "PUT", body: cfg });
+export const adminImportLocal = () => req("/api/admin/model/import-local", { method: "POST" });
+export const adminTestModel = (cfg) => req("/api/admin/model/test", { method: "POST", body: cfg, timeout: 90000 });
+
+export async function adminListUsers() {
+  const d = await req("/api/admin/users");
+  return d.users || [];
+}
+export const adminCreateUser = (u) => req("/api/admin/users", { method: "POST", body: u });
+export const adminUpdateUser = (id, patch) =>
+  req(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+
+export async function adminListTenants() {
+  const d = await req("/api/admin/tenants");
+  return d.tenants || [];
+}
+export const adminUpdateTenant = (id, patch) =>
+  req(`/api/admin/tenants/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+
+export async function adminAudit({ limit = 100, action = "" } = {}) {
+  const p = new URLSearchParams({ limit: String(limit) });
+  if (action) p.set("action", action);
+  const d = await req(`/api/admin/audit?${p.toString()}`);
+  return d.entries || [];
+}
+
+export async function adminGetSettings() {
+  return req("/api/admin/settings");
+}
+export const adminSaveSettings = (patch) => req("/api/admin/settings", { method: "PATCH", body: patch });
+
+// ---------------------------------------------------------------------------
+/** 媒体地址：走数据面代理（带 Range）；demo 用包里的相对路径 */
 export function mediaUrl(task) {
   if (!task) return "";
-  if (Store.mode === "dev") return `/api/media/${encodeURIComponent(task.id)}`;
-  // demo 模式没有媒体服务：按**站点根**解析视频路径（静态服务从仓库根起时可直接播放；不支持 Range 时逐帧受限）
+  if (Store.mode !== "demo") return `/api/media/${encodeURIComponent(task.id)}`;
   const uri = task.video?.uri || task.pkg?.video?.uri || "";
   if (!uri) return "";
   return uri.startsWith("/") ? uri : `/${uri}`;
 }
 
 export function framesBase(task) {
-  if (Store.mode === "dev") return `/api/media/${encodeURIComponent(task.id)}/frames/`;
+  if (Store.mode !== "demo") return `/api/media/${encodeURIComponent(task.id)}/frames/`;
   return `/runs/${encodeURIComponent(task.id)}/frames/`;   // demo 模式的证据帧若不在仓库里就由 onerror 兜底
 }
 
@@ -132,11 +341,27 @@ export function banner(pkg) {
 
 export function statusLabel(status) {
   return {
+    // 产物口径（跑完之后的结论质量）
     completed: "tasks.status.completed",
     partial: "tasks.status.partial",
     l0_only: "tasks.status.l0Only",
     failed: "tasks.status.failed",
+    // 生命周期口径：还没有产物时，摘要里的 status 就是它（服务端不会编造结论）
+    queued: "tasks.status.queued",
+    running: "tasks.status.running",
+    canceled: "tasks.status.canceled",
   }[status] || "common.none";
+}
+
+/** 生命周期状态（平台任务）→ i18n key；预览数据面没有生命周期，返回空串 */
+export function lifecycleLabel(status) {
+  return {
+    queued: "task.life.queued",
+    running: "task.life.running",
+    succeeded: "task.life.succeeded",
+    failed: "task.life.failed",
+    canceled: "task.life.canceled",
+  }[status] || "";
 }
 
 export { videoName };

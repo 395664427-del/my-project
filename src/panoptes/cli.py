@@ -45,6 +45,9 @@ def _build_parser() -> argparse.ArgumentParser:
     a.add_argument("--no-l0", action="store_true", help="关闭 L0 免费信号（仅用于对照基线实验）")
     a.add_argument("--no-dedup", action="store_true", help="关闭 SSIM 关键帧去冗（对照实验用）")
     a.add_argument("--fast-frames", action="store_true", help="用估算帧数代替精确解码计数（更快，但时间基准精度下降）")
+    a.add_argument("--fast-model", default=None, help="快通道模型名（平台按用户/系统配置注入；不得硬编码进业务代码）")
+    a.add_argument("--strong-model", default=None, help="强通道模型名（同上）")
+    a.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL：{stage,state,ts}），平台用它显示「当前阶段」")
     a.add_argument("--quiet", action="store_true")
 
     sub.add_parser("packs", help="列出内置场景包")
@@ -62,6 +65,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--lang", choices=["zh", "en"], default="zh", help="产物语言")
     s.add_argument("--video-uri", default="", help="写入观影包的可播放地址（默认为视频路径）")
     s.add_argument("--fast-frames", action="store_true", help="用估算帧数代替精确解码计数")
+    s.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL）")
     s.add_argument("--quiet", action="store_true")
 
     return p
@@ -109,6 +113,13 @@ def _cmd_analyze(args) -> int:
         cfg.cache_dir = Path(args.cache_dir)
     if args.pack_path:
         cfg.scenario_pack_path = Path(args.pack_path)
+    # 模型名与进度落点：平台注入的运营面参数，不改变引擎默认行为
+    if args.fast_model:
+        cfg.fast_model = args.fast_model
+    if args.strong_model:
+        cfg.strong_model = args.strong_model
+    if args.progress_file:
+        cfg.progress_path = Path(args.progress_file)
 
     print(f"▶ {i18n.t('cli.analyzing', cfg.lang)}: {args.video}")
     result = run_analysis(args.video, cfg, count_frames=not args.fast_frames)
@@ -163,6 +174,8 @@ def _cmd_scan(args) -> int:
     cfg = RunConfig(out_dir=Path(args.out), lang=args.lang, pack=args.pack)
     if args.pack_path:
         cfg.scenario_pack_path = Path(args.pack_path)
+    if args.progress_file:
+        cfg.progress_path = Path(args.progress_file)
 
     print(f"▶ 扫描分析（免费信号，零 token）: {args.video}")
     result = run_scan(

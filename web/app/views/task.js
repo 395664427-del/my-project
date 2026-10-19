@@ -140,6 +140,13 @@ export async function view(ctx) {
           ${esc(t(statusLabel(summary.status)))}</span>
         ${summary.status_note ? `<span class="hint">${esc(summary.status_note)}</span>` : ""}
       </div>
+      ${detail.platform?.text_lang && detail.platform.text_lang !== LANG ? `
+      <div class="notice" style="margin-bottom:10px;">
+        ${esc(t("task.textLang.warn", {
+          lang: esc(detail.platform.text_lang === "zh" ? t("common.langZh") : t("common.langEn")),
+          ui: esc(LANG === "zh" ? t("common.langZh") : t("common.langEn")),
+        }))}
+      </div>` : ""}
       ${card("", stageBar(summary.stages, LANG), { pad: true })}
     </div>
 

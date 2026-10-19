@@ -41,7 +41,7 @@ from . import (
     p5_annotate,
     p6_report,
 )
-from . import player_package
+from . import player_package, progress
 
 # 退出码（契约见 specs/001-pipeline-engine/contracts/cli.md）
 EXIT_OK = 0
@@ -67,6 +67,11 @@ class RunResult:
     error: str = ""
 
 
+def _progress(cfg: RunConfig, stage: str, state: str, note: str = "", **extra) -> None:
+    """阶段进度：实现见 `pipeline/progress.py`（scan 与本模块共用同一条落点）。"""
+    progress.emit(cfg, stage, state, note, **extra)
+
+
 def run_analysis(
     video_path: str,
     cfg: RunConfig | None = None,
@@ -80,27 +85,33 @@ def run_analysis(
     t_all = time.time()
     notes: list[str] = []
     warnings: list[str] = []
+    _progress(cfg, "start", "running")
 
     # ---- 装配（凭证在此单点读取）----
     try:
         pack = pack or scenario_loader.load(cfg.pack, cfg.scenario_pack_path)
     except Exception as exc:
+        _progress(cfg, "end", "failed", str(exc))
         return RunResult(out_dir=Path(cfg.out_dir), exit_code=EXIT_USAGE, error=str(exc))
 
     if client is None:
         try:
             client = LLMClient(get_gateway(), cfg)
         except CredentialError as exc:
+            _progress(cfg, "end", "failed", "凭证不可用")
             return RunResult(out_dir=Path(cfg.out_dir), exit_code=EXIT_NO_CREDENTIALS, error=str(exc))
 
     registry = build_default_registry()
     cache = ResultCache(cfg.cache_dir)
 
     # ---- P0 ----
+    _progress(cfg, "P0", "running")
     try:
         profile, plan = p0_profile.build(video_path, cfg, pack, count_frames=count_frames)
     except VideoProbeError as exc:
+        _progress(cfg, "P0", "failed", str(exc))
         return RunResult(out_dir=Path(cfg.out_dir), exit_code=EXIT_UNREADABLE, error=str(exc))
+    _progress(cfg, "P0", "done", "")
     notes.append(f"P0 {plan.rationale}")
     if profile.notes:
         warnings.extend(profile.notes)
@@ -126,8 +137,10 @@ def run_analysis(
 
     # ---- P1 ----
     t0 = time.time()
+    _progress(cfg, "P1", "running")
     sweep = p1_sweep.run(video_path, profile, plan, cfg, pack, registry, client, cache, ledger)
     stats.register_stage("P1", time.time() - t0)
+    _progress(cfg, "P1", "done", f"{len(sweep.windows)} 个窗口")
     notes.extend(sweep.notes)
     warnings.extend(sweep.control.notes)
 
@@ -135,11 +148,13 @@ def run_analysis(
         warnings.append("免费信号先行被违反：首次模型调用早于 L0 完成（应为空）")
 
     if not sweep.windows:
+        _progress(cfg, "end", "failed", "初筛未产生任何窗口")
         return RunResult(
             out_dir=Path(cfg.out_dir), profile=profile, plan=plan, notes=notes,
             exit_code=EXIT_UNREADABLE, error="初筛未产生任何窗口",
         )
     if sweep.parse_failures == len(sweep.windows):
+        _progress(cfg, "end", "failed", i18n.t("err.parse_failed_all", cfg.lang))
         return RunResult(
             out_dir=Path(cfg.out_dir), profile=profile, plan=plan, notes=notes,
             warnings=warnings, exit_code=EXIT_ALL_PARSE_FAILED,
@@ -151,10 +166,12 @@ def run_analysis(
 
     # ---- P2 ----
     t0 = time.time()
+    _progress(cfg, "P2", "running")
     focus = p2_focus.run(
         video_path, profile, plan, sweep.candidates, cfg, pack, registry, client, cache, ledger
     )
     stats.register_stage("P2", time.time() - t0)
+    _progress(cfg, "P2", "done", f"升档 {len(focus.escalate)} 个")
     notes.extend(focus.notes)
     if focus.illegal_upgrades:
         warnings.append(
@@ -166,6 +183,7 @@ def run_analysis(
     # ---- P3 ∥ P4 ----
     targets = focus.escalate
     t0 = time.time()
+    _progress(cfg, "P3P4", "running", "连续校验与定量验证并行")
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_cont = pool.submit(
             p3_continuity.run, video_path, profile, plan, targets, cfg, pack,
@@ -177,6 +195,7 @@ def run_analysis(
         continuity = f_cont.result()
         measure = f_meas.result()
     stats.register_stage("P3P4_parallel", time.time() - t0)
+    _progress(cfg, "P3P4", "done", "")
     notes.extend(continuity.notes)
     notes.extend(measure.notes)
     if not measure.available:
@@ -184,6 +203,7 @@ def run_analysis(
 
     # ---- P5 事件定型 ----
     t0 = time.time()
+    _progress(cfg, "P5", "running")
     out_dir = Path(cfg.out_dir) / f"{profile.video_id}_{profile.n_frames}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -197,9 +217,11 @@ def run_analysis(
     solidified = p5_annotate.solidify(solid_inputs, profile, pack, lang=cfg.lang)
     notes.extend(solidified.notes)
     stats.register_stage("P5", time.time() - t0)
+    _progress(cfg, "P5", "done", f"{len(solidified.events)} 起事件")
 
     # ---- P5 渲染（标记为独立阶段，便于时延归因）----
     t0 = time.time()
+    _progress(cfg, "P5_render", "running", "标注视频与 contact sheet")
     box_tracks = {}
     for o in measure.outcomes:
         for bt in o.boxes:
@@ -212,6 +234,8 @@ def run_analysis(
         video_path, out_dir / "contact_sheet.jpg", solidified.events, profile=profile
     )
     stats.register_stage("P5_render", time.time() - t0)
+    _progress(cfg, "P5_render", "done" if (ann_ok and sheet_ok) else "failed",
+              "" if (ann_ok and sheet_ok) else "；".join(ann_notes + sheet_notes))
     notes.extend(ann_notes + sheet_notes)
     render_failures = []
     if not ann_ok:
@@ -222,6 +246,7 @@ def run_analysis(
 
     # ---- P6 报告 ----
     t0 = time.time()
+    _progress(cfg, "P6", "running", "报告与产物落盘")
     report = _build_report(
         profile, plan, solidified.events, ledger, sweep, measure, stats,
         pack, cfg, registry=registry, notes=notes, warnings=warnings, out_dir=out_dir,
@@ -232,6 +257,7 @@ def run_analysis(
         md = p6_report.render_markdown(report, lang=cfg.lang)
         html = p6_report.render_html(md, lang=cfg.lang)
     except p6_report.RedlineViolation as exc:
+        _progress(cfg, "end", "failed", str(exc))
         return RunResult(
             out_dir=out_dir, profile=profile, plan=plan, report=report,
             events=solidified.events, notes=notes, warnings=warnings,
@@ -258,6 +284,8 @@ def run_analysis(
     if ledger.exhausted:
         exit_code = EXIT_BUDGET_EXHAUSTED
     notes.append(f"总耗时 {time.time() - t_all:.1f}s")
+    _progress(cfg, "end", "done", f"exit={exit_code}", exit_code=exit_code,
+              events=len(solidified.events))
 
     return RunResult(
         out_dir=out_dir, profile=profile, plan=plan, report=report,

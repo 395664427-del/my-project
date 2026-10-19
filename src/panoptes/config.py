@@ -90,6 +90,11 @@ class RunConfig:
     window_s: float = 0.0
 
     scenario_pack_path: Path | None = None
+    #: 阶段进度落点（JSONL，逐行 `{"stage","state","ts"}`）。
+    #:
+    #: 为什么由引擎写而不是让平台猜：平台要显示"当前跑到哪个阶段"，而阶段边界只有引擎知道；
+    #: 让平台去推断（例如数缓存文件）会把"推断"当成"事实"展示。文件为空 = 未提供进度。
+    progress_path: Path | None = None
     extra: dict = field(default_factory=dict)
 
     @property

@@ -1,15 +1,18 @@
 /* ============================================================================
    鉴权页视图：登录 / 注册（视觉基准 design.md §8.1 · 双语 US4/FR-046/047/049）
    纪律（本文件是"看得见的诚实"的一部分）：
-   - 只做本地校验：存在性 / 格式 / 一致性；**不发起任何鉴权请求**，不写 token，
-     不把密码落进 localStorage —— 登录、注册、SSO、邀请码校验由 003 后端定义。
-   - 提交后不假装登录成功：给出诚实说明 + 「以预览身份进入控制台」入口。
+   - 本地只做**校验**（存在性 / 格式 / 一致性）；口令一律提交给 003 后端，
+     **绝不写入 localStorage、不进 URL、不进日志**（会话只落在 HttpOnly Cookie 里）。
+   - 平台后端在跑（Store.mode === "api"）：真实登录 / 注册，成功后进控制台；
+     失败就把服务端已本地化的原因原样显示——不假装成功，也不吞掉原因。
+   - 平台后端不在（dev/demo）：如实说明"没有后端"，给预览入口，而不是伪造登录。
    - 每个可见字符串（含隐藏态：校验错误、密码强度、SSO 说明、忘记密码提示）
      都有 zh + en 两份，key 前缀 auth.，i18n audit() 缺翻数必须为 0。
    - 语言切换即时生效（重渲染，不整页重载），未提交的表单内容与显隐状态保留（FR-047）。
    ========================================================================== */
 import { t, LANG, toggleLang, registerDict } from "../i18n.js";
 import { icon, esc, notice } from "../ui.js";
+import { Store, boot, login as apiLogin, register as apiRegister, ApiError } from "../api.js";
 
 /* ---------- 文案（zh / en 成对；中文为主识别，英文为地道文案而非直译） ---------- */
 registerDict({
@@ -78,6 +81,13 @@ registerDict({
     "auth.preview.title": "鉴权由 003 后端定义；本地预览模式不会真正登录。",
     "auth.preview.detail": "没有建立会话、没有写入 token，也没有把密码保存到浏览器。真实的登录 / 注册、SSO 与邀请码校验在 003 后端接入后才会生效。",
     "auth.preview.enter": "以预览身份进入控制台 →",
+
+    /* ---- 真实登录（平台后端就位时生效）---- */
+    "auth.busy": "正在提交…",
+    "auth.server.failed": "登录失败",
+    "auth.server.failedSignup": "注册失败",
+    "auth.server.hint": "如果反复失败，请联系平台管理员核对账号状态。",
+    "auth.server.askey": "完整密钥只在签发时展示一次，这里不做任何持久化。",
   },
   en: {
     "auth.lang.aria": "Switch language: Chinese / English",
@@ -144,6 +154,13 @@ registerDict({
     "auth.preview.title": "Authentication is defined by the 003 backend; this local preview does not actually sign you in.",
     "auth.preview.detail": "No session was created, no token written, and no password stored in the browser. Real sign-in / sign-up, SSO and invite-code checks take effect once the 003 backend is in place.",
     "auth.preview.enter": "Enter the console as a preview visitor →",
+
+    /* ---- Real sign-in (active when the platform backend is running) ---- */
+    "auth.busy": "Submitting…",
+    "auth.server.failed": "Sign-in failed",
+    "auth.server.failedSignup": "Sign-up failed",
+    "auth.server.hint": "If this keeps failing, ask the platform administrator to check your account.",
+    "auth.server.askey": "The full key is shown once at issuance and is never persisted here.",
   },
 });
 
@@ -377,7 +394,8 @@ function authPage(root, kind, spec) {
     slot.innerHTML = notice(`
       <div class="title">${esc(t("auth.preview.title"))}</div>
       <div class="detail">${esc(t("auth.preview.detail"))}</div>
-      <div class="actions"><a class="btn primary" href="${CONSOLE}">${esc(t("auth.preview.enter"))}</a></div>`,
+      <div class="actions"><a class="btn primary" href="${CONSOLE}">${esc(t("auth.preview.enter"))}</a></div>
+      <div class="detail mono">python -m panoptes.platform serve</div>`,
     "warn");
   }
 
@@ -390,6 +408,7 @@ function authPage(root, kind, spec) {
   function paintNotice() {
     if (state.notice === "preview") paintPreview();
     else if (state.notice === "invalid") paintSummary(Object.keys(state.errors).length);
+    else if (state.notice === "server") { /* 由 paintServer 负责，重渲染后清空 */ }
   }
 
   /** 强度条实时重画（不重渲染整个表单，避免输入焦点丢失） */
@@ -416,7 +435,32 @@ function authPage(root, kind, spec) {
     else if (state.errors.pwd2) clearError("pwd2");
   }
 
-  function onSubmit(ev) {
+  function setBusy(on) {
+    const btn = q("button[type=submit]");
+    if (!btn) return;
+    btn.disabled = !!on;
+    btn.dataset.label = btn.dataset.label || btn.textContent;
+    btn.textContent = on ? t("auth.busy") : btn.dataset.label;
+  }
+
+  /** 服务端失败：原样展示它已按语言协商给出的原因（可能含 request id，便于追查） */
+  function paintServer(err) {
+    const slot = q("#authNotice");
+    if (!slot) return;
+    const code = err instanceof ApiError ? err.code : "";
+    const rid = err instanceof ApiError && err.requestId ? `（request ${esc(err.requestId)}）` : "";
+    slot.innerHTML = notice(`
+      <div class="title">${esc(t(spec.failTitle))}：${esc(err && err.message ? err.message : String(err))}${rid}</div>
+      <div class="detail">${esc(t("auth.server.hint"))}</div>`, "bad");
+  }
+
+  /** 登录成功后的去向：只接受同目录的页面名，避免被 next= 参数带到站外（开放重定向） */
+  function nextUrl() {
+    const raw = new URLSearchParams(location.search).get("next") || "";
+    return /^[A-Za-z0-9_\-]+\.html$/.test(raw) ? raw : CONSOLE;
+  }
+
+  async function onSubmit(ev) {
     ev.preventDefault();
     state.errors = spec.validate(state);
     paintErrors();
@@ -427,9 +471,37 @@ function authPage(root, kind, spec) {
       el(keys[0])?.focus();                       // 焦点落到第一个出错字段
       return;
     }
-    // 校验通过 ≠ 登录成功：本地预览不做鉴权，如实告知并给出预览入口
-    state.notice = "preview";
-    paintPreview();
+
+    // 没有平台后端：如实说明并给预览入口，**不伪造成登录成功**
+    if (Store.mode !== "api") {
+      state.notice = "preview";
+      paintPreview();
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (kind === "login") {
+        await apiLogin(state.values.account.trim(), state.values.password);
+      } else {
+        await apiRegister({
+          username: state.values.email.trim(),      // 用工作邮箱做账号：注册与登录字段一致，用户不必记两个标识
+          password: state.values.pwd,
+          display_name: (state.values.name || "").trim(),
+          org: (state.values.org || "").trim(),
+          invite_code: (state.values.invite || "").trim(),
+          lang: LANG,
+        });
+      }
+      // 会话已在 HttpOnly Cookie 里；口令不留在任何浏览器存储中
+      location.href = nextUrl();
+    } catch (err) {
+      state.notice = "server";
+      paintServer(err);
+      console.error("[auth]", err);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function wire() {
@@ -507,11 +579,15 @@ function authPage(root, kind, spec) {
 }
 
 /** 登录页：账号/邮箱 + 密码 + 记住我 + 忘记密码 + 渐变主按钮 + 企业 SSO（禁用说明）+ 去注册 */
-export function loginView(root) {
-  return authPage(root, "login", { form: loginForm, validate: validateLogin });
+export async function loginView(root) {
+  await boot();                                   // 先探测数据面：决定是"真登录"还是"诚实预览"
+  if (Store.mode === "api" && Store.session) { location.href = "index.html"; return null; }
+  return authPage(root, "login", { form: loginForm, validate: validateLogin, failTitle: "auth.server.failed" });
 }
 
 /** 注册页：姓名 / 工作邮箱 / 组织 / 邀请码（虚线框）/ 密码+强度 / 确认密码 / 条款（含产品红线） */
-export function signupView(root) {
-  return authPage(root, "signup", { form: signupForm, validate: validateSignup });
+export async function signupView(root) {
+  await boot();
+  if (Store.mode === "api" && Store.session) { location.href = "index.html"; return null; }
+  return authPage(root, "signup", { form: signupForm, validate: validateSignup, failTitle: "auth.server.failedSignup" });
 }

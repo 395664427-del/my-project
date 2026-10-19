@@ -13,10 +13,17 @@ dependencies = [
     "pydantic>=2.6",
     "PyYAML>=6.0",
     "jsonschema>=4.21",
+    # ---- 003 平台后端（网关 / 多用户 / 任务队列 / 模型配置）----
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    "PyJWT>=2.8",
+    "python-multipart>=0.0.9",
+    # 用户自配模型密钥的静态加密（Fernet）；边界见 platform/secrets.py 的模块说明
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]
 panoptes = "panoptes.cli:main"
