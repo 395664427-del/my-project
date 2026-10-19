@@ -67,6 +67,13 @@ class LLMClient:
         #: 记下来是为了让后续调用不再白试一次——探测一次、之后照常用，而不是每次调用都吃一个 400。
         self._thinking_unsupported: set[str] = set()
 
+    @property
+    def gateway_id(self) -> str:
+        """网关身份（base_url 的短哈希）——**绝不含密钥**，只用来避免跨网关复用缓存。"""
+        import hashlib
+
+        return hashlib.sha256(self._gw.base_url.encode("utf-8")).hexdigest()[:8]
+
     # -- 载荷构造 ---------------------------------------------------------
     @staticmethod
     def build_content(b64_frames: Sequence[str], prompt: str) -> list[dict]:

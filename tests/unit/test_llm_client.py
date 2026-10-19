@@ -125,3 +125,30 @@ def test_payload_limit_is_a_hard_stop():
     client, _ = make_client([OK_REPLY])
     with pytest.raises(PayloadLimitError):
         client.call_vision(["A"] * (client._cfg.max_frames_per_call + 1), "描述", model="m")
+
+
+def test_cache_key_separates_gateways_with_the_same_model_name():
+    """同一个模型名可能来自不同网关（用户 A 走火山、用户 B 走智谱）。
+
+    缓存键必须含网关身份，否则 B 的任务会命中 A 的网关产出的缓存，
+    而运行记录把结论记在 B 的模型名下——归因错了且看不出来。
+    """
+    from panoptes.llm.cache import cache_key
+
+    common = dict(video_hash="v:100", t_start=0.0, t_end=5.0, fps=10.0, width=640,
+                  prompt_version="v-sweep@1.0", model="glm-5.3-flash")
+    k1 = cache_key(**common, gateway="aaaaaaaa")
+    k2 = cache_key(**common, gateway="bbbbbbbb")
+    assert k1 != k2, "不同网关必须不共用缓存条目"
+    assert cache_key(**common, gateway="aaaaaaaa") == k1, "同一网关同一输入要稳定命中"
+
+
+def test_gateway_id_does_not_leak_the_credential():
+    from panoptes.llm.credentials import Gateway
+
+    a = LLMClient(Gateway(base_url="https://ark.invalid/v1", api_key="sk-secret-A"), RunConfig())
+    b = LLMClient(Gateway(base_url="https://ark.invalid/v1", api_key="sk-secret-B"), RunConfig())
+    c = LLMClient(Gateway(base_url="https://other.invalid/v1", api_key="sk-secret-A"), RunConfig())
+    assert a.gateway_id == b.gateway_id, "同一网关（不同密钥）应视为同一身份"
+    assert a.gateway_id != c.gateway_id
+    assert "sk-secret" not in a.gateway_id and a.gateway_id.isalnum()

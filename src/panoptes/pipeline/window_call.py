@@ -84,6 +84,7 @@ def run_window(
         width=spec.width,
         prompt_version=tpl.qualified,
         model=model,
+        gateway=client.gateway_id,      # 同名模型可能来自不同网关：不能跨网关复用缓存
     )
 
     cached = cache.get(key)
