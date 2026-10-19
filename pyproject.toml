@@ -1,0 +1,38 @@
+[project]
+name = "panoptes"
+version = "0.1.0"
+description = "九问百目 · Jiuwen Panoptes —— 视频异常事件分析平台 · 深析引擎（Opsis P0-P6）"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+dependencies = [
+    "opencv-python>=4.9",
+    "numpy>=1.26",
+    "Pillow>=10.2",
+    "requests>=2.31",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+    "jsonschema>=4.21",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+panoptes = "panoptes.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/panoptes"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: 确定性单元测试（无网络、不消耗 token）",
+    "integration: 集成测试（录制回放 fixture，不消耗 token）",
+]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]

@@ -1,0 +1,197 @@
+"""OpenAI 兼容多模态调用客户端。
+
+职责边界：并发、重试、退避、载荷封顶、用量计量。**不**负责提示词内容（在
+`prompts/`）、**不**负责解析（在 `pipeline/parse.py`）、**不**读凭证（在
+`llm/credentials.py`）。
+
+两条硬约束：
+- **载荷封顶**：帧数超过 `max_frames` 时抛 `PayloadLimitError`，由调用方**减帧**后重试
+  ——绝不放大载荷（宪法「性能与成本基线」）；
+- **绝不打印凭证**：异常信息经 `credentials.redact()` 脱敏。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Iterable, Sequence
+
+import requests
+
+from ..config import RunConfig
+from .credentials import Gateway, redact
+
+
+class PayloadLimitError(ValueError):
+    """载荷超出硬上限——调用方必须减帧。"""
+
+
+class LLMUnavailableError(RuntimeError):
+    """重试用尽仍失败——调用方应记录"解析失败/调用失败"而不是"无事故"。"""
+
+
+@dataclass
+class LLMResult:
+    """一次调用的结果与计量。"""
+
+    text: str
+    latency_s: float
+    input_tokens: int
+    output_tokens: int
+    model: str
+    attempts: int = 1
+    truncated: bool = False
+    """是否因 max_tokens 截断——**截断必须被识别为解析失败**（宪法 Principle V）。"""
+
+    error: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+class LLMClient:
+    """OpenAI 兼容 `/chat/completions` 客户端。"""
+
+    def __init__(self, gateway: Gateway, cfg: RunConfig):
+        self._gw = gateway
+        self._cfg = cfg
+        self._session = requests.Session()
+
+    # -- 载荷构造 ---------------------------------------------------------
+    @staticmethod
+    def build_content(b64_frames: Sequence[str], prompt: str) -> list[dict]:
+        content: list[dict] = [
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}}
+            for b in b64_frames
+        ]
+        content.append({"type": "text", "text": prompt})
+        return content
+
+    def check_payload(self, n_frames: int) -> None:
+        if n_frames > self._cfg.max_frames_per_call:
+            raise PayloadLimitError(
+                f"帧数 {n_frames} 超过单次调用上限 {self._cfg.max_frames_per_call}；"
+                f"请减帧后重试（不得放大载荷）"
+            )
+
+    # -- 调用 -------------------------------------------------------------
+    def call_vision(
+        self,
+        b64_frames: Sequence[str],
+        prompt: str,
+        *,
+        model: str,
+        max_tokens: int = 300,
+        timeout: float | None = None,
+        disable_thinking: bool = True,
+        temperature: float = 0.0,
+    ) -> LLMResult:
+        """一次多模态调用（含重试与退避）。"""
+        self.check_payload(len(b64_frames))
+        body: dict = {
+            "model": model,
+            "messages": [{"role": "user", "content": self.build_content(b64_frames, prompt)}],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if disable_thinking:
+            # 火山方舟思考模型开关；不支持的模型会忽略该字段
+            body["thinking"] = {"type": "disabled"}
+
+        url = f"{self._gw.base_url}/chat/completions"
+        headers = {"Authorization": f"Bearer {self._gw.api_key}"}
+        tmo = timeout or self._cfg.timeout_s
+
+        last_err = ""
+        t0 = time.time()
+        for attempt in range(1, self._cfg.max_retries + 1):
+            try:
+                resp = self._session.post(url, json=body, headers=headers, timeout=tmo)
+                if resp.status_code >= 500 or resp.status_code == 429:
+                    last_err = f"HTTP {resp.status_code}"
+                    raise requests.exceptions.RequestException(last_err)
+                resp.raise_for_status()
+                payload = resp.json()
+                return self._parse_response(payload, model, time.time() - t0, attempt, max_tokens)
+            except requests.exceptions.RequestException as exc:
+                last_err = redact(str(exc))[:200]
+                if attempt < self._cfg.max_retries:
+                    time.sleep(self._cfg.max_retries and 5.0 * attempt)
+            except (ValueError, KeyError) as exc:
+                # 响应体不可解析：不重试无意义，直接记为失败
+                return LLMResult(
+                    text="", latency_s=time.time() - t0, input_tokens=0, output_tokens=0,
+                    model=model, attempts=attempt, error=f"响应体异常：{redact(str(exc))[:160]}",
+                )
+
+        return LLMResult(
+            text="", latency_s=time.time() - t0, input_tokens=0, output_tokens=0,
+            model=model, attempts=self._cfg.max_retries,
+            error=f"重试 {self._cfg.max_retries} 次仍失败：{last_err}",
+        )
+
+    def _parse_response(
+        self, payload: dict, model: str, latency: float, attempts: int, max_tokens: int
+    ) -> LLMResult:
+        choice = (payload.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        text = msg.get("content") or ""
+        reasoning = msg.get("reasoning_content") or ""
+        finish = str(choice.get("finish_reason") or "")
+
+        # 只有思考无正文：把思考尾部带回来供人工诊断，但标记为截断语义
+        truncated = finish == "length"
+        if not text and reasoning:
+            text = f"[仅思考无正文] {reasoning[-200:]}"
+            truncated = True
+        if finish == "length" and text:
+            truncated = True
+
+        usage = payload.get("usage") or {}
+        n_out = int(usage.get("completion_tokens") or 0)
+        if finish == "length" and n_out >= max_tokens:
+            truncated = True
+
+        return LLMResult(
+            text=text,
+            latency_s=latency,
+            input_tokens=int(usage.get("prompt_tokens") or 0),
+            output_tokens=n_out,
+            model=model,
+            attempts=attempts,
+            truncated=truncated,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 并发执行（FR-048：3-4 并发 + 重试 + 单窗失败不中断整体）
+# ---------------------------------------------------------------------------
+@dataclass
+class BatchOutcome:
+    results: list = field(default_factory=list)
+    failures: int = 0
+
+
+def map_concurrent(items: Iterable, worker, *, concurrency: int = 3) -> BatchOutcome:
+    """并发执行 `worker(item)`，单条失败不影响其他条目。
+
+    `worker` 内部应自行捕获可预期的异常；此处兜底捕获未预期异常并计为失败。
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    items = list(items)
+    outcome = BatchOutcome(results=[None] * len(items))
+    if not items:
+        return outcome
+
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+        futures = {pool.submit(worker, item): idx for idx, item in enumerate(items)}
+        for fut in as_completed(futures):
+            idx = futures[fut]
+            try:
+                outcome.results[idx] = fut.result()
+            except Exception as exc:  # 兜底：不让单窗异常中断整条管线
+                outcome.failures += 1
+                outcome.results[idx] = exc
+    return outcome

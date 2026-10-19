@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/001-pipeline-engine/contracts/scenario-pack.schema.json",
+  "title": "九问百目 · 场景包（Scenario Pack）",
+  "$comment": "设计依据：spec.md FR-052/053 + .specify/memory/constitution.md Principle IV/VII + 设计文档 §2.4 + spec 006 FR-020/023/025。场景包是『管线骨架与领域之间的唯一接触面』：事件清单、严重度分级、L0 免费信号、专用提示词版本引用、L4 测量判据、GT 引用、升级阈值、强制中英双语字段。管线代码内出现领域名词即视为违宪违规（宪法 VII 验收门）。本 schema 对 001 是『消费契约』（M1 只实现交通包一个实例），完整注册/校验机制由 spec 006 负责。",
+  "type": "object",
+  "required": [
+    "schema_version", "pack_id", "pack_version", "status",
+    "domain_terms", "event_types", "severity_levels", "l0_signals",
+    "prompt_templates", "l4_criteria", "gt_refs", "escalation_thresholds", "bilingual"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0", "$comment": "场景包契约版本。" },
+    "pack_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "$comment": "包标识（如 traffic）。扩展既有包遵循 extend, never rename（006 FR-026）：id 只增不改名。"
+    },
+    "pack_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "$comment": "语义化版本（如 1.0.0）；AnalysisPlan.pack_ref 引用之。"
+    },
+    "status": {
+      "enum": ["pilot", "evaluated", "unevaluated_no_gt"],
+      "$comment": "006 口径：未评测无 GT 的包可冒烟接入，但不得对外引用任何指标结论（006 FR-028）。"
+    },
+    "display_name_zh": { "type": "string", "minLength": 1, "$comment": "包显示名（中文），如『交通』；宪法 IV。" },
+    "display_name_en": { "type": "string", "minLength": 1, "$comment": "包显示名（英文），如『Traffic』；宪法 IV。" },
+
+    "domain_terms": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+        "en": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
+      },
+      "$comment": "FR-017/044 + 宪法 VII：领域名词的唯一合法落点。提示词模板只保留注入位（{domain_terms}），由本字段注入；模板正文写死领域词即为违规。"
+    },
+
+    "event_types": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/EventTypeEntry" },
+      "$comment": "事件清单：每类事件必须有 id / 事件名（中英）/ 处置指引（中英）/ 严重度集合（FR-052、T028-T029）。任一语言缺失即校验失败。"
+    },
+
+    "severity_levels": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/SeverityLevel" },
+      "$comment": "严重度分级（FR-053）：事件 JSON 的 severity 取值必须落在本清单内。"
+    },
+
+    "l0_signals": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/L0Signal" },
+      "$comment": "L0 免费信号定义（FR-053、设计文档 §2.4『便宜信号』行）：帧差突变 / 运动统计 / 人工规则三类。免费信号只产候选与佐证，不做定性（宪法 II）。"
+    },
+
+    "prompt_templates": {
+      "type": "array",
+      "minItems": 4,
+      "items": { "$ref": "#/$defs/PromptTemplateRef" },
+      "$comment": "专用提示词模板与版本（FR-041/053、宪法 VI）：V-sweep（P1）/ V-gap（P2）/ V-track（P3）/ V-verify（P4 后复核）四类必须齐备。以『名称@版本』引用，禁止内联字符串。"
+    },
+
+    "l4_criteria": { "$ref": "#/$defs/L4Criteria", "$comment": "L4 定量测量判据（FR-027/053）：碰撞=冲击转折+间隙归零；险情=间隙未归零但急剧缩小；正常=平滑无突变。阈值只能来自此处（宪法 VII）。" },
+
+    "gt_refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/GtRef" },
+      "$comment": "GT 回归集引用（FR-053、宪法「评测契约」）：M1 指向 eval/seed/gt_v2.yaml。"
+    },
+
+    "escalation_thresholds": {
+      "type": "object",
+      "required": ["confidence_min", "strictness_modifier"],
+      "additionalProperties": false,
+      "properties": {
+        "confidence_min": { "type": "number", "minimum": 0, "maximum": 1, "$comment": "Gap 触发器 low_confidence 的阈值（FR-019）。" },
+        "strictness_modifier": { "type": "number", "exclusiveMinimum": 0, "$comment": "用户声明高严格度时全线阈值收紧的倍率（<1 为收紧）；缺省 1.0（FR-010/019）。" },
+        "small_object_area_ratio": { "type": "number", "minimum": 0, "maximum": 1, "$comment": "Gap 触发器 small_object_crowded 的小目标面积占比阈值。" },
+        "overlap_iou_min": { "type": "number", "minimum": 0, "maximum": 1, "$comment": "Gap 触发器 overlap_ambiguity 的画面搭接判据（教训 11：搭接≠接触）。" },
+        "artifact_score_min": { "type": "number", "minimum": 0, "$comment": "Gap 触发器 artifact_suspected（静态反光/水印类伪影）的判据阈值（FR-020）。" },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      },
+      "$comment": "升级阈值（FR-019/053）：Gap 触发器的判据数值全部集中在此，pipeline/p2_focus.py 只读取不内联。"
+    },
+
+    "bilingual": {
+      "type": "object",
+      "required": ["enforced", "required_fields"],
+      "additionalProperties": false,
+      "properties": {
+        "enforced": { "const": true, "$comment": "宪法 IV：双语是硬约束；置 false 即视为包非法（006 FR-025）。" },
+        "required_fields": {
+          "type": "array",
+          "items": { "enum": ["name_zh", "name_en", "guidance_zh", "guidance_en", "definition_zh", "definition_en", "description_zh", "description_en", "display_name_zh", "display_name_en"] },
+          "uniqueItems": true,
+          "minItems": 4,
+          "$comment": "必须成对存在的双语字段清单（事件名 + 处置指引为最低要求，FR-052）。"
+        }
+      }
+    },
+
+    "extensions": { "$ref": "#/$defs/Extensions" }
+  },
+
+  "$defs": {
+    "Extensions": {
+      "type": "object",
+      "description": "显式扩展位：新增包参数只允许加在这里或事件条目内，既有键名只增不改（extend, never rename）。",
+      "additionalProperties": true
+    },
+
+    "EventTypeEntry": {
+      "title": "场景包事件类型条目",
+      "type": "object",
+      "required": [
+        "id", "name_zh", "name_en", "guidance_zh", "guidance_en",
+        "level", "primitive", "severity_levels", "l0_signals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "$comment": "事件类型 id（只增不改名；006 FR-026）。"
+        },
+        "name_zh": { "type": "string", "minLength": 1, "$comment": "事件名（中文）。FR-052：缺失即校验失败。" },
+        "name_en": { "type": "string", "minLength": 1, "$comment": "事件名（英文）。FR-052：缺失即校验失败（SC-009 缺翻数 0）。" },
+        "guidance_zh": { "type": "string", "minLength": 1, "$comment": "处置指引（中文）；写入 Event.guidance_zh。措辞须限于『初步线索/建议人工复核』（FR-040）。" },
+        "guidance_en": { "type": "string", "minLength": 1, "$comment": "处置指引（英文）；写入 Event.guidance_en。" },
+        "level": {
+          "enum": ["event", "hazard"],
+          "$comment": "两级标签（宪法「评测契约」）：event=事件级（有实质后果），hazard=险情级（无后果的危险行为）；两级分开计算指标，避免『险情算不算事件』污染结论。"
+        },
+        "canonical_type": {
+          "type": ["string", "null"],
+          "enum": ["collision", "scratch", "near_miss", "abnormal_stop", null],
+          "$comment": "映射到事件 JSON 的 type 枚举（FR-031）之一；无法映射的条目必须显式给 null 并在 extensions 中标注待建，M1 不得对外定型。"
+        },
+        "primitive": {
+          "enum": [
+            "contact_collision", "fall_posture", "static_timeout", "boundary_intrusion",
+            "direction_anomaly", "density_anomaly", "new_object", "smoke_water", "occlusion_change"
+          ],
+          "$comment": "通用事件原语（006 FR-023）：包 = 原语 + 行业名词映射 + 阈值；跨包复用、与行业名词解耦。"
+        },
+        "severity_levels": {
+          "type": "array",
+          "items": { "enum": ["high", "medium", "low"] },
+          "uniqueItems": true,
+          "minItems": 1,
+          "$comment": "该事件类型允许的严重度取值（必须 ⊆ severity_levels 的 id 集合）。"
+        },
+        "l0_signals": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "$comment": "关联的 L0 信号 id（必须能在顶层 l0_signals 中解析，禁止悬空引用；006 FR-025）。"
+        },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    },
+
+    "SeverityLevel": {
+      "title": "严重度分级条目",
+      "type": "object",
+      "required": ["id", "name_zh", "name_en", "definition_zh", "definition_en"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "enum": ["high", "medium", "low"], "$comment": "事件 JSON severity 的取值域。" },
+        "name_zh": { "type": "string", "minLength": 1, "$comment": "严重度名称（中文），如『高』。" },
+        "name_en": { "type": "string", "minLength": 1, "$comment": "严重度名称（英文），如『High』。" },
+        "definition_zh": { "type": "string", "minLength": 1, "$comment": "分级定义（中文）——避免各段代码各自理解严重度。" },
+        "definition_en": { "type": "string", "minLength": 1, "$comment": "分级定义（英文）。" },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    },
+
+    "L0Signal": {
+      "title": "L0 免费信号定义",
+      "type": "object",
+      "required": ["id", "kind", "params", "description_zh", "description_en"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "pattern": "^[a-z][a-z0-9_]*$" },
+        "kind": {
+          "enum": ["frame_diff", "motion_stats", "rule"],
+          "$comment": "设计文档 §2.3 三类免费信号：帧差类 / 运动统计类 / 规则类。"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "$comment": "该信号的参数（阈值、窗口、最长静止时长等）。领域阈值只允许出现在这里（宪法 VII）。"
+        },
+        "description_zh": { "type": "string", "minLength": 1, "$comment": "信号说明（中文）。" },
+        "description_en": { "type": "string", "minLength": 1, "$comment": "信号说明（英文）。" },
+        "binds_event_types": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "$comment": "该信号主要服务的事件类型 id（提示用，可空）。"
+        },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    },
+
+    "PromptTemplateRef": {
+      "title": "提示词模板与版本引用",
+      "type": "object",
+      "required": ["name", "version", "stage", "injection_slot"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "enum": ["v-sweep", "v-gap", "v-track", "v-verify"], "$comment": "四类提示词（设计文档 §5）。" },
+        "version": { "type": "string", "minLength": 1, "pattern": "^[0-9]+\\.[0-9]+$", "$comment": "主.次（如 1.0）；标识 = 名称@版本（如 v-gap@1.0，FR-041）。" },
+        "stage": { "enum": ["P1", "P2", "P3", "P4_verify"], "$comment": "用途绑定，须与 name 匹配（v-sweep→P1、v-gap→P2、v-track→P3、v-verify→P4_verify）。" },
+        "injection_slot": {
+          "type": "array",
+          "items": { "enum": ["domain_terms", "concern", "focus_regions", "measurement_summary"] },
+          "uniqueItems": true,
+          "$comment": "模板的注入位：domain_terms=领域名词（本包 domain_terms）、concern/focus_regions=用户关切（FR-010）、measurement_summary=测量曲线摘要（v-verify）。"
+        },
+        "reference": { "type": "string", "minLength": 1, "$comment": "模板落点（如 prompts/versions/v_gap.py）；仅登记，不在包内内联正文（FR-041）。" },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    },
+
+    "L4Criteria": {
+      "title": "L4 测量判据",
+      "type": "object",
+      "required": ["channels", "thresholds", "collision", "near_miss", "normal"],
+      "additionalProperties": false,
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": { "enum": ["template_match", "phase_correlate", "gap_scan"] },
+          "uniqueItems": true,
+          "minItems": 1,
+          "$comment": "FR-025：该包启用的本地测量通道（模板匹配位移 / 相位相关相对位移 / 像素边界间隙扫描）。"
+        },
+        "thresholds": {
+          "type": "object",
+          "required": ["gap_zero_px", "impact_ratio_min", "shrink_ratio_min"],
+          "additionalProperties": false,
+          "properties": {
+            "gap_zero_px": { "type": "number", "minimum": 0, "$comment": "『间隙归零』阈值（px）；写入 Measurement.thresholds。严禁在管线代码内内联（宪法 VII）。" },
+            "impact_ratio_min": { "type": "number", "minimum": 0, "$comment": "『冲击型转折』的位移突变比阈值。" },
+            "shrink_ratio_min": { "type": "number", "minimum": 0, "$comment": "『间隙急剧缩小』的收缩比阈值。" }
+          }
+        },
+        "collision": { "$ref": "#/$defs/VerdictRule", "$comment": "FR-027：碰撞 = 位移曲线存在冲击型转折 且 间隙归零。" },
+        "near_miss": { "$ref": "#/$defs/VerdictRule", "$comment": "FR-027：险情 = 间隙未归零但有急剧缩小。" },
+        "normal": { "$ref": "#/$defs/VerdictRule", "$comment": "FR-027：正常 = 平滑无突变。" },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    },
+
+    "VerdictRule": {
+      "type": "object",
+      "required": ["conditions", "description_zh", "description_en"],
+      "additionalProperties": false,
+      "properties": {
+        "conditions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "impact_transition", "no_impact_transition", "gap_zeroed",
+              "gap_not_zeroed", "gap_shrinking_sharply", "smooth_motion"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "$comment": "判据条件集（全部必须满足才成立，AND 语义）。"
+        },
+        "description_zh": { "type": "string", "minLength": 1, "$comment": "判据说明（中文），供报告直接引用。" },
+        "description_en": { "type": "string", "minLength": 1, "$comment": "判据说明（英文），供英文报告引用。" },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    },
+
+    "GtRef": {
+      "type": "object",
+      "required": ["set_id", "path", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "set_id": { "type": "string", "minLength": 1, "$comment": "GT 集标识（如 gt_v2，宪法「评测契约」）。" },
+        "path": { "type": "string", "minLength": 1, "$comment": "仓库内相对路径（如 eval/seed/gt_v2.yaml）。" },
+        "version": { "type": "string", "minLength": 1, "$comment": "GT 版本；GT 修订产生新版本标识（006 FR-015）。" },
+        "control_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "role"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "minLength": 1, "$comment": "对照视频文件名（存在于 eval/videos/）。" },
+              "role": { "enum": ["positive", "negative"], "$comment": "阳性对照（该档能检出=配置有效）/ 阴性对照（不产事件=不虚警）。" },
+              "note_zh": { "type": "string", "$comment": "对照角色说明（中文）。" },
+              "note_en": { "type": "string", "$comment": "对照角色说明（英文）。" }
+            }
+          },
+          "$comment": "FR-021/宪法 VI：档位配置有效性所需的正/负对照引用；gt_v2 已登记 truck_hood（阳性）与 highway（负样本）。"
+        },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      }
+    }
+  }
+}

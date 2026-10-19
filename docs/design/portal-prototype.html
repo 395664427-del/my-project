@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="2567" style="width:1440px;height:2567px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九问百目 Panoptes · AI 视频异常事件分析平台</title>
+</head>
+<body style="width:1440px;height:2567px;margin:0;padding:0;box-sizing:border-box;background:#FFFFFF;color:#1C1E21;font-family:-apple-system,system-ui,'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;">
+<main id="canvas-root" style="position:relative;width:1440px;min-height:2567px;box-sizing:border-box;background:#FFFFFF;">
+
+  <!-- ===== 顶栏 ===== -->
+  <header style="position:sticky;top:0;z-index:20;width:1440px;height:64px;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid #ECEEF3;display:flex;align-items:center;justify-content:space-between;padding:0 64px;box-sizing:border-box;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="九问百目 Panoptes" style="height:34px;width:auto;display:block;">
+    </div>
+    <nav style="display:flex;align-items:center;gap:36px;font-size:15px;color:#3A3F4A;">
+      <a data-i18n="nav_cap" style="text-decoration:none;color:#3A3F4A;cursor:pointer;">产品能力</a>
+      <a data-i18n="nav_flow" style="text-decoration:none;color:#3A3F4A;cursor:pointer;">分析流程</a>
+      <a data-i18n="nav_scene" style="text-decoration:none;color:#3A3F4A;cursor:pointer;">行业场景</a>
+      <a data-i18n="nav_api" style="text-decoration:none;color:#3A3F4A;cursor:pointer;">开放 API</a>
+    </nav>
+    <div style="display:flex;align-items:center;gap:16px;">
+      <button onclick="setLang('en')" id="langBtn" style="font-family:inherit;font-size:14px;color:#3A3F4A;background:transparent;border:1px solid #D8DCE6;border-radius:8px;padding:7px 14px;cursor:pointer;">中文 / EN</button>
+      <button data-i18n="cta_start" style="font-family:inherit;font-size:14px;font-weight:600;color:#FFFFFF;background:linear-gradient(145deg,#0A59F7,#7326FF);border:none;border-radius:8px;padding:9px 20px;cursor:pointer;box-shadow:0 6px 18px rgba(10,89,247,.28);">开始分析</button>
+    </div>
+  </header>
+
+  <!-- ===== Hero ===== -->
+  <section style="position:relative;width:1440px;padding:96px 64px 88px;box-sizing:border-box;background:linear-gradient(180deg,#F4F7FC 0%,#EEF2F8 100%);overflow:hidden;">
+    <div style="position:absolute;inset:0;background-image:linear-gradient(rgba(10,89,247,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(10,89,247,.05) 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(ellipse 80% 70% at 50% 30%,#000 30%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse 80% 70% at 50% 30%,#000 30%,transparent 75%);"></div>
+    <div style="position:relative;max-width:1080px;margin:0 auto;text-align:center;">
+      <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#0A59F7;background:linear-gradient(135deg,rgba(10,89,247,.08),rgba(115,38,255,.08));border:1px solid rgba(90,107,255,.25);border-radius:999px;padding:7px 16px;margin-bottom:28px;">
+        <span style="width:7px;height:7px;border-radius:50%;background:linear-gradient(145deg,#0A59F7,#7326FF);"></span>
+        <span data-i18n="hero_badge">AI 视频异常事件分析平台</span>
+      </span>
+      <h1 style="margin:0 0 18px;font-size:60px;font-weight:700;letter-spacing:1px;color:#191919;line-height:1.15;">
+        <span data-i18n="hero_title_cn">九问百目</span><br>
+        <span style="font-weight:700;font-size:52px;background:linear-gradient(63.7deg,#7F2AFF 0%,#3339FF 77%,#B30190 100%);-webkit-background-clip:text;background-clip:text;color:transparent;">Panoptes</span>
+      </h1>
+      <p data-i18n="hero_sub" style="margin:0 auto 14px;font-size:20px;color:#4A5160;line-height:1.7;max-width:760px;">百目所视，纤毫毕现。主动巡检每一路画面，定位异常事件并生成可追溯证据链。</p>
+      <p data-i18n="hero_slogan" style="margin:0 0 40px;font-size:15px;color:#8A90A0;letter-spacing:2px;">A hundred eyes on every frame.</p>
+      <div style="display:flex;gap:16px;justify-content:center;align-items:center;">
+        <button data-i18n="hero_primary" style="font-family:inherit;font-size:16px;font-weight:600;color:#FFFFFF;background:linear-gradient(145deg,#0A59F7,#7326FF);border:none;border-radius:8px;padding:14px 30px;cursor:pointer;box-shadow:0 10px 26px rgba(10,89,247,.30);">提交分析任务</button>
+        <button data-i18n="hero_secondary" style="font-family:inherit;font-size:16px;font-weight:600;color:#0A59F7;background:linear-gradient(135deg,rgba(10,89,247,.08),rgba(115,38,255,.08));border:3px solid #5A6BFF;border-radius:8px;padding:12px 28px;cursor:pointer;">以文搜视频</button>
+        <button data-i18n="hero_ghost" style="font-family:inherit;font-size:16px;font-weight:600;color:#1C1E21;background:#FFFFFF;border:1px solid #1C1E21;border-radius:8px;padding:12px 28px;cursor:pointer;">查看 API</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 四类使用方式 ===== -->
+  <section style="width:1440px;padding:88px 64px;box-sizing:border-box;background:#FFFFFF;">
+    <div style="max-width:1200px;margin:0 auto;">
+      <div style="text-align:center;margin-bottom:48px;">
+        <h2 data-i18n="cap_title" style="margin:0 0 12px;font-size:34px;font-weight:700;color:#191919;">四个入口，一致的任务与检索体验</h2>
+        <p data-i18n="cap_sub" style="margin:0;font-size:16px;color:#667085;">从视频、文本、图像、片段任意起点进入，平台统一完成感知、审问与验证。</p>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:22px;">
+        <!-- card 1 -->
+        <div style="background:#FFFFFF;border:1px solid #ECEEF3;border-radius:20px;padding:30px 26px;box-shadow:0 8px 32px rgba(10,89,247,.08);">
+          <div style="width:48px;height:48px;border-radius:14px;background:linear-gradient(145deg,#0A59F7,#7326FF);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-size:22px;font-weight:700;margin-bottom:18px;">1</div>
+          <h3 data-i18n="c1_t" style="margin:0 0 8px;font-size:19px;font-weight:700;color:#191919;">提交分析任务</h3>
+          <p data-i18n="c1_d" style="margin:0;font-size:14.5px;color:#667085;line-height:1.7;">上传视频并附自然语言要求，输出事件 JSON、AR 标注视频与证据链报告。</p>
+        </div>
+        <div style="background:#FFFFFF;border:1px solid #ECEEF3;border-radius:20px;padding:30px 26px;box-shadow:0 8px 32px rgba(10,89,247,.08);">
+          <div style="width:48px;height:48px;border-radius:14px;background:linear-gradient(145deg,#0A59F7,#7326FF);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-size:22px;font-weight:700;margin-bottom:18px;">2</div>
+          <h3 data-i18n="c2_t" style="margin:0 0 8px;font-size:19px;font-weight:700;color:#191919;">以文搜视频</h3>
+          <p data-i18n="c2_d" style="margin:0;font-size:14.5px;color:#667085;line-height:1.7;">用自然语言描述画面，返回带时刻戳、缩略图与相似度的命中片段列表。</p>
+        </div>
+        <div style="background:#FFFFFF;border:1px solid #ECEEF3;border-radius:20px;padding:30px 26px;box-shadow:0 8px 32px rgba(10,89,247,.08);">
+          <div style="width:48px;height:48px;border-radius:14px;background:linear-gradient(145deg,#0A59F7,#7326FF);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-size:22px;font-weight:700;margin-bottom:18px;">3</div>
+          <h3 data-i18n="c3_t" style="margin:0 0 8px;font-size:19px;font-weight:700;color:#191919;">以图搜视频</h3>
+          <p data-i18n="c3_d" style="margin:0;font-size:14.5px;color:#667085;line-height:1.7;">上传截图或照片，匹配视觉相似片段与语义相关事件。</p>
+        </div>
+        <div style="background:#FFFFFF;border:1px solid #ECEEF3;border-radius:20px;padding:30px 26px;box-shadow:0 8px 32px rgba(10,89,247,.08);">
+          <div style="width:48px;height:48px;border-radius:14px;background:linear-gradient(145deg,#0A59F7,#7326FF);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-size:22px;font-weight:700;margin-bottom:18px;">4</div>
+          <h3 data-i18n="c4_t" style="margin:0 0 8px;font-size:19px;font-weight:700;color:#191919;">以视频搜视频</h3>
+          <p data-i18n="c4_d" style="margin:0;font-size:14.5px;color:#667085;line-height:1.7;">上传一段片段，做同源比对与事件模式比对，检索相似事件场景。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 识别-聚焦-验证 ===== -->
+  <section style="width:1440px;padding:80px 64px;box-sizing:border-box;background:#F4F7FC;">
+    <div style="max-width:1200px;margin:0 auto;">
+      <div style="text-align:center;margin-bottom:48px;">
+        <h2 data-i18n="flow_title" style="margin:0 0 12px;font-size:34px;font-weight:700;color:#191919;">识别 – 聚焦 – 验证</h2>
+        <p data-i18n="flow_sub" style="margin:0;font-size:16px;color:#667085;">通用多阶段方法论，领域无关，靠行业场景包扩展到不同摄像头场景。</p>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:22px;">
+        <div style="background:#FFFFFF;border-radius:24px;padding:34px 30px;box-shadow:0 8px 32px rgba(10,89,247,.10);">
+          <div style="font-size:44px;font-weight:800;background:linear-gradient(145deg,#0A59F7,#7326FF);-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:14px;">01</div>
+          <h3 data-i18n="f1_t" style="margin:0 0 10px;font-size:21px;font-weight:700;color:#191919;">识别 Detect</h3>
+          <p data-i18n="f1_d" style="margin:0;font-size:15px;color:#667085;line-height:1.8;">广域初筛，多路信号并行，免费信号只产候选与佐证，不做事件定性。</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:24px;padding:34px 30px;box-shadow:0 8px 32px rgba(10,89,247,.10);">
+          <div style="font-size:44px;font-weight:800;background:linear-gradient(145deg,#0A59F7,#7326FF);-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:14px;">02</div>
+          <h3 data-i18n="f2_t" style="margin:0 0 10px;font-size:21px;font-weight:700;color:#191919;">聚焦 Focus</h3>
+          <p data-i18n="f2_d" style="margin:0;font-size:15px;color:#667085;line-height:1.8;">对可疑时刻提高帧率与分辨率，专项提示词审问，成本随候选数伸缩。</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:24px;padding:34px 30px;box-shadow:0 8px 32px rgba(10,89,247,.10);">
+          <div style="font-size:44px;font-weight:800;background:linear-gradient(145deg,#0A59F7,#7326FF);-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:14px;">03</div>
+          <h3 data-i18n="f3_t" style="margin:0 0 10px;font-size:21px;font-weight:700;color:#191919;">验证 Verify</h3>
+          <p data-i18n="f3_d" style="margin:0;font-size:15px;color:#667085;line-height:1.8;">连续性校验与零 token 定量测量收口，对照实验证明配置有效后再定型。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 行业场景包 ===== -->
+  <section style="width:1440px;padding:80px 64px;box-sizing:border-box;background:#FFFFFF;">
+    <div style="max-width:1200px;margin:0 auto;text-align:center;">
+      <h2 data-i18n="scene_title" style="margin:0 0 12px;font-size:34px;font-weight:700;color:#191919;">行业场景包，即插即用</h2>
+      <p data-i18n="scene_sub" style="margin:0 0 36px;font-size:16px;color:#667085;">引擎领域无关，切换场景包即可适配不同摄像头语境。</p>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;justify-content:center;">
+        <span data-i18n="s1" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">交通</span>
+        <span data-i18n="s2" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">政务城市治理</span>
+        <span data-i18n="s3" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">工地</span>
+        <span data-i18n="s4" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">校园</span>
+        <span data-i18n="s5" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">医疗</span>
+        <span data-i18n="s6" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">消防</span>
+        <span data-i18n="s7" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">园区仓储</span>
+        <span data-i18n="s8" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">零售</span>
+        <span data-i18n="s9" style="font-size:15px;color:#3A3F4A;background:#F4F7FC;border:1px solid #E3E8F2;border-radius:999px;padding:10px 22px;">能源</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== CTA ===== -->
+  <section style="width:1440px;padding:0 64px 88px;box-sizing:border-box;background:#FFFFFF;">
+    <div style="max-width:1200px;margin:0 auto;border-radius:28px;padding:72px 64px;text-align:center;background:linear-gradient(145deg,#0A59F7 0%,#7326FF 100%);box-shadow:0 20px 60px rgba(10,89,247,.28);">
+      <h2 data-i18n="cta_title" style="margin:0 0 14px;font-size:36px;font-weight:700;color:#FFFFFF;">让每一路画面都被看见</h2>
+      <p data-i18n="cta_sub" style="margin:0 0 32px;font-size:17px;color:rgba(255,255,255,.85);">多用户 Web 控制台，也可通过 OpenAPI 嵌入自有系统。</p>
+      <button data-i18n="cta_btn" style="font-family:inherit;font-size:16px;font-weight:700;color:#0A59F7;background:#FFFFFF;border:none;border-radius:8px;padding:14px 34px;cursor:pointer;">开始第一次分析</button>
+    </div>
+  </section>
+
+  <!-- ===== 页脚 ===== -->
+  <footer style="width:1440px;padding:36px 64px;border-top:1px solid #ECEEF3;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="Panoptes" style="height:26px;width:auto;">
+    </div>
+    <div data-i18n="foot" style="font-size:13px;color:#8A90A0;">九问百目 Panoptes · AI 视频异常事件分析平台 · 百目所视，纤毫毕现</div>
+  </footer>
+
+  <div data-canvas-bottom-safe-area="60" style="height:60px;"></div>
+</main>
+
+<script>
+const I18N = {
+  zh: {
+    nav_cap:"产品能力",nav_flow:"分析流程",nav_scene:"行业场景",nav_api:"开放 API",cta_start:"开始分析",
+    hero_badge:"AI 视频异常事件分析平台",hero_title_cn:"九问百目",
+    hero_sub:"百目所视，纤毫毕现。主动巡检每一路画面，定位异常事件并生成可追溯证据链。",
+    hero_slogan:"A hundred eyes on every frame.",hero_primary:"提交分析任务",hero_secondary:"以文搜视频",hero_ghost:"查看 API",
+    cap_title:"四个入口，一致的任务与检索体验",cap_sub:"从视频、文本、图像、片段任意起点进入，平台统一完成感知、审问与验证。",
+    c1_t:"提交分析任务",c1_d:"上传视频并附自然语言要求，输出事件 JSON、AR 标注视频与证据链报告。",
+    c2_t:"以文搜视频",c2_d:"用自然语言描述画面，返回带时刻戳、缩略图与相似度的命中片段列表。",
+    c3_t:"以图搜视频",c3_d:"上传截图或照片，匹配视觉相似片段与语义相关事件。",
+    c4_t:"以视频搜视频",c4_d:"上传一段片段，做同源比对与事件模式比对，检索相似事件场景。",
+    flow_title:"识别 – 聚焦 – 验证",flow_sub:"通用多阶段方法论，领域无关，靠行业场景包扩展到不同摄像头场景。",
+    f1_t:"识别 Detect",f1_d:"广域初筛，多路信号并行，免费信号只产候选与佐证，不做事件定性。",
+    f2_t:"聚焦 Focus",f2_d:"对可疑时刻提高帧率与分辨率，专项提示词审问，成本随候选数伸缩。",
+    f3_t:"验证 Verify",f3_d:"连续性校验与零 token 定量测量收口，对照实验证明配置有效后再定型。",
+    scene_title:"行业场景包，即插即用",scene_sub:"引擎领域无关，切换场景包即可适配不同摄像头语境。",
+    s1:"交通",s2:"政务城市治理",s3:"工地",s4:"校园",s5:"医疗",s6:"消防",s7:"园区仓储",s8:"零售",s9:"能源",
+    cta_title:"让每一路画面都被看见",cta_sub:"多用户 Web 控制台，也可通过 OpenAPI 嵌入自有系统。",cta_btn:"开始第一次分析",
+    foot:"九问百目 Panoptes · AI 视频异常事件分析平台 · 百目所视，纤毫毕现"
+  },
+  en: {
+    nav_cap:"Capabilities",nav_flow:"Workflow",nav_scene:"Scenarios",nav_api:"Open API",cta_start:"Start Analysis",
+    hero_badge:"AI Video Anomaly Event Analysis Platform",hero_title_cn:"Panoptes",
+    hero_sub:"A hundred eyes on every frame. Proactively patrol every feed, localize anomalies, and build an auditable evidence chain.",
+    hero_slogan:"A hundred eyes on every frame.",hero_primary:"Submit a Task",hero_secondary:"Search by Text",hero_ghost:"View API",
+    cap_title:"Four entries, one unified task & search experience",cap_sub:"Start from video, text, image, or a clip — the platform handles perception, interrogation, and verification.",
+    c1_t:"Submit a Task",c1_d:"Upload a video with a natural-language request; get event JSON, AR-annotated video, and an evidence-chain report.",
+    c2_t:"Search by Text",c2_d:"Describe the scene in natural language; get matched clips with timestamps, thumbnails, and similarity.",
+    c3_t:"Search by Image",c3_d:"Upload a screenshot or photo to match visually similar clips and semantically related events.",
+    c4_t:"Search by Video",c4_d:"Upload a clip for source matching and event-pattern comparison to retrieve similar incidents.",
+    flow_title:"Detect – Focus – Verify",flow_sub:"A domain-agnostic, multi-stage methodology extended to camera contexts via scenario packs.",
+    f1_t:"Detect",f1_d:"Broad triage with parallel signals; cheap signals yield only candidates and evidence, never a verdict.",
+    f2_t:"Focus",f2_d:"Raise frame rate and resolution on suspect moments; interrogate with specialized prompts; cost scales with candidates.",
+    f3_t:"Verify",f3_d:"Continuity checks and zero-token quantitative measurement close the case; validate against controls before finalizing.",
+    scene_title:"Plug-in scenario packs",scene_sub:"The engine is domain-agnostic; switch packs to fit different camera contexts.",
+    s1:"Traffic",s2:"Urban Governance",s3:"Construction",s4:"Campus",s5:"Healthcare",s6:"Fire Safety",s7:"Parking / Warehouse",s8:"Retail",s9:"Energy",
+    cta_title:"Every feed deserves to be watched",cta_sub:"Multi-user web console, or embed via OpenAPI into your own systems.",cta_btn:"Run your first analysis",
+    foot:"Panoptes · AI Video Anomaly Event Analysis Platform · A hundred eyes on every frame."
+  }
+};
+function setLang(l){
+  document.documentElement.lang=l;
+  document.querySelectorAll('[data-i18n]').forEach(function(el){
+    var k=el.getAttribute('data-i18n');
+    if(I18N[l][k]!==undefined){ el.textContent=I18N[l][k]; }
+  });
+  var b=document.getElementById('langBtn');
+  b.textContent = l==='en' ? 'EN / 中文' : '中文 / EN';
+}
+</script>
+</body>
+</html>

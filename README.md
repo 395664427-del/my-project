@@ -16,21 +16,84 @@
 - 完整方案文档：[docs/视频异常事件分析Agent平台方案.md](docs/视频异常事件分析Agent平台方案.md)（**v1.2**：BS 平台形态 / 识别-聚焦-验证范式 / 升级阶梯 L0-L4 / 场景包+行业全景 / 重叠≠接触教训 / 时延预算）
 - 架构图：[docs/diagrams/platform-architecture.html](docs/diagrams/platform-architecture.html) · 流程图：[docs/diagrams/agent-analysis-workflow.html](docs/diagrams/agent-analysis-workflow.html)
 - 品牌视觉 / Logo 定稿：[docs/branding/品牌视觉-Logo.md](docs/branding/品牌视觉-Logo.md)（「盾中之眼」浅 SaaS 蓝白 / 深 MetroGuard 成对，含透明底、独立图形标与 light/dark 自动切换用法，资产在 `docs/branding/assets/`）
+- 界面视觉：[docs/design/界面视觉规范-openJiuwen风格.md](docs/design/界面视觉规范-openJiuwen风格.md)（对标 openJiuwen 蓝紫配色/字体/组件 token）· 门户首页原型 `docs/design/portal-prototype.html`（默认中文可切英文）
+- 视觉体系系统分析：[docs/design/视觉体系系统分析-openJiuwen与华为系.md](docs/design/视觉体系系统分析-openJiuwen与华为系.md)（openJiuwen 全站实测 + 华为云对照 + HarmonyOS 规范溯源，含色彩/字体/组件/布局/质感与 Panoptes 适配映射）
+- 控制台工作台设计原型（SDD 留痕）：[specs/005-command-center/design/design.md](specs/005-command-center/design/design.md)（首屏布局分区 + openJiuwen token 映射 + US/FR 需求映射 + 设计图，原型副本与截图同目录）
 - 方法论原型：`~/Desktop/AIVIDEOTEST`（5 段真实事故视频的完整分析实战，jilin 两次低速碰撞的定位过程是核心方法论来源）
 
 ## 目录结构
 
 ```
 AIVideoPlatform/
-├── docs/                     # 方案文档 + 架构/流程图（archify 源 JSON 可改后重新生成）
+├── .specify/                 # ★ Spec Kit：宪法、模板、脚本（SDD 骨架）
+├── .zcode/skills/speckit-*   # ★ 用 $speckit-* 调用的 SDD 技能（zcode 集成）
+├── specs/                    # ★ 规格库：00N = MN（见 specs/README.md 路线图）
+│   ├── 001-pipeline-engine/  #   M1 深析引擎（Opsis P0-P6）——开发中
+│   └── 002..006-*/           #   M2-M6 规格（plan/tasks 按 spec-kit 纪律在动手前生成）
+├── src/panoptes/             # ★ 实现：models / media / signals / llm / prompts / pipeline / scenario / i18n
+├── tests/                    # 单元（L0/L4 确定性）+ 集成（桩客户端，零 token）
+├── eval/                     # 种子评测集：videos/（git-lfs）+ seed/gt_v2.yaml
+├── legacy/aivideotest/       # 冻结的方法论原型脚本（M1 重构来源，含重构纪律）
+├── docs/                     # 方案文档 + 架构/流程图 + 品牌视觉 + 界面视觉规范
 ├── notes/                    # 调研笔记、精读笔记
-├── references/               # 对标项目与论文（只读借鉴，不修改）
-│   ├── PANDA/                # NUS Show Lab, NeurIPS 2025 ⚠️ 代码未放出，见 papers/ 论文
-│   ├── SeeUnsafe/            # NYU ai4ce，交通事故事故分析（GroundingDINO+SAM+GPT-4o）
-│   ├── ai_video_stream/      # 工程形态参考：关键帧去冗余→VLM→告警→摘要→推送
-│   └── papers/               # PANDA 论文、Cascading Multi-Agent VAD 论文 PDF
-└── (后续) src/ eval/ scenarios/   # M1 起创建
+└── references/               # 第三方对标项目（只读；不入库，来源见 SOURCES.md）
 ```
+
+## 开发方式：Spec-Driven Development
+
+本仓库使用 **GitHub Spec Kit**。规格先行、代码随后；宪法（[`.specify/memory/constitution.md`](.specify/memory/constitution.md)）是不可协商条款，8 条原则涵盖证据链优先、免费信号先行、通用模型优先、双语完备、诚实降级、对照组与回归、场景包边界、凭证纪律。
+
+```bash
+# 在 ZCode 里按顺序使用（$ 前缀）
+$speckit-specify    # 写需求（用户故事 + FR + SC）
+$speckit-clarify    # 可选：消歧
+$speckit-plan       # 出实现方案（含 Constitution Check 逐条对齐）
+$speckit-tasks      # 拆任务
+$speckit-analyze    # 可选：交叉一致性检查
+$speckit-implement  # 执行
+```
+
+引擎怎么跑（M1 形态为 CLI）：
+
+```bash
+uv venv .venv --python 3.13 && uv pip install --python .venv/bin/python -e ".[dev]"
+.venv/bin/python -m panoptes.cli doctor    # 环境自检（ffmpeg/依赖/凭证/双语，不显示凭证内容）
+.venv/bin/python -m panoptes.cli packs     # 场景包一览
+.venv/bin/python -m panoptes.cli audit     # 双语缺翻检测（应报 0）
+.venv/bin/python -m panoptes.cli analyze eval/videos/jilin_tonghua_rear_end.mp4 \
+    --concern "分析有没有交通事故" --lang zh
+```
+
+> ⚠️ `analyze` 会调用真实模型网关并**产生费用**（42.6s 视频全流程 ≈30 次调用，实测参考见方案文档 §8）。
+> 想先零成本验证链路：`pytest tests/integration`（桩客户端，不消耗 token）。
+
+## 路线（详见方案文档 §9）
+
+| 里程碑 | 内容 | 状态 |
+|--------|------|------|
+| **M1** 引擎 PoC | Opsis P0-P6 管线 + T1-T8 工具 + 免费信号 L0/L4 + 预算断路器（CLI） | 🚧 **开发中**：spec/plan/tasks + 管线端到端跑通 |
+| M2 | openjiuwen agent 化：Opsis/Skopos 注册，衔接 Aletheia 第二意见与 Noesis 报告 | 规格就绪 |
+| M3 | BS 平台骨架：FastAPI 网关（JWT 多用户 + API Key 配额审计）+ 队列 + 对象存储 + docker compose | 规格就绪 |
+| M4 | 检索子系统：跨模态索引 + 以文/图/视频搜视频 + 误报记忆降权 | 规格就绪 |
+| M5 | 指挥中心前台：检索首屏 / 任务时间线 / 场景包工作台 / 地图-时间轴双视图 + 双语 | 规格就绪 + 界面设计原型 |
+| M6 | 评测回归 + 场景包扩展：eval_harness（gt_v2）+ 扶梯/政务两个新包 | 规格就绪 |
+
+> 与旧版路线（"M2 服务化 → M3 AR 渲染 → M4 前端 → M5 评测"）的差异：编号已按设计文档 **v1.2 §9** 对齐（M2=agent 化、M3=平台骨架、M4=检索、M5=前台、M6=评测回归）。
+
+### M1 当前能力与已知边界（诚实登记，不掩盖）
+
+**已实现**：P0 体检与策略分档 · L0 帧差突变榜（全片 100% 覆盖、零 token）· SSIM 关键帧去冗（默认开启，实测 50→9-12 帧）· 含强制对照窗的滑窗初筛 · V-gap 聚焦审问与 Gap 触发器升档 · P3 连续校验（消除时序伪影，含矛盾登记）· P4 定量测量（模板匹配 + 相位相关 + 间隙扫描，与 P3 并行）· AR 标注视频 + contact sheet · 六章证据链报告（中英双语）· 预算断路器与固定降级链 · 结果缓存。
+
+**已定型的实现事实（核验过，与文档表述有出入）**：
+- 种子集 5 段视频的容器时长与 `帧数/fps` **完全一致**（差异 0.000s）——设计文档教训 9 的 "30.1s vs 28.6s" 是**内容覆盖时刻**（21.3s 后篷布遮挡），不是元数据缺口。
+- legacy 脚本里**没有**帧差/SSIM/模板匹配/相位相关的实现（只留下当时的结果常量），L0/L4 是从零实现并重新基线的：在 jilin 上复核，设计文档点名的四个突变时刻在原始帧差榜上的排名为 1/3/4/20。
+- `legacy` 脚本内联 GT 把 motorcycle 记在 24-30s，与权威 `gt_v2` 的 2.0-4.5s 冲突——**以 gt_v2 为唯一评测口径**。
+
+**尚未完成 / 边界**：
+- **真实模型端到端效果验证（种子集 5 段回归）尚未运行**——需确认费用后再执行；L0/L4 与全链路已用合成视频 + 桩客户端验证（86 项测试通过）。
+- 长视频（>10min）的完整分段分析与时间线合并未实现（P0 只给分段策略决策）。
+- 场景包只有交通包一个实例；扶梯/政务包与"通用事件原语"机制属 M6。
+- 目标框来自 L4 模板匹配跟踪（本平台不使用专用检测模型），不是检测器输出。
 
 ## 对标项目与借鉴点
 
@@ -49,23 +112,18 @@ AIVideoPlatform/
 4. **场景包机制**（交通/扶梯/养老各一包：事件清单+提示词版本+GT 回归集）；
 5. 国产大模型直连（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）。
 
-## 实现载体（2026-10-19 决策）
+## 实现载体（2026-10-19 决策，v1.3 修订）
 
-**不另起代码库。** 桌面上的 `AgenticVideoPlatfrom`（CityGuard）就是本平台的底座——edge-to-center 架构、openjiuwen 多 agent 中心、Verifier 二次意见、eval 评测契约均已就绪，完成度远超 references/ 里的全部对标项目。增强清单：
+**本仓库承载方案文档 + SDD 规格 + M1 引擎实现**；CityGuard（`~/Desktop/AgenticVideoPlatfrom`）作为 openjiuwen 运行时与组件的**参考底座**（M2 起对接，按 spec 002 的装配契约挂载，不作为本仓库的运行时依赖）：
 
-1. **离线深分析管线 P0-P6** → 实现为 center 上第 6 个 openjiuwen agent（**Opsis**，ὄψις·「视」，百目之眼）：管线骨架确定、分支决策（升级复核/否决/降级）交给 ReAct 循环，P0-P6 各阶段注册为 tool（与现有 `TOOL_SPECS` 同款方式），确定性兜底路径保留（符合其 honesty contract）
-2. **定量测量工具**（模板匹配位移/相位相关/间隙归零）→ 注册为 Opsis 的零 token tool
-3. **AR 标注渲染器** → 交付物生成 tool（标注视频+关键帧 contact sheet）
-4. **证据链事件 schema** → Verifier/Opsis 输出升级（帧+测量值+模型原话+置信度+人工复核建议）
-5. **低速接触场景 + 困难样本回归** → `scenarios.py` 扩展（extend, never rename）+ AIVIDEOTEST gt_v2 五段并入 `validation_labels.yaml`
-6. **场景包机制** → 逆行、抛洒物等新场景按 wire format 规则扩展
+1. **离线深分析管线 P0-P6** → 已在 `src/panoptes/` 实现为独立可测的引擎；M2 再把它注册为中心上的 Opsis agent（`TOOL_SPECS`/`ROLE_TOOLS` 同款方式），确定性兜底路径保留（符合其 honesty contract）
+2. **定量测量工具**（模板匹配位移/相位相关/间隙归零）→ 已实现为 `signals/` 零 token 模块，M2 注册为 Opsis 的零 token tool
+3. **AR 标注渲染器** → 已实现为交付物生成模块（标注视频 + 关键帧 contact sheet）
+4. **证据链事件 schema** → 已定型为 `models/evidence.py` 三元组 + `contracts/event.schema.json`
+5. **低速接触场景 + 困难样本回归** → `eval/seed/gt_v2.yaml` 已并入 AIVIDEOTEST 5 段（含 jilin 负转正的修订史）；场景包按 `extend, never rename` 扩展
+6. **场景包机制** → 已实现为 `scenario/`（交通包实例就绪；扶梯/政务包属 M6）
 
-本仓库保留为：方案文档、调研笔记、精读笔记、评测种子。开工时按 CityGuard 的 spec-kit 惯例把方案落为 `specs/` 规格。
-
-## 路线（详见方案文档 §9）
-
-- **M1 CLI PoC**：把 AIVIDEOTEST 的 `validate_balanced.py`（滑窗）+ `interrogate_spikes.py`（专项审问）重构为 P0-P6 管线，种子集 = AIVIDEOTEST 5 段视频（gt_v2），验收：jilin 两事件至少检出 1 起
-- M2 服务化（FastAPI + 队列 + 存储）→ M3 AR 标注渲染器 → M4 Web 前端 → M5 评测回归 + 场景包
+> v1.2 的"不另起代码库"决策已在 v1.3 修订为"本仓库实现 + CityGuard 作参考底座"。原因：v1.2 的产品定位（BS 平台 + 新前台 + API 网关 + 新管线）与 CityGuard 的原型形态差异已大到"改它不如按规格新建"，而 CityGuard 中真正可复用的部分（openjiuwen 运行时模式、embedding 服务、场景 id 词表）通过 spec 002 的装配契约对接，比直接改写更可控。
 
 ## 精读笔记约定
 
