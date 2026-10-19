@@ -284,7 +284,13 @@ def upsert_model_config(db: Database, *, scope: str, owner_id: str = "", preset:
 
 
 def list_config_history(db: Database, scope: str, owner_id: str = "", *, limit: int = 10) -> list[dict]:
-    """历史版本（**不含密钥内容**：只回掩码与元数据）。"""
+    """历史版本（**不含密钥内容**：只回掩码与元数据）。
+
+    `is_current` = "内容与当前生效配置一致"。为什么它有用：恢复某历史版本后，那条记录**不会**从
+    历史里消失（我们不删用户数据），此时界面上必须能看出"这一版就是现在在用的"，
+    否则用户会以为恢复没生效。判据是内容比对（密钥密文 + 网关 + 模型），不是"最后一条"。
+    """
+    current = get_model_config(db, scope, owner_id) or {}
     rows = db.query(
         "SELECT * FROM model_config_history WHERE scope = ? AND owner_id = ?"
         " ORDER BY saved_at DESC, id DESC LIMIT ?", (scope, owner_id, int(limit)))
@@ -294,6 +300,10 @@ def list_config_history(db: Database, scope: str, owner_id: str = "", *, limit: 
         d["models"] = loads(d.pop("models_json", "[]"), [])
         # 先记下"这一版有没有密钥"，再把密文摘掉：接口只需要知道**有没有**，不需要内容
         d["has_key"] = bool(d.get("api_key_enc"))
+        d["is_current"] = bool(current) and all(
+            (d.get(k) or "") == (current.get(k) or "")
+            for k in ("api_key_enc", "base_url", "fast_model", "strong_model", "preset")
+        ) and list(d.get("models") or []) == list(current.get("models") or [])
         d.pop("api_key_enc", None)
         out.append(d)
     return out

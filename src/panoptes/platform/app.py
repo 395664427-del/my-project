@@ -1095,13 +1095,27 @@ def _masked_config(row: dict | None) -> dict | None:
 def _user_vault(settings: PlatformSettings, db: Database, box: SecretBox, user_id: str,
                 row: dict | None) -> dict:
     """"我的密钥是怎么存的"——接口只给**事实**，页面照着说清楚（不解释成营销话术）。"""
-    readable = True
+    readable, readable_reason = True, ""
     if row and row.get("api_key_enc"):
+        # 先看密钥文件在不在，再试解密：这样能区分"从未有过密钥文件"与"密钥文件被换过"——
+        # 两种原因给用户的下一步不同（前者要重填，后者要重填 + 找回备份）。
+        existed = settings.secret_key_path.exists()
         try:
             box.decrypt(row["api_key_enc"])
         except SecretBoxError:
             readable = False
+            # 注：`SecretBox` 在密钥文件缺失时会**顺手生成**一个，所以"缺失"只在第一次读得到；
+            # 之后同一条配置会报 key_file_changed——这不影响结论（都要重填），只是原因更保守。
+            readable_reason = "key_file_missing" if not existed else "key_file_changed"
     owner = repo.get_user(db, user_id) or {}
+    actor_id = (row or {}).get("updated_by", "")
+    if actor_id == "cli":
+        saved_by = "命令行"          # CLI 写入，没有对应账号
+    elif actor_id:
+        actor = repo.get_user(db, actor_id)
+        saved_by = actor.get("username", "") if actor else actor_id
+    else:
+        saved_by = owner.get("username", "") if row else ""
     return {
         "encrypted": True,
         "scheme": "Fernet(AES-128-CBC+HMAC)",
@@ -1109,8 +1123,10 @@ def _user_vault(settings: PlatformSettings, db: Database, box: SecretBox, user_i
         "key_file": _rel_key_file(settings),
         "key_fingerprint": vault.fingerprint(settings.secret_key_path),
         "saved_at": (row or {}).get("updated_at", ""),
-        "saved_by": owner.get("username", "") if row else "",
+        "saved_by": saved_by,                     # 最后保存者（管理员代改时就是管理员）
+        "owner": owner.get("username", ""),       # 这份配置属于谁
         "readable": readable,
+        "readable_reason": readable_reason,
         "restore_supported": True,
         "history": repo.list_config_history(db, "user", user_id, limit=10),
     }

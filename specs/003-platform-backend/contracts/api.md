@@ -181,13 +181,18 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 "vault": {
   "encrypted": true, "scheme": "Fernet(AES-128-CBC+HMAC)", "scope": "per-user",
   "key_file": "var/secret.key", "key_fingerprint": "ae5a55bd",
-  "saved_at": "2026-10-20T04:11:02+07:00", "saved_by": "jamespang",
-  "readable": true,                 // false = 加密密钥文件被换过/丢失，已存密钥无法解密（要重填）
+  "saved_at": "2026-10-20T04:11:02+07:00", "saved_by": "jamespang", "owner": "jamespang",
+  "readable": true,                 // false = 已存密钥无法解密（要重填）
+  "readable_reason": "",            // "" | key_file_missing | key_file_changed（给用户看的原因，别猜）
   "restore_supported": true,
   "history": [{"id":"mch_ab12","saved_at":"...","label":"火山方舟（火山云）",
                "fast_model":"…","strong_model":"…","has_key":true,"api_key_hint":"••••1234",
                "is_current":false, "models":[…]}]
 }
+```
+
+- `saved_by` = **最后保存者**（管理员代改时就是管理员），`owner` = 配置属主，两者可能不同；
+- `is_current` = 内容与当前生效配置一致（恢复旧版本后那一条仍在历史里且标记为当前，因为平台不删用户数据）。
 ```
 
 | 方法 | 路径 | 说明 |

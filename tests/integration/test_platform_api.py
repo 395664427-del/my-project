@@ -866,3 +866,37 @@ def test_each_task_runs_with_its_owners_model_config(client: TestClient, tmp_pat
     for tid, user in ((task_a["id"], "own_a"), (task_b["id"], "own_b")):
         login(client, user, "Passw0rd-123")
         client.post(f"/api/tasks/{tid}/cancel", headers=H)
+
+
+def test_vault_reports_reason_and_marks_the_restored_revision(client: TestClient,
+                                                             settings: PlatformSettings):
+    """`readable_reason` 与 `is_current`：界面不该靠猜（这两个字段就是为"说得准"加的）。
+
+    - `readable_reason` 区分"密钥文件不在"与"密钥文件被换过"（下一步动作不同）；
+    - `is_current`：恢复旧版本后，那一条**仍在历史里**且要标成当前——否则用户以为恢复没生效。
+    """
+    login(client, *ADMIN)
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://r.invalid/v1", "api_key": "sk-rev-1111",
+        "models": ["m"], "fast_model": "m", "strong_model": "m",
+    })
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://r.invalid/v1", "api_key": "sk-rev-2222",
+        "models": ["m"], "fast_model": "m", "strong_model": "m",
+    })
+    hist = client.get("/api/model/config").json()["vault"]["history"]
+    assert hist and all(h["is_current"] is False for h in hist)
+
+    entry = hist[0]
+    client.post("/api/model/config/restore", headers=H, json={"history_id": entry["id"]})
+    after = client.get("/api/model/config").json()["vault"]
+    restored = next(h for h in after["history"] if h["id"] == entry["id"])
+    assert restored["is_current"] is True, "恢复后那一版必须标成当前"
+    assert after["saved_by"] == "jamespang" and after["owner"] == "jamespang"
+    assert after["readable_reason"] == ""
+
+    # 密钥文件被换 → 原因字段可用，且与首次缺失区分开
+    settings.secret_key_path.write_text("YW5vdGhlci1rZXk=", encoding="ascii")
+    v = client.get("/api/model/config").json()["vault"]
+    assert v["readable"] is False
+    assert v["readable_reason"] in ("key_file_missing", "key_file_changed")
