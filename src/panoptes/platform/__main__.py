@@ -6,6 +6,7 @@
     create-user               增设用户（管理员用；口令直接给，不走邮件邀请）
     reset-password            重置某用户口令
     list-users                列出用户与租户
+    import-local-model        把本机 Kimi Code CLI 网关写为**系统默认模型**（加密入库）
 """
 
 from __future__ import annotations
@@ -40,6 +41,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("list-users", help="列出用户")
 
+    im = sub.add_parser("import-local-model",
+                        help="把本机 Kimi Code CLI / 环境变量里的网关写为系统默认模型（加密入库）")
+    im.add_argument("--fast-model", default="deepseek-v4.1-flash")
+    im.add_argument("--strong-model", default="glm-5.3-flash")
+
     args = p.parse_args(argv)
     settings = get_settings()
 
@@ -50,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 其余子命令都要用到库
     from .db import Database
-    from .secrets import SecretBox
+    from .secrets import SecretBox, mask
     from . import repo
 
     db = Database(settings.db_path)
@@ -95,6 +101,32 @@ def main(argv: list[str] | None = None) -> int:
         repo.audit(db, action="admin_user_update", actor="cli", tenant_id=user["tenant_id"],
                    target=user["id"], detail="重置口令（命令行）")
         print("✔ 已重置口令；该用户此前签发的令牌已立即失效（token_epoch 已递增）")
+        return 0
+    if args.cmd == "import-local-model":
+        from . import modelconfig
+
+        local = modelconfig._from_local(settings, "zh")
+        if not local:
+            print("✘ 本机未发现可用的网关配置（可设 PANOPTES_GATEWAY_BASE_URL / _API_KEY 后重试）",
+                  file=sys.stderr)
+            return 1
+        preset = modelconfig.PRESET_BY_ID.get("huoshan", {})
+        row = repo.upsert_model_config(
+            db, scope="system", owner_id="", preset="huoshan",
+            label=preset.get("label_zh", "火山方舟"), kind="openai",
+            base_url=local.base_url, api_key_enc=box.encrypt(local.api_key),
+            api_key_hint=mask(local.api_key),
+            models=[m["id"] for m in preset.get("models", [])],
+            fast_model=args.fast_model, strong_model=args.strong_model, updated_by="cli",
+        )
+        repo.audit(db, action="model_config_import_local", actor="cli", target=row["id"],
+                   detail=f"source={local.preset} base_url={local.base_url}（命令行）")
+        print(f"✔ 系统默认模型已写入：{row['label']} · {row['fast_model']} / {row['strong_model']}")
+        print(f"  网关 {row['base_url']}")
+        print(f"  凭证已加密入库（{row['api_key_hint']}，密钥文件 0600）；未登录用户将默认使用它。")
+        print("  提示：这会把本机 CLI 的网关凭证**复制一份**到平台库（加密）。"
+              "想改为「只在运行时用环境变量」，就删掉这条系统配置："
+              "前台「系统管理 → 系统模型 → 清空」，或直接删库中 model_configs 里 scope='system' 的行。")
         return 0
     if args.cmd == "list-users":
         rows = repo.list_users(db)

@@ -173,25 +173,51 @@ def main() -> int:
             problems.append("[登出] 顶栏没有退出按钮（api 模式下应当有）")
         fresh()
 
-        # ---- 英文视角（截图留痕） ----
+        # ---- 英文视角 ----
+        # 步骤必须严格：①登录页上先切 EN（写 localStorage）→ ②此时登录 → ③**直接打开**目标页截图。
+        # 早先的写法是登录后再点 #btnLang，结果把界面从 EN 切回了 zh，截出一张"英文"截图——
+        # 所以这里加了断言：英文模式下 #view 里不得出现 CJK 字符，截图前就把错抓出来。
+        def assert_lang(want: str, where: str):
+            """英文模式下**界面文字**不得是中文。
+
+            只对"界面 chrome"下硬断言（左导航 + 顶栏标题）：页面里出现中文**数据**是正常的
+            （租户名「九问百目」、服务商标签「火山方舟」都是用户数据与配置值，不是缺翻）。
+            数据区的 CJK 单独列出来供人核对，不算失败。
+            """
+            got = page.evaluate("document.documentElement.lang")
+            chrome = " ".join(
+                page.inner_text(sel) for sel in (".nav", "#shellTitle")
+                if page.locator(sel).count()
+            )
+            body = page.inner_text("#view") if page.locator("#view").count() else page.inner_text("#app")
+            cjk = lambda txt: [ch for ch in txt if "\u4e00" <= ch <= "\u9fff"]
+            if want == "en" and (cjk(chrome) or not got.startswith("en")):
+                problems.append(f"[英文视角] {where} 导航/标题仍是中文（lang={got}）：{chrome[:80]!r}")
+            if want == "zh" and cjk(chrome) == [] and got.startswith("en"):
+                problems.append(f"[中文视角] {where} 导航/标题不是中文（lang={got}）")
+            if want == "en" and cjk(body):
+                print(f"  · 提示：{where} 数据区含 {len(cjk(body))} 个中文字符"
+                      f"（多为租户名/配置标签等数据，非缺翻）")
+
         hook()
         page.goto(f"{base}/web/login.html", wait_until="load")
-        page.wait_for_timeout(700)
+        page.wait_for_timeout(800)
         if page.locator("#langSwitch").count():
             page.click("#langSwitch")
             page.wait_for_timeout(800)
-            page.screenshot(path=str(shots / "web-login-en.png"), full_page=True)
-        fresh()
-        page.goto(f"{base}/web/login.html?next=models.html", wait_until="load")
-        page.wait_for_selector("#f-account", timeout=10000)
+        page.screenshot(path=str(shots / "web-login-en.png"), full_page=True)
         page.fill("#f-account", args.user)
         page.fill("#f-password", args.password)
         page.click("button[type=submit]")
-        page.wait_for_timeout(2500)
-        if page.locator("#btnLang").count():
-            page.click("#btnLang")
-            page.wait_for_timeout(1200)
-        page.screenshot(path=str(shots / "web-models-en.png"), full_page=True)
+        page.wait_for_timeout(3000)
+        # 直接开目标页（会话在 Cookie 里），不再切语言开关
+        for path, shot_name in (("models.html", "web-models-en.png"),
+                                ("admin.html", "web-admin-en.png")):
+            page.goto(f"{base}/web/{path}", wait_until="load")
+            page.wait_for_timeout(1800)
+            assert_lang("en", path)
+            page.screenshot(path=str(shots / shot_name), full_page=True)
+            fresh()
         browser.close()
 
     print("#SMOKE_JSON " + json.dumps({"rows": rows, "problems": problems,

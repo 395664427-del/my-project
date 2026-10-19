@@ -42,7 +42,8 @@ registerDict({
     "settings.data.reprobe": "重新探测",
     "settings.data.probing": "探测中…",
     "settings.data.done": "已重新探测数据面并重挂当前页。",
-    "settings.data.note": "数据面是只读预览服务（<span class=\"mono\">web/server.py</span>）；003 后端就位后由 api.js 这层适配单点替换，页面不动。",
+    "settings.data.note": "数据面是只读预览服务（<span class=\"mono\">web/server.py</span>）：直接读 runs/ 产物，无登录与权限判定。",
+    "settings.data.notePlatform": "数据面是<b>平台后端</b>（FastAPI）：本页的账号、视频、任务、模型配置都由它提供，并按租户隔离。",
     "settings.data.taskErr": "任务列表拉取失败：{v}",
     "settings.srcNotes": "数据源说明（数据面自报，原文，未翻译）",
     "settings.errors": "请求错误（原文）",
@@ -56,7 +57,7 @@ registerDict({
     "settings.display.readonly": "只读",
     "settings.display.note": "三项均为<b>只读</b>：暗色指挥中心版、密度与物理单位标定都依赖后续澄清（spec 注记；物理单位需 003/004 给出标定来源）。未定之前不摆开关、不显示未标定的 m / m·s⁻¹（宪法 Principle III）。",
     "settings.store.title": "本机偏好存储",
-    "settings.store.note": "下列键存在本机浏览器（<span class=\"mono\">localStorage</span>）；用户偏好的服务端契约由 003 定义，届时改为服务端持久化。",
+    "settings.store.note": "下列键存在本机浏览器（<span class=\"mono\">localStorage</span>）。<b>语言偏好</b>已改为服务端持久化（平台模式）；动效开关属界面偏好，刻意留在本机。",
     "settings.store.empty": "本机暂无偏好键（全部使用默认值）。",
     "settings.store.valEmpty": "（空）",
     "settings.audit.title": "界面自检",
@@ -96,7 +97,8 @@ registerDict({
     "settings.data.reprobe": "Re-probe",
     "settings.data.probing": "Probing…",
     "settings.data.done": "Re-probed the data plane and re-mounted this page.",
-    "settings.data.note": "The data plane is a read-only preview service (<span class=\"mono\">web/server.py</span>); when the 003 backend lands, api.js swaps it out in one place and no page changes.",
+    "settings.data.note": "The data plane is a read-only preview service (<span class=\"mono\">web/server.py</span>): it reads artifacts from runs/, with no login or authorization checks.",
+    "settings.data.notePlatform": "The data plane is the <b>platform backend</b> (FastAPI): it provides accounts, videos, tasks and model config for this page, isolated per tenant.",
     "settings.data.taskErr": "Task list request failed: {v}",
     "settings.srcNotes": "Data-source notes (verbatim from the data plane, untranslated)",
     "settings.errors": "Request errors (verbatim)",
@@ -110,7 +112,7 @@ registerDict({
     "settings.display.readonly": "Read-only",
     "settings.display.note": "All three are <b>read-only</b>: the dark command-centre theme, density and physical-unit calibration all await clarification (spec notes; physical units need a calibration source from 003/004). Until then: no switches and no uncalibrated m / m·s⁻¹ (Principle III).",
     "settings.store.title": "Local preference storage",
-    "settings.store.note": "These keys live in this browser (<span class=\"mono\">localStorage</span>); the server-side user-preference contract is defined by 003, and these will move there.",
+    "settings.store.note": "These keys live in this browser (<span class=\"mono\">localStorage</span>). The <b>language preference</b> is now persisted server-side (platform mode); the motion switch is a UI preference and deliberately stays local.",
     "settings.store.empty": "No local preference key yet (all defaults in use).",
     "settings.store.valEmpty": "(empty)",
     "settings.audit.title": "Interface self-check",
@@ -191,7 +193,7 @@ function dataCard(tasks, taskErr) {
       [t("settings.data.runs"), n === null ? `<span class="faint">${esc(t("common.none"))}</span>` : `<span class="num strong">${n}</span>`],
       [t("settings.data.updated"), Store.updatedAt ? `<span class="mono">${esc(Store.updatedAt)}</span>` : `<span class="faint">${esc(t("common.none"))}</span>`],
     ])}
-    <div class="hint" style="margin-top:10px;">${t("settings.data.note")}</div>
+    <div class="hint" style="margin-top:10px;">${t(Store.mode === "api" ? "settings.data.notePlatform" : "settings.data.note")}</div>
     ${diag}`,
   { right: `<button class="btn sm" id="reprobe">${icon("refresh", { size: 14 })}${esc(t("settings.data.reprobe"))}</button>` });
 }

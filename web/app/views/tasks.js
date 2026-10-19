@@ -27,6 +27,7 @@ registerDict({
     "tasks.l0Only": "仅免费信号",
     "tasks.empty": "还没有分析产物",
     "tasks.emptyHint": "先在命令行跑一次：panoptes scan <video>（零 token）或 panoptes analyze <video>",
+    "tasks.emptyHintPlatform": "到「提交分析」上传一段视频即可：扫描分析（scan）零 token、不需要模型；全流程分析（analyze）会调用模型并产生费用。",
     "tasks.sortHint": "按产物时间倒序",
     "tasks.spikesWindows": "{s} 突变 · {w} 窗",
     "tasks.refresh": "重新读取产物",
@@ -51,6 +52,7 @@ registerDict({
     "tasks.l0Only": "free signal only",
     "tasks.empty": "No analysis artifacts yet",
     "tasks.emptyHint": "Run once from the CLI: panoptes scan <video> (zero token) or panoptes analyze <video>",
+    "tasks.emptyHintPlatform": "Go to “Submit analysis” and upload a video: scan analysis costs zero tokens and needs no model; full analysis calls models and incurs cost.",
     "tasks.sortHint": "Newest artifact first",
     "tasks.spikesWindows": "{s} spikes · {w} windows",
     "tasks.refresh": "Re-read artifacts",
@@ -139,7 +141,8 @@ export async function view(ctx) {
           </tr></thead><tbody>${rows}</tbody></table>
           <div class="hint" style="margin-top:10px;">${esc(t("tasks.sortHint"))}</div>`
         : empty(esc(kw ? t("state.empty") : t("tasks.empty")),
-          esc(kw ? t("state.emptyHint") : t("tasks.emptyHint")), "table")}
+          kw ? esc(t("state.emptyHint"))
+             : esc(Store.mode === "api" ? t("tasks.emptyHintPlatform") : t("tasks.emptyHint")), "table")}
       `)}`;
 
     ctx.main.querySelectorAll("[data-f]").forEach((btn) => {

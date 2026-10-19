@@ -296,6 +296,13 @@ def public_view(r: Resolved) -> dict:
 # ---------------------------------------------------------------------------
 # 连通性自测
 # ---------------------------------------------------------------------------
+#: 已知不接受 `thinking` 字段的模型名（进程内记忆，避免每次自测都白试一次）
+_REJECTS_THINKING_RE = set()
+
+
+def _mentions_thinking(text: str) -> bool:
+    low = text.lower()
+    return any(h in text or h in low for h in ("思考", "thinking", "reasoning_effort"))
 def _probe_jpeg() -> str:
     """一张合成测试图（96×96、白底红圆），base64。
 
@@ -312,8 +319,15 @@ def _probe_jpeg() -> str:
 
 
 def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
-               timeout: float = 45.0) -> tuple[bool, str, str, float]:
-    """返回 `(ok, error_code_or_text, detail, latency_s)`。三种失败已分类，便于界面给准确建议。"""
+               timeout: float = 60.0, max_tokens: int = 512) -> tuple[bool, str, str, float, bool]:
+    """返回 `(ok, detail, error, latency_s, thinking_only)`。
+
+    三处都是实测校准出来的：
+    - **输出预算 512 而不是 16**：`glm-5.3-flash` 这类"始终思考"的模型会把小预算全花在
+      reasoning 上、正文为空——那是预算问题，不是故障；报成故障会把可用模型说成不可用；
+    - **`thinking` 字段按模型决定要不要带**：该模型对 `{"type":"disabled"}` 直接 400（错误码 1210）；
+    - **正文为空但 reasoning 非空 → 仍算连通**，但把"仅思考"如实标出来，不假装拿到了回答。
+    """
     url = base_url.rstrip("/") + "/chat/completions"
     content: list[dict] = []
     if with_image:
@@ -321,26 +335,38 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
                         "image_url": {"url": f"data:image/jpeg;base64,{_probe_jpeg()}"}})
     content.append({"type": "text", "text": "这张图里主要是什么颜色？只回答颜色。" if with_image else "回答 OK"})
     body = {"model": model, "messages": [{"role": "user", "content": content}],
-            "max_tokens": 16, "temperature": 0.0, "thinking": {"type": "disabled"}}
+            "max_tokens": max_tokens, "temperature": 0.0}
+    if model not in _REJECTS_THINKING_RE:
+        body["thinking"] = {"type": "disabled"}
     t0 = time.time()
     try:
         resp = requests.post(url, json=body, timeout=timeout,
                              headers={"Authorization": f"Bearer {api_key}"})
     except requests.exceptions.RequestException as exc:
-        return False, "model_unreachable", redact(str(exc))[:200], time.time() - t0
+        return False, "model_unreachable", redact(str(exc))[:200], time.time() - t0, False
     latency = time.time() - t0
     if resp.status_code in (401, 403):
-        return False, "model_auth_failed", f"HTTP {resp.status_code}", latency
+        return False, "model_auth_failed", f"HTTP {resp.status_code}", latency, False
+    if resp.status_code == 400 and "thinking" in body and _mentions_thinking(resp.text or ""):
+        # 该模型"始终思考"、不接受关闭开关：去掉字段立即重试，并记住这个模型
+        _REJECTS_THINKING_RE.add(model)
+        return _post_chat(base_url, api_key, model, with_image=with_image, timeout=timeout,
+                          max_tokens=max_tokens)
     if resp.status_code >= 400:
-        snippet = redact(resp.text or "")[:300]
-        return False, "http_error", f"HTTP {resp.status_code}: {snippet}", latency
+        return (False, "http_error", f"HTTP {resp.status_code}: {redact(resp.text or '')[:300]}",
+                latency, False)
     try:
-        text = ((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        choice = (resp.json().get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        text = (msg.get("content") or "").strip()
+        reasoning = (msg.get("reasoning_content") or "").strip()
     except ValueError:
-        return False, "http_error", "响应体不是 JSON", latency
-    if not text.strip():
-        return False, "http_error", "返回内容为空（可能是仅思考无正文）", latency
-    return True, text.strip()[:120], "", latency
+        return False, "http_error", "响应体不是 JSON", latency, False
+    if text:
+        return True, text[:120], "", latency, False
+    if reasoning:
+        return True, f"（仅思考无正文）{reasoning[-120:]}", "", latency, True
+    return False, "http_error", "返回内容为空", latency, False
 
 
 def probe(base_url: str, api_key: str, model: str) -> dict:
@@ -354,20 +380,19 @@ def probe(base_url: str, api_key: str, model: str) -> dict:
     if not api_key:
         return {"ok": False, "error_code": "model_auth_failed", "error": "缺少 API Key"}
 
-    ok, detail, err, latency = _post_chat(base_url, api_key, model, with_image=True)
+    ok, detail, err, latency, thinking_only = _post_chat(base_url, api_key, model, with_image=True)
     if ok:
-        return {
-            "ok": True, "latency_ms": int(latency * 1000), "model": model, "reply": detail,
-            "probe": "vision",
-            "note": "已发送一张合成测试图并收到回复：该端点接受图像输入。此测试不评估模型在真实素材上的判定质量。",
-        }
-    if detail == "model_auth_failed":
-        return {"ok": False, "error_code": detail, "error": err, "latency_ms": int(latency * 1000)}
-    if detail == "model_unreachable":
+        note = ("已发送一张合成测试图并收到回复：该端点接受图像输入。"
+                "此测试不评估模型在真实素材上的判定质量。")
+        if thinking_only:
+            note += "（该模型始终思考，本次正文在 reasoning 字段里——连通与视觉通过，但请留意单次输出预算。）"
+        return {"ok": True, "latency_ms": int(latency * 1000), "model": model, "reply": detail,
+                "probe": "vision", "thinking_only": thinking_only, "note": note}
+    if detail in ("model_auth_failed", "model_unreachable"):
         return {"ok": False, "error_code": detail, "error": err, "latency_ms": int(latency * 1000)}
 
     # 多模态失败：再试一次纯文本，以分离"缺视觉"与"别的错"
-    ok2, detail2, err2, latency2 = _post_chat(base_url, api_key, model, with_image=False)
+    ok2, detail2, err2, latency2, _ = _post_chat(base_url, api_key, model, with_image=False)
     if ok2:
         return {
             "ok": False, "error_code": "model_vision_missing", "latency_ms": int(latency2 * 1000),

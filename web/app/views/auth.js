@@ -35,11 +35,11 @@ registerDict({
     "auth.ph.password": "请输入密码",
     "auth.login.remember": "记住我",
     "auth.login.forgot": "忘记密码？",
-    "auth.forgot.note": "密码找回由 003 后端定义；本地预览不发送任何请求，也不会保存你的输入。",
+    "auth.forgot.note": "密码找回<b>尚未实现</b>：请联系平台管理员重置（命令行 <span class=\"mono\">python -m panoptes.platform reset-password &lt;账号&gt; &lt;新口令&gt;</span>）。",
     "auth.login.submit": "登录",
     "auth.login.or": "或",
     "auth.sso": "企业 SSO 单点登录",
-    "auth.sso.note": "SSO 由 003 后端定义，本地预览不可用（按钮为禁用态）。",
+    "auth.sso.note": "企业 SSO <b>尚未实现</b>：平台当前是本地账号 + 口令（按钮为禁用态，不假装可用）。",
     "auth.login.noAccount": "还没有账号？",
     "auth.login.gotoSignup": "立即注册",
 
@@ -53,7 +53,7 @@ registerDict({
     "auth.ph.org": "组织名称（选填）",
     "auth.f.invite": "邀请码",
     "auth.ph.invite": "组织邀请码（选填）",
-    "auth.invite.note": "邀请码校验由 003 后端定义；本地预览只做格式预检（不含空格、不超过 64 字符）。",
+    "auth.invite.note": "邀请码 = 目标租户的 id（由该租户成员在「系统管理」里查看）：填了就加入既有租户，<b>留空则新建一个属于你自己的租户</b>，你将成为该租户管理员。",
     "auth.f.pwd": "设置密码",
     "auth.ph.pwd": "至少 8 位，含字母与数字",
     "auth.pwd.rule": "强度按长度与字符种类估算，仅供参考；密码只留在本页面，不会被保存。",
@@ -78,8 +78,8 @@ registerDict({
     "auth.err.terms": "请先勾选服务条款与隐私政策",
     "auth.err.summary": "有 {n} 处需要修正，请检查标红的字段。",
 
-    "auth.preview.title": "鉴权由 003 后端定义；本地预览模式不会真正登录。",
-    "auth.preview.detail": "没有建立会话、没有写入 token，也没有把密码保存到浏览器。真实的登录 / 注册、SSO 与邀请码校验在 003 后端接入后才会生效。",
+    "auth.preview.title": "没有连上平台后端，这次提交不会真正登录。",
+    "auth.preview.detail": "没有建立会话、没有写入令牌，也没有把口令保存到浏览器。要真正登录，请先启动平台后端并刷新本页。",
     "auth.preview.enter": "以预览身份进入控制台 →",
 
     /* ---- 真实登录（平台后端就位时生效）---- */
@@ -108,11 +108,11 @@ registerDict({
     "auth.ph.password": "Enter your password",
     "auth.login.remember": "Remember me",
     "auth.login.forgot": "Forgot password?",
-    "auth.forgot.note": "Password recovery is defined by the 003 backend; the local preview sends no requests and keeps none of your input.",
+    "auth.forgot.note": "Password recovery is <b>not implemented yet</b>: ask the platform administrator to reset it (CLI: <span class=\"mono\">python -m panoptes.platform reset-password &lt;user&gt; &lt;new-password&gt;</span>).",
     "auth.login.submit": "Sign in",
     "auth.login.or": "OR",
     "auth.sso": "Enterprise SSO",
-    "auth.sso.note": "SSO is defined by the 003 backend and is unavailable in this local preview (button disabled).",
+    "auth.sso.note": "Enterprise SSO is <b>not implemented yet</b>: the platform currently uses local accounts with passwords (the button is disabled rather than pretending to work).",
     "auth.login.noAccount": "No account yet?",
     "auth.login.gotoSignup": "Sign up",
 
@@ -126,7 +126,7 @@ registerDict({
     "auth.ph.org": "Organization name (optional)",
     "auth.f.invite": "Invite code",
     "auth.ph.invite": "Organization invite code (optional)",
-    "auth.invite.note": "Invite-code verification is defined by the 003 backend; the local preview pre-checks the format only (no spaces, at most 64 characters).",
+    "auth.invite.note": "The invite code is the target <b>tenant id</b> (visible to members in Administration): with one you join that tenant; <b>leave it empty to create your own tenant</b> and become its administrator.",
     "auth.f.pwd": "Set password",
     "auth.ph.pwd": "At least 8 characters, letters and digits",
     "auth.pwd.rule": "Strength is estimated from length and character classes and is indicative only; the password stays on this page and is never stored.",
@@ -151,8 +151,8 @@ registerDict({
     "auth.err.terms": "Please accept the Terms of Service and Privacy Policy first",
     "auth.err.summary": "{n} field(s) need fixing — please check the highlighted ones.",
 
-    "auth.preview.title": "Authentication is defined by the 003 backend; this local preview does not actually sign you in.",
-    "auth.preview.detail": "No session was created, no token written, and no password stored in the browser. Real sign-in / sign-up, SSO and invite-code checks take effect once the 003 backend is in place.",
+    "auth.preview.title": "The platform backend is not reachable, so this submission will not sign you in.",
+    "auth.preview.detail": "No session was created, no token was written, and no password was stored in the browser. To really sign in, start the platform backend and reload this page.",
     "auth.preview.enter": "Enter the console as a preview visitor →",
 
     /* ---- Real sign-in (active when the platform backend is running) ---- */

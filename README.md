@@ -126,6 +126,7 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：11 �
 .venv/bin/python -m panoptes.platform doctor     # 自检：数据目录/密钥箱/账号/双语/ffprobe/网关
 .venv/bin/python -m panoptes.platform list-users # 列出用户、角色、租户、模型来源
 .venv/bin/python -m panoptes.platform create-user <用户名> <口令> --role member
+.venv/bin/python -m panoptes.platform import-local-model  # 把本机 Kimi Code CLI 网关写为「系统默认模型」（加密入库）
 ```
 
 - **首次启动**自动建立平台管理员与租户：用户名 `jamespang`，口令取环境变量 `PANOPTES_ADMIN_PASSWORD`，
@@ -137,6 +138,8 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：11 �
   解析优先级固定为 **用户自有 > 系统默认 > 本机网关 > 未配置**，由服务端唯一实现。
   内置预设覆盖火山方舟（含 `deepseek-v4.1-flash` 快 / `glm-5.3-flash` 强）、Kimi Code CLI 托管后端、
   DeepSeek、智谱、阿里百炼与自定义 OpenAI 兼容端点。
+  **本机现状**：系统默认已配置为「火山方舟（火山云）· `deepseek-v4.1-flash`（快）/ `glm-5.3-flash`（强）」，
+  两个模型都用合成测试图做过真实连通与视觉自测（均返回"红色"，1.5-2.0s）；其他用户不配模型即可直接用。
 - **任务**：`scan`（P0+L0，零 token，不需模型）与 `analyze`（全流程，调模型并产生费用）两种模式；
   引擎跑在**子进程**里、凭证经环境变量注入（子进程结束即消失）；失败/超时/重启一律落到明确终态并带原因，
   绝不留在"假的运行中"。进度由引擎按阶段写 JSONL，平台只读不改写。

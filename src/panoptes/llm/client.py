@@ -26,6 +26,12 @@ class PayloadLimitError(ValueError):
     """载荷超出硬上限——调用方必须减帧。"""
 
 
+def _mentions_thinking(text: str) -> bool:
+    """响应是否在说"思考开关"这件事（网关用中文/英文两种措辞，都认）。"""
+    low = text.lower()
+    return any(h in text or h in low for h in ("思考", "thinking", "reasoning_effort"))
+
+
 class LLMUnavailableError(RuntimeError):
     """重试用尽仍失败——调用方应记录"解析失败/调用失败"而不是"无事故"。"""
 
@@ -57,6 +63,9 @@ class LLMClient:
         self._gw = gateway
         self._cfg = cfg
         self._session = requests.Session()
+        #: 明确拒绝 `thinking` 字段的模型（实测：glm-5.3-flash 返回 1210「始终思考，不支持关闭思考」）。
+        #: 记下来是为了让后续调用不再白试一次——探测一次、之后照常用，而不是每次调用都吃一个 400。
+        self._thinking_unsupported: set[str] = set()
 
     # -- 载荷构造 ---------------------------------------------------------
     @staticmethod
@@ -95,8 +104,9 @@ class LLMClient:
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
-        if disable_thinking:
-            # 火山方舟思考模型开关；不支持的模型会忽略该字段
+        if disable_thinking and model not in self._thinking_unsupported:
+            # 火山方舟思考模型开关；**但"不支持该字段所以忽略"不是普遍行为**：
+            # glm-5.3-flash 会直接 400（1210 该模型始终思考）。所以下面按响应判定并按模型记住。
             body["thinking"] = {"type": "disabled"}
 
         url = f"{self._gw.base_url}/chat/completions"
@@ -108,9 +118,23 @@ class LLMClient:
         for attempt in range(1, self._cfg.max_retries + 1):
             try:
                 resp = self._session.post(url, json=body, headers=headers, timeout=tmo)
+                if (resp.status_code == 400 and "thinking" in body
+                        and _mentions_thinking(resp.text or "")):
+                    # 该模型要求"始终思考"：去掉字段立即重试一次，并记住这个模型
+                    body.pop("thinking", None)
+                    self._thinking_unsupported.add(model)
+                    continue
                 if resp.status_code >= 500 or resp.status_code == 429:
                     last_err = f"HTTP {resp.status_code}"
                     raise requests.exceptions.RequestException(last_err)
+                if 400 <= resp.status_code < 500:
+                    # **4xx 不重试**：参数/权限类错误是确定的，重试只会把同一个错再犯两遍
+                    # （还白等 5s+10s）。如实把网关的原话带回去，让调用方能诊断。
+                    return LLMResult(
+                        text="", latency_s=time.time() - t0, input_tokens=0, output_tokens=0,
+                        model=model, attempts=attempt,
+                        error=f"HTTP {resp.status_code}：{redact(resp.text or '')[:200]}",
+                    )
                 resp.raise_for_status()
                 payload = resp.json()
                 return self._parse_response(payload, model, time.time() - t0, attempt, max_tokens)

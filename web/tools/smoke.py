@@ -10,6 +10,9 @@
 用法（本机 playwright 装在系统 python3，不在 .venv）：
     python3 web/tools/smoke.py
     python3 web/tools/smoke.py --lang en --shots-only
+
+> 本脚本覆盖的是 **dev/demo 模式**（只读预览 / 静态样例）：验的是"设计稿数据下每个页面能渲染、
+> 双语无缺翻"。**真平台**（登录、上传、任务、写操作）由 `smoke_platform.py` 覆盖。
 """
 
 from __future__ import annotations
@@ -30,11 +33,14 @@ PAGES = [
     ("login.html", "登录", "#app", True),
     ("signup.html", "注册", "#app", True),
     ("index.html", "概览/检索", "#view", False),
+    ("submit.html", "提交分析", "#view", False),
     ("tasks.html", "任务列表", "#view", False),
     ("task.html", "任务详情（观演台）", "#view", False),
     ("events.html", "事件", "#view", False),
     ("report.html", "报告", "#view", False),
     ("search.html?q=车辆", "检索结果", "#view", False),
+    ("models.html", "模型与接入", "#view", False),
+    ("admin.html", "系统管理", "#view", False),
     ("packs.html", "场景包工作台", "#view", False),
     ("observability.html", "双速可观测", "#view", False),
     ("settings.html", "设置", "#view", False),
@@ -100,7 +106,7 @@ def main() -> int:
                     r"""() => {
                       const txt = (document.querySelector('#view')||document.querySelector('#app')).innerText
                         + "\n" + document.querySelector('.nav')?.innerText || "";
-                      const m = txt.match(/\b(?:tasks|eps|rp|sr|ov|ev|player|common|task|layer|lstate|stage|nav|cost|read)\.[A-Za-z][A-Za-z0-9_.]*/g);
+                      const m = txt.match(/\b(?:tasks|eps|rp|sr|ov|ev|player|common|task|layer|lstate|stage|nav|cost|read|submit|models|admin|shell|model)\.[A-Za-z][A-Za-z0-9_.]*/g);
                       return m ? [...new Set(m)].slice(0, 6) : [];
                     }"""
                 )

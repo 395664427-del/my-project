@@ -547,6 +547,7 @@ function presetNoteHtml(p) {
     .map((m) => (typeof m === "string" ? m : ((m && m.id) || ""))).filter(Boolean);
   const notes = LANG === "zh" ? (cur.notes_zh || cur.notes_en || "") : (cur.notes_en || cur.notes_zh || "");
   return `${kv([
+    [esc(t("admin.model.kv.preset")), `<span class="strong">${esc(presetLabel(cur))}</span>`],
     [esc(t("admin.model.preset.kind")), cur.kind ? tag(cur.kind) : faint(t("common.none"))],
     [esc(t("admin.model.preset.base")), cur.base_url
       ? `<span class="mono adm-url">${esc(cur.base_url)}</span>` : faint(t("admin.model.preset.customBase"))],
@@ -582,7 +583,15 @@ const numCell = (v) => `<span class="num">${esc(nOr(v))}</span>`;
 const statePill = (v) => (v === undefined || v === null
   ? pill(esc(t("common.none")), "grey")
   : v ? pill(esc(t("admin.enabled.on")), "green") : pill(esc(t("admin.enabled.off")), "grey"));
-const itemsToText = (v) => (Array.isArray(v) ? v.join(", ") : nOr(v));
+// 模型清单一栏的预填值：**必须**在无值时给空串（占位符负责提示），不能给 "—"
+// （踩过：nOr() 会把 undefined 变 "—"，于是"没填模型清单"被当成 [""]→["—"] 提交入库）
+const itemsToText = (v) => (Array.isArray(v) ? v.join(", ") : (v === null || v === undefined ? "" : String(v)));
+/**
+ * `GET /api/admin/settings` 的形状是 `{settings: {...}}`（后端如此），而 api.js 直接返回整包；
+ * 这里统一解一次包装——将来 api.js 若改成解包返回，这个函数照样成立（两种形状都认）。
+ */
+const unwrapSettings = (res) =>
+  (res && typeof res === "object" && res.settings && typeof res.settings === "object" ? res.settings : res);
 function itemsCell(v) {
   const list = Array.isArray(v) ? v : (v ? String(v).split(",").map((s) => s.trim()).filter(Boolean) : []);
   return list.length ? list.map((x) => `<span class="tag-mono">${esc(x)}</span>`).join(" ") : faint(t("common.none"));
@@ -708,7 +717,7 @@ async function loadTab(id) {
     else if (id === "users") S.users = await adminListUsers();
     else if (id === "tenants") S.tenants = await adminListTenants();
     else if (id === "audit") await loadAudit();
-    else if (id === "settings") S.settings = await adminGetSettings();
+    else if (id === "settings") S.settings = unwrapSettings(await adminGetSettings());
   } catch (e) {
     S.err[id] = e;
   }
@@ -748,8 +757,10 @@ async function loadAudit() {
   if (actions.length) {
     S.audit.actions = actions.slice().sort();      // 服务端给了全集：直接用
   } else if (!action) {
-    // 回落：只从**未过滤**的结果里推导（过滤后的结果集不含其他 action，推出来的选项会越点越少）
-    S.audit.actions = [...new Set(entries.map((e) => e.action).filter(Boolean))].sort();
+    // 回落：只从**未过滤**的结果里推导，并与已知选项取并集（过滤后的结果集不含其他 action，
+    // 单次覆盖会让下拉选项「越点越少」）
+    const seen = new Set([...S.audit.actions, ...entries.map((e) => e.action).filter(Boolean)]);
+    S.audit.actions = [...seen].sort();
   }
   if (note) S.audit.note = note;
 }
@@ -1005,7 +1016,7 @@ function auditTab() {
         <div class="spacer"></div>
         <button class="btn sm" data-act="audit-reload">${icon("refresh", { size: 14 })}${esc(t("admin.audit.reload"))}</button>
       </div>
-      <div class="hint" style="margin-top:8px;">${esc(t("admin.audit.actionsHint"))}</div>
+      <div class="hint" style="margin-top:8px;">${t("admin.audit.actionsHint")}</div>
       ${a.note ? `<div class="adm-notes" style="margin-top:10px;">
         <div class="hint">${esc(t("admin.audit.serverNote"))}</div>
         <div class="hint-ink">${esc(a.note)}</div></div>` : ""}
@@ -1170,7 +1181,7 @@ async function onUsers(act, btn) {
     const on = btn.getAttribute("data-on") === "1";
     busy(btn, true);
     try {
-      await adminUpdateUser(id, { enabled: !on });
+      await adminUpdateUser(id, { enabled: on ? 0 : 1 });   // 库里是 INTEGER，服务端也接受布尔
       S.users = await adminListUsers();
       renderBody();
       setMsg("ok", esc(t("admin.saved")));
@@ -1257,7 +1268,7 @@ async function onSettings(act, btn) {
     busy(btn, true);
     try {
       await adminSaveSettings({ [field]: !on });
-      S.settings = await adminGetSettings();
+      S.settings = unwrapSettings(await adminGetSettings());
       renderBody();
       setMsg("ok", esc(t("admin.settings.savedOk", LANG, { field: label })));
     } catch (e) { setMsg("bad", errNote(e)); } finally { busy(btn, false); }
@@ -1272,7 +1283,7 @@ async function onSettings(act, btn) {
     busy(btn, true);
     try {
       await adminSaveSettings({ [field]: v });
-      S.settings = await adminGetSettings();
+      S.settings = unwrapSettings(await adminGetSettings());
       renderBody();
       setMsg("ok", esc(t("admin.settings.savedOk", LANG, { field: label })));
     } catch (e) { setMsg("bad", errNote(e)); } finally { busy(btn, false); }
@@ -1299,6 +1310,11 @@ function bind() {
     const act = el.getAttribute("data-act");
     if (act === "audit-limit") { S.audit.limit = Number(el.value) || 100; await reloadAudit(); }
     else if (act === "audit-action") { S.audit.action = el.value; await reloadAudit(); }
+    else if (act === "model-preset") {
+      // 换预设只更新说明块：不改写表单里已填的 base_url / API Key（避免静默覆盖管理员的输入）
+      const note = CTX.main.querySelector("#fPresetNote");
+      if (note) note.innerHTML = presetNoteHtml(presetById(presetList(S.model).items, el.value));
+    }
     else if (act === "set-lang") { await saveSettingField("default_lang", el.value, t("admin.set.defaultLang")); }
   };
 }
@@ -1310,7 +1326,7 @@ async function reloadAudit() {
 async function saveSettingField(field, value, label) {
   try {
     await adminSaveSettings({ [field]: value });
-    S.settings = await adminGetSettings();
+    S.settings = unwrapSettings(await adminGetSettings());
     renderBody();
     setMsg("ok", esc(t("admin.settings.savedOk", LANG, { field: label })));
   } catch (e) {

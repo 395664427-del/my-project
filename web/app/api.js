@@ -303,15 +303,27 @@ export async function adminListTenants() {
 export const adminUpdateTenant = (id, patch) =>
   req(`/api/admin/tenants/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
 
+/** 审计：**整包返回** `{entries, actions, note}`。
+ *
+ * 为什么不只回 entries：服务端还给了 `actions`（action 全集）与 `note`（追加式不可改的声明）。
+ * 只回 entries 会让页面被迫从"当前这几条"去推筛选选项——条目数小于全集时下拉会缺项，
+ * 那种缺失不会报错，只会让管理员以为"没有这类操作"。
+ */
 export async function adminAudit({ limit = 100, action = "" } = {}) {
   const p = new URLSearchParams({ limit: String(limit) });
   if (action) p.set("action", action);
   const d = await req(`/api/admin/audit?${p.toString()}`);
-  return d.entries || [];
+  return {
+    entries: Array.isArray(d) ? d : (d.entries || []),
+    actions: (d && d.actions) || [],
+    note: (d && d.note) || "",
+  };
 }
 
+/** 平台设置：服务端形状是 `{settings:{…}}`，这里解一层包装，页面直接拿设置本体 */
 export async function adminGetSettings() {
-  return req("/api/admin/settings");
+  const d = await req("/api/admin/settings");
+  return (d && d.settings) || d || {};
 }
 export const adminSaveSettings = (patch) => req("/api/admin/settings", { method: "PATCH", body: patch });
 
@@ -330,13 +342,24 @@ export function framesBase(task) {
   return `/runs/${encodeURIComponent(task.id)}/frames/`;   // demo 模式的证据帧若不在仓库里就由 onerror 兜底
 }
 
-/** 顶部横幅：把"数据从哪来、哪些是示例"讲清楚（FR-074） */
+/** 顶部横幅：把"数据从哪来、哪些是示例"讲清楚（FR-074）
+ *
+ * 三种模式的横幅**必须不同**：api 模式的数据来自平台后端（真实、有鉴权、有租户），
+ * dev 模式是只读预览（无鉴权），demo 模式全是静态样例。共用一句话会让用户以为
+ * "平台数据没登录也能看"或者反过来以为"登录了却还是样例数据"。
+ */
 export function banner(pkg) {
   const sampleLayers = pkg ? Object.entries(pkg.layers || {}).filter(([, v]) => v.state === "sample").length : 0;
   if (Store.mode === "demo") return { tone: "", kind: "demo", text: "common.banner.demo" };
   if (sampleLayers) return { tone: "warn", kind: "sample", text: "common.banner.sample", n: sampleLayers };
-  if (!Store.tasks.length) return { tone: "warn", kind: "nodata", text: "common.banner.noData" };
-  return { tone: "ok", kind: "auth", text: "common.banner.authMissing" };
+  if (!Store.tasks.length) {
+    return Store.mode === "api"
+      ? { tone: "warn", kind: "nodata", text: "common.banner.noTask" }
+      : { tone: "warn", kind: "nodata", text: "common.banner.noData" };
+  }
+  return Store.mode === "api"
+    ? { tone: "ok", kind: "platform", text: "common.banner.platform" }
+    : { tone: "ok", kind: "auth", text: "common.banner.authMissing" };
 }
 
 export function statusLabel(status) {
