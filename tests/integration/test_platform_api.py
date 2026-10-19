@@ -597,3 +597,35 @@ def test_bad_invite_rejected(client: TestClient):
     })
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "invite_invalid"
+
+
+def test_stage_shape_is_consistent_whether_or_not_artifacts_exist(client: TestClient, tmp_path: Path):
+    """阶段条的数据形状在"跑完"与"在跑"两种状态下必须同形（都是 `{state, duration_s, ...}`）。
+
+    这是实测踩到的缺陷：早期实现把**进度文件的扁平映射**（`{"P1": "done"}`）直接塞进摘要，
+    界面按 `stages[k].state` 读会拿到 `undefined` → 跑完的阶段静默显示成"待执行"，
+    耗时也一并丢失。有产物时必须以 `derive_stages` 为准。
+    """
+    login(client, *ADMIN)
+    video = upload(client, make_video(tmp_path / "stage.mp4", 2.0))
+    task = client.post("/api/tasks", headers=H,
+                       json={"video_id": video["id"], "mode": "scan"}).json()["task"]
+
+    # 在跑/排队：阶段来自进度文件，必须是"规范化后"的对象形状
+    inflight = client.get("/api/tasks", headers=H).json()["tasks"][0]
+    for name, st in (inflight["stages"] or {}).items():
+        assert isinstance(st, dict), f"在跑任务的阶段 {name} 不是对象：{st!r}"
+        assert st.get("state") in ("done", "running", "failed", "skipped", "pending")
+        assert st["duration_s"] is None, "还没有产物时不得编造耗时"
+
+    detail = wait_task(client, task["id"])
+    stages = detail["summary"]["stages"]
+    # 完成后必须是 derive_stages 的**完整 P0…P6 视图**（进度文件里只有 P0 与 L0，
+    # 所以"键齐全"本身就是"没有被扁平映射覆盖"的证据）
+    assert set(stages) == {"P0", "P1", "P2", "P3", "P4", "P5", "P6"}, \
+        f"完成的扫描任务应给完整阶段视图：{sorted(stages)}"
+    assert stages["P0"]["state"] == "done"
+    assert stages["P1"]["state"] == "done", "L0 已实测 → P1 段应判为 done"
+    assert all(isinstance(v, dict) and "state" in v for v in stages.values())
+    # scan 不登记逐阶段耗时 → 耗时如实为 None，不编（analyze 才有 stage_durations_s）
+    assert stages["P0"]["duration_s"] is None

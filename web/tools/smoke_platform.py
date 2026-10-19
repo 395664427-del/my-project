@@ -98,7 +98,21 @@ def seed_task(port: int, video: Path, *, concern: str = "分析有没有交通�
             if st in ("succeeded", "failed", "canceled"):
                 print(f"  · 任务终态 {st}"
                       f"{'：' + d['platform']['error'][:160] if d['platform']['error'] else ''}")
-                return {"id": task_id, "status": st, "summary": d["summary"]}
+                # 详情页优先展示**全流程（analyze）**任务：它有阶段耗时、事件、报告与标注视频，
+                # 比 scan 更能暴露界面问题；没有 analyze 任务时才用刚播的 scan。
+                best = task_id
+                try:
+                    for row in c.get("/api/tasks").json()["tasks"]:
+                        plat = row.get("platform") or {}
+                        if plat.get("mode") == "analyze" and (row.get("status") == "completed"
+                                                              or row.get("platform", {}).get("status") == "succeeded"):
+                            best = row["id"]
+                            break
+                except Exception:
+                    pass
+                if best != task_id:
+                    print(f"  · 详情页改用已有的全流程任务 {best}（含报告与标注视频）")
+                return {"id": best, "status": st, "summary": d["summary"]}
             time.sleep(0.5)
         raise RuntimeError("任务超时未到终态")
 

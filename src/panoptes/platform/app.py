@@ -1137,7 +1137,8 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
             "id": task["id"], "source": "platform", "video": {"name": "", "uri": "", "duration_s": None},
             "scenario_pack": "", "generated_at": task["created_at"], "status": task["status"],
             "status_note": task["error"] or _default_note(task, lang),
-            "layers": {}, "stages": platform["progress"]["stages"], "events": None,
+            "layers": {}, "stages": artifacts.progress_to_stages(platform["progress"]["stages"]),
+            "events": None,
             "cost": {"calls": task.get("calls", 0), "input_tokens": task.get("input_tokens", 0),
                      "calls_budget": 0, "token_budget": 0, "cached_windows": 0, "degradations": 0},
             "windows": 0, "spikes": 0, "stub_generated": False,
@@ -1161,7 +1162,9 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
     run_log = artifacts._read_json(run_dir / "run_log.json")
     summary = artifacts.summary_from_package(run_dir, pkg, run_log, lang=lang)
     summary["id"] = task["id"]
-    summary["stages"] = platform["progress"]["stages"] or summary["stages"]
+    # **有产物时以 derive_stages 为准**（它带实测耗时、层映射与并行标记）；
+    # 进度文件只是运行期的旁证，绝不能覆盖它——否则阶段条会丢掉耗时，
+    # 且把 `"done"` 这样的字符串当对象读（实测踩到：界面静默显示成"待执行"）。
     artifacts.fill_has(summary, run_dir)
     summary["has"]["video"] = True
     if task["status"] == "failed" and not summary["has"]["package"]:

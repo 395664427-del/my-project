@@ -341,7 +341,14 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
       g.strokeStyle = col; g.lineWidth = 1;
       g.strokeRect(x1 + .5, b2.y + 2.5, Math.max(1, x2 - x1 - 1), b2.h - 7);
       g.fillStyle = col; g.font = "9.5px ui-monospace,Menlo,monospace"; g.textAlign = "left";
-      g.fillText(c.decision === "reject" ? "reject" : (c.target_level || ""), x1 + 3, b2.y + b2.h - 11);
+      // 标签**必须夹在可见区内**：窗口从时间原点之前开始（或极端缩放下极窄）时，
+      // 直接按 x1+3 写字会被画布左边缘切掉首字符——"reject" 变成 "eject"，
+      // 看起来像界面坏了（实测截图里就是这个）。窄到放不下就干脆不写。
+      const label = c.decision === "reject" ? "reject" : (c.target_level || "");
+      const lx = Math.max(3, x1 + 3);
+      if (label && g.measureText(label).width + 4 <= w - lx) {
+        g.fillText(label, lx, b2.y + b2.h - 11);
+      }
       if (S.selCand === c) { g.strokeStyle = "#0A59F7"; g.lineWidth = 2; g.strokeRect(x1 - 1.5, b2.y + .5, Math.max(1, x2 - x1 + 2), b2.h - 5); }
     });
 

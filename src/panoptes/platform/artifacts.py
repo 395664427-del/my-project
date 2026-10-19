@@ -11,7 +11,13 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .derive import derive_stages, derive_status, event_stats, progress_from_jsonl
+from .derive import (  # noqa: F401 - progress_to_stages 供 app 层调用，保持单点
+    derive_stages,
+    derive_status,
+    event_stats,
+    progress_from_jsonl,
+    progress_to_stages,
+)
 
 
 def _read_json(path: Path):

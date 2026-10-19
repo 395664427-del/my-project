@@ -156,6 +156,37 @@ def event_stats(events: list[dict], reportable_ids, non_reportable_ids) -> dict:
     }
 
 
+#: 进度文件里的阶段名 → 界面阶段条上的阶段名（P3/P4 并行执行，进度里合成一个 `P3P4`）
+_PROGRESS_ALIAS = {"P3P4": ("P3", "P4")}
+#: 进度文件里的非阶段条目（起止标记、以及 scan 口径的 L0）
+_PROGRESS_SKIP = {"start", "end", "L0", "P5_render"}
+
+
+def progress_to_stages(flat: dict) -> dict:
+    """把进度文件的**扁平**阶段映射（`{"P1": "done"}`）规范成与 `derive_stages` **同形状**。
+
+    为什么必须规范：任务还在跑、还没有观影包时，界面只能拿进度文件当阶段来源。
+    若直接把扁平映射塞给界面，阶段条读 `stages[k].state` 会拿到 `undefined`——
+    状态会静默显示成"待执行"（跑完的阶段看起来像没跑），耗时也无处可取。
+    """
+    out: dict[str, dict] = {}
+    for key, value in (flat or {}).items():
+        if key in _PROGRESS_SKIP:
+            continue
+        names = _PROGRESS_ALIAS.get(key, (key,))
+        # 只认 P0…P6；进度里可能出现的其它名字（如 scan 的 L0）不进阶段条
+        for name in names:
+            if not (len(name) == 2 and name.startswith("P") and name[1].isdigit()):
+                continue
+            out[name] = {
+                "state": value if value in ("done", "running", "failed", "skipped", "pending") else "running",
+                "duration_s": None,      # 还没有产物 → 没有实测耗时，**不编**
+                "parallel": key == "P3P4",
+                "note": "",
+            }
+    return out
+
+
 def progress_from_jsonl(lines: list[str]) -> dict:
     """把引擎写的进度 JSONL 解析成"当前阶段 + 各阶段状态"。
 
