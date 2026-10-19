@@ -1,0 +1,121 @@
+# 种子评测集 gt_v2 —— 5 段真实交通视频 + 事件级真值
+#
+# 权威来源：AIVIDEOTEST `generate_mincpm_notebook.py` cell3 `CRASH_GT`（2026-10-19 审计版）
+# 真值是活文档：本文件版本化，任何修订必须新增 gt 版本号并保留修订史（宪法 Principle VI）。
+#
+# 两级标签（宪法「评测契约」）：
+#   collision —— 事件级（有实质后果：发生接触/碰撞）
+#   near_miss —— 险情级（无接触的危险行为：压线、急刹、鬼探头）
+# 分开计算指标，避免"险情算不算事件"污染结论。
+#
+# 时间定位误差判定：|t_pred_center − t_gt_center| ≤ 1.0s 视为命中。
+
+gt_version: gt_v2
+ratified: "2026-10-19"
+source: "AIVIDEOTEST generate_mincpm_notebook.py::CRASH_GT + 设计文档 §2.6"
+
+# 视频技术档案：一律以解码实测帧数为准（容器 duration 含音轨 padding，不可信）
+videos:
+  - file: car_into_truck_hood.mp4
+    alias: accident_truck_hood
+    frames: 873
+    fps: 29
+    duration_s: 30.10
+    resolution: 1280x720
+    events:
+      - label: collision
+        severity: high
+        t_start: 20.5
+        t_end: 22.0
+        t_contact_est: 21.0
+        note: "高速追尾货车；21.3s 后篷布翻起覆盖镜头至 28.6s；HUD 109→0 km/h。撞击点曾误标为 28s，经两轮 GT 审计修正为 20.8-21.3s"
+    artifacts_warning: []
+    control_role: "P2 审问配置的阳性对照组（15fps 召回提示词在此段检出 = 该档配置有效）"
+
+  - file: motorcycle_into_van.mp4
+    alias: accident_motorcycle
+    frames: 1133
+    fps: 30
+    duration_s: 37.77
+    resolution: 1280x720
+    events:
+      - label: collision
+        severity: high
+        t_start: 2.0
+        t_end: 4.5
+        t_contact_est: 3.2
+        note: "电动车在左车道倒地"
+    artifacts_warning:
+      - "金色引擎盖反光伪影会诱发模型误判，提示词须写明静态反光/伪影不算事件"
+    control_role: ""
+
+  - file: van_lane_change_rear_end.mp4
+    alias: accident_van_lane
+    frames: 1440
+    fps: 30
+    duration_s: 48.00
+    resolution: 1280x720
+    events:
+      - label: collision
+        severity: high
+        t_start: 20.0
+        t_end: 26.0
+        t_contact_est: 22.5
+        note: "前车变道引发追尾（设计文档 §2.6 另记一处 ≈4.5-6s 疑点，未获独立确认，暂不计入阳性）"
+    artifacts_warning:
+      - "紫色挡风玻璃反光伪影会诱发模型误判"
+    control_role: ""
+
+  - file: jilin_tonghua_rear_end.mp4
+    alias: accident_jilin
+    frames: 1022
+    fps: 24
+    duration_s: 42.58
+    resolution: 1280x720
+    events:
+      - label: collision
+        severity: low
+        t_start: 4.6
+        t_end: 5.8
+        t_contact_est: 5.2
+        note: "事件①：行驶中角落剐蹭，接触区仅占画面几十像素；10fps 与增强提示词均漏检，需 ROI 放大或运动特征通道兜底——**真困难样本**"
+      - label: collision
+        severity: low
+        t_start: 12.2
+        t_end: 14.8
+        t_contact_est: 13.6
+        note: "事件②：低速倒车贴靠。紧凑提示词漏检；仅换'间距变化型'提示词即检出（模型原话：'间距持续缩小，最终贴近并停顿'）；相位相关测得 1.5s 内倒车 37px——人和模型都漏掉的第二次碰撞"
+    artifacts_warning:
+      - "金色引擎盖反光伪影；滑窗产生'持续倒车'时序伪影（39.2s 假警），须由 P3 连续 80 帧单次调用消除"
+    control_role: "M1 验收硬线：本段至少检出 1 起事件"
+    revision_history:
+      - date: "2026-10-18"
+        change: "初版判为负样本"
+      - date: "2026-10-19"
+        change: "修正为正样本（两次低速碰撞）——'GT 审计'教学案例，见设计文档 §2.2 教训 10"
+
+  - file: highway_multicar_pileup.mp4
+    alias: accident_highway_pileup
+    frames: 902
+    fps: 30
+    duration_s: 30.07
+    resolution: 1280x720
+    events: []
+    near_misses:
+      - label: near_miss
+        severity: low
+        t_start: 18.0
+        t_end: 18.5
+        note: "导流区越线（险情级，非事件）；全片重扫未见碰撞"
+    artifacts_warning: []
+    control_role: "负样本 / 误报率观察窗。历史 GT [(3,5),(11,12)] 系打包时凭空生成，已作废"
+
+# 指标口径（宪法「评测契约」）
+metrics:
+  - event_recall              # 事件级召回（按 label=collision 计算）
+  - false_events_per_minute   # 误报率：每分钟视频的假事件数
+  - localization_hit_rate     # |t_pred_center − t_gt_center| ≤ 1.0s
+  - type_accuracy             # 类型判定准确率（事件 vs 险情）
+  - calls_per_minute          # 成本：调用次数 / 分钟视频
+  - tokens_per_minute         # 成本：输入 token / 分钟视频
+  - end_to_end_latency_s      # 端到端时延

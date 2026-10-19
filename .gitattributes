@@ -1,0 +1,5 @@
+# 种子评测视频（5 段真实事故视频，M1 验收基线）走 LFS，避免仓库历史膨胀
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+
+# 论文 PDF 走 LFS（若后续纳入版本管理）
+*.pdf filter=lfs diff=lfs merge=lfs -text

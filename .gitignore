@@ -1,0 +1,44 @@
+# ---- OS / editor ----
+.DS_Store
+*.swp
+*~
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-*/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# ---- Node ----
+node_modules/
+dist/
+build/
+
+# ---- secrets: never commit ----
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# ---- 第三方借鉴资料（本地只读，不随仓库分发；来源见 references/SOURCES.md）----
+references/*
+!references/SOURCES.md
+
+# ---- 运行产物 ----
+runs/
+outputs/
+.eval-cache/
+val_cache/
+logs/
+*.log
+
+# ---- 媒体：种子评测视频走 git-lfs（见 .gitattributes）----
+*.webm
