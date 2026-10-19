@@ -17,7 +17,7 @@ import { icon, pill, card, notice, empty, kv, pageHead, esc } from "../ui.js";
 import { mount } from "../shell.js";
 import {
   Store, canWrite, ApiError,
-  adminGetModel, adminSaveModel, adminImportLocal, adminTestModel,
+  adminGetModel, adminSaveModel, adminImportLocal, adminTestModel, adminBackupVault,
   adminListUsers, adminCreateUser, adminUpdateUser,
   adminListTenants, adminUpdateTenant,
   adminAudit, adminGetSettings, adminSaveSettings,
@@ -148,6 +148,54 @@ registerDict({
     "admin.model.cred.3": "错误信息经 <span class=\"mono\">redact()</span> 脱敏后再返回。",
     "admin.model.cred.4": "平台网关凭证只经环境变量注入（<span class=\"mono\">PANOPTES_GATEWAY_BASE_URL / PANOPTES_GATEWAY_API_KEY</span>），不落库、不进镜像、不进日志。",
     "admin.model.cred.5": "任务执行时凭证以环境变量传给引擎子进程，子进程结束即消失。",
+
+    // 凭证保全（§7.6）
+    "admin.vault.title": "凭证保全（加密保存 · 不丢 · 说得清）",
+    "admin.vault.pill": "逐用户加密",
+    "admin.vault.missing": "服务端未上报凭证保全状态（<span class=\"mono\">vault</span> 字段缺失）：这里不显示任何猜测值。老的平台后端需要升级。",
+    "admin.vault.encrypted": "加密落库",
+    "admin.vault.encryptedYes": "是（每个用户的 Key 各自加密保存）",
+    "admin.vault.encryptedNo": "否",
+    "admin.vault.scheme": "加密方案",
+    "admin.vault.keyFp": "加密密钥指纹",
+    "admin.vault.keyFile": "密钥文件",
+    "admin.vault.scope": "作用域",
+    "admin.vault.scopeHint": "逐用户：每个用户自己的 Key 单独加密保存；一个人改配置不影响别人。",
+    "admin.vault.history": "历史版本数",
+    "admin.vault.historyCap": "（每作用域上限 {n}）",
+    "admin.vault.backups": "备份数",
+    "admin.vault.fpMissing": "（密钥文件尚未生成）",
+    "admin.vault.fpHint": "换过密钥文件时指纹会变——用它核对备份里的密钥是不是现在用的这一把。",
+    "admin.vault.limits": "保护边界（不夸大）：加密保存防的是「数据库或备份被单独拿走就能直接用密钥」；它<b>不</b>防「能读到本机密钥文件的人」——平台必须能解密才能去调模型。",
+    "admin.vault.noteLabel": "备份备注（可选）",
+    "admin.vault.noteDefault": "管理员手动备份",
+    "admin.vault.notePh": "例如：升级前、换密钥前",
+    "admin.vault.backupBtn": "立即备份",
+    "admin.vault.backingUp": "备份中…",
+    "admin.vault.backupDesc": "做的是 <span class=\"mono\">platform.db</span> 与 <span class=\"mono\">secret.key</span> 的<b>成对</b>一致性快照：库用 SQLite 在线备份 API 取（不信文件拷贝），密钥文件按 0600 写出。",
+    "admin.vault.backupOk": "已生成备份 <b>{name}</b>（文件：{files}）。",
+    "admin.vault.backupNoKey": "注意：这份备份不含 secret.key —— 只还原它会让已存密钥全部无法解密。",
+    "admin.vault.listTitle": "备份清单（{n}）",
+    "admin.vault.noPrune": "平台不自动删除旧备份（删备份不可逆，交给你决定）",
+    "admin.vault.empty": "还没有备份，建议先做一次（库与加密密钥必须成对）。",
+    "admin.vault.col.name": "名称",
+    "admin.vault.col.at": "时间",
+    "admin.vault.col.size": "大小",
+    "admin.vault.col.files": "文件",
+    "admin.vault.col.fp": "密钥指纹",
+    "admin.vault.col.key": "含密钥",
+    "admin.vault.col.owner": "用户",
+    "admin.vault.col.scope": "作用域",
+    "admin.vault.col.label": "标签",
+    "admin.vault.keyYes": "含密钥",
+    "admin.vault.keyNo": "不含密钥",
+    "admin.vault.keyNoWarn": "这份备份不含加密密钥：只还原它会让已存密钥全部无法解密",
+    "admin.vault.fpDiffers": "与当前密钥指纹不同：这份备份里是另一把密钥",
+    "admin.vault.unreadable": "这些用户的已存 API Key <b>已无法解密</b>（加密密钥文件被换过或丢失）。丢失无法挽回，他们需要在「模型与接入」重新填写；平台不会假装正常。",
+    "admin.vault.unreadableKeep": "平台不会替他们清掉旧值：旧密文仍然留在库里（我们不删除用户数据），只是解不开。",
+    "admin.vault.ownerSystem": "（系统默认配置）",
+    "admin.vault.unreadableWho": "读不出来的配置 {n} 条：{v}",
+    "admin.vault.restore": "恢复提醒：还原时 <span class=\"mono\">platform.db</span> 与 <span class=\"mono\">secret.key</span> 必须<b>成对</b>；只还原库等于所有已存密钥作废。",
     "admin.preset.huoshan": "火山方舟（火山云）",
     "admin.preset.kimi-code": "Kimi Code CLI 托管后端",
     "admin.preset.deepseek": "DeepSeek（官方）",
@@ -366,6 +414,53 @@ registerDict({
     "admin.model.cred.3": "Error messages go through <span class=\"mono\">redact()</span> before they are returned.",
     "admin.model.cred.4": "Platform gateway credentials are injected via environment variables only (<span class=\"mono\">PANOPTES_GATEWAY_BASE_URL / PANOPTES_GATEWAY_API_KEY</span>): never in the DB, the image, or the logs.",
     "admin.model.cred.5": "During a run, credentials are passed to the engine subprocess as environment variables and vanish when it exits.",
+
+    "admin.vault.title": "Credential safeguarding (encrypted · nothing lost · explained)",
+    "admin.vault.pill": "encrypted per user",
+    "admin.vault.missing": "The server did not report vault status (no <span class=\"mono\">vault</span> field): nothing guessed is shown here. An older platform backend needs an upgrade.",
+    "admin.vault.encrypted": "Stored encrypted",
+    "admin.vault.encryptedYes": "yes (every user's key is encrypted on its own)",
+    "admin.vault.encryptedNo": "no",
+    "admin.vault.scheme": "Encryption scheme",
+    "admin.vault.keyFp": "Encryption key fingerprint",
+    "admin.vault.keyFile": "Key file",
+    "admin.vault.scope": "Scope",
+    "admin.vault.scopeHint": "Per user: each user's own key is encrypted separately; one person's change never touches another's.",
+    "admin.vault.history": "History versions",
+    "admin.vault.historyCap": "(keeps {n} per scope)",
+    "admin.vault.backups": "Backups",
+    "admin.vault.fpMissing": "(no key file generated yet)",
+    "admin.vault.fpHint": "The fingerprint changes when the key file is replaced — use it to check that a backup holds the same key you are using now.",
+    "admin.vault.limits": "Protection boundary (not overstated): encryption stops a stolen database or backup from being usable on its own; it does <b>not</b> stop someone who can read the key file on this machine — the platform must be able to decrypt in order to call models.",
+    "admin.vault.noteLabel": "Backup note (optional)",
+    "admin.vault.noteDefault": "Manual admin backup",
+    "admin.vault.notePh": "e.g. before upgrade, before key rotation",
+    "admin.vault.backupBtn": "Back up now",
+    "admin.vault.backingUp": "Backing up…",
+    "admin.vault.backupDesc": "Makes a <b>paired</b> consistent snapshot of <span class=\"mono\">platform.db</span> and <span class=\"mono\">secret.key</span>: the database is taken with SQLite's online backup API (never a file copy) and the key file is written 0600.",
+    "admin.vault.backupOk": "Backup <b>{name}</b> created (files: {files}).",
+    "admin.vault.backupNoKey": "Note: this backup does not include secret.key — restoring it alone leaves every stored key undecryptable.",
+    "admin.vault.listTitle": "Backups ({n})",
+    "admin.vault.noPrune": "Old backups are never pruned automatically (deleting is irreversible — that call is yours)",
+    "admin.vault.empty": "No backup yet — make one now (the database and the encryption key must be paired).",
+    "admin.vault.col.name": "Name",
+    "admin.vault.col.at": "Time",
+    "admin.vault.col.size": "Size",
+    "admin.vault.col.files": "Files",
+    "admin.vault.col.fp": "Key fingerprint",
+    "admin.vault.col.key": "Key included",
+    "admin.vault.col.owner": "User",
+    "admin.vault.col.scope": "Scope",
+    "admin.vault.col.label": "Label",
+    "admin.vault.keyYes": "key included",
+    "admin.vault.keyNo": "no key",
+    "admin.vault.keyNoWarn": "This backup has no encryption key: restoring it alone leaves every stored key undecryptable",
+    "admin.vault.fpDiffers": "Differs from the current key fingerprint: this backup holds a different key",
+    "admin.vault.unreadable": "These users' stored API keys <b>can no longer be decrypted</b> (the encryption key file was replaced or lost). The loss cannot be undone — they must fill their key in again under Models &amp; Access; the platform will not pretend everything is fine.",
+    "admin.vault.unreadableKeep": "The platform will not clear those values for them: the old ciphertext stays in the database (we never delete user data) — it simply cannot be decrypted.",
+    "admin.vault.ownerSystem": "(system default config)",
+    "admin.vault.unreadableWho": "Unreadable entries: {n} · {v}",
+    "admin.vault.restore": "Restore reminder: <span class=\"mono\">platform.db</span> and <span class=\"mono\">secret.key</span> must be restored <b>as a pair</b>; restoring the database alone voids every stored key.",
     "admin.preset.huoshan": "Volcano Ark",
     "admin.preset.kimi-code": "Kimi Code CLI managed backend",
     "admin.preset.deepseek": "DeepSeek (official)",
@@ -490,6 +585,8 @@ const freshState = () => ({
   model: null,          // GET /api/admin/model
   modelMsg: null,       // 模型分区的行内提示 {tone, html}
   testMsg: null,        // 连通性测试结果
+  vaultMsg: null,       // 凭证保全卡的行内提示（备份成功/失败）
+  vaultNote: "",        // 备份备注（留空则用默认备注）
   users: null,
   editor: null,         // 正在行内编辑的用户 id
   userMsg: null,        // 行内编辑提示
@@ -586,6 +683,14 @@ const statePill = (v) => (v === undefined || v === null
 // 模型清单一栏的预填值：**必须**在无值时给空串（占位符负责提示），不能给 "—"
 // （踩过：nOr() 会把 undefined 变 "—"，于是"没填模型清单"被当成 [""]→["—"] 提交入库）
 const itemsToText = (v) => (Array.isArray(v) ? v.join(", ") : (v === null || v === undefined ? "" : String(v)));
+/** 字节数人类可读（备份体积；单位沿用国际写法，中英一致） */
+function sizeText(n) {
+  const b = Number(n);
+  if (!isFinite(b) || b < 0) return t("common.none");
+  if (b < 1024) return `${b} B`;
+  if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / 1048576).toFixed(1)} MB`;
+}
 /**
  * `GET /api/admin/settings` 的形状是 `{settings: {...}}`（后端如此），而 api.js 直接返回整包；
  * 这里统一解一次包装——将来 api.js 若改成解包返回，这个函数照样成立（两种形状都认）。
@@ -622,6 +727,12 @@ function setMsg(tone, html) {
 function setSlot(id, m) {                       // 分区内的行内提示槽（同 setMsg 的理由）
   const el = CTX && CTX.main.querySelector(`#${id}`);
   if (el) el.innerHTML = msgHtml(m);
+}
+/** 凭证保全卡的行内提示：写进 DOM 的同时记进 state（重新渲染时不会丢） */
+function setVaultMsg(m) {
+  S.vaultMsg = m;
+  const el = CTX && CTX.main.querySelector("#admVaultMsg");
+  if (el) el.innerHTML = m ? notice(m.html, m.tone) : "";
 }
 
 /* ------------------------------------------------------------------ 门（诚实态） */
@@ -776,6 +887,7 @@ function modelTab() {
     ${modelSummaryCard(m)}
     ${modelLocalCard(m)}
     <div class="adm-cols">${modelFormCard(m)}${modelCredCard()}</div>
+    ${vaultCard(m.vault)}
   </div>`;
 }
 
@@ -863,6 +975,126 @@ function modelCredCard() {
       <li>${t("admin.model.cred.5")}</li>
     </ul>`,
   { right: `<span class="hint">${icon("shield", { size: 15 })}</span>` });
+}
+
+/* ---------- 凭证保全（多用户的硬要求：加密保存 + 不丢失 + 说得清，契约 §7.6） ---------- */
+/**
+ * 读不出来的那条配置该显示谁：**看服务端的 `is_system`，不猜字符串**。
+ * 后端约定：系统作用域的行 `is_system=true` 且 `owner=""`（接口不带任何语言的文案，
+ * 标签一律由前端按语言出）；`owner` 为空又不是系统行 = 异常数据，显示「—」而不是硬编一个身份。
+ */
+const ownerLabel = (row) => {
+  const r = row || {};
+  if (r.is_system) return t("admin.vault.ownerSystem");
+  return r.owner ? String(r.owner) : t("common.none");
+};
+/**
+ * 这一块的纪律：
+ *   · 只把服务端自报的字段摆出来（scheme / 指纹 / 密钥文件 / 历史条数 / 备份清单 / 读不出来的清单），
+ *     不为"看起来更整齐"补任何默认值——vault 缺失时整块降级为一句"服务端未上报"。
+ *   · 指纹是**可核对**的东西（不是装饰）：它换过就说明密钥文件被换过，这是"备份里那把还是不是现在这把"
+ *     唯一能被运维验证的说法，所以指纹旁边必须写清楚用途。
+ *   · `unreadable` 非空 = 已经丢数据了：必须醒目、必须说"无法挽回、要重填"、也必须说清
+ *     "平台不替用户清旧值（旧密文仍在库里）"——否则会被误读成"平台偷偷删了配置"。
+ *   · 备份是"库 + 密钥"成对快照：分开还原等于作废，这句话在区块里常驻，不藏在 tooltip 里。
+ */
+function vaultCard(v) {
+  if (!v || typeof v !== "object") {
+    // 老后端没有 vault：不显示 undefined、不猜默认值，直说没上报
+    return card(esc(t("admin.vault.title")), notice(t("admin.vault.missing"), "dashed"),
+      { id: "admVault", right: pill(esc(t("admin.vault.pill")), "grey") });
+  }
+  const backups = Array.isArray(v.backups) ? v.backups : [];
+  const unread = Array.isArray(v.unreadable) ? v.unreadable : [];
+  // 清单优先：它有 is_system，能给出正确的标签；只有它缺失时才回落到纯名字数组
+  const unreadNames = [...new Set(unread.length
+    ? unread.map(ownerLabel)
+    : (Array.isArray(v.unreadable_users) ? v.unreadable_users : []).map((o) => (o ? String(o) : t("common.none"))))];
+  const fp = v.key_fingerprint
+    ? `<span class="mono">${esc(v.key_fingerprint)}</span>`
+    : faint(t("admin.vault.fpMissing"));
+
+  const unreadBlock = unread.length ? `<div style="margin-bottom:14px;">${notice(`${t("admin.vault.unreadable")}
+      <div style="margin-top:10px;">
+        <table class="tbl">
+          <thead><tr>
+            <th>${esc(t("admin.vault.col.owner"))}</th>
+            <th>${esc(t("admin.vault.col.scope"))}</th>
+            <th>${esc(t("admin.vault.col.label"))}</th>
+            <th>${esc(t("admin.vault.col.at"))}</th>
+          </tr></thead>
+          <tbody>${unread.map((r) => `<tr>
+            <td><span class="mono adm-user">${esc(ownerLabel(r))}</span></td>
+            <td>${esc(nOr(r.scope))}</td>
+            <td>${r.label ? esc(r.label) : faint(t("common.none"))}</td>
+            <td><span class="mono adm-ts">${esc(fmtAt(r.saved_at))}</span></td>
+          </tr>`).join("")}</tbody>
+        </table>
+      </div>
+      <div class="hint" style="margin-top:8px;">${esc(t("admin.vault.unreadableKeep"))}</div>`, "bad")}</div>` : "";
+
+  const rows = backups.map((b) => `<tr>
+    <td><span class="mono adm-user">${esc(nOr(b.name))}</span>
+      ${b.note ? `<div class="hint">${esc(b.note)}</div>` : ""}</td>
+    <td><span class="mono adm-ts">${esc(fmtAt(b.created_at))}</span></td>
+    <td>${esc(sizeText(b.size_bytes))}</td>
+    <td>${(Array.isArray(b.files) ? b.files : []).map((f) => `<span class="tag-mono">${esc(f)}</span>`).join(" ")
+      || faint(t("common.none"))}</td>
+    <td>${b.key_fingerprint ? `<span class="mono">${esc(b.key_fingerprint)}</span>` : faint(t("common.none"))}
+      ${b.key_fingerprint && v.key_fingerprint && !sameId(b.key_fingerprint, v.key_fingerprint)
+        ? `<div class="hint" style="color:var(--danger-ink);">${esc(t("admin.vault.fpDiffers"))}</div>` : ""}</td>
+    <td>${b.key_included
+      ? pill(esc(t("admin.vault.keyYes")), "green")
+      : `${pill(esc(t("admin.vault.keyNo")), "red")}
+         <div class="hint" style="color:var(--danger-ink);">${esc(t("admin.vault.keyNoWarn"))}</div>`}</td>
+  </tr>`).join("");
+
+  return card(esc(t("admin.vault.title")), `
+    ${unreadBlock}
+    ${kv([
+      [esc(t("admin.vault.encrypted")), v.encrypted === false ? pill(esc(t("admin.vault.encryptedNo")), "red")
+        : pill(esc(t("admin.vault.encryptedYes")), "green")],
+      [esc(t("admin.vault.scheme")), v.scheme ? tag(v.scheme) : faint(t("common.none"))],
+      [esc(t("admin.vault.keyFp")), fp],
+      [esc(t("admin.vault.keyFile")), v.key_file ? `<span class="mono adm-url">${esc(v.key_file)}</span>` : faint(t("common.none"))],
+      [esc(t("admin.vault.scope")), `${v.scope ? tag(v.scope) : faint(t("common.none"))}
+        <div class="hint" style="margin-top:4px;">${esc(t("admin.vault.scopeHint"))}</div>`],
+      [esc(t("admin.vault.history")), numCell(v.history_count)
+        + (v.history_keep ? `<span class="hint"> ${esc(t("admin.vault.historyCap", LANG, { n: v.history_keep }))}</span>` : "")],
+      [esc(t("admin.vault.backups")), numCell(v.backup_count !== undefined ? v.backup_count : backups.length)
+        + (unreadNames.length ? ` <span class="hint">${esc(t("admin.vault.unreadableWho", LANG, { n: unreadNames.length, v: unreadNames.join("、") }))}</span>` : "")],
+    ])}
+    <div class="hint" style="margin-top:10px;">${esc(t("admin.vault.fpHint"))}</div>
+    <div class="hint">${t("admin.vault.limits")}</div>
+    <div class="row row-gap wrap" style="margin-top:14px;align-items:flex-end;">
+      <label class="field" style="min-width:260px;flex:1;"><span>${esc(t("admin.vault.noteLabel"))}</span>
+        <input id="vaultNote" type="text" maxlength="120" placeholder="${esc(t("admin.vault.notePh"))}"
+          value="${esc(S.vaultNote || t("admin.vault.noteDefault"))}"></label>
+      <button class="btn primary" data-act="vault-backup">
+        ${icon("download", { size: 14 })}<span data-label>${esc(t("admin.vault.backupBtn"))}</span></button>
+      <span class="hint" style="flex-basis:100%;">${t("admin.vault.backupDesc")}</span>
+    </div>
+    <div id="admVaultMsg" class="adm-slot">
+      ${S.vaultMsg ? notice(S.vaultMsg.html, S.vaultMsg.tone) : ""}</div>
+    <div class="row" style="margin-top:16px;align-items:baseline;gap:8px;">
+      <span class="section-title">${esc(t("admin.vault.listTitle", LANG, { n: backups.length }))}</span>
+      <span class="spacer"></span>
+      <span class="hint">${esc(t("admin.vault.noPrune"))}</span>
+    </div>
+    ${backups.length
+      ? `<div class="adm-scroll"><table class="tbl">
+          <thead><tr>
+            <th>${esc(t("admin.vault.col.name"))}</th>
+            <th>${esc(t("admin.vault.col.at"))}</th>
+            <th>${esc(t("admin.vault.col.size"))}</th>
+            <th>${esc(t("admin.vault.col.files"))}</th>
+            <th>${esc(t("admin.vault.col.fp"))}</th>
+            <th>${esc(t("admin.vault.col.key"))}</th>
+          </tr></thead>
+          <tbody>${rows}</tbody></table></div>`
+      : notice(esc(t("admin.vault.empty")), "dashed")}
+    <div style="margin-top:12px;">${notice(t("admin.vault.restore"), "warn")}</div>`,
+  { id: "admVault", hero: true, right: pill(esc(t("admin.vault.pill")), "blue") });
 }
 
 /* ------------------------------------------------------------------ B. 用户管理 */
@@ -1129,6 +1361,36 @@ async function onModel(act, btn) {
       setSlot("admModelMsg", { tone: "bad", html: `${esc(t("admin.err", LANG, { v: errText(e) }))}
         ${e instanceof ApiError && e.requestId ? `<div class="hint" style="margin-top:6px;">${esc(t("admin.rid", LANG, { v: e.requestId }))}</div>` : ""}` });
     } finally { busy(btn, false); }
+    return true;
+  }
+  if (act === "vault-backup") {
+    // 备注留空就用默认备注（与后端 `body.get("note") or "管理员手动备份"` 的口径一致）
+    const input = CTX.main.querySelector("#vaultNote");
+    const note = ((input && input.value) || "").trim() || t("admin.vault.noteDefault");
+    S.vaultNote = note;
+    const label = btn.querySelector("[data-label]");
+    busy(btn, true);
+    if (label) label.textContent = t("admin.vault.backingUp");   // 进行中态：换字而不是删图标
+    setVaultMsg(null);
+    try {
+      const res = await adminBackupVault(note);
+      const b = (res && res.backup) || {};
+      S.model = await adminGetModel();                            // 重新拉状态：清单/备份数/指纹都要刷新
+      renderBody();
+      const files = (Array.isArray(b.files) ? b.files : []).join(", ");
+      setVaultMsg({
+        tone: b.key_included === false ? "warn" : "ok",
+        // 文案里带 <b>，所以只对插值做 esc，不能整串 esc（否则标签会被当文本显示）
+        html: `${t("admin.vault.backupOk", LANG, { name: esc(b.name || ""), files: esc(files || t("common.none")) })}
+          ${b.key_included === false ? `<div class="hint" style="margin-top:6px;">${esc(t("admin.vault.backupNoKey"))}</div>` : ""}`,
+      });
+    } catch (e) {
+      // 失败不吞：服务端本地化 message + code/status/request_id 一起显示
+      setVaultMsg({ tone: "bad", html: errNote(e) });
+    } finally {
+      busy(btn, false);
+      if (label) label.textContent = t("admin.vault.backupBtn");
+    }
     return true;
   }
   if (act === "model-test") {

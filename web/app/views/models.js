@@ -10,7 +10,7 @@
 import { t, registerDict, LANG } from "../i18n.js";
 import { icon, pill, dotPill, card, notice, empty, kv, pageHead, esc } from "../ui.js";
 import {
-  Store, canWrite, getModelPresets, getModelConfig, saveModelConfig, clearModelConfig,
+  Store, canWrite, getModelPresets, getModelConfig, saveModelConfig, clearModelConfig, restoreModelConfig,
   testModel, listAvailableModels, listKeys, createKey, revokeKey,
 } from "../api.js";
 
@@ -71,6 +71,64 @@ registerDict({
     "models.sys.off": "平台当前已关闭系统默认（allow_system_models=false）：即使存在配置也不会被使用。",
     "models.sys.maskNote": "接口只回掩码（•••• + 后 4 位）：密钥加密入库，任何响应与日志都不回显（契约 §7.5）。",
     "models.sys.disabledPill": "已停用",
+    "models.vault.title": "密钥如何保存",
+    "models.vault.lead": "下面四条都是后端事实（字段见右下方核对区），不是宣传语；每条都能在接口响应里找到对应字段。",
+    "models.vault.enc1.t": "① 加密入库",
+    "models.vault.enc1.d": "密钥先用 Fernet（AES-128-CBC + HMAC）加密，再把密文写进数据库；加密密钥在 var/secret.key（权限 0600，不进版本库）。会话签名用另一把密钥，轮换凭证密钥不会把所有人踢下线。",
+    "models.vault.enc2.t": "② 接口只回掩码，元数据可见",
+    "models.vault.enc2.d": "任何读接口只回掩码（•••• + 后 4 位）。管理页只有系统默认那一份：管理员看不到你的密钥，但能看到元数据（网关地址、模型清单、是否含密钥、更新时间、密钥指纹）。这不是对主机管理员的防御——能读到 var/secret.key 的人可以解开已存密钥（见④）。密钥不落任何<b>持久</b>存储：localStorage / Cookie / URL 都没有（登录态 Cookie 只含会话令牌，不含配置密钥）；表单里粘贴的 Key 只存在当前页面的内存里，刷新即消失。",
+    "models.vault.enc3.t": "③ 按用户隔离",
+    "models.vault.enc3.d": "配置按用户各自保存：同一租户内也互不可见、互不覆盖。你自己配了就用你的，没配才用系统默认。",
+    "models.vault.enc4.t": "④ 不丢的条件",
+    "models.vault.enc4.d": "配置跨重启保留；升级后用 panoptes.platform doctor 可以逐条验证已存密钥仍可解密——读不出来的会被点名，不会静默。但 var/secret.key 与 var/platform.db 必须一起备份：只丢密钥文件会让已存密钥无法解密，那种情况下本页会明确要求你重新填写，而不是假装正常。",
+    "models.vault.facts": "当前实例的保全事实（服务端字段，原文）",
+    "models.vault.scheme": "加密方案",
+    "models.vault.fingerprint": "加密密钥指纹",
+    "models.vault.keyFile": "密钥文件",
+    "models.vault.fpNote": "换过密钥文件时指纹会变，可用来核对备份里的密钥文件与当前实例是不是同一把。",
+    "models.vault.scope": "保存范围",
+    "models.vault.scopePerUser": "按用户（每个账号各自一份）",
+    "models.vault.encrypted": "加密状态",
+    "models.vault.encryptedYes": "已加密入库",
+    "models.vault.encryptedNo": "未加密（服务端上报 encrypted=false）",
+    "models.vault.notReported": "服务端未上报",
+    "models.vault.readable": "已存密钥可解密",
+    "models.vault.readableYes": "可解密",
+    "models.vault.readableNo": "不可读",
+    "models.vault.readableNoWhy": "服务端未给出具体原因（readable=false）",
+    "models.vault.readableReason.keyMissing": "加密密钥文件不在（var/secret.key 丢失）",
+    "models.vault.readableReason.keyChanged": "加密密钥文件已被更换",
+    "models.vault.readableReason.other": "服务端给出的原因代码：{code}",
+    "models.vault.readableNext": "请重新填写 API Key；历史版本里可能还留着上一版，可先尝试恢复。",
+    "models.vault.unreadable": "已存密钥无法解密：{reason}。{next}",
+    "models.vault.fpMissing": "指纹为空：读不到密钥文件，加密状态异常，请检查 var/secret.key。",
+    "models.vault.fpPending": "本账号还没有保存过配置，加密密钥文件尚未生成（首次保存配置时创建，备份动作也会创建它）。",
+    "models.vault.noVault": "服务端未返回 vault 块（后端版本可能较旧）：上面四条是契约 §7.6 的口径，未能与本实例核对。",
+    "models.vault.badge": "已加密保存",
+    "models.vault.badgeInstance": "本实例已启用加密",
+    "models.vault.savedAt": "保存于",
+    "models.vault.savedBy": "保存者",
+    "models.vault.owner": "配置属主",
+    "models.vault.history.title": "历史版本（最近 {n} 条）",
+    "models.vault.history.lead": "每次实质变更（换 Key / 换网关 / 换模型）都会把被覆盖的那一版留在下面；历史里同样只存密文与元数据，接口不回显任何密钥内容。",
+    "models.vault.history.col.at": "时间",
+    "models.vault.history.col.label": "显示名",
+    "models.vault.history.col.fast": "快模型",
+    "models.vault.history.col.strong": "强模型",
+    "models.vault.history.col.hasKey": "是否含密钥",
+    "models.vault.history.col.current": "是否当前",
+    "models.vault.history.hasKey": "含密钥",
+    "models.vault.history.hasKeyNo": "不含密钥",
+    "models.vault.history.current": "当前",
+    "models.vault.history.confirmH": "确认恢复这一版？",
+    "models.vault.history.confirmB": "恢复会把当前配置换成这一版；当前版本会另存为历史，可再切回。",
+    "models.vault.history.restore": "恢复此版本",
+    "models.vault.history.restoring": "恢复中…",
+    "models.vault.history.restored": "已恢复 {at} 的版本。",
+    "models.vault.history.noRestore": "平台未开启版本恢复（restore_supported=false）：本表只读。",
+    "models.vault.history.unlabeled": "未命名",
+    "models.form.hasUserRead": "已保存（不可读）",
+    "models.form.key.phUnreadable": "已存密钥不可读：请重新填写",
     "models.form.title": "自有配置",
     "models.form.lead": "选预设 → 填 API Key → 保存。「预设」只提供默认值，网关地址与模型列表都可以手改。",
     "models.form.preset": "服务商预设",
@@ -80,7 +138,7 @@ registerDict({
     "models.form.key": "API Key",
     "models.form.key.phNew": "粘贴你的 API Key（如 sk-…）",
     "models.form.key.phSaved": "已保存 {hint}；留空 = 沿用已存值",
-    "models.form.key.note": "密钥加密存储、接口永不回显，见契约 §7.5：输入框不会回填已存密钥，留空表示沿用。",
+    "models.form.key.note": "密钥加密入库、接口永不回显（契约 §7.5/§7.6）：输入框不回填已存密钥，留空表示沿用。加密挡住的是「数据库或备份被拿走就能直接拿去用」；它挡不住「能读到本机 var/secret.key 的人」——平台必须用这份密钥去调模型，所以密钥文件与数据库要一起保管。",
     "models.form.models": "模型列表（每行一个，也可用逗号分隔）",
     "models.form.models.ph": "deepseek-v4.1-flash\nglm-5.3-flash",
     "models.form.models.note": "默认取自预设的 models[]；保存时去重、去空行，顺序保持你填写的样子。",
@@ -220,6 +278,64 @@ registerDict({
     "models.sys.off": "The platform currently disables the system default (allow_system_models=false): even an existing configuration will not be used.",
     "models.sys.maskNote": "The API returns only a mask (•••• plus the last 4 characters): keys are stored encrypted and never echoed in any response or log (contract §7.5).",
     "models.sys.disabledPill": "Disabled",
+    "models.vault.title": "How keys are stored",
+    "models.vault.lead": "The four points below are backend facts (fields listed in the check block further down), not marketing lines; each one maps to a field in the API response.",
+    "models.vault.enc1.t": "① Encrypted at rest",
+    "models.vault.enc1.d": "The key is encrypted with Fernet (AES-128-CBC + HMAC) before the ciphertext is written to the database; the vault key lives in var/secret.key (mode 0600, not in version control). Session signing uses a different key, so rotating the credential key does not sign everyone out.",
+    "models.vault.enc2.t": "② Interface returns masks only; metadata is visible",
+    "models.vault.enc2.d": "Every read endpoint returns only a mask (•••• plus the last 4 characters). The admin page holds the system default only: an administrator cannot see your key, but can see metadata (gateway URL, model list, whether a key is stored, update time, vault key fingerprint). This is not a defence against the host administrator — whoever can read var/secret.key can decrypt stored keys (see ④). The key is kept in no <b>persistent</b> storage: not in localStorage, cookies or a URL (the session cookie carries only the session token, never the configuration key); a key pasted into the form lives only in this page's memory and disappears on reload.",
+    "models.vault.enc3.t": "③ Isolated per user",
+    "models.vault.enc3.d": "Configuration is stored per user: inside the same tenant it stays invisible and unoverwritten across accounts. Your own config is used when you have one; only otherwise does the system default apply.",
+    "models.vault.enc4.t": "④ What it takes not to lose it",
+    "models.vault.enc4.d": "The configuration survives restarts; after an upgrade, `panoptes.platform doctor` re-checks every stored key by trying to decrypt it — anything unreadable is named, never passed over in silence. But var/secret.key and var/platform.db must be backed up together: losing only the key file makes stored keys undecryptable, and this page then asks you to re-enter them instead of pretending everything is fine.",
+    "models.vault.facts": "Vault facts for this instance (server fields, verbatim)",
+    "models.vault.scheme": "Scheme",
+    "models.vault.fingerprint": "Vault key fingerprint",
+    "models.vault.keyFile": "Key file",
+    "models.vault.fpNote": "The fingerprint changes when the key file is replaced, which is how you check whether a backup holds the same key file this instance uses.",
+    "models.vault.scope": "Scope",
+    "models.vault.scopePerUser": "Per user (one per account)",
+    "models.vault.encrypted": "Encryption",
+    "models.vault.encryptedYes": "encrypted at rest",
+    "models.vault.encryptedNo": "not encrypted (server reported encrypted=false)",
+    "models.vault.notReported": "not reported by the server",
+    "models.vault.readable": "Stored key decryptable",
+    "models.vault.readableYes": "decryptable",
+    "models.vault.readableNo": "unreadable",
+    "models.vault.readableNoWhy": "the server gave no specific reason (readable=false)",
+    "models.vault.readableReason.keyMissing": "the encryption key file is gone (var/secret.key missing)",
+    "models.vault.readableReason.keyChanged": "the encryption key file has been replaced",
+    "models.vault.readableReason.other": "reason code from the server: {code}",
+    "models.vault.readableNext": "Enter the API key again; a previous version may still be in the history below, which you can try restoring first.",
+    "models.vault.unreadable": "The stored key cannot be decrypted: {reason}. {next}",
+    "models.vault.fpMissing": "Empty fingerprint: the key file cannot be read — the vault is in a bad state, check var/secret.key.",
+    "models.vault.fpPending": "This account has no saved configuration yet, so the vault key file has not been created (it is created on the first save, and by a backup run).",
+    "models.vault.noVault": "The server returned no vault block (backend may be older): the four points above come from contract §7.6 and could not be checked against this instance.",
+    "models.vault.badge": "Saved encrypted",
+    "models.vault.badgeInstance": "Encryption enabled on this instance",
+    "models.vault.savedAt": "Saved at",
+    "models.vault.savedBy": "Saved by",
+    "models.vault.owner": "Owner",
+    "models.vault.history.title": "History (latest {n})",
+    "models.vault.history.lead": "Every material change (key / gateway / models) keeps the version it replaced below; history stores ciphertext and metadata only, and the API never echoes any key content.",
+    "models.vault.history.col.at": "Time",
+    "models.vault.history.col.label": "Label",
+    "models.vault.history.col.fast": "Fast model",
+    "models.vault.history.col.strong": "Strong model",
+    "models.vault.history.col.hasKey": "Has key",
+    "models.vault.history.col.current": "Current",
+    "models.vault.history.hasKey": "has key",
+    "models.vault.history.hasKeyNo": "no key",
+    "models.vault.history.current": "current",
+    "models.vault.history.confirmH": "Restore this version?",
+    "models.vault.history.confirmB": "Restoring replaces the current configuration with this version; the current one is kept in the history, so you can switch back.",
+    "models.vault.history.restore": "Restore this version",
+    "models.vault.history.restoring": "Restoring…",
+    "models.vault.history.restored": "Restored the version from {at}.",
+    "models.vault.history.noRestore": "Version restore is disabled on this platform (restore_supported=false): this table is read-only.",
+    "models.vault.history.unlabeled": "unlabeled",
+    "models.form.hasUserRead": "Saved (unreadable)",
+    "models.form.key.phUnreadable": "stored key unreadable: please enter it again",
     "models.form.title": "Own configuration",
     "models.form.lead": "Pick a preset → enter the API key → save. A preset only supplies defaults; both the gateway URL and the model list stay editable.",
     "models.form.preset": "Provider preset",
@@ -229,7 +345,7 @@ registerDict({
     "models.form.key": "API key",
     "models.form.key.phNew": "Paste your API key (e.g. sk-…)",
     "models.form.key.phSaved": "Saved {hint}; leave blank to keep it",
-    "models.form.key.note": "Keys are stored encrypted and never echoed by the API (contract §7.5): this field is never prefilled, and leaving it blank keeps the stored value.",
+    "models.form.key.note": "Keys are stored encrypted and never echoed by the API (contract §7.5/§7.6): this field is never prefilled, and leaving it blank keeps the stored value. What the encryption stops is “whoever takes the database or a backup can use the key straight away”; what it does not stop is “whoever can read var/secret.key on this host” — the platform needs that file to call your models, so the key file and the database must be kept together.",
     "models.form.models": "Model list (one per line, or comma-separated)",
     "models.form.models.ph": "deepseek-v4.1-flash\nglm-5.3-flash",
     "models.form.models.note": "Defaults to the preset's models[]; on save the list is de-duplicated and emptied lines dropped, keeping your order.",
@@ -412,6 +528,15 @@ const tierId = (pr, tier) => {
   return m ? modelId(m) : "";
 };
 
+/** 显示名：后端落库时把预设名固定成 `label_zh`（`_write_config`），英文界面会因此露出中文名。
+    只在"存下来的名字正好等于该预设自己的中/英名"时按当前语言重取（预设目录来自后端接口）；
+    自定义名字一字不改——不猜、也不覆盖用户自己填的东西。 */
+function displayName(label, presetId) {
+  const pr = presetById(presetId);
+  if (pr && label && (label === pr.label_zh || label === pr.label_en)) return presetLabel(pr);
+  return label || (pr ? presetLabel(pr) : "");
+}
+
 /** 换预设 = 换服务商：填默认值、清空密钥输入（旧 Key 属于旧网关，留着只会让人以为它生效了） */
 function applyPreset(id) {
   const pr = presetById(id);
@@ -457,6 +582,18 @@ function gateBody(section) {
       <span class="tag-mono">${esc(Store.mode)}</span></div>`;
 }
 
+/** 凭证单元格：能解密才显示掩码；密钥文件换过/丢了就没有可信的掩码可言（不可读） */
+function credCell(hint, src) {
+  if (vaultUnreadable()) {
+    return `${pill(esc(t("models.vault.readableNo")), "red")}
+      <span class="hint" style="margin-left:6px;">${esc(vaultReason())}</span>`;
+  }
+  if (hint) return `<span class="mono">${esc(hint)}</span>`;
+  // 宿主凭证（source=local）后端刻意不回显任何字符（连后 4 位也不给：普通成员也会读这个接口），
+  // 所以这里不能写"未配置"——那会把"有凭证但不回显"说成"没有凭证"。
+  return src === "local" ? `<span class="hint-ink">${esc(t("models.eff.keyLocal"))}</span>` : faint();
+}
+
 /** ① 当前生效：来源必须一眼可辨（左边框色 + 底色），四来源措辞各说各的事实 */
 function effectiveCard() {
   if (S.errs.config) {
@@ -476,10 +613,7 @@ function effectiveCard() {
     [esc(t("models.eff.preset")), eff.preset ? `<span class="tag-mono">${esc(eff.preset)}</span>` : faint()],
     [esc(t("models.eff.base")), eff.base_url ? `<span class="mono" style="word-break:break-all;">${esc(eff.base_url)}</span>` : faint()],
     [esc(t("models.eff.kind")), eff.kind ? pill(esc(eff.kind), "grey") : faint()],
-    // 宿主凭证（source=local）后端刻意不回显任何字符（连后 4 位也不给：普通成员也会读这个接口），
-    // 所以这里不能写"未配置"——那会把"有凭证但不回显"说成"没有凭证"。
-    [esc(t("models.eff.key")), eff.api_key_hint ? `<span class="mono">${esc(eff.api_key_hint)}</span>`
-      : src === "local" ? `<span class="hint-ink">${esc(t("models.eff.keyLocal"))}</span>` : faint()],
+    [esc(t("models.eff.key")), credCell(eff.api_key_hint, src)],
     [esc(t("models.eff.models")), chips || faint()],
     [esc(t("models.eff.fast")), eff.fast_model ? `<span class="tag-mono">${esc(eff.fast_model)}</span>` : faint()],
     [esc(t("models.eff.strong")), eff.strong_model ? `<span class="tag-mono">${esc(eff.strong_model)}</span>` : faint()],
@@ -488,7 +622,7 @@ function effectiveCard() {
   return card(esc(t("models.src.title")), `
     <div class="mdl-src ${esc(src)}">
       <div class="row row-gap wrap">
-        ${eff && eff.label ? `<span class="section-title">${esc(eff.label)}</span>` : ""}
+        ${displayName(eff && eff.label, eff && eff.preset) ? `<span class="section-title">${esc(displayName(eff.label, eff.preset))}</span>` : ""}
         ${pill(esc(srcLabel(src)), meta.tone)}
         <span class="tag-mono">source=${esc(src)}</span>
       </div>
@@ -513,7 +647,7 @@ function systemCard() {
     [esc(t("models.eff.preset")), sys.preset ? `<span class="tag-mono">${esc(sys.preset)}</span>` : faint()],
     [esc(t("models.eff.base")), sys.base_url ? `<span class="mono" style="word-break:break-all;">${esc(sys.base_url)}</span>` : faint()],
     [esc(t("models.eff.kind")), sys.kind ? pill(esc(sys.kind), "grey") : faint()],
-    [esc(t("models.eff.key")), sys.api_key_hint ? `<span class="mono">${esc(sys.api_key_hint)}</span>` : faint()],
+    [esc(t("models.eff.key")), credCell(sys.api_key_hint, "system")],
     [esc(t("models.eff.models")), chips || faint()],
     [esc(t("models.eff.fast")), sys.fast_model ? `<span class="tag-mono">${esc(sys.fast_model)}</span>` : faint()],
     [esc(t("models.eff.strong")), sys.strong_model ? `<span class="tag-mono">${esc(sys.strong_model)}</span>` : faint()],
@@ -528,17 +662,55 @@ function systemCard() {
   { right: pill(esc(t(off ? "models.sys.disabledPill" : "state.readonly")), off ? "amber" : "grey") });
 }
 
+/** vault 块的读取口径集中在这里：页面只消费后端字段，不在前端推导保全结论 */
+const vaultOf = () => (S.config && S.config.vault) || null;
+/** 已存密钥当前是否可解密（vault.readable=false = 密钥文件换过/丢了，掩码也不可信） */
+const vaultUnreadable = () => { const v = vaultOf(); return !!v && v.readable === false; };
+
+/** 不可解密的原因取后端 `readable_reason` 枚举（key_file_missing / key_file_changed），
+    页面不推断原因：未知代码原样显示，没有代码就明说"未给出原因"。 */
+function vaultReason() {
+  const v = vaultOf();
+  const code = (v && v.readable_reason) || "";
+  if (code === "key_file_missing") return t("models.vault.readableReason.keyMissing");
+  if (code === "key_file_changed") return t("models.vault.readableReason.keyChanged");
+  return code ? t("models.vault.readableReason.other", { code }) : t("models.vault.readableNoWhy");
+}
+/** 不可解密时的下一步（短句，给单元格；完整版给表单里的 warn） */
+const vaultNext = () => t("models.vault.readableNext");
+/** 表单里的醒目告警：原因 + 下一步都由字段/字典给出，不写死"可能" */
+const vaultWarn = () => t("models.vault.unreadable", { reason: vaultReason(), next: vaultNext() });
+
+/** 自有配置卡右上角：加密保全徽章 + 保存于/保存者（与"已保存（已停用）"并列） */
+function formVaultBadges() {
+  const u = (S.config && S.config.user) || null;
+  const v = vaultOf();
+  const unreadable = vaultUnreadable();
+  const off = !!(u && u.enabled === false);
+  const own = u
+    ? dotPill(esc(t(unreadable ? "models.form.hasUserRead" : off ? "models.form.hasUserOff" : "models.form.hasUser")),
+      unreadable ? "bad" : off ? "warn" : "ok")
+    : dotPill(esc(t("models.form.noUser")), "grey");
+  // 徽章只在真的有自有配置时给出：没有配置就没有"保存于/保存者"可谈
+  const badge = u ? pill(esc(t("models.vault.badge")), unreadable ? "amber" : "green") : "";
+  // 保存者 = 最后保存者（管理员代改时是管理员、命令行写入时是"命令行"）；属主 = 这份配置归谁。
+  // 两者相同就只写一行，避免"同一句话看两遍"（单用户自配是最常见的情形）。
+  const sameActor = !v || !v.owner || !v.saved_by || v.owner === v.saved_by;
+  const meta = u && v && (v.saved_at || v.saved_by)
+    ? `<div class="hint" style="margin-top:5px;">${esc(t("models.vault.savedAt"))}
+        <span class="mono">${esc(v.saved_at || "—")}</span>
+        · ${esc(t("models.vault.savedBy"))} <span class="mono">${esc(v.saved_by || "—")}</span></div>
+      ${sameActor ? "" : `<div class="hint" style="margin-top:3px;">${esc(t("models.vault.owner"))}
+        <span class="mono">${esc(v.owner)}</span></div>`}` : "";
+  return `<div style="text-align:right;flex-shrink:0;max-width:420px;">
+    <div class="row" style="gap:6px;justify-content:flex-end;flex-wrap:wrap;">${badge}${own}</div>${meta}</div>`;
+}
+
 /* ---------- ③ 自有配置表单 ---------- */
 function formCard() {
-  const u = (S.config && S.config.user) || null;
-  const right = u
-    ? (u.enabled === false
-      ? dotPill(esc(t("models.form.hasUserOff")), "warn")
-      : dotPill(esc(t("models.form.hasUser")), "ok"))
-    : dotPill(esc(t("models.form.noUser")), "grey");
   return card(esc(t("models.form.title")),
     `${S.errs.presets ? `<div style="margin-bottom:12px;">${notice(`${esc(t("models.load.presets"))}：${errHtml(S.errs.presets)}`, "bad")}</div>` : ""}
-     ${formBody()}`, { right });
+     ${formBody()}`, { right: formVaultBadges() });
 }
 
 /** 没有预设（或平台关掉 allow_user_config）时表单只读：缺预设就填不出合法的 base_url */
@@ -581,8 +753,10 @@ function formBody() {
   const fastOpts = fastOptsHtml(ids);
   const strongOpts = strongOptsHtml(ids);
   const stored = (S.config && S.config.user) || null;
-  const keyPh = stored && stored.api_key_hint
-    ? t("models.form.key.phSaved", { hint: stored.api_key_hint }) : t("models.form.key.phNew");
+  const unreadable = vaultUnreadable();
+  const keyPh = unreadable ? t("models.form.key.phUnreadable")
+    : stored && stored.api_key_hint ? t("models.form.key.phSaved", { hint: stored.api_key_hint })
+      : t("models.form.key.phNew");
   const kind = S.form.kind || (presetById(cur) || {}).kind || "openai";
   const confirm = S.clearConfirm
     ? `<div class="cfg-confirm">
@@ -596,6 +770,7 @@ function formBody() {
   return `
     <div class="hint-ink">${esc(t("models.form.lead"))}</div>
     ${allowed ? "" : `<div style="margin-top:10px;">${notice(esc(t("models.form.off")), "warn")}</div>`}
+    ${unreadable ? `<div style="margin-top:10px;">${notice(esc(vaultWarn()), "warn")}</div>` : ""}
     ${S.msg && S.msg.inline ? `<div style="margin-top:10px;">${notice(S.msg.html, S.msg.tone)}</div>` : ""}
     <div class="mdl-grid">
       <label class="field" for="mfPreset"><span data-i18n="models.form.preset">${esc(t("models.form.preset"))}</span>
@@ -772,6 +947,117 @@ function keysTable(ks) {
   <div class="hint" style="margin-top:8px;">${esc(t("models.keys.count", { n: ks.length }))}</div>`;
 }
 
+/* ---------- ④ 密钥如何保存（说明 + 可核对的保全事实 + 历史版本） ---------- */
+function vaultCard() {
+  const v = vaultOf();
+  const unreadable = vaultUnreadable();
+  const items = [["models.vault.enc1.t", "models.vault.enc1.d"], ["models.vault.enc2.t", "models.vault.enc2.d"],
+    ["models.vault.enc3.t", "models.vault.enc3.d"], ["models.vault.enc4.t", "models.vault.enc4.d"]]
+    .map(([tk, dk]) => `<div style="border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;background:var(--surface-3);">
+      <div class="strong" style="font-size:12.5px;">${esc(t(tk))}</div>
+      <div class="hint-ink" style="margin-top:5px;">${t(dk)}</div></div>`).join("");
+  // 说明文字按原样输出：字典字符串由本文件作者维护，可带 <b> / <span class="mono"> 这类标记
+  // （与 settings/packs 等页的 notice(t(...)) 同一口径）；标题仍走 esc()。
+  const facts = v ? kv([
+    [esc(t("models.vault.encrypted")), v.encrypted
+      ? pill(esc(t("models.vault.encryptedYes")), "green") : pill(esc(t("models.vault.encryptedNo")), "red")],
+    [esc(t("models.vault.scheme")), v.scheme ? `<span class="tag-mono">${esc(v.scheme)}</span>` : faint()],
+    [esc(t("models.vault.scope")), v.scope === "per-user"
+      ? `<span class="hint-ink">${esc(t("models.vault.scopePerUser"))}</span>` : escOr(v.scope, esc(t("models.eff.notSet")))],
+    [esc(t("models.vault.readable")), unreadable
+      ? `${pill(esc(t("models.vault.readableNo")), "red")}
+         <span class="hint" style="margin-left:6px;">${esc(vaultReason())} ${esc(vaultNext())}</span>`
+      : pill(esc(t("models.vault.readableYes")), "green")],
+  ]) : "";
+  const fp = v ? `<div style="margin-top:12px;">${fpLine(v)}</div>` : "";
+  return card(esc(t("models.vault.title")), `
+    <div class="hint-ink">${esc(t("models.vault.lead"))}</div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;">${items}</div>
+    ${v ? "" : `<div style="margin-top:12px;">${notice(esc(t("models.vault.noVault")), "dashed")}</div>`}
+    ${v ? `<div class="hint" style="margin-top:14px;">${esc(t("models.vault.facts"))}</div>
+      <div style="margin-top:8px;">${facts}</div>${fp}${historyTable(v)}` : ""}`,
+  { right: v ? pill(esc(t("models.vault.badgeInstance")), unreadable ? "amber" : "green")
+    : pill(esc(t("models.vault.notReported")), "grey") });
+}
+
+/** 指纹 + 密钥文件：一行给全，并说明"它可以用来核对备份"。
+    密钥文件是**首次加密时才生成**的（SecretBox._load_or_create_key），所以"还没有自有配置"
+    时指纹为空属于正常初始化状态——那时给中性说明，不报"异常"（避免在健康实例上虚报故障）。 */
+function fpLine(v) {
+  const fp = v.key_fingerprint
+    ? `<span class="mono">${esc(v.key_fingerprint)}</span>`
+    : `<span class="faint">—</span>`;
+  const kf = v.key_file ? `<span class="mono">${esc(v.key_file)}</span>` : `<span class="faint">—</span>`;
+  const hasConfig = !!(S.config && S.config.user);
+  const missing = v.key_fingerprint ? ""
+    : `<div style="margin-top:6px;">${notice(esc(t(hasConfig ? "models.vault.fpMissing" : "models.vault.fpPending")),
+        hasConfig ? "warn" : "dashed")}</div>`;
+  return `<div class="cfg-notes">
+    <div class="hint-ink">${esc(t("models.vault.fingerprint"))} ${fp}
+      · ${esc(t("models.vault.keyFile"))} ${kf}</div>
+    <div class="hint" style="margin-top:5px;">${esc(t("models.vault.fpNote"))}</div>
+    ${missing}
+  </div>`;
+}
+
+/** 恢复的二次确认（与「清除自有配置」「吊销 Key」同一套 inline 确认）：
+    恢复是覆盖当前凭证的动作，必须让用户看清"换成哪一版、能不能切回"。 */
+function restoreConfirm(hist) {
+  if (!S.restoreConfirm) return "";
+  const h = hist.find((x) => x.id === S.restoreConfirm);
+  if (!h) return "";
+  const nm = displayName(h.label, h.preset) || t("models.vault.history.unlabeled");
+  return `<div class="cfg-confirm">
+    <div class="h">${esc(t("models.vault.history.confirmH"))}</div>
+    <div class="b">${esc(t("models.vault.history.confirmB"))}</div>
+    <div class="hint" style="margin-top:6px;">${esc(nm)} · <span class="mono">${escOr(h.saved_at, "—")}</span></div>
+    <div class="acts">
+      <button class="btn sm primary" data-act="restore-ok" ${S.restoring ? "disabled" : ""}>
+        ${esc(S.restoring ? t("models.vault.history.restoring") : t("common.confirm"))}</button>
+      <button class="btn sm" data-act="restore-cancel">${esc(t("common.cancel"))}</button>
+    </div>
+  </div>`;
+}
+
+/** 历史版本表：只展示元数据（后端连密文都不给接口层），恢复入口按 restore_supported 决定是否画 */
+function historyTable(v) {
+  const hist = Array.isArray(v.history) ? v.history : [];
+  if (!hist.length) return "";
+  const rows = hist.map((h) => {
+    // 当前那一版给底色：恢复后该条仍在历史里（后端不删用户数据），标出来才不会让人以为没生效
+    return `<tr style="${h.is_current ? "background:var(--info-bg)" : ""}">
+      <td><span class="mono">${escOr(h.saved_at, "—")}</span></td>
+      <td>${displayName(h.label, h.preset) ? esc(displayName(h.label, h.preset)) : `<span class="faint">${esc(t("models.vault.history.unlabeled"))}</span>`}</td>
+      <td><span class="tag-mono">${escOr(h.fast_model, "—")}</span></td>
+      <td><span class="tag-mono">${escOr(h.strong_model, "—")}</span></td>
+      <td>${h.has_key ? pill(esc(t("models.vault.history.hasKey")), "green")
+        : pill(esc(t("models.vault.history.hasKeyNo")), "grey")}</td>
+      <td>${h.is_current === true ? pill(esc(t("models.vault.history.current")), "blue") : `<span class="faint">—</span>`}</td>
+      <td class="r">${v.restore_supported === false ? ""
+        : `<button class="btn sm" data-act="restore" data-id="${esc(h.id)}"
+            ${S.restoring ? "disabled" : ""}>${esc(t("models.vault.history.restore"))}</button>`}</td>
+    </tr>`;
+  }).join("");
+  return `<div style="margin-top:16px;">
+    ${restoreConfirm(hist)}
+    <div class="section-title">${esc(t("models.vault.history.title", { n: hist.length }))}</div>
+    <div class="hint" style="margin-top:6px;">${esc(t("models.vault.history.lead"))}</div>
+    <div class="cfg-tblwrap" style="margin-top:10px;"><table class="tbl">
+      <thead><tr>
+        <th data-i18n="models.vault.history.col.at">${esc(t("models.vault.history.col.at"))}</th>
+        <th data-i18n="models.vault.history.col.label">${esc(t("models.vault.history.col.label"))}</th>
+        <th data-i18n="models.vault.history.col.fast">${esc(t("models.vault.history.col.fast"))}</th>
+        <th data-i18n="models.vault.history.col.strong">${esc(t("models.vault.history.col.strong"))}</th>
+        <th data-i18n="models.vault.history.col.hasKey">${esc(t("models.vault.history.col.hasKey"))}</th>
+        <th data-i18n="models.vault.history.col.current">${esc(t("models.vault.history.col.current"))}</th>
+        <th class="r"></th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    ${v.restore_supported === false ? `<div style="margin-top:10px;">${notice(esc(t("models.vault.history.noRestore")), "dashed")}</div>` : ""}
+  </div>`;
+}
+
 /* ---------- 整体渲染 ---------- */
 function draw() {
   const g = gate();
@@ -784,7 +1070,7 @@ function draw() {
     ${S.msg && !S.msg.inline ? notice(S.msg.html, S.msg.tone) : ""}
     ${g.ok ? sectionHead("models.secA", "models.secA.lead") : ""}
     ${g.ok
-      ? `<div class="stack cfg-stack">${effectiveCard()}${systemCard()}${formCard()}</div>`
+      ? `<div class="stack cfg-stack">${effectiveCard()}${systemCard()}${formCard()}${vaultCard()}</div>`
       : card(esc(t("models.secA")), gateBody("A"))}
     ${g.ok ? sectionHead("models.secB", "models.secB.lead") : ""}
     ${g.ok ? keysCard() : card(esc(t("models.secB")), gateBody("B"))}`;
@@ -804,7 +1090,8 @@ function validateSave() {
   const pr = presetById(S.form.preset);
   const needsKey = !pr || pr.needs_api_key !== false;
   const stored = (S.config && S.config.user) || null;
-  const hasStored = !!(stored && stored.api_key_hint);
+  // 不可解密时掩码也不能算"已存密钥可用"：留空保存等于留着一条解不开的凭证，必须要求重填
+  const hasStored = !!(stored && stored.api_key_hint) && !vaultUnreadable();
   if (needsKey && !S.form.api_key) {
     if (!hasStored) return esc(t("models.form.needKey"));
     if (stored.preset && stored.preset !== S.form.preset) {
@@ -928,6 +1215,23 @@ async function doRevoke(id) {
   }
 }
 
+/** 恢复历史版本：密文原样回写，平台不解密、不回显（契约 §7.6）。
+    恢复成功后必须重新取数并重新播种表单——被覆盖的当前版本会另存为历史，界面得跟上。 */
+async function doRestore(id) {
+  if (!id) return;
+  S.msg = null; S.restoring = id; draw();
+  try {
+    const r = await restoreModelConfig(id);
+    await refreshConfig();
+    DRAFT = null; seedForm();                 // 恢复后的配置以服务端为准重新播种
+    S.msg = { tone: "ok", html: esc(t("models.vault.history.restored", { at: (r && r.restored_from) || "—" })) };
+  } catch (e) {
+    S.msg = failMsg(e);
+  } finally {
+    S.restoring = null; S.restoreConfirm = null; draw();
+  }
+}
+
 /** 复制：优先剪贴板 API（127.0.0.1 是安全上下文），失败退回选中+execCommand，并如实报告结果 */
 async function doCopy() {
   if (!REVEAL) return;
@@ -960,7 +1264,7 @@ export async function view(ctx) {
   S = {
     ctx, main: ctx.main, msg: null, errs: {}, presets: null, config: null, keys: [],
     keyLabel: "", form: DRAFT ? { ...DRAFT } : { preset: "", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" },
-    test: null, avail: null, clearConfirm: false, revokeConfirm: null,
+    test: null, avail: null, clearConfirm: false, revokeConfirm: null, restoreConfirm: null, restoring: null,
     saving: false, issuePending: false, revokePending: false, copyMsg: "",
   };
   // 事件用属性赋值：view() 可能被"刷新"按钮重复调用，addEventListener 会叠加出双触发
@@ -1013,4 +1317,7 @@ async function onClick(ev) {
   if (act === "revoke") { S.revokeConfirm = btn.getAttribute("data-id"); return draw(); }
   if (act === "revoke-cancel") { S.revokeConfirm = null; return draw(); }
   if (act === "revoke-ok") return doRevoke(S.revokeConfirm);
+  if (act === "restore") { S.restoreConfirm = btn.getAttribute("data-id"); return draw(); }
+  if (act === "restore-cancel") { S.restoreConfirm = null; return draw(); }
+  if (act === "restore-ok") return doRestore(S.restoreConfirm);
 }
