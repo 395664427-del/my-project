@@ -821,3 +821,48 @@ def test_unreadable_config_says_so_and_falls_back_explicitly(client: TestClient,
     en = client.get("/api/model/config?lang=en").json()
     assert "cannot be decrypted" in " ".join(en["hints"])
     assert not any("\u4e00" <= ch <= "\u9fff" for ch in " ".join(en["hints"]))
+
+
+def test_each_task_runs_with_its_owners_model_config(client: TestClient, tmp_path: Path):
+    """多用户的最后一环：**任务用的必须是提交者自己的配置**。
+
+    用不可达的假端点 + 提交后立即取消，所以这条测试既不碰真实网关也不产生费用——
+    它验的是"配置选对了人"，而不是"模型答得好不好"。
+    """
+    register(client, "own_a", "甲单位")
+    login(client, "own_a", "Passw0rd-123")
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://alpha.invalid/v1", "api_key": "sk-alpha-0001",
+        "models": ["alpha-vision"], "fast_model": "alpha-vision", "strong_model": "alpha-vision",
+    })
+    vid_a = upload(client, make_video(tmp_path / "a.mp4", 1.0))
+    task_a = client.post("/api/tasks", headers=H, json={
+        "video_id": vid_a["id"], "mode": "analyze", "concern": "A 的任务"}).json()["task"]
+    assert task_a["platform"]["model"]["fast"] == "alpha-vision"
+    assert task_a["platform"]["model"]["source"] == "user"
+
+    register(client, "own_b", "乙单位")
+    login(client, "own_b", "Passw0rd-123")
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://beta.invalid/v1", "api_key": "sk-beta-0002",
+        "models": ["beta-vision"], "fast_model": "beta-vision", "strong_model": "beta-vision",
+    })
+    vid_b = upload(client, make_video(tmp_path / "b.mp4", 1.0))
+    task_b = client.post("/api/tasks", headers=H, json={
+        "video_id": vid_b["id"], "mode": "analyze", "concern": "B 的任务"}).json()["task"]
+    assert task_b["platform"]["model"]["fast"] == "beta-vision"
+
+    # 各自只看得见自己的任务与配置来源
+    rows_b = {t["id"]: t for t in client.get("/api/tasks", headers=H).json()["tasks"]}
+    assert task_a["id"] not in rows_b, "B 看到了 A 的任务"
+    assert rows_b[task_b["id"]]["platform"]["model"]["fast"] == "beta-vision"
+
+    login(client, "own_a", "Passw0rd-123")
+    detail_a = client.get(f"/api/tasks/{task_a['id']}").json()
+    assert detail_a["platform"]["model"]["fast"] == "alpha-vision"
+    assert "beta" not in json.dumps(detail_a["platform"]["model"]), "A 的任务里出现了 B 的模型"
+
+    # 收尾：取消两个任务，避免真的去调外部端点（零费用）
+    for tid, user in ((task_a["id"], "own_a"), (task_b["id"], "own_b")):
+        login(client, user, "Passw0rd-123")
+        client.post(f"/api/tasks/{tid}/cancel", headers=H)
