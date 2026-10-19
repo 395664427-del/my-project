@@ -23,6 +23,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import repo
 from .config import PlatformSettings
 from .db import Database, now_iso
 from .secrets import SecretBox, SecretBoxError
@@ -51,9 +52,14 @@ def audit_readability(db: Database, box: SecretBox) -> list[dict]:
         try:
             box.decrypt(enc)
         except SecretBoxError:
-            owner = row["owner_id"] or "（系统）"
-            bad.append({"scope": row["scope"], "owner": owner, "label": row["label"] or "",
-                        "saved_at": row["updated_at"] or ""})
+            # **不在这里拼"（系统）"这种中文文案**：接口一旦带中文，英文界面要么露出中文、
+            # 要么被迫在前端做字符串匹配。改成结构化事实，文案由前端按语言出。
+            is_system = row["scope"] == "system"
+            bad.append({
+                "scope": row["scope"], "is_system": is_system,
+                "owner": "" if is_system else (row["owner_id"] or ""),
+                "label": row["label"] or "", "saved_at": row["updated_at"] or "",
+            })
     return bad
 
 
@@ -152,6 +158,8 @@ def vault_status(settings: PlatformSettings, db: Database, box: SecretBox) -> di
         "backups": backups,
         "backup_count": len(backups),
         "unreadable": unreadable,
-        "unreadable_users": [row["owner"] for row in unreadable],
+        "unreadable_users": [row["owner"] for row in unreadable if row["owner"]],
+        #: 每个作用域保留的历史版本上限（页面写"最近 N 条"时可以直接引用，不用在前端写死数字）
+        "history_keep": repo.CONFIG_HISTORY_KEEP,
         "history_count": int((db.one("SELECT COUNT(*) AS n FROM model_config_history") or {"n": 0})["n"]),
     }

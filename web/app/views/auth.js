@@ -54,6 +54,7 @@ registerDict({
     "auth.f.invite": "邀请码",
     "auth.ph.invite": "组织邀请码（选填）",
     "auth.invite.note": "邀请码 = 目标租户的 id（由该租户成员在「系统管理」里查看）：填了就加入既有租户，<b>留空则新建一个属于你自己的租户</b>，你将成为该租户管理员。",
+    "auth.workspace.note": "每个账号有<b>自己的模型配置</b>（API Key 加密保存、只有你本人可见、可随时改回上一版）；没配时自动使用平台系统默认。同一租户内共享分析记录，模型配置各管各的。",
     "auth.f.pwd": "设置密码",
     "auth.ph.pwd": "至少 8 位，含字母与数字",
     "auth.pwd.rule": "强度按长度与字符种类估算，仅供参考；密码只留在本页面，不会被保存。",
@@ -127,6 +128,7 @@ registerDict({
     "auth.f.invite": "Invite code",
     "auth.ph.invite": "Organization invite code (optional)",
     "auth.invite.note": "The invite code is the target <b>tenant id</b> (visible to members in Administration): with one you join that tenant; <b>leave it empty to create your own tenant</b> and become its administrator.",
+    "auth.workspace.note": "Every account has <b>its own model configuration</b> (API keys stored encrypted, visible to you only, and you can roll back to a previous revision); when unset, the platform's system default is used. Analysis records are shared inside a tenant, model configs are not.",
     "auth.f.pwd": "Set password",
     "auth.ph.pwd": "At least 8 characters, letters and digits",
     "auth.pwd.rule": "Strength is estimated from length and character classes and is indicative only; the password stays on this page and is never stored.",
@@ -266,6 +268,7 @@ function signupForm(state) {
     <label for="f-invite">${esc(t("auth.f.invite"))}</label>
     ${inputRow({ key: "invite", ic: "clip", ph: t("auth.ph.invite"), dashed: true })}
     <div class="hint">${esc(t("auth.invite.note"))}</div>
+    <div class="hint">${t("auth.workspace.note")}</div>
   </div>
 
   <div class="form-row">
