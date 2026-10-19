@@ -32,7 +32,16 @@ from ..models.report import Report, RunStats
 from ..prompts.registry import PromptRegistry, build_default_registry
 from ..scenario import loader as scenario_loader
 from ..scenario.schema import ScenarioPack
-from . import p0_profile, p1_sweep, p2_focus, p3_continuity, p4_measure, p5_annotate, p6_report
+from . import (
+    p0_profile,
+    p1_sweep,
+    p2_focus,
+    p3_continuity,
+    p4_measure,
+    p5_annotate,
+    p6_report,
+)
+from . import player_package
 
 # 退出码（契约见 specs/001-pipeline-engine/contracts/cli.md）
 EXIT_OK = 0
@@ -236,7 +245,10 @@ def run_analysis(
     html = p6_report.render_html(md, lang=cfg.lang)
 
     # ---- 落盘 ----
-    _write_outputs(out_dir, report, solidified.events, profile, plan, sweep, measure, ledger, cfg)
+    _write_outputs(
+        out_dir, report, solidified.events, profile, plan, sweep, measure, ledger, cfg,
+        focus=focus, video_path=video_path,
+    )
     (out_dir / "report.md").write_text(md, encoding="utf-8")
     (out_dir / "report.html").write_text(html, encoding="utf-8")
 
@@ -452,8 +464,11 @@ def _write_outputs(
     measure: p4_measure.MeasureResult,
     ledger: BudgetLedger,
     cfg: RunConfig,
+    *,
+    focus: p2_focus.FocusResult | None = None,
+    video_path: str = "",
 ) -> None:
-    """落盘事件 JSON 与运行记录。"""
+    """落盘事件 JSON、运行记录与观影包。"""
     events_payload = {
         "video_id": profile.video_id,
         "scenario_pack": report.scenario_pack,
@@ -517,3 +532,20 @@ def _write_outputs(
     (out_dir / "run_log.json").write_text(
         json.dumps(run_log, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+
+    # ---- 观影包：前端播放器（播放+AR HUD / 逐帧 / 扫描）的单一产物 ----
+    package = player_package.build(
+        profile=profile,
+        plan=plan,
+        video_uri=video_path,
+        cfg=cfg,
+        sweep=sweep,
+        focus=focus,
+        measure=measure,
+        events=events,
+        ledger=ledger,
+        report=report,
+        scenario_pack=f"{report.scenario_pack}",
+        lang=cfg.lang,
+    )
+    player_package.write(out_dir, package)

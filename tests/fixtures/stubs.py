@@ -52,15 +52,22 @@ class StubLLMClient:
     """桩模型客户端：接口与 `LLMClient` 一致，但不发起网络请求。
 
     行为按提示词内容分派：
-    - 含"快速审核员"（V-sweep 两行判定）→ 在指定时刻区间返回"有异常"，其余"无异常"；
+    - 含"快速审核员"（V-sweep 两行判定）→ 返回"有异常"（或 `always_miss` 时"无异常"）；
     - 含"聚焦审问"（V-gap 结构化）→ 返回 contact + 锚定实体；
     - 含"过程审核员"（V-track）→ 返回 biography + contact；
     - 其它 → 返回 normal。
+
+    `always_miss=True` 的用途：**阴性对照/假阳率基线**那条路径只有在"存在未命中窗"
+    时才走得到（宪法 Principle VI）。默认行为是全判有异常，于是"没有未命中窗"→
+    没有阴性对照→基线缺失，这条路径永远测不到。用这个变体把它测起来。
     """
 
-    def __init__(self, *, hit_center_s: float = 7.0, truncated_every: int = 0):
+    def __init__(
+        self, *, hit_center_s: float = 7.0, truncated_every: int = 0, always_miss: bool = False
+    ):
         self.hit_center_s = hit_center_s
         self.truncated_every = truncated_every
+        self.always_miss = always_miss
         self.calls: list[dict] = []
         self.concurrency_seen: list[int] = []
         self.max_concurrent = 0
@@ -110,6 +117,12 @@ class StubLLMClient:
         在提示词里是稳定出现的契约。
         """
         if '"biography"' in prompt:
+            if self.always_miss:
+                return (
+                    '{"biography": "画面右侧的浅色车辆全程匀速右移，未与其他目标接近",'
+                    ' "verdict": "normal", "artifact_suspected": false,'
+                    ' "entities": [], "confidence": 0.6}'
+                )
             return (
                 '{"biography": "画面右侧的浅色车辆在前半段静止，6 秒后向右移动，'
                 '约 8 秒时骤停并保持静止；运动方向全程一致，未出现往复或倒车",'
@@ -119,6 +132,11 @@ class StubLLMClient:
                 ' "confidence": 0.78}'
             )
         if '"dynamics"' in prompt:
+            if self.always_miss:
+                return (
+                    '{"dynamics": "两目标保持各自车道直行，间距全程稳定，未出现贴近",'
+                    ' "verdict": "normal", "entities": [], "confidence": 0.6}'
+                )
             return (
                 '{"dynamics": "两目标间距持续缩小，末段贴近并出现停顿，随后间距归零",'
                 ' "verdict": "contact",'
@@ -127,6 +145,8 @@ class StubLLMClient:
                 ' "confidence": 0.74}'
             )
         if "判定：有异常" in prompt or "快速" in prompt:
+            if self.always_miss:
+                return "画面右侧车辆匀速通过，全程无异常\nt=6s 判定：无异常"
             return "画面右侧车辆发生异常运动与停顿\nt=6s 判定：有异常"
         return '{"verdict": "normal", "confidence": 0.6}'
 

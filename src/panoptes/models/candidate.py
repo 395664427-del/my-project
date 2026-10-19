@@ -131,6 +131,22 @@ class Window(BaseModel):
     fps: int = 0
     prompt_version: str = ""
 
+    control_role: str = ""
+    """对照窗角色，三态之一：
+
+    - `"negative"`：**阴性对照**——把模型判为"无事件"的窗口用 P1 配置复跑，
+      用来标定本条视频的假阳率基线；
+    - `"positive"`：**阳性对照**——把最强命中窗用 P2 配置复跑，用来证明"这一档配置
+      在本视频上确实抓得住"（无外部真值时的**代理**对照，note 里如实标注）；
+    - `""`：非对照窗。
+
+    为什么单独有这个字段（而不是靠 `kind` 推）：`kind=CONTROL` 只说明"这是对照窗"，
+    但两类对照的**用途与读法完全相反**——阴性对照用来算假阳率，阳性对照用来算有效性；
+    早先靠 `kind=MISS` 统计阴性对照数量的做法，在实现把对照窗标成 `CONTROL` 之后
+    永远数出 0，于是报告会写"（0 个阴性对照窗）"、`valid` 恒为 False——**报告说了假话**。
+    角色必须显式记录，不能被推断。
+    """
+
     @property
     def duration_s(self) -> float:
         return max(0.0, self.t_end - self.t_start)
@@ -189,10 +205,27 @@ class ControlWindowResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
     @property
-    def miss_count(self) -> int:
-        return sum(1 for w in self.windows if w.kind is WindowKind.MISS)
+    def negative_control_windows(self) -> list[Window]:
+        """阴性对照窗（假阳率基线的样本）。"""
+        return [w for w in self.windows if w.control_role == "negative"]
+
+    @property
+    def negative_control_count(self) -> int:
+        return len(self.negative_control_windows)
+
+    @property
+    def positive_control_window(self) -> Window | None:
+        """阳性对照窗（代理对照的那一次复跑）。"""
+        for w in self.windows:
+            if w.control_role == "positive":
+                return w
+        return None
 
     @property
     def valid(self) -> bool:
-        """至少 2 个未命中对照窗（FR-009 / SC-005）。"""
-        return self.miss_count >= 2
+        """至少 2 个阴性对照窗（FR-009 / SC-005）。
+
+        判据只看**真的跑过的阴性对照**——对照窗不足以支撑"未检出"结论时，
+        界面的"未检出"必须附带"配置有效性证明缺失"（宪法 Principle VI）。
+        """
+        return self.negative_control_count >= 2

@@ -60,12 +60,32 @@ uv venv .venv --python 3.13 && uv pip install --python .venv/bin/python -e ".[de
 .venv/bin/python -m panoptes.cli doctor    # 环境自检（ffmpeg/依赖/凭证/双语，不显示凭证内容）
 .venv/bin/python -m panoptes.cli packs     # 场景包一览
 .venv/bin/python -m panoptes.cli audit     # 双语缺翻检测（应报 0）
+.venv/bin/python -m panoptes.cli scan eval/videos/jilin_tonghua_rear_end.mp4   # 扫描分析：P0+L0，零 token
 .venv/bin/python -m panoptes.cli analyze eval/videos/jilin_tonghua_rear_end.mp4 \
     --concern "分析有没有交通事故" --lang zh
+.venv/bin/python -m panoptes.contracts     # 由模型生成观影包 JSON Schema（contracts/player-package.schema.json）
 ```
 
 > ⚠️ `analyze` 会调用真实模型网关并**产生费用**（42.6s 视频全流程 ≈30 次调用，实测参考见方案文档 §8）。
+> `scan` 不读凭证、不发一次模型调用：只跑 P0 体检 + L0 免费信号（覆盖 100% 时长），产出可播放的**观影包**，
+> 模型层如实标 `pending`——"先给免费结论，再决定要不要花钱"（宪法 Principle II 的可执行形态）。
 > 想先零成本验证链路：`pytest tests/integration`（桩客户端，不消耗 token）。
+
+### 前台观演台原型（在线播放 / AR HUD / 逐帧分析 / 扫描分析）
+
+```bash
+python3 specs/005-command-center/design/serve.py     # 本地预览服务（支持 HTTP Range，必要时）
+# 打开 http://127.0.0.1:8000/specs/005-command-center/design/console-player.html
+python3 specs/005-command-center/design/shot_player.py --lang en   # 无头浏览器出图 + 零报错自检
+```
+
+原型是**可运行**的：真实种子视频 + 真实 L0 免费信号曲线（jilin 实测）+ 三个镜头（播放 HUD / 逐帧读数 /
+扫描矩阵）共用一条时间轴；模型层为示例数据，逐层自报家门，可一键切到实测包看"模型层待执行"的真实形态。
+设计留痕见 [`design-player.md`](specs/005-command-center/design/design-player.md)。
+
+> ⚠️ **别用 `python3 -m http.server` 预览**：它不响应 `Range`，浏览器拿不到可寻址的媒体流
+> （`video.seekable` 为 `[0,0]`），画面会永远停在第 0 秒，逐帧与跳时刻全部失效。`serve.py` 补上单段 Range（206）——
+> 这是"在网页上逐帧分析视频"的最低服务要求。
 
 ## 路线（详见方案文档 §9）
 

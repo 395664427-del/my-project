@@ -213,7 +213,7 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
     lines.append("")
     ctl = report.control
     lines.append(f"- {t('control.baseline')}: {ctl.false_positive_baseline:.2f} "
-                 f"（{ctl.miss_count} 个阴性对照窗）")
+                 f"（{ctl.negative_control_count} 个阴性对照窗）")
     pc = ctl.positive_control_passed
     pc_text = (
         t("control.not_run") if pc is None

@@ -48,7 +48,7 @@ def test_end_to_end_skeleton(synthetic_video, tmp_path):
 
     # --- SC-001 三类交付物齐备 ---
     assert result.profile is not None
-    for name in ("events.json", "report.md", "report.html", "run_log.json"):
+    for name in ("events.json", "report.md", "report.html", "run_log.json", "player_package.json"):
         assert (result.out_dir / name).exists(), f"缺少产物 {name}"
     assert (result.out_dir / "video_annotated.mp4").exists()
     assert (result.out_dir / "contact_sheet.jpg").exists()
@@ -63,9 +63,20 @@ def test_end_to_end_skeleton(synthetic_video, tmp_path):
     # --- SC-005 对照窗与假阳率基线 ---
     assert log["control"]["false_positive_baseline"] >= 0.0
     control = result.report.control
-    assert control.miss_count >= 0
+    # 阴性对照窗是**跑过的**（角色显式记录，不靠 kind 反推）
+    negatives = [w for w in control.windows if w.control_role == "negative"]
+    positives = [w for w in control.windows if w.control_role == "positive"]
+    assert control.negative_control_count == len(negatives)
+    # 默认桩把每个窗口都判为"有异常"，因此没有未命中窗可用 → 基线无法标定，
+    # 这正是 Principle VI 要求如实暴露的状态（而不是假装基线是 0.0）
+    if not negatives:
+        assert control.valid is False, "无阴性对照窗时不得声称基线可信"
+        assert "无未命中窗可用于阴性对照" in "；".join(control.notes)
+    else:
+        assert control.valid is True and len(negatives) == 2
     # 有命中窗时必须生成阳性对照结论
     if any(w["verdict"] for w in log["windows"]):
+        assert len(positives) == 1
         assert control.positive_control_passed is not None
         assert "代理阳性对照" in control.positive_control_note
 
@@ -86,6 +97,8 @@ def test_end_to_end_skeleton(synthetic_video, tmp_path):
         assert zh in md, f"报告缺少章节：{zh}"
     # 提示词版本必须记录（宪法 VI）
     assert "v-sweep@1.0" in md and "v-gap@1.1" in md
+    # 对照窗数量必须与事实一致（防"报告写了 0 个阴性对照窗"这类假话回归）
+    assert f"{control.negative_control_count} 个阴性对照窗" in md
     # 免责声明存在（产品红线）
     assert i18n.t("review.disclaimer", "zh") in md
 
@@ -209,3 +222,120 @@ def test_english_report_is_bilingual_sourced(synthetic_video, tmp_path):
     for ev in payload["events"]:
         assert ev["name_en"] and ev["name_zh"]
         assert ev["guidance_en"] and ev["guidance_zh"]
+
+
+@pytest.mark.integration
+def test_player_package_is_complete_and_honest(synthetic_video, tmp_path):
+    """观影包：三个镜头要的数据都在，且每层的状态都如实。
+
+    - 逐帧视图 → `signals` 里的逐帧曲线（真实解码算出，含尖峰）
+    - 扫描视图 → `windows`（含判定与解析失败标记）+ `spikes`
+    - AR HUD → 事件的 `entities[].bbox_track`（绝对时刻的框轨迹）+ 测量曲线
+    """
+    import jsonschema
+
+    from panoptes import contracts
+    from panoptes.models.player_package import LayerState
+
+    client = StubLLMClient()
+    result = orchestrator.run_analysis(synthetic_video, _cfg(tmp_path), client=client)
+    payload = json.loads(
+        (result.out_dir / "player_package.json").read_text(encoding="utf-8")
+    )
+    jsonschema.validate(payload, contracts.player_package_schema())
+
+    # 六层状态必须与"实际发生了什么"一致（control 层是唯一可能因基线缺失而 failed 的）
+    for key in ("l0", "sweep", "focus", "measure", "events"):
+        assert payload["layers"][key]["state"] == LayerState.MEASURED.value, key
+    n_neg = sum(
+        1 for w in payload["control"]["windows"] if w["control_role"] == "negative"
+    )
+    expected_control = (
+        LayerState.MEASURED.value if n_neg >= 2 else LayerState.FAILED.value
+    )
+    assert payload["layers"]["control"]["state"] == expected_control
+    assert payload["layers"]["control"]["note"], "控制层失败时必须说明原因"
+
+    # 逐帧曲线：真实逐点值 + 时间基（t = t_start + i * step）
+    series = payload["signals"][0]
+    assert series["name"] == "frame_diff"
+    assert series["n_points"] == len(series["values"]) > 0
+    assert series["downsampled"] is False
+    assert series["t_start_s"] == pytest.approx(1.0 / payload["video"]["fps"], abs=1e-6)
+
+    # 扫描视图：窗口含判定，且解析失败被单独标记
+    assert payload["windows"], "扫描视图必须有窗口"
+    assert all("parse_failed" in w for w in payload["windows"])
+    # 对照窗角色显式落盘（阴性按实际数量，阳性在有命中窗时为 1 个）
+    roles = [w["control_role"] for w in payload["control"]["windows"]]
+    assert roles.count("negative") == n_neg
+    if any(w["verdict"] for w in payload["windows"]):
+        assert roles.count("positive") == 1
+
+    # AR HUD：事件实体带框轨迹（绝对时刻 + 源像素框）
+    hud_docs = [
+        e
+        for e in payload["events"]
+        if any(ent.get("bbox_track") for ent in e["entities"])
+    ]
+    assert hud_docs, "至少一起事件应带可画的框轨迹（否则 HUD 无从下笔）"
+    track = hud_docs[0]["entities"][0]["bbox_track"]
+    assert all(len(row) == 5 for row in track), "框轨迹每行是 [t, x, y, w, h]"
+    assert all(row[0] >= 0.0 for row in track)
+
+    # 事件分区与报告口径一致
+    assert set(payload["reportable_event_ids"]) | set(
+        payload["non_reportable_event_ids"]
+    ) == {e["event_id"] for e in payload["events"]}
+
+
+@pytest.mark.integration
+def test_negative_control_calibration_is_recorded(synthetic_video, tmp_path):
+    """阴性对照路径（宪法 Principle VI）：有未命中窗时必须真的标定基线。
+
+    这条路径此前测不到——默认桩把**每个**窗口都判为有异常，于是没有未命中窗、
+    没有阴性对照、`valid=False`。用 `always_miss=True` 的桩把整条路径跑一遍：
+    假阳率基线只能由**真的复跑过的**阴性对照窗算出，而不是缺省 0.0。
+    """
+    from panoptes.models.player_package import LayerState
+
+    client = StubLLMClient(always_miss=True)
+    result = orchestrator.run_analysis(synthetic_video, _cfg(tmp_path), client=client)
+    control = result.report.control
+
+    assert control.negative_control_count == 2, "有未命中窗时应当标定 2 个阴性对照"
+    assert control.valid is True
+    assert control.false_positive_baseline == 0.0, "全部复跑仍判无异常 → 基线 0.0"
+    assert control.positive_control_passed is None, "无命中窗时不得编造阳性对照结论"
+
+    payload = json.loads(
+        (result.out_dir / "player_package.json").read_text(encoding="utf-8")
+    )
+    assert payload["layers"]["control"]["state"] == LayerState.MEASURED.value
+    assert "假阳率基线 0.00" in payload["layers"]["control"]["note"]
+
+    # 报告与产物口径一致（同一份 control 对象）
+    md = (result.out_dir / "report.md").read_text(encoding="utf-8")
+    assert "2 个阴性对照窗" in md
+
+
+@pytest.mark.integration
+def test_scan_is_zero_token_and_marks_model_layers_pending(synthetic_video, tmp_path):
+    """扫描分析：不碰模型、不读凭证，却给出真实的免费信号全景。"""
+    from panoptes.models.player_package import LayerState
+    from panoptes.pipeline.scan import run_scan
+
+    result = run_scan(synthetic_video, _cfg(tmp_path))
+    assert result.exit_code == 0
+    assert result.package_path is not None and result.package_path.exists()
+
+    payload = json.loads(result.package_path.read_text(encoding="utf-8"))
+    assert payload["layers"]["l0"]["state"] == LayerState.MEASURED.value
+    for key in ("sweep", "focus", "measure", "events", "control"):
+        assert payload["layers"][key]["state"] == LayerState.PENDING.value, key
+    # 免费信号确实是好的：全片覆盖 + 有突变时刻 + 逐帧曲线在
+    assert payload["signals"][0]["n_points"] > 0
+    assert len(payload["spikes"]) >= 1, "12s 合成片有骤停，应有突变时刻"
+    assert result.l0.is_full_coverage(result.profile.duration_s)
+    # 零成本：起的是一次调用都没有的运行
+    assert payload["budget"]["calls"] == 0 and payload["windows"] == []

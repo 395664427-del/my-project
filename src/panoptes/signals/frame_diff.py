@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..models.signal import FreeSignalResult, SpikeMoment
+from ..models.signal import FreeSignalResult, SignalSeries, SpikeMoment
 
 # 稳健 z 的换算常数：MAD → σ 的一致性系数
 _MAD_TO_SIGMA = 1.4826
@@ -129,15 +129,31 @@ def analyze(
     top_n: int = 12,
     nms_window_s: float = 0.5,
 ) -> FreeSignalResult:
-    """L0 帧差信号入口：产出突变榜 + 覆盖时长。
+    """L0 帧差信号入口：产出突变榜 + 逐帧曲线 + 覆盖时长。
 
     **覆盖 100% 时长是硬要求**（FR-007 / SC-004）：本函数对全序列做差分，
     不做任何抽帧跳采，故 `coverage_s` 直接等于 `duration_s`。
+
+    曲线（`series`）与突变榜（`spikes`）是同一序列的两种读法：榜回答"先去哪几个
+    时刻看"，曲线回答"那个时刻前后发生了什么"。两者一起落盘，界面才可能既给榜单
+    又给横截面——只有榜没有曲线，逐帧视图就只能靠重新解码现算。
     """
     series = frame_diff_series(gray_frames)
     spikes = diff_spikes(gray_frames, fps=fps, top_n=top_n, nms_window_s=nms_window_s)
+    step = 1.0 / fps if fps > 0 else 1.0
     return FreeSignalResult(
         spikes=spikes,
         motion_energy=round(float(series.mean()) if series.size else 0.0, 4),
         coverage_s=round(float(duration_s), 3),
+        series=[
+            SignalSeries(
+                name="frame_diff",
+                unit="abs_diff_0_255",
+                # 差分下标 i 对应第 i+1 帧，故第 0 个点的绝对时刻是 1 帧之后
+                t_start_s=round(step, 6),
+                t_step_s=step,
+                values=[round(float(v), 4) for v in series],
+                n_points=int(series.size),
+            )
+        ],
     )

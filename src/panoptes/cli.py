@@ -51,6 +51,19 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("audit", help="双语缺翻检测（宪法 Principle IV 的可执行证明）")
     sub.add_parser("doctor", help="环境自检：外部依赖、凭证、场景包")
 
+    s = sub.add_parser(
+        "scan",
+        help="扫描分析（P0+L0，零 token、不读凭证）：先给免费信号全景与观影包",
+    )
+    s.add_argument("video", help="视频文件路径")
+    s.add_argument("--pack", default="traffic", help="场景包 id（默认 traffic）")
+    s.add_argument("--pack-path", default=None, help="自定义场景包文件（YAML/JSON）")
+    s.add_argument("--out", default="runs", help="产物目录（默认 runs/）")
+    s.add_argument("--lang", choices=["zh", "en"], default="zh", help="产物语言")
+    s.add_argument("--video-uri", default="", help="写入观影包的可播放地址（默认为视频路径）")
+    s.add_argument("--fast-frames", action="store_true", help="用估算帧数代替精确解码计数")
+    s.add_argument("--quiet", action="store_true")
+
     return p
 
 
@@ -64,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_doctor()
     if args.cmd == "analyze":
         return _cmd_analyze(args)
+    if args.cmd == "scan":
+        return _cmd_scan(args)
     return EXIT_USAGE
 
 
@@ -138,6 +153,53 @@ def _cmd_analyze(args) -> int:
 
     if result.error:
         print(f"✘ {result.error}", file=sys.stderr)
+    return result.exit_code
+
+
+def _cmd_scan(args) -> int:
+    """扫描分析：零 token 的 P0+L0，产出观影包（模型层如实标 pending）。"""
+    from .pipeline.scan import run_scan
+
+    cfg = RunConfig(out_dir=Path(args.out), lang=args.lang, pack=args.pack)
+    if args.pack_path:
+        cfg.scenario_pack_path = Path(args.pack_path)
+
+    print(f"▶ 扫描分析（免费信号，零 token）: {args.video}")
+    result = run_scan(
+        args.video,
+        cfg,
+        count_frames=not args.fast_frames,
+        video_uri=args.video_uri,
+    )
+
+    for note in result.notes:
+        if not args.quiet:
+            print(f"  · {note}")
+    for w in result.warnings:
+        print(f"  ⚠️ {w}", file=sys.stderr)
+
+    summary = {
+        "cmd": "scan",
+        "exit_code": result.exit_code,
+        "out_dir": str(result.out_dir),
+        "package": str(result.package_path) if result.package_path else None,
+        "spikes": len(result.l0.spikes) if result.l0 else 0,
+        "coverage_s": result.l0.coverage_s if result.l0 else 0.0,
+        "l0_seconds": round(result.l0_seconds, 3),
+        "calls": 0,
+        "error": result.error,
+    }
+    if result.profile is not None and result.l0 is not None:
+        print("✔ 扫描完成（未调用任何模型）")
+        print(f"  覆盖: {result.l0.coverage_s:.1f}s / {result.profile.duration_s:.1f}s"
+              f"  |  突变时刻: {len(result.l0.spikes)} 个")
+        for s in sorted(result.l0.spikes, key=lambda x: -x.strength)[:5]:
+            print(f"    - t={s.t_s:7.2f}s  帧 {s.frame_index:<6d} 强度 z={s.strength:.2f}")
+        print(f"  观影包: {result.package_path}")
+    elif result.error:
+        print(f"✘ {result.error}", file=sys.stderr)
+
+    print("#PANOPTES_SUMMARY " + json.dumps(summary, ensure_ascii=False))
     return result.exit_code
 
 

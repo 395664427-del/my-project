@@ -310,6 +310,7 @@ def _calibrate_controls(
                     max_tokens=100,
                     structured=False,
                     kind=WindowKind.CONTROL,
+                    control_role="negative",
                     extra_note="阴性对照复跑",
                 ),
                 cfg, pack, registry, client, cache, ledger,
@@ -338,14 +339,17 @@ def _calibrate_controls(
                     max_tokens=300,
                     structured=True,
                     kind=WindowKind.CONTROL,
+                    control_role="positive",
                     extra_note="阳性对照：用 P2 审问配置复跑最强命中窗",
                 ),
                 cfg, pack, registry, client, cache, ledger,
             )
             control.windows.append(pc.window)
             control.positive_control_passed = pc.window.verdict is True
+            # 刻意**不用 markdown 粗体**：这个字段同时进 markdown 报告、HTML 报告与前端界面，
+            # 星号在前两者里是语法、在界面里是原样可见的字符（实测在原型上就是这么露出来的）。
             control.positive_control_note = (
-                f"以初筛命中窗（{target.t_start:.1f}-{target.t_end:.1f}s）作为**代理阳性对照**"
+                f"以初筛命中窗（{target.t_start:.1f}-{target.t_end:.1f}s）作为「代理阳性对照」"
                 f"（无外部真值时的替代，非真值对照），用 P2 审问配置复跑："
                 + (
                     "复现命中 → 该档配置在本视频上有效"

@@ -39,6 +39,10 @@ class WindowSpec:
     """True → `parse_structured`（JSON）；False → `parse_sweep`（两行判定）。"""
 
     kind: WindowKind = WindowKind.MISS
+    control_role: str = ""
+    """对照窗角色（`negative` / `positive`，非对照窗为空）——随窗口一起落盘，
+    这样"跑了几个阴性对照"是从产物里数出来的事实，不是靠 kind 反推的假设。"""
+
     triple_only: bool = False
     """定性调用用三元组（前/中/后三帧），叙事调用用全长（宪法「性能与成本基线」）。"""
 
@@ -91,6 +95,7 @@ def run_window(
                 t_start=spec.t_start,
                 t_end=spec.t_start + spec.duration,
                 kind=spec.kind,
+                control_role=spec.control_role,
                 verdict=parsed.is_event if not spec.structured else _verdict_to_event(parsed),
                 parse_failed=parse_mod.is_parse_failure(parsed),
                 text=cached.text,
@@ -116,7 +121,8 @@ def run_window(
         return WindowOutcome(
             window=Window(
                 t_start=spec.t_start, t_end=spec.t_start + spec.duration,
-                kind=spec.kind, verdict=None, parse_failed=True,
+                kind=spec.kind, control_role=spec.control_role,
+                verdict=None, parse_failed=True,
                 text="[抽帧为空]", prompt_version=tpl.qualified, fps=spec.fps,
             ),
             notes=["抽帧为空（片段超出视频时长？）"],
@@ -143,7 +149,8 @@ def run_window(
         return WindowOutcome(
             window=Window(
                 t_start=spec.t_start, t_end=spec.t_start + spec.duration,
-                kind=spec.kind, verdict=None, parse_failed=True,
+                kind=spec.kind, control_role=spec.control_role,
+                verdict=None, parse_failed=True,
                 text=f"[调用失败] {res.error}", prompt_version=tpl.qualified, fps=spec.fps,
             ),
             frames=frames,
@@ -170,6 +177,7 @@ def run_window(
             t_start=spec.t_start,
             t_end=spec.t_start + spec.duration,
             kind=spec.kind,
+            control_role=spec.control_role,
             verdict=parsed.is_event if not spec.structured else _verdict_to_event(parsed),
             parse_failed=parse_mod.is_parse_failure(parsed),
             text=res.text,

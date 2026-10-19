@@ -14,9 +14,37 @@ panoptes analyze <video> [--concern TEXT] [--pack NAME]
                          [--out DIR] [--lang zh|en]
                          [--concurrency N] [--cache-dir DIR] [--no-cache] [--seed N]
 
+panoptes scan <video> [--pack NAME] [--pack-path FILE] [--out DIR] [--lang zh|en]
+                      [--video-uri URI] [--fast-frames]
+
+panoptes packs | audit | doctor
 panoptes --version
 panoptes analyze --help
 ```
+
+### 1.0 子命令一览
+
+| 子命令 | 是否调用模型 | 产物 | 用途 |
+|------|------|------|------|
+| `analyze` | 是（受预算断路器约束） | 事件 JSON / 标注视频 / 六章报告 / 运行记录 / **观影包** | 完整深析（P0–P6） |
+| `scan` | **否**（零 token、不读凭证） | **观影包**（模型层状态为 `pending`） | 「扫描分析」：先给免费信号全景（L0，覆盖 100% 时长），用于预览、选片与成本预估（宪法 Principle II 的可执行形态） |
+| `packs` | 否 | stdout | 列出内置场景包 |
+| `audit` | 否 | stdout | 双语缺翻检测（宪法 Principle IV 的可执行证明） |
+| `doctor` | 否 | stdout | 环境自检（依赖 / 凭证存在性 / 场景包 / 双语） |
+
+`scan` 的退出码与 `analyze` 语义一致（`0` 成功、`2` 输入不可解码）；其 `#PANOPTES_SUMMARY` 行含
+`{"cmd":"scan","calls":0,...}`，便于流水线断言"这一次真的没花钱"。
+
+### 1.0.1 契约导出
+
+观影包契约由模型生成（模型是源、JSON Schema 是产物，避免前后端各自漂移）：
+
+```
+python -m panoptes.contracts [--out DIR]      # 默认写入 specs/001-pipeline-engine/contracts/
+```
+
+`tests/unit/test_player_package.py` 会断言磁盘上的 `player-package.schema.json` 与模型生成结果一致，
+并断言一次真实构建的观影包能通过该 schema 校验。
 
 ### 1.1 位置参数
 
@@ -128,6 +156,8 @@ P6 报告        ok    0.4s   六章齐全｜降级 1 次（详见报告『参�
 <out>/                                  # 默认 runs/
 └── <video_hash>/                       # = VideoProfile.video_id（source_sha256 前 12 位）
     ├── events.json                     # 事件 JSON（contracts/event.schema.json，包装对象形态）
+    ├── player_package.json             # **观影包**（contracts/player-package.schema.json）：
+    │                                   #   前台观演台（实时播放+AR HUD / 逐帧分析 / 扫描分析）的单一数据产物
     ├── video_annotated.mp4             # H.264 AR 标注视频（FR-033、T069）
     ├── contact_sheet.jpg               # 关键帧 contact sheet 大图（FR-034、T070）
     ├── report.md                       # 六章证据链报告（Markdown，--lang 语言）
@@ -140,7 +170,7 @@ P6 报告        ok    0.4s   六章齐全｜降级 1 次（详见报告『参�
 ```
 
 **目录纪律**
-1. **必需文件**：上表前 6 个（`events.json`、`video_annotated.mp4`、`contact_sheet.jpg`、`report.md`、`report.html`、`run_log.json`）。SC-001 的"三类交付物（事件 JSON、H.264 标注视频、六章报告）"由前五项承载，`run_log.json` 是可观测契约（FR-049）。
+1. **必需文件**：上表前 7 个（`events.json`、`player_package.json`、`video_annotated.mp4`、`contact_sheet.jpg`、`report.md`、`report.html`、`run_log.json`）。SC-001 的"三类交付物（事件 JSON、H.264 标注视频、六章报告）"由其中五项承载，`run_log.json` 是可观测契约（FR-049），`player_package.json` 是前台契约（005 FR-064…FR-075）。**`scan` 子命令只产出 `player_package.json`**（模型层状态 `pending`，其余文件不产出）。
 2. **重跑不互相覆盖**：写新产物前，若目标文件已存在，先整体移入 `archive/<prev_run_id>/`，再把 `run_log.json` 的 `archived_prev_run` 指向前一次 `run_id`（T037："多次运行不互相覆盖且可重跑"）。
 3. **并发保护**：同一 `<video_hash>` 的两次运行同时写同一 `--out` 属未定义行为；并发批量运行必须用不同 `--out`（T092 的 harness 按视频分目录）。
 4. `--out` 下的产物与缓存目录均属运行产物，已被仓库 `.gitignore` 覆盖（`runs/`、`outputs/`、`.eval-cache/`）。
@@ -207,5 +237,7 @@ P6 报告        ok    0.4s   六章齐全｜降级 1 次（详见报告『参�
 
 - **spec 002（agent 运行时）**：把 `panoptes analyze` 当作唯一确定性兜底路径；agent 路径失败时回退到本 CLI 并如实上报（不得伪造成功）。
 - **spec 003（后端）**：以 `--out` 指定任务目录，读 `run_log.json` 判任务状态；退出码 6/7/8 必须映射为"部分完成/不可信"，不得映射为"无事件"。
-- **spec 005（前台）**：`events.json` + `report.md/html` + `video_annotated.mp4` 是展示三元组；中文/英文切换对应 `--lang` 重跑（缓存命中，零新调用）。
+- **spec 005（前台）**：展示三元组 = `player_package.json`（观演台/播放器：曲线、窗口、候选、测量、事件、对照、成本）+ `report.md/html`（六章报告）+ `video_annotated.mp4`（烧录版证据视频）；中文/英文切换对应 `--lang` 重跑（缓存命中，零新调用）。
+  前台**不得**自行拼装 `run_log.json` + `events.json` 做时间轴对齐——观影包已经把"同一时间基准"的成果固化在一份产物里（005 FR-058）。观演台原型的消费方式见 `specs/005-command-center/design/design-player.md`。
+  前置条件：媒体服务必须支持 HTTP Range，否则浏览器无法定位视频（实测：`python3 -m http.server` 不支持，`video.seekable` 为 `[0,0]`，画面永远停在第 0 秒）。
 - **spec 006（评测）**：`eval/harness/run_seed.py` 批量调用本 CLI，消费 `run_log.json`、`events.json` 与 `eval/seed/gt_v2.yaml` 产出六项指标与对比表。
