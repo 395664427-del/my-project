@@ -87,6 +87,22 @@ python3 specs/005-command-center/design/shot_player.py --lang en   # 无头浏�
 > （`video.seekable` 为 `[0,0]`），画面会永远停在第 0 秒，逐帧与跳时刻全部失效。`serve.py` 补上单段 Range（206）——
 > 这是"在网页上逐帧分析视频"的最低服务要求。
 
+### 控制台前台（`web/`，11 个页面，零构建）
+
+```bash
+python3 web/server.py 8000                 # 本地数据面：静态 + Range 媒体 + /api/{tasks,packs,observability}
+# 打开 http://127.0.0.1:8000/web/index.html
+python3 web/tools/make_demo_run.py         # 可选：零 token 桩运行，产出全量产物供前端联调（产物自报"桩生成"）
+python3 web/tools/make_demo_api.py         # 可选：把 runs/ 导出成 web/demo/ 静态数据面（无数据面也能开页）
+python3 web/tools/smoke.py                 # 自检：11 页渲染 + 零控制台报错 + 双语无缺翻（并出图到 design/shots）
+```
+
+覆盖登录/注册、概览与四类检索、检索结果双视图、任务列表、**任务详情（阶段条 + 观演台 + 证据三元组 + 处置流）**、
+事件、报告六章节、场景包工作台、双速模型可观测、设置。数据来自 `runs/` 里的真实产物（观影包为主），
+逐层标注实测/待执行/失败/示例；没有产物时降级到 `web/demo/` 静态样例并写明。
+实现说明见 [`web/README.md`](web/README.md)，设计留痕见
+[`design-web.md`](specs/005-command-center/design/design-web.md)。
+
 ## 路线（详见方案文档 §9）
 
 | 里程碑 | 内容 | 状态 |

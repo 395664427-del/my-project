@@ -465,3 +465,30 @@ def test_built_package_passes_schema_validation():
     again = PlayerPackage.model_validate(payload)
     assert again.video.duration_s == pytest.approx(24.0)
     assert again.signal("frame_diff") is not None
+
+
+# ---------------------------------------------------------------------------
+# 4) 证据三元组的「模型原话」必须是可读原话，不是 JSON 原文
+# ---------------------------------------------------------------------------
+def test_readable_quote_extracts_verbatim_field_from_json():
+    from panoptes.pipeline.p5_annotate import readable_quote
+
+    raw = '{"biography": "画面右侧的浅色车辆在前半段静止，约 8 秒时骤停", "verdict": "contact"}'
+    out = readable_quote(raw)
+    assert out.startswith("画面右侧的浅色车辆在前半段静止")
+    assert "结构化字段：biography" in out
+    assert "{" not in out.split("（")[0], "摘取的是字段值，不是整段 JSON"
+
+    # 截断（JSON 不完整）也要能逐字抓出字段值
+    truncated = '{"biography": "两车距离持续缩小，末段出现停顿'
+    out2 = readable_quote(truncated)
+    assert out2.startswith("两车距离持续缩小")
+    assert "结构化字段：biography" in out2
+
+    # 非结构化（V-sweep 两行判定）原样返回
+    two_line = "画面右侧车辆异常运动\n判定：有异常"
+    assert readable_quote(two_line) == two_line
+
+    # 完全解析不了又抓不到字段：如实标注，不编造
+    junk = '{"weird": [1,2,3'
+    assert "未完整解析" in readable_quote(junk)

@@ -1,0 +1,190 @@
+{
+ "packs": [
+  {
+   "id": "traffic",
+   "version": "1.0",
+   "name_zh": "交通监控",
+   "name_en": "Traffic Monitoring",
+   "description_zh": "道路交通异常事件：碰撞、刮蹭、险情、违停、逆行、抛洒物、路面障碍",
+   "description_en": "Road traffic anomalies: collisions, scratches, near misses, illegal parking, wrong-way driving, spilled cargo, road obstacles",
+   "domain_terms_zh": [
+    "轿车",
+    "MPV",
+    "面包车",
+    "货车",
+    "卡车",
+    "客车",
+    "摩托车",
+    "电动车",
+    "行人"
+   ],
+   "domain_terms_en": [
+    "sedan",
+    "MPV",
+    "van",
+    "truck",
+    "bus",
+    "motorcycle",
+    "scooter",
+    "pedestrian"
+   ],
+   "anchor_terms": {
+    "types": [
+     "轿车",
+     "MPV",
+     "面包车",
+     "货车",
+     "卡车",
+     "客车",
+     "摩托车",
+     "电动车",
+     "sedan",
+     "van",
+     "truck",
+     "bus",
+     "motorcycle",
+     "scooter"
+    ]
+   },
+   "thresholds": {
+    "window_s_short": 5.0,
+    "stride_s_short": 2.0,
+    "fps_short": 10.0,
+    "window_s_long": 10.0,
+    "stride_s_long": 4.0,
+    "fps_long": 8.0,
+    "long_video_threshold_s": 60.0,
+    "focus_fps": 13.0,
+    "focus_width": 704.0,
+    "focus_pad_s": 1.0,
+    "continuity_pad_s": 12.0,
+    "continuity_fps": 8.0,
+    "continuity_max_frames": 90.0,
+    "low_confidence": 0.5
+   },
+   "prompts": {
+    "P1": "v-sweep@1.0",
+    "P2": "v-gap@1.1",
+    "P3": "v-track@1.0",
+    "P4": "v-verify@1.0"
+   },
+   "gt_ref": "eval/seed/gt_v2.yaml",
+   "event_types": [
+    {
+     "id": "collision",
+     "name_zh": "碰撞",
+     "name_en": "Collision",
+     "guidance_zh": "建议人工复核接触时刻与涉事车辆，结合原始视频确认碰撞部位与过程。",
+     "guidance_en": "Recommend human review of the contact moment and involved vehicles against the source video to confirm the contact area and sequence.",
+     "severity": "high",
+     "core_type": "collision",
+     "label": "event"
+    },
+    {
+     "id": "scratch",
+     "name_zh": "刮蹭",
+     "name_en": "Scratch",
+     "guidance_zh": "建议人工复核刮蹭发生时刻与接触部位；接触区可能仅占画面数十像素。",
+     "guidance_en": "Recommend human review of the scratch moment and contact area; the contact region may occupy only tens of pixels on screen.",
+     "severity": "medium",
+     "core_type": "scratch",
+     "label": "event"
+    },
+    {
+     "id": "near_miss",
+     "name_zh": "险情",
+     "name_en": "Near miss",
+     "guidance_zh": "未发生接触的危险行为（如压线、急刹、间隙急剧缩小），建议关注该时段通行行为。",
+     "guidance_en": "Risky behaviour without contact (e.g. lane straddling, hard braking, rapid gap closure); recommend reviewing the traffic behaviour in this period.",
+     "severity": "low",
+     "core_type": "near_miss",
+     "label": "near_miss"
+    },
+    {
+     "id": "abnormal_stop",
+     "name_zh": "异常停车",
+     "name_en": "Abnormal stop",
+     "guidance_zh": "建议复核异常停车原因（故障、事故后停车或排队），并结合停留时长判断。",
+     "guidance_en": "Recommend reviewing the cause of the abnormal stop (breakdown, post-collision stop, or queueing) together with the stop duration.",
+     "severity": "medium",
+     "core_type": "abnormal_stop",
+     "label": "event"
+    },
+    {
+     "id": "illegal_parking",
+     "name_zh": "违停",
+     "name_en": "Illegal parking",
+     "guidance_zh": "车流区域长时间静止，建议结合停留时长与位置复核是否属于违停。",
+     "guidance_en": "Long-duration stationary vehicle in a traffic area; recommend reviewing stop duration and location against parking rules.",
+     "severity": "low",
+     "core_type": "abnormal_stop",
+     "label": "event"
+    },
+    {
+     "id": "wrong_way",
+     "name_zh": "逆行",
+     "name_en": "Wrong-way driving",
+     "guidance_zh": "相对主车流方向相反的运动，建议复核该时段车道与行驶方向。",
+     "guidance_en": "Motion opposing the dominant traffic direction; recommend reviewing the lane and heading in this period.",
+     "severity": "medium",
+     "core_type": "near_miss",
+     "label": "near_miss"
+    },
+    {
+     "id": "debris_spill",
+     "name_zh": "抛洒物",
+     "name_en": "Spilled cargo",
+     "guidance_zh": "画面新增坠落物，建议复核抛洒时刻与来源车辆，并关注后续避让行为。",
+     "guidance_en": "Newly appeared fallen object; recommend reviewing the spill moment and its source vehicle, and any subsequent avoidance manoeuvres.",
+     "severity": "medium",
+     "core_type": "near_miss",
+     "label": "near_miss"
+    },
+    {
+     "id": "road_obstacle",
+     "name_zh": "路面障碍",
+     "name_en": "Road obstacle",
+     "guidance_zh": "路面出现静止障碍物，建议复核出现时刻与后方车辆的避让情况。",
+     "guidance_en": "Stationary obstacle on the roadway; recommend reviewing its first appearance and how following vehicles reacted.",
+     "severity": "low",
+     "core_type": "near_miss",
+     "label": "near_miss"
+    }
+   ],
+   "free_signals": [
+    {
+     "id": "frame_diff_spikes",
+     "kind": "frame_diff",
+     "params": {
+      "top_n": 12,
+      "nms_window_s": 0.5
+     }
+    },
+    {
+     "id": "collision_dynamics",
+     "kind": "measure",
+     "params": {}
+    },
+    {
+     "id": "stop_anomaly",
+     "kind": "rule",
+     "params": {
+      "min_stop_s": 5.0
+     }
+    },
+    {
+     "id": "gap_closure",
+     "kind": "measure",
+     "params": {}
+    }
+   ],
+   "measure_criteria": {
+    "gap_zero_tol": 2.0,
+    "shrink_ratio": 0.5
+   }
+  }
+ ],
+ "notes": [
+  "场景包定义来自引擎（panoptes.scenario.loader）；界面只读，不改引擎常量。"
+ ]
+}

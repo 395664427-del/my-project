@@ -1,0 +1,517 @@
+/* ============================================================================
+   鉴权页视图：登录 / 注册（视觉基准 design.md §8.1 · 双语 US4/FR-046/047/049）
+   纪律（本文件是"看得见的诚实"的一部分）：
+   - 只做本地校验：存在性 / 格式 / 一致性；**不发起任何鉴权请求**，不写 token，
+     不把密码落进 localStorage —— 登录、注册、SSO、邀请码校验由 003 后端定义。
+   - 提交后不假装登录成功：给出诚实说明 + 「以预览身份进入控制台」入口。
+   - 每个可见字符串（含隐藏态：校验错误、密码强度、SSO 说明、忘记密码提示）
+     都有 zh + en 两份，key 前缀 auth.，i18n audit() 缺翻数必须为 0。
+   - 语言切换即时生效（重渲染，不整页重载），未提交的表单内容与显隐状态保留（FR-047）。
+   ========================================================================== */
+import { t, LANG, toggleLang, registerDict } from "../i18n.js";
+import { icon, esc, notice } from "../ui.js";
+
+/* ---------- 文案（zh / en 成对；中文为主识别，英文为地道文案而非直译） ---------- */
+registerDict({
+  zh: {
+    "auth.lang.aria": "切换语言：中 / EN",
+    "auth.brand.sub": "跨模态视频异常事件分析指挥中心",
+    "auth.value.evidence.t": "证据链可复看",
+    "auth.value.evidence.d": "关键帧、测量曲线与模型原话三元组逐条留存，每条结论都能自己复核",
+    "auth.value.free.t": "免费信号先行",
+    "auth.value.free.d": "零 token 的信号层先扫全片，模型预算只花在可疑片段上",
+    "auth.value.boundary.t": "疑似不定型，不越界",
+    "auth.value.boundary.d": "未完成定量测量的候选一律标「疑似」，界面不替你做定性结论",
+    "auth.copyright": "© 2026 Panoptes · 九问百目视频异常事件分析平台",
+
+    "auth.login.title": "欢迎登录",
+    "auth.login.sub": "登录你的 Panoptes 账号，进入分析指挥中心",
+    "auth.f.account": "账号 / 邮箱",
+    "auth.ph.account": "name@company.com",
+    "auth.f.password": "密码",
+    "auth.ph.password": "请输入密码",
+    "auth.login.remember": "记住我",
+    "auth.login.forgot": "忘记密码？",
+    "auth.forgot.note": "密码找回由 003 后端定义；本地预览不发送任何请求，也不会保存你的输入。",
+    "auth.login.submit": "登录",
+    "auth.login.or": "或",
+    "auth.sso": "企业 SSO 单点登录",
+    "auth.sso.note": "SSO 由 003 后端定义，本地预览不可用（按钮为禁用态）。",
+    "auth.login.noAccount": "还没有账号？",
+    "auth.login.gotoSignup": "立即注册",
+
+    "auth.signup.title": "创建账号",
+    "auth.signup.sub": "填写以下信息，开通你的 Panoptes 工作区",
+    "auth.f.name": "姓名",
+    "auth.ph.name": "你的姓名",
+    "auth.f.email": "工作邮箱",
+    "auth.ph.email": "name@company.com",
+    "auth.f.org": "组织 / 公司",
+    "auth.ph.org": "组织名称（选填）",
+    "auth.f.invite": "邀请码",
+    "auth.ph.invite": "组织邀请码（选填）",
+    "auth.invite.note": "邀请码校验由 003 后端定义；本地预览只做格式预检（不含空格、不超过 64 字符）。",
+    "auth.f.pwd": "设置密码",
+    "auth.ph.pwd": "至少 8 位，含字母与数字",
+    "auth.pwd.rule": "强度按长度与字符种类估算，仅供参考；密码只留在本页面，不会被保存。",
+    "auth.f.pwd2": "确认密码",
+    "auth.ph.pwd2": "再次输入密码",
+    "auth.strength.weak": "弱",
+    "auth.strength.medium": "中",
+    "auth.strength.strong": "强",
+    "auth.terms": "我已阅读并同意《服务条款》与《隐私政策》，并知悉：分析结果仅为辅助线索，建议人工复核。",
+    "auth.signup.submit": "创建账号",
+    "auth.signup.haveAccount": "已有账号？",
+    "auth.signup.gotoLogin": "直接登录",
+
+    "auth.pwd.show": "显示密码",
+    "auth.pwd.hide": "隐藏密码",
+    "auth.err.required": "请填写{field}",
+    "auth.err.accountFormat": "邮箱格式不正确（若使用账号名，请不要包含 @）",
+    "auth.err.email": "请输入有效的邮箱地址",
+    "auth.err.pwdRule": "密码至少 8 位，且需同时含字母与数字",
+    "auth.err.pwdMatch": "两次输入的密码不一致",
+    "auth.err.invite": "邀请码不含空格，且不超过 64 个字符",
+    "auth.err.terms": "请先勾选服务条款与隐私政策",
+    "auth.err.summary": "有 {n} 处需要修正，请检查标红的字段。",
+
+    "auth.preview.title": "鉴权由 003 后端定义；本地预览模式不会真正登录。",
+    "auth.preview.detail": "没有建立会话、没有写入 token，也没有把密码保存到浏览器。真实的登录 / 注册、SSO 与邀请码校验在 003 后端接入后才会生效。",
+    "auth.preview.enter": "以预览身份进入控制台 →",
+  },
+  en: {
+    "auth.lang.aria": "Switch language: Chinese / English",
+    "auth.brand.sub": "Cross-modal video anomaly event analysis command center",
+    "auth.value.evidence.t": "Evidence you can re-check",
+    "auth.value.evidence.d": "Key frames, measurement curves and the model's own words are kept as a triad — every claim can be verified",
+    "auth.value.free.t": "Free signals go first",
+    "auth.value.free.d": "The zero-token signal layer sweeps the whole clip; model budget is spent only on suspicious windows",
+    "auth.value.boundary.t": "Suspected stays suspected",
+    "auth.value.boundary.d": "Candidates without quantitative measurement are always labelled \u201csuspected\u201d — the interface never states a conclusion for you",
+    "auth.copyright": "© 2026 Panoptes · Video anomaly event analysis platform",
+
+    "auth.login.title": "Welcome back",
+    "auth.login.sub": "Sign in to your Panoptes account to enter the analysis command center",
+    "auth.f.account": "Account / Email",
+    "auth.ph.account": "name@company.com",
+    "auth.f.password": "Password",
+    "auth.ph.password": "Enter your password",
+    "auth.login.remember": "Remember me",
+    "auth.login.forgot": "Forgot password?",
+    "auth.forgot.note": "Password recovery is defined by the 003 backend; the local preview sends no requests and keeps none of your input.",
+    "auth.login.submit": "Sign in",
+    "auth.login.or": "OR",
+    "auth.sso": "Enterprise SSO",
+    "auth.sso.note": "SSO is defined by the 003 backend and is unavailable in this local preview (button disabled).",
+    "auth.login.noAccount": "No account yet?",
+    "auth.login.gotoSignup": "Sign up",
+
+    "auth.signup.title": "Create account",
+    "auth.signup.sub": "Complete the form to open your Panoptes workspace",
+    "auth.f.name": "Full name",
+    "auth.ph.name": "Your name",
+    "auth.f.email": "Work email",
+    "auth.ph.email": "name@company.com",
+    "auth.f.org": "Organization / Company",
+    "auth.ph.org": "Organization name (optional)",
+    "auth.f.invite": "Invite code",
+    "auth.ph.invite": "Organization invite code (optional)",
+    "auth.invite.note": "Invite-code verification is defined by the 003 backend; the local preview pre-checks the format only (no spaces, at most 64 characters).",
+    "auth.f.pwd": "Set password",
+    "auth.ph.pwd": "At least 8 characters, letters and digits",
+    "auth.pwd.rule": "Strength is estimated from length and character classes and is indicative only; the password stays on this page and is never stored.",
+    "auth.f.pwd2": "Confirm password",
+    "auth.ph.pwd2": "Re-enter your password",
+    "auth.strength.weak": "Weak",
+    "auth.strength.medium": "Medium",
+    "auth.strength.strong": "Strong",
+    "auth.terms": "I have read and agree to the Terms of Service and Privacy Policy, and understand that analysis results are assistive leads only — human review is recommended.",
+    "auth.signup.submit": "Create account",
+    "auth.signup.haveAccount": "Already have an account?",
+    "auth.signup.gotoLogin": "Sign in",
+
+    "auth.pwd.show": "Show password",
+    "auth.pwd.hide": "Hide password",
+    "auth.err.required": "{field} is required",
+    "auth.err.accountFormat": "Email format looks wrong (account names must not contain @)",
+    "auth.err.email": "Enter a valid email address",
+    "auth.err.pwdRule": "The password needs at least 8 characters and must include letters and digits",
+    "auth.err.pwdMatch": "The two passwords do not match",
+    "auth.err.invite": "The invite code must contain no spaces and at most 64 characters",
+    "auth.err.terms": "Please accept the Terms of Service and Privacy Policy first",
+    "auth.err.summary": "{n} field(s) need fixing — please check the highlighted ones.",
+
+    "auth.preview.title": "Authentication is defined by the 003 backend; this local preview does not actually sign you in.",
+    "auth.preview.detail": "No session was created, no token written, and no password stored in the browser. Real sign-in / sign-up, SSO and invite-code checks take effect once the 003 backend is in place.",
+    "auth.preview.enter": "Enter the console as a preview visitor →",
+  },
+});
+
+/* ---------- 常量 ---------- */
+/* 深色渐变底用深色版组合标（品牌规范 §5：浅色版只放亮底、深色版只放深底，绝不错配） */
+const LOGO = "../docs/branding/assets/dark-logo.png";
+const CONSOLE = "index.html";           // 预览入口（真实登录态由 003 后端决定）
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+
+const VALUES = [
+  ["evidence", "layers"],
+  ["free", "spike"],
+  ["boundary", "shield"],
+];
+
+/* ---------- 左：品牌面板 ---------- */
+function brandPanel() {
+  return `
+  <section class="brand-panel">
+    <img class="lockup" src="${LOGO}" alt="${esc(t("brand.name"))} · ${esc(t("brand.en"))}">
+    <h2 class="headline">${esc(t("brand.slogan"))}</h2>
+    <div class="slogan">${esc(t("auth.brand.sub"))}</div>
+    <div class="values">
+      ${VALUES.map(([k, ic]) => `
+      <div class="value">
+        <span class="b">${icon(ic, { size: 14 })}</span>
+        <div>
+          <div class="vt">${esc(t(`auth.value.${k}.t`))}</div>
+          <div class="vd">${esc(t(`auth.value.${k}.d`))}</div>
+        </div>
+      </div>`).join("")}
+    </div>
+    <div class="brand-foot">${esc(t("auth.copyright"))}</div>
+  </section>`;
+}
+
+/* ---------- 表单零件 ---------- */
+/** 带图标装饰的输入行（dashed = 邀请码虚线框；peek = 密码显隐） */
+function inputRow({ key, ic, type = "text", ph, ac = "off", dashed = false, peek = false, peekOn = false }) {
+  return `
+  <div class="ifield ${dashed ? "dashed" : ""}" data-wrap="${key}">
+    <span class="ico">${icon(ic, { size: 16 })}</span>
+    <input data-key="${key}" id="f-${key}" type="${peekOn ? "text" : type}" placeholder="${esc(ph)}"
+      autocomplete="${ac}" spellcheck="false" autocapitalize="off" aria-describedby="e-${key}">
+    ${peek ? `<button type="button" class="peek" data-peek="${key}"
+      aria-label="${esc(t(peekOn ? "auth.pwd.hide" : "auth.pwd.show"))}">${icon("eye", { size: 16 })}</button>` : ""}
+  </div>
+  <div class="err" id="e-${key}" aria-live="polite"></div>`;
+}
+
+/* ---------- 登录 / 注册表单 ---------- */
+function loginForm(state) {
+  return `
+  <div class="form-row">
+    <label for="f-account">${esc(t("auth.f.account"))}</label>
+    ${inputRow({ key: "account", ic: "mail", ph: t("auth.ph.account"), ac: "username" })}
+  </div>
+
+  <div class="form-row">
+    <label for="f-password">${esc(t("auth.f.password"))}</label>
+    ${inputRow({
+      key: "password", ic: "lock", type: "password", ph: t("auth.ph.password"),
+      ac: "current-password", peek: true, peekOn: !!state.peek.password,
+    })}
+  </div>
+
+  <div class="row-between">
+    <label class="remember"><input type="checkbox" data-key="remember">${esc(t("auth.login.remember"))}</label>
+    <button type="button" class="linklike" id="forgot">${esc(t("auth.login.forgot"))}</button>
+  </div>
+  <div class="hint ${state.open.forgot ? "" : "hidden"}" id="forgotNote">${esc(t("auth.forgot.note"))}</div>
+
+  <button type="submit" class="btn primary cta">${esc(t("auth.login.submit"))}</button>
+
+  <div class="or">${esc(t("auth.login.or"))}</div>
+
+  <button type="button" class="btn sso" disabled aria-disabled="true">
+    ${icon("globe", { size: 16 })}${esc(t("auth.sso"))}
+  </button>
+  <div class="hint sso-note">${esc(t("auth.sso.note"))}</div>
+
+  <div class="alt">${esc(t("auth.login.noAccount"))} <a href="signup.html">${esc(t("auth.login.gotoSignup"))}</a></div>`;
+}
+
+function signupForm(state) {
+  return `
+  <div class="form-row">
+    <label for="f-name">${esc(t("auth.f.name"))}</label>
+    ${inputRow({ key: "name", ic: "user", ph: t("auth.ph.name"), ac: "name" })}
+  </div>
+
+  <div class="form-row">
+    <label for="f-email">${esc(t("auth.f.email"))}</label>
+    ${inputRow({ key: "email", ic: "mail", type: "email", ph: t("auth.ph.email"), ac: "email" })}
+  </div>
+
+  <div class="form-row">
+    <label for="f-org">${esc(t("auth.f.org"))}</label>
+    ${inputRow({ key: "org", ic: "pack", ph: t("auth.ph.org"), ac: "organization" })}
+  </div>
+
+  <div class="form-row">
+    <label for="f-invite">${esc(t("auth.f.invite"))}</label>
+    ${inputRow({ key: "invite", ic: "clip", ph: t("auth.ph.invite"), dashed: true })}
+    <div class="hint">${esc(t("auth.invite.note"))}</div>
+  </div>
+
+  <div class="form-row">
+    <label for="f-pwd">${esc(t("auth.f.pwd"))}</label>
+    ${inputRow({
+      key: "pwd", ic: "lock", type: "password", ph: t("auth.ph.pwd"),
+      ac: "new-password", peek: true, peekOn: !!state.peek.pwd,
+    })}
+    ${strengthBar(state)}
+    <div class="hint">${esc(t("auth.pwd.rule"))}</div>
+  </div>
+
+  <div class="form-row">
+    <label for="f-pwd2">${esc(t("auth.f.pwd2"))}</label>
+    ${inputRow({
+      key: "pwd2", ic: "lock", type: "password", ph: t("auth.ph.pwd2"),
+      ac: "new-password", peek: true, peekOn: !!state.peek.pwd2,
+    })}
+  </div>
+
+  <div class="form-row">
+    <label class="terms"><input type="checkbox" data-key="terms">
+      <span>${esc(t("auth.terms"))}</span></label>
+    <div class="err" id="e-terms" aria-live="polite"></div>
+  </div>
+
+  <button type="submit" class="btn primary cta">${esc(t("auth.signup.submit"))}</button>
+
+  <div class="alt">${esc(t("auth.signup.haveAccount"))} <a href="login.html">${esc(t("auth.signup.gotoLogin"))}</a></div>`;
+}
+
+/* ---------- 密码强度（三段条：弱红 / 中琥珀 / 强绿，随输入实时变化） ---------- */
+/** 0 空 · 1 弱 · 2 中 · 3 强 */
+export function passwordScore(v) {
+  if (!v) return 0;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(v)).length;
+  if (v.length >= 10 && classes >= 3) return 3;
+  if (v.length >= 8 && classes >= 2) return 2;
+  return 1;
+}
+
+const SEG = ["", "on-r", "on-a", "on-g"];
+const SEG_LABEL = ["", "auth.strength.weak", "auth.strength.medium", "auth.strength.strong"];
+const SEG_TONE = ["", "w", "m", "s"];
+
+function strengthBar(state) {
+  const s = passwordScore(state.values.pwd || "");
+  return `
+  <div class="strength" id="strength">
+    ${[1, 2, 3].map((n) => `<i class="${n <= s ? SEG[n] : ""}"></i>`).join("")}
+    <span class="slabel ${SEG_TONE[s]}">${s ? esc(t(SEG_LABEL[s])) : ""}</span>
+  </div>`;
+}
+
+/* ---------- 本地校验（存在性 / 格式 / 一致性） ---------- */
+function validateLogin(state) {
+  const v = state.values;
+  const errs = {};
+  const acc = (v.account || "").trim();
+  if (!acc) errs.account = t("auth.err.required", LANG, { field: t("auth.f.account") });
+  else if (acc.includes("@") && !EMAIL_RE.test(acc)) errs.account = t("auth.err.accountFormat");
+  if (!v.password) errs.password = t("auth.err.required", LANG, { field: t("auth.f.password") });
+  return errs;
+}
+
+function validateSignup(state) {
+  const v = state.values;
+  const errs = {};
+  if (!(v.name || "").trim()) errs.name = t("auth.err.required", LANG, { field: t("auth.f.name") });
+  const mail = (v.email || "").trim();
+  if (!mail) errs.email = t("auth.err.required", LANG, { field: t("auth.f.email") });
+  else if (!EMAIL_RE.test(mail)) errs.email = t("auth.err.email");
+  const inv = (v.invite || "").trim();
+  if (inv && (/\s/.test(inv) || inv.length > 64)) errs.invite = t("auth.err.invite");
+  const p = v.pwd || "";
+  if (!p) errs.pwd = t("auth.err.required", LANG, { field: t("auth.f.pwd") });
+  else if (!(p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p))) errs.pwd = t("auth.err.pwdRule");
+  if (!v.pwd2) errs.pwd2 = t("auth.err.required", LANG, { field: t("auth.f.pwd2") });
+  else if (v.pwd2 !== p) errs.pwd2 = t("auth.err.pwdMatch");
+  if (!state.checked.terms) errs.terms = t("auth.err.terms");
+  return errs;
+}
+
+/* ---------- 页面骨架 + 交互（登录 / 注册共用） ---------- */
+function authPage(root, kind, spec) {
+  const titleKey = kind === "login" ? "auth.login.title" : "auth.signup.title";
+  const subKey = kind === "login" ? "auth.login.sub" : "auth.signup.sub";
+  // 表单内容与显隐状态都放在这里：切换语言重渲染后原样恢复（FR-047）
+  const state = { values: {}, checked: {}, peek: {}, open: {}, errors: {}, notice: "" };
+
+  const q = (sel) => root.querySelector(sel);
+  const el = (key) => root.querySelector(`[data-key="${key}"]`);
+  const wrap = (key) => root.querySelector(`[data-wrap="${key}"]`);
+
+  function showError(key, msg) {
+    state.errors[key] = msg;
+    const e = root.querySelector(`#e-${key}`);
+    if (e) { e.textContent = msg; e.classList.add("on"); }
+    const w = wrap(key);
+    if (w) w.classList.add("bad");
+    const i = el(key);
+    if (i) i.setAttribute("aria-invalid", "true");
+    if (key === "terms") root.querySelector(".terms")?.classList.add("bad");
+  }
+
+  function clearError(key) {
+    delete state.errors[key];
+    const e = root.querySelector(`#e-${key}`);
+    if (e) { e.textContent = ""; e.classList.remove("on"); }
+    wrap(key)?.classList.remove("bad");
+    el(key)?.removeAttribute("aria-invalid");
+    if (key === "terms") root.querySelector(".terms")?.classList.remove("bad");
+  }
+
+  /** 漆一遍错误（重渲染 / 切换语言后调用） */
+  function paintErrors() {
+    root.querySelectorAll(".err").forEach((e) => { e.textContent = ""; e.classList.remove("on"); });
+    root.querySelectorAll("[data-wrap]").forEach((w) => w.classList.remove("bad"));
+    Object.entries(state.errors).forEach(([k, msg]) => showError(k, msg));
+  }
+
+  /** 提交成功后的诚实提示（不伪造登录态） */
+  function paintPreview() {
+    const slot = q("#authNotice");
+    if (!slot) return;
+    slot.innerHTML = notice(`
+      <div class="title">${esc(t("auth.preview.title"))}</div>
+      <div class="detail">${esc(t("auth.preview.detail"))}</div>
+      <div class="actions"><a class="btn primary" href="${CONSOLE}">${esc(t("auth.preview.enter"))}</a></div>`,
+    "warn");
+  }
+
+  function paintSummary(n) {
+    const slot = q("#authNotice");
+    if (!slot) return;
+    slot.innerHTML = notice(esc(t("auth.err.summary", LANG, { n })), "bad");
+  }
+
+  function paintNotice() {
+    if (state.notice === "preview") paintPreview();
+    else if (state.notice === "invalid") paintSummary(Object.keys(state.errors).length);
+  }
+
+  /** 强度条实时重画（不重渲染整个表单，避免输入焦点丢失） */
+  function refreshStrength() {
+    const box = q("#strength");
+    if (!box) return;
+    const s = passwordScore(state.values.pwd || "");
+    box.querySelectorAll("i").forEach((node, idx) => {
+      const n = idx + 1;                                  // 三段：第 n 段亮 = 强度 ≥ n
+      node.className = n <= s ? SEG[n] : "";
+    });
+    const label = box.querySelector(".slabel");
+    if (label) {
+      label.textContent = s ? t(SEG_LABEL[s]) : "";
+      label.className = `slabel ${SEG_TONE[s]}`;
+    }
+  }
+
+  /** 确认密码一致性：只要两栏都有值就即时提示 */
+  function checkMatch() {
+    const a = state.values.pwd || "";
+    const b = state.values.pwd2 || "";
+    if (b && a !== b) showError("pwd2", t("auth.err.pwdMatch"));
+    else if (state.errors.pwd2) clearError("pwd2");
+  }
+
+  function onSubmit(ev) {
+    ev.preventDefault();
+    state.errors = spec.validate(state);
+    paintErrors();
+    const keys = Object.keys(state.errors);
+    if (keys.length) {
+      state.notice = "invalid";
+      paintSummary(keys.length);
+      el(keys[0])?.focus();                       // 焦点落到第一个出错字段
+      return;
+    }
+    // 校验通过 ≠ 登录成功：本地预览不做鉴权，如实告知并给出预览入口
+    state.notice = "preview";
+    paintPreview();
+  }
+
+  function wire() {
+    q("#langSwitch").onclick = () => { toggleLang(); render(); };   // 即时切换，不整页重载
+    q("#authForm").onsubmit = onSubmit;
+
+    root.querySelectorAll("[data-key]").forEach((node) => {
+      const key = node.getAttribute("data-key");
+      const isCheck = node.type === "checkbox";
+      node.addEventListener(isCheck ? "change" : "input", () => {
+        if (isCheck) state.checked[key] = node.checked;
+        else state.values[key] = node.value;
+        if (state.errors[key]) clearError(key);      // 边改边消除旧错误
+        if (key === "pwd") { refreshStrength(); checkMatch(); }
+        if (key === "pwd2") checkMatch();
+        if (state.notice === "invalid") { state.notice = ""; const s = q("#authNotice"); if (s) s.innerHTML = ""; }
+      });
+      node.addEventListener("blur", () => {          // 离开字段时给即时反馈
+        const msg = spec.validate(state)[key];
+        if (msg) showError(key, msg); else clearError(key);
+      });
+    });
+
+    root.querySelectorAll("[data-peek]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute("data-peek");
+        state.peek[key] = !state.peek[key];
+        render();                                    // 重渲染保留输入值，再回到该字段
+        const i = el(key);
+        if (i) { i.focus(); i.setSelectionRange?.(i.value.length, i.value.length); }
+      };
+    });
+
+    const forgot = q("#forgot");
+    if (forgot) {
+      forgot.onclick = () => {
+        state.open.forgot = true;
+        q("#forgotNote")?.classList.remove("hidden");
+      };
+    }
+  }
+
+  function render() {
+    // 标签页标题也要双语（FR-046）：中文语境「九问百目 Panoptes · 标题」，英文语境「Panoptes · Title」
+    document.title = LANG === "zh"
+      ? `${t("brand.name")} ${t("brand.en")} · ${t(titleKey)}`
+      : `${t("brand.en")} · ${t(titleKey)}`;
+    root.innerHTML = `
+    <div class="auth">
+      ${brandPanel()}
+      <section class="form-panel">
+        <button type="button" class="btn sm lang" id="langSwitch" aria-label="${esc(t("auth.lang.aria"))}">${
+          LANG === "zh" ? "<b>中</b> / EN" : "中 / <b>EN</b>"}</button>
+        <div class="inner">
+          <h1>${esc(t(titleKey))}</h1>
+          <div class="lead">${esc(t(subKey))}</div>
+          <div class="notice-slot" id="authNotice" aria-live="polite"></div>
+          <form id="authForm" novalidate>${spec.form(state)}</form>
+        </div>
+      </section>
+    </div>`;
+
+    root.querySelectorAll("[data-key]").forEach((node) => {       // 还原未提交的输入（FR-047）
+      const key = node.getAttribute("data-key");
+      if (node.type === "checkbox") node.checked = !!state.checked[key];
+      else node.value = state.values[key] ?? "";
+    });
+    wire();
+    paintErrors();
+    paintNotice();
+  }
+
+  render();
+  return { state, render };
+}
+
+/** 登录页：账号/邮箱 + 密码 + 记住我 + 忘记密码 + 渐变主按钮 + 企业 SSO（禁用说明）+ 去注册 */
+export function loginView(root) {
+  return authPage(root, "login", { form: loginForm, validate: validateLogin });
+}
+
+/** 注册页：姓名 / 工作邮箱 / 组织 / 邀请码（虚线框）/ 密码+强度 / 确认密码 / 条款（含产品红线） */
+export function signupView(root) {
+  return authPage(root, "signup", { form: signupForm, validate: validateSignup });
+}

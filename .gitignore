@@ -42,3 +42,6 @@ logs/
 
 # ---- 媒体：种子评测视频走 git-lfs（见 .gitattributes）----
 *.webm
+
+# 前端联调用桩运行的缓存目录（可重建）
+.eval-cache-demo/

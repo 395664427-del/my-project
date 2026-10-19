@@ -1,0 +1,71 @@
+/* ============================================================================
+   Panoptes 控制台 · 设计 token
+   来源：specs/005-command-center/design/design.md §3（openJiuwen 实测体系）与 §5（v3 质感锁定）
+   纪律：页面里不写裸色值，一律走变量；改主题只改本文件。
+   ========================================================================== */
+:root{
+  /* 品牌 */
+  --brand:#0A59F7;              /* 品牌主蓝（HarmonyOS 系统高亮 Light 同源） */
+  --brand-2:#7326FF;            /* 品牌紫 */
+  --grad-brand:linear-gradient(145deg,#0A59F7,#7326FF);
+  /* 深蓝紫：鉴权页品牌氛围面板专用（design.md §8.1「左深蓝紫品牌氛围面板」；应用内仍用上面的亮渐变） */
+  --grad-brand-deep:linear-gradient(160deg,#0E1B3D 0%,#102A63 55%,#2A1E63 100%);
+  --grad-cta:linear-gradient(135deg,#1466FF,#6A3FF0);   /* 主按钮（v3 收敛后） */
+  --brand-ink:#0E1420;          /* 大标题#0E1420 */
+  --agent:#A98CFF;              /* 智能体紫（慢通道） */
+
+  /* 文本 */
+  --ink:#1D2433;                /* 正文 */
+  --ink-2:#475467;              /* 次级正文/图标 */
+  --ink-3:#667085;              /* 说明 */
+  --faint:#98A2B3;              /* 辅助/占位 */
+
+  /* 面与线 */
+  --bg-top:#FBFCFE;
+  --bg-bottom:#F2F4F9;
+  --surface:#FFFFFF;
+  --surface-2:#F4F6FA;          /* 中性块（图标容器/次级按钮底） */
+  --surface-3:#FAFBFE;          /* 引用块底 */
+  --line:rgba(16,24,40,.06);    /* 发丝描边 */
+  --line-2:rgba(16,24,40,.10);
+  --line-3:rgba(16,24,40,.12);
+  --grid:#EEF1F6;
+
+  /* 状态（不进品牌） */
+  --danger:#FF6E76;
+  --danger-ink:#D6454F;
+  --danger-bg:#FFECEE;
+  --warn:#FF9900;
+  --warn-ink:#B26A00;
+  --warn-bg:#FFF6E8;
+  --ok:#2ED3A0;
+  --ok-ink:#179E76;
+  --ok-bg:#E8FAF3;
+  --info-bg:#EAF1FF;
+
+  /* 舞台（AR 播放器） */
+  --stage-1:#101828;
+  --stage-2:#1B2740;
+  --stage-3:#141D33;
+  --hud-box-a:#7CC4FF;
+  --hud-box-b:#B99CFF;
+  --hud-gap:#FFD166;
+
+  /* 圆角 */
+  --r-sm:8px; --r-md:10px; --r-lg:14px; --r-xl:18px; --r-pill:999px;
+
+  /* 阴影（分层柔和，v3） */
+  --sh-1:0 1px 2px rgba(16,24,40,.04);
+  --sh-2:0 1px 2px rgba(16,24,40,.04), 0 16px 40px rgba(16,24,40,.05);
+  --sh-cta:0 6px 16px rgba(20,102,255,.28);
+  --sh-stage:0 16px 40px rgba(16,24,40,.18);
+
+  /* 字体 */
+  --font:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+
+  /* 尺寸 */
+  --topbar-h:62px;
+  --nav-w:216px;
+  --page-max:1440px;
+}

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes</title>
+<link rel="stylesheet" href="app/tokens.css">
+<link rel="stylesheet" href="app/app.css">
+<link rel="stylesheet" href="app/config.css">
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  import { mount } from "./app/shell.js";
+  import { view } from "./app/views/settings.js";
+  mount({ view, active: "settings.html" });
+</script>
+</body>
+</html>

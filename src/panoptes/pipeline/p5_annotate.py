@@ -159,6 +159,42 @@ def evidence_frames(
     return refs
 
 
+def readable_quote(raw: str, *, limit: int = 300) -> str:
+    """把模型原文整理成**可读且逐字**的一句「原话」。
+
+    结构化提示词（V-gap / V-track）的返回是 JSON。直接把 JSON 原文塞进证据卡，
+    人工复核者看到的是 `{"dynamics": "...", ...}` 而不是模型说的话——实测在控制台的
+    AR 证据卡上就是这么露出来的。这里做的是**摘取字段值**，不是改写：
+
+    - 能解析成 JSON → 取 biography / dynamics / reason / disagreement_note 中第一个非空字段的**原值**，
+      并标注字段名，让复核者知道这句话来自哪个字段；
+    - 截断导致 JSON 不完整 → 用正则抓 `"字段": "值"` 的第一个匹配（仍是逐字值）；
+    - 都抓不到 → 原样返回（并标注"结构化输出未完整解析"），不编造。
+    """
+    text = (raw or "").strip()
+    if not text or not text.lstrip().startswith("{"):
+        return text[:limit]
+
+    import json as _json
+    import re as _re
+
+    fields = ("biography", "dynamics", "reason", "disagreement_note")
+    try:
+        data = _json.loads(text)
+        if isinstance(data, dict):
+            for f in fields:
+                v = data.get(f)
+                if isinstance(v, str) and v.strip():
+                    return f"{v.strip()[:limit]}（结构化字段：{f}）"
+    except Exception:
+        pass
+    for f in fields:
+        m = _re.search(rf'"{f}"\s*:\s*"([^"\\]{{1,{limit}}})', text)
+        if m:
+            return f"{m.group(1).strip()}（结构化字段：{f}）"
+    return f"{text[:limit]}（结构化输出未完整解析，原文截断展示）"
+
+
 def solidify(
     inputs: list[SolidifyInput],
     profile: VideoProfile,
@@ -247,7 +283,7 @@ def _build_event(
     quotes: list[str] = []
     if item.model_quote:
         ver = f"（{', '.join(item.prompt_versions)}）" if item.prompt_versions else ""
-        quotes.append(f"{item.model_quote.strip()[:300]}{ver}")
+        quotes.append(f"{readable_quote(item.model_quote)}{ver}")
     evidence = Evidence(
         frames=list(item.frames_for_evidence),
         measurement=m,

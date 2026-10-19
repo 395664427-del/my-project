@@ -24,7 +24,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 
-_RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
+#: 单段 Range 的解析（公开给 web/server.py 复用，保证两处语义一致）
+RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
+_RANGE_RE = RANGE_RE  # 兼容旧名
 
 
 class RangeHandler(http.server.SimpleHTTPRequestHandler):
