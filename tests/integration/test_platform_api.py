@@ -629,3 +629,195 @@ def test_stage_shape_is_consistent_whether_or_not_artifacts_exist(client: TestCl
     assert all(isinstance(v, dict) and "state" in v for v in stages.values())
     # scan 不登记逐阶段耗时 → 耗时如实为 None，不编（analyze 才有 stage_durations_s）
     assert stages["P0"]["duration_s"] is None
+
+
+# ---------------------------------------------------------------------------
+# 多用户凭证：加密保存 / 不丢失 / 互不可见（用户明确要求的保障）
+# ---------------------------------------------------------------------------
+def test_user_model_config_survives_restart(client: TestClient, settings: PlatformSettings, tmp_path: Path):
+    """配置跨重启保留且仍能解密——"加密保存"必须包含**可恢复**，否则只是加密了而已。"""
+    login(client, *ADMIN)
+    secret = "sk-persist-me-1234"
+    assert client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://persist.invalid/v1", "api_key": secret,
+        "models": ["m1"], "fast_model": "m1", "strong_model": "m1",
+    }).status_code == 200
+    before = client.get("/api/model/config").json()
+    assert before["source"] == "user" and before["user"]["api_key_hint"].endswith("1234")
+
+    # 模拟进程重启：同一个数据目录重新建 app（新的 SecretBox/DB 连接，同一把密钥文件）
+    app2 = create_app(settings)
+    with TestClient(app2, raise_server_exceptions=False) as c2:
+        login(c2, *ADMIN)
+        after = c2.get("/api/model/config").json()
+        assert after["source"] == "user", "重启后自有配置丢失了"
+        assert after["effective"]["base_url"] == "https://persist.invalid/v1"
+        assert after["user"]["api_key_hint"].endswith("1234")
+        assert after["vault"]["readable"] is True, "重启后配置应仍可解密"
+
+    # 库里不得出现明文，也不得出现可逆形式
+    raw = (settings.var_dir / "platform.db").read_bytes()
+    assert secret.encode() not in raw
+
+
+def test_each_user_has_own_encrypted_config_and_they_do_not_interfere(client: TestClient,
+                                                                     settings: PlatformSettings):
+    """多用户的硬要求：每人一份、各自加密、互不可见、互不覆盖。"""
+    a = register(client, "mua_alpha", "甲租户")
+    b = register(client, "mub_beta", "乙租户")
+    key_a, key_b = "sk-alpha-key-AAAA", "sk-beta-key-BBBB"
+
+    # 注册会切走会话 → 存 A 的配置前先回到 A（否则存的是 B 的）
+    login(client, "mua_alpha", "Passw0rd-123")
+    assert client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://alpha.invalid/v1", "api_key": key_a,
+        "models": ["alpha-vision"], "fast_model": "alpha-vision", "strong_model": "alpha-vision",
+    }).status_code == 200
+
+    login(client, "mub_beta", "Passw0rd-123")
+    cfg_b = client.get("/api/model/config").json()
+    assert cfg_b["source"] != "user", "B 不该看到 A 的自有配置"
+    assert key_a[:-4] not in json.dumps(cfg_b, ensure_ascii=False)
+    assert client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://beta.invalid/v1", "api_key": key_b,
+        "models": ["beta-vision"], "fast_model": "beta-vision", "strong_model": "beta-vision",
+    }).status_code == 200
+
+    login(client, "mua_alpha", "Passw0rd-123")
+    cfg_a = client.get("/api/model/config").json()
+    body_a = json.dumps(cfg_a, ensure_ascii=False)
+    assert cfg_a["source"] == "user" and "alpha.invalid" in body_a
+    assert "beta.invalid" not in body_a, "A 看到了 B 的配置"
+    assert key_a[:-4] not in body_a, "读接口回了密钥（应只回掩码）"
+    assert key_b[:-4] not in body_a
+    assert cfg_a["vault"]["history"] == [], "新用户不该有历史版本"
+
+    # 两份配置在库里各自加密、互不影响
+    from panoptes.platform.db import Database
+
+    db = Database(settings.db_path)
+    rows = db.query("SELECT scope, owner_id, api_key_enc FROM model_configs WHERE scope='user'")
+    assert len(rows) == 2
+    encs = {r["owner_id"]: r["api_key_enc"] for r in rows}
+    assert len(set(encs.values())) == 2
+    assert all(key_a not in v and key_b not in v for v in encs.values())
+    assert a["user"]["id"] != b["user"]["id"]
+
+
+def test_config_history_lets_you_undo_a_mistake(client: TestClient, settings: PlatformSettings):
+    """误改可撤销：覆盖时旧版本被留档（密文原样），且可恢复。"""
+    login(client, *ADMIN)
+    v1 = "sk-first-version-1111"
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://h.invalid/v1", "api_key": v1,
+        "models": ["m"], "fast_model": "m", "strong_model": "m",
+    })
+    v2 = "sk-second-version-2222"
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://h.invalid/v1", "api_key": v2,
+        "models": ["m"], "fast_model": "m", "strong_model": "m",
+    })
+
+    cfg = client.get("/api/model/config").json()
+    assert cfg["user"]["api_key_hint"].endswith("2222")
+    hist = cfg["vault"]["history"]
+    assert len(hist) == 1 and hist[0]["has_key"] is True
+    assert hist[0]["api_key_hint"].endswith("1111"), "历史里应是被覆盖掉的那一版"
+    assert "api_key_enc" not in json.dumps(hist), "历史接口不得回密文"
+
+    # 恢复 → 当前变回第一版，第二版被留档（可再切回）
+    r = client.post("/api/model/config/restore", headers=H, json={"history_id": hist[0]["id"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["config"]["api_key_hint"].endswith("1111")
+    cfg2 = client.get("/api/model/config").json()
+    assert cfg2["user"]["api_key_hint"].endswith("1112".replace("1112", "1111"))
+    hints = [h["api_key_hint"] for h in cfg2["vault"]["history"]]
+    assert any(h.endswith("2222") for h in hints), "被替换下来的版本也要留档"
+
+    # 别人的历史恢复不了（跨用户不可见）
+    register(client, "muc_gamma", "丙租户")
+    r2 = client.post("/api/model/config/restore", headers=H, json={"history_id": hist[0]["id"]})
+    assert r2.status_code == 404
+
+
+def test_config_becomes_unreadable_only_if_key_file_changes(client: TestClient,
+                                                           settings: PlatformSettings):
+    """密钥文件被换掉时：如实报"读不出来"，而不是静默退化成空密钥。"""
+    login(client, *ADMIN)
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://lost.invalid/v1", "api_key": "sk-lost-key-9999",
+        "models": ["m"], "fast_model": "m", "strong_model": "m",
+    })
+    assert client.get("/api/model/config").json()["vault"]["readable"] is True
+    fingerprint_ok = client.get("/api/model/config").json()["vault"]["key_fingerprint"]
+
+    # 换掉**凭证加密密钥**（模拟密钥文件丢失/被替换）。
+    # 注意：会话签名用的是另一个文件（jwt.key），所以这一步不会把当前登录踢掉——
+    # 密钥分离的意义就在这里：轮换凭证密钥不需要所有人重新登录。
+    settings.secret_key_path.write_text("bm90LXRoZS1zYW1lLWtleQ==", encoding="ascii")
+    cfg = client.get("/api/model/config").json()
+    assert cfg["vault"]["readable"] is False, "密钥文件变了却仍报可读"
+    assert cfg["vault"]["key_fingerprint"] != fingerprint_ok, "指纹应随密钥文件变化"
+    assert cfg["user"]["api_key_hint"].endswith("9999"), "掩码是展示用的，仍可显示"
+    # 解析时明确失败，不得用空密钥去调模型
+    assert cfg["source"] != "user" or cfg["effective"]["api_key_hint"] == ""
+
+
+def test_vault_backup_includes_key_and_manifest(client: TestClient, settings: PlatformSettings):
+    """备份必须**成对**（库+密钥），否则还原后用户密钥全部解不开。"""
+    admin = login(client, *ADMIN)
+    r = client.post("/api/admin/vault/backup", headers=H, json={"note": "单测"})
+    assert r.status_code == 200, r.text
+    info = r.json()["backup"]
+    assert "secret.key" in info["files"] and "platform.db" in info["files"]
+    assert info["key_included"] is True
+    assert len(info["key_fingerprint"]) == 8
+
+    dest = settings.var_dir / info["path"]
+    assert (dest / "platform.db").stat().st_size > 0
+    assert oct((dest / "secret.key").stat().st_mode)[-3:] == "600", "备份里的密钥也必须 0600"
+    manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["key_fingerprint"] == info["key_fingerprint"]
+
+    vault = client.get("/api/admin/model", headers=H).json()["vault"]
+    assert vault["backup_count"] >= 1
+    assert vault["key_fingerprint"] == info["key_fingerprint"]
+    assert vault["unreadable"] == []
+    audited = [e for e in client.get("/api/admin/audit", headers=H).json()["entries"]
+               if e["action"] == "vault_backup"]
+    assert audited and audited[0]["actor"] == admin["user"]["username"], \
+        "备份是敏感操作：审计里必须能还原「谁在什么时候备了什么」"
+
+
+def test_user_vault_block_matches_frontend_contract(client: TestClient):
+    """`vault` 块的字段是前端要照着讲清楚的东西——缺一个字段前端就得猜。"""
+    login(client, *ADMIN)
+    v = client.get("/api/model/config").json()["vault"]
+    for field in ("encrypted", "scheme", "scope", "key_file", "key_fingerprint",
+                  "saved_at", "saved_by", "readable", "restore_supported", "history"):
+        assert field in v, f"vault 缺字段 {field}"
+    assert v["encrypted"] is True and v["scope"] == "per-user"
+    assert "Fernet" in v["scheme"]
+    assert v["key_file"].startswith("var/")
+
+
+def test_unreadable_config_says_so_and_falls_back_explicitly(client: TestClient,
+                                                            settings: PlatformSettings):
+    """读不出来的配置必须**明说并指出当前用的是谁**，不能让用户以为自己的配置还在生效。"""
+    login(client, *ADMIN)
+    client.put("/api/model/config", headers=H, json={
+        "preset": "custom", "base_url": "https://mine.invalid/v1", "api_key": "sk-mine-7777",
+        "models": ["m"], "fast_model": "m", "strong_model": "m",
+    })
+    settings.secret_key_path.write_text("cm90YXRlZC1rZXk=", encoding="ascii")   # 模拟密钥文件被换
+
+    cfg = client.get("/api/model/config").json()
+    assert cfg["vault"]["readable"] is False
+    joined = " ".join(cfg["hints"])
+    assert "无法解密" in joined, f"应给出明确原因：{cfg['hints']}"
+    assert "系统默认" in joined or "其它来源" in joined or "重新填写" in joined, \
+        "还应说明当前实际用的是什么"
+    # 英文语境下同样要说明（且不得夹中文）
+    en = client.get("/api/model/config?lang=en").json()
+    assert "cannot be decrypted" in " ".join(en["hints"])
+    assert not any("\u4e00" <= ch <= "\u9fff" for ch in " ".join(en["hints"]))

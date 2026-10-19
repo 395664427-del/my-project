@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 
 from ..llm.credentials import redact
-from . import artifacts, modelconfig, repo, security
+from . import artifacts, modelconfig, repo, security, vault
 from .config import PlatformSettings, get_settings
 from .db import Database, now_iso
 from .media import range_response
@@ -650,6 +650,16 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         if not pol_now.get("allow_user_config", True):
             hints.append("管理员已关闭「用户自配模型」，本账号只能用系统默认。" if zh else
                          "The administrator disabled per-user model config; this account can only use the system default.")
+        if user_row and user_row.get("api_key_enc") and not _user_vault(settings, db, box, p.user_id, user_row)["readable"]:
+            # 自有配置读不出来时必须**明说**，并讲清当前用的是谁——否则用户会以为"我的配置还在生效"
+            hints.insert(0, (
+                "⚠️ 你的已存 API Key **无法解密**（平台的加密密钥文件可能已更换或丢失），"
+                "本次实际使用的是" + ("系统默认" if resolved.source == "system" else "其它来源" if resolved.source != "none" else "无（请重新填写）")
+                + "。请重新填写一次 API Key（可先在下方历史版本里找回上一版）。" if zh else
+                "⚠️ Your stored API key **cannot be decrypted** (the platform's encryption key file may have "
+                "changed or been lost). This session is using " +
+                ("the system default" if resolved.source == "system" else "another source" if resolved.source != "none" else "nothing (please re-enter it)")
+                + ". Please enter the key again (you can try restoring a previous revision below)."))
         if resolved.source == "none":
             hints.append("尚未配置任何模型：扫描分析（scan）仍可用（零 token）；全流程分析需要模型。" if zh else
                          "No model configured: scan analysis (zero token) still works; full analysis needs a model.")
@@ -661,6 +671,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             "user": _masked_config(user_row),
             "system": _masked_config(sys_row),
             "hints": hints,
+            "vault": _user_vault(settings, db, box, p.user_id, user_row),
         }, p)
 
     @app.put("/api/model/config")
@@ -676,6 +687,34 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         audit(request, "model_config_user", p=p, target=row["id"],
               detail=f"{row['preset']} {row['fast_model']}/{row['strong_model']}")
         return lang_response(request, {"ok": True, "config": _masked_config(row)}, p)
+
+    @app.post("/api/model/config/restore")
+    async def model_config_restore(request: Request):
+        """把某一历史版本恢复为当前配置（**密文原样回写，平台不解密、不回显**）。
+
+        为什么需要它：密钥只回掩码，用户一旦改错且没留存原值，那颗 Key 就找不回来了。
+        历史版本（最多每作用域 10 份）让"改错了"变成可撤销的动作。
+        """
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        entry_id = str(body.get("history_id") or "")
+        entry = repo.get_config_history_entry(db, "user", p.user_id, entry_id)
+        if not entry:
+            raise ApiError("not_found", 404, lang)
+        current = repo.get_model_config(db, "user", p.user_id)
+        row = repo.upsert_model_config(
+            db, scope="user", owner_id=p.user_id, preset=entry["preset"], label=entry["label"],
+            kind=entry["kind"], base_url=entry["base_url"], api_key_enc=entry["api_key_enc"],
+            api_key_hint=entry["api_key_hint"], models=list(entry.get("models") or []),
+            fast_model=entry["fast_model"], strong_model=entry["strong_model"],
+            updated_by=p.user_id,
+        )
+        audit(request, "model_config_restore", p=p, target=row["id"],
+              detail=f"恢复 {entry['saved_at']} 的版本（当前版本已另存为历史）")
+        return lang_response(request, {"ok": True, "config": _masked_config(row),
+                                       "restored_from": entry["saved_at"],
+                                       "previous": _masked_config(current)}, p)
 
     @app.delete("/api/model/config")
     async def model_config_delete(request: Request):
@@ -730,7 +769,22 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             "allow_user_config": bool(pol_now.get("allow_user_config")),
             "allow_system_models": bool(pol_now.get("allow_system_models")),
             "insecure_default_admin": settings.insecure_default_admin(),
+            "vault": vault.vault_status(settings, db, box),
         }, p)
+
+    @app.post("/api/admin/vault/backup")
+    async def admin_vault_backup(request: Request):
+        """手动做一次"库 + 加密密钥"的一致性快照（两者必须成对，分开备份等于没备份）。"""
+        p = admin_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        try:
+            info = vault.backup(settings, db, box, note=str(body.get("note") or "管理员手动备份"))
+        except OSError as exc:
+            raise ApiError("internal_error", 500, lang, request_id="backup")
+        audit(request, "vault_backup", p=p, target=info["name"],
+              detail=f"{info['files']} 指纹 {info['key_fingerprint']}")
+        return lang_response(request, {"ok": True, "backup": info}, p)
 
     @app.put("/api/admin/model")
     async def admin_model_put(request: Request):
@@ -1036,6 +1090,37 @@ def _masked_config(row: dict | None) -> dict | None:
         "strong_model": row.get("strong_model", ""), "vision": bool(row.get("vision", 1)),
         "updated_at": row.get("updated_at", ""), "enabled": bool(row.get("enabled", 1)),
     }
+
+
+def _user_vault(settings: PlatformSettings, db: Database, box: SecretBox, user_id: str,
+                row: dict | None) -> dict:
+    """"我的密钥是怎么存的"——接口只给**事实**，页面照着说清楚（不解释成营销话术）。"""
+    readable = True
+    if row and row.get("api_key_enc"):
+        try:
+            box.decrypt(row["api_key_enc"])
+        except SecretBoxError:
+            readable = False
+    owner = repo.get_user(db, user_id) or {}
+    return {
+        "encrypted": True,
+        "scheme": "Fernet(AES-128-CBC+HMAC)",
+        "scope": "per-user",
+        "key_file": _rel_key_file(settings),
+        "key_fingerprint": vault.fingerprint(settings.secret_key_path),
+        "saved_at": (row or {}).get("updated_at", ""),
+        "saved_by": owner.get("username", "") if row else "",
+        "readable": readable,
+        "restore_supported": True,
+        "history": repo.list_config_history(db, "user", user_id, limit=10),
+    }
+
+
+def _rel_key_file(settings: PlatformSettings) -> str:
+    try:
+        return str(settings.secret_key_path.relative_to(settings.var_dir.parent))
+    except ValueError:
+        return str(settings.secret_key_path)
 
 
 def _write_config(db: Database, box: SecretBox, *, scope: str, owner_id: str, body: dict,

@@ -146,6 +146,11 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：11 �
 - **凭证纪律**：平台网关凭证只从环境变量来，不落库；用户/系统自配的 API Key 需跨重启保留，
   故 **Fernet 加密入库**（`var/secret.key` 权限 0600，`var/` 已 gitignore），读接口只回掩码、
   本地网关连掩码都不回、日志与审计不含密钥（宪法 Principle VIII 的有界例外，见 `platform/secrets.py`）。
+- **多用户与保全**：每个用户一份配置、各自加密、互不可见；密钥分离（凭证加密 `var/secret.key` /
+  会话签名 `var/jwt.key`，轮换前者不会把大家踢下线）；误改可撤销（每作用域留 10 个历史版本，
+  一键恢复）；`python -m panoptes.platform backup` 把 **`platform.db` + `secret.key` 成对**快照
+  （两者必须一起还原，否则已存密钥全部无法解密）；`doctor` 会报加密密钥指纹、备份数与
+  "哪条配置已无法解密"。这些事实同时写在「模型与接入」页上，不靠口头约定。
 
 
 ## 路线（详见方案文档 §9）

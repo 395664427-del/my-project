@@ -77,6 +77,20 @@
    正文为空——那是预算问题不是故障，原实现会把它报成"测试失败"，**把可用模型说成不可用**。
    现在预算 512，且"正文为空但 reasoning 非空"如实标为 `thinking_only` 而不是失败。
 
+## 4bis. 多用户凭证保障（用户明确要求：加密保存 / 不丢失 / 说得清）
+
+| 要求 | 实现 | 可验证证据 |
+|---|---|---|
+| **每个用户各自加密保存** | `model_configs` 一用户一行（`UNIQUE(scope, owner_id)`），密钥 Fernet 加密 | `test_each_user_has_own_encrypted_config_and_they_do_not_interfere` |
+| **跨重启不丢** | 密钥文件 + 数据库双持久化；重启后仍可解密 | `test_user_model_config_survives_restart` |
+| **误改可撤销** | 每次实质变更把上一版（密文）留档，每作用域 10 份，可一键恢复 | `test_config_history_lets_you_undo_a_mistake` |
+| **可备份、可核对** | `panoptes.platform backup` / `POST /api/admin/vault/backup`：库 + 密钥**成对**快照（SQLite 在线备份 API，密钥 0600）＋密钥指纹写进 manifest | `test_vault_backup_includes_key_and_manifest` |
+| **丢失可见** | `vault.readable` / `doctor` / 管理页把"哪条配置解不开了"列出来——丢失无法挽回，但必须**可见** | `test_config_becomes_unreadable_only_if_key_file_changes` |
+| **接口只回掩码** | 读接口永不回密钥（含历史版本）；审计与日志不含密钥 | 上述各测试均含"明文不得出现"断言 |
+
+**密钥分离**（实现期修正）：会话签名密钥改为 `var/jwt.key`，与凭证加密密钥 `var/secret.key` 分开。
+混用的后果是"轮换凭证密钥会把所有人踢下线、会话密钥泄露等于凭证泄露"——分离后各自轮换互不影响。
+
 ## 5. 凭证纪律：对 Principle VIII 的有界例外
 
 - **平台网关凭证**（`PANOPTES_GATEWAY_BASE_URL` / `_API_KEY`）：仅从环境变量注入内存，不落库、不进日志、不进产物。

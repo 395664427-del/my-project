@@ -83,6 +83,28 @@ CREATE TABLE IF NOT EXISTS model_configs (
   UNIQUE (scope, owner_id)
 );
 
+-- 配置的历史版本：只存**密文**与元数据，用于"误覆盖/误改还能退回去"。
+-- 为什么值得留：密钥是"只回掩码"的，用户一旦把 Key 改错且没备份，原值就真没了。
+CREATE TABLE IF NOT EXISTS model_config_history (
+  id           TEXT PRIMARY KEY,
+  scope        TEXT NOT NULL,
+  owner_id     TEXT NOT NULL DEFAULT '',
+  preset       TEXT NOT NULL DEFAULT '',
+  label        TEXT NOT NULL DEFAULT '',
+  kind         TEXT NOT NULL DEFAULT 'openai',
+  base_url     TEXT NOT NULL DEFAULT '',
+  api_key_enc  TEXT NOT NULL DEFAULT '',
+  api_key_hint TEXT NOT NULL DEFAULT '',
+  models_json  TEXT NOT NULL DEFAULT '[]',
+  fast_model   TEXT NOT NULL DEFAULT '',
+  strong_model TEXT NOT NULL DEFAULT '',
+  saved_at     TEXT NOT NULL,
+  saved_by     TEXT NOT NULL DEFAULT '',
+  reason       TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_mch_owner ON model_config_history(scope, owner_id, saved_at DESC);
+
 CREATE TABLE IF NOT EXISTS videos (
   id          TEXT PRIMARY KEY,
   tenant_id   TEXT NOT NULL REFERENCES tenants(id),

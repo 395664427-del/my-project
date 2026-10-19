@@ -45,6 +45,18 @@ class SecretBox:
             f.write(key)
         return key
 
+    def ensure_key(self) -> bool:
+        """确保密钥文件存在（不存在则生成）。返回是否可用。
+
+        备份调用它：**没有密钥的备份等于半个备份**——将来用户存了新密钥，
+        只还原数据库那份快照会全部解不开。缺失时于备份时生成，快照才是完整的。
+        """
+        try:
+            self._load_or_create_key()
+            return True
+        except OSError:
+            return False
+
     def available(self) -> bool:
         try:
             self._load_or_create_key()

@@ -173,6 +173,37 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
   这是对 FR-045 的有界扩展，已在 `docs/` 与 spec 澄清项中登记。
 - 任务执行时凭证以**环境变量传给引擎子进程**，子进程结束即消失；产物目录里不写任何凭证。
 
+### 7.6 凭证保全（多用户的硬要求：加密保存 + 不丢失 + 说得清）
+
+**每个用户的配置各自加密保存**，接口与页面都用同一组字段把这件事说清楚：
+
+```json
+"vault": {
+  "encrypted": true, "scheme": "Fernet(AES-128-CBC+HMAC)", "scope": "per-user",
+  "key_file": "var/secret.key", "key_fingerprint": "ae5a55bd",
+  "saved_at": "2026-10-20T04:11:02+07:00", "saved_by": "jamespang",
+  "readable": true,                 // false = 加密密钥文件被换过/丢失，已存密钥无法解密（要重填）
+  "restore_supported": true,
+  "history": [{"id":"mch_ab12","saved_at":"...","label":"火山方舟（火山云）",
+               "fast_model":"…","strong_model":"…","has_key":true,"api_key_hint":"••••1234",
+               "is_current":false, "models":[…]}]
+}
+```
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/model/config/restore` | `{history_id}` → 把某历史版本恢复为当前配置（密文原样回写，平台不解密、不新增明文） |
+| POST | `/api/admin/vault/backup` | `{note?}` → 立刻做一次 `platform.db` + `secret.key` 的一致性快照 |
+| GET | `/api/admin/model` | 另含 `vault`：系统级保全状态（密钥指纹、备份清单、`unreadable` 清单、历史条数） |
+
+**保护边界（必须与页面文案一致，不得夸大）**
+- 加密保存防的是"数据库/备份被单独拿走就能直接使用密钥"；
+- 它**不**防"能读到本机 `var/secret.key` 的人"——平台必须能解密它才能去调模型；
+- **密钥分离**：会话签名用 `var/jwt.key`，凭证加密用 `var/secret.key`。两者分开，轮换凭证密钥不会把所有人踢下线；
+- **备份必须成对**：`platform.db` + `secret.key` 一起还原；只还原库会让所有已存密钥无法解密（`doctor` 与备份 manifest 都会写明）；
+- **误改可撤销**：每次实质变更会把上一版（密文）存进历史（每作用域保留 10 份），可一键恢复；
+- 历史接口**不回密文**（只回掩码与元数据）；审计与日志同样不含密钥。
+
 ## 8. 前后端接线（`web/app/api.js`）
 
 前台三个模式，同形状同渲染路径：
@@ -183,7 +214,7 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 | `dev` | `/api/health` 返回 `ok:true`（预览数据面 `web/server.py`） | 只读预览，页面照常渲染，写操作提示不可用 |
 | `demo` | 探测失败 | 静态样例（`web/demo/*.json`），页面上明确标注 |
 
-`api.js` 新增导出（视图只用这些，不直接用 `fetch`）：
+`api.js` 新增导出（视图只用这些，不直接用 `fetch`）：`restoreModelConfig`、`adminBackupVault`、
 `login/logout/register/session/updatePrefs`、`listVideos/uploadVideo/deleteVideo`、
 `submitTask/cancelTask/getTaskMeta`、`listKeys/createKey/revokeKey`、
 `getModelPresets/getModelConfig/saveModelConfig/clearModelConfig/testModel/listAvailableModels`、

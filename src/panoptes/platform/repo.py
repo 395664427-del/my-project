@@ -215,12 +215,53 @@ def get_model_config(db: Database, scope: str, owner_id: str = "") -> dict | Non
     return d
 
 
+#: 每个作用域保留的历史版本数（超出后删最旧的）
+CONFIG_HISTORY_KEEP = 10
+
+
+def _archive_config(db: Database, existing: dict, *, reason: str) -> None:
+    """把**被覆盖前**的配置留一份历史（密文原样保存，不解密、不落明文）。"""
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO model_config_history (id, scope, owner_id, preset, label, kind, base_url,"
+            " api_key_enc, api_key_hint, models_json, fast_model, strong_model, saved_at, saved_by,"
+            " reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (gen_id("mch_"), existing.get("scope", ""), existing.get("owner_id", ""),
+             existing.get("preset", ""), existing.get("label", ""), existing.get("kind", "openai"),
+             existing.get("base_url", ""), existing.get("api_key_enc", ""),
+             existing.get("api_key_hint", ""),
+             json.dumps(list(existing.get("models") or []), ensure_ascii=False),
+             existing.get("fast_model", ""), existing.get("strong_model", ""),
+             existing.get("updated_at") or now_iso(), existing.get("updated_by", ""), reason),
+        )
+        # 只留最近 N 份（按时间倒序保留）——历史是"后悔药"，不是审计档案
+        cur.execute(
+            "DELETE FROM model_config_history WHERE id IN ("
+            " SELECT id FROM model_config_history WHERE scope = ? AND owner_id = ?"
+            " ORDER BY saved_at DESC, id DESC LIMIT -1 OFFSET ?)",
+            (existing.get("scope", ""), existing.get("owner_id", ""), CONFIG_HISTORY_KEEP),
+        )
+
+
+def _config_materially_changed(old: dict, new: dict) -> bool:
+    """只有"实质变更"才值得留历史：换 Key、换网关、换模型。纯改显示名不占历史。"""
+    for key in ("base_url", "api_key_enc", "fast_model", "strong_model", "preset"):
+        if (old.get(key) or "") != (new.get(key) or ""):
+            return True
+    return list(old.get("models") or []) != list(new.get("models") or [])
+
+
 def upsert_model_config(db: Database, *, scope: str, owner_id: str = "", preset: str, label: str,
                         kind: str, base_url: str, api_key_enc: str, api_key_hint: str,
                         models: list[str], fast_model: str, strong_model: str,
                         vision: bool = True, updated_by: str = "") -> dict:
     existing = get_model_config(db, scope, owner_id)
     now = now_iso()
+    if existing:
+        candidate = {"base_url": base_url, "api_key_enc": api_key_enc, "fast_model": fast_model,
+                     "strong_model": strong_model, "preset": preset, "models": models}
+        if _config_materially_changed(existing, candidate):
+            _archive_config(db, existing, reason="覆盖旧配置时自动留存")
     values = (preset, label, kind, base_url, api_key_enc, api_key_hint,
               json.dumps(list(models), ensure_ascii=False), fast_model, strong_model,
               int(bool(vision)), now, updated_by)
@@ -240,6 +281,32 @@ def upsert_model_config(db: Database, *, scope: str, owner_id: str = "", preset:
                 values + (scope, owner_id, gen_id("mc_")),
             )
     return get_model_config(db, scope, owner_id) or {}
+
+
+def list_config_history(db: Database, scope: str, owner_id: str = "", *, limit: int = 10) -> list[dict]:
+    """历史版本（**不含密钥内容**：只回掩码与元数据）。"""
+    rows = db.query(
+        "SELECT * FROM model_config_history WHERE scope = ? AND owner_id = ?"
+        " ORDER BY saved_at DESC, id DESC LIMIT ?", (scope, owner_id, int(limit)))
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["models"] = loads(d.pop("models_json", "[]"), [])
+        # 先记下"这一版有没有密钥"，再把密文摘掉：接口只需要知道**有没有**，不需要内容
+        d["has_key"] = bool(d.get("api_key_enc"))
+        d.pop("api_key_enc", None)
+        out.append(d)
+    return out
+
+
+def get_config_history_entry(db: Database, scope: str, owner_id: str, entry_id: str) -> dict | None:
+    row = db.one("SELECT * FROM model_config_history WHERE id = ? AND scope = ? AND owner_id = ?",
+                 (entry_id, scope, owner_id))
+    if not row:
+        return None
+    d = dict(row)
+    d["models"] = loads(d.pop("models_json", "[]"), [])
+    return d
 
 
 def delete_model_config(db: Database, scope: str, owner_id: str = "") -> bool:

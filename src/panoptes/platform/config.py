@@ -82,7 +82,19 @@ class PlatformSettings:
 
     @property
     def secret_key_path(self) -> Path:
+        """**凭证加密密钥**（用户/系统自配的模型 API Key 用它加密）。"""
         return self.var_dir / "secret.key"
+
+    @property
+    def jwt_key_path(self) -> Path:
+        """**会话签名密钥**。
+
+        刻意与凭证加密密钥**分开**（密钥分离）：两者混用会带来一个很难查的耦合——
+        运维为了轮换凭证加密密钥而替换文件时，所有人的登录态会一起失效；
+        反过来，会话密钥泄露也等于凭证泄露。分开之后各自轮换互不影响，
+        而且"换凭证密钥"这件事**不会**把用户踢下线。
+        """
+        return self.var_dir / "jwt.key"
 
     @property
     def uploads_dir(self) -> Path:
@@ -102,7 +114,7 @@ class PlatformSettings:
 
     # -- 密钥 --
     def jwt_secret(self) -> bytes:
-        """JWT 签名密钥：由 `var/secret.key` 派生，不存在则生成（0600）。
+        """JWT 签名密钥：由 `var/jwt.key` 派生，不存在则生成（0600）。
 
         不硬编码、不进仓库：签名密钥一旦泄露，任何人都能伪造任意租户的令牌。
 
@@ -110,7 +122,7 @@ class PlatformSettings:
         都会改变它（尾部恰好是空白字节时），导致"签发的令牌自己验不过"。
         编码成文本就没有这个歧义（实测踩到过：登录成功、下一个请求 401）。
         """
-        path = self.secret_key_path
+        path = self.jwt_key_path
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             raw = path.read_text(encoding="ascii").strip()

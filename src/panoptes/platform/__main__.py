@@ -7,6 +7,7 @@
     reset-password            重置某用户口令
     list-users                列出用户与租户
     import-local-model        把本机 Kimi Code CLI 网关写为**系统默认模型**（加密入库）
+    backup                    把 platform.db 与 secret.key 一起快照（凭证保全，二者必须成对）
 """
 
 from __future__ import annotations
@@ -45,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="把本机 Kimi Code CLI / 环境变量里的网关写为系统默认模型（加密入库）")
     im.add_argument("--fast-model", default="deepseek-v4.1-flash")
     im.add_argument("--strong-model", default="glm-5.3-flash")
+
+    bk = sub.add_parser("backup", help="备份 platform.db + secret.key（两者必须成对还原）")
+    bk.add_argument("--note", default="命令行手动备份")
 
     args = p.parse_args(argv)
     settings = get_settings()
@@ -101,6 +105,16 @@ def main(argv: list[str] | None = None) -> int:
         repo.audit(db, action="admin_user_update", actor="cli", tenant_id=user["tenant_id"],
                    target=user["id"], detail="重置口令（命令行）")
         print("✔ 已重置口令；该用户此前签发的令牌已立即失效（token_epoch 已递增）")
+        return 0
+    if args.cmd == "backup":
+        from . import vault
+
+        info = vault.backup(settings, db, box, note=args.note)
+        print(f"✔ 已备份到 var/{info['path']}（{info['size_bytes']} 字节）")
+        print(f"  文件：{'、'.join(info['files'])}")
+        print(f"  加密密钥指纹：{info['key_fingerprint']}"
+              f"{'' if info['key_included'] else '  ⚠️ 未包含 secret.key —— 只还原库将无法解密已存密钥'}")
+        print("  恢复提醒：platform.db 与 secret.key 必须成对还原。")
         return 0
     if args.cmd == "import-local-model":
         from . import modelconfig
@@ -167,6 +181,20 @@ def _doctor(settings, db, box) -> int:
     ok &= bool(admins)
     if settings.insecure_default_admin():
         print("    ⚠️ 仍在使用默认管理员口令，部署前请修改（PANOPTES_ADMIN_PASSWORD 或前台改密）")
+
+    from . import vault
+
+    bad = vault.audit_readability(db, box)
+    backups = vault.list_backups(settings)
+    fp = vault.fingerprint(settings.secret_key_path)
+    print(f"  · 凭证保全 加密密钥指纹 {fp or '（未生成）'}；备份 {len(backups)} 份"
+          f"{'（最近 ' + backups[0]['name'] + '）' if backups else ''}")
+    if bad:
+        print(f"    ✘ 有 {len(bad)} 条已存模型配置**无法解密**（密钥文件被换过或丢失）："
+              f"{'、'.join(r['owner'] for r in bad)} —— 这些用户需要重新填写 API Key")
+        ok = False
+    elif not backups:
+        print("    ⚠️ 还没有备份：建议跑 `panoptes.platform backup`（db 与 secret.key 必须成对）")
 
     cov = messages_audit()
     print(f"  · 双语     {cov['total']} 条平台文案，缺翻 {len(cov['missing'])} 条")

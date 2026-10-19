@@ -275,6 +275,9 @@ export async function getModelConfig() {
 }
 export const saveModelConfig = (cfg) => req("/api/model/config", { method: "PUT", body: cfg });
 export const clearModelConfig = () => req("/api/model/config", { method: "DELETE" });
+/** 恢复某一历史版本的配置（密钥密文原样回写，平台不解密、不回显） */
+export const restoreModelConfig = (historyId) =>
+  req("/api/model/config/restore", { method: "POST", body: { history_id: historyId } });
 /** 连通性自测：真实发起 1 次极小调用（会略微产生费用），页面必须把这一点写出来 */
 export const testModel = (cfg) => req("/api/model/test", { method: "POST", body: cfg, timeout: 90000 });
 export const listAvailableModels = (q) => {
@@ -287,6 +290,9 @@ export const adminGetModel = () => req("/api/admin/model");
 export const adminSaveModel = (cfg) => req("/api/admin/model", { method: "PUT", body: cfg });
 export const adminImportLocal = () => req("/api/admin/model/import-local", { method: "POST" });
 export const adminTestModel = (cfg) => req("/api/admin/model/test", { method: "POST", body: cfg, timeout: 90000 });
+/** 立刻做一次「库 + 加密密钥」的一致性快照（两者必须成对） */
+export const adminBackupVault = (note = "") =>
+  req("/api/admin/vault/backup", { method: "POST", body: { note } });
 
 export async function adminListUsers() {
   const d = await req("/api/admin/users");
