@@ -1,0 +1,267 @@
+# 一键栈（003 收口）：PostgreSQL 16 + MinIO + migrate + API + worker（+ 可选 Caddy/GC）。
+#
+# 启动：
+#   cp deploy/.env.example deploy/.env   # 填入必填项（口令/密钥由你自己生成）
+#   ./scripts/up_stack.sh                # 串行构建 api/migrate/worker/gc 后启动
+#
+# 说明：
+# - `api` 与 `worker` 共享 `panoptes_data:/data`（上传 staging、进度、密钥文件）。
+#   对象存储是耐久真值；本地 staging 丢失时 worker 会从对象存储重新落盘。
+# - `PANOPTES_EMBEDDED_WORKER=0`：API 只入队，执行由 `worker` 完成。
+# - 不把任何密钥写进镜像；所有凭证经 `deploy/.env` 环境变量注入。
+
+name: panoptes
+
+x-app-env: &app-env
+  PANOPTES_DB_URL: postgresql://${POSTGRES_USER:-panoptes}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-panoptes}
+  PANOPTES_VAR_DIR: /data
+  PANOPTES_STORAGE_BACKEND: s3
+  PANOPTES_S3_ENDPOINT: http://minio:9000
+  PANOPTES_S3_BUCKET: ${PANOPTES_S3_BUCKET:-panoptes}
+  # 应用使用独立的 S3 用户（minio-init 创建，仅能访问本桶）；root 凭证只给运维。
+  PANOPTES_S3_ACCESS_KEY: ${PANOPTES_S3_ACCESS_KEY:?set PANOPTES_S3_ACCESS_KEY}
+  PANOPTES_S3_SECRET_KEY: ${PANOPTES_S3_SECRET_KEY:?set PANOPTES_S3_SECRET_KEY}
+  PANOPTES_S3_REGION: ${PANOPTES_S3_REGION:-us-east-1}
+  PANOPTES_S3_SECURE: "0"
+  PANOPTES_S3_PATH_STYLE: "1"
+  PANOPTES_ADMIN_USER: ${PANOPTES_ADMIN_USER:-jamespang}
+  PANOPTES_ADMIN_PASSWORD: ${PANOPTES_ADMIN_PASSWORD:?set PANOPTES_ADMIN_PASSWORD}
+  PANOPTES_ADMIN_TENANT: ${PANOPTES_ADMIN_TENANT:-九问百目}
+  PANOPTES_DEFAULT_LANG: ${PANOPTES_DEFAULT_LANG:-zh}
+  PANOPTES_MAX_UPLOAD_MB: ${PANOPTES_MAX_UPLOAD_MB:-512}
+  PANOPTES_TENANT_CONCURRENCY: ${PANOPTES_TENANT_CONCURRENCY:-2}
+  PANOPTES_RATE_LIMIT_PER_MIN: ${PANOPTES_RATE_LIMIT_PER_MIN:-60}
+  PANOPTES_RATE_LIMIT_BURST: ${PANOPTES_RATE_LIMIT_BURST:-10}
+  PANOPTES_RETENTION_DAYS: ${PANOPTES_RETENTION_DAYS:-0}
+  PANOPTES_VIDEO_RETENTION_DAYS: ${PANOPTES_VIDEO_RETENTION_DAYS:-0}
+  PANOPTES_KEEP_LOCAL_ARTIFACTS: ${PANOPTES_KEEP_LOCAL_ARTIFACTS:-1}
+  # 对话助手：auto = openjiuwen SDK 可用就走 ReAct，不可用如实回退单次回答
+  PANOPTES_AGENT_RUNTIME: ${PANOPTES_AGENT_RUNTIME:-auto}
+  PANOPTES_AGENT_MAX_ITERATIONS: ${PANOPTES_AGENT_MAX_ITERATIONS:-6}
+  PANOPTES_AGENT_TIMEOUT_S: ${PANOPTES_AGENT_TIMEOUT_S:-40}
+  PANOPTES_AGENT_CONCURRENCY: ${PANOPTES_AGENT_CONCURRENCY:-2}
+  PANOPTES_AGENT_VERIFY_SSL: ${PANOPTES_AGENT_VERIFY_SSL:-1}
+  # ---- 云部署安全基线（生产 fail-fast 会检查这些值）----
+  PANOPTES_ENV: ${PANOPTES_ENV:-production}
+  PANOPTES_COOKIE_SECURE: ${PANOPTES_COOKIE_SECURE:-auto}
+  PANOPTES_TRUST_PROXY_HEADERS: ${PANOPTES_TRUST_PROXY_HEADERS:-1}
+  PANOPTES_ALLOW_INSECURE_MODEL_URLS: ${PANOPTES_ALLOW_INSECURE_MODEL_URLS:-0}
+  PANOPTES_ALLOW_LOCAL_MODEL_URLS: ${PANOPTES_ALLOW_LOCAL_MODEL_URLS:-0}
+  PANOPTES_EXPOSE_INTERNAL_DOCS: ${PANOPTES_EXPOSE_INTERNAL_DOCS:-0}
+  PANOPTES_REDIS_URL: ${PANOPTES_REDIS_URL:-redis://redis:6379/0}
+  PANOPTES_LOGIN_RATE_PER_MIN: ${PANOPTES_LOGIN_RATE_PER_MIN:-20}
+  PANOPTES_LOGIN_RATE_BURST: ${PANOPTES_LOGIN_RATE_BURST:-10}
+  PANOPTES_LOGIN_MAX_FAILURES: ${PANOPTES_LOGIN_MAX_FAILURES:-8}
+
+x-app-build: &app-build
+  context: ..
+  dockerfile: deploy/Dockerfile
+  args:
+    APT_MIRROR: ${APT_MIRROR:-deb.debian.org}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-panoptes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-panoptes}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    # 官方 minio/minio 已于 2026-09-11 从 Docker Hub 删除、Quay 停止匿名拉取；
+    # pgsty/silo 是兼容分支（S3 API / MINIO_* 环境变量 / 控制台一致）。
+    # 生产请把 MINIO_IMAGE 固定到 digest（`repo@sha256:...`），不要用 :latest。
+    image: ${MINIO_IMAGE:-pgsty/silo:latest}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-panoptes}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - miniodata:/data
+    ports:
+      # 控制台只绑本机；云上需要远程运维时显式设 MINIO_CONSOLE_BIND=0.0.0.0（并加防火墙）。
+      - "${MINIO_CONSOLE_BIND:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # 用 root 凭证只做一件事：建桶 + 建一个仅能读写本桶的应用用户。
+  minio-init:
+    image: ${MINIO_MC_IMAGE:-minio/mc:latest}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-panoptes}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      PANOPTES_S3_BUCKET: ${PANOPTES_S3_BUCKET:-panoptes}
+      PANOPTES_S3_ACCESS_KEY: ${PANOPTES_S3_ACCESS_KEY:?set PANOPTES_S3_ACCESS_KEY}
+      PANOPTES_S3_SECRET_KEY: ${PANOPTES_S3_SECRET_KEY:?set PANOPTES_S3_SECRET_KEY}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$PANOPTES_S3_BUCKET"
+        cat >/tmp/panoptes-policy.json <<EOF
+        {"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::$$PANOPTES_S3_BUCKET"]},
+          {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::$$PANOPTES_S3_BUCKET/*"]}
+        ]}
+        EOF
+        if ! mc admin user info local "$$PANOPTES_S3_ACCESS_KEY" >/dev/null 2>&1; then
+          mc admin user add local "$$PANOPTES_S3_ACCESS_KEY" "$$PANOPTES_S3_SECRET_KEY"
+        fi
+        mc admin policy create local panoptes-app /tmp/panoptes-policy.json || true
+        mc admin policy attach local panoptes-app --user "$$PANOPTES_S3_ACCESS_KEY"
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: *app-build
+    command: ["python", "-m", "panoptes.platform", "migrate"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    volumes:
+      - panoptes_data:/data
+    restart: "no"
+
+  api:
+    build: *app-build
+    environment:
+      <<: *app-env
+      PANOPTES_EMBEDDED_WORKER: "0"
+      PANOPTES_HOST: 0.0.0.0
+      PANOPTES_PORT: "8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    init: true
+    ports:
+      # 默认只绑本机：对外一律经 Caddy/反代；直连 8080 会绕过 HTTPS 与安全头。
+      - "${PANOPTES_BIND_ADDR:-127.0.0.1}:${PANOPTES_PORT:-8080}:8080"
+    volumes:
+      - panoptes_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    build: *app-build
+    command: ["python", "-m", "panoptes.platform", "worker", "--workers", "${PANOPTES_WORKERS:-2}"]
+    environment:
+      <<: *app-env
+      PANOPTES_EMBEDDED_WORKER: "0"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    init: true
+    volumes:
+      - panoptes_data:/data
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "panoptes.platform worker"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # 可选：TLS/反代。默认 :80（本机 HTTP）；设 PANOPTES_SITE_ADDRESS=example.com 自动 HTTPS。
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    environment:
+      PANOPTES_SITE_ADDRESS: ${PANOPTES_SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 可选：手动 GC（`docker compose run --rm gc`）；不做每日定时，避免"偷偷删数据"。
+  gc:
+    build: *app-build
+    profiles: ["ops"]
+    command: ["python", "-m", "panoptes.platform", "gc"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    volumes:
+      - panoptes_data:/data
+    restart: "no"
+
+volumes:
+  pgdata:
+  miniodata:
+  panoptes_data:
+  caddydata:
+  caddyconfig:

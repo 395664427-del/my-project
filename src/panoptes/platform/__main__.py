@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from .config import get_settings
@@ -47,8 +48,25 @@ def main(argv: list[str] | None = None) -> int:
     im.add_argument("--fast-model", default="deepseek-v4.1-flash")
     im.add_argument("--strong-model", default="glm-5.3-flash")
 
-    bk = sub.add_parser("backup", help="备份 platform.db + secret.key（两者必须成对还原）")
+    bk = sub.add_parser("backup", help="备份关系库 + 三把密钥 + 对象清单（必须成对还原）")
     bk.add_argument("--note", default="命令行手动备份")
+
+    sub.add_parser("migrate", help="执行数据库迁移并输出 dialect/版本/本次应用的版本")
+
+    wk = sub.add_parser("worker", help="启动独立执行器（compose 的 worker 服务）")
+    wk.add_argument("--workers", type=int, default=2)
+
+    gc = sub.add_parser("gc", help="按租户保留期清理终态任务/产物（默认 dry-run）")
+    gc.add_argument("--apply", action="store_true", help="真正删除（默认只统计）")
+    gc.add_argument("--tenant", default="", help="只处理某个租户")
+
+    ms = sub.add_parser("migrate-storage", help="把本地视频/产物迁移到对象存储")
+    ms.add_argument("--apply", action="store_true", help="执行上传（默认 dry-run）")
+    ms.add_argument("--verify", action="store_true", help="按清单校验对象存在性")
+    ms.add_argument("--purge-local", action="store_true",
+                    help="校验通过后删除本地副本（不可逆）")
+
+    sub.add_parser("verify-objects", help="按 storage_objects 清单校验对象存在性")
 
     args = p.parse_args(argv)
     settings = get_settings()
@@ -58,12 +76,27 @@ def main(argv: list[str] | None = None) -> int:
 
         return serve(args.host, args.port)
 
+    if args.cmd == "worker":
+        from .worker import main as worker_main
+
+        return worker_main(args.workers)
+
+    if args.cmd == "migrate":
+        from .db import Database
+
+        db0 = Database(settings.db_target)
+        info = getattr(db0, "schema", {})
+        print(f"✔ 迁移完成：dialect={info.get('dialect', db0.dialect)} "
+              f"版本 {info.get('from')} → {info.get('to')}；"
+              f"本次应用 {info.get('applied') or '无（已是最新）'}")
+        return 0
+
     # 其余子命令都要用到库
     from .db import Database
     from .secrets import SecretBox, mask
     from . import repo
 
-    db = Database(settings.db_path)
+    db = Database(settings.db_target)
     box = SecretBox(settings.secret_key_path)
 
     if args.cmd == "doctor":
@@ -108,16 +141,125 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "backup":
         from . import vault
+        from .storage import make_storage
 
-        info = vault.backup(settings, db, box, note=args.note)
+        info = vault.backup(settings, db, box, note=args.note,
+                            storage=make_storage(settings),
+                            passphrase=os.environ.get("PANOPTES_BACKUP_PASSPHRASE", ""))
         print(f"✔ 已备份到 var/{info['path']}（{info['size_bytes']} 字节）")
         print(f"  文件：{'、'.join(info['files'])}")
         print(f"  加密密钥指纹：{info['key_fingerprint']}"
               f"{'' if info['key_included'] else '  ⚠️ 未包含 secret.key —— 只还原库将无法解密已存密钥'}")
-        print("  恢复提醒：platform.db 与 secret.key 必须成对还原。")
-        print("  范围声明：本快照含**账号/配置/任务记录**，不含上传视频与任务产物"
-              "（它们在 var/uploads、var/tasks，请单独做文件级或对象存储备份）。")
+        print("  恢复提醒：关系库与 secret.key 必须成对还原；对象内容请按对象存储自身备份策略保全。")
         return 0
+    if args.cmd == "verify-objects":
+        from . import vault
+        from .storage import make_storage
+
+        report = vault.verify_objects(db, make_storage(settings))
+        print(f"对象清单 {report['total']} 条：缺失 {len(report['missing'])}，"
+              f"大小不符 {len(report['size_mismatch'])}")
+        for key in report["missing"][:20]:
+            print(f"  ✘ 缺失 {key}")
+        for row in report["size_mismatch"][:20]:
+            print(f"  ✘ 大小不符 {row['key']}（记录 {row['expected']}，实际 {row['actual']}）")
+        print("✔ 对象校验通过" if report["ok"] else "✘ 对象校验未通过")
+        return 0 if report["ok"] else 1
+    if args.cmd == "gc":
+        from . import retention
+        from .storage import make_storage
+
+        storage = make_storage(settings)
+        tenant = args.tenant or None
+        result = (retention.apply(db, storage, tenant_id=tenant) if args.apply
+                  else retention.plan(db, storage, tenant_id=tenant))
+        mode = "apply" if args.apply else "dry-run（未写库、未删除）"
+        print(f"✔ GC {mode}：任务 {len(result['tasks'])} 个、视频 {len(result['videos'])} 个、"
+              f"对象 {result['objects']} 个、{result['bytes']} 字节")
+        if args.apply:
+            print(f"  已删对象 {result.get('removed_objects', 0)} 个；失败 {len(result.get('errors') or [])} 个")
+        return 0
+    if args.cmd == "migrate-storage":
+        from pathlib import Path
+
+        from . import artifacts, repo as _repo, vault
+        from .storage import make_storage, video_key
+
+        storage = make_storage(settings)
+        videos = [v for v in _repo.list_videos_all(db)]
+        tasks = [t for t in _repo.tasks_with_status(db, "succeeded", "failed", "canceled")]
+        pending_videos = [v for v in videos if not v.get("storage_key") and v.get("rel_path")]
+        pending_tasks = [t for t in tasks if not t.get("storage_prefix") and t.get("run_dir")]
+        if args.verify or args.purge_local:
+            report = vault.verify_objects(db, storage)
+            print(f"清单 {report['total']} 条：缺失 {len(report['missing'])}，"
+                  f"大小不符 {len(report['size_mismatch'])}")
+            if not report["ok"]:
+                print("✘ 校验未通过：禁止 purge-local（先修复缺失对象）", file=sys.stderr)
+                return 1
+            if args.purge_local:
+                removed = 0
+                for v in videos:
+                    rel = v.get("rel_path")
+                    if not rel or not v.get("storage_key"):
+                        continue
+                    p = settings.var_dir / rel
+                    if p.is_file():
+                        p.unlink()
+                        removed += 1
+                for t in tasks:
+                    if not t.get("storage_prefix"):
+                        continue
+                    root = settings.runs_dir / t["id"]
+                    if root.is_dir():
+                        import shutil
+
+                        shutil.rmtree(root)
+                        removed += 1
+                print(f"✔ 已删除本地副本 {removed} 处（对象校验已通过）")
+            else:
+                print("✔ 对象校验通过")
+            return 0
+        if not args.apply:
+            print(f"dry-run：待迁移视频 {len(pending_videos)} 个、待同步任务 {len(pending_tasks)} 个；"
+                  "加 --apply 执行")
+            return 0
+        migrated, failed = 0, 0
+        for v in pending_videos:
+            src = settings.var_dir / v["rel_path"]
+            if not src.is_file():
+                failed += 1
+                print(f"  ✘ 视频 {v['id']} 的本地文件不存在：{v['rel_path']}")
+                continue
+            key = video_key(v["tenant_id"], v["user_id"], v["id"], v["name"])
+            try:
+                info = storage.put(key, src, content_type="video/mp4",
+                                   scope=(v["tenant_id"], v["user_id"]))
+            except Exception as exc:  # noqa: BLE001
+                failed += 1
+                print(f"  ✘ 视频 {v['id']} 上传失败：{type(exc).__name__}")
+                continue
+            _repo.update_video_storage(db, v["id"], storage_key=key,
+                                       sha256=str(info.get("sha256") or ""))
+            _repo.upsert_storage_object(
+                db, tenant_id=v["tenant_id"], user_id=v["user_id"], kind="original_video",
+                object_key=key, size_bytes=int(info.get("size_bytes") or 0),
+                sha256=str(info.get("sha256") or ""), content_type="video/mp4",
+                video_id=v["id"])
+            migrated += 1
+        for t in pending_tasks:
+            root = Path(t["run_dir"]) if Path(t["run_dir"]).is_absolute() else \
+                settings.repo_root / t["run_dir"]
+            if not root.is_dir():
+                failed += 1
+                continue
+            result = artifacts.sync_to_storage(db, storage, t, root)
+            _repo.set_task_manifest(db, t["id"], storage_prefix=result.get("prefix") or "",
+                                    manifest=result.get("manifest") or {})
+            migrated += 0 if not result.get("ok") else 1
+            failed += len(result.get("errors") or [])
+        print(f"✔ 迁移完成：成功 {migrated}，失败 {failed}（本地副本保留，可用 --purge-local 清理）")
+        return 0 if failed == 0 else 1
     if args.cmd == "import-local-model":
         from . import modelconfig
 
@@ -140,9 +282,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✔ 系统默认模型已写入：{row['label']} · {row['fast_model']} / {row['strong_model']}")
         print(f"  网关 {row['base_url']}")
         print(f"  凭证已加密入库（{row['api_key_hint']}，密钥文件 0600）；未登录用户将默认使用它。")
+        print("  ⚠️ 该档案尚未通过多模态测试：到「系统管理 → 系统模型档案」点「测试」，"
+              "通过前全流程分析会被拒绝（model_not_verified）。")
         print("  提示：这会把本机 CLI 的网关凭证**复制一份**到平台库（加密）。"
               "想改为「只在运行时用环境变量」，就删掉这条系统配置："
-              "前台「系统管理 → 系统模型 → 清空」，或直接删库中 model_configs 里 scope='system' 的行。")
+              "前台「系统管理 → 系统模型 → 清空」，或直接删库中 model_profiles 里 scope='system' 的行。")
         return 0
     if args.cmd == "list-users":
         rows = repo.list_users(db)
@@ -206,7 +350,14 @@ def _doctor(settings, db, box) -> int:
     print(f"  · 本机网关 {'可用：' + local.base_url if local else '不可用'}"
           "（管理员可在「系统管理」一键导入为系统默认）")
     sysrow = repo.get_model_config(db, "system")
-    print(f"  · 系统模型 {'已配置：' + sysrow['label'] + '（' + sysrow['fast_model'] + ' / ' + sysrow['strong_model'] + '）' if sysrow else '未配置'}")
+    if sysrow:
+        verified = modelconfig.profile_verified(sysrow)
+        print(f"  · 系统模型 已配置：{sysrow['label']}（{sysrow['fast_model']} / {sysrow['strong_model']}）"
+              f" · {'多模态已验证' if verified else '未验证——analyze 会被拒绝'}")
+        if not verified:
+            print("    ⚠️ 到「系统管理 → 系统模型档案」点「测试」（快/强各一次带图调用）后才能用于全流程分析")
+    else:
+        print("  · 系统模型 未配置")
 
     from ..media.probe import _run  # noqa: PLC0415  仅用于探测 ffprobe 是否存在
 

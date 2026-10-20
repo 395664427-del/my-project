@@ -22,26 +22,78 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import artifacts, repo
+from ..llm.calllog import read_calls
+from . import artifacts, health, modelconfig, repo
 from .config import PlatformSettings
 from .db import Database, now_iso
 from .messages import t_error
 from .secrets import SecretBox
+from .storage import StorageError, make_storage, safe_name
+
+#: 引擎子进程只继承运行所需的系统变量。**不继承 `os.environ` 全量**：
+#: 平台进程里有 DB 口令、S3 凭证、管理员引导口令；把它们传给一个会处理用户
+#: 视频与模型输出的子进程，等于把平台凭证暴露给最不可信的边界。
+_ENV_PASSTHROUGH = (
+    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "TZ",
+    "LANG", "LC_ALL", "LC_CTYPE", "PYTHONIOENCODING",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+    "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+)
+
+
+def child_env() -> dict[str, str]:
+    """构造引擎子进程的最小环境变量白名单。"""
+    return {name: os.environ[name] for name in _ENV_PASSTHROUGH if name in os.environ}
 
 
 class TaskRunner:
-    """队列 + 执行。一个平台进程一份（`app.state.runner`）。"""
+    """队列 + 执行。一个平台进程一份（`app.state.runner`）。
 
-    def __init__(self, db: Database, settings: PlatformSettings, box: SecretBox, *, workers: int = 1):
+    开发模式（`PANOPTES_EMBEDDED_WORKER=1`）：进程内线程池 + 子进程引擎，心跳由本进程写。
+    compose 模式（=0）：API 进程只入队；独立 `worker.py` 用原子领取 + 租约执行。
+    """
+
+    def __init__(self, db: Database, settings: PlatformSettings, box: SecretBox, *,
+                 workers: int = 1, worker_id: str | None = None, embedded: bool | None = None):
         self.db = db
         self.settings = settings
         self.box = box
+        self.embedded = settings.embedded_worker if embedded is None else bool(embedded)
+        self.worker_id = worker_id or f"worker_{os.getpid()}_{int(time.time())}"
         self.pool = ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="panoptes-task")
         self._procs: dict[str, subprocess.Popen] = {}
         self._lock = threading.Lock()
+        self._storage = None
+        self._stop = threading.Event()
+        self._heartbeat_thread = None
+        if self.embedded:
+            health.heartbeat(db, self.worker_id, meta={"embedded": True, "pid": os.getpid()})
+            self._heartbeat_thread = threading.Thread(target=self._heartbeat_loop,
+                                                      name="panoptes-heartbeat", daemon=True)
+            self._heartbeat_thread.start()
+
+    def _heartbeat_loop(self) -> None:
+        while not self._stop.wait(health.HEARTBEAT_INTERVAL_S):
+            try:
+                health.heartbeat(self.db, self.worker_id,
+                                 meta={"embedded": True, "pid": os.getpid(),
+                                       "active": self.active_count()})
+            except Exception:  # noqa: BLE001 - 心跳失败不应杀死执行线程
+                pass
+
+    @property
+    def storage(self):
+        if self._storage is None:
+            self._storage = make_storage(self.settings)
+        return self._storage
 
     # -- 提交与取消 --------------------------------------------------------
     def submit(self, task_id: str) -> None:
+        # 独立 worker 模式（compose）下 API 只入队：任务由 worker 用原子领取执行。
+        # 若这里仍然直接跑，就会出现"API 进程也执行任务"的双跑。
+        if not self.embedded:
+            return
         self.pool.submit(self._run, task_id)
 
     def request_cancel(self, task_id: str) -> None:
@@ -68,8 +120,12 @@ class TaskRunner:
         try:
             self._execute(task_id)
         except Exception as exc:  # noqa: BLE001 - 兜底是这里的职责
-            repo.update_task(self.db, task_id, status="failed", ended_at=now_iso(),
-                             error=f"平台执行器异常：{type(exc).__name__}: {exc}"[:300])
+            # **先取台账再写终态**：引擎可能已经花掉 token 才崩溃，用量不能跟着异常一起丢。
+            usage = self._ingest_usage(task_id)
+            row = self.db.one("SELECT * FROM tasks WHERE id = ?", (task_id,))
+            if row:
+                self._finish(dict(row), "failed",
+                             f"平台执行器异常：{type(exc).__name__}: {exc}"[:300], **usage)
             repo.audit(self.db, action="task_end", target=task_id, result="failed",
                        detail=f"执行器异常：{type(exc).__name__}")
 
@@ -78,18 +134,29 @@ class TaskRunner:
         if not task:
             return
         task = dict(task)
+        if task["status"] in ("succeeded", "failed", "canceled"):
+            return
         if task["cancel_requested"]:
-            repo.update_task(self.db, task_id, status="canceled", ended_at=now_iso(),
-                             error="在开始执行前被取消")
+            self._finish(task, "canceled", "在开始执行前被取消")
             return
 
         video = self.db.one("SELECT * FROM videos WHERE id = ?", (task["video_id"],))
         if not video:
-            repo.update_task(self.db, task_id, status="failed", ended_at=now_iso(),
-                             error=t_error("task_video_missing", "zh"))
+            self._finish(task, "failed", t_error("task_video_missing", task["lang"]))
             return
         video = dict(video)
-        video_path = (self.settings.var_dir / video["rel_path"]).resolve()
+        if video.get("deleted_at"):
+            self._finish(task, "failed", t_error("video_deleted", task["lang"]))
+            return
+        try:
+            video_path = self._materialize_video(task, video)
+        except (StorageError, OSError) as exc:
+            self._finish(task, "failed",
+                         f"{t_error('task_video_missing', task['lang'])}（{type(exc).__name__}）")
+            return
+        if not video_path:
+            self._finish(task, "failed", t_error("task_video_missing", task["lang"]))
+            return
 
         progress_path = self.settings.progress_dir / f"{task_id}.jsonl"
         progress_path.unlink(missing_ok=True)
@@ -97,8 +164,7 @@ class TaskRunner:
         # 配额闸门（FR-006）：**在启动子进程之前**判断，耗尽时零模型调用
         tenant = self.db.one("SELECT * FROM tenants WHERE id = ?", (task["tenant_id"],))
         if tenant and tenant["call_quota"] and tenant["calls_used"] >= tenant["call_quota"]:
-            repo.update_task(self.db, task_id, status="failed", ended_at=now_iso(),
-                             error=t_error("quota_exceeded", task["lang"]))
+            self._finish(task, "failed", t_error("quota_exceeded", task["lang"]))
             repo.audit(self.db, action="quota_reject", actor=task["user_id"], tenant_id=task["tenant_id"],
                        target=task_id, result="rejected", detail="提交时额度已耗尽")
             return
@@ -106,6 +172,16 @@ class TaskRunner:
         run_root = self.settings.runs_dir / task_id
         run_root.mkdir(parents=True, exist_ok=True)
 
+        # 租户级场景包收紧：写成 JSON 文件交给引擎（不把配置塞进环境变量，便于回看）
+        override = repo.get_pack_override(self.db, task["tenant_id"], task["pack"])
+        pack_args: list[str] = []
+        if override and override.get("enabled_types"):
+            ov_path = run_root / "pack_overrides.json"
+            ov_path.write_text(json.dumps({"enabled_types": override["enabled_types"]},
+                                          ensure_ascii=False), encoding="utf-8")
+            pack_args = ["--pack-overrides", str(ov_path)]
+
+        call_log_path = run_root / "llm_calls.jsonl"
         cmd = [self.settings.engine_python, "-m", "panoptes.cli"]
         if task["mode"] == "analyze":
             cmd += [
@@ -115,9 +191,11 @@ class TaskRunner:
                 "--lang", task["lang"],
                 "--strictness", task["strictness"],
                 "--progress-file", str(progress_path),
+                "--call-log", str(call_log_path),
                 "--fast-model", task["model_fast"] or "deepseek-v4.1-flash",
                 "--strong-model", task["model_strong"] or "glm-5.3-flash",
                 "--cache-dir", str(self.settings.var_dir / "engine-cache" / task["tenant_id"]),
+                *pack_args,
             ]
             if task["concern"]:
                 cmd += ["--concern", task["concern"]]
@@ -129,17 +207,21 @@ class TaskRunner:
                 "--lang", task["lang"],
                 "--progress-file", str(progress_path),
                 # 观影包里记录的播放地址：用仓库相对路径，避免把绝对路径写进产物（FR-051）
-                "--video-uri", video["rel_path"],
+                "--video-uri", video.get("rel_path") or "",
+                *pack_args,
             ]
 
-        env = dict(os.environ)
-        env.pop("PANOPTES_GATEWAY_API_KEY", None)
-        env.pop("PANOPTES_GATEWAY_BASE_URL", None)
+        env = child_env()
         if task["mode"] == "analyze":
             resolved = self._resolve_for_task(task)
             if not resolved.configured:
-                repo.update_task(self.db, task_id, status="failed", ended_at=now_iso(),
-                                 error=f"{resolved.note or ''}（{t_error('model_not_configured', task['lang'])}）")
+                self._finish(task, "failed",
+                             f"{resolved.note or ''}（{t_error('model_not_configured', task['lang'])}）")
+                return
+            blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings)
+            if blocked:
+                self._finish(task, "failed",
+                             f"（{t_error(blocked, task['lang'])}）")
                 return
             env.update(resolved.child_env())
             env["PYTHONIOENCODING"] = "utf-8"
@@ -147,12 +229,18 @@ class TaskRunner:
         src = str(self.settings.repo_root / "src")
         env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
 
-        repo.update_task(self.db, task_id, status="running", started_at=now_iso(), error="")
+        repo.update_task(self.db, task_id, status="running",
+                         started_at=task.get("started_at") or now_iso(), error="",
+                         lease_owner=self.worker_id,
+                         lease_until=health.lease_deadline_iso(health.LEASE_SECONDS),
+                         heartbeat_at=now_iso())
         repo.audit(self.db, action="task_start", actor=task["user_id"], tenant_id=task["tenant_id"],
-                   target=task_id, detail=f"mode={task['mode']}")
+                   target=task_id, detail=f"mode={task['mode']} worker={self.worker_id}")
 
         timeout = self.settings.engine_timeout_s
         t0 = time.time()
+        last_beat = t0
+        rc = None
         try:
             with open(run_root / "engine.out", "w", encoding="utf-8") as out_f:
                 proc = subprocess.Popen(
@@ -176,9 +264,24 @@ class TaskRunner:
                     self._terminate(proc)
                     status, error = "canceled", "已按请求取消（引擎在阶段边界终止）"
                     break
+                if time.time() - last_beat >= 5:
+                    # 续租失败 = 租约已被接管：立即停手，不写终态（fencing）。
+                    if not repo.renew_lease(self.db, task_id, self.worker_id, health.LEASE_SECONDS):
+                        self._terminate(proc)
+                        repo.audit(self.db, action="task_lease_lost", tenant_id=task["tenant_id"],
+                                   target=task_id, result="failed",
+                                   detail="续租失败：租约已被其它 worker 接管")
+                        return
+                    last_beat = time.time()
                 time.sleep(0.5)
             else:  # pragma: no cover - while True 只会 break
                 rc = None
+
+            # 取消可能由 `request_cancel` 直接 SIGTERM 引起：退出码会是 -15，
+            # 但那是"按请求取消"，不是引擎失败。先看取消标记，再解释退出码。
+            row = self.db.one("SELECT cancel_requested FROM tasks WHERE id = ?", (task_id,))
+            if status == "succeeded" and row and row["cancel_requested"]:
+                status, error = "canceled", "已按请求取消（引擎在阶段边界终止）"
 
             if status == "succeeded" and rc not in (0, None):
                 # 引擎退出码非 0：把它的可读原因翻出来（EXIT_* 的语义见 001 契约）
@@ -203,29 +306,143 @@ class TaskRunner:
             except ValueError:
                 run_ref = str(run_dir)
         fields = {"status": status, "error": error, "ended_at": now_iso(), "run_dir": run_ref}
-        if pkg:
+        usage = self._ingest_usage(task_id, run_root=run_root)
+        fields.update(usage)
+        calls = int(usage.get("calls") or 0)
+        if not calls and pkg:
+            # 旧引擎没有台账：退回观影包的汇总（并如实保留，不把 0 当事实）
             budget = pkg.get("budget") or {}
             calls = int(budget.get("calls") or 0)
             fields.update(calls=calls, input_tokens=int(budget.get("input_tokens") or 0),
                           output_tokens=int(budget.get("output_tokens") or 0))
-            repo.bump_tenant_calls(self.db, task["tenant_id"], calls)
+        if calls:
+            # 以台账**覆盖**计数器：失败重试/重复读台账都不会把调用次数翻倍。
+            repo.reconcile_tenant_calls(self.db, task["tenant_id"])
         # 引擎退出码 3/4（预算耗尽/全部解析失败）**不是**平台层失败：产物仍在、报告仍在，
         # 只是结论受限。此时状态保持 succeeded，把限制留给产物口径与报告去说（宪法 V）。
         if status == "failed" and pkg and rc in (3, 4, 7):
             fields["status"] = "succeeded"
             fields["error"] = f"引擎以受限方式完成（退出码 {rc}）：{error}"
             status = "succeeded"
-        repo.update_task(self.db, task_id, **fields)
+
+        # 运行中超额：**不中止**，只标记并审计（提交时的闸门已经放行，不应把半程工作作废）。
+        try:
+            tenant_after = self.db.one("SELECT call_quota, calls_used FROM tenants WHERE id = ?",
+                                       (task["tenant_id"],))
+            if tenant_after and int(tenant_after["call_quota"] or 0) and \
+                    int(tenant_after["calls_used"] or 0) > int(tenant_after["call_quota"]):
+                repo.mark_quota_overrun(self.db, task_id)
+                repo.audit(self.db, action="quota_overrun", tenant_id=task["tenant_id"],
+                           user_id=task["user_id"], target=task_id, result="warn",
+                           detail=f"calls_used={tenant_after['calls_used']} "
+                                  f"quota={tenant_after['call_quota']}（任务未中止）")
+        except Exception:  # noqa: BLE001 - 标记失败不应影响任务终态
+            pass
+
+        # 产物同步到对象存储：失败只标注、不把任务伪造成失败（产物仍可能从本地取回）。
+        try:
+            # 引擎实际目录是 `<out>/<video_id>_<frames>/`；同步它的内容，而不是空的外层目录。
+            sync = artifacts.sync_to_storage(self.db, self.storage, task, run_dir or run_root)
+            fields["storage_prefix"] = sync.get("prefix") or ""
+            fields["artifacts_manifest_json"] = json.dumps(sync.get("manifest") or {},
+                                                           ensure_ascii=False)
+            if not sync.get("ok"):
+                note = "部分产物未能写入对象存储：" + "、".join(
+                    str(e.get("name")) for e in (sync.get("errors") or []))
+                fields["error"] = (fields.get("error") + "；" if fields.get("error") else "") + note
+        except Exception as exc:  # noqa: BLE001
+            fields["error"] = (fields.get("error") + "；" if fields.get("error") else "") + \
+                f"产物同步异常：{type(exc).__name__}"
+            repo.audit(self.db, action="artifact_sync", tenant_id=task["tenant_id"],
+                       user_id=task["user_id"], target=task_id, result="failed",
+                       detail=type(exc).__name__)
+
+        final_status = fields.pop("status")
+        final_error = fields.pop("error")
+        if not self._finish(task, final_status, final_error, **fields):
+            return
         repo.audit(self.db, action="task_end", actor=task["user_id"], tenant_id=task["tenant_id"],
-                   target=task_id, result=status,
-                   detail=f"{task['mode']} 用时 {elapsed:.1f}s" + (f"；{error}" if error else ""))
+                   target=task_id, result=final_status,
+                   detail=f"{task['mode']} 用时 {elapsed:.1f}s"
+                          + (f"；{final_error}" if final_error else ""))
 
     # -- 辅助 --------------------------------------------------------------
+    def _materialize_video(self, task: dict, video: dict) -> Path | None:
+        """本地 staging 缺失时从对象存储落盘（compose 里 api/worker 共享 /data，通常无需下载）。"""
+        rel = video.get("rel_path") or ""
+        if rel:
+            path = (self.settings.var_dir / rel).resolve()
+            if path.is_file():
+                return path
+        key = video.get("storage_key") or ""
+        if not key:
+            return None
+        dest = (self.settings.var_dir / "uploads" / task["tenant_id"] / task["user_id"]
+                / video["id"] / safe_name(video.get("name") or "video.mp4"))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + f".part{os.getpid()}")
+        try:
+            with open(tmp, "wb") as out:
+                for chunk in self.storage.open_range(key, scope=(task["tenant_id"], task["user_id"])):
+                    out.write(chunk)
+            tmp.replace(dest)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+        try:
+            rel_path = str(dest.relative_to(self.settings.var_dir))
+        except ValueError:
+            rel_path = str(dest)
+        repo.set_video_path(self.db, video["id"], rel_path)
+        video["rel_path"] = rel_path
+        return dest
+
+    def _finish(self, task: dict, status: str, error: str, **fields) -> bool:
+        """写终态并清租约。独立 worker 模式下带 fencing：租约被接管后不得覆盖。"""
+        payload = {"status": status, "error": error, "ended_at": now_iso(), **fields}
+        if self.embedded:
+            repo.update_task(self.db, task["id"], **payload, lease_owner="",
+                             lease_until=None, heartbeat_at=None)
+            return True
+        if repo.finish_task_if_owner(self.db, task["id"], self.worker_id, **payload):
+            return True
+        repo.audit(self.db, action="task_lease_lost", tenant_id=task.get("tenant_id", ""),
+                   user_id=task.get("user_id", ""), target=task.get("id", ""),
+                   result="failed", detail="终态写入被拒绝：租约已不属于本 worker")
+        return False
+
     def _resolve_for_task(self, task: dict):
         from .modelconfig import resolve
 
         return resolve(self.db, self.settings, self.box, user_id=task["user_id"],
-                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash")
+                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash",
+                       lang=str(task.get("lang") or "zh"),
+                       profile_id=str(task.get("model_profile_id") or ""))
+
+    def _ingest_usage(self, task_id: str, run_root: Path | None = None) -> dict:
+        """把引擎台账读入库并返回任务用量字段。
+
+        **失败/崩溃路径也会调用**：台账是逐行追加的，P5 抛异常时前面已经发生的调用
+        仍然在文件里。没有台账（旧引擎/scan）时返回空字典，绝不编造 0 之外的数字。
+        """
+        task = self.db.one("SELECT * FROM tasks WHERE id = ?", (task_id,))
+        if not task:
+            return {}
+        task = dict(task)
+        root = run_root or (self.settings.runs_dir / task_id)
+        entries = read_calls(root / "llm_calls.jsonl")
+        if not entries:
+            return {}
+        repo.replace_llm_calls(
+            self.db, task_id=task_id, tenant_id=task["tenant_id"], user_id=task["user_id"],
+            entries=entries,
+        )
+        calls = sum(1 for e in entries if not e.get("cached"))
+        return {
+            "calls": calls,
+            "input_tokens": sum(int(e.get("input_tokens") or 0) for e in entries),
+            "output_tokens": sum(int(e.get("output_tokens") or 0) for e in entries),
+        }
 
     @staticmethod
     def _terminate(proc: subprocess.Popen) -> None:
@@ -260,6 +477,7 @@ class TaskRunner:
         return f"{meaning}；引擎输出尾部：{tail}" if tail else meaning
 
     def shutdown(self) -> None:
+        self._stop.set()
         with self._lock:
             procs = list(self._procs.values())
         for p in procs:
@@ -267,6 +485,28 @@ class TaskRunner:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 
-def recover_on_start(db: Database, *, lang: str = "zh") -> int:
-    """启动恢复（FR-022）：把上次进程留下的"运行中/排队中"任务**如实**置为失败并说明原因。"""
+def recover_on_start(db: Database, *, lang: str = "zh",
+                     settings: PlatformSettings | None = None) -> int:
+    """启动恢复（FR-022）：把上次进程留下的"运行中/排队中"任务**如实**置为失败并说明原因。
+
+    007 追加：在置失败前先读一次引擎台账——服务重启时已经发生的模型调用不能清零。
+    """
+    orphans = [dict(r) for r in db.query(
+        "SELECT * FROM tasks WHERE status IN ('running','queued')")]
+    if settings:
+        for task in orphans:
+            entries = read_calls(settings.runs_dir / task["id"] / "llm_calls.jsonl")
+            if not entries:
+                continue
+            repo.replace_llm_calls(
+                db, task_id=task["id"], tenant_id=task["tenant_id"], user_id=task["user_id"],
+                entries=entries,
+            )
+            repo.update_task(
+                db, task["id"],
+                calls=sum(1 for e in entries if not e.get("cached")),
+                input_tokens=sum(int(e.get("input_tokens") or 0) for e in entries),
+                output_tokens=sum(int(e.get("output_tokens") or 0) for e in entries),
+            )
+            repo.reconcile_tenant_calls(db, task["tenant_id"])
     return repo.mark_interrupted(db, t_error("restart_interrupted", lang))

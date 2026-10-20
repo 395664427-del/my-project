@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -27,6 +28,41 @@ from . import repo
 from .config import PlatformSettings
 from .db import Database, now_iso
 from .secrets import SecretBox, SecretBoxError
+
+
+def _encrypt_key_file(src: Path, dest: Path, passphrase: str) -> None:
+    """用口令派生密钥加密备份中的密钥文件（PBKDF2-SHA256 + Fernet）。
+
+    备份目录里放明文 `secret.key` 等于把"所有用户模型密钥"的钥匙放在同一张纸上；
+    生产环境必须给 `PANOPTES_BACKUP_PASSPHRASE`，否则 `backup()` 直接拒绝。
+    """
+    from cryptography.fernet import Fernet
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+    salt = os.urandom(16)
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=390000)
+    key = base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))
+    token = Fernet(key).encrypt(src.read_bytes())
+    dest.write_text("PANOPTES-BACKUP-V1\n"
+                    + base64.b64encode(salt).decode("ascii") + "\n"
+                    + token.decode("ascii") + "\n", encoding="ascii")
+    os.chmod(dest, 0o600)
+
+
+def decrypt_key_file(path: Path, passphrase: str) -> bytes:
+    """恢复用：解密 `*.key.enc`，返回原始密钥字节（调用方负责 0600 落盘）。"""
+    from cryptography.fernet import Fernet
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+    lines = Path(path).read_text(encoding="ascii").splitlines()
+    if len(lines) != 3 or lines[0] != "PANOPTES-BACKUP-V1":
+        raise ValueError("not a Panoptes encrypted key backup")
+    salt = base64.b64decode(lines[1])
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=390000)
+    key = base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))
+    return Fernet(key).decrypt(lines[2].encode("ascii"))
 
 
 def fingerprint(key_path: Path) -> str:
@@ -63,11 +99,21 @@ def audit_readability(db: Database, box: SecretBox) -> list[dict]:
     return bad
 
 
-def backup(settings: PlatformSettings, db: Database, box: SecretBox, *, note: str = "") -> dict:
-    """把 `platform.db` 与 `secret.key` 一起快照到 `var/backups/<UTC 时间戳>/`。
+def backup(settings: PlatformSettings, db: Database, box: SecretBox, *, note: str = "",
+           storage=None, passphrase: str = "") -> dict:
+    """把关系库 + 密钥 + 对象清单一起快照到 `var/backups/<UTC 时间戳>/`。
 
     **不自动删除旧备份**：删备份是不可逆动作，交给运维决定（本函数只报告已用磁盘）。
+    SQLite 用官方在线备份 API；PostgreSQL 用 `pg_dump`（两者都不能靠直接拷贝文件）。
+    密钥必须成对：`secret.key`（凭证）、`jwt.key`（会话）、`media.key`（媒体签名）。
+
+    安全：生产环境要求提供 `PANOPTES_BACKUP_PASSPHRASE`，三把密钥写成
+    `*.key.enc`（PBKDF2+Fernet），不再把明文钥匙放在备份目录。
     """
+    passphrase = (passphrase or os.environ.get("PANOPTES_BACKUP_PASSPHRASE", "")).strip()
+    if settings.environment in ("production", "prod") and not passphrase:
+        raise OSError("production backup requires PANOPTES_BACKUP_PASSPHRASE "
+                      "(plaintext key files are not allowed)")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dest = settings.var_dir / "backups" / stamp
     suffix = 0
@@ -76,35 +122,73 @@ def backup(settings: PlatformSettings, db: Database, box: SecretBox, *, note: st
         dest = settings.var_dir / "backups" / f"{stamp}-{suffix}"
     dest.mkdir(parents=True, exist_ok=False)
 
-    # 数据库：用 SQLite 的在线备份 API（WAL 下文件拷贝可能拿到不一致的快照）
-    dst = sqlite3.connect(str(dest / "platform.db"))
-    try:
-        db.connect().backup(dst)
-    finally:
-        dst.close()
+    files: list[str] = []
+    if db.dialect == "postgresql":
+        import subprocess
+
+        dump = dest / "platform.sql"
+        proc = subprocess.run(["pg_dump", "--no-owner", "--no-privileges", db.url],
+                              capture_output=True, text=True, timeout=600)
+        if proc.returncode != 0:
+            raise OSError(f"pg_dump failed: {proc.stderr.strip()[:300]}")
+        dump.write_text(proc.stdout, encoding="utf-8")
+        files.append("platform.sql")
+    else:
+        # 数据库：用 SQLite 的在线备份 API（WAL 下文件拷贝可能拿到不一致的快照）
+        dst = sqlite3.connect(str(dest / "platform.db"))
+        try:
+            db.connect().backup(dst)
+        finally:
+            dst.close()
+        files.append("platform.db")
 
     # 先确保加密密钥存在：备份里少了它，将来"只还原数据库"会让所有已存密钥解不开
     key_ok = box.ensure_key() and settings.secret_key_path.exists()
-    if key_ok:
-        out = dest / "secret.key"
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f, open(settings.secret_key_path, "rb") as src:
-            shutil.copyfileobj(src, f)
-        key_ok = True
+    # 会话/媒体密钥也纳入备份：缺失时按需生成，保证恢复后令牌与媒体链接的密钥口径一致。
+    settings.jwt_secret()
+    settings.media_secret()
+    for key_path, label in ((settings.secret_key_path, "secret.key"),
+                            (settings.jwt_key_path, "jwt.key"),
+                            (settings.media_key_path, "media.key")):
+        if not Path(key_path).exists() and label == "secret.key" and not key_ok:
+            continue
+        if label != "secret.key" and not Path(key_path).exists():
+            continue
+        out = dest / (label + ".enc" if passphrase else label)
+        if passphrase:
+            _encrypt_key_file(Path(key_path), out, passphrase)
+        else:
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f, open(key_path, "rb") as src:
+                shutil.copyfileobj(src, f)
+        files.append(out.name)
+
+    # 对象清单：恢复时据此校验"库说有的对象，存储里是不是还在"（不含对象内容）
+    objects_path = dest / "objects.jsonl"
+    rows = db.query(
+        "SELECT object_key, size_bytes, sha256, kind, task_id, video_id, tenant_id, user_id"
+        " FROM storage_objects WHERE deleted_at IS NULL ORDER BY created_at")
+    with open(objects_path, "w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
+    files.append("objects.jsonl")
 
     manifest = {
         "created_at": now_iso(),
         "note": note,
-        "files": ["platform.db"] + (["secret.key"] if key_ok else []),
+        "dialect": db.dialect,
+        "files": files,
         "key_fingerprint": fingerprint(settings.secret_key_path),
-        "sizes": {p.name: p.stat().st_size for p in dest.iterdir()},
-        "reminder": "恢复时 platform.db 与 secret.key 必须成对还原；只还原库会让已存密钥全部无法解密。",
-        # **明确写出这个快照不含什么**：否则运维会以为"备份过了就万事大吉"，
-        # 而实际上传的视频与任务产物并不在里面（它们体积大，应交给对象存储/文件级备份）。
+        "media_key_fingerprint": fingerprint(settings.media_key_path),
+        "object_count": len(rows),
+        "keys_encrypted": bool(passphrase),
+        "key_files": [f for f in files if f.endswith(".key") or f.endswith(".key.enc")],
+        "sizes": {p.name: p.stat().st_size for p in dest.iterdir() if p.is_file()},
+        "reminder": ("恢复时关系库与 secret.key 必须成对还原；只还原库会让已存密钥全部无法解密。"
+                     + (" 密钥文件已加密，恢复用 PANOPTES_BACKUP_PASSPHRASE 解密。" if passphrase else "")),
         "excludes": ["uploads/（上传的原始视频）", "tasks/（任务产物：观影包/报告/标注视频/证据帧）",
                      "engine-cache/（引擎结果缓存，可重建）"],
-        "scope_note": "本快照保全的是**账号、配置与任务记录**；媒体与产物请单独做文件级/对象存储备份。"
-                      "只还原本快照时，任务列表仍完整，但原视频与产物会显示为不可用（平台会如实提示，不会假装还在）。",
+        "scope_note": "本快照保全账号、配置、任务记录、对象清单与三把密钥；对象内容请按对象存储自身的备份策略保全。",
     }
     (dest / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                                        encoding="utf-8")
@@ -112,7 +196,25 @@ def backup(settings: PlatformSettings, db: Database, box: SecretBox, *, note: st
             "created_at": manifest["created_at"], "files": manifest["files"],
             "key_fingerprint": manifest["key_fingerprint"],
             "size_bytes": sum(manifest["sizes"].values()), "key_included": key_ok,
+            "keys_encrypted": bool(passphrase),
             "note": note}
+
+
+def verify_objects(db: Database, storage) -> dict:
+    """按 `storage_objects` 清单校验对象存在性；返回缺失/大小不符的清单。"""
+    rows = db.query("SELECT object_key, size_bytes FROM storage_objects WHERE deleted_at IS NULL")
+    missing, size_mismatch = [], []
+    for raw in rows:
+        row = dict(raw)
+        meta = storage.head(row["object_key"])
+        if not meta:
+            missing.append(row["object_key"])
+        elif int(row.get("size_bytes") or 0) and int(meta.get("size_bytes") or 0) != int(row["size_bytes"]):
+            size_mismatch.append({"key": row["object_key"],
+                                  "expected": int(row["size_bytes"]),
+                                  "actual": int(meta.get("size_bytes") or 0)})
+    return {"total": len(rows), "missing": missing, "size_mismatch": size_mismatch,
+            "ok": not missing and not size_mismatch}
 
 
 def list_backups(settings: PlatformSettings) -> list[dict]:
@@ -134,7 +236,9 @@ def list_backups(settings: PlatformSettings) -> list[dict]:
             "created_at": manifest.get("created_at", ""),
             "files": files,
             "key_fingerprint": manifest.get("key_fingerprint", ""),
-            "key_included": "secret.key" in files,
+            "key_included": "secret.key" in files or "secret.key.enc" in files,
+            "keys_encrypted": bool(manifest.get("keys_encrypted")
+                                   or any(f.endswith(".key.enc") for f in files)),
             "size_bytes": sum(p.stat().st_size for p in d.iterdir() if p.is_file()),
             "note": manifest.get("note", ""),
         })

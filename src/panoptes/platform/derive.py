@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 #: 阶段耗时在 run_log/观影包里的键名 → 界面阶段的映射（P3 与 P4 是并行执行的）
 _STAGE_DURATION_KEYS = {
     "P0": ["P0"],
@@ -54,15 +56,15 @@ def derive_stages(pkg: dict, run_log: dict | None = None) -> dict:
             if k in durations:
                 dur = (dur or 0.0) + float(durations[k])
         mapped = _STAGE_LAYERS.get(stage, [])
-        layer_states = {l: layers.get(l, {}).get("state") for l in mapped}
+        layer_states = {layer: layers.get(layer, {}).get("state") for layer in mapped}
 
         state, note = "pending", ""
-        failed = [l for l, s in layer_states.items() if s == "failed"]
-        skipped_layers = [l for l, s in layer_states.items() if s == "skipped"]
-        measured = [l for l, s in layer_states.items() if s == "measured"]
+        failed = [layer for layer, s in layer_states.items() if s == "failed"]
+        skipped_layers = [layer for layer, s in layer_states.items() if s == "skipped"]
+        measured = [layer for layer, s in layer_states.items() if s == "measured"]
         if failed:
             state = "failed"
-            note = next((layers.get(l, {}).get("note", "") for l in failed), "")
+            note = next((layers.get(layer, {}).get("note", "") for layer in failed), "")
         elif stage in skipped or skipped_layers:
             state = "skipped"
             note = "因预算降级跳过（见参数与成本）"
@@ -162,13 +164,28 @@ _PROGRESS_ALIAS = {"P3P4": ("P3", "P4")}
 _PROGRESS_SKIP = {"start", "end", "L0", "P5_render"}
 
 
-def progress_to_stages(flat: dict) -> dict:
+def _ts(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def progress_to_stages(flat: dict, detail: dict | None = None) -> dict:
     """把进度文件的**扁平**阶段映射（`{"P1": "done"}`）规范成与 `derive_stages` **同形状**。
 
     为什么必须规范：任务还在跑、还没有观影包时，界面只能拿进度文件当阶段来源。
     若直接把扁平映射塞给界面，阶段条读 `stages[k].state` 会拿到 `undefined`——
     状态会静默显示成"待执行"（跑完的阶段看起来像没跑），耗时也无处可取。
+
+    `detail` 是 `progress_from_jsonl` 的完整结果：有阶段起止时间戳时，把**已观测到的**
+    耗时填进 `duration_s`；还在跑的阶段不估算耗时（`duration_s=None`），避免把猜测
+    当成实测展示（Principle V）。
     """
+    detail = detail or {}
+    started = detail.get("stage_started") or {}
+    ended = detail.get("stage_ended") or {}
+    notes = detail.get("stage_notes") or {}
     out: dict[str, dict] = {}
     for key, value in (flat or {}).items():
         if key in _PROGRESS_SKIP:
@@ -178,26 +195,46 @@ def progress_to_stages(flat: dict) -> dict:
         for name in names:
             if not (len(name) == 2 and name.startswith("P") and name[1].isdigit()):
                 continue
+            t0, t1 = _ts(started.get(key)), _ts(ended.get(key))
+            duration = round(t1 - t0, 3) if t0 is not None and t1 is not None and t1 >= t0 else None
             out[name] = {
                 "state": value if value in ("done", "running", "failed", "skipped", "pending") else "running",
-                "duration_s": None,      # 还没有产物 → 没有实测耗时，**不编**
+                "duration_s": duration,
                 "parallel": key == "P3P4",
-                "note": "",
+                "note": str(notes.get(key) or ""),
+                "started_at": t0,
+                "updated_at": t1 if t1 is not None else t0,
             }
     return out
 
 
 def progress_from_jsonl(lines: list[str]) -> dict:
-    """把引擎写的进度 JSONL 解析成"当前阶段 + 各阶段状态"。
+    """把引擎写的进度 JSONL 解析成"当前阶段 + 各阶段状态 + 时间戳 + 执行事件"。
 
     只认最后一条 `end` 之前的最新状态；文件为空 → 返回空 dict（不得编造阶段）。
+    时间戳用于给界面回答"跑了多久、到哪一步"，不做任何未来耗时预测。
+
+    `events` 是给"执行过程"时间线用的**原始事实序列**：每条记录都带阶段、状态、
+    时间戳与引擎写的说明；引擎额外写入的 `facts`（阶段产出计数）和 `decision`
+    （预算降档等决策）原样保留。界面只渲染这里出现的事实，不根据文件大小、
+    调用次数反推阶段——那会把推断当事实展示。
     """
     import json
 
     stages: dict[str, str] = {}
+    stage_started: dict[str, float] = {}
+    stage_ended: dict[str, float] = {}
+    stage_notes: dict[str, str] = {}
+    events: list[dict] = []
     current = ""
     note = ""
     ended = False
+    plan: dict | None = None
+    pipeline: dict | None = None
+    started_ts: float | None = None
+    updated_ts: float | None = None
+    ended_ts: float | None = None
+    end_state = ""
     for raw in lines:
         raw = raw.strip()
         if not raw:
@@ -210,16 +247,64 @@ def progress_from_jsonl(lines: list[str]) -> dict:
         state = str(rec.get("state") or "")
         if not stage:
             continue
+        ts = _ts(rec.get("ts"))
+        if ts is not None:
+            started_ts = ts if started_ts is None else started_ts
+            updated_ts = ts
+        if isinstance(rec.get("plan"), dict):
+            # P0 完成时引擎把分析计划（窗口/步长/抽帧率）写进进度文件：
+            # 运行中还没有 player_package.json 时，界面也能如实展示参数。
+            plan = rec["plan"]
+        if isinstance(rec.get("pipeline"), dict):
+            pipeline = rec["pipeline"]
+        stage_note = str(rec.get("note") or "")
+        event = {"stage": stage, "state": state, "ts": ts, "note": stage_note}
+        if isinstance(rec.get("facts"), dict):
+            event["facts"] = rec["facts"]
+        if isinstance(rec.get("decision"), dict):
+            event["decision"] = rec["decision"]
+        if stage != "end" and state in ("done", "failed", "skipped") and ts is not None:
+            t0 = stage_started.get(stage)
+            if t0 is not None and ts >= t0:
+                event["duration_s"] = round(ts - t0, 3)
         if stage == "end":
             ended = True
+            ended_ts = ts
+            end_state = state
             if state == "failed":
-                stages[current or "end"] = "failed"
-            note = str(rec.get("note") or "")
+                failed_stage = current or "end"
+                stages[failed_stage] = "failed"
+                if current and ts is not None:
+                    stage_ended[current] = ts
+            note = stage_note
+            events.append(event)
             continue
         stages[stage] = state
+        stage_notes[stage] = stage_note
         if state == "running":
             current = stage
-        elif current == stage and state in ("done", "failed"):
-            current = ""
-        note = str(rec.get("note") or "") or note
-    return {"stage": current, "stages": stages, "note": note, "ended": ended}
+            if ts is not None:
+                stage_started.setdefault(stage, ts)
+        elif state in ("done", "failed", "skipped", "pending"):
+            if ts is not None:
+                stage_ended[stage] = ts
+            if current == stage and state in ("done", "failed", "skipped"):
+                current = ""
+        note = stage_note or note
+        events.append(event)
+    return {
+        "stage": current,
+        "stages": stages,
+        "note": note,
+        "ended": ended,
+        "end_state": end_state,
+        "started_ts": started_ts,
+        "updated_ts": updated_ts,
+        "ended_ts": ended_ts,
+        "stage_started": stage_started,
+        "stage_ended": stage_ended,
+        "stage_notes": stage_notes,
+        "events": events,
+        "plan": plan,
+        "pipeline": pipeline,
+    }

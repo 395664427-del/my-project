@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import secrets
 import time
 from dataclasses import dataclass
@@ -119,3 +120,54 @@ def is_api_key(token: str) -> bool:
 def gen_id(prefix: str) -> str:
     """短 id；任务 id 会用作目录名，故只取 `[a-z0-9]`。"""
     return f"{prefix}{secrets.token_hex(8)}"
+
+
+# ---------------------------------------------------------------------------
+# 媒体签名 token（003 收口）
+# ---------------------------------------------------------------------------
+def _b64e(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64d(text: str) -> bytes:
+    pad = "=" * (-len(text) % 4)
+    return base64.urlsafe_b64decode(text + pad)
+
+
+def issue_media_token(secret: bytes, *, tenant_id: str, user_id: str, task_id: str,
+                      kind: str, name: str, exp: int) -> str:
+    """签发单个对象、单个用途的短时 token。
+
+    Token = `v1.<base64url(payload)>.<hmac>`；payload 只含授权事实，不含凭证。
+    `exp` 是 Unix 秒——跨时区表示不会歧义。
+    """
+    payload = json.dumps({
+        "t": tenant_id, "u": user_id, "k": task_id, "kind": kind,
+        "n": name, "e": int(exp),
+    }, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    body = _b64e(payload)
+    sig = hmac.new(secret, body.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"v1.{body}.{sig}"
+
+
+def verify_media_token(secret: bytes, token: str) -> dict | None:
+    """验签 + 过期检查；任何失败返回 None（调用方统一 404，不区分原因）。"""
+    try:
+        version, body, sig = str(token or "").split(".", 2)
+        if version != "v1":
+            return None
+        expected = hmac.new(secret, body.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, sig):
+            return None
+        data = json.loads(_b64d(body).decode("utf-8"))
+        if int(data.get("e") or 0) <= int(time.time()):
+            return None
+        for key in ("t", "u", "k", "kind"):
+            if not str(data.get(key) or ""):
+                return None
+        # `name` 只对产物/帧必填；原始视频的用途是"整个任务的原片"，没有单文件名。
+        if data.get("kind") != "original" and not str(data.get("n") or ""):
+            return None
+        return data
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None

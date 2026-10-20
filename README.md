@@ -4,9 +4,11 @@
 > 英文名 **Panoptes**（帕诺普提斯）：希腊语「百眼者」，「百目」的希腊语本尊；与 Jiuwen 家族神话命名风一致（JiuwenSwarm/Symbiosis）。
 > Slogan：**A hundred eyes on every frame.** 百目所视，纤毫毕现。
 
-> **BS 架构 · 多用户 · 对外 API · 中英双语** 的通用视频分析平台（v1.2）：上传视频提要求 → Agent 自主完成"体检 → 初筛 → 聚焦 → 校验 → 定量验证 → AR 标注 → 报告"；支持**以文搜视频 / 以图搜视频 / 以视频搜视频**；全栈 Docker 部署。
-> **双语硬规则**：UI 每个可见字符串与 agent 产物（事件名/处置指引/报告）均中英双份，页内即时切换；品牌双语并排——中文语境「九问百目」，英文语境 **Panoptes**。
-> 技术路线：通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）+ Agent 编排，**不用视频专有模型**；后台 openjiuwen，前台视觉分析指挥中心（风格对标 MetroGuard 并超越）。
+> **BS 架构 · 多用户 · 对外 API · 中英双语** 的通用视频分析平台（v1.2）：上传视频提要求 → 平台自动完成"体检 → 初筛 → 聚焦 → 校验 → 定量验证 → AR 标注 → 报告"；支持**以文搜视频 / 以图搜视频 / 以视频搜视频**；全栈 Docker 部署。
+> **双语硬规则**：UI 每个可见字符串与分析产物（事件名/处置指引/报告）均中英双份，页内即时切换；品牌双语并排——中文语境「九问百目」，英文语境 **Panoptes**。
+> 技术路线：通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）+ **确定性 P0–P6 管线**，**不用视频专有模型**；前台视觉分析指挥中心（风格对标 MetroGuard 并超越）。
+> **运行时的诚实说明（2026-10-20 更新）**：**对话助手已接入 openjiuwen `ReActAgent`**（SDK 0.1.11）：自由提问、进度、事件、报告等问题由 agent 调用平台只读工具（`get_task_status` / `get_task_events` / `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`）后再作答，回复带工具轨迹；当所选模型档案声明视觉能力时，还会注册 `inspect_evidence_frame`（复用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 的 OCR+VQA 能力，只读本任务 `frames/`，结果标为“单帧观察”）。导出/处置/候选事件表等写操作或确定性卡片仍由编排器处理。**任务页新增「执行过程」时间线**：阶段事实、预算降档决策和逐笔真实模型调用都来自引擎进度文件与台账，运行中每 2 秒更新。**spec 002 的 Opsis/Skopos 分析阶段内 ReAct（P0–P6 决策）仍未实现**，当前分析仍是确定性管线 + 任务子进程，平台不会把确定性管线伪装成 agent 调度。
+> **诚实降级**：openjiuwen SDK 不可用、运行失败或超时时，回复回退到单次模型回答，并在回复元信息里标注 `fallback_reason`；不会把回退冒充成 agent 成功。
 
 ## 项目定位
 
@@ -14,8 +16,10 @@
 与"视频问答"类工作（如港大 VideoAgent）的本质区别：**主动巡检式事件检测 + 跨模态检索**——输出不是一段回答，而是事件时刻 + 类型 + 证据链 + 标注视频，且分析产物自动进入可检索索引。
 
 - 完整方案文档：[docs/视频异常事件分析Agent平台方案.md](docs/视频异常事件分析Agent平台方案.md)（**v1.2**：BS 平台形态 / 识别-聚焦-验证范式 / 升级阶梯 L0-L4 / 场景包+行业全景 / 重叠≠接触教训 / 时延预算）
+- **架构入口（10 分钟看懂）**：[docs/architecture.md](docs/architecture.md) · 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md) · 安全策略与生产清单：[SECURITY.md](SECURITY.md) · AI 代理须知：[AGENTS.md](AGENTS.md)
 - 架构图：[docs/diagrams/platform-architecture.html](docs/diagrams/platform-architecture.html) · 流程图：[docs/diagrams/agent-analysis-workflow.html](docs/diagrams/agent-analysis-workflow.html)
 - 品牌视觉 / Logo 定稿：[docs/branding/品牌视觉-Logo.md](docs/branding/品牌视觉-Logo.md)（「盾中之眼」浅 SaaS 蓝白 / 深 MetroGuard 成对，含透明底、独立图形标与 light/dark 自动切换用法，资产在 `docs/branding/assets/`）
+- 账号 / 模型档案 / 用户隔离 / 台账增量规格：[specs/007-accounts-and-model-profiles/spec.md](specs/007-accounts-and-model-profiles/spec.md)
 - 界面视觉：[docs/design/界面视觉规范-openJiuwen风格.md](docs/design/界面视觉规范-openJiuwen风格.md)（对标 openJiuwen 蓝紫配色/字体/组件 token）· 门户首页原型 `docs/design/portal-prototype.html`（默认中文可切英文）
 - 视觉体系系统分析：[docs/design/视觉体系系统分析-openJiuwen与华为系.md](docs/design/视觉体系系统分析-openJiuwen与华为系.md)（openJiuwen 全站实测 + 华为云对照 + HarmonyOS 规范溯源，含色彩/字体/组件/布局/质感与 Panoptes 适配映射）
 - 控制台工作台设计原型（SDD 留痕）：[specs/005-command-center/design/design.md](specs/005-command-center/design/design.md)（首屏布局分区 + openJiuwen token 映射 + US/FR 需求映射 + 设计图，原型副本与截图同目录）
@@ -56,7 +60,10 @@ $speckit-implement  # 执行
 引擎怎么跑（M1 形态为 CLI）：
 
 ```bash
-uv venv .venv --python 3.13 && uv pip install --python .venv/bin/python -e ".[dev]"
+uv venv .venv --python 3.13 && uv sync --frozen --all-extras
+# uv.lock 锁定全部依赖（含 agent/storage/redis）；改依赖后请运行 `uv lock` 并审查 diff
+# agent extra = openjiuwen ReAct 运行时；不装也能跑，但对话会回退到单次模型回答
+# （`/api/agent/status` 会如实显示 runtime=unavailable）。
 .venv/bin/python -m panoptes.cli doctor    # 环境自检（ffmpeg/依赖/凭证/双语，不显示凭证内容）
 .venv/bin/python -m panoptes.cli packs     # 场景包一览
 .venv/bin/python -m panoptes.cli audit     # 双语缺翻检测（应报 0）
@@ -87,16 +94,15 @@ python3 specs/005-command-center/design/shot_player.py --lang en   # 无头浏�
 > （`video.seekable` 为 `[0,0]`），画面会永远停在第 0 秒，逐帧与跳时刻全部失效。`serve.py` 补上单段 Range（206）——
 > 这是"在网页上逐帧分析视频"的最低服务要求。
 
-### 控制台前台（`web/`，15 个页面，零构建）
+### 控制台前台（`web/`，14 个页面，零构建，对话优先）
 
 ```bash
 # ① 真平台（推荐）：一条命令起网关 + 控制台 + 任务队列
-.venv/bin/python -m panoptes.platform serve
-# 打开 http://127.0.0.1:8080/web/index.html  （默认管理员 jamespang，口令见下方说明）
+.venv/bin/python -m panoptes.platform serve --port 18898
+# 打开 http://127.0.0.1:18898/web/index.html  （默认管理员 jamespang）
 
 # ② 只读预览数据面（不装后端，直接读 runs/ 真实产物）
 python3 web/server.py 8000                 # 静态 + Range 媒体 + /api/{tasks,packs,observability}
-# 打开 http://127.0.0.1:8000/web/index.html
 
 # ③ 连静态服务都不用：走 web/demo/ 的静态样例数据
 python3 -m http.server 8000
@@ -105,62 +111,27 @@ python3 -m http.server 8000
 前台**零构建**（原生 ES module，无 CDN、无打包器），三种数据模式（真平台 / 只读预览 / 静态样例）
 由 `web/app/api.js` 一个适配层切换，**同一套渲染路径**：切到哪种模式，页面上都会写明当前数据从哪来。
 
-页面：登录、注册、概览与四类检索、检索结果双视图、**提交分析**、任务列表、
-**任务详情（阶段条 + 观演台 + 证据三元组 + 处置流）**、事件、报告六章节、**模型与接入**、
-场景包工作台、双速模型可观测、设置、**系统管理**（仅平台管理员）。
+按 `design/prototypes/` 的 v3 原型落地：**首屏即对话**（欢迎页 → 对话主控台）。
+对话里依次呈现管线足迹卡（P0–P6 / 耗时 / 调用）、事件结果卡与候选事件对比表
+（表头排序 / 导出 CSV / 并入报告）；历史记录、AR 证据工作台、六章节报告、场景包工作台、设置
+由对话卡与顶栏按需调出。另保留事件、模型与接入、系统管理、双速可观测、批量提交等辅助页。
 
 ```bash
 python3 web/tools/make_demo_run.py         # 可选：零 token 桩运行，产出全量产物供前端联调（产物自报"桩生成"）
 python3 web/tools/make_demo_api.py         # 可选：把 runs/ 导出成 web/demo/ 静态数据面
-python3 web/tools/smoke.py                 # 自检①（只读预览）：11 页渲染 + 零控制台报错 + 双语
-.venv/bin/python web/tools/smoke_platform.py  # 自检②（真平台）：真登录/真上传/真任务/15 页/双语 + 出图
+python3 web/tools/smoke.py                 # 自检①（只读预览）：14 页渲染 + 零控制台报错 + 双语
+.venv/bin/python web/tools/smoke_platform.py --port 8161  # 自检②（真平台）：真登录/真上传/真任务/对话链路
 ```
 
 实现说明见 [`web/README.md`](web/README.md)，设计留痕见
 [`design-web.md`](specs/005-command-center/design/design-web.md)。
-
-### 平台后端（003：网关 / 多租户 / 任务队列 / 模型配置）
-
-```bash
-.venv/bin/python -m panoptes.platform serve      # 起服务（网关 + 控制台静态站点）
-.venv/bin/python -m panoptes.platform doctor     # 自检：数据目录/密钥箱/账号/双语/ffprobe/网关
-.venv/bin/python -m panoptes.platform list-users # 列出用户、角色、租户、模型来源
-.venv/bin/python -m panoptes.platform create-user <用户名> <口令> --role member
-.venv/bin/python -m panoptes.platform import-local-model  # 把本机 Kimi Code CLI 网关写为「系统默认模型」（加密入库）
-```
-
-- **首次启动**自动建立平台管理员与租户：用户名 `jamespang`，口令取环境变量 `PANOPTES_ADMIN_PASSWORD`，
-  未设置时用内置默认值 `Nimei1234`。**已存在则绝不重置口令**；仍在用默认口令时，顶栏与健康接口都会如实提示。
-- **模型配置**（本次新增的运营面，接口契约见
-  [`contracts/api.md`](specs/003-platform-backend/contracts/api.md) §7）：
-  管理员在「系统管理」里配一次**系统默认**（可一键「读取本机 Kimi Code CLI 配置」并加密入库），
-  所有用户零配置即可提交分析；用户要用自己的模型时，在「模型与接入」填一屏（选预设 → 填 Key → 选快/强模型 → 测试连通）；
-  解析优先级固定为 **用户自有 > 系统默认 > 本机网关 > 未配置**，由服务端唯一实现。
-  内置预设覆盖火山方舟（含 `deepseek-v4.1-flash` 快 / `glm-5.3-flash` 强）、Kimi Code CLI 托管后端、
-  DeepSeek、智谱、阿里百炼与自定义 OpenAI 兼容端点。
-  **本机现状**：系统默认已配置为「火山方舟（火山云）· `deepseek-v4.1-flash`（快）/ `glm-5.3-flash`（强）」，
-  两个模型都用合成测试图做过真实连通与视觉自测（均返回"红色"，1.5-2.0s）；其他用户不配模型即可直接用。
-- **任务**：`scan`（P0+L0，零 token，不需模型）与 `analyze`（全流程，调模型并产生费用）两种模式；
-  引擎跑在**子进程**里、凭证经环境变量注入（子进程结束即消失）；失败/超时/重启一律落到明确终态并带原因，
-  绝不留在"假的运行中"。进度由引擎按阶段写 JSONL，平台只读不改写。
-- **凭证纪律**：平台网关凭证只从环境变量来，不落库；用户/系统自配的 API Key 需跨重启保留，
-  故 **Fernet 加密入库**（`var/secret.key` 权限 0600，`var/` 已 gitignore），读接口只回掩码、
-  本地网关连掩码都不回、日志与审计不含密钥（宪法 Principle VIII 的有界例外，见 `platform/secrets.py`）。
-- **多用户与保全**：每个用户一份配置、各自加密、互不可见；密钥分离（凭证加密 `var/secret.key` /
-  会话签名 `var/jwt.key`，轮换前者不会把大家踢下线）；误改可撤销（每作用域留 10 个历史版本，
-  一键恢复）；`python -m panoptes.platform backup` 把 **`platform.db` + `secret.key` 成对**快照
-  （两者必须一起还原，否则已存密钥全部无法解密）；`doctor` 会报加密密钥指纹、备份数与
-  "哪条配置已无法解密"。这些事实同时写在「模型与接入」页上，不靠口头约定。
-  该快照保全**账号/配置/任务记录**，**不含**上传视频与产物（`var/uploads`、`var/tasks`）——
-  那两类请单独做文件级或对象存储备份。
-
 
 ## 路线（详见方案文档 §9）
 
 | 里程碑 | 内容 | 状态 |
 |--------|------|------|
 | **M1** 引擎 PoC | Opsis P0-P6 管线 + T1-T8 工具 + 免费信号 L0/L4 + 预算断路器（CLI） | 🚧 **开发中**：spec/plan/tasks + 管线端到端跑通 |
-| M2 | openjiuwen agent 化：Opsis/Skopos 注册，衔接 Aletheia 第二意见与 Noesis 报告 | 规格就绪 |
+| M2 | openjiuwen agent 化：Opsis/Skopos 注册，衔接 Aletheia 第二意见与 Noesis 报告 | **部分实现**：对话助手已用 openjiuwen `ReActAgent` + 平台只读工具；Opsis/Skopos 的阶段内 ReAct 与 Aletheia/Noesis 仍未接入（分析仍走确定性 P0–P6） |
 | **M3** 平台骨架 | FastAPI 网关（JWT 多用户 + API Key 配额审计）+ 队列 + 受权媒体 + 模型配置 | 🚧 **开发中**：网关/多租户/队列/媒体/模型配置/管理面已落地（26 项集成测试）；对象存储与 docker compose 待做（本地为 SQLite + 文件系统） |
 | M4 | 检索子系统：跨模态索引 + 以文/图/视频搜视频 + 误报记忆降权 | 规格就绪 |
 | M5 | 指挥中心前台：检索首屏 / 任务时间线 / 场景包工作台 / 地图-时间轴双视图 + 双语 | 规格就绪 + 界面设计原型 |
@@ -185,18 +156,23 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：11 �
 
 ### M3 当前能力与已知边界（诚实登记）
 
-**已实现**：账号口令（scrypt）+ JWT 会话（HttpOnly Cookie，改密/停用即失效）、租户隔离（跨租户一律 404、与不存在不可区分）、
-平台管理员 / 租户管理员 / 成员三种角色、API Key 签发（完整值仅一次）- 吊销 - 用量 - 审计、视频上传（ffprobe 解码实测体检，不可解析不登记）、
-任务队列（scan 零 token / analyze 全流程）与子进程执行、阶段进度（引擎写 JSONL，平台不推断）、取消、超时、
-重启后孤儿任务如实置失败、受权媒体（单段 Range 206，逐帧与跳时刻的前提）、产物下载白名单、
-场景包与双速可观测（租户范围）、模型配置（系统默认 / 用户自有 / 本机网关三级解析 + 连通性自测 + 可用模型拉取）、
-平台级双语（含语言协商 `?lang=` > `Accept-Language` > 用户 > 租户 > 默认，缺翻数 0）、审计（追加式）、
+**已实现**：账号口令（scrypt）+ JWT 会话（HttpOnly Cookie，改密/停用即失效）、
+平台管理员 / 租户管理员 / 成员三种角色、**用户级内容隔离（同租户成员也互不可见，跨用户一律 404）**、
+API Key 签发（完整值仅一次）- 吊销 - 用量 - 审计、**游客一次性令牌**（管理员签发、单次兑换、可过期/吊销，独立工作区）、
+视频上传（ffprobe 解码实测体检，不可解析不登记）、任务队列（scan 零 token / analyze 全流程）与子进程执行、
+阶段进度（引擎写 JSONL，平台不推断）、取消、超时、重启后孤儿任务如实置失败、
+受权媒体（单段 Range 206，逐帧与跳时刻的前提）、产物下载白名单、
+场景包与双速可观测（用户范围）、**多模型档案**（一个账号多份、多厂家并存、任务/对话按次选择）、
+**多模态测试门禁**（快/强模型都通过带图测试才允许 analyze，改配置即失效）、
+**逐笔 token 台账**（每次模型调用含失败与缓存命中；失败任务也保留已发生用量）、
+平台级双语（含语言协商 `?lang=` > `Accept-Language` > 用户 > 租户 > 默认，缺翻数 0）、审计（追加式）。
 
 **尚未完成 / 边界**：
 - **对象存储与 docker compose 未做**：本机形态是 SQLite（WAL）+ 本地文件系统（`var/`），一键起栈是"一条命令"而非容器编排。
 - **通知/推送未做**：任务状态只能轮询（003 spec 已把推送列为 M5 之后）。
-- **SSO / 邮件邀请 / 密码找回未做**：邀请码目前就是租户 id（可作为"加入既有租户"的凭据），没有独立的邀请码管理。
-- **配额只做限制与计量，不做结算**：`call_quota = 0` 表示不限；调用次数来自产物里的预算账簿，非逐次实时计量。
+- **邮件未接入**：注册只要求用户名+密码（姓名/组织可选），不发送验证邮件，也没有密码找回；SSO 同样未做。
+- **通用开放世界分析未做**：`concern` 可以留空，但管线仍受交通场景包约束；"任意视频自由理解/描述"不在本轮。
+- **配额只做限制与计量，不做结算**：`call_quota = 0` 表示不限；逐笔台账已可用，但计费结算未实现。
 - **长视频（>10min）与并发排队策略**：单租户并发上限未做，执行位由 `PANOPTES_TASK_CONCURRENCY` 控制。
 - **产物语言**：报告与观影包的语言在**提交时**确定（`--lang`）。用中文跑的任务在英文界面里打开时，
   页面会如实标注"产物文字是中文，界面是英文"，不重跑、不假翻译。

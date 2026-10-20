@@ -43,11 +43,77 @@ class PlatformSettings:
 
     # -- 服务 --
     host: str = field(default_factory=lambda: os.environ.get("PANOPTES_HOST", "127.0.0.1"))
-    port: int = field(default_factory=lambda: _env_int("PANOPTES_PORT", 8080))
+    port: int = field(default_factory=lambda: _env_int("PANOPTES_PORT", 18898))
 
-    # -- 令牌 --
+    # -- 关系库（003 收口）：默认 SQLite（开发/测试）；compose 走 PostgreSQL --
+    #: `postgresql://user:pass@host:5432/db`；空 = `var/platform.db`（SQLite WAL）。
+    db_url: str = field(default_factory=lambda: os.environ.get("PANOPTES_DB_URL", "").strip())
+
+    # -- 对象存储（003 收口）：local（开发/测试）| s3（MinIO/S3/OSS）--
+    storage_backend: str = field(default_factory=lambda: os.environ.get("PANOPTES_STORAGE_BACKEND", "local").strip().lower())
+    s3_endpoint: str = field(default_factory=lambda: os.environ.get("PANOPTES_S3_ENDPOINT", "").strip())
+    s3_bucket: str = field(default_factory=lambda: os.environ.get("PANOPTES_S3_BUCKET", "panoptes").strip())
+    s3_access_key: str = field(default_factory=lambda: os.environ.get("PANOPTES_S3_ACCESS_KEY", "").strip())
+    s3_secret_key: str = field(default_factory=lambda: os.environ.get("PANOPTES_S3_SECRET_KEY", "").strip())
+    s3_region: str = field(default_factory=lambda: os.environ.get("PANOPTES_S3_REGION", "us-east-1").strip())
+    s3_secure: bool = field(default_factory=lambda: _env_bool("PANOPTES_S3_SECURE", False))
+    s3_path_style: bool = field(default_factory=lambda: _env_bool("PANOPTES_S3_PATH_STYLE", True))
+
+    # -- 限流 / 并发 / 保留（FR-046：全部环境变量可调）--
+    rate_limit_per_min: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_RATE_LIMIT_PER_MIN", 60)))
+    rate_limit_burst: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_RATE_LIMIT_BURST", 10)))
+    #: 多 API 副本共享令牌桶；空 = 进程内内存（单副本）。compose 默认接 Redis。
+    redis_url: str = field(default_factory=lambda: os.environ.get("PANOPTES_REDIS_URL", "").strip())
+    tenant_concurrency: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_TENANT_CONCURRENCY", 2)))
+    #: 0 = 不自动清理（保持现有行为）；正数 = 终态任务保留天数
+    retention_days: int = field(default_factory=lambda: max(0, _env_int("PANOPTES_RETENTION_DAYS", 0)))
+    video_retention_days: int = field(default_factory=lambda: max(0, _env_int("PANOPTES_VIDEO_RETENTION_DAYS", 0)))
+
+    # -- 执行模式：1 = 进程内 worker（开发）；0 = 独立 worker 进程（compose）--
+    embedded_worker: bool = field(default_factory=lambda: _env_bool("PANOPTES_EMBEDDED_WORKER", True))
+    #: 任务结束后是否保留本地 scratch（对象存储成为真值后可由 GC 清理）
+    keep_local_artifacts: bool = field(default_factory=lambda: _env_bool("PANOPTES_KEEP_LOCAL_ARTIFACTS", True))
+
+    # -- 令牌 / 会话 Cookie --
     token_ttl_hours: int = field(default_factory=lambda: _env_int("PANOPTES_TOKEN_TTL_HOURS", 72))
     cookie_name: str = "panoptes_session"
+    #: auto = 请求是 HTTPS（含反代 X-Forwarded-Proto）时加 Secure；always/never 供特殊部署强制。
+    cookie_secure: str = field(default_factory=lambda: (os.environ.get(
+        "PANOPTES_COOKIE_SECURE", "auto").strip().lower() or "auto"))
+
+    # -- 登录暴力破解防护 --
+    #: 同一 IP 每分钟最多尝试次数（令牌桶，先于口令校验）。
+    login_rate_per_min: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_LOGIN_RATE_PER_MIN", 20)))
+    login_rate_burst: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_LOGIN_RATE_BURST", 10)))
+    #: 同一账号在窗口内的失败次数上限；达到后即使口令正确也暂时拒绝（DB 审计计数，跨进程有效）。
+    login_max_failures: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_LOGIN_MAX_FAILURES", 8)))
+    login_window_s: int = field(default_factory=lambda: max(60, _env_int(
+        "PANOPTES_LOGIN_WINDOW_S", 900)))
+
+    # -- 模型端点安全 --
+    #: 生产必须为 0：只允许 HTTPS 模型端点（自签名内网网关可显式打开）。
+    allow_insecure_model_urls: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_ALLOW_INSECURE_MODEL_URLS", True))
+    #: 生产必须为 0：拒绝指向 localhost/私网/链路本地的模型端点（SSRF 防护）。
+    allow_local_model_urls: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_ALLOW_LOCAL_MODEL_URLS", True))
+    #: 逗号分隔的域名后缀白名单；为空 = 允许任意公网域名（仍做私网/IP 检查）。
+    model_url_allowed_hosts: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_MODEL_URL_ALLOWED_HOSTS", "").strip())
+
+    # -- 运行时环境标识（production 会启用默认口令/不安全配置的 fail-fast）--
+    environment: str = field(default_factory=lambda: (os.environ.get(
+        "PANOPTES_ENV", "development").strip().lower() or "development"))
+    #: 只有确认请求来自可信反代（compose 的 Caddy）时才信任 X-Forwarded-For/Proto；
+    #: 直连暴露时打开它会让客户端伪造来源 IP/协议。
+    trust_proxy_headers: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_TRUST_PROXY_HEADERS", False))
+    #: 是否公开 `/docs` 内部文档；默认关闭，生产只保留 OpenAPI（`/api/docs`）。
+    expose_internal_docs: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_EXPOSE_INTERNAL_DOCS", False))
 
     # -- 上传与执行 --
     max_upload_mb: int = field(default_factory=lambda: _env_int("PANOPTES_MAX_UPLOAD_MB", 512))
@@ -63,6 +129,20 @@ class PlatformSettings:
     gateway_base_url: str = field(default_factory=lambda: os.environ.get("PANOPTES_GATEWAY_BASE_URL", "").strip())
     gateway_api_key: str = field(default_factory=lambda: os.environ.get("PANOPTES_GATEWAY_API_KEY", "").strip())
 
+    # -- openjiuwen ReAct 对话运行时 --
+    # auto = SDK 可用就走 ReAct，不可用如实回退单次回答；off = 完全关闭（测试/离线部署）。
+    agent_runtime: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_AGENT_RUNTIME", "auto").strip().lower() or "auto")
+    agent_max_iterations: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_MAX_ITERATIONS", 6)))
+    agent_timeout_s: int = field(default_factory=lambda: max(5, _env_int(
+        "PANOPTES_AGENT_TIMEOUT_S", 40)))
+    agent_concurrency: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_CONCURRENCY", 2)))
+    #: 默认校验模型网关 TLS 证书；仅在明确的自签名内网网关场景下才允许关闭。
+    agent_verify_ssl: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_VERIFY_SSL", True))
+
     # -- 引导管理员 --
     #: 用户名/口令默认值**仅用于本机首次引导**；生产部署必须用环境变量覆盖。
     #: 库中已存在该用户后，这两个值不再有任何作用（不会重置口令）。
@@ -76,6 +156,11 @@ class PlatformSettings:
     default_lang: str = field(default_factory=lambda: os.environ.get("PANOPTES_DEFAULT_LANG", "zh"))
 
     # -- 派生路径 --
+    @property
+    def db_target(self) -> Path | str:
+        """`Database` 的连接目标：`PANOPTES_DB_URL` 优先，否则本地 SQLite 文件。"""
+        return self.db_url or self.db_path
+
     @property
     def db_path(self) -> Path:
         return self.var_dir / "platform.db"
@@ -101,6 +186,21 @@ class PlatformSettings:
         return self.var_dir / "uploads"
 
     @property
+    def objects_dir(self) -> Path:
+        """LocalStorage 的对象根（`var/objects/`；S3 模式不使用）。"""
+        return self.var_dir / "objects"
+
+    @property
+    def media_key_path(self) -> Path:
+        """**媒体签名密钥**（短时媒体 token 的 HMAC）。
+
+        与会话密钥 `jwt.key`、凭证密钥 `secret.key` 三者分离：轮换任何一个都不牵连其余两个。
+        媒体链接是"可撤销的短时授权"，而 JWT 是登录态、secret.key 是静态加密——
+        混用会把三种泄露面焊在一起。
+        """
+        return self.var_dir / "media.key"
+
+    @property
     def runs_dir(self) -> Path:
         return self.var_dir / "tasks"
 
@@ -109,20 +209,16 @@ class PlatformSettings:
         return self.var_dir / "progress"
 
     def ensure_dirs(self) -> None:
-        for d in (self.var_dir, self.uploads_dir, self.runs_dir, self.progress_dir):
+        for d in (self.var_dir, self.uploads_dir, self.runs_dir, self.progress_dir, self.objects_dir):
             d.mkdir(parents=True, exist_ok=True)
 
-    # -- 密钥 --
-    def jwt_secret(self) -> bytes:
-        """JWT 签名密钥：由 `var/jwt.key` 派生，不存在则生成（0600）。
-
-        不硬编码、不进仓库：签名密钥一旦泄露，任何人都能伪造任意租户的令牌。
+    def _load_or_create_key(self, path: Path) -> bytes:
+        """读取/生成独立的 32 字节密钥（base64 文本、0600）。
 
         **为什么存 base64 文本**：密钥是随机字节，直接落盘再读回时任何"顺手 strip 一下"
         都会改变它（尾部恰好是空白字节时），导致"签发的令牌自己验不过"。
         编码成文本就没有这个歧义（实测踩到过：登录成功、下一个请求 401）。
         """
-        path = self.jwt_key_path
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             raw = path.read_text(encoding="ascii").strip()
@@ -134,6 +230,18 @@ class PlatformSettings:
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(base64.b64encode(raw).decode("ascii"))
         return raw
+
+    # -- 密钥 --
+    def jwt_secret(self) -> bytes:
+        """JWT 签名密钥：由 `var/jwt.key` 派生，不存在则生成（0600）。
+
+        不硬编码、不进仓库：签名密钥一旦泄露，任何人都能伪造任意租户的令牌。
+        """
+        return self._load_or_create_key(self.jwt_key_path)
+
+    def media_secret(self) -> bytes:
+        """媒体签名密钥（`var/media.key`）。独立于 jwt/secret 两把密钥。"""
+        return self._load_or_create_key(self.media_key_path)
 
     def insecure_default_admin(self) -> bool:
         """是否仍在用默认引导口令（用于在界面上如实提示，而不是假装安全）。"""

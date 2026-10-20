@@ -71,3 +71,58 @@ def range_response(path: Path, range_header: str = "", *, extra_headers: dict | 
                 yield chunk
 
     return StreamingResponse(iterator(), status_code=status, headers=headers)
+
+
+def parse_range(range_header: str, size: int) -> tuple[int, int, int] | None:
+    """解析单段 Range → `(start, end, status)`；越界返回 None（调用方回 416）。
+
+    支持 `bytes=start-end` / `bytes=start-` / `bytes=-suffix`。多段按规范忽略（回整文件）。
+    """
+    match = RANGE_RE.match((range_header or "").strip()) if range_header else None
+    if not match:
+        return 0, size - 1, 200
+    start_s, end_s = match.group(1), match.group(2)
+    start, end = 0, size - 1
+    if start_s == "" and end_s:
+        start = max(0, size - int(end_s))
+    elif start_s:
+        start = int(start_s)
+        end = min(int(end_s), size - 1) if end_s else size - 1
+    if start >= size or start > end:
+        return None
+    return start, end, 206
+
+
+def storage_range_response(backend, key: str, range_header: str = "", *, content_type: str = "",
+                           scope: tuple[str, str] | None = None,
+                           extra_headers: dict | None = None) -> Response:
+    """对象存储的单段 Range（200 / 206 / 416）；与本地实现同一套语义。"""
+    from .storage import StorageError
+
+    meta = backend.head(key, scope=scope)
+    if not meta:
+        raise StorageError("not_found")
+    size = int(meta.get("size_bytes") or 0)
+    parsed = parse_range(range_header, size) if size > 0 else None
+    if parsed is None:
+        return Response(
+            status_code=416,
+            headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes",
+                     "Content-Length": "0"},
+        )
+    start, end, status = parsed
+    length = end - start + 1
+    ctype = content_type or meta.get("content_type") or "application/octet-stream"
+    headers = {
+        "Content-Type": ctype,
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(length),
+        "Cache-Control": "private, max-age=0, no-store",
+    }
+    if status == 206:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    headers.update(extra_headers or {})
+    return StreamingResponse(
+        backend.open_range(key, start, end, scope=scope),
+        status_code=status, headers=headers,
+    )

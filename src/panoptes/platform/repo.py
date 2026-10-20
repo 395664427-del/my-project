@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from .db import Database, loads, now_iso, row_to_dict
+from .db import Database, loads, now_iso, now_iso_us, row_to_dict
 from .security import gen_id, hash_api_key, hash_password
 
 # ---------------------------------------------------------------------------
@@ -49,7 +49,7 @@ def list_tenants(db: Database) -> list[dict]:
     rows = db.query("""
         SELECT t.*,
                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id) AS user_count,
-               (SELECT COUNT(*) FROM tasks k WHERE k.tenant_id = t.id) AS task_count
+               (SELECT COUNT(*) FROM tasks k WHERE k.tenant_id = t.id AND k.deleted_at IS NULL) AS task_count
         FROM tenants t ORDER BY t.created_at
     """)
     return [dict(r) for r in rows]
@@ -57,10 +57,13 @@ def list_tenants(db: Database) -> list[dict]:
 
 def update_tenant(db: Database, tenant_id: str, patch: dict) -> dict | None:
     fields, params = [], []
-    for key in ("name", "default_lang", "call_quota", "enabled"):
+    numeric = {"enabled", "call_quota", "max_running_tasks", "retention_days",
+               "video_retention_days"}
+    for key in ("name", "default_lang", "call_quota", "enabled", "max_running_tasks",
+                "retention_days", "video_retention_days"):
         if key in patch and patch[key] is not None:
             fields.append(f"{key} = ?")
-            params.append(int(patch[key]) if key in ("enabled", "call_quota") else patch[key])
+            params.append(int(patch[key]) if key in numeric else patch[key])
     if not fields:
         return get_tenant(db, tenant_id)
     params.append(tenant_id)
@@ -90,13 +93,13 @@ def get_user(db: Database, user_id: str) -> dict | None:
 def list_users(db: Database, tenant_id: str | None = None) -> list[dict]:
     if tenant_id:
         rows = db.query("""SELECT u.*, t.name AS tenant_name,
-                                  (SELECT COUNT(*) FROM tasks k WHERE k.user_id = u.id) AS task_count,
+                                  (SELECT COUNT(*) FROM tasks k WHERE k.user_id = u.id AND k.deleted_at IS NULL) AS task_count,
                                   (SELECT scope FROM model_configs m WHERE m.scope='user' AND m.owner_id=u.id) AS user_cfg_scope
                            FROM users u JOIN tenants t ON t.id = u.tenant_id
                            WHERE u.tenant_id = ? ORDER BY u.created_at""", (tenant_id,))
     else:
         rows = db.query("""SELECT u.*, t.name AS tenant_name,
-                                  (SELECT COUNT(*) FROM tasks k WHERE k.user_id = u.id) AS task_count,
+                                  (SELECT COUNT(*) FROM tasks k WHERE k.user_id = u.id AND k.deleted_at IS NULL) AS task_count,
                                   (SELECT scope FROM model_configs m WHERE m.scope='user' AND m.owner_id=u.id) AS user_cfg_scope
                            FROM users u JOIN tenants t ON t.id = u.tenant_id
                            ORDER BY u.created_at""")
@@ -167,19 +170,26 @@ def count_active_platform_admins(db: Database) -> int:
 # API Key
 # ---------------------------------------------------------------------------
 def create_api_key(db: Database, *, tenant_id: str, user_id: str, label: str,
-                   prefix: str, digest: str) -> dict:
+                   prefix: str, digest: str, rate_limit_per_min: int = 0) -> dict:
     key_id = gen_id("k_")
     with db.tx() as cur:
         cur.execute(
-            "INSERT INTO api_keys (id, tenant_id, user_id, label, prefix, key_hash, created_at, calls)"
-            " VALUES (?,?,?,?,?,?,?,0)",
-            (key_id, tenant_id, user_id, label, prefix, digest, now_iso()),
+            "INSERT INTO api_keys (id, tenant_id, user_id, label, prefix, key_hash, created_at,"
+            " calls, rate_limit_per_min) VALUES (?,?,?,?,?,?,?,0,?)",
+            (key_id, tenant_id, user_id, label, prefix, digest, now_iso(),
+             max(0, int(rate_limit_per_min))),
         )
     return row_to_dict(db.one("SELECT * FROM api_keys WHERE id = ?", (key_id,)))
 
 
-def list_api_keys(db: Database, tenant_id: str) -> list[dict]:
-    rows = db.query("SELECT * FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC", (tenant_id,))
+def list_api_keys(db: Database, tenant_id: str, user_id: str | None = None) -> list[dict]:
+    sql = "SELECT * FROM api_keys WHERE tenant_id = ?"
+    params: tuple = (tenant_id,)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    sql += " ORDER BY created_at DESC"
+    rows = db.query(sql, params)
     return [dict(r) for r in rows]
 
 
@@ -187,8 +197,14 @@ def find_api_key(db: Database, full_key: str) -> dict | None:
     return row_to_dict(db.one("SELECT * FROM api_keys WHERE key_hash = ?", (hash_api_key(full_key),))) or None
 
 
-def revoke_api_key(db: Database, tenant_id: str, key_id: str) -> dict | None:
-    row = db.one("SELECT * FROM api_keys WHERE id = ? AND tenant_id = ?", (key_id, tenant_id))
+def revoke_api_key(db: Database, tenant_id: str, key_id: str,
+                   user_id: str | None = None) -> dict | None:
+    sql = "SELECT * FROM api_keys WHERE id = ? AND tenant_id = ?"
+    params: tuple = (key_id, tenant_id)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    row = db.one(sql, params)
     if not row:
         return None
     if not row["revoked_at"]:
@@ -206,12 +222,48 @@ def touch_api_key(db: Database, key_id: str) -> None:
 # ---------------------------------------------------------------------------
 # 模型配置
 # ---------------------------------------------------------------------------
+def _profile_dict(row) -> dict | None:
+    if not row:
+        return None
+    d = dict(row)
+    d["models"] = loads(d.pop("models_json", "[]"), [])
+    d["tested_models"] = loads(d.pop("tested_models_json", "[]"), [])
+    return d
+
+
+def list_model_profiles(db: Database, scope: str, owner_id: str = "") -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM model_profiles WHERE scope = ? AND owner_id = ?"
+        " ORDER BY is_default DESC, created_at DESC", (scope, owner_id))
+    return [p for p in (_profile_dict(r) for r in rows) if p]
+
+
+def get_model_profile(db: Database, profile_id: str) -> dict | None:
+    if not profile_id:
+        return None
+    return _profile_dict(db.one("SELECT * FROM model_profiles WHERE id = ?", (profile_id,)))
+
+
+def get_default_model_profile(db: Database, scope: str, owner_id: str = "") -> dict | None:
+    return _profile_dict(db.one(
+        "SELECT * FROM model_profiles WHERE scope = ? AND owner_id = ? AND is_default = 1",
+        (scope, owner_id)))
+
+
 def get_model_config(db: Database, scope: str, owner_id: str = "") -> dict | None:
+    """向后兼容：返回该作用域的**默认档案**（旧接口语义）。"""
+    profile = get_default_model_profile(db, scope, owner_id)
+    if profile:
+        return profile
+    # 理论上迁移已复制；保留旧表回退，保证刚升级且迁移被跳过的库仍可读。
     row = db.one("SELECT * FROM model_configs WHERE scope = ? AND owner_id = ?", (scope, owner_id))
     if not row:
         return None
     d = dict(row)
     d["models"] = loads(d.pop("models_json", "[]"), [])
+    d["vision_ok"] = False
+    d["tested_models"] = []
+    d["is_default"] = True
     return d
 
 
@@ -234,12 +286,14 @@ def _archive_config(db: Database, existing: dict, *, reason: str) -> None:
              existing.get("fast_model", ""), existing.get("strong_model", ""),
              existing.get("updated_at") or now_iso(), existing.get("updated_by", ""), reason),
         )
-        # 只留最近 N 份（按时间倒序保留）——历史是"后悔药"，不是审计档案
+        # 只留最近 N 份（按时间倒序保留）。用 NOT IN + LIMIT 而不是 SQLite 的
+        # `LIMIT -1 OFFSET ?`，两种方言都支持。
         cur.execute(
-            "DELETE FROM model_config_history WHERE id IN ("
+            "DELETE FROM model_config_history WHERE scope = ? AND owner_id = ? AND id NOT IN ("
             " SELECT id FROM model_config_history WHERE scope = ? AND owner_id = ?"
-            " ORDER BY saved_at DESC, id DESC LIMIT -1 OFFSET ?)",
-            (existing.get("scope", ""), existing.get("owner_id", ""), CONFIG_HISTORY_KEEP),
+            " ORDER BY saved_at DESC, id DESC LIMIT ?)",
+            (existing.get("scope", ""), existing.get("owner_id", ""),
+             existing.get("scope", ""), existing.get("owner_id", ""), CONFIG_HISTORY_KEEP),
         )
 
 
@@ -251,36 +305,118 @@ def _config_materially_changed(old: dict, new: dict) -> bool:
     return list(old.get("models") or []) != list(new.get("models") or [])
 
 
+def save_model_profile(db: Database, *, profile_id: str = "", scope: str, owner_id: str = "",
+                       name: str = "", preset: str, label: str, kind: str, base_url: str,
+                       api_key_enc: str, api_key_hint: str, models: list[str],
+                       fast_model: str, strong_model: str, vision: bool = True,
+                       updated_by: str = "") -> dict:
+    """新建或更新一份档案。
+
+    **验证状态与内容绑定**：base_url / 密钥 / 快强模型 / 模型清单任一变化，`vision_ok`
+    立即归零。这样"测试通过后又改网关"不会留下一个看起来已验证、实际没测过的档案。
+    """
+    existing = None
+    if profile_id:
+        candidate = get_model_profile(db, profile_id)
+        if candidate and candidate.get("scope") == scope and candidate.get("owner_id", "") == owner_id:
+            existing = candidate
+        else:
+            raise ValueError("profile_not_found")
+
+    # api_key 留空 = 沿用旧密文（界面不回显密钥）
+    if not api_key_enc and existing:
+        api_key_enc = existing.get("api_key_enc", "")
+        api_key_hint = existing.get("api_key_hint", "")
+
+    now = now_iso()
+    changed = True
+    if existing:
+        changed = _config_materially_changed(existing, {
+            "base_url": base_url, "api_key_enc": api_key_enc, "fast_model": fast_model,
+            "strong_model": strong_model, "preset": preset, "models": models,
+        })
+        if changed:
+            _archive_config(db, existing, reason="覆盖旧档案时自动留存")
+
+    if existing:
+        with db.tx() as cur:
+            if changed:
+                cur.execute(
+                    "UPDATE model_profiles SET name=?, preset=?, label=?, kind=?, base_url=?,"
+                    " api_key_enc=?, api_key_hint=?, models_json=?, fast_model=?, strong_model=?,"
+                    " vision=?, vision_ok=0, tested_at='', tested_models_json='[]',"
+                    " tested_fingerprint='', updated_at=?, updated_by=?, enabled=1 WHERE id=?",
+                    (name, preset, label, kind, base_url, api_key_enc, api_key_hint,
+                     json.dumps(list(models), ensure_ascii=False), fast_model, strong_model,
+                     int(bool(vision)), now, updated_by, existing["id"]),
+                )
+            else:
+                cur.execute(
+                    "UPDATE model_profiles SET name=?, label=?, kind=?, vision=?, updated_at=?,"
+                    " updated_by=?, enabled=1 WHERE id=?",
+                    (name, label, kind, int(bool(vision)), now, updated_by, existing["id"]),
+                )
+        return get_model_profile(db, existing["id"]) or {}
+
+    pid = gen_id("mp_")
+    has_default = get_default_model_profile(db, scope, owner_id) is not None
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO model_profiles (id, scope, owner_id, name, preset, label, kind, base_url,"
+            " api_key_enc, api_key_hint, models_json, fast_model, strong_model, vision, vision_ok,"
+            " enabled, is_default, created_at, updated_at, updated_by)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,1,?,?,?,?)",
+            (pid, scope, owner_id, name or label or preset, preset, label, kind, base_url,
+             api_key_enc, api_key_hint, json.dumps(list(models), ensure_ascii=False),
+             fast_model, strong_model, int(bool(vision)), 0 if has_default else 1,
+             now, now, updated_by),
+        )
+    return get_model_profile(db, pid) or {}
+
+
+def set_default_model_profile(db: Database, profile_id: str) -> dict | None:
+    profile = get_model_profile(db, profile_id)
+    if not profile:
+        return None
+    with db.tx() as cur:
+        cur.execute("UPDATE model_profiles SET is_default = 0 WHERE scope = ? AND owner_id = ?",
+                    (profile["scope"], profile.get("owner_id", "")))
+        cur.execute("UPDATE model_profiles SET is_default = 1 WHERE id = ?", (profile_id,))
+    return get_model_profile(db, profile_id)
+
+
+def mark_model_profile_tested(db: Database, profile_id: str, *, vision_ok: bool,
+                              tested_models: list[str], fingerprint: str) -> dict | None:
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE model_profiles SET vision_ok=?, tested_at=?, tested_models_json=?,"
+            " tested_fingerprint=? WHERE id=?",
+            (1 if vision_ok else 0, now_iso() if vision_ok else "",
+             json.dumps(list(tested_models), ensure_ascii=False),
+             fingerprint if vision_ok else "", profile_id),
+        )
+    return get_model_profile(db, profile_id)
+
+
+def delete_model_profile(db: Database, profile_id: str) -> bool:
+    with db.tx() as cur:
+        cur.execute("DELETE FROM model_profiles WHERE id = ?", (profile_id,))
+        return cur.rowcount > 0
+
+
 def upsert_model_config(db: Database, *, scope: str, owner_id: str = "", preset: str, label: str,
                         kind: str, base_url: str, api_key_enc: str, api_key_hint: str,
                         models: list[str], fast_model: str, strong_model: str,
                         vision: bool = True, updated_by: str = "") -> dict:
-    existing = get_model_config(db, scope, owner_id)
-    now = now_iso()
-    if existing:
-        candidate = {"base_url": base_url, "api_key_enc": api_key_enc, "fast_model": fast_model,
-                     "strong_model": strong_model, "preset": preset, "models": models}
-        if _config_materially_changed(existing, candidate):
-            _archive_config(db, existing, reason="覆盖旧配置时自动留存")
-    values = (preset, label, kind, base_url, api_key_enc, api_key_hint,
-              json.dumps(list(models), ensure_ascii=False), fast_model, strong_model,
-              int(bool(vision)), now, updated_by)
-    with db.tx() as cur:
-        if existing:
-            cur.execute(
-                "UPDATE model_configs SET preset=?, label=?, kind=?, base_url=?, api_key_enc=?,"
-                " api_key_hint=?, models_json=?, fast_model=?, strong_model=?, vision=?,"
-                " updated_at=?, updated_by=?, enabled=1 WHERE scope=? AND owner_id=?",
-                values + (scope, owner_id),
-            )
-        else:
-            cur.execute(
-                "INSERT INTO model_configs (preset, label, kind, base_url, api_key_enc, api_key_hint,"
-                " models_json, fast_model, strong_model, vision, updated_at, updated_by, enabled,"
-                " scope, owner_id, id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
-                values + (scope, owner_id, gen_id("mc_")),
-            )
-    return get_model_config(db, scope, owner_id) or {}
+    """旧接口的兼容实现：写入该作用域的默认档案（没有就新建）。"""
+    existing = get_default_model_profile(db, scope, owner_id)
+    return save_model_profile(
+        db, profile_id=(existing or {}).get("id", ""), scope=scope, owner_id=owner_id,
+        name=(existing or {}).get("name") or label or "默认", preset=preset, label=label,
+        kind=kind, base_url=base_url, api_key_enc=api_key_enc, api_key_hint=api_key_hint,
+        models=models, fast_model=fast_model, strong_model=strong_model, vision=vision,
+        updated_by=updated_by,
+    )
 
 
 def list_config_history(db: Database, scope: str, owner_id: str = "", *, limit: int = 10) -> list[dict]:
@@ -320,41 +456,56 @@ def get_config_history_entry(db: Database, scope: str, owner_id: str, entry_id: 
 
 
 def delete_model_config(db: Database, scope: str, owner_id: str = "") -> bool:
+    """旧接口语义：清除该作用域的全部档案（历史版本保留）。"""
     with db.tx() as cur:
+        cur.execute("DELETE FROM model_profiles WHERE scope = ? AND owner_id = ?", (scope, owner_id))
+        removed = cur.rowcount
         cur.execute("DELETE FROM model_configs WHERE scope = ? AND owner_id = ?", (scope, owner_id))
-        return cur.rowcount > 0
+        return removed > 0
 
 
 # ---------------------------------------------------------------------------
 # 视频资产
 # ---------------------------------------------------------------------------
 def create_video(db: Database, *, tenant_id: str, user_id: str, name: str, rel_path: str,
-                 size_bytes: int, probe: dict, notes: list[str] | None = None) -> dict:
-    video_id = gen_id("v_")
+                 size_bytes: int, probe: dict, notes: list[str] | None = None,
+                 video_id: str = "", storage_key: str = "", sha256: str = "") -> dict:
+    video_id = video_id or gen_id("v_")
     with db.tx() as cur:
         cur.execute(
-            "INSERT INTO videos (id, tenant_id, user_id, name, rel_path, size_bytes, duration_s, fps,"
-            " width, height, n_frames, notes_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO videos (id, tenant_id, user_id, name, rel_path, size_bytes, duration_s,"
+            " fps, width, height, n_frames, notes_json, storage_key, sha256, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (video_id, tenant_id, user_id, name, rel_path, int(size_bytes),
              float(probe.get("duration_s") or 0), float(probe.get("fps") or 0),
              int(probe.get("width") or 0), int(probe.get("height") or 0),
              int(probe.get("n_frames") or 0),
-             json.dumps(notes or [], ensure_ascii=False), now_iso()),
+             json.dumps(notes or [], ensure_ascii=False), storage_key, sha256, now_iso()),
         )
     return get_video(db, tenant_id, video_id) or {}
 
 
-def get_video(db: Database, tenant_id: str, video_id: str) -> dict | None:
-    row = db.one("SELECT * FROM videos WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL",
-                 (video_id, tenant_id))
-    return row_to_dict(row) or None
+def get_video(db: Database, tenant_id: str, video_id: str, user_id: str | None = None) -> dict | None:
+    """`user_id` 非空时按所有者收窄（007 用户级隔离）；内部任务执行可省略。"""
+    sql = "SELECT * FROM videos WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL"
+    params: tuple = (video_id, tenant_id)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    return row_to_dict(db.one(sql, params)) or None
 
 
-def list_videos(db: Database, tenant_id: str) -> list[dict]:
-    rows = db.query("""
-        SELECT v.*, (SELECT COUNT(*) FROM tasks k WHERE k.video_id = v.id) AS task_count
-        FROM videos v WHERE v.tenant_id = ? AND v.deleted_at IS NULL ORDER BY v.created_at DESC
-    """, (tenant_id,))
+def list_videos(db: Database, tenant_id: str, user_id: str | None = None) -> list[dict]:
+    sql = """
+        SELECT v.*, (SELECT COUNT(*) FROM tasks k WHERE k.video_id = v.id AND k.deleted_at IS NULL) AS task_count
+        FROM videos v WHERE v.tenant_id = ? AND v.deleted_at IS NULL
+    """
+    params: tuple = (tenant_id,)
+    if user_id is not None:
+        sql += " AND v.user_id = ?"
+        params += (user_id,)
+    sql += " ORDER BY v.created_at DESC"
+    rows = db.query(sql, params)
     out = []
     for r in rows:
         d = dict(r)
@@ -363,11 +514,36 @@ def list_videos(db: Database, tenant_id: str) -> list[dict]:
     return out
 
 
-def soft_delete_video(db: Database, tenant_id: str, video_id: str) -> bool:
+def soft_delete_video(db: Database, tenant_id: str, video_id: str, user_id: str | None = None) -> bool:
+    sql = "UPDATE videos SET deleted_at = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL"
+    params: tuple = (now_iso(), video_id, tenant_id)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
     with db.tx() as cur:
-        cur.execute("UPDATE videos SET deleted_at = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL",
-                    (now_iso(), video_id, tenant_id))
+        cur.execute(sql, params)
         return cur.rowcount > 0
+
+
+def set_video_path(db: Database, video_id: str, rel_path: str, *, sha256: str = "") -> None:
+    with db.tx() as cur:
+        if sha256:
+            cur.execute("UPDATE videos SET rel_path = ?, sha256 = ? WHERE id = ?",
+                        (rel_path, sha256, video_id))
+        else:
+            cur.execute("UPDATE videos SET rel_path = ? WHERE id = ?", (rel_path, video_id))
+
+
+def update_video_storage(db: Database, video_id: str, *, storage_key: str, sha256: str) -> None:
+    with db.tx() as cur:
+        cur.execute("UPDATE videos SET storage_key = ?, sha256 = ? WHERE id = ?",
+                    (storage_key, sha256, video_id))
+
+
+def list_videos_all(db: Database) -> list[dict]:
+    """跨租户列出视频（**仅供迁移/GC 命令**；接口层不得调用）。"""
+    return [dict(r) for r in db.query("SELECT * FROM videos WHERE deleted_at IS NULL")]
+
 
 
 # ---------------------------------------------------------------------------
@@ -375,32 +551,77 @@ def soft_delete_video(db: Database, tenant_id: str, video_id: str) -> bool:
 # ---------------------------------------------------------------------------
 def create_task(db: Database, *, tenant_id: str, user_id: str, video_id: str, mode: str,
                 concern: str, pack: str, strictness: str, lang: str,
-                model_source: str, model_label: str, model_fast: str, model_strong: str) -> dict:
+                model_source: str, model_label: str, model_fast: str, model_strong: str,
+                model_profile_id: str = "", idempotency_key: str = "",
+                dedupe_hash: str = "") -> dict:
     task_id = gen_id("task_")
     with db.tx() as cur:
         cur.execute(
             "INSERT INTO tasks (id, tenant_id, user_id, video_id, mode, concern, pack, strictness, lang,"
-            " status, model_source, model_label, model_fast, model_strong, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?)",
+            " status, model_source, model_label, model_profile_id, model_fast, model_strong,"
+            " idempotency_key, dedupe_hash, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?)",
             (task_id, tenant_id, user_id, video_id, mode, concern, pack, strictness, lang,
-             model_source, model_label, model_fast, model_strong, now_iso()),
+             model_source, model_label, model_profile_id, model_fast, model_strong,
+             idempotency_key, dedupe_hash, now_iso()),
         )
-    return get_task(db, tenant_id, task_id) or {}
+    return get_task(db, tenant_id, task_id, user_id=user_id) or {}
 
 
-def get_task(db: Database, tenant_id: str, task_id: str) -> dict | None:
-    return row_to_dict(db.one("SELECT * FROM tasks WHERE id = ? AND tenant_id = ?", (task_id, tenant_id))) or None
+def get_task(db: Database, tenant_id: str, task_id: str, user_id: str | None = None,
+             *, include_deleted: bool = False) -> dict | None:
+    sql = "SELECT * FROM tasks WHERE id = ? AND tenant_id = ?"
+    params: tuple = (task_id, tenant_id)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    if not include_deleted:
+        sql += " AND deleted_at IS NULL"
+    return row_to_dict(db.one(sql, params)) or None
 
 
-def list_tasks(db: Database, tenant_id: str, limit: int = 200) -> list[dict]:
-    rows = db.query("SELECT * FROM tasks WHERE tenant_id = ? ORDER BY created_at DESC LIMIT ?",
-                    (tenant_id, limit))
+def list_tasks(db: Database, tenant_id: str, limit: int = 200,
+               user_id: str | None = None) -> list[dict]:
+    sql = "SELECT * FROM tasks WHERE tenant_id = ? AND deleted_at IS NULL"
+    params: tuple = (tenant_id,)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params += (limit,)
+    rows = db.query(sql, params)
     return [dict(r) for r in rows]
+
+
+def soft_delete_task(db: Database, tenant_id: str, task_id: str,
+                     user_id: str | None = None) -> bool:
+    """把任务标记为已删除：所有读接口按 `deleted_at` 过滤（等价于不存在）。"""
+    sql = "UPDATE tasks SET deleted_at = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL"
+    params: tuple = (now_iso(), task_id, tenant_id)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    with db.tx() as cur:
+        cur.execute(sql, params)
+        return cur.rowcount > 0
+
+
+def purge_task_content(db: Database, tenant_id: str, task_id: str) -> None:
+    """删除任务级内容（台账/处置/报告追加）。任务行本身留作墓碑，审计不在此列。"""
+    with db.tx() as cur:
+        cur.execute("DELETE FROM llm_calls WHERE tenant_id = ? AND task_id = ?", (tenant_id, task_id))
+        cur.execute("DELETE FROM event_dispositions WHERE tenant_id = ? AND task_id = ?",
+                    (tenant_id, task_id))
+        cur.execute("DELETE FROM report_appends WHERE tenant_id = ? AND task_id = ?",
+                    (tenant_id, task_id))
 
 
 def update_task(db: Database, task_id: str, **fields) -> None:
     allowed = {"status", "error", "exit_code", "run_dir", "started_at", "ended_at",
-               "cancel_requested", "calls", "input_tokens", "output_tokens"}
+               "cancel_requested", "calls", "input_tokens", "output_tokens",
+               "storage_prefix", "artifacts_manifest_json", "quota_overrun",
+               "idempotency_key", "dedupe_hash", "attempts", "lease_owner",
+               "lease_until", "heartbeat_at"}
     sets, params = [], []
     for k, v in fields.items():
         if k in allowed:
@@ -413,12 +634,43 @@ def update_task(db: Database, task_id: str, **fields) -> None:
         cur.execute(f"UPDATE tasks SET {', '.join(sets)} WHERE id = ?", tuple(params))
 
 
+def set_task_manifest(db: Database, task_id: str, *, storage_prefix: str, manifest: dict) -> None:
+    update_task(db, task_id, storage_prefix=storage_prefix,
+                artifacts_manifest_json=json.dumps(manifest, ensure_ascii=False))
+
+
+def mark_quota_overrun(db: Database, task_id: str) -> None:
+    update_task(db, task_id, quota_overrun=1)
+
+
 def queued_before(db: Database, tenant_id: str, task_id: str) -> int:
     """队列位次（同租户内我前面还有几个排队中的任务）。"""
     row = db.one(
         "SELECT COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND status = 'queued' AND created_at <"
         " (SELECT created_at FROM tasks WHERE id = ?)", (tenant_id, task_id))
     return int(row["n"]) if row else 0
+
+
+def task_status(db: Database, tenant_id: str, task_id: str, user_id: str | None = None) -> str:
+    """任务状态（读接口用；带 user_id 时按用户收窄，跨用户返回空串）。"""
+    sql = "SELECT status FROM tasks WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL"
+    params: tuple = (task_id, tenant_id)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    row = db.one(sql, params)
+    return str(row["status"]) if row else ""
+
+
+def video_name(db: Database, video_id: str) -> str:
+    row = db.one("SELECT name FROM videos WHERE id = ?", (video_id,))
+    return str(row["name"]) if row else ""
+
+
+def video_fields(db: Database, video_id: str) -> dict:
+    row = db.one("SELECT name, duration_s, fps, width, height, n_frames FROM videos WHERE id = ?",
+                 (video_id,))
+    return row_to_dict(row)
 
 
 def tasks_with_status(db: Database, *statuses: str) -> list[dict]:
@@ -433,6 +685,350 @@ def mark_interrupted(db: Database, reason: str) -> int:
         cur.execute("UPDATE tasks SET status='failed', error=?, ended_at=? WHERE status IN ('running','queued')",
                     (reason, now_iso()))
         return cur.rowcount
+
+
+# ---------------------------------------------------------------------------
+# 对象存储清单（003 收口）
+# ---------------------------------------------------------------------------
+def upsert_storage_object(db: Database, *, tenant_id: str, user_id: str, kind: str,
+                          object_key: str, size_bytes: int = 0, sha256: str = "",
+                          content_type: str = "", task_id: str = "", video_id: str = "") -> dict:
+    row = db.one("SELECT * FROM storage_objects WHERE object_key = ?", (object_key,))
+    if row:
+        with db.tx() as cur:
+            cur.execute(
+                "UPDATE storage_objects SET tenant_id=?, user_id=?, task_id=?, video_id=?, kind=?,"
+                " size_bytes=?, sha256=?, content_type=? WHERE object_key=?",
+                (tenant_id, user_id, task_id, video_id, kind, int(size_bytes), sha256,
+                 content_type, object_key),
+            )
+    else:
+        with db.tx() as cur:
+            cur.execute(
+                "INSERT INTO storage_objects (id, tenant_id, user_id, task_id, video_id, kind,"
+                " object_key, size_bytes, sha256, content_type, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (gen_id("so_"), tenant_id, user_id, task_id, video_id, kind, object_key,
+                 int(size_bytes), sha256, content_type, now_iso()),
+            )
+    return row_to_dict(db.one("SELECT * FROM storage_objects WHERE object_key = ?", (object_key,)))
+
+
+def get_storage_object(db: Database, object_key: str, *, tenant_id: str = "",
+                       user_id: str = "") -> dict | None:
+    sql = "SELECT * FROM storage_objects WHERE object_key = ? AND deleted_at IS NULL"
+    params: tuple = (object_key,)
+    if tenant_id:
+        sql += " AND tenant_id = ?"
+        params += (tenant_id,)
+    if user_id:
+        sql += " AND user_id = ?"
+        params += (user_id,)
+    return row_to_dict(db.one(sql, params)) or None
+
+
+def list_storage_objects(db: Database, *, tenant_id: str, user_id: str = "",
+                         task_id: str = "", video_id: str = "") -> list[dict]:
+    sql = "SELECT * FROM storage_objects WHERE tenant_id = ? AND deleted_at IS NULL"
+    params: list = [tenant_id]
+    for column, value in (("user_id", user_id), ("task_id", task_id), ("video_id", video_id)):
+        if value:
+            sql += f" AND {column} = ?"
+            params.append(value)
+    sql += " ORDER BY created_at"
+    return [dict(r) for r in db.query(sql, tuple(params))]
+
+
+def soft_delete_storage_object(db: Database, object_key: str) -> None:
+    with db.tx() as cur:
+        cur.execute("UPDATE storage_objects SET deleted_at = ? WHERE object_key = ? AND deleted_at IS NULL",
+                    (now_iso(), object_key))
+
+
+def storage_bytes_for_tasks(db: Database, task_ids: list[str]) -> int:
+    if not task_ids:
+        return 0
+    marks = ",".join("?" for _ in task_ids)
+    row = db.one(f"SELECT COALESCE(SUM(size_bytes),0) AS n FROM storage_objects"
+                 f" WHERE deleted_at IS NULL AND task_id IN ({marks})", tuple(task_ids))
+    return int((dict(row) if row else {}).get("n") or 0)
+
+
+# ---------------------------------------------------------------------------
+# 幂等键（003 收口）
+# ---------------------------------------------------------------------------
+def get_idempotency(db: Database, tenant_id: str, user_id: str, key: str) -> dict | None:
+    return row_to_dict(db.one(
+        "SELECT * FROM idempotency_keys WHERE tenant_id = ? AND user_id = ? AND key = ?",
+        (tenant_id, user_id, key))) or None
+
+
+def put_idempotency(db: Database, *, tenant_id: str, user_id: str, key: str,
+                    request_hash: str, task_id: str, expires_at: str) -> dict:
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO idempotency_keys (id, tenant_id, user_id, key, request_hash, task_id,"
+            " created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(tenant_id, user_id, key) DO UPDATE SET"
+            " request_hash = excluded.request_hash, task_id = excluded.task_id,"
+            " created_at = excluded.created_at, expires_at = excluded.expires_at",
+            (gen_id("idem_"), tenant_id, user_id, key, request_hash, task_id,
+             now_iso(), expires_at),
+        )
+    return get_idempotency(db, tenant_id, user_id, key) or {}
+
+
+def delete_expired_idempotency(db: Database, now: str) -> int:
+    with db.tx() as cur:
+        cur.execute("DELETE FROM idempotency_keys WHERE expires_at < ?", (now,))
+        return cur.rowcount
+
+
+def find_dedupe_task(db: Database, tenant_id: str, user_id: str, dedupe_hash: str,
+                     since: str) -> dict | None:
+    """服务端指纹去重：只在 queued/running/succeeded 内匹配（失败/取消允许重提）。"""
+    if not dedupe_hash:
+        return None
+    return row_to_dict(db.one(
+        "SELECT * FROM tasks WHERE tenant_id = ? AND user_id = ? AND dedupe_hash = ?"
+        " AND status IN ('queued','running','succeeded') AND deleted_at IS NULL"
+        " AND created_at >= ? ORDER BY created_at DESC LIMIT 1",
+        (tenant_id, user_id, dedupe_hash, since))) or None
+
+
+# ---------------------------------------------------------------------------
+# worker 心跳与租约（003 收口）
+# ---------------------------------------------------------------------------
+def upsert_worker_heartbeat(db: Database, *, worker_id: str, kind: str = "worker",
+                            meta: dict | None = None) -> None:
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO worker_heartbeats (id, kind, started_at, heartbeat_at, meta_json)"
+            " VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at,"
+            " meta_json = excluded.meta_json",
+            (worker_id, kind, ts, ts, json.dumps(meta or {}, ensure_ascii=False)),
+        )
+
+
+def latest_worker_heartbeat(db: Database, kind: str = "worker") -> dict | None:
+    return row_to_dict(db.one(
+        "SELECT * FROM worker_heartbeats WHERE kind = ? ORDER BY heartbeat_at DESC LIMIT 1",
+        (kind,))) or None
+
+
+def claim_next_task(db: Database, *, worker_id: str, lease_seconds: int,
+                    default_concurrency: int = 2) -> dict | None:
+    """原子领取一个 queued 任务；没有可领取的返回 None。
+
+    - PG：`FOR UPDATE SKIP LOCKED`，多 worker 不会重复领取；
+    - SQLite：`BEGIN IMMEDIATE` 先拿写锁，同一时刻只有一个领取者。
+    - 租户并发：`tenants.max_running_tasks`（0 = 不限；缺省用 `default_concurrency`）。
+    """
+    now = now_iso()
+    deadline = _plus_seconds_iso(lease_seconds)
+    for _ in range(3):
+        try:
+            with db.tx() as cur:
+                if db.dialect == "postgresql":
+                    cur.execute(
+                        "SELECT t.* FROM tasks t JOIN tenants n ON n.id = t.tenant_id"
+                        " WHERE t.status = 'queued' AND t.deleted_at IS NULL"
+                        " AND (COALESCE(n.max_running_tasks, ?) = 0 OR"
+                        "      (SELECT COUNT(*) FROM tasks r WHERE r.tenant_id = t.tenant_id"
+                        "       AND r.status = 'running') < COALESCE(n.max_running_tasks, ?))"
+                        " ORDER BY t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED",
+                        (default_concurrency, default_concurrency),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT t.* FROM tasks t JOIN tenants n ON n.id = t.tenant_id"
+                        " WHERE t.status = 'queued' AND t.deleted_at IS NULL"
+                        " AND (COALESCE(n.max_running_tasks, ?) = 0 OR"
+                        "      (SELECT COUNT(*) FROM tasks r WHERE r.tenant_id = t.tenant_id"
+                        "       AND r.status = 'running') < COALESCE(n.max_running_tasks, ?))"
+                        " ORDER BY t.created_at LIMIT 1",
+                        (default_concurrency, default_concurrency),
+                    )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                task = dict(row)
+                cur.execute(
+                    "UPDATE tasks SET status='running', lease_owner=?, lease_until=?,"
+                    " heartbeat_at=?, started_at=COALESCE(started_at, ?), error=''"
+                    " WHERE id=? AND status='queued'",
+                    (worker_id, deadline, now, now, task["id"]),
+                )
+                if cur.rowcount != 1:
+                    continue
+            task.update({"status": "running", "lease_owner": worker_id,
+                         "lease_until": deadline, "heartbeat_at": now,
+                         "started_at": task.get("started_at") or now})
+            return task
+        except Exception:
+            # SQLite 的写锁竞争：重试即可；PG 的序列化失败同理。
+            continue
+    return None
+
+
+def renew_lease(db: Database, task_id: str, worker_id: str, lease_seconds: int) -> bool:
+    """续租；只有当前持有者能续（fencing）。"""
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE tasks SET lease_until=?, heartbeat_at=? WHERE id=? AND status='running'"
+            " AND lease_owner=?",
+            (_plus_seconds_iso(lease_seconds), now_iso(), task_id, worker_id),
+        )
+        return cur.rowcount == 1
+
+
+def release_expired_leases(db: Database, *, max_attempts: int = 2) -> dict:
+    """把过期租约的任务重排或置失败；返回 `{requeued: [...], failed: [...]}`。
+
+    **不允许幽灵运行**：只要租约过期，旧 worker 再写终态也会因 `lease_owner`
+    不匹配而被拒绝（见 `finish_task_if_owner`）。
+    """
+    now = now_iso()
+    rows = db.query(
+        "SELECT * FROM tasks WHERE status='running' AND lease_until IS NOT NULL"
+        " AND lease_until < ?", (now,))
+    requeued, failed = [], []
+    for raw in rows:
+        task = dict(raw)
+        attempts = int(task.get("attempts") or 0)
+        if attempts + 1 < max_attempts:
+            with db.tx() as cur:
+                cur.execute(
+                    "UPDATE tasks SET status='queued', attempts=?, lease_owner='',"
+                    " lease_until=NULL, heartbeat_at=NULL, started_at=NULL"
+                    " WHERE id=? AND status='running' AND lease_owner=?",
+                    (attempts + 1, task["id"], task.get("lease_owner") or ""),
+                )
+                if cur.rowcount == 1:
+                    requeued.append(task["id"])
+        else:
+            with db.tx() as cur:
+                cur.execute(
+                    "UPDATE tasks SET status='failed', attempts=?, error=?, ended_at=?,"
+                    " lease_owner='', lease_until=NULL WHERE id=? AND status='running'"
+                    " AND lease_owner=?",
+                    (attempts + 1, "lease_expired", now, task["id"], task.get("lease_owner") or ""),
+                )
+                if cur.rowcount == 1:
+                    failed.append(task["id"])
+    return {"requeued": requeued, "failed": failed}
+
+
+def finish_task_if_owner(db: Database, task_id: str, worker_id: str, **fields) -> bool:
+    """带 fencing 的终态写入：租约已被别人接管时拒绝写。"""
+    allowed = {"status", "error", "exit_code", "run_dir", "ended_at", "calls",
+               "input_tokens", "output_tokens", "storage_prefix", "artifacts_manifest_json"}
+    sets, params = [], []
+    for key, value in fields.items():
+        if key in allowed:
+            sets.append(f"{key} = ?")
+            params.append(value)
+    if not sets:
+        return False
+    sets.extend(["lease_owner = ''", "lease_until = NULL"])
+    params.extend([task_id, worker_id])
+    with db.tx() as cur:
+        cur.execute(
+            f"UPDATE tasks SET {', '.join(sets)} WHERE id = ? AND lease_owner = ?",
+            tuple(params),
+        )
+        return cur.rowcount == 1
+
+
+def _plus_seconds_iso(seconds: int) -> str:
+    from datetime import datetime, timedelta
+
+    return (datetime.now().astimezone() + timedelta(seconds=int(seconds))).isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------------------
+# 用量（003 收口）
+# ---------------------------------------------------------------------------
+def usage_between(db: Database, *, tenant_id: str, user_id: str | None = None,
+                  from_iso: str, to_iso: str) -> dict:
+    """按 `llm_calls` 逐笔台账 + 任务表聚合。计数器与台账不一致时以台账为准。"""
+    where = ["k.tenant_id = ?", "k.created_at >= ?", "k.created_at <= ?", "k.deleted_at IS NULL"]
+    params: list = [tenant_id, from_iso, to_iso]
+    if user_id:
+        where.append("k.user_id = ?")
+        params.append(user_id)
+    cond = " AND ".join(where)
+    task_row = db.one(
+        f"SELECT COUNT(*) AS total,"
+        f" SUM(CASE WHEN k.status='succeeded' THEN 1 ELSE 0 END) AS succeeded,"
+        f" SUM(CASE WHEN k.status='failed' THEN 1 ELSE 0 END) AS failed,"
+        f" SUM(CASE WHEN k.status='canceled' THEN 1 ELSE 0 END) AS canceled"
+        f" FROM tasks k WHERE {cond}", tuple(params))
+    tasks = dict(task_row) if task_row else {}
+    video_row = db.one(
+        f"SELECT COALESCE(SUM(v.duration_s),0) AS secs FROM tasks k"
+        f" JOIN videos v ON v.id = k.video_id WHERE {cond}", tuple(params))
+    call_row = db.one(
+        f"SELECT COUNT(*) AS total,"
+        f" SUM(CASE WHEN c.cached=1 THEN 1 ELSE 0 END) AS cached,"
+        f" SUM(CASE WHEN c.ok=0 THEN 1 ELSE 0 END) AS failed,"
+        f" COALESCE(SUM(c.input_tokens),0) AS input_tokens,"
+        f" COALESCE(SUM(c.output_tokens),0) AS output_tokens,"
+        f" COALESCE(SUM(CASE WHEN c.cached=0 THEN c.latency_s ELSE 0 END),0) AS lat_sum,"
+        f" SUM(CASE WHEN c.cached=0 THEN 1 ELSE 0 END) AS lat_n"
+        f" FROM llm_calls c JOIN tasks k ON k.id = c.task_id WHERE {cond}", tuple(params))
+    calls = dict(call_row) if call_row else {}
+    lat_n = int(calls.get("lat_n") or 0)
+    p95 = None
+    if lat_n:
+        # p95 取第 ceil(0.95*n) 个（与 observability 口径一致）
+        import math
+
+        offset = max(0, math.ceil(0.95 * lat_n) - 1)
+        row = db.one(
+            f"SELECT c.latency_s AS v FROM llm_calls c JOIN tasks k ON k.id = c.task_id"
+            f" WHERE {cond} AND c.cached = 0 ORDER BY c.latency_s LIMIT 1 OFFSET ?",
+            tuple(params + [offset]))
+        p95 = round(float((dict(row) if row else {}).get("v") or 0), 2) if row else None
+    return {
+        "tasks": {
+            "total": int(tasks.get("total") or 0),
+            "succeeded": int(tasks.get("succeeded") or 0),
+            "failed": int(tasks.get("failed") or 0),
+            "canceled": int(tasks.get("canceled") or 0),
+        },
+        "video_seconds": round(float((dict(video_row) if video_row else {}).get("secs") or 0), 1),
+        "calls": {
+            "total": int(calls.get("total") or 0),
+            "cached": int(calls.get("cached") or 0),
+            "failed": int(calls.get("failed") or 0),
+        },
+        "tokens": {"input": int(calls.get("input_tokens") or 0),
+                   "output": int(calls.get("output_tokens") or 0)},
+        "latency_s": {"avg": round(float(calls.get("lat_sum") or 0) / lat_n, 2) if lat_n else None,
+                      "p95": p95},
+    }
+
+
+def tenant_call_total(db: Database, tenant_id: str) -> int:
+    row = db.one("SELECT COALESCE(SUM(CASE WHEN cached=0 THEN 1 ELSE 0 END),0) AS n"
+                 " FROM llm_calls WHERE tenant_id = ?", (tenant_id,))
+    return int((dict(row) if row else {}).get("n") or 0)
+
+
+def reconcile_tenant_calls(db: Database, tenant_id: str) -> int:
+    """用逐笔台账**覆盖**计数器（而不是累加）：重复读台账/重试都不会翻倍计费。"""
+    total = tenant_call_total(db, tenant_id)
+    with db.tx() as cur:
+        cur.execute("UPDATE tenants SET calls_used = ? WHERE id = ?", (total, tenant_id))
+    return total
+
+
+def running_count(db: Database, tenant_id: str) -> int:
+    row = db.one("SELECT COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND status='running'"
+                 " AND deleted_at IS NULL", (tenant_id,))
+    return int((dict(row) if row else {}).get("n") or 0)
 
 
 # ---------------------------------------------------------------------------
@@ -470,6 +1066,24 @@ def audit_actions(db: Database) -> list[str]:
     return [r["action"] for r in db.query("SELECT DISTINCT action FROM audit ORDER BY action")]
 
 
+def count_recent_login_failures(db: Database, *, ip: str, username: str,
+                                since_iso: str) -> tuple[int, int]:
+    """返回窗口内 `(同 IP 失败数, 同账号失败数)`。
+
+    直接复用追加式审计表，不新增表：登录失败本来就必须审计（FR-011），
+    再写一张计数表会出现两套事实。SQL 只用 CASE/SUM，SQLite 与 PostgreSQL 同义。
+    """
+    row = db.one(
+        "SELECT"
+        " COALESCE(SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END), 0) AS ip_n,"
+        " COALESCE(SUM(CASE WHEN target = ? THEN 1 ELSE 0 END), 0) AS user_n"
+        " FROM audit WHERE action = 'login' AND result = 'rejected' AND ts >= ?",
+        (ip, username, since_iso),
+    )
+    data = dict(row) if row else {}
+    return int(data.get("ip_n") or 0), int(data.get("user_n") or 0)
+
+
 # ---------------------------------------------------------------------------
 # 平台设置（键值）
 # ---------------------------------------------------------------------------
@@ -483,3 +1097,324 @@ def put_settings(db: Database, patch: dict) -> None:
             cur.execute("INSERT INTO settings (key, value) VALUES (?, ?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                         (key, json.dumps(value, ensure_ascii=False)))
+
+
+# ---------------------------------------------------------------------------
+# 会话与消息（005 原型 S2/S3）
+# ---------------------------------------------------------------------------
+def create_conversation(db: Database, *, tenant_id: str, user_id: str, title: str = "") -> dict:
+    cid = gen_id("c_")
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO conversations (id, tenant_id, user_id, title, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?)",
+            (cid, tenant_id, user_id, title[:120], ts, ts),
+        )
+    return get_conversation(db, tenant_id, user_id, cid) or {}
+
+
+def get_conversation(db: Database, tenant_id: str, user_id: str, conv_id: str) -> dict | None:
+    """会话读取**必须同时带租户与用户**：同一租户内同事之间也不可见（个人工作台）。"""
+    row = db.one("SELECT * FROM conversations WHERE id = ? AND tenant_id = ? AND user_id = ?",
+                 (conv_id, tenant_id, user_id))
+    return dict(row) if row else None
+
+
+def list_conversations(db: Database, tenant_id: str, user_id: str, *, limit: int = 100) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM conversations WHERE tenant_id = ? AND user_id = ? AND archived = 0"
+        " ORDER BY updated_at DESC LIMIT ?", (tenant_id, user_id, int(limit)))
+    return [dict(r) for r in rows]
+
+
+def touch_conversation(db: Database, conv_id: str, *, title: str | None = None) -> None:
+    if title is None:
+        with db.tx() as cur:
+            cur.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now_iso(), conv_id))
+    else:
+        with db.tx() as cur:
+            cur.execute("UPDATE conversations SET updated_at = ?, title = ? WHERE id = ?",
+                        (now_iso(), title[:120], conv_id))
+
+
+def update_conversation(db: Database, conv_id: str, patch: dict) -> None:
+    sets, params = [], []
+    if "title" in patch:
+        sets.append("title = ?")
+        params.append(str(patch["title"])[:120])
+    if "archived" in patch:
+        sets.append("archived = ?")
+        params.append(1 if patch["archived"] else 0)
+    if not sets:
+        return
+    sets.append("updated_at = ?")
+    params.append(now_iso())
+    params.append(conv_id)
+    with db.tx() as cur:
+        cur.execute(f"UPDATE conversations SET {', '.join(sets)} WHERE id = ?", tuple(params))
+
+
+def delete_conversation(db: Database, tenant_id: str, user_id: str, conv_id: str) -> bool:
+    """物理删除会话及其消息。任务本身不动：任务历史仍可在「历史记录」里管理。"""
+    with db.tx() as cur:
+        cur.execute("DELETE FROM messages WHERE conversation_id = ? AND tenant_id = ? AND user_id = ?",
+                    (conv_id, tenant_id, user_id))
+        cur.execute("DELETE FROM conversations WHERE id = ? AND tenant_id = ? AND user_id = ?",
+                    (conv_id, tenant_id, user_id))
+        return cur.rowcount > 0
+
+
+def add_message(db: Database, *, conversation_id: str, tenant_id: str, user_id: str,
+                role: str, kind: str = "text", text: str = "", payload: dict | None = None,
+                task_id: str = "") -> dict:
+    mid = gen_id("m_")
+    ts = now_iso_us()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO messages (id, conversation_id, tenant_id, user_id, role, kind, text,"
+            " payload_json, task_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (mid, conversation_id, tenant_id, user_id, role, kind, text,
+             json.dumps(payload or {}, ensure_ascii=False), task_id, ts),
+        )
+    row = db.one("SELECT * FROM messages WHERE id = ?", (mid,))
+    m = dict(row) if row else {}
+    if m:
+        m["payload"] = loads(m.pop("payload_json", "{}"), {})
+    return m
+
+
+def list_messages(db: Database, conversation_id: str, *, limit: int = 500) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, id LIMIT ?",
+        (conversation_id, int(limit)))
+    out = []
+    for r in rows:
+        m = dict(r)
+        m["payload"] = loads(m.pop("payload_json", "{}"), {})
+        out.append(m)
+    return out
+
+
+def get_message(db: Database, conversation_id: str, message_id: str) -> dict | None:
+    row = db.one("SELECT * FROM messages WHERE id = ? AND conversation_id = ?",
+                 (message_id, conversation_id))
+    if not row:
+        return None
+    m = dict(row)
+    m["payload"] = loads(m.pop("payload_json", "{}"), {})
+    return m
+
+
+# ---------------------------------------------------------------------------
+# 事件处置
+# ---------------------------------------------------------------------------
+def upsert_disposition(db: Database, *, tenant_id: str, task_id: str, event_id: str,
+                       action: str, note: str, actor: str, user_id: str) -> dict:
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO event_dispositions (id, tenant_id, task_id, event_id, action, note,"
+            " actor, user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(task_id, event_id) DO UPDATE SET action = excluded.action,"
+            " note = excluded.note, actor = excluded.actor, user_id = excluded.user_id,"
+            " updated_at = excluded.updated_at",
+            (gen_id("d_"), tenant_id, task_id, event_id, action, note[:500], actor, user_id, ts, ts),
+        )
+    row = db.one("SELECT * FROM event_dispositions WHERE task_id = ? AND event_id = ?",
+                 (task_id, event_id))
+    return dict(row) if row else {}
+
+
+def list_dispositions(db: Database, tenant_id: str, task_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM event_dispositions WHERE tenant_id = ? AND task_id = ? ORDER BY updated_at DESC",
+        (tenant_id, task_id))
+    return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# 场景包覆盖（租户级）
+# ---------------------------------------------------------------------------
+def get_pack_override(db: Database, tenant_id: str, pack: str) -> dict | None:
+    row = db.one("SELECT * FROM pack_overrides WHERE tenant_id = ? AND pack = ?", (tenant_id, pack))
+    if not row:
+        return None
+    d = dict(row)
+    d["enabled_types"] = loads(d.get("enabled_types", "[]"), [])
+    return d
+
+
+def put_pack_override(db: Database, *, tenant_id: str, pack: str, enabled_types: list[str],
+                      updated_by: str) -> dict:
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO pack_overrides (tenant_id, pack, enabled_types, updated_at, updated_by)"
+            " VALUES (?,?,?,?,?) ON CONFLICT(tenant_id, pack) DO UPDATE SET"
+            " enabled_types = excluded.enabled_types, updated_at = excluded.updated_at,"
+            " updated_by = excluded.updated_by",
+            (tenant_id, pack, json.dumps(enabled_types, ensure_ascii=False), now_iso(), updated_by),
+        )
+    return get_pack_override(db, tenant_id, pack) or {}
+
+
+# ---------------------------------------------------------------------------
+# 报告追加块（对话表格卡"并入报告"）
+# ---------------------------------------------------------------------------
+def add_report_append(db: Database, *, tenant_id: str, task_id: str, kind: str,
+                      title: str, payload: dict, created_by: str) -> dict:
+    """并入报告是**幂等**的：同一份表重复并入不产生第二条（刷新后会重复点）。"""
+    raw = json.dumps(payload, ensure_ascii=False)
+    existing = db.one(
+        "SELECT * FROM report_appends WHERE tenant_id = ? AND task_id = ? AND kind = ?"
+        " AND payload_json = ? ORDER BY created_at LIMIT 1", (tenant_id, task_id, kind, raw))
+    if existing:
+        d = dict(existing)
+        d["payload"] = loads(d.pop("payload_json", "{}"), {})
+        return d
+    aid = gen_id("ra_")
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO report_appends (id, tenant_id, task_id, kind, title, payload_json,"
+            " created_at, created_by) VALUES (?,?,?,?,?,?,?,?)",
+            (aid, tenant_id, task_id, kind, title[:200], raw, now_iso(), created_by),
+        )
+    row = db.one("SELECT * FROM report_appends WHERE id = ?", (aid,))
+    d = dict(row) if row else {}
+    if d:
+        d["payload"] = loads(d.pop("payload_json", "{}"), {})
+    return d
+
+
+def list_report_appends(db: Database, tenant_id: str, task_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM report_appends WHERE tenant_id = ? AND task_id = ? ORDER BY created_at",
+        (tenant_id, task_id))
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["payload"] = loads(d.pop("payload_json", "{}"), {})
+        out.append(d)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 游客一次性令牌（007）
+# ---------------------------------------------------------------------------
+def create_guest_token(db: Database, *, token_hash: str, label: str, tenant_id: str,
+                       user_id: str, created_by: str, expires_at: str) -> dict:
+    token_id = gen_id("gt_")
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO guest_tokens (id, token_hash, label, tenant_id, user_id, created_by,"
+            " created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+            (token_id, token_hash, label, tenant_id, user_id, created_by, now_iso(), expires_at),
+        )
+    return get_guest_token(db, token_id) or {}
+
+
+def get_guest_token(db: Database, token_id: str) -> dict | None:
+    row = db.one(
+        "SELECT g.*, u.username, t.name AS tenant_name FROM guest_tokens g"
+        " JOIN users u ON u.id = g.user_id JOIN tenants t ON t.id = g.tenant_id"
+        " WHERE g.id = ?", (token_id,))
+    return row_to_dict(row) or None
+
+
+def find_guest_token_by_hash(db: Database, token_hash: str) -> dict | None:
+    row = db.one(
+        "SELECT g.*, u.username, t.name AS tenant_name FROM guest_tokens g"
+        " JOIN users u ON u.id = g.user_id JOIN tenants t ON t.id = g.tenant_id"
+        " WHERE g.token_hash = ?", (token_hash,))
+    return row_to_dict(row) or None
+
+
+def list_guest_tokens(db: Database, *, limit: int = 100) -> list[dict]:
+    rows = db.query(
+        "SELECT g.*, u.username, t.name AS tenant_name FROM guest_tokens g"
+        " JOIN users u ON u.id = g.user_id JOIN tenants t ON t.id = g.tenant_id"
+        " ORDER BY g.created_at DESC LIMIT ?", (limit,))
+    return [dict(r) for r in rows]
+
+
+def revoke_guest_token(db: Database, token_id: str) -> dict | None:
+    with db.tx() as cur:
+        cur.execute("UPDATE guest_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                    (now_iso(), token_id))
+    return get_guest_token(db, token_id)
+
+
+def redeem_guest_token(db: Database, token_hash: str) -> tuple[dict | None, str]:
+    """原子兑换：返回 `(row, reason)`；失败原因只用于服务端日志，接口统一回 invalid。"""
+    from datetime import datetime
+
+    row = find_guest_token_by_hash(db, token_hash)
+    if not row:
+        return None, "not_found"
+    if row.get("revoked_at"):
+        return None, "revoked"
+    if row.get("used_at"):
+        return None, "used"
+    try:
+        expires = datetime.fromisoformat(str(row.get("expires_at") or ""))
+        if expires <= datetime.now(expires.tzinfo):
+            return None, "expired"
+    except ValueError:
+        return None, "expired"
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE guest_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL",
+            (now_iso(), row["id"]),
+        )
+        if cur.rowcount != 1:
+            return None, "race"
+    return get_guest_token(db, row["id"]), ""
+
+
+# ---------------------------------------------------------------------------
+# 逐笔模型调用台账（007）
+# ---------------------------------------------------------------------------
+def replace_llm_calls(db: Database, *, task_id: str, tenant_id: str, user_id: str,
+                      entries: list[dict]) -> int:
+    """把引擎台账写入库（按任务整体覆盖；重复调用不会翻倍计费）。"""
+    if not entries:
+        return 0
+    with db.tx() as cur:
+        cur.execute("DELETE FROM llm_calls WHERE task_id = ?", (task_id,))
+        for idx, e in enumerate(entries, start=1):
+            cur.execute(
+                "INSERT INTO llm_calls (task_id, tenant_id, user_id, seq, ts, stage, model,"
+                " prompt_version, window_start, window_end, fps, frames, cached, input_tokens,"
+                " output_tokens, latency_s, ok, error, parse_failed, raw_json)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(task_id, seq) DO UPDATE SET"
+                " ts = excluded.ts, stage = excluded.stage, model = excluded.model,"
+                " prompt_version = excluded.prompt_version, window_start = excluded.window_start,"
+                " window_end = excluded.window_end, fps = excluded.fps, frames = excluded.frames,"
+                " cached = excluded.cached, input_tokens = excluded.input_tokens,"
+                " output_tokens = excluded.output_tokens, latency_s = excluded.latency_s,"
+                " ok = excluded.ok, error = excluded.error, parse_failed = excluded.parse_failed,"
+                " raw_json = excluded.raw_json",
+                (task_id, tenant_id, user_id, int(e.get("seq") or idx),
+                 str(e.get("ts") or ""), str(e.get("stage") or ""), str(e.get("model") or ""),
+                 str(e.get("prompt_version") or ""), float(e.get("window_start") or 0),
+                 float(e.get("window_end") or 0), int(e.get("fps") or 0),
+                 int(e.get("frames") or 0), 1 if e.get("cached") else 0,
+                 int(e.get("input_tokens") or 0), int(e.get("output_tokens") or 0),
+                 float(e.get("latency_s") or 0), 1 if e.get("ok", True) else 0,
+                 str(e.get("error") or "")[:500], 1 if e.get("parse_failed") else 0,
+                 json.dumps(e, ensure_ascii=False)),
+            )
+    return len(entries)
+
+
+def list_llm_calls(db: Database, task_id: str) -> list[dict]:
+    rows = db.query("SELECT * FROM llm_calls WHERE task_id = ? ORDER BY seq, id", (task_id,))
+    out = []
+    for r in rows:
+        d = dict(r)
+        d.pop("raw_json", None)
+        for key in ("cached", "ok", "parse_failed"):
+            d[key] = bool(d.get(key))
+        out.append(d)
+    return out

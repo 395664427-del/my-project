@@ -17,6 +17,9 @@ ERRORS: dict[str, dict[str, str]] = {
     "user_disabled": {"zh": "账号已被停用，请联系平台管理员。", "en": "This account has been disabled. Please contact the platform administrator."},
     "username_taken": {"zh": "该用户名已被占用，请换一个。", "en": "That username is already taken."},
     "invite_invalid": {"zh": "邀请码无效或已停用。", "en": "The invite code is invalid or disabled."},
+    "guest_token_invalid": {"zh": "游客令牌无效、已使用、已过期或已被吊销。请向平台管理员索取新的令牌。",
+                            "en": "The guest token is invalid, already used, expired, or revoked. Ask the platform administrator for a new one."},
+    "guest_token_ttl_invalid": {"zh": "游客令牌有效期必须是 1–168 小时。", "en": "Guest-token lifetime must be between 1 and 168 hours."},
     "password_too_short": {"zh": "口令至少 8 位。", "en": "The password must be at least 8 characters."},
     "last_admin_protected": {"zh": "不能停用或降级最后一个平台管理员。", "en": "The last platform administrator cannot be disabled or demoted."},
     # ---- 通用 ----
@@ -27,6 +30,24 @@ ERRORS: dict[str, dict[str, str]] = {
     "rate_limited": {"zh": "请求过于频繁，请在 {retry_after} 秒后重试。", "en": "Too many requests. Please retry in {retry_after} seconds."},
     "quota_exceeded": {"zh": "本租户的模型调用额度已用尽，本次提交未产生任何模型调用。请管理员在「系统管理」中调整额度。",
                        "en": "This tenant's model-call quota is exhausted; no model call was made. Ask the administrator to adjust the quota."},
+    # ---- v1 收口：幂等 / 存储 / 媒体 / 租约 / 保留 ----
+    "idempotency_conflict": {"zh": "同一个 Idempotency-Key 被用于了不同的请求内容。请换一个 Key，或原样重放原请求。",
+                             "en": "The same Idempotency-Key was used for a different request. Use a new key, or replay the original request unchanged."},
+    "idempotency_key_invalid": {"zh": "Idempotency-Key 不合法：必须是 1–128 个字符。",
+                                "en": "Invalid Idempotency-Key: it must be 1–128 characters."},
+    "storage_unavailable": {"zh": "对象存储暂不可用，请稍后重试。已产生的分析任务不受影响。",
+                            "en": "Object storage is unavailable; please retry later. Running analyses are not affected."},
+    "storage_object_missing": {"zh": "该产物在对象存储中不存在（记录还在，但对象已丢失）。这不是「未检出」——请从备份恢复或重新分析。",
+                               "en": "The artifact is missing from object storage (the record exists but the object is gone). This is not “nothing detected”; restore from backup or re-run the analysis."},
+    "media_token_invalid": {"zh": "媒体链接无效、已过期，或不属于当前任务。请重新获取链接。",
+                            "en": "The media link is invalid, expired, or does not belong to this task. Request a new link."},
+    "lease_expired": {"zh": "任务租约过期且已超过重试上限：执行器已不在，任务如实标记为失败。未完成的产物可能保留。",
+                      "en": "The task lease expired and the retry limit was reached: the worker is gone, so the task is honestly marked failed. Partial artifacts may remain."},
+    "retention_expired": {"zh": "该任务或产物已超过保留期并被清理。",
+                          "en": "This task or artifact passed its retention period and was cleaned up."},
+    "worker_unavailable": {"zh": "当前没有可用的执行器（worker）心跳，任务会排队等待。",
+                           "en": "No worker heartbeat is currently available; tasks will queue until one returns."},
+    "db_unavailable": {"zh": "关系库暂不可用，请稍后重试。", "en": "The relational database is unavailable; please retry later."},
     # ---- 模型配置 ----
     "model_not_configured": {"zh": "尚未配置模型：全流程分析（analyze）需要模型。请到「模型与接入」配置，或改用扫描分析（scan，零 token）。",
                              "en": "No model configured: full analysis (analyze) needs one. Configure it in “Models & Access”, or use scan analysis (zero token)."},
@@ -35,12 +56,18 @@ ERRORS: dict[str, dict[str, str]] = {
                           "en": "The model gateway rejected the credential ({detail}). Check that the API key is valid and matches the provider."},
     "model_unreachable": {"zh": "无法连接模型网关（{detail}）。请检查 base_url 与网络。",
                           "en": "Cannot reach the model gateway ({detail}). Check the base URL and network."},
+    "model_url_blocked": {"zh": "该模型端点指向本机/私网/链路本地地址，或使用了非 HTTPS 地址；平台已按 SSRF 安全策略拒绝。",
+                          "en": "The model endpoint points to a local/private/link-local address or uses non-HTTPS; the platform rejected it under its SSRF policy."},
     "model_unsupported": {"zh": "该网关不支持 /models 列表接口，请手工填写模型名。",
                           "en": "This gateway has no /models endpoint; enter model names manually."},
     "model_vision_missing": {"zh": "该模型不支持图像输入，本平台的分析依赖多模态能力。",
                              "en": "This model does not accept image input; the platform's analysis requires multimodal capability."},
     "secret_box_error": {"zh": "{detail}", "en": "{detail}"},
     "model_test_failed": {"zh": "连通性测试失败：{detail}", "en": "Connectivity test failed: {detail}"},
+    "model_not_verified": {"zh": "这份模型档案还没有通过多模态测试（或测试后配置又改过）。请先在「模型与接入」里测试通过，再提交全流程分析；扫描分析（scan）不受影响。",
+                            "en": "This model profile has not passed the multimodal test (or its config changed after testing). Test it in “Models & Access” before submitting a full analysis; scan analysis still works."},
+    "model_profile_limit": {"zh": "每个账号最多保存 {limit} 份模型档案，请先删除不用的档案。",
+                             "en": "Each account can keep at most {limit} model profiles; delete an unused one first."},
     # ---- 上传与视频 ----
     "upload_missing": {"zh": "请选择要上传的视频文件。", "en": "Please choose a video file to upload."},
     "upload_too_large": {"zh": "文件超过上限（{limit_mb} MB）。", "en": "The file exceeds the {limit_mb} MB limit."},
@@ -48,7 +75,9 @@ ERRORS: dict[str, dict[str, str]] = {
                          "en": "The file cannot be parsed as video (corrupt container, no frames, or not a video): {detail}"},
     "video_deleted": {"zh": "该视频已被删除，无法再提交分析。", "en": "This video has been deleted and can no longer be analysed."},
     # ---- 任务 ----
-    "task_not_cancellable": {"zh": "该任务已到达终态（{status}），无法取消。", "en": "This task already reached a final state ({status}); it cannot be cancelled."},
+    "task_not_cancellable": {"zh": "该任务已到达终态（{task_status}），无法取消。", "en": "This task already reached a final state ({task_status}); it cannot be cancelled."},
+    "task_active": {"zh": "任务正在执行（{task_status}），不能直接删除。请先取消，等它到达终态后再删除。",
+                    "en": "This task is still active ({task_status}) and cannot be deleted. Cancel it first, then delete it once it reaches a final state."},
     "task_video_missing": {"zh": "任务引用的视频不可用。", "en": "The video referenced by this task is unavailable."},
     "engine_failed": {"zh": "引擎执行失败：{detail}", "en": "The analysis engine failed: {detail}"},
     "engine_timeout": {"zh": "引擎执行超时（超过 {seconds} 秒），已终止。", "en": "The analysis engine timed out (over {seconds}s) and was terminated."},
@@ -72,6 +101,12 @@ NOTICES: dict[str, dict[str, str]] = {
                                "en": "Imported the gateway from the local Kimi Code CLI config and stored it encrypted (the credential is never echoed)."},
     "model_test_costs": {"zh": "连通性测试会真实发起一次极小调用（有微不足道的费用）。",
                          "en": "The connectivity test makes one real, minimal call (a negligible cost)."},
+    "guest_token_issued_once": {"zh": "完整游客令牌仅此一次展示；请把登录链接发给访客。令牌只能成功使用一次。",
+                                 "en": "The full guest token is shown once; send the sign-in link to the guest. It can be used successfully only once."},
+    "model_profile_tested": {"zh": "测试通过：快/强模型均接受图像输入。该结论只证明端点可用，不评估真实素材上的判定质量。",
+                              "en": "Test passed: both fast and strong models accept image input. This only proves endpoint capability, not judgement quality on real footage."},
+    "model_profile_unverified": {"zh": "档案已保存，但尚未通过多模态测试；在测试通过前不能用于全流程分析。",
+                                  "en": "Profile saved but not yet verified by the multimodal test; it cannot be used for full analysis until it passes."},
 }
 
 
@@ -111,7 +146,11 @@ def audit() -> dict:
 
 def negotiate_lang(*, query: str | None, header: str | None, user_lang: str | None,
                    tenant_lang: str | None, default: str = "zh") -> tuple[str, bool]:
-    """语言协商（FR-032/035）：`?lang=` > Accept-Language > 用户 > 租户 > 平台默认。
+    """语言协商（FR-032/035/048）：`?lang=` > 用户设置 > 租户默认 > Accept-Language > 平台默认。
+
+    为什么用户/租户排在浏览器头之前：FR-048 写明的顺序是"个人设置 → 租户默认 →
+    浏览器语言"。浏览器语言是**最后的回落**，不是最高优先级——否则中文部署里
+    英文系统的浏览器第一次进来就会看到英文界面（实测踩到）。
 
     返回 `(实际所用语言, 是否发生了回落)`——第二项让响应能如实说明"你要的语种我们不支持"。
     """
@@ -133,6 +172,11 @@ def negotiate_lang(*, query: str | None, header: str | None, user_lang: str | No
         if hit:
             return hit, False
 
+    for raw in (user_lang, tenant_lang):
+        hit = norm(raw)
+        if hit:
+            return hit, bool(asked)
+
     if header:
         # `Accept-Language: en-US,en;q=0.9,zh;q=0.8` → 按出现顺序取第一个支持的语种
         tags = [p.split(";")[0].strip() for p in header.split(",") if p.strip()]
@@ -140,12 +184,6 @@ def negotiate_lang(*, query: str | None, header: str | None, user_lang: str | No
         for tag in tags:
             hit = norm(tag)
             if hit:
-                return hit, False
-
-    for raw in (user_lang, tenant_lang, default):
-        hit = norm(raw)
-        if hit:
-            # 明确请求过但不支持任何一项 → 如实标记"回落了"
-            return hit, bool(asked)
+                return hit, bool(asked)
 
     return norm(default) or "zh", bool(asked)

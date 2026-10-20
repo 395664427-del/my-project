@@ -15,9 +15,14 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import ipaddress
+import json
+import socket
 import time
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 import requests
 
@@ -25,7 +30,87 @@ from ..llm.credentials import CredentialError, get_gateway, redact
 from .config import PlatformSettings
 from .db import Database
 from . import repo
-from .secrets import SecretBox, SecretBoxError, mask
+from .secrets import SecretBox, SecretBoxError
+
+
+# ---------------------------------------------------------------------------
+# 模型端点安全（SSRF 防护）
+# ---------------------------------------------------------------------------
+def _blocked_ip(raw: str) -> bool:
+    """私网 / 环回 / 链路本地 / 云元数据 / 保留地址一律视为不可访问。"""
+    try:
+        ip = ipaddress.ip_address(raw.split("%", 1)[0])
+    except ValueError:
+        return True
+    return bool(
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+        or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def validate_endpoint(base_url: str, settings: PlatformSettings | None = None) -> str:
+    """校验用户/管理员填写的模型端点，返回错误码（空串 = 通过）。
+
+    这是 **SSRF 的第一道闸**：模型 URL 是用户可控输入，云上直连内网/元数据服务会把
+    平台变成跳板。规则：
+    - 只允许 http(s)，且生产（`PANOPTES_ALLOW_INSECURE_MODEL_URLS=0`）只允许 https；
+    - 禁止 URL 内嵌账号口令；
+    - 解析后的**所有**地址都不得是私网/环回/链路本地/保留地址
+      （生产用 `PANOPTES_ALLOW_LOCAL_MODEL_URLS=0` 强制）；
+    - 可选域名后缀白名单（`PANOPTES_MODEL_URL_ALLOWED_HOSTS`）；
+    - 调用方禁用重定向，避免 302 绕过本检查。
+    """
+    try:
+        parsed = urlparse(str(base_url or "").strip())
+    except ValueError:
+        return "model_url_blocked"
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return "model_url_blocked"
+    if parsed.username or parsed.password:
+        return "model_url_blocked"
+    allow_http = True if settings is None else bool(settings.allow_insecure_model_urls)
+    allow_local = True if settings is None else bool(settings.allow_local_model_urls)
+    if parsed.scheme == "http" and not allow_http:
+        return "model_url_blocked"
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if not host:
+        return "model_url_blocked"
+    allowed = []
+    if settings is not None:
+        allowed = [h.strip().lower().lstrip(".") for h in
+                   str(settings.model_url_allowed_hosts or "").split(",") if h.strip()]
+    if allowed and not any(host == h or host.endswith("." + h) for h in allowed):
+        return "model_url_blocked"
+
+    # 先按字面量判断（localhost / IP 字面量），再做 DNS 解析；解析失败交给请求层报
+    # `model_unreachable`，不把"域名暂时解析不了"误报成安全拦截。
+    if host == "localhost" and not allow_local:
+        return "model_url_blocked"
+    try:
+        literal = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if _blocked_ip(str(literal)) and not (literal.is_loopback and allow_local):
+            return "model_url_blocked"
+        return ""
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80),
+                                   type=socket.SOCK_STREAM)
+    except OSError:
+        return ""
+    for info in infos:
+        addr = str(info[4][0])
+        if _blocked_ip(addr):
+            # 环回只在显式允许本地端点时放行（本地开发/测试）。
+            try:
+                is_loop = ipaddress.ip_address(addr.split("%", 1)[0]).is_loopback
+            except ValueError:
+                is_loop = False
+            if not (is_loop and allow_local):
+                return "model_url_blocked"
+    return ""
+
 
 # ---------------------------------------------------------------------------
 # 预设目录（可覆盖：都只是默认值）
@@ -50,8 +135,27 @@ PRESETS: list[dict] = [
             _m("kimi-k2.7-code", "Kimi K2.7 Code", "Kimi K2.7 Code"),
             _m("qwen3.7-max", "Qwen3.7 Max", "Qwen3.7 Max"),
         ],
-        "notes_zh": "API Key 在火山方舟控制台签发。若你的账号走专属网关（…volceapi.com/v1），把 base_url 改成网关地址即可；也可用「读取本机 Kimi Code CLI 配置」自动带出。",
-        "notes_en": "Issue an API key in the Volcano Ark console. If your account uses a dedicated gateway (…volceapi.com/v1), replace base_url with it, or use “Import local Kimi Code CLI config”.",
+        "notes_zh": "API Key 在火山方舟控制台签发。若你的账号走专属网关（…volceapi.com/v1），可直接选下面的「火山方舟 · 专属网关」预设；也可用「读取本机 Kimi Code CLI 配置」自动带出。",
+        "notes_en": "Issue an API key in the Volcano Ark console. If your account uses a dedicated gateway (…volceapi.com/v1), pick the “Volcano Ark · Dedicated gateway” preset below, or use “Import local Kimi Code CLI config”.",
+    },
+    {
+        # 本部署的火山云专属网关；换网关只改这里的 base_url（用户仍可在表单里改）。
+        "id": "huoshan-gateway",
+        "label_zh": "火山方舟 · 专属网关",
+        "label_en": "Volcano Ark · Dedicated gateway",
+        "kind": "openai",
+        "base_url": "https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1",
+        "needs_api_key": True,
+        "models": [
+            _m("deepseek-v4.1-flash", "DeepSeek V4.1 Flash（快）", "DeepSeek V4.1 Flash (fast)", tier="fast"),
+            _m("glm-5.3-flash", "GLM 5.3 Flash（强）", "GLM 5.3 Flash (strong)", tier="strong"),
+            _m("glm-5.3", "GLM 5.3", "GLM 5.3"),
+            _m("doubao-seed-2.1-pro", "豆包 Seed 2.1 Pro", "Doubao Seed 2.1 Pro"),
+            _m("kimi-k2.7-code", "Kimi K2.7 Code", "Kimi K2.7 Code"),
+            _m("qwen3.7-max", "Qwen3.7 Max", "Qwen3.7 Max"),
+        ],
+        "notes_zh": "本平台使用的火山云专属网关（API Gateway）。API Key 使用该网关注发的 Key；模型清单是默认值，实际可用模型以网关为准，可用「拉取可用模型」核对。",
+        "notes_en": "Dedicated Volcano Cloud API Gateway used by this deployment. Use an API key issued for this gateway; model names are defaults — confirm with “Fetch available models”.",
     },
     {
         "id": "kimi-code",
@@ -173,6 +277,7 @@ class Resolved:
     """一次任务实际要用的模型端点（`api_key` 只在内存里，永不回给接口）。"""
 
     source: str = "none"          # user | system | local | none
+    profile_id: str = ""
     preset: str = ""
     label: str = ""
     kind: str = "openai"
@@ -183,6 +288,8 @@ class Resolved:
     fast_model: str = ""
     strong_model: str = ""
     vision: bool = True
+    vision_ok: bool = False
+    tested_at: str = ""
     note: str = ""
 
     @property
@@ -203,11 +310,13 @@ def _from_row(row: dict, box: SecretBox, source: str) -> Resolved:
         # 解密失败必须显式失败：用空 key 去调模型只会得到一个看起来像模型故障的错误
         return Resolved(source="none", note=str(exc))
     return Resolved(
-        source=source, preset=row.get("preset", ""), label=row.get("label", "") or row.get("preset", ""),
+        source=source, profile_id=row.get("id", ""), preset=row.get("preset", ""),
+        label=row.get("label", "") or row.get("preset", ""),
         kind=row.get("kind", "openai"), base_url=row.get("base_url", ""), api_key=key,
         api_key_hint=row.get("api_key_hint", ""), models=list(row.get("models") or []),
         fast_model=row.get("fast_model", ""), strong_model=row.get("strong_model", ""),
-        vision=bool(row.get("vision", 1)),
+        vision=bool(row.get("vision", 1)), vision_ok=profile_verified(row),
+        tested_at=row.get("tested_at", "") or "",
     )
 
 
@@ -246,28 +355,55 @@ def _from_local(settings: PlatformSettings, lang: str = "zh") -> Resolved | None
 
 
 def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id: str,
-            fast_default: str, strong_default: str, lang: str = "zh") -> Resolved:
-    """解析某用户这次要用的模型端点（优先级见模块 docstring）。
+            fast_default: str, strong_default: str, lang: str = "zh",
+            profile_id: str = "") -> Resolved:
+    """解析某用户这次要用的模型端点。
 
-    `lang` 只影响**说明文字**的语言（FR-034：面向用户的文案必须双语齐备）。
+    优先级：**显式指定的档案** > 用户默认档案 > 系统默认档案 > 本机网关 > 未配置。
+    显式指定的档案不可用时**不回退**（用户明确选了它，静默换模型会让任务归因错误）。
     """
     pol = policy(db, settings)
 
-    row = repo.get_model_config(db, "user", user_id)
-    if row and row.get("enabled") and pol.get("allow_user_config", True):
-        r = _from_row(row, box, "user")
-        if r.base_url and r.api_key:
-            r.fast_model = r.fast_model or fast_default
-            r.strong_model = r.strong_model or strong_default
-            return r
+    if profile_id:
+        row = repo.get_model_profile(db, profile_id)
+        allowed = bool(row) and row.get("enabled") and (
+            (row.get("scope") == "user" and row.get("owner_id") == user_id)
+            or (row.get("scope") == "system" and pol.get("allow_system_models", True))
+        )
+        if not allowed:
+            return Resolved(
+                source="none",
+                note=("指定的模型档案不存在、已停用或不属于当前账号" if lang == "zh"
+                      else "The selected model profile is missing, disabled, or not owned by this account"),
+            )
+        r = _from_row(row, box, "user" if row.get("scope") == "user" else "system")
+        if not (r.base_url and r.api_key):
+            return Resolved(
+                source="none",
+                note=("指定的模型档案缺少端点或密钥（可能无法解密），请重新保存" if lang == "zh"
+                      else "The selected profile has no endpoint/key (or the key cannot be decrypted); save it again"),
+            )
+        r.fast_model = r.fast_model or fast_default
+        r.strong_model = r.strong_model or strong_default
+        return r
 
-    row = repo.get_model_config(db, "system")
-    if row and row.get("enabled") and pol.get("allow_system_models", True):
-        r = _from_row(row, box, "system")
-        if r.base_url and r.api_key:
-            r.fast_model = r.fast_model or fast_default
-            r.strong_model = r.strong_model or strong_default
-            return r
+    if pol.get("allow_user_config", True):
+        row = repo.get_default_model_profile(db, "user", user_id)
+        if row and row.get("enabled"):
+            r = _from_row(row, box, "user")
+            if r.base_url and r.api_key:
+                r.fast_model = r.fast_model or fast_default
+                r.strong_model = r.strong_model or strong_default
+                return r
+
+    if pol.get("allow_system_models", True):
+        row = repo.get_default_model_profile(db, "system", "")
+        if row and row.get("enabled"):
+            r = _from_row(row, box, "system")
+            if r.base_url and r.api_key:
+                r.fast_model = r.fast_model or fast_default
+                r.strong_model = r.strong_model or strong_default
+                return r
 
     if pol.get("allow_local_gateway", True):
         r = _from_local(settings, lang)
@@ -283,12 +419,49 @@ def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id
     )
 
 
+def profile_fingerprint(row: dict) -> str:
+    """验证指纹：端点 + 快/强模型 + 模型清单 + 密钥密文。
+
+    只哈希、不回显；任何一项变了，旧测试结果自动失效。
+    """
+    raw = "\n".join([
+        str(row.get("base_url") or ""),
+        str(row.get("fast_model") or ""),
+        str(row.get("strong_model") or ""),
+        json.dumps(list(row.get("models") or []), ensure_ascii=False),
+        str(row.get("api_key_enc") or ""),
+    ])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def profile_verified(row: dict) -> bool:
+    """内容与测试指纹一致才算已验证；防止"测完又改配置"留下假验证。"""
+    return bool(row.get("vision_ok")) and row.get("tested_fingerprint") == profile_fingerprint(row)
+
+
+def public_profile(row: dict | None) -> dict | None:
+    if not row:
+        return None
+    return {
+        "id": row.get("id", ""), "scope": row.get("scope", ""), "name": row.get("name", ""),
+        "preset": row.get("preset", ""), "label": row.get("label", ""), "kind": row.get("kind", "openai"),
+        "base_url": row.get("base_url", ""), "api_key_hint": row.get("api_key_hint", ""),
+        "models": list(row.get("models") or []), "fast_model": row.get("fast_model", ""),
+        "strong_model": row.get("strong_model", ""), "vision": bool(row.get("vision", 1)),
+        "vision_ok": profile_verified(row), "tested_at": row.get("tested_at", "") or "",
+        "tested_models": list(row.get("tested_models") or []),
+        "is_default": bool(row.get("is_default", 0)), "enabled": bool(row.get("enabled", 1)),
+        "created_at": row.get("created_at", ""), "updated_at": row.get("updated_at", ""),
+    }
+
+
 def public_view(r: Resolved) -> dict:
     """给接口的**掩码**视图（永不包含 api_key）。"""
     return {
-        "source": r.source, "preset": r.preset, "label": r.label, "kind": r.kind,
-        "base_url": r.base_url, "api_key_hint": r.api_key_hint, "models": list(r.models),
-        "fast_model": r.fast_model, "strong_model": r.strong_model, "vision": r.vision,
+        "source": r.source, "profile_id": r.profile_id, "preset": r.preset, "label": r.label,
+        "kind": r.kind, "base_url": r.base_url, "api_key_hint": r.api_key_hint,
+        "models": list(r.models), "fast_model": r.fast_model, "strong_model": r.strong_model,
+        "vision": r.vision, "vision_ok": r.vision_ok, "tested_at": r.tested_at,
         "configured": r.configured, "note": r.note,
     }
 
@@ -319,7 +492,8 @@ def _probe_jpeg() -> str:
 
 
 def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
-               timeout: float = 60.0, max_tokens: int = 512) -> tuple[bool, str, str, float, bool]:
+               timeout: float = 60.0, max_tokens: int = 512,
+               settings: PlatformSettings | None = None) -> tuple[bool, str, str, float, bool]:
     """返回 `(ok, detail, error, latency_s, thinking_only)`。
 
     三处都是实测校准出来的：
@@ -329,6 +503,9 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
     - **正文为空但 reasoning 非空 → 仍算连通**，但把"仅思考"如实标出来，不假装拿到了回答。
     """
     url = base_url.rstrip("/") + "/chat/completions"
+    blocked = validate_endpoint(base_url, settings)
+    if blocked:
+        return False, blocked, "endpoint rejected by SSRF policy", 0.0, False
     content: list[dict] = []
     if with_image:
         content.append({"type": "image_url",
@@ -341,17 +518,20 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
     t0 = time.time()
     try:
         resp = requests.post(url, json=body, timeout=timeout,
-                             headers={"Authorization": f"Bearer {api_key}"})
+                             headers={"Authorization": f"Bearer {api_key}"},
+                             allow_redirects=False)
     except requests.exceptions.RequestException as exc:
         return False, "model_unreachable", redact(str(exc))[:200], time.time() - t0, False
     latency = time.time() - t0
+    if resp.is_redirect:
+        return False, "model_url_blocked", "endpoint returned a redirect", latency, False
     if resp.status_code in (401, 403):
         return False, "model_auth_failed", f"HTTP {resp.status_code}", latency, False
     if resp.status_code == 400 and "thinking" in body and _mentions_thinking(resp.text or ""):
         # 该模型"始终思考"、不接受关闭开关：去掉字段立即重试，并记住这个模型
         _REJECTS_THINKING_RE.add(model)
         return _post_chat(base_url, api_key, model, with_image=with_image, timeout=timeout,
-                          max_tokens=max_tokens)
+                          max_tokens=max_tokens, settings=settings)
     if resp.status_code >= 400:
         return (False, "http_error", f"HTTP {resp.status_code}: {redact(resp.text or '')[:300]}",
                 latency, False)
@@ -369,7 +549,8 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
     return False, "http_error", "返回内容为空", latency, False
 
 
-def probe(base_url: str, api_key: str, model: str) -> dict:
+def probe(base_url: str, api_key: str, model: str,
+          settings: PlatformSettings | None = None) -> dict:
     """对给定端点做一次真实极小调用，并给出**可据以行动**的结论。
 
     先按多模态发；若失败再退回纯文本，用来区分"凭证/网络问题"与"该模型不支持图像"——
@@ -379,8 +560,13 @@ def probe(base_url: str, api_key: str, model: str) -> dict:
         return {"ok": False, "error_code": "model_config_invalid", "error": "base_url 与模型名必填"}
     if not api_key:
         return {"ok": False, "error_code": "model_auth_failed", "error": "缺少 API Key"}
+    blocked = validate_endpoint(base_url, settings)
+    if blocked:
+        return {"ok": False, "error_code": blocked,
+                "error": "该端点指向本机/私网/非 HTTPS 地址，已被平台安全策略拒绝。"}
 
-    ok, detail, err, latency, thinking_only = _post_chat(base_url, api_key, model, with_image=True)
+    ok, detail, err, latency, thinking_only = _post_chat(
+        base_url, api_key, model, with_image=True, settings=settings)
     if ok:
         note = ("已发送一张合成测试图并收到回复：该端点接受图像输入。"
                 "此测试不评估模型在真实素材上的判定质量。")
@@ -392,7 +578,8 @@ def probe(base_url: str, api_key: str, model: str) -> dict:
         return {"ok": False, "error_code": detail, "error": err, "latency_ms": int(latency * 1000)}
 
     # 多模态失败：再试一次纯文本，以分离"缺视觉"与"别的错"
-    ok2, detail2, err2, latency2, _ = _post_chat(base_url, api_key, model, with_image=False)
+    ok2, detail2, err2, latency2, _ = _post_chat(
+        base_url, api_key, model, with_image=False, settings=settings)
     if ok2:
         return {
             "ok": False, "error_code": "model_vision_missing", "latency_ms": int(latency2 * 1000),
@@ -403,16 +590,25 @@ def probe(base_url: str, api_key: str, model: str) -> dict:
             "error": f"带图：{detail}；纯文本：{detail2}（{err2}）"}
 
 
-def list_models(base_url: str, api_key: str) -> dict:
+def list_models(base_url: str, api_key: str,
+                settings: PlatformSettings | None = None) -> dict:
     """尽力拉取网关的模型清单（`GET {base_url}/models`）。不支持就明说，不假装。"""
     if not base_url:
         return {"ok": False, "supported": False, "models": [], "note": "缺少 base_url"}
+    blocked = validate_endpoint(base_url, settings)
+    if blocked:
+        return {"ok": False, "supported": False, "models": [], "error_code": blocked,
+                "note": "该端点指向本机/私网/非 HTTPS 地址，已被平台安全策略拒绝。"}
     url = base_url.rstrip("/") + "/models"
     try:
-        resp = requests.get(url, timeout=20.0, headers={"Authorization": f"Bearer {api_key}"})
+        resp = requests.get(url, timeout=20.0, headers={"Authorization": f"Bearer {api_key}"},
+                            allow_redirects=False)
     except requests.exceptions.RequestException as exc:
         return {"ok": False, "supported": False, "models": [],
                 "note": f"无法连接：{redact(str(exc))[:160]}"}
+    if resp.is_redirect:
+        return {"ok": False, "supported": False, "models": [], "error_code": "model_url_blocked",
+                "note": "网关返回重定向；为避免 SSRF 绕过，平台不跟随重定向。"}
     if resp.status_code in (401, 403):
         return {"ok": False, "supported": True, "models": [], "error_code": "model_auth_failed",
                 "note": f"网关拒绝了凭证（HTTP {resp.status_code}）"}
@@ -434,3 +630,39 @@ def list_models(base_url: str, api_key: str) -> dict:
         elif isinstance(it, str):
             ids.append(it)
     return {"ok": True, "supported": True, "models": sorted(set(ids)), "note": ""}
+
+
+def probe_profile(base_url: str, api_key: str, models: list[str],
+                  settings: PlatformSettings | None = None) -> dict:
+    """档案测试：对快/强模型分别发起带图调用（同模型去重）。
+
+    为什么不是只测一个：快/强可能来自不同模型，只测快的会让 P3 的强模型带着
+    "没验证过"进入真实分析。全部通过才返回 `vision_ok=true`。
+    """
+    ordered: list[str] = []
+    for m in models:
+        name = str(m or "").strip()
+        if name and name not in ordered:
+            ordered.append(name)
+    if not ordered:
+        return {"ok": False, "vision_ok": False, "models": [],
+                "error_code": "model_config_invalid", "error": "档案没有可测试的模型名"}
+    results = []
+    for name in ordered:
+        r = probe(base_url, api_key, name, settings=settings)
+        results.append({"model": name, **r})
+    ok = all(r.get("ok") and r.get("probe") == "vision" for r in results)
+    failed = [r for r in results if not (r.get("ok") and r.get("probe") == "vision")]
+    note = ("全部模型通过带图测试。" if ok else "至少一个模型未通过带图测试；该档案不能用于全流程分析。")
+    return {
+        "ok": ok, "vision_ok": ok, "tested_at": _now(),
+        "models": results,
+        "error_code": "" if ok else (failed[0].get("error_code") or "model_vision_missing"),
+        "note": note,
+    }
+
+
+def _now() -> str:
+    from datetime import datetime
+
+    return datetime.now().astimezone().isoformat(timespec="seconds")

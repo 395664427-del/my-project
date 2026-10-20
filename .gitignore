@@ -46,6 +46,13 @@ logs/
 # ---- 平台数据目录（003）：SQLite、上传视频、任务产物 ----
 # `var/secret.key` 是用户/系统自配模型密钥的加密密钥：泄露它等于泄露全部已存密钥。
 var/
+var/objects/
+var/backups/
+deploy/.env
+tests/.tmp/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
 # 前端联调用桩运行的缓存目录（可重建）
 .eval-cache-demo/

@@ -13,27 +13,34 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
+import tempfile
 import time
-from collections import defaultdict, deque
+import zipfile
+from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Request, UploadFile
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
 from ..llm.credentials import redact
-from . import artifacts, modelconfig, repo, security, vault
+from . import (agent_runtime, artifacts, conversations, health as health_mod,
+               idempotency, modelconfig, repo, security, vault)
 from .config import PlatformSettings, get_settings
 from .db import Database, now_iso
-from .media import range_response
+from .media import range_response, storage_range_response
 from .messages import audit as messages_audit
 from .messages import negotiate_lang, t_error, t_notice
 from .secrets import SecretBox, SecretBoxError, mask
+from .storage import StorageError, make_storage, safe_name, video_key
 from .tasks import TaskRunner, recover_on_start
 
 VERSION = "1.0.0"
@@ -80,20 +87,116 @@ class Principal:
 # 简易限流（FR-007）：每主体每窗口的令牌桶
 # ---------------------------------------------------------------------------
 class RateLimiter:
-    def __init__(self, per_minute: int = 300):
-        self.per_minute = per_minute
-        self._hits: dict[str, deque] = defaultdict(deque)
+    """令牌桶：`per_minute` 决定持续速率，`burst` 决定瞬时容量。
 
-    def check(self, bucket: str) -> tuple[bool, int]:
+    `spec` 的默认值是 60/min + burst 10（按 API Key 与租户两个桶同时检查）。
+    Web 会话沿用更宽松的 300/min——界面轮询进度是正常行为，不该被集成方的限流误伤。
+
+    配置 `PANOPTES_REDIS_URL` 时用 Redis 原子执行令牌桶，多 API 副本共享同一配额；
+    未配置或 Redis 暂不可用时退回进程内字典（单副本可用，多副本会漂移，状态如实暴露）。
+    """
+
+    _LUA = """
+local data = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local tokens = tonumber(data[1])
+local ts = tonumber(data[2])
+local now = tonumber(ARGV[1])
+local rate = tonumber(ARGV[2])
+local cap = tonumber(ARGV[3])
+if not tokens then tokens = cap; ts = now end
+tokens = math.min(cap, tokens + (now - ts) * rate / 60.0)
+if tokens < 1.0 then
+  local need = (1.0 - tokens) * 60.0 / rate
+  redis.call('HMSET', KEYS[1], 'tokens', tokens, 'ts', now)
+  redis.call('EXPIRE', KEYS[1], 120)
+  return {0, math.ceil(need) + 1}
+end
+tokens = tokens - 1.0
+redis.call('HMSET', KEYS[1], 'tokens', tokens, 'ts', now)
+redis.call('EXPIRE', KEYS[1], 120)
+return {1, 0}
+"""
+
+    def __init__(self, per_minute: int = 300, burst: int = 30, redis_url: str = ""):
+        self.per_minute = max(1, int(per_minute))
+        self.burst = max(1, int(burst))
+        self._state: dict[str, tuple[float, float]] = defaultdict(lambda: (float(self.burst), time.time()))
+        self._redis = None
+        self.backend = "memory"
+        if redis_url:
+            try:
+                import redis  # 延迟导入：未装 redis extra / 单机开发不应因此启动失败
+
+                client = redis.Redis.from_url(
+                    redis_url, decode_responses=True, socket_timeout=1.0,
+                    socket_connect_timeout=1.0, health_check_interval=30)
+                client.ping()
+                self._redis = client
+                self._script = client.register_script(self._LUA)
+                self.backend = "redis"
+            except Exception:
+                self._redis = None
+                self.backend = "memory-fallback"
+
+    def check(self, bucket: str, *, per_minute: int | None = None,
+              burst: int | None = None) -> tuple[bool, int]:
+        limit = max(1, int(per_minute or self.per_minute))
+        capacity = float(max(1, int(burst or self.burst)))
+        if self._redis is not None:
+            try:
+                allowed, retry = self._script(keys=[f"panoptes:rl:{bucket}"],
+                                              args=[time.time(), limit, capacity])
+                return bool(int(allowed)), int(retry)
+            except Exception:
+                # Redis 抖动时保底可用；调用方仍受内存桶约束，不会完全裸奔。
+                pass
+        tokens, last = self._state[bucket]
         now = time.time()
-        q = self._hits[bucket]
-        while q and now - q[0] > 60:
-            q.popleft()
-        if len(q) >= self.per_minute:
-            retry = int(60 - (now - q[0])) + 1
-            return False, max(1, retry)
-        q.append(now)
+        tokens = min(capacity, tokens + (now - last) * (limit / 60.0))
+        if tokens < 1.0:
+            need = (1.0 - tokens) * 60.0 / limit
+            self._state[bucket] = (tokens, now)
+            return False, max(1, int(need) + 1)
+        self._state[bucket] = (tokens - 1.0, now)
         return True, 0
+
+
+class SafeStaticFiles(StaticFiles):
+    """只服务前端静态资源；不把源码/README/工具脚本当静态文件发出去。
+
+    `/web` 的目录里同时放着 `server.py`、`README.md` 和 `tools/`。直接挂
+    `StaticFiles` 等于把预览数据面的源码也公开；这里按扩展名白名单收口。
+    """
+
+    ALLOWED_SUFFIXES = {
+        ".html", ".css", ".js", ".map", ".json", ".png", ".jpg", ".jpeg", ".webp",
+        ".gif", ".svg", ".ico", ".mp4", ".webm", ".woff", ".woff2", ".ttf", ".txt",
+    }
+    DENIED_PARTS = {"tools", "__pycache__", "server.py", "README.md",
+                    "package.json", "package-lock.json", "eslint.config.mjs",
+                    ".prettierrc.json"}
+
+    async def get_response(self, path: str, scope):
+        parts = {p for p in Path(path).parts if p not in (".",)}
+        suffix = Path(path).suffix.lower()
+        if not suffix:
+            # `/web/` 这类目录请求：显式走 index.html，才能注入 CSP nonce。
+            candidate = Path(self.directory) / path / "index.html"
+            if candidate.is_file():
+                path = str(Path(path) / "index.html")
+                suffix = ".html"
+        if suffix not in self.ALLOWED_SUFFIXES or parts & self.DENIED_PARTS:
+            raise StarletteHTTPException(status_code=404)
+        if suffix == ".html":
+            # 页面用内联 module 脚本做引导；给每个响应用一次性 nonce，避免为了
+            # CSP 引入 'unsafe-inline'（那会让 CSP 对 XSS 基本失效）。
+            full = Path(self.directory) / path
+            nonce = str((scope.get("state") or {}).get("csp_nonce") or "")
+            html = full.read_text(encoding="utf-8")
+            if nonce:
+                html = html.replace("<script", f'<script nonce="{nonce}"')
+            return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        return await super().get_response(path, scope)
 
 
 # ---------------------------------------------------------------------------
@@ -102,17 +205,33 @@ class RateLimiter:
 def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.ensure_dirs()
-    db = Database(settings.db_path)
+    if settings.environment in ("production", "prod"):
+        # 生产 fail-fast：默认引导口令 / 关闭 Cookie Secure / 允许模型端点打内网，
+        # 这三件事任何一件都会把"云部署"变成可公开利用的事故，必须在启动时拒绝。
+        problems = []
+        if settings.insecure_default_admin():
+            problems.append("PANOPTES_ADMIN_PASSWORD is using the built-in default")
+        if settings.cookie_secure == "never":
+            problems.append("PANOPTES_COOKIE_SECURE=never")
+        if settings.allow_insecure_model_urls:
+            problems.append("PANOPTES_ALLOW_INSECURE_MODEL_URLS=1")
+        if settings.allow_local_model_urls:
+            problems.append("PANOPTES_ALLOW_LOCAL_MODEL_URLS=1")
+        if problems:
+            raise RuntimeError("refusing to start in production with unsafe settings: "
+                               + "; ".join(problems))
+    db = Database(settings.db_target)
     box = SecretBox(settings.secret_key_path)
 
     # 首次启动：建立平台管理员（已存在则不动，绝不重置口令）
     boot = repo.bootstrap_admin(db, username=settings.bootstrap_admin,
                                 password=settings.bootstrap_password,
                                 tenant_name=settings.bootstrap_tenant)
-    interrupted = recover_on_start(db) if boot else 0
+    interrupted = recover_on_start(db, settings=settings) if (boot and settings.embedded_worker) else 0
 
     pol = modelconfig.policy(db, settings)
     runner = TaskRunner(db, settings, box, workers=int(pol.get("task_concurrency", 1)))
+    storage = make_storage(settings)
 
     app = FastAPI(
         title="九问百目 Panoptes · 平台 API",
@@ -124,15 +243,51 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     app.state.db = db
     app.state.box = box
     app.state.runner = runner
-    app.state.limiter = RateLimiter()
+    app.state.agent_runtime = agent_runtime.PanoptesAgentRuntime(settings)
+    app.state.storage = storage
+    app.state.worker_id = runner.worker_id
+    app.state.limiter = RateLimiter(redis_url=settings.redis_url)
     app.state.bootstrap = boot
     app.state.interrupted = interrupted
+    # 开发模式（embedded worker）由 API 进程自己写心跳；compose 由独立 worker 写。
+    # 独立 worker 模式下 API **不得**代写心跳，否则 ready 会在没有执行器时假装就绪。
+    if settings.embedded_worker:
+        health_mod.heartbeat(db, app.state.worker_id,
+                             meta={"embedded": True, "version": VERSION})
 
-    # ---- 请求标识 + 统一错误形状 ----------------------------------------
+    def _openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        from fastapi.openapi.utils import get_openapi
+
+        schema = get_openapi(title=app.title, version=app.version,
+                             description=app.description, routes=app.routes)
+        # 路径本身带 `/api`（web 既有真值）；servers 同时暴露 `/api` 与 `/api/v1`，
+        # 让集成方在文档里能看到稳定别名。相对基址 `/` 保证 Swagger "Try it out" 不重复前缀。
+        schema["servers"] = [
+            {"url": "/", "description": "relative base (paths already include /api)"},
+            {"url": "/api", "description": "web alias"},
+            {"url": "/api/v1", "description": "stable public v1 alias"},
+        ]
+        schema["x-panoptes-api-aliases"] = ["/api", "/api/v1"]
+        schema["x-panoptes-api-version"] = 1
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = _openapi
+
+    # ---- 请求标识 + /api/v1 别名 + 统一错误形状 --------------------------
     @app.middleware("http")
     async def _request_id(request: Request, call_next):
         rid = request.headers.get("X-Request-Id") or f"req_{os.urandom(6).hex()}"
         request.state.request_id = rid
+        request.state.csp_nonce = secrets.token_urlsafe(18)
+        original_path = request.scope.get("path", "")
+        is_v1 = original_path == "/api/v1" or original_path.startswith("/api/v1/")
+        if is_v1:
+            # 同一处理器服务两个路径：`/api/v1/tasks` 内部按 `/api/tasks` 路由。
+            request.scope["path"] = "/api" + original_path[len("/api/v1"):]
+            request.scope["raw_path"] = request.scope["path"].encode("utf-8")
         try:
             resp = await call_next(request)
         except ApiError as exc:                       # 中间件里也不放过
@@ -143,11 +298,44 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 detail=f"{type(exc).__name__}: {exc}",
             )
         resp.headers["X-Request-Id"] = rid
+        if original_path.startswith("/api") or original_path == "/api/v1":
+            resp.headers["X-Panoptes-Api-Version"] = "1"
+        # 应用层安全头：Caddy 之外直连 8080 时也要有第二道防线。
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("Permissions-Policy",
+                                "camera=(), microphone=(), geolocation=()")
+        if _request_is_https(request, settings):
+            resp.headers.setdefault("Strict-Transport-Security",
+                                    "max-age=31536000; includeSubDomains")
+        # Swagger UI 依赖 CDN 与内联脚本，给文档单独放行；业务页面走严格 CSP。
+        if not original_path.startswith("/api/docs"):
+            nonce = getattr(request.state, "csp_nonce", "")
+            resp.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+                "style-src 'self' 'unsafe-inline'; "
+                f"script-src 'self' 'nonce-{nonce}'; connect-src 'self'; "
+                "font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
+                "form-action 'self'; object-src 'none'")
         return resp
 
     @app.exception_handler(ApiError)
     async def _api_error_handler(request: Request, exc: ApiError):
         return _error_response(exc, getattr(request.state, "request_id", ""))
+
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error_handler(request: Request, exc: StarletteHTTPException):
+        """未匹配路由/方法不允许也回统一错误形状（FR-042），不泄露框架默认页。"""
+        code = "not_found" if exc.status_code == 404 else "validation_failed"
+        detail = "" if exc.status_code == 404 else str(exc.detail or "")
+        return _error_response(
+            ApiError(code, exc.status_code, _lang(request)),
+            getattr(request.state, "request_id", ""), detail=detail,
+        )
 
     # ---- 认证 ------------------------------------------------------------
     def _bearer(request: Request) -> str:
@@ -163,10 +351,20 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             row = repo.find_api_key(db, token)
             # 吊销/不存在一律同样处理：不泄露"这把 Key 是否存在"（US3-2）
             if not row or row.get("revoked_at"):
+                repo.audit(db, action="api_key_auth",
+                           target=security.hash_api_key(token)[:12], result="rejected",
+                           detail="Key 不存在或已吊销（只记哈希指纹，不记 Key 文本）",
+                           request_id=getattr(request.state, "request_id", ""),
+                           ip=_client_ip(request, settings))
                 raise ApiError("unauthenticated", 401, _lang(request))
             user = repo.get_user(db, row["user_id"])
             tenant = repo.get_tenant(db, row["tenant_id"])
             if not user or not tenant or not user.get("enabled") or not tenant.get("enabled"):
+                repo.audit(db, action="api_key_auth",
+                           target=security.hash_api_key(token)[:12], result="rejected",
+                           detail="Key 归属的用户或租户不可用（只记哈希指纹）",
+                           request_id=getattr(request.state, "request_id", ""),
+                           ip=_client_ip(request, settings))
                 raise ApiError("unauthenticated", 401, _lang(request))
             if touch:
                 repo.touch_api_key(db, row["id"])
@@ -213,9 +411,32 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
 
     def principal_of(request: Request) -> Principal:
         p = authenticate(request)
-        allowed, retry = app.state.limiter.check(f"p:{p.tenant_id}:{p.user_id}")
-        if not allowed:
-            raise ApiError("rate_limited", 429, _lang(request, p), retry_after=retry)
+        limiter = app.state.limiter
+        if p.via == "api_key" and p.api_key:
+            # 每次 Key 调用都留痕：时间、Key id/前缀、租户、端点、结果、请求标识。
+            repo.audit(db, action="api_key_use", tenant_id=p.tenant_id, user_id=p.user_id,
+                       actor=p.user.get("username", ""), target=p.api_key["id"],
+                       result="ok", detail=f"{request.method} {request.url.path}",
+                       request_id=getattr(request.state, "request_id", ""),
+                       ip=_client_ip(request, settings))
+            # 双桶：Key 桶用于单个集成的公平性，租户桶防止一把 Key 拖垮整个租户。
+            key_limit = int(p.api_key.get("rate_limit_per_min") or settings.rate_limit_per_min)
+            for bucket, limit in ((f"key:{p.api_key['id']}", key_limit),
+                                  (f"tenant:{p.tenant_id}", settings.rate_limit_per_min)):
+                allowed, retry = limiter.check(bucket, per_minute=limit,
+                                               burst=settings.rate_limit_burst)
+                if not allowed:
+                    repo.audit(db, action="rate_limit", tenant_id=p.tenant_id,
+                               user_id=p.user_id, actor=p.user.get("username", ""),
+                               target=p.api_key["id"], result="rejected",
+                               detail=f"bucket={bucket.split(':')[0]} limit={limit}/min",
+                               request_id=getattr(request.state, "request_id", ""))
+                    raise ApiError("rate_limited", 429, _lang(request, p), retry_after=retry)
+        else:
+            allowed, retry = limiter.check(f"p:{p.tenant_id}:{p.user_id}",
+                                           per_minute=300, burst=60)
+            if not allowed:
+                raise ApiError("rate_limited", 429, _lang(request, p), retry_after=retry)
         return p
 
     def admin_of(request: Request) -> Principal:
@@ -234,16 +455,16 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             user_id=(p.user_id if p else user_id),
             target=target, result=result, detail=detail,
             request_id=getattr(request.state, "request_id", ""),
-            ip=(request.client.host if request.client else ""),
+            ip=_client_ip(request, settings),
         )
 
     # ---- 语言与视图辅助 ---------------------------------------------------
     def lang_response(request: Request, payload: dict, principal: Principal | None = None,
-                      status: int = 200) -> JSONResponse:
+                      status: int = 200, headers: dict | None = None) -> JSONResponse:
         """所有响应回带实际所用语言（FR-035 的"明示"）。"""
         payload = dict(payload)
         payload["lang"] = _lang(request, principal)
-        return JSONResponse(payload, status_code=status)
+        return JSONResponse(payload, status_code=status, headers=headers or {})
 
     # =======================================================================
     # 健康与登录态
@@ -261,13 +482,51 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         return {
             "ok": True, "platform": True, "version": VERSION,
             "origin": f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}",
-            "tasks": len(repo.list_tasks(db, "")), "capabilities": [
+            "capabilities": [
                 "auth", "tenants", "videos", "tasks", "media", "model_config",
-                "api_keys", "admin", "i18n",
+                "model_profiles", "guest_tokens", "token_ledger",
+                "api_keys", "admin", "i18n", "email:false",
             ],
-            "notes": notes,
+            "email": False,
+            "notes": notes + [
+                "邮件通知、邮箱验证与密码找回尚未接入；注册只要求用户名与密码。",
+                "Guest tokens / email verification / password recovery are not integrated; registration needs only a username and password.",
+            ],
             "lang": _lang(request),
         }
+
+    @app.get("/api/health/live")
+    async def health_live():
+        return JSONResponse(health_mod.live_payload(VERSION),
+                            headers={"X-Panoptes-Api-Version": "1"})
+
+    @app.get("/api/health/ready")
+    async def health_ready():
+        code, payload = health_mod.ready_payload(
+            db, storage, embedded_worker=settings.embedded_worker, version=VERSION)
+        return JSONResponse(payload, status_code=code,
+                            headers={"X-Panoptes-Api-Version": "1"})
+
+    @app.get("/api/agent/status")
+    async def agent_status(request: Request):
+        """对话运行时自检：是否真的是 openjiuwen ReAct，以及工具清单/最近失败原因。
+
+        不返回模型端点、密钥或任何用户数据；登录用户可读，便于排障时确认"有没有在跑 agent"。
+        """
+        p = principal_of(request)
+        lang = _lang(request, p)
+        status = app.state.agent_runtime.status(probe=True)
+        notes = [
+            "对话自由提问优先走 openjiuwen ReActAgent；进度/导出/处置/摘要仍由确定性编排回答。",
+            "If the SDK is unavailable or a run fails/times out, the reply falls back to a single "
+            "model completion and says so in its metadata.",
+        ] if lang != "en" else [
+            "Free-form chat runs through the openjiuwen ReActAgent; progress/export/disposition/"
+            "summary remain deterministic.",
+            "If the SDK is unavailable or a run fails/times out, the reply falls back to a single "
+            "model completion and states that in its metadata.",
+        ]
+        return lang_response(request, {"agent": status, "notes": notes}, p)
 
     @app.post("/api/auth/register")
     async def register(request: Request):
@@ -298,7 +557,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         # 注册即登录：省掉"刚注册完还要再登一次"的往返（与 login 用同一套 Cookie 语义）
         payload = _session_payload(settings, user, tenant)
         resp = lang_response(request, payload, status=201)
-        _set_session_cookie(resp, settings, payload["token"])
+        _set_session_cookie(resp, settings, payload["token"],
+                            secure=_cookie_secure(request, settings))
         return resp
 
     @app.post("/api/auth/login")
@@ -307,6 +567,29 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         lang = _lang(request)
         username = str(body.get("username", "")).strip()
         password = str(body.get("password", ""))
+        ip = _client_ip(request, settings)
+
+        # 登录是唯一"未认证也能打"的写端点，必须自己限流；否则 scrypt 校验会变成
+        # CPU 放大攻击面，弱口令也会被在线爆破。
+        allowed, retry = app.state.limiter.check(
+            f"login:ip:{ip}", per_minute=settings.login_rate_per_min,
+            burst=settings.login_rate_burst)
+        if not allowed:
+            audit(request, "login", actor=username, target=username, result="rejected",
+                  detail="登录尝试过于频繁（IP 令牌桶）")
+            raise ApiError("rate_limited", 429, lang, retry_after=retry)
+
+        since = (datetime.now(timezone.utc).astimezone()
+                 - timedelta(seconds=settings.login_window_s)).isoformat(timespec="seconds")
+        ip_failures, user_failures = repo.count_recent_login_failures(
+            db, ip=ip, username=username, since_iso=since)
+        if (user_failures >= settings.login_max_failures
+                or ip_failures >= max(20, settings.login_max_failures * 5)):
+            audit(request, "login", actor=username, target=username, result="rejected",
+                  detail="登录失败次数过多，窗口内暂时锁定")
+            raise ApiError("rate_limited", 429, lang,
+                           retry_after=min(settings.login_window_s, 900))
+
         user = repo.get_user_by_username(db, username)
         if not user or not security.verify_password(password, user["password_hash"]):
             # 失败也审计（US3 与 FR-011 的口径一致：认证失败是可追溯事件）
@@ -323,13 +606,42 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
               target=username, detail="登录成功")
         payload = _session_payload(settings, user, tenant)
         resp = lang_response(request, payload)
-        _set_session_cookie(resp, settings, payload["token"])
+        _set_session_cookie(resp, settings, payload["token"],
+                            secure=_cookie_secure(request, settings))
+        return resp
+
+    @app.post("/api/auth/guest")
+    async def guest_login(request: Request):
+        """一次性游客令牌兑换（007）。失败原因**不区分**已用/过期/吊销，避免探测。"""
+        body = await _json_body(request)
+        lang = _lang(request)
+        raw = str(body.get("token") or "").strip()
+        if not raw.startswith("pg_"):
+            raise ApiError("guest_token_invalid", 401, lang)
+        row, reason = repo.redeem_guest_token(db, security.hash_api_key(raw))
+        if not row:
+            audit(request, "guest_redeem", result="rejected", detail=reason)
+            raise ApiError("guest_token_invalid", 401, lang)
+        user = repo.get_user(db, row["user_id"])
+        tenant = repo.get_tenant(db, row["tenant_id"])
+        if not user or not tenant or not user.get("enabled") or not tenant.get("enabled"):
+            raise ApiError("guest_token_invalid", 401, lang)
+        repo.touch_login(db, user["id"])
+        audit(request, "guest_redeem", tenant_id=tenant["id"], user_id=user["id"],
+              actor=user["username"], target=row["id"], detail=row.get("label") or "")
+        payload = _session_payload(settings, user, tenant)
+        payload.update({"guest": True, "guest_label": row.get("label") or "",
+                        "notice": t_notice("guest_token_issued_once", lang)})
+        resp = lang_response(request, payload)
+        _set_session_cookie(resp, settings, payload["token"],
+                            secure=_cookie_secure(request, settings))
         return resp
 
     @app.post("/api/auth/logout")
     async def logout(request: Request):
         resp = lang_response(request, {"ok": True})
-        resp.delete_cookie(settings.cookie_name, path="/")
+        resp.delete_cookie(settings.cookie_name, path="/",
+                           secure=_cookie_secure(request, settings))
         return resp
 
     @app.get("/api/auth/session")
@@ -345,8 +657,12 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 "admin": p.is_platform_admin,
                 "tenant_admin": p.user["role"] in ("tenant_admin", "platform_admin"),
                 "model_source": resolved.source,
+                "model_profile_id": resolved.profile_id,
+                "vision_verified": resolved.vision_ok,
                 "can_submit": True,
+                "can_submit_analyze": resolved.configured and resolved.vision_ok,
                 "allow_user_config": bool(caps.get("allow_user_config")),
+                "email": False,
                 "via": p.via,
             },
         }, p)
@@ -368,7 +684,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.get("/api/videos")
     async def list_videos(request: Request):
         p = principal_of(request)
-        return lang_response(request, {"videos": [_public_video(v) for v in repo.list_videos(db, p.tenant_id)]}, p)
+        return lang_response(request, {"videos": [_public_video(v) for v in repo.list_videos(db, p.tenant_id, p.user_id)]}, p)
 
     @app.post("/api/videos")
     async def upload_video(request: Request, file: UploadFile = File(...)):
@@ -405,25 +721,50 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             except VideoProbeError as exc:
                 raise ApiError("video_unreadable", 422, lang, detail=redact(str(exc))[:200])
 
-            video = repo.create_video(
-                db, tenant_id=p.tenant_id, user_id=p.user_id, name=name,
-                rel_path="",  # 先建记录拿到 id，再把文件搬到最终位置
-                size_bytes=size,
-                probe={"duration_s": profile.duration_s, "fps": profile.fps, "width": profile.width,
-                       "height": profile.height, "n_frames": profile.n_frames},
-                notes=list(profile.notes or []),
+            video_id = security.gen_id("v_")
+            key = video_key(p.tenant_id, p.user_id, video_id, name)
+            try:
+                info = await run_in_threadpool(
+                    storage.put, key, tmp, content_type="video/mp4",
+                    scope=(p.tenant_id, p.user_id))
+            except StorageError as exc:
+                raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
+
+            try:
+                video = repo.create_video(
+                    db, tenant_id=p.tenant_id, user_id=p.user_id, name=name,
+                    rel_path="", video_id=video_id, storage_key=key,
+                    sha256=str(info.get("sha256") or ""),
+                    size_bytes=size,
+                    probe={"duration_s": profile.duration_s, "fps": profile.fps, "width": profile.width,
+                           "height": profile.height, "n_frames": profile.n_frames},
+                    notes=list(profile.notes or []),
+                )
+            except Exception:
+                # DB 失败时尽力删掉刚上传的对象，避免留下无主对象。
+                try:
+                    storage.delete(key, scope=(p.tenant_id, p.user_id))
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            repo.upsert_storage_object(
+                db, tenant_id=p.tenant_id, user_id=p.user_id, kind="original_video",
+                object_key=key, size_bytes=size, sha256=str(info.get("sha256") or ""),
+                content_type="video/mp4", video_id=video_id,
             )
-            rel = Path("uploads") / p.tenant_id / video["id"] / name
+            # 本地 staging：引擎以子进程读文件（compose 的 api/worker 共享 /data）。
+            # 对象存储是耐久真值；本地副本丢了也能从对象重新落盘。
+            rel = Path("uploads") / p.tenant_id / p.user_id / video_id / safe_name(name)
             dest = settings.var_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(tmp), str(dest))
-            with db.tx() as cur:
-                cur.execute("UPDATE videos SET rel_path = ? WHERE id = ?", (str(rel), video["id"]))
-            video = repo.get_video(db, p.tenant_id, video["id"]) or video
-            audit(request, "video_upload", p=p, target=video["id"],
-                  detail=f"{name} {size} bytes {profile.duration_s:.2f}s")
+            repo.set_video_path(db, video_id, str(rel))
+            video = repo.get_video(db, p.tenant_id, video_id, p.user_id) or video
+            audit(request, "video_upload", p=p, target=video_id,
+                  detail=f"{name} {size} bytes {profile.duration_s:.2f}s key={key}")
             return lang_response(request, {"video": _public_video(video), "notes": [
                 "时长/帧率/分辨率取自 ffprobe 解码实测（不采信容器 duration）。",
+                "原始文件已写入对象存储并登记 sha256；本地副本仅用于执行引擎。",
             ]}, p, status=201)
         finally:
             if tmp.exists():
@@ -432,10 +773,23 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.delete("/api/videos/{video_id}")
     async def delete_video(request: Request, video_id: str):
         p = principal_of(request)
-        video = repo.get_video(db, p.tenant_id, video_id)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
         if not video:
             raise ApiError("not_found", 404, _lang(request, p))
-        repo.soft_delete_video(db, p.tenant_id, video_id)
+        repo.soft_delete_video(db, p.tenant_id, video_id, p.user_id)
+        # 对象与 DB 行同步失效：删除后旧媒体地址/旧 token 都不再可取（FR-039）。
+        for obj in repo.list_storage_objects(db, tenant_id=p.tenant_id, video_id=video_id):
+            try:
+                storage.delete(obj["object_key"], scope=(p.tenant_id, p.user_id))
+            except StorageError:
+                pass
+            repo.soft_delete_storage_object(db, obj["object_key"])
+        if video.get("storage_key"):
+            try:
+                storage.delete(video["storage_key"], scope=(p.tenant_id, p.user_id))
+            except StorageError:
+                pass
+            repo.soft_delete_storage_object(db, video["storage_key"])
         # 媒体可访问性随删除同步失效（FR-039）：文件与库记录一起失效，避免"已删但地址仍可用"
         path = settings.var_dir / video["rel_path"] if video.get("rel_path") else None
         if path and path.exists():
@@ -446,24 +800,61 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     # =======================================================================
     # 任务
     # =======================================================================
-    @app.post("/api/tasks")
-    async def submit_task(request: Request):
-        p = principal_of(request)
-        lang = _lang(request, p)
-        body = await _json_body(request)
-        video = repo.get_video(db, p.tenant_id, str(body.get("video_id", "")))
+    def _submit_task_core(request: Request, p: Principal, body: dict, lang: str,
+                          *, idempotent: bool = True) -> tuple[dict, dict, dict]:
+        """建任务 + 入队（HTTP 路由与对话消息共用，避免两套提交语义）。
+
+        返回 `(task, video, meta)`；`meta` 标记 `replayed`（同 Key 同体重放）或
+        `deduplicated`（无 Key、10 分钟内同指纹）。显式 rerun 传 `idempotent=False`。
+        """
+        video = repo.get_video(db, p.tenant_id, str(body.get("video_id", "")), p.user_id)
         if not video:
             raise ApiError("not_found", 404, lang)
-        mode = str(body.get("mode") or "scan")
-        if mode not in ("scan", "analyze"):
+
+        raw_key = request.headers.get("Idempotency-Key") if idempotent else None
+        problem = idempotency.key_problem(raw_key)
+        if problem:
+            raise ApiError(problem, 400, lang)
+        idem_key = (raw_key or "").strip()
+        req_hash = idempotency.fingerprint(body)
+        if idem_key:
+            record = idempotency.lookup(db, tenant_id=p.tenant_id, user_id=p.user_id, key=idem_key)
+            if record:
+                if record.get("request_hash") != req_hash:
+                    audit(request, "task_idempotent_conflict", p=p, target=record.get("task_id", ""),
+                          result="rejected", detail="same key, different request")
+                    raise ApiError("idempotency_conflict", 409, lang)
+                existing = repo.get_task(db, p.tenant_id, record["task_id"], p.user_id)
+                if existing:
+                    audit(request, "task_idempotent_replay", p=p, target=existing["id"],
+                          detail="same key, same request")
+                    return existing, video, {"replayed": True}
+        else:
+            existing = idempotency.find_dedupe(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                               request_hash=req_hash)
+            if existing:
+                audit(request, "task_deduplicated", p=p, target=existing["id"],
+                      detail="same fingerprint within 10 minutes")
+                return existing, video, {"deduplicated": True}
+
+        requested_mode = str(body.get("mode") or "").strip()
+        if requested_mode and requested_mode not in ("scan", "analyze"):
             raise ApiError("validation_failed", 400, lang, detail="mode 只支持 scan / analyze")
 
+        profile_id = str(body.get("model_profile_id") or "").strip()
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang,
-                                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash")
+                                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash",
+                                       profile_id=profile_id)
+        # 不指定 mode 时默认走**真正的全流程分析**；只有模型没配置/没过多模态测试
+        # 才回落 scan（零 token），避免默认提交必然 422。
+        mode = requested_mode or ("analyze" if resolved.configured and resolved.vision_ok else "scan")
         if mode == "analyze" and not resolved.configured:
-            raise ApiError("model_not_configured", 422, lang)
+            raise ApiError("model_not_configured", 422, lang,
+                           detail=resolved.note or "model_not_configured")
+        if mode == "analyze" and not resolved.vision_ok:
+            # 007：模型必须通过带图测试才能进入全流程分析；扫描分析不受影响。
+            raise ApiError("model_not_verified", 422, lang)
 
-        pol_now = modelconfig.policy(db, settings)
         if p.tenant.get("call_quota"):
             if int(p.tenant.get("calls_used") or 0) >= int(p.tenant["call_quota"]):
                 audit(request, "quota_reject", p=p, target=video["id"], result="rejected",
@@ -477,19 +868,38 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             lang=str(body.get("lang") or lang),
             model_source=resolved.source if mode == "analyze" else "none",
             model_label=resolved.label if mode == "analyze" else "",
+            model_profile_id=(resolved.profile_id if mode == "analyze" else ""),
             model_fast=(resolved.fast_model if mode == "analyze" else ""),
             model_strong=(resolved.strong_model if mode == "analyze" else ""),
+            idempotency_key=idem_key, dedupe_hash=(req_hash if idempotent else ""),
         )
+        if idem_key:
+            idempotency.remember(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                 key=idem_key, request_hash=req_hash, task_id=task["id"])
         audit(request, "task_submit", p=p, target=task["id"],
-              detail=f"mode={mode} video={video['name']} model={resolved.label or '—'}")
+              detail=f"mode={mode} requested={requested_mode or 'default'} "
+                     f"video={video['name']} model={resolved.label or '—'}")
         app.state.runner.submit(task["id"])
+        return task, video, {"replayed": False, "deduplicated": False}
+
+    @app.post("/api/tasks")
+    async def submit_task(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        task, _video, meta = _submit_task_core(request, p, body, lang)
         payload = _task_payload(db, settings, task, principal=p, lang=lang)
-        return lang_response(request, {"task": payload["summary"] | {"platform": payload["platform"]}}, p, status=202)
+        headers = {"Idempotency-Replayed": "true" if meta.get("replayed") else "false"}
+        if meta.get("deduplicated"):
+            headers["X-Panoptes-Deduplicated"] = "true"
+        status = 200 if (meta.get("replayed") or meta.get("deduplicated")) else 202
+        return lang_response(request, {"task": payload["summary"] | {"platform": payload["platform"]}},
+                             p, status=status, headers=headers)
 
     @app.get("/api/tasks")
     async def list_tasks(request: Request):
         p = principal_of(request)
-        rows = repo.list_tasks(db, p.tenant_id)
+        rows = repo.list_tasks(db, p.tenant_id, user_id=p.user_id)
         tasks, notes = [], []
         for row in rows:
             payload = _task_payload(db, settings, row, principal=p, lang=_lang(request, p), light=True)
@@ -502,7 +912,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.get("/api/tasks/{task_id}")
     async def task_detail(request: Request, task_id: str):
         p = principal_of(request)
-        row = repo.get_task(db, p.tenant_id, task_id)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
         if not row:
             raise ApiError("not_found", 404, _lang(request, p))
         payload = _task_payload(db, settings, row, principal=p, lang=_lang(request, p))
@@ -514,68 +924,725 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     async def cancel_task(request: Request, task_id: str):
         p = principal_of(request)
         lang = _lang(request, p)
-        row = repo.get_task(db, p.tenant_id, task_id)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
         if not row:
             raise ApiError("not_found", 404, lang)
         if row["status"] in ("succeeded", "failed", "canceled"):
-            raise ApiError("task_not_cancellable", 409, lang, status=row["status"])
+            raise ApiError("task_not_cancellable", 409, lang, task_status=row["status"])
         app.state.runner.request_cancel(task_id)
         if row["status"] == "queued":
             repo.update_task(db, task_id, status="canceled", ended_at=now_iso(), error="在开始执行前被取消")
         audit(request, "task_cancel", p=p, target=task_id, detail=f"原状态 {row['status']}")
-        fresh = repo.get_task(db, p.tenant_id, task_id) or row
+        fresh = repo.get_task(db, p.tenant_id, task_id, p.user_id) or row
         return lang_response(request, {"ok": True, "status": fresh["status"],
                                        "note": t_error("cancel_requested", lang)}, p)
 
-    @app.get("/api/tasks/{task_id}/artifact/{name}")
-    async def get_artifact(request: Request, task_id: str, name: str):
+    @app.post("/api/tasks/{task_id}/rerun")
+    async def rerun_task(request: Request, task_id: str):
+        """按原任务的视频/场景包/模式再提交一次（不改原任务，产物各自独立）。"""
         p = principal_of(request)
         lang = _lang(request, p)
-        row = repo.get_task(db, p.tenant_id, task_id)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
         if not row:
             raise ApiError("not_found", 404, lang)
-        if name not in artifacts.ARTIFACTS:
+        task, _video, _meta = _submit_task_core(request, p, {
+            "video_id": row["video_id"], "mode": row["mode"], "concern": row["concern"],
+            "pack": row["pack"], "strictness": row["strictness"], "lang": row["lang"],
+            "model_profile_id": row.get("model_profile_id", ""),
+        }, lang, idempotent=False)
+        audit(request, "task_rerun", p=p, target=task["id"], detail=f"from={task_id}")
+        payload = _task_payload(db, settings, task, principal=p, lang=lang)
+        return lang_response(request, {"task": payload["summary"] | {"platform": payload["platform"]}}, p, status=202)
+
+    @app.delete("/api/tasks/{task_id}")
+    async def delete_task(request: Request, task_id: str):
+        """手动删除历史任务：记录对读接口消失，产物/进度/台账/处置一并清理。
+
+        运行中的任务必须先取消：否则引擎会在删除后继续写产物，出现"已删但还在长"的
+        不一致。任务行保留为墓碑（隔离与审计可追溯），原文视频不动（它属于资料库）。
+        """
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        if row["status"] in ("queued", "running"):
+            raise ApiError("task_active", 409, lang, task_status=row["status"])
+        if not repo.soft_delete_task(db, p.tenant_id, task_id, p.user_id):
+            raise ApiError("not_found", 404, lang)
+
+        # 任务级内容与磁盘产物：删除后所有直链必须失效（FR-039）。
+        repo.purge_task_content(db, p.tenant_id, task_id)
+        for obj in repo.list_storage_objects(db, tenant_id=p.tenant_id, task_id=task_id):
+            try:
+                storage.delete(obj["object_key"], scope=(p.tenant_id, p.user_id))
+            except StorageError:
+                pass
+            repo.soft_delete_storage_object(db, obj["object_key"])
+        if row.get("storage_prefix"):
+            for obj in storage.list_prefix(row["storage_prefix"], scope=(p.tenant_id, p.user_id)):
+                try:
+                    storage.delete(obj["key"], scope=(p.tenant_id, p.user_id))
+                except StorageError:
+                    pass
+        (settings.progress_dir / f"{task_id}.jsonl").unlink(missing_ok=True)
+        removed = False
+        run_root = settings.runs_dir / task_id
+        try:
+            if run_root.is_dir() and run_root.resolve().parent == settings.runs_dir.resolve():
+                shutil.rmtree(run_root)
+                removed = True
+        except OSError:
+            removed = False
+        audit(request, "task_delete", p=p, target=task_id,
+              detail=f"mode={row['mode']} video={row['video_id']} artifacts={'removed' if removed else 'kept'}")
+        return lang_response(request, {
+            "ok": True, "task_id": task_id, "artifacts_removed": removed,
+            "note_zh": "任务记录与产物已删除；原始视频仍保留在资料库，审计留痕保留。",
+            "note_en": "The task and its artifacts were deleted. The source video remains in the library and the audit trail is retained.",
+        }, p)
+
+    @app.get("/api/tasks/{task_id}/progress")
+    async def task_progress(request: Request, task_id: str):
+        """紧凑进度：阶段来自引擎 JSONL；`eta` 恒为 null（平台没有可信的剩余时间模型）。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        progress = artifacts.progress_of(row, settings.progress_dir)
+        stages = artifacts.progress_to_stages(progress.get("stages") or {}, progress)
+        status = row["status"]
+        if status == "succeeded" or progress.get("ended"):
+            percent = 100
+        elif stages:
+            done = sum(1 for s in stages.values() if s.get("state") in ("done", "skipped"))
+            percent = round(100 * done / 7)
+        else:
+            percent = None
+        ts = progress.get("updated_ts") or progress.get("started_ts")
+        updated_at = (datetime.fromtimestamp(float(ts)).astimezone().isoformat(timespec="seconds")
+                      if ts else (row.get("ended_at") or row.get("started_at") or row.get("created_at")))
+        queue_position = repo.queued_before(db, p.tenant_id, task_id) if status == "queued" else 0
+        run_dir = _run_dir(settings, row)
+        payload = {
+            "task_id": task_id, "status": status,
+            "stage": progress.get("stage") or "",
+            # v1 契约的 `stages` 是扁平状态映射；阶段详情另放 `stage_details`（加法字段）。
+            "stages": {k: v.get("state", "") for k, v in stages.items()},
+            "stage_details": stages,
+            # 执行过程：引擎写的阶段事件（含 facts/decision）与运行中的真实调用汇总。
+            "events": progress.get("events") or [],
+            "usage": artifacts.task_usage(row, run_dir),
+            "stage_usage": artifacts.stage_usage(run_dir),
+            "percent": percent,
+            "queue_position": queue_position,
+            "updated_at": updated_at,
+            "note": progress.get("note") or "",
+            "eta": None,
+            "retry_after_s": 2 if status in ("queued", "running") else None,
+        }
+        headers = {"Retry-After": "2"} if status in ("queued", "running") else None
+        return lang_response(request, payload, p, headers=headers)
+
+    @app.get("/api/usage")
+    async def usage(request: Request):
+        """用量：以 `llm_calls` 逐笔台账为准；计数器不一致时在 `notes` 里说明。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        now = datetime.now().astimezone()
+        raw_to = request.query_params.get("to")
+        raw_from = request.query_params.get("from")
+        try:
+            to = datetime.fromisoformat(raw_to).astimezone() if raw_to else now
+            frm = datetime.fromisoformat(raw_from).astimezone() if raw_from else to - timedelta(days=7)
+        except ValueError:
+            raise ApiError("validation_failed", 400, lang, detail="from/to 必须是 ISO-8601")
+        if to <= frm:
+            raise ApiError("validation_failed", 400, lang, detail="to 必须晚于 from")
+        if (to - frm) > timedelta(days=90):
+            raise ApiError("validation_failed", 400, lang, detail="查询范围最大 90 天")
+
+        tenant_id = request.query_params.get("tenant_id") or p.tenant_id
+        user_id: str | None = p.user_id
+        if tenant_id != p.tenant_id:
+            if not p.is_platform_admin:
+                raise ApiError("not_found", 404, lang)
+            user_id = None
+        tenant = repo.get_tenant(db, tenant_id) or p.tenant
+        agg = repo.usage_between(db, tenant_id=tenant_id, user_id=user_id,
+                                 from_iso=frm.isoformat(timespec="seconds"),
+                                 to_iso=to.isoformat(timespec="seconds"))
+        quota = int(tenant.get("call_quota") or 0)
+        used = int(tenant.get("calls_used") or 0)
+        notes = []
+        ledger_total = repo.tenant_call_total(db, tenant_id)
+        if quota and used != ledger_total:
+            notes.append(
+                f"计数器 calls_used={used} 与逐笔台账 {ledger_total} 不一致；以上数字以台账为准。"
+                if lang == "zh" else
+                f"The counter calls_used={used} differs from the per-call ledger ({ledger_total}); "
+                "the ledger is authoritative.")
+        if not agg["calls"]["total"]:
+            notes.append("该时间范围内没有模型调用（scan 不产生调用）。" if lang == "zh"
+                         else "No model calls in this range (scan makes none).")
+        return lang_response(request, {
+            "from": frm.isoformat(timespec="seconds"),
+            "to": to.isoformat(timespec="seconds"),
+            "scope": {"tenant_id": tenant_id, "user_id": user_id or ""},
+            **agg,
+            "quota": {"call_quota": quota, "calls_used": used,
+                      "remaining": (max(0, quota - used) if quota else None)},
+            "generated_at": now.isoformat(timespec="seconds"),
+            "notes": notes,
+        }, p)
+
+    @app.get("/api/tasks/{task_id}/calls")
+    async def task_calls(request: Request, task_id: str):
+        """逐笔模型调用台账（007）：每一笔 token、时延、缓存与错误都可追溯。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        calls = repo.list_llm_calls(db, task_id)
+        live_source = False
+        if row["status"] in ("queued", "running"):
+            # 运行中数据库还没有逐笔记录（入库发生在任务结束/失败收口时）。
+            # 直接读引擎正在追加的 JSONL，界面才能看到"现在跑到第几笔、花了多少 token"；
+            # 读不到就退回数据库并明确说明，绝不用空表冒充"没有调用"。
+            run_dir = _run_dir(settings, row)
+            live_rows = artifacts.read_calls(artifacts._calls_path(run_dir)) if run_dir else []
+            if live_rows:
+                calls = [dict(c, live=True) for c in live_rows]
+                live_source = True
+        live = sum(1 for c in calls if not c.get("cached"))
+        totals = {
+            "calls": live,
+            "cached": sum(1 for c in calls if c.get("cached")),
+            "failed": sum(1 for c in calls if not c.get("ok")),
+            "input_tokens": sum(int(c.get("input_tokens") or 0) for c in calls),
+            "output_tokens": sum(int(c.get("output_tokens") or 0) for c in calls),
+        }
+        complete = True
+        note = ""
+        if row["status"] in ("running", "queued"):
+            complete = False
+            note = ("任务仍在运行：以下调用直接读取引擎正在追加的台账，会随每次调用增长。"
+                    if live_source else
+                    "任务仍在运行：引擎台账尚不可读或还没有发生调用；当前不是最终统计。")
+        elif row["status"] in ("failed", "canceled"):
+            complete = False
+            note = ("引擎未留下可读台账：本次任务可能在建连前就失败，或台账文件不可写。"
+                    if not calls else
+                    "任务失败/取消：以下为失败前已记录的调用，台账可能不完整。")
+        elif row["mode"] == "scan":
+            note = "扫描分析只跑免费信号，不产生模型调用。"
+        return lang_response(request, {
+            "calls": calls, "totals": totals, "complete": complete,
+            "note": note, "task_status": row["status"],
+        }, p)
+
+    def _artifact_response(request: Request, row: dict, name: str, lang: str) -> Response:
+        """产物下载：清单优先（对象存储），本地 scratch 作为回退。
+
+        清单里有记录但对象缺失 → `storage_object_missing`，不能伪装成"产物不存在"。
+        """
+        if name not in artifacts.ARTIFACTS and not name.startswith("frames/"):
             raise ApiError("artifact_not_found", 404, lang)
+        entry = artifacts.manifest_of(row).get(name)
+        if entry:
+            try:
+                return storage_range_response(
+                    storage, entry["key"], request.headers.get("Range", ""),
+                    content_type=artifacts.guess_type(Path(name)),
+                    scope=(row["tenant_id"], row["user_id"]),
+                )
+            except StorageError as exc:
+                if exc.code == "not_found":
+                    raise ApiError("storage_object_missing", 404, lang)
+                raise ApiError("storage_unavailable", 503, lang)
         run_dir = _run_dir(settings, row)
         path = (run_dir / name) if run_dir else None
         if not path or not path.is_file():
             raise ApiError("artifact_not_found", 404, lang)
         return range_response(path, request.headers.get("Range", ""))
 
+    @app.get("/api/tasks/{task_id}/artifact/{name}")
+    async def get_artifact(request: Request, task_id: str, name: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        return _artifact_response(request, row, name, lang)
+
+    # =======================================================================
+    # 对话式主控台（005 S2/S3）
+    # =======================================================================
+    def _conversation_status(conv: dict) -> dict:
+        """会话列表要显示"进行中/已完成"：取最后一条 turn 的任务状态。"""
+        rows = repo.list_messages(db, conv["id"], limit=200)
+        task_id = next((m.get("task_id") for m in reversed(rows) if m.get("task_id")), "")
+        preview = next((m.get("text") for m in reversed(rows) if m.get("text")), "")
+        status = ""
+        if task_id:
+            status = repo.task_status(db, conv["tenant_id"], task_id, conv["user_id"])
+        return {
+            "id": conv["id"], "title": conv["title"], "created_at": conv["created_at"],
+            "updated_at": conv["updated_at"], "task_id": task_id, "task_status": status,
+            "preview": preview[:80],
+        }
+
+    @app.get("/api/conversations")
+    async def list_conversations(request: Request):
+        p = principal_of(request)
+        convs = repo.list_conversations(db, p.tenant_id, p.user_id)
+        return lang_response(request, {"conversations": [_conversation_status(c) for c in convs]}, p)
+
+    @app.post("/api/conversations")
+    async def create_conversation(request: Request):
+        p = principal_of(request)
+        body = await _json_body(request)
+        conv = repo.create_conversation(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                        title=str(body.get("title") or "")[:120])
+        return lang_response(request, {"conversation": _conversation_status(conv)}, p, status=201)
+
+    @app.get("/api/conversations/{conv_id}")
+    async def get_conversation(request: Request, conv_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        conv = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id)
+        if not conv:
+            raise ApiError("not_found", 404, lang)
+        raw = repo.list_messages(db, conv_id)
+        expanded = conversations.expand_messages(db, settings, raw, lang)
+        running = False
+        for m in raw:
+            if m.get("task_id"):
+                if repo.task_status(db, p.tenant_id, m["task_id"], p.user_id) in ("queued", "running"):
+                    running = True
+        return lang_response(request, {
+            "conversation": _conversation_status(conv),
+            "messages": expanded,
+            "running": running,
+        }, p)
+
+    @app.patch("/api/conversations/{conv_id}")
+    async def patch_conversation(request: Request, conv_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        conv = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id)
+        if not conv:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        repo.update_conversation(db, conv_id, {k: body[k] for k in ("title", "archived") if k in body})
+        fresh = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id) or conv
+        return lang_response(request, {"conversation": _conversation_status(fresh)}, p)
+
+    @app.delete("/api/conversations/{conv_id}")
+    async def delete_conversation(request: Request, conv_id: str):
+        """删除会话及全部消息；任务不改动（仍归「历史记录」管理）。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        conv = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id)
+        if not conv:
+            raise ApiError("not_found", 404, lang)
+        if not repo.delete_conversation(db, p.tenant_id, p.user_id, conv_id):
+            raise ApiError("not_found", 404, lang)
+        audit(request, "conversation_delete", p=p, target=conv_id,
+              detail=conv.get("title") or "")
+        return lang_response(request, {"ok": True, "conversation_id": conv_id}, p)
+
+    @app.post("/api/conversations/{conv_id}/messages")
+    async def post_message(request: Request, conv_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        conv = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id)
+        if not conv:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        text = str(body.get("text") or "").strip()
+        if len(text) > 4000:
+            # 自由对话会把文本发给模型计费；不设上限等于把"一条消息"变成任意大的账单。
+            raise ApiError("validation_failed", 422, lang,
+                           detail="消息过长（最多 4000 字符）" if lang == "zh"
+                           else "Message is too long (4000 characters max)")
+        video_id = str(body.get("video_id") or "")
+        attachments: list[dict] = []
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id) if video_id else None
+        if video_id and not video:
+            raise ApiError("not_found", 404, lang, detail="video_id")
+        if video:
+            attachments.append({
+                "kind": "video", "video_id": video["id"], "name": video["name"],
+                "duration_s": video.get("duration_s"), "size_bytes": video.get("size_bytes"),
+                "fps": video.get("fps"), "width": video.get("width"), "height": video.get("height"),
+            })
+        if not text and not video:
+            raise ApiError("validation_failed", 400, lang, detail="消息不能为空")
+
+        user_msg = repo.add_message(
+            db, conversation_id=conv_id, tenant_id=p.tenant_id, user_id=p.user_id,
+            role="user", kind="attachment" if video else "text", text=text,
+            payload={"attachments": attachments},
+        )
+        new_messages: list[dict] = [{
+            "id": user_msg["id"], "role": "user", "kind": user_msg["kind"],
+            "created_at": user_msg["created_at"], "text": text,
+            "task_id": "", "payload": user_msg["payload"],
+        }]
+
+        task = None
+        if video:
+            task, _video, _meta = _submit_task_core(request, p, {
+                "video_id": video["id"],
+                "mode": str(body.get("mode") or ""),
+                "concern": text or str(body.get("concern") or ""),
+                "pack": str(body.get("pack") or "traffic"),
+                "strictness": str(body.get("strictness") or "normal"),
+                "lang": lang,
+                "model_profile_id": str(body.get("model_profile_id") or ""),
+            }, lang)
+            turn = repo.add_message(
+                db, conversation_id=conv_id, tenant_id=p.tenant_id, user_id=p.user_id,
+                role="assistant", kind="turn", text="", task_id=task["id"],
+                payload={"video_name": video["name"], "mode": task["mode"]},
+            )
+            new_messages.extend(conversations.turn_messages(db, settings, turn, lang))
+            if not conv.get("title"):
+                title = (text[:40] if text else video["name"]) or "新会话"
+                repo.touch_conversation(db, conv_id, title=title)
+            else:
+                repo.touch_conversation(db, conv_id)
+        else:
+            # 自由提问/闲聊走 openjiuwen ReAct（失败才回退单次回答）；进度、导出、处置等
+            # 确定性动作在编排器内部先行短路。放到线程池：模型/工具调用是阻塞 IO。
+            ctx = body.get("context") if isinstance(body.get("context"), dict) else {}
+            profile_id = str(body.get("model_profile_id") or "")
+
+            def chat(**kw):
+                return agent_runtime.answer_with_fallback(
+                    app.state.agent_runtime, db, settings, box,
+                    user_id=p.user_id, tenant_id=p.tenant_id,
+                    profile_id=profile_id, lang=lang, context=ctx,
+                    conversation_id=conv_id, **kw)
+
+            replies = await run_in_threadpool(
+                conversations.reply_without_task,
+                db, settings, text, p.tenant_id, ctx, lang,
+                conv_id, user_msg["id"], chat, p.user_id,
+            )
+            for reply in replies:
+                stored = repo.add_message(
+                    db, conversation_id=conv_id, tenant_id=p.tenant_id, user_id=p.user_id,
+                    role="assistant", kind="reply", text=reply["text"], payload=reply["payload"],
+                )
+                new_messages.append({
+                    "id": stored["id"], "role": "assistant", "kind": "reply",
+                    "created_at": stored["created_at"], "text": reply["text"],
+                    "task_id": "", "payload": reply["payload"],
+                })
+            # 没有附件的会话也要有可读标题（否则左栏只能显示一长串预览）
+            if not conv.get("title") and text:
+                repo.touch_conversation(db, conv_id, title=text[:40])
+            else:
+                repo.touch_conversation(db, conv_id)
+
+        chat_meta = next((m["payload"].get("chat") or {} for m in new_messages
+                          if m.get("role") == "assistant" and m.get("payload", {}).get("chat")), {})
+        tool_names = ",".join(str(t.get("tool") or "") for t in (chat_meta.get("tool_trace") or []))
+        audit(request, "chat_message", p=p, target=conv_id,
+              detail=(f"video={video['name'] if video else '—'} task={task['id'] if task else '—'}"
+                      + (f" engine={chat_meta.get('engine', '')}"
+                         f" model={chat_meta.get('model', '')}"
+                         f" tokens={chat_meta.get('input_tokens', 0)}/{chat_meta.get('output_tokens', 0)}"
+                         + (f" tools={tool_names}" if tool_names else "")
+                         if chat_meta else "")))
+        fresh = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id) or conv
+        return lang_response(request, {
+            "conversation": _conversation_status(fresh),
+            "messages": new_messages,
+            "task_id": task["id"] if task else "",
+        }, p, status=201)
+
+    @app.post("/api/conversations/{conv_id}/messages/{message_id}/answer")
+    async def answer_message(request: Request, conv_id: str, message_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        conv = repo.get_conversation(db, p.tenant_id, p.user_id, conv_id)
+        if not conv:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        option = str(body.get("option") or "")
+        task_id = str(body.get("task_id") or "")
+        event_id = str(body.get("event_id") or "")
+        if option in conversations.DISPOSITION_ACTIONS:
+            task = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+            if not task:
+                raise ApiError("not_found", 404, lang)
+            run_dir = _run_dir(settings, task)
+            pkg = artifacts._read_json(run_dir / "player_package.json") if run_dir else None
+            valid = {e.get("event_id") for e in ((pkg or {}).get("events") or [])}
+            if event_id not in valid:
+                raise ApiError("not_found", 404, lang, detail="event_id")
+            disp = repo.upsert_disposition(
+                db, tenant_id=p.tenant_id, task_id=task_id, event_id=event_id,
+                action=option, note=str(body.get("note") or ""),
+                actor=p.user.get("username", ""), user_id=p.user_id,
+            )
+            audit(request, "event_disposition", p=p, target=f"{task_id}/{event_id}",
+                  detail=f"action={option}")
+            label = conversations.disposition_label(option, lang)
+            stored = repo.add_message(
+                db, conversation_id=conv_id, tenant_id=p.tenant_id, user_id=p.user_id,
+                role="assistant", kind="reply",
+                text=conversations.t("disposition_done", lang, label=label),
+                payload={"i18n": {
+                    "zh": conversations.t("disposition_done", "zh", label=label),
+                    "en": conversations.t("disposition_done", "en", label=label),
+                }, "disposition": disp},
+            )
+            return lang_response(request, {"ok": True, "disposition": disp, "message": {
+                "id": stored["id"], "role": "assistant", "kind": "reply",
+                "created_at": stored["created_at"], "text": stored["text"],
+                "payload": stored["payload"],
+            }}, p)
+        if option == "export":
+            task = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+            if not task:
+                raise ApiError("not_found", 404, lang)
+            return lang_response(request, {"ok": True, "action": "download",
+                                           "href": f"/api/tasks/{task_id}/export/evidence"}, p)
+        if option in ("upload_video", "browse_library"):
+            return lang_response(request, {"ok": True, "action": option}, p)
+        raise ApiError("validation_failed", 400, lang, detail="option")
+
+    # ---- 事件聚合与处置 ----------------------------------------------------
+    @app.get("/api/events")
+    async def list_events(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        out = []
+        for task in repo.list_tasks(db, p.tenant_id, limit=80, user_id=p.user_id):
+            run_dir = _run_dir(settings, task)
+            pkg = artifacts._read_json(run_dir / "player_package.json") if run_dir else None
+            if not pkg:
+                continue
+            video = repo.video_name(db, task["video_id"])
+            for ev in conversations.event_cards(db, settings, task, pkg, lang):
+                ev["task_created_at"] = task["created_at"]
+                ev["video_name"] = video
+                ev["task_mode"] = task["mode"]
+                out.append(ev)
+        return lang_response(request, {"events": out, "generated_at": now_iso()}, p)
+
+    @app.post("/api/tasks/{task_id}/events/{event_id}/disposition")
+    async def set_disposition(request: Request, task_id: str, event_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        task = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not task:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        action = str(body.get("action") or "")
+        if action not in conversations.DISPOSITION_ACTIONS:
+            raise ApiError("validation_failed", 400, lang, detail="action")
+        run_dir = _run_dir(settings, task)
+        pkg = artifacts._read_json(run_dir / "player_package.json") if run_dir else None
+        valid = {e.get("event_id") for e in ((pkg or {}).get("events") or [])}
+        if event_id not in valid:
+            raise ApiError("not_found", 404, lang, detail="event_id")
+        disp = repo.upsert_disposition(
+            db, tenant_id=p.tenant_id, task_id=task_id, event_id=event_id, action=action,
+            note=str(body.get("note") or ""), actor=p.user.get("username", ""), user_id=p.user_id,
+        )
+        audit(request, "event_disposition", p=p, target=f"{task_id}/{event_id}", detail=f"action={action}")
+        return lang_response(request, {"ok": True, "disposition": disp}, p)
+
+    @app.post("/api/tasks/{task_id}/report/append")
+    async def append_report(request: Request, task_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        task = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not task:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        kind = str(body.get("kind") or "table")
+        if kind != "table":
+            raise ApiError("validation_failed", 400, lang, detail="kind")
+        payload = body.get("payload") or {}
+        if not isinstance(payload, dict) or not payload.get("rows"):
+            raise ApiError("validation_failed", 400, lang, detail="payload")
+        row = repo.add_report_append(
+            db, tenant_id=p.tenant_id, task_id=task_id, kind=kind,
+            title=str(body.get("title") or "候选事件对比"), payload=payload,
+            created_by=p.user.get("username", ""),
+        )
+        audit(request, "report_append", p=p, target=task_id, detail=f"rows={len(payload.get('rows') or [])}")
+        return lang_response(request, {"ok": True, "append": row}, p, status=201)
+
+    @app.get("/api/tasks/{task_id}/export/evidence")
+    async def export_evidence(request: Request, task_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        task = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not task:
+            raise ApiError("not_found", 404, lang)
+        run_dir = _run_dir(settings, task)
+        if not run_dir:
+            raise ApiError("artifact_not_found", 404, lang)
+
+        def _build() -> Path:
+            fd, name = tempfile.mkstemp(prefix=f"evidence_{task_id}_", suffix=".zip")
+            os.close(fd)
+            out = Path(name)
+            keep = ["player_package.json", "report.md", "report.html",
+                    "report.zh.md", "report.zh.html", "report.en.md", "report.en.html",
+                    "events.json", "run_log.json",
+                    "video_annotated.mp4", "contact_sheet.jpg"]
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+                for relname in keep:
+                    f = run_dir / relname
+                    if f.is_file():
+                        zf.write(f, arcname=relname)
+                frames = run_dir / "frames"
+                if frames.is_dir():
+                    for f in sorted(frames.iterdir()):
+                        if f.is_file() and f.suffix.lower() in (".jpg", ".jpeg", ".png"):
+                            zf.write(f, arcname=f"frames/{f.name}")
+            return out
+
+        path = await run_in_threadpool(_build)
+        audit(request, "evidence_export", p=p, target=task_id,
+              detail=f"{path.stat().st_size} bytes")
+        return FileResponse(
+            path, media_type="application/zip",
+            filename=f"panoptes_evidence_{task_id}.zip",
+            background=BackgroundTask(lambda: path.unlink(missing_ok=True)),
+        )
+
     # =======================================================================
     # 受权媒体
     # =======================================================================
+    def _token_or_principal(request: Request, task_id: str, *, kind: str, name: str,
+                            lang: str) -> dict:
+        """短时 token 或会话二选一；两者都失败一律 404（不区分原因）。"""
+        token = request.query_params.get("token") or ""
+        if token:
+            data = security.verify_media_token(settings.media_secret(), token)
+            if (not data or data.get("k") != task_id or data.get("kind") != kind
+                    or (name and data.get("n") != name)):
+                raise ApiError("media_token_invalid", 404, lang)
+            row = repo.get_task(db, str(data.get("t") or ""), task_id, str(data.get("u") or ""))
+            if not row:
+                raise ApiError("media_token_invalid", 404, lang)
+            return row
+        try:
+            p = principal_of(request)
+        except ApiError as exc:
+            # 契约 §6.1：媒体面未认证与不存在同形（404），不暴露"这里有没有东西"。
+            if exc.code == "unauthenticated":
+                raise ApiError("not_found", 404, lang)
+            raise
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        return row
+
+    def _stream_video(request: Request, row: dict, lang: str) -> Response:
+        video = repo.get_video(db, row["tenant_id"], row["video_id"], row["user_id"])
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        key = video.get("storage_key") or ""
+        if key:
+            try:
+                return storage_range_response(
+                    storage, key, request.headers.get("Range", ""), content_type="video/mp4",
+                    scope=(video["tenant_id"], video["user_id"]),
+                )
+            except StorageError as exc:
+                raise ApiError("storage_object_missing" if exc.code == "not_found"
+                               else "storage_unavailable", 404 if exc.code == "not_found" else 503, lang)
+        path = settings.var_dir / video["rel_path"] if video.get("rel_path") else None
+        if not path or not path.is_file():
+            raise ApiError("not_found", 404, lang)
+        return range_response(path, request.headers.get("Range", ""))
+
     @app.get("/api/media/{task_id}")
     async def media(request: Request, task_id: str):
-        p = principal_of(request)
-        row = repo.get_task(db, p.tenant_id, task_id)
-        if not row:
-            raise ApiError("not_found", 404, _lang(request, p))
-        video = db.one("SELECT * FROM videos WHERE id = ? AND tenant_id = ?",
-                       (row["video_id"], p.tenant_id))
-        if not video or video["deleted_at"]:
-            raise ApiError("not_found", 404, _lang(request, p))
-        path = settings.var_dir / video["rel_path"]
-        if not path.is_file():
-            raise ApiError("not_found", 404, _lang(request, p))
-        return range_response(path, request.headers.get("Range", ""))
+        lang = _lang(request)
+        row = _token_or_principal(request, task_id, kind="original", name="", lang=lang)
+        return _stream_video(request, row, lang)
 
     @app.get("/api/media/{task_id}/frames/{name}")
     async def media_frame(request: Request, task_id: str, name: str):
-        p = principal_of(request)
-        row = repo.get_task(db, p.tenant_id, task_id)
-        if not row:
-            raise ApiError("not_found", 404, _lang(request, p))
-        run_dir = _run_dir(settings, row)
-        if not run_dir:
-            raise ApiError("not_found", 404, _lang(request, p))
-        # 只允许 frames 目录内的文件名（不接受路径分隔符，杜绝穿越）
+        lang = _lang(request)
+        row = _token_or_principal(request, task_id, kind="frame", name=name, lang=lang)
         if "/" in name or "\\" in name or name.startswith("."):
-            raise ApiError("not_found", 404, _lang(request, p))
-        path = run_dir / "frames" / name
-        if not path.is_file():
-            raise ApiError("not_found", 404, _lang(request, p))
-        return range_response(path, request.headers.get("Range", ""))
+            raise ApiError("not_found", 404, lang)
+        return _artifact_response(request, row, f"frames/{name}", lang)
+
+    @app.get("/api/media/{task_id}/artifact/{name}")
+    async def media_artifact(request: Request, task_id: str, name: str):
+        lang = _lang(request)
+        if name not in ("video_annotated.mp4", "contact_sheet.jpg"):
+            raise ApiError("not_found", 404, lang)
+        kind = "annotated" if name == "video_annotated.mp4" else "contact_sheet"
+        row = _token_or_principal(request, task_id, kind=kind, name=name, lang=lang)
+        return _artifact_response(request, row, name, lang)
+
+    @app.post("/api/tasks/{task_id}/media-token")
+    async def media_token(request: Request, task_id: str):
+        """签发短时、绑定单对象单用途的媒体 token（默认 600s，最大 3600s）。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        kind = str(body.get("kind") or "original")
+        name = str(body.get("name") or "")
+        if kind not in ("original", "annotated", "contact_sheet", "frame"):
+            raise ApiError("validation_failed", 400, lang, detail="kind")
+        if kind == "original":
+            name = ""
+            video = repo.get_video(db, p.tenant_id, row["video_id"], p.user_id)
+            if not video:
+                raise ApiError("not_found", 404, lang)
+            url = f"/api/media/{task_id}?token={{token}}"
+        elif kind in ("annotated", "contact_sheet"):
+            name = "video_annotated.mp4" if kind == "annotated" else "contact_sheet.jpg"
+            url = f"/api/media/{task_id}/artifact/{name}?token={{token}}"
+        else:
+            if not name or "/" in name or "\\" in name or name.startswith("."):
+                raise ApiError("validation_failed", 400, lang, detail="name")
+            url = f"/api/media/{task_id}/frames/{name}?token={{token}}"
+        if kind != "original":
+            local = _run_dir(settings, row)
+            exists = name in artifacts.manifest_of(row) or bool(local and (local / name).is_file())
+            if not exists:
+                raise ApiError("artifact_not_found", 404, lang)
+        try:
+            ttl = int(body.get("ttl_s") or 600)
+        except (TypeError, ValueError):
+            raise ApiError("validation_failed", 400, lang, detail="ttl_s")
+        if ttl < 1 or ttl > 3600:
+            raise ApiError("validation_failed", 400, lang, detail="ttl_s 必须在 1–3600 之间")
+        exp = int(time.time()) + ttl
+        token = security.issue_media_token(
+            settings.media_secret(), tenant_id=p.tenant_id, user_id=p.user_id,
+            task_id=task_id, kind=kind, name=name, exp=exp,
+        )
+        audit(request, "media_token_issue", p=p, target=f"{task_id}/{kind}/{name or 'original'}",
+              detail=f"ttl={ttl}s")
+        return lang_response(request, {
+            "url": url.replace("{token}", token),
+            "kind": kind,
+            "expires_at": datetime.fromtimestamp(exp).astimezone().isoformat(timespec="seconds"),
+            "ttl_s": ttl,
+            "task_id": task_id,
+        }, p, status=201)
 
     # =======================================================================
     # 数据面（场景包 / 可观测）
@@ -583,13 +1650,48 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.get("/api/packs")
     async def packs(request: Request):
         p = principal_of(request)
-        return lang_response(request, _packs_payload(settings), p)
+        can_write = p.user.get("role") in ("tenant_admin", "platform_admin")
+        return lang_response(request, _packs_payload(settings, db=db, tenant_id=p.tenant_id,
+                                                     can_write=can_write), p)
+
+    @app.patch("/api/packs/{pack_id}")
+    async def patch_pack(request: Request, pack_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        if p.user.get("role") not in ("tenant_admin", "platform_admin"):
+            raise ApiError("forbidden", 403, lang)
+        body = await _json_body(request)
+        enabled = body.get("enabled_types")
+        if not isinstance(enabled, list) or not enabled:
+            raise ApiError("validation_failed", 400, lang, detail="enabled_types 不能为空")
+        try:
+            import sys
+
+            src = str(settings.repo_root / "src")
+            if src not in sys.path:
+                sys.path.insert(0, src)
+            from panoptes.scenario import loader
+
+            pack = loader.load(pack_id)
+        except Exception as exc:
+            raise ApiError("not_found", 404, lang, detail=f"{type(exc).__name__}: {exc}")
+        valid = {e.id for e in pack.event_types}
+        unknown = sorted(set(map(str, enabled)) - valid)
+        if unknown:
+            raise ApiError("validation_failed", 400, lang, detail=f"未知事件类型：{unknown}")
+        repo.put_pack_override(db, tenant_id=p.tenant_id, pack=pack.id,
+                               enabled_types=[str(x) for x in enabled],
+                               updated_by=p.user.get("username", ""))
+        audit(request, "pack_update", p=p, target=pack.id,
+              detail=f"enabled_types={','.join(map(str, enabled))}")
+        return lang_response(request, _packs_payload(settings, db=db, tenant_id=p.tenant_id,
+                                                     can_write=True), p)
 
     @app.get("/api/observability")
     async def observability(request: Request):
         p = principal_of(request)
         runs = []
-        for row in repo.list_tasks(db, p.tenant_id):
+        for row in repo.list_tasks(db, p.tenant_id, user_id=p.user_id):
             run_dir = _run_dir(settings, row)
             if run_dir:
                 runs.append((row["id"], run_dir))
@@ -602,16 +1704,21 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.get("/api/keys")
     async def list_keys(request: Request):
         p = principal_of(request)
-        return lang_response(request, {"keys": [_public_key(k) for k in repo.list_api_keys(db, p.tenant_id)]}, p)
+        return lang_response(request, {"keys": [_public_key(k) for k in repo.list_api_keys(db, p.tenant_id, p.user_id)]}, p)
 
     @app.post("/api/keys")
     async def create_key(request: Request):
         p = principal_of(request)
         body = await _json_body(request)
         issued = security.new_api_key()
+        try:
+            per_min = max(0, int(body.get("rate_limit_per_min") or 0))
+        except (TypeError, ValueError):
+            raise ApiError("validation_failed", 400, _lang(request, p), detail="rate_limit_per_min")
         row = repo.create_api_key(db, tenant_id=p.tenant_id, user_id=p.user_id,
                                   label=str(body.get("label") or "集成方 Key")[:120],
-                                  prefix=issued.prefix, digest=issued.digest)
+                                  prefix=issued.prefix, digest=issued.digest,
+                                  rate_limit_per_min=per_min or settings.rate_limit_per_min)
         audit(request, "apikey_create", p=p, target=row["id"], detail=row["label"])
         # 完整密钥**仅此一次**出现在响应里（宪法 Principle VIII）
         return lang_response(request, {
@@ -622,7 +1729,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.delete("/api/keys/{key_id}")
     async def revoke_key(request: Request, key_id: str):
         p = principal_of(request)
-        row = repo.revoke_api_key(db, p.tenant_id, key_id)
+        row = repo.revoke_api_key(db, p.tenant_id, key_id, p.user_id)
         if not row:
             raise ApiError("not_found", 404, _lang(request, p))
         audit(request, "apikey_revoke", p=p, target=key_id, detail=row["label"])
@@ -635,6 +1742,197 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     async def model_presets(request: Request):
         p = principal_of(request)
         return lang_response(request, modelconfig.preset_payload(db, settings), p)
+
+    # ---- 多模型档案（007）-------------------------------------------------
+    MAX_PROFILES = 50
+
+    def _scope_of(p: Principal, scope: str, lang: str) -> tuple[str, str]:
+        scope = (scope or "user").strip()
+        if scope == "system":
+            if not p.is_platform_admin:
+                raise ApiError("not_found", 404, lang)
+            return "system", ""
+        if scope != "user":
+            raise ApiError("validation_failed", 400, lang, detail="scope 只支持 user / system")
+        return "user", p.user_id
+
+    def _profile_for(p: Principal, profile_id: str, lang: str) -> dict:
+        row = repo.get_model_profile(db, profile_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        if row.get("scope") == "system":
+            if not p.is_platform_admin:
+                raise ApiError("not_found", 404, lang)
+        elif row.get("owner_id") != p.user_id:
+            raise ApiError("not_found", 404, lang)
+        return row
+
+    def _save_profile(p: Principal, body: dict, lang: str, *, existing: dict | None = None,
+                      scope: str = "user") -> dict:
+        preset_id = str(body.get("preset") or (existing or {}).get("preset") or "custom")
+        preset = modelconfig.PRESET_BY_ID.get(preset_id, {})
+        base_url = str(body.get("base_url") or (existing or {}).get("base_url")
+                       or preset.get("base_url") or "").strip()
+        kind = str(body.get("kind") or preset.get("kind") or "openai")
+        models = body.get("models")
+        if models is None:
+            models = list((existing or {}).get("models") or [m["id"] for m in preset.get("models", [])])
+        if isinstance(models, str):
+            models = [m.strip() for m in models.replace("\n", ",").split(",") if m.strip()]
+        models = [str(m)[:120] for m in (models or [])][:200]
+        fast = str(body.get("fast_model") or (existing or {}).get("fast_model") or "").strip()
+        strong = str(body.get("strong_model") or (existing or {}).get("strong_model") or "").strip()
+        name = str(body.get("name") or (existing or {}).get("name")
+                   or preset.get("label_zh") or preset_id).strip()[:80]
+
+        api_key = str(body.get("api_key") or "").strip()
+        if api_key:
+            api_key_enc, hint = box.encrypt(api_key), mask(api_key)
+        elif existing:
+            api_key_enc, hint = existing.get("api_key_enc", ""), existing.get("api_key_hint", "")
+        else:
+            api_key_enc, hint = "", ""
+
+        problems = []
+        if not base_url:
+            problems.append("base_url 必填" if lang == "zh" else "base_url is required")
+        if not api_key_enc:
+            problems.append("首次配置必须提供 API Key" if lang == "zh" else "an API key is required for a new profile")
+        if not fast:
+            problems.append("必须指定快通道模型" if lang == "zh" else "fast_model is required")
+        if not strong:
+            problems.append("必须指定强通道模型" if lang == "zh" else "strong_model is required")
+        if problems:
+            raise ApiError("model_config_invalid", 400, lang, detail="；".join(problems))
+        for m in (fast, strong):
+            if m not in models:
+                models.append(m)
+
+        owner_id = "" if scope == "system" else p.user_id
+        return repo.save_model_profile(
+            db, profile_id=(existing or {}).get("id", ""), scope=scope, owner_id=owner_id,
+            name=name, preset=preset_id,
+            label=str(body.get("label") or preset.get("label_zh") or preset_id),
+            kind=kind, base_url=base_url, api_key_enc=api_key_enc, api_key_hint=hint,
+            models=models, fast_model=fast, strong_model=strong,
+            vision=bool(body.get("vision", True)), updated_by=p.user_id,
+        )
+
+    @app.get("/api/model/profiles")
+    async def model_profiles_get(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        scope, owner_id = _scope_of(p, request.query_params.get("scope") or "user", lang)
+        profiles = repo.list_model_profiles(db, scope, owner_id)
+        active = repo.get_default_model_profile(db, scope, owner_id)
+        system_profile = None
+        if scope == "user":
+            system_profile = modelconfig.public_profile(
+                repo.get_default_model_profile(db, "system", ""))
+        selected = str(request.query_params.get("profile_id") or "").strip()
+        resolved = modelconfig.resolve(
+            db, settings, box, user_id=p.user_id, lang=lang,
+            fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash",
+            profile_id=selected)
+        return lang_response(request, {
+            "scope": scope,
+            "profiles": [modelconfig.public_profile(r) for r in profiles],
+            "active_id": (active or {}).get("id", ""),
+            "system_profile": system_profile,
+            "gate": {
+                "require_vision_test": True,
+                "can_submit_analyze": bool(resolved.configured and resolved.vision_ok),
+                "resolved": modelconfig.public_view(resolved),
+            },
+            "limits": {"max_profiles": MAX_PROFILES},
+            "allow_user_config": bool(modelconfig.policy(db, settings).get("allow_user_config", True)),
+        }, p)
+
+    @app.post("/api/model/profiles")
+    async def model_profile_create(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        scope, _owner = _scope_of(p, str(body.get("scope") or request.query_params.get("scope") or "user"), lang)
+        if scope == "user" and not modelconfig.policy(db, settings).get("allow_user_config", True):
+            raise ApiError("forbidden", 403, lang)
+        if scope == "user" and len(repo.list_model_profiles(db, "user", p.user_id)) >= MAX_PROFILES:
+            raise ApiError("model_profile_limit", 422, lang, limit=MAX_PROFILES)
+        row = _save_profile(p, body, lang, scope=scope)
+        audit(request, "model_profile_create", p=p, target=row.get("id", ""),
+              detail=f"{scope} {row.get('preset')} {row.get('fast_model')}/{row.get('strong_model')}")
+        return lang_response(request, {
+            "profile": modelconfig.public_profile(row),
+            "notice": t_notice("model_profile_unverified", lang),
+        }, p, status=201)
+
+    @app.put("/api/model/profiles/{profile_id}")
+    async def model_profile_update(request: Request, profile_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        existing = _profile_for(p, profile_id, lang)
+        if existing.get("scope") == "user" and not modelconfig.policy(db, settings).get("allow_user_config", True):
+            raise ApiError("forbidden", 403, lang)
+        body = await _json_body(request)
+        row = _save_profile(p, body, lang, existing=existing, scope=existing.get("scope", "user"))
+        audit(request, "model_profile_update", p=p, target=profile_id,
+              detail=f"{row.get('preset')} {row.get('fast_model')}/{row.get('strong_model')}")
+        notice = "model_profile_tested" if modelconfig.profile_verified(row) else "model_profile_unverified"
+        return lang_response(request, {"profile": modelconfig.public_profile(row),
+                                       "notice": t_notice(notice, lang)}, p)
+
+    @app.delete("/api/model/profiles/{profile_id}")
+    async def model_profile_delete(request: Request, profile_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        existing = _profile_for(p, profile_id, lang)
+        repo.delete_model_profile(db, existing["id"])
+        audit(request, "model_profile_delete", p=p, target=profile_id,
+              detail=f"{existing.get('name') or existing.get('label') or profile_id}")
+        scope = existing.get("scope", "user")
+        owner = "" if scope == "system" else p.user_id
+        active = repo.get_default_model_profile(db, scope, owner)
+        return lang_response(request, {"ok": True, "active_id": (active or {}).get("id", ""),
+                                       "note": "删除默认档案后不会自动信任其它未验证档案；请先测试再激活。"
+                                       if lang == "zh" else
+                                       "Deleting the default profile does not auto-trust another unverified one; test one before activating."}, p)
+
+    @app.post("/api/model/profiles/{profile_id}/test")
+    async def model_profile_test(request: Request, profile_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = _profile_for(p, profile_id, lang)
+        try:
+            api_key = box.decrypt(row.get("api_key_enc", ""))
+        except SecretBoxError as exc:
+            raise ApiError("secret_box_error", 500, lang, detail=str(exc))
+        result = await run_in_threadpool(
+            modelconfig.probe_profile, row.get("base_url", ""), api_key,
+            [row.get("fast_model", ""), row.get("strong_model", "")], settings=settings)
+        updated = repo.mark_model_profile_tested(
+            db, row["id"], vision_ok=bool(result.get("vision_ok")),
+            tested_models=[m.get("model", "") for m in result.get("models", [])],
+            fingerprint=modelconfig.profile_fingerprint(row),
+        ) or row
+        if result.get("ok"):
+            result["notice"] = t_notice("model_profile_tested", lang)
+        audit(request, "model_profile_test", p=p, target=profile_id,
+              result="ok" if result.get("ok") else "failed",
+              detail=f"{row.get('base_url')} / {row.get('fast_model')},{row.get('strong_model')}")
+        return lang_response(request, {**result, "profile": modelconfig.public_profile(updated)}, p)
+
+    @app.post("/api/model/profiles/{profile_id}/activate")
+    async def model_profile_activate(request: Request, profile_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        row = _profile_for(p, profile_id, lang)
+        if not modelconfig.profile_verified(row):
+            raise ApiError("model_not_verified", 409, lang)
+        updated = repo.set_default_model_profile(db, profile_id) or row
+        audit(request, "model_profile_activate", p=p, target=profile_id,
+              detail=f"{updated.get('name') or updated.get('label') or profile_id}")
+        return lang_response(request, {"ok": True, "profile": modelconfig.public_profile(updated),
+                                       "active_id": profile_id}, p)
 
     @app.get("/api/model/config")
     async def model_config_get(request: Request):
@@ -670,6 +1968,9 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             "effective": modelconfig.public_view(resolved),
             "user": _masked_config(user_row),
             "system": _masked_config(sys_row),
+            "profiles": [modelconfig.public_profile(r) for r in repo.list_model_profiles(db, "user", p.user_id)],
+            "active_id": (user_row or {}).get("id", ""),
+            "system_default": modelconfig.public_profile(repo.get_default_model_profile(db, "system", "")),
             "hints": hints,
             "vault": _user_vault(settings, db, box, p.user_id, user_row),
         }, p)
@@ -732,7 +2033,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         body = await _json_body(request)
         cfg = _probe_input(settings, db, box, body, lang=lang, keep=repo.get_model_config(db, "user", p.user_id),
                            fallback_user=p.user_id)
-        result = await run_in_threadpool(modelconfig.probe, cfg["base_url"], cfg["api_key"], cfg["model"])
+        result = await run_in_threadpool(modelconfig.probe, cfg["base_url"], cfg["api_key"],
+                                         cfg["model"], settings=settings)
         result["notice"] = t_notice("model_test_costs", lang)
         audit(request, "model_test", p=p, target=cfg.get("preset", ""),
               result="ok" if result.get("ok") else "failed",
@@ -746,7 +2048,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         q = dict(request.query_params)
         cfg = _probe_input(settings, db, box, q, lang=lang, keep=repo.get_model_config(db, "user", p.user_id),
                            fallback_user=p.user_id, need_model=False)
-        result = await run_in_threadpool(modelconfig.list_models, cfg["base_url"], cfg["api_key"])
+        result = await run_in_threadpool(modelconfig.list_models, cfg["base_url"],
+                                         cfg["api_key"], settings=settings)
         return lang_response(request, result, p)
 
     # =======================================================================
@@ -759,6 +2062,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         local = modelconfig._from_local(settings)
         return lang_response(request, {
             "system": _masked_config(repo.get_model_config(db, "system")),
+            "profiles": [modelconfig.public_profile(r) for r in repo.list_model_profiles(db, "system", "")],
+            "active_id": (repo.get_default_model_profile(db, "system", "") or {}).get("id", ""),
             "presets": modelconfig.PRESETS,
             "local": {
                 "available": bool(local),
@@ -779,8 +2084,9 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         lang = _lang(request, p)
         body = await _json_body(request)
         try:
-            info = vault.backup(settings, db, box, note=str(body.get("note") or "管理员手动备份"))
-        except OSError as exc:
+            info = vault.backup(settings, db, box, note=str(body.get("note") or "管理员手动备份"),
+                                storage=storage)
+        except OSError:
             raise ApiError("internal_error", 500, lang, request_id="backup")
         audit(request, "vault_backup", p=p, target=info["name"],
               detail=f"{info['files']} 指纹 {info['key_fingerprint']}")
@@ -827,7 +2133,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         lang = _lang(request, p)
         body = await _json_body(request)
         cfg = _probe_input(settings, db, box, body, lang=lang, keep=repo.get_model_config(db, "system"))
-        result = await run_in_threadpool(modelconfig.probe, cfg["base_url"], cfg["api_key"], cfg["model"])
+        result = await run_in_threadpool(modelconfig.probe, cfg["base_url"], cfg["api_key"],
+                                         cfg["model"], settings=settings)
         result["notice"] = t_notice("model_test_costs", lang)
         audit(request, "model_test_system", p=p, target=cfg.get("preset", ""),
               result="ok" if result.get("ok") else "failed", detail=cfg["base_url"])
@@ -887,6 +2194,85 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
               detail=",".join(k for k in patch if k != "password") or "无变更")
         return lang_response(request, {"user": _public_user(updated)}, p)
 
+    # ---- 游客一次性令牌（007）---------------------------------------------
+    def _guest_status(row: dict) -> str:
+        if row.get("revoked_at"):
+            return "revoked"
+        if row.get("used_at"):
+            return "used"
+        try:
+            if datetime.fromisoformat(str(row.get("expires_at") or "")) <= datetime.now().astimezone():
+                return "expired"
+        except ValueError:
+            return "expired"
+        return "active"
+
+    def _public_guest(row: dict, *, login_url: str = "") -> dict:
+        return {
+            "id": row.get("id", ""), "label": row.get("label", ""),
+            "username": row.get("username", ""), "tenant_id": row.get("tenant_id", ""),
+            "tenant_name": row.get("tenant_name", ""),
+            "created_by": row.get("created_by", ""), "created_at": row.get("created_at", ""),
+            "expires_at": row.get("expires_at", ""), "used_at": row.get("used_at"),
+            "revoked_at": row.get("revoked_at"), "status": _guest_status(row),
+            "login_url": login_url,
+        }
+
+    @app.get("/api/admin/guest-tokens")
+    async def admin_guest_tokens(request: Request):
+        p = admin_of(request)
+        return lang_response(request, {
+            "tokens": [_public_guest(r) for r in repo.list_guest_tokens(db)],
+            "note": "游客令牌只存哈希，完整值仅签发时出现一次；每枚令牌对应独立工作区。",
+        }, p)
+
+    @app.post("/api/admin/guest-tokens")
+    async def admin_guest_token_create(request: Request):
+        p = admin_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        label = str(body.get("label") or "").strip()[:80] or "访客"
+        try:
+            ttl_hours = int(body.get("ttl_hours") or 24)
+        except (TypeError, ValueError):
+            raise ApiError("guest_token_ttl_invalid", 400, lang)
+        if ttl_hours < 1 or ttl_hours > 168:
+            raise ApiError("guest_token_ttl_invalid", 400, lang)
+        suffix = secrets.token_hex(4)
+        tenant = repo.create_tenant(db, f"游客工作区 · {label} · {suffix}", default_lang=lang)
+        username = f"guest_{suffix}"
+        user = repo.create_user(
+            db, tenant_id=tenant["id"], username=username,
+            password=secrets.token_urlsafe(24), display_name=label,
+            role="member", lang=lang,
+        )
+        full = f"pg_{secrets.token_urlsafe(32)}"
+        expires = (datetime.now().astimezone() + timedelta(hours=ttl_hours)).isoformat(timespec="seconds")
+        row = repo.create_guest_token(
+            db, token_hash=security.hash_api_key(full), label=label,
+            tenant_id=tenant["id"], user_id=user["id"], created_by=p.user["username"],
+            expires_at=expires,
+        )
+        login_url = f"/web/login.html?guest={full}"
+        audit(request, "guest_token_issue", p=p, target=row["id"],
+              detail=f"label={label} ttl={ttl_hours}h tenant={tenant['id']}")
+        return lang_response(request, ({
+            "ok": True, "token": full, "login_url": login_url,
+            "guest": _public_guest(row, login_url=login_url),
+            "notice": t_notice("guest_token_issued_once", lang),
+        }), p, status=201)
+
+    @app.post("/api/admin/guest-tokens/{token_id}/revoke")
+    async def admin_guest_token_revoke(request: Request, token_id: str):
+        p = admin_of(request)
+        lang = _lang(request, p)
+        row = repo.revoke_guest_token(db, token_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        audit(request, "guest_token_revoke", p=p, target=token_id,
+              detail=row.get("label") or "")
+        return lang_response(request, {"ok": True, "guest": _public_guest(row)}, p)
+
     @app.get("/api/admin/tenants")
     async def admin_tenants(request: Request):
         p = admin_of(request)
@@ -900,17 +2286,23 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             raise ApiError("tenant_missing", 404, lang)
         body = await _json_body(request)
         patch: dict[str, Any] = {}
-        for key in ("name", "default_lang", "call_quota", "enabled"):
+        for key in ("name", "default_lang", "call_quota", "enabled", "max_running_tasks",
+                    "retention_days", "video_retention_days"):
             if key in body and body[key] is not None and body[key] != "":
                 patch[key] = body[key]
-        if "call_quota" in patch:
-            try:
-                quota = int(patch["call_quota"])
-                if quota < 0:
-                    raise ValueError
-                patch["call_quota"] = quota
-            except (TypeError, ValueError):
-                raise ApiError("validation_failed", 400, lang, detail="call_quota 必须是非负整数（0 = 不限）")
+        for numeric, low, high in (("call_quota", 0, None), ("max_running_tasks", 0, 100),
+                                   ("retention_days", 0, 3650), ("video_retention_days", 0, 3650)):
+            if numeric in patch:
+                try:
+                    value = int(patch[numeric])
+                    if value < low or (high is not None and value > high):
+                        raise ValueError
+                    patch[numeric] = value
+                except (TypeError, ValueError):
+                    hint = ("0 = 不限" if numeric in ("call_quota", "max_running_tasks")
+                            else "0 = 不自动清理")
+                    raise ApiError("validation_failed", 400, lang,
+                                   detail=f"{numeric} 必须是非负整数（{hint}）")
         if "default_lang" in patch and patch["default_lang"] not in ("zh", "en"):
             raise ApiError("validation_failed", 400, lang, detail="default_lang 只支持 zh / en")
         repo.update_tenant(db, tenant_id, patch)
@@ -939,13 +2331,18 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         lang = _lang(request, p)
         body = await _json_body(request)
         allowed = {"allow_user_config", "allow_system_models", "allow_local_gateway",
-                   "default_lang", "max_upload_mb", "task_concurrency"}
+                   "default_lang", "max_upload_mb", "task_concurrency",
+                   "rate_limit_per_min", "rate_limit_burst", "tenant_concurrency",
+                   "retention_days", "video_retention_days"}
         patch = {k: v for k, v in (body or {}).items() if k in allowed}
         if not patch:
             raise ApiError("settings_invalid", 400, lang, detail="没有可识别的设置项")
         if "default_lang" in patch and patch["default_lang"] not in ("zh", "en"):
             raise ApiError("settings_invalid", 400, lang, detail="default_lang 只支持 zh / en")
-        for numeric, low in (("max_upload_mb", 1), ("task_concurrency", 1)):
+        for numeric, low in (("max_upload_mb", 1), ("task_concurrency", 1),
+                             ("rate_limit_per_min", 1), ("rate_limit_burst", 1),
+                             ("tenant_concurrency", 1),
+                             ("retention_days", 0), ("video_retention_days", 0)):
             if numeric in patch:
                 try:
                     value = int(patch[numeric])
@@ -964,8 +2361,9 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     web_dir = settings.repo_root / "web"
     docs_dir = settings.repo_root / "docs"
     if web_dir.is_dir():
-        app.mount("/web", StaticFiles(directory=str(web_dir), html=True), name="web")
-    if docs_dir.is_dir():
+        app.mount("/web", SafeStaticFiles(directory=str(web_dir), html=True), name="web")
+    # 内部方案/审计文档不是产品面；默认不挂载，需要时显式打开。
+    if docs_dir.is_dir() and settings.expose_internal_docs:
         app.mount("/docs", StaticFiles(directory=str(docs_dir)), name="docs")
 
     @app.get("/")
@@ -975,6 +2373,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.on_event("shutdown")
     async def _shutdown():
         app.state.runner.shutdown()
+        app.state.agent_runtime.shutdown()
 
     return app
 
@@ -993,7 +2392,10 @@ def _error_response(exc: ApiError, request_id: str, detail: str = "") -> JSONRes
     }
     if detail:
         payload["error"]["detail"] = redact(detail)[:400]
-    return JSONResponse(payload, status_code=exc.status, headers={"X-Request-Id": request_id})
+    headers = {"X-Request-Id": request_id}
+    if exc.details.get("retry_after"):
+        headers["Retry-After"] = str(int(exc.details["retry_after"]))
+    return JSONResponse(payload, status_code=exc.status, headers=headers)
 
 
 async def _json_body(request: Request) -> dict:
@@ -1007,12 +2409,33 @@ async def _json_body(request: Request) -> dict:
         return {}
 
 
+def _client_ip(request: Request, settings: PlatformSettings) -> str:
+    """真实客户端 IP：只在显式信任反代时读取 X-Forwarded-For。
+
+    直连部署如果无条件信任该头，任何人都能伪造来源绕过登录限流；compose 的 Caddy
+    会设置 `PANOPTES_TRUST_PROXY_HEADERS=1`。
+    """
+    if settings.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",", 1)[0].strip()[:64]
+    return (request.client.host if request.client else "") or ""
+
+
+def _request_is_https(request: Request, settings: PlatformSettings) -> bool:
+    if settings.trust_proxy_headers:
+        proto = request.headers.get("x-forwarded-proto", "")
+        if proto:
+            return proto.split(",", 1)[0].strip().lower() == "https"
+    return request.url.scheme == "https"
+
+
 def _username_problem(username: str) -> str:
     """账号规则：3–64 位，只允许字母/数字/`_ . - @`。
 
-    允许 `@` 是刻意的：注册页用**工作邮箱**当账号，登录框写的是"账号 / 邮箱"，
-    两处同一个标识，用户不必记两个名字。放宽到 `@` 后校验仍然拒绝空格、斜杠、
-    引号等一切会污染用户名/审计日志的字符。
+    允许 `@` 是刻意的：用户名与邮箱都可以作为账号（同一标识用于登录与审计）。
+    007 起注册只要求用户名+密码，不再把邮箱设为必填；`@` 仍被接受，
+    但空格、斜杠、引号等会污染用户名/审计日志的字符一律拒绝。
     """
     import re
 
@@ -1021,14 +2444,27 @@ def _username_problem(username: str) -> str:
     return ""
 
 
-def _set_session_cookie(resp: JSONResponse, settings: PlatformSettings, token: str) -> None:
+def _cookie_secure(request: Request, settings: PlatformSettings) -> bool:
+    mode = (settings.cookie_secure or "auto").strip().lower()
+    if mode == "always":
+        return True
+    if mode == "never":
+        return False
+    return _request_is_https(request, settings)
+
+
+def _set_session_cookie(resp: JSONResponse, settings: PlatformSettings, token: str,
+                        *, secure: bool = False) -> None:
     """会话 Cookie：HttpOnly（防 XSS 窃取）+ SameSite=Lax（跨站写操作不携带）。
 
+    HTTPS 下必须加 `Secure`（`auto` 会依据反代的 `X-Forwarded-Proto` 判断）；
+    直连 HTTP 加 Secure 会让浏览器直接丢弃 Cookie，因此只在确认为 HTTPS 时设置。
     写操作另有一道 `X-Panoptes-Client: web` 头校验（见 `authenticate`），
     两道加起来才够用——单靠 SameSite 挡不住同站的表单型 CSRF，单靠头校验挡不住 XSS 读 Cookie。
     """
     resp.set_cookie(settings.cookie_name, token, httponly=True, samesite="lax",
-                    path="/", max_age=int(settings.token_ttl_hours * 3600))
+                    secure=bool(secure), path="/",
+                    max_age=int(settings.token_ttl_hours * 3600))
 
 
 def _session_payload(settings: PlatformSettings, user: dict, tenant: dict) -> dict:
@@ -1065,7 +2501,8 @@ def _public_tenant(tenant: dict) -> dict:
 
 def _public_key(row: dict) -> dict:
     return {k: row.get(k) for k in
-            ("id", "label", "prefix", "created_at", "last_used_at", "revoked_at", "calls")}
+            ("id", "label", "prefix", "created_at", "last_used_at", "revoked_at", "calls",
+             "rate_limit_per_min")}
 
 
 def _public_video(video: dict) -> dict:
@@ -1217,7 +2654,8 @@ def _run_dir(settings: PlatformSettings, task: dict) -> Path | None:
             return p
     root = settings.runs_dir / task["id"]
     found, _pkg = artifacts.find_package(root)
-    return found
+    # 运行中目录已存在但还没有 player_package.json：返回目录本身，让实时台账可读。
+    return found or (root if root.is_dir() else None)
 
 
 def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, principal: Principal,
@@ -1229,25 +2667,37 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
     progress = artifacts.progress_of(task, settings.progress_dir)
     queue_position = repo.queued_before(db, principal.tenant_id, task["id"]) if task["status"] == "queued" else 0
     run_dir = _run_dir(settings, task)
+    manifest = artifacts.manifest_of(task)
+    langs = artifacts.report_langs(run_dir)
     pkg = artifacts._read_json(run_dir / "player_package.json") if run_dir else None
-    platform = artifacts.platform_block(enriched, progress=progress, queue_position=queue_position,
-                                        text_lang=(pkg or {}).get("lang", ""))
+    usage = artifacts.task_usage(enriched, run_dir)
+    plan = (pkg or {}).get("plan") or progress.get("plan") or {}
+    platform = artifacts.platform_block(
+        enriched, progress=progress, queue_position=queue_position,
+        text_lang=(pkg or {}).get("lang", ""), usage=usage,
+        plan=plan, stage_usage=artifacts.stage_usage(run_dir), report_langs=langs,
+    )
     if not pkg:
         # 还没有产物：**不编造**任何结论口径的数字，只如实给生命周期
         summary = {
             "id": task["id"], "source": "platform", "video": {"name": "", "uri": "", "duration_s": None},
             "scenario_pack": "", "generated_at": task["created_at"], "status": task["status"],
             "status_note": task["error"] or _default_note(task, lang),
-            "layers": {}, "stages": artifacts.progress_to_stages(platform["progress"]["stages"]),
+            "layers": {},
+            "stages": artifacts.progress_to_stages(platform["progress"]["stages"], platform["progress"]),
             "events": None,
-            "cost": {"calls": task.get("calls", 0), "input_tokens": task.get("input_tokens", 0),
-                     "calls_budget": 0, "token_budget": 0, "cached_windows": 0, "degradations": 0},
+            "cost": {"calls": usage.get("calls", 0), "input_tokens": usage.get("input_tokens", 0),
+                     "output_tokens": usage.get("output_tokens", 0),
+                     "calls_budget": 0, "token_budget": 0,
+                     "cached_windows": usage.get("cached") or 0, "degradations": 0},
             "windows": 0, "spikes": 0, "stub_generated": False,
             "has": {"package": False, "run_log": False, "events": False, "report": False,
                     "video": True, "annotated": False, "contact_sheet": False, "frames": False},
+            "report_langs": langs,
+            "storage_synced": bool(task.get("storage_prefix")) and bool(manifest),
+            "attempts": int(task.get("attempts") or 0),
         }
-        video_row = db.one("SELECT name, duration_s, fps, width, height, n_frames FROM videos WHERE id = ?",
-                           (task["video_id"],))
+        video_row = repo.video_fields(db, task["video_id"])
         if video_row:
             summary["video"] = {"name": video_row["name"], "uri": "", "duration_s": video_row["duration_s"],
                                 "fps": video_row["fps"], "width": video_row["width"],
@@ -1268,6 +2718,18 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
     # 且把 `"done"` 这样的字符串当对象读（实测踩到：界面静默显示成"待执行"）。
     artifacts.fill_has(summary, run_dir)
     summary["has"]["video"] = True
+    # 对象清单是"对象存储里有什么"的真值；本地 scratch 可能已被清理。
+    for flag, artifact_name in (("report", "report.md"), ("events", "events.json"),
+                                ("annotated", "video_annotated.mp4"),
+                                ("contact_sheet", "contact_sheet.jpg"),
+                                ("run_log", "run_log.json")):
+        if artifact_name in manifest:
+            summary["has"][flag] = True
+    if any(k.startswith("frames/") for k in manifest):
+        summary["has"]["frames"] = True
+    summary["report_langs"] = langs
+    summary["storage_synced"] = bool(task.get("storage_prefix")) and bool(manifest)
+    summary["attempts"] = int(task.get("attempts") or 0)
     if task["status"] == "failed" and not summary["has"]["package"]:
         summary["status"] = "failed"
     if task["status"] in ("queued", "running"):
@@ -1286,8 +2748,11 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
     detail = {
         "id": task["id"], "summary": summary, "pkg": pkg, "run_log": run_log,
         "events_payload": artifacts._read_json(run_dir / "events.json"),
-        "report": {"md": report_md}, "video_url": f"/api/media/{task['id']}",
+        "report": {"md": report_md, "langs": langs}, "video_url": f"/api/media/{task['id']}",
         "generated_at": now_iso(), "notes": notes,
+        # 处置结论与报告追加块是**平台数据**（引擎产物里没有），单独并列给出
+        "dispositions": repo.list_dispositions(db, principal.tenant_id, task["id"]),
+        "report_additions": repo.list_report_appends(db, principal.tenant_id, task["id"]),
     }
     return {"summary": summary, "detail": detail, "platform": platform}
 
@@ -1310,8 +2775,13 @@ def _default_note(task: dict, lang: str) -> str:
     return ""
 
 
-def _packs_payload(settings: PlatformSettings) -> dict:
-    """场景包一览（真值来自引擎的 pack 定义，不在前端复制）——与预览数据面同形状。"""
+def _packs_payload(settings: PlatformSettings, *, db: Database | None = None,
+                   tenant_id: str = "", can_write: bool = False) -> dict:
+    """场景包一览（真值来自引擎的 pack 定义，不在前端复制）——与预览数据面同形状。
+
+    `enabled_types` 是**租户级覆盖**：不改引擎常量，只决定这个租户的新任务纳入哪些事件类型。
+    参数仍然只读：引擎 schema 没有声明范围/单位的字段，界面就不编造。
+    """
     try:
         import sys
 
@@ -1323,6 +2793,8 @@ def _packs_payload(settings: PlatformSettings) -> dict:
         out = []
         for name in loader.available():
             p = loader.load(name)
+            ov = repo.get_pack_override(db, tenant_id, p.id) if db and tenant_id else None
+            enabled = set(ov["enabled_types"]) if ov else {e.id for e in p.event_types}
             out.append({
                 "id": p.id, "version": p.version, "name_zh": p.name_zh, "name_en": p.name_en,
                 "description_zh": p.description_zh, "description_en": p.description_en,
@@ -1333,16 +2805,40 @@ def _packs_payload(settings: PlatformSettings) -> dict:
                 "event_types": [
                     {"id": e.id, "name_zh": e.name_zh, "name_en": e.name_en,
                      "guidance_zh": e.guidance_zh, "guidance_en": e.guidance_en,
-                     "severity": e.severity, "core_type": e.resolved_core_type, "label": e.label}
+                     "severity": e.severity, "core_type": e.resolved_core_type, "label": e.label,
+                     "enabled": e.id in enabled}
                     for e in p.event_types
                 ],
+                "enabled_types": sorted(enabled),
+                "has_override": bool(ov),
+                "override_meta": ({"updated_at": ov.get("updated_at", ""),
+                                   "updated_by": ov.get("updated_by", "")} if ov else None),
                 "free_signals": [{"id": s.id, "kind": s.kind, "params": s.params} for s in p.free_signals],
                 "measure_criteria": {"gap_zero_tol": p.measure_criteria.gap_zero_tol,
                                      "shrink_ratio": p.measure_criteria.shrink_ratio},
+                "params": [
+                    {"key": k, "value": v, "unit": "", "editable": False, "source": "engine threshold"}
+                    for k, v in sorted((p.thresholds or {}).items())
+                ] + [
+                    {"key": "measure.gap_zero_tol", "value": p.measure_criteria.gap_zero_tol,
+                     "unit": "px", "editable": False, "source": "measure criteria"},
+                    {"key": "measure.shrink_ratio", "value": p.measure_criteria.shrink_ratio,
+                     "unit": "", "editable": False, "source": "measure criteria"},
+                ],
             })
-        return {"packs": out, "notes": ["场景包定义来自引擎（panoptes.scenario.loader）；界面只读，不改引擎常量。"]}
+        audit_rows = repo.list_audit(db, tenant_id, limit=20, action="pack_update") if db and tenant_id else []
+        return {
+            "packs": out,
+            "can_write": can_write,
+            "audit": [{"ts": a["ts"], "actor": a["actor"], "detail": a["detail"]} for a in audit_rows],
+            "notes": [
+                "场景包定义来自引擎（panoptes.scenario.loader）；参数只读，事件类型启停按租户保存。",
+                "启停只影响**新提交**的任务；进行中的任务仍用提交时的包配置。",
+            ],
+        }
     except Exception as exc:
-        return {"packs": [], "notes": [f"引擎不可用，读不到场景包：{type(exc).__name__}: {exc}"]}
+        return {"packs": [], "can_write": can_write, "audit": [],
+                "notes": [f"引擎不可用，读不到场景包：{type(exc).__name__}: {exc}"]}
 
 
 def messages_coverage() -> dict:

@@ -1,0 +1,113 @@
+name: quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    name: tests (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v5
+      - name: 安装 ffmpeg（引擎与上传体检的硬依赖）
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: 安装锁定依赖（含 agent/storage/redis）
+        run: uv sync --frozen --all-extras
+      - name: 静态检查（ruff）
+        run: uv run --frozen ruff check src tests
+      - name: 密钥字面量扫描
+        run: ./scripts/check-secrets.sh
+      - name: 单元 / 集成 / 契约（SQLite；不跑真实模型）
+        run: |
+          uv run --frozen pytest tests/unit tests/integration tests/contract -q \
+            -m "not integration_pg and not integration_s3" \
+            --cov=panoptes --cov-report=term-missing --cov-fail-under=65
+
+  pg-and-s3:
+    name: PostgreSQL + MinIO
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: panoptes
+          POSTGRES_PASSWORD: panoptes_test
+          POSTGRES_DB: panoptes_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U panoptes -d panoptes_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 安装 ffmpeg 与锁定依赖
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          uv sync --frozen --all-extras
+      - name: 启动 MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=panoptes -e MINIO_ROOT_PASSWORD=panoptes_test \
+            pgsty/silo:latest server /data
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:9000/minio/health/live && break || sleep 2
+          done
+      - name: PostgreSQL + 对象存储集成测试
+        env:
+          PANOPTES_TEST_PG_URL: postgresql://panoptes:panoptes_test@127.0.0.1:5432/panoptes_test
+          PANOPTES_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+          PANOPTES_TEST_S3_ACCESS_KEY: panoptes
+          PANOPTES_TEST_S3_SECRET_KEY: panoptes_test
+          PANOPTES_TEST_S3_BUCKET: panoptes-test
+        run: uv run --frozen pytest tests -q -m "integration_pg or integration_s3"
+
+  security:
+    name: secrets history + dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 扫描完整 git 历史中的密钥
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 依赖漏洞审计（先报告；完成基线 triage 后去掉 continue-on-error）
+        continue-on-error: true
+        run: |
+          uv sync --frozen --all-extras
+          uv run --frozen pip-audit --strict --desc
+
+  container:
+    name: docker build + image scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f deploy/Dockerfile -t panoptes:ci .
+      - name: Trivy image scan (HIGH/CRITICAL, fixed only; report first)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: panoptes:ci
+          format: table
+          exit-code: "0"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL

@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..llm.calllog import read_calls
 from .derive import (  # noqa: F401 - progress_to_stages 供 app 层调用，保持单点
     derive_stages,
     derive_status,
@@ -121,31 +122,238 @@ def fill_has(summary: dict, run_dir: Path) -> dict:
 
 
 #: 允许下载的产物白名单（不做目录穿越，也不暴露中间缓存）
+#: 双语言报告是 001 的加法产物：`report.md/html` 仍等于"提交时请求的语言"版本。
 ARTIFACTS = (
-    "report.md", "report.html", "events.json", "player_package.json",
+    "report.md", "report.html",
+    "report.zh.md", "report.zh.html", "report.en.md", "report.en.html",
+    "events.json", "player_package.json",
     "video_annotated.mp4", "contact_sheet.jpg", "run_log.json",
 )
+
+#: 任务结束后同步到对象存储的白名单（帧单独按 `frames/` 前缀收集）
+SYNC_ARTIFACTS = ARTIFACTS
+
+#: 报告语言列表：只认实际存在的文件，不按"应该有什么"编造
+REPORT_LANGS = ("zh", "en")
+
+
+def report_langs(run_dir: Path | None) -> list[str]:
+    if run_dir is None:
+        return []
+    return [lang for lang in REPORT_LANGS if (run_dir / f"report.{lang}.md").is_file()]
+
+
+def artifacts_on_disk(run_dir: Path | None) -> list[tuple[str, Path]]:
+    """返回 `(相对名, 路径)`；`frames/xxx.jpg` 保持相对名，便于对象键与清单一致。"""
+    if run_dir is None or not run_dir.is_dir():
+        return []
+    out: list[tuple[str, Path]] = []
+    for name in SYNC_ARTIFACTS:
+        path = run_dir / name
+        if path.is_file():
+            out.append((name, path))
+    frames = run_dir / "frames"
+    if frames.is_dir():
+        for path in sorted(frames.iterdir()):
+            if path.is_file() and path.suffix.lower() in (".jpg", ".jpeg", ".png"):
+                out.append((f"frames/{path.name}", path))
+    return out
+
+
+def build_manifest(run_dir: Path | None, *, tenant_id: str, user_id: str,
+                   task_id: str) -> dict:
+    """产物清单（名 → 对象键/大小/sha256）。不含绝对路径，不写用户输入到键里。"""
+    from .storage import safe_name, task_prefix
+
+    prefix = task_prefix(tenant_id, user_id, task_id)
+    manifest: dict[str, dict] = {}
+    for name, path in artifacts_on_disk(run_dir):
+        key = f"{prefix}/{name}" if name.startswith("frames/") else \
+            f"{prefix}/{safe_name(name)}"
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        manifest[name] = {
+            "key": key,
+            "size_bytes": len(data),
+            "sha256": __import__("hashlib").sha256(data).hexdigest(),
+        }
+    return manifest
+
+
+def sync_to_storage(db, storage, task: dict, run_dir: Path | None) -> dict:
+    """把任务产物同步到对象存储。
+
+    **失败不伪造成功**：单个对象失败会记进 `errors`，任务仍可 `succeeded`，
+    但清单里不会出现"没传上去的名字"；详情页据实标注哪些可取回。
+    """
+    from . import repo
+    from .storage import StorageError
+
+    tenant_id = task["tenant_id"]
+    user_id = task["user_id"]
+    task_id = task["id"]
+    objects = artifacts_on_disk(run_dir)
+    manifest: dict[str, dict] = {}
+    errors: list[dict] = []
+    for name, path in objects:
+        try:
+            manifest[name] = _put_artifact(db, storage, tenant_id, user_id, task_id,
+                                           name, path, video_id=task.get("video_id", ""))
+        except StorageError as exc:
+            errors.append({"name": name, "error": exc.code})
+        except Exception as exc:  # noqa: BLE001 - 同步失败不能让任务变成"失败"
+            errors.append({"name": name, "error": type(exc).__name__})
+    if errors:
+        repo.audit(db, action="artifact_sync", tenant_id=tenant_id, user_id=user_id,
+                   target=task_id, result="partial",
+                   detail=f"{len(manifest)} ok / {len(errors)} failed: "
+                          + ",".join(e["name"] for e in errors)[:300])
+    return {"ok": not errors, "errors": errors, "manifest": manifest,
+            "prefix": (next(iter(manifest.values()))["key"].rsplit("/", 1)[0] if manifest else "")}
+
+
+def _put_artifact(db, storage, tenant_id: str, user_id: str, task_id: str,
+                  name: str, path: Path, *, video_id: str = "") -> dict:
+    from . import repo
+    from .storage import task_key
+
+    key = f"tasks/{tenant_id}/{user_id}/{task_id}/{name}" if name.startswith("frames/") else \
+        task_key(tenant_id, user_id, task_id, name)
+    info = storage.put(key, path, content_type=guess_type(path),
+                       scope=(tenant_id, user_id))
+    kind = ("frame" if name.startswith("frames/") else
+            "report" if name.startswith("report.") else
+            "events" if name == "events.json" else
+            "package" if name == "player_package.json" else
+            "annotated_video" if name == "video_annotated.mp4" else
+            "contact_sheet" if name == "contact_sheet.jpg" else
+            "run_log" if name == "run_log.json" else "other")
+    repo.upsert_storage_object(
+        db, tenant_id=tenant_id, user_id=user_id, kind=kind, object_key=key,
+        size_bytes=int(info.get("size_bytes") or 0), sha256=str(info.get("sha256") or ""),
+        content_type=str(info.get("content_type") or ""), task_id=task_id, video_id=video_id,
+    )
+    return {"key": key, "size_bytes": int(info.get("size_bytes") or 0),
+            "sha256": str(info.get("sha256") or "")}
+
+
+def guess_type(path: Path) -> str:
+    import mimetypes
+
+    ctype, _ = mimetypes.guess_type(str(path))
+    return ctype or "application/octet-stream"
+
+
+def manifest_of(task: dict) -> dict:
+    """从任务行读清单；损坏/空清单回 `{}`（不把解析失败当"没有产物"）。"""
+    raw = task.get("artifacts_manifest_json") or "{}"
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except (TypeError, ValueError):
+        return {}
 
 
 def progress_of(task: dict, progress_dir: Path) -> dict:
     """读任务进度文件（引擎按阶段追加写）。没有文件时只回生命周期事实，不编造阶段。"""
     path = progress_dir / f"{task['id']}.jsonl"
     if not path.exists():
-        return {"stage": "", "stages": {}, "note": "", "ended": False}
+        return {"stage": "", "stages": {}, "note": "", "ended": False, "plan": None, "pipeline": None}
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return {"stage": "", "stages": {}, "note": "", "ended": False}
+        return {"stage": "", "stages": {}, "note": "", "ended": False, "plan": None, "pipeline": None}
     return progress_from_jsonl(lines)
 
 
+def _calls_path(run_dir: Path | None) -> Path | None:
+    """台账在任务根目录；有产物时调用方常拿到 `<out>/<video>_<frames>/`，需回退父目录。"""
+    if run_dir is None:
+        return None
+    direct = run_dir / "llm_calls.jsonl"
+    if direct.is_file():
+        return direct
+    parent = run_dir.parent / "llm_calls.jsonl"
+    return parent if parent.is_file() else None
+
+
+def task_usage(task: dict, run_dir: Path | None) -> dict:
+    """任务用量：跑动中从逐笔台账实时汇总，结束后以数据库为准。
+
+    运行中 `tasks` 行的 calls/tokens 还是 0（入库发生在任务结束后）；如果界面只读任务行，
+    用户会看到"跑了两分钟、调用 0 次"。台账是引擎逐笔追加的，跑动中就能读到真实值。
+    """
+    try:
+        entries = read_calls(_calls_path(run_dir))
+    except OSError:
+        entries = []   # 台账不可读不应让任务详情/对话整体失败
+    if entries:
+        return {
+            "calls": sum(1 for e in entries if not e.get("cached")),
+            "cached": sum(1 for e in entries if e.get("cached")),
+            "input_tokens": sum(int(e.get("input_tokens") or 0) for e in entries),
+            "output_tokens": sum(int(e.get("output_tokens") or 0) for e in entries),
+            "source": "ledger",
+        }
+    return {
+        "calls": int(task.get("calls") or 0),
+        "cached": None,
+        "input_tokens": int(task.get("input_tokens") or 0),
+        "output_tokens": int(task.get("output_tokens") or 0),
+        "source": "task",
+    }
+
+
+def stage_usage(run_dir: Path | None) -> dict:
+    """按阶段聚合逐笔台账：每个阶段真实调用几次、缓存几次、多少 token。"""
+    try:
+        entries = read_calls(_calls_path(run_dir))
+    except OSError:
+        entries = []
+    out: dict[str, dict] = {}
+    for e in entries:
+        stage = str(e.get("stage") or "unknown")
+        row = out.setdefault(stage, {"calls": 0, "cached": 0, "input_tokens": 0, "output_tokens": 0})
+        if e.get("cached"):
+            row["cached"] += 1
+        else:
+            row["calls"] += 1
+        row["input_tokens"] += int(e.get("input_tokens") or 0)
+        row["output_tokens"] += int(e.get("output_tokens") or 0)
+    return out
+
+
+def _parse_iso(value: object) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def elapsed_seconds(task: dict) -> float | None:
+    """从开始执行到结束（或现在）的墙钟秒数；没有开始时间就不编。"""
+    start = _parse_iso(task.get("started_at") or task.get("created_at"))
+    if not start:
+        return None
+    end = _parse_iso(task.get("ended_at")) or datetime.now(timezone.utc)
+    return round(max(0.0, (end - start).total_seconds()), 1)
+
+
 def platform_block(task: dict, *, progress: dict, queue_position: int = 0,
-                   text_lang: str = "") -> dict:
+                   text_lang: str = "", usage: dict | None = None,
+                   plan: dict | None = None, stage_usage: dict | None = None,
+                   report_langs: list[str] | None = None) -> dict:
     """平台自有块（生命周期/进度/模型/产物语言），与产物口径的 `status` 并列而非替代。
 
     `text_lang` = 产物的语言（提交时决定）。界面语言与它不一致时，界面应当**说清**
     哪些文字是引擎原文，而不是假装它们也是当前语言。
     """
+    manifest = manifest_of(task)
     return {
         "status": task.get("status", ""),
         "text_lang": text_lang or task.get("lang", ""),
@@ -153,15 +361,24 @@ def platform_block(task: dict, *, progress: dict, queue_position: int = 0,
         "created_at": task.get("created_at", ""),
         "started_at": task.get("started_at"),
         "ended_at": task.get("ended_at"),
+        "elapsed_s": elapsed_seconds(task),
         "error": task.get("error", ""),
         "exit_code": task.get("exit_code"),
         "owner": task.get("owner", ""),
         "tenant": task.get("tenant", ""),
         "queue_position": queue_position if task.get("status") == "queued" else 0,
         "cancel_requested": bool(task.get("cancel_requested")),
+        "attempts": int(task.get("attempts") or 0),
+        "quota_overrun": bool(task.get("quota_overrun")),
+        "storage_synced": bool(task.get("storage_prefix")) and bool(manifest),
+        "report_langs": list(report_langs if report_langs is not None else []),
         "progress": progress,
+        "plan": plan or {},
+        "usage": usage or task_usage(task, None),
+        "stage_usage": stage_usage or {},
         "model": {
             "source": task.get("model_source", ""),
+            "profile_id": task.get("model_profile_id", ""),
             "label": task.get("model_label", ""),
             "fast": task.get("model_fast", ""),
             "strong": task.get("model_strong", ""),
