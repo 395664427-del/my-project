@@ -4,9 +4,9 @@
      · 本页做的是**写操作**（上传视频 / 提交任务 / 取消任务），端点只在 api 模式
        （003 平台后端）存在；dev（web/server.py 只读预览）与 demo（静态样例）下渲染
        "不可用"的诚实态——绝不伪造上传成功、提交成功（宪法 Principle V）。
-     · 默认选中「扫描分析」：零 token、不需要模型凭证、立刻给出免费信号全景——零成本
-       零风险的那条路必须是默认；全流程分析会调模型、会产生费用，必须由用户显式选择，
-       界面上必须把费用与耗时写出来（成本知情）。
+     · 默认选中「全流程分析」：只要账号已有配置且通过多模态测试的模型，视频就该真正
+       进入 P0–P6 分析（会调模型、会产生费用）；没有可用模型时才回落「扫描分析」，
+       并把当前模式、费用与耗时写在界面上（成本知情，不静默降级）。
      · 资产信息一律读服务端的 ffprobe 实测字段并原样显示（契约 §2：不信容器时长），
        本页不推导、不换算、不四舍五入改写。
      · 进行中任务卡只解决"提交后不迷路"：阶段进度取 platform.progress；权威视图是
@@ -15,8 +15,8 @@
 import { t, registerDict, LANG } from "../i18n.js";
 import {
   ApiError, Store, canWrite, cancelTask, deleteVideo, getModelConfig, lifecycleLabel,
-  listPacks, listTasks, listVideos, submitTask, uploadVideo,
-} from "../api.js";
+  listPacks, listTasks, listVideos, listModelProfiles, submitTask, uploadVideo,
+} from "../api.js?v=20261020j";
 import { fmtDuration, fmtInt, fmtRelative } from "../format.js";
 import { bar, card, empty, esc, icon, kv, notice, pageHead, pill } from "../ui.js";
 
@@ -69,6 +69,10 @@ registerDict({
     "submit.model.missingAction": "去配置模型",
     "submit.model.manage": "模型配置",
     "submit.model.noneCard": "当前没有生效的模型配置（来源 = none）：扫描分析照常可用，全流程分析会被服务端拒绝。",
+    "submit.model.vision": "多模态验证",
+    "submit.model.verified": "已验证（带图测试通过）",
+    "submit.model.unverified": "未验证（不能提交全流程分析）",
+    "submit.blockedUnverified": "当前模型档案还没有通过多模态测试：请到「模型与接入」测试通过后再提交全流程分析，或先用扫描分析。",
     "submit.model.err": "读取模型配置失败：{v}",
     "submit.model.unknown": "未知来源",
 
@@ -116,6 +120,10 @@ registerDict({
     "submit.params.packDefault": "默认（服务端选择）",
     "submit.params.packEmpty": "读不到场景包列表：不指定 pack，由服务端用默认包。",
     "submit.params.packNote": "场景包定义事件清单、严重度与提示词版本（只读引用，不在前台复制）。",
+    "submit.params.model": "模型档案",
+    "submit.params.modelAuto": "自动（默认档案）",
+    "submit.params.modelNote": "只有通过多模态测试的档案能用于全流程分析；未验证档案会被服务端拒绝。",
+    "submit.params.modelUnverified": "（未验证）",
     "submit.params.strictness": "严格度",
     "submit.params.strict.normal": "标准",
     "submit.params.strict.normalNote": "引擎默认档位：不发散、不额外收紧阈值。",
@@ -134,7 +142,8 @@ registerDict({
     "submit.mode.analyzeBadge": "会产生费用",
     "submit.mode.scanNote": "零 token、不需要模型凭证：先给出免费信号全景（P0+L0），一次模型都不调用。",
     "submit.mode.analyzeNote": "会调用模型、会产生费用，耗时明显更长（需要模型凭证）。",
-    "submit.mode.scanWhy": "默认选中：零成本、零凭证，先看免费信号。",
+    "submit.mode.scanWhy": "当前账号没有已验证模型：先跑零成本免费信号。",
+    "submit.mode.analyzeWhy": "默认选中：模型已验证，提交后直接跑完整 P0–P6 分析（会调用模型并产生费用）。",
     "submit.mode.costWarn": "提醒：全流程分析会调用模型并产生费用；扫描分析零 token。",
 
     // —— 提交 ——
@@ -234,6 +243,10 @@ registerDict({
     "submit.model.missingAction": "Configure a model",
     "submit.model.manage": "Model settings",
     "submit.model.noneCard": "No effective model config (source = none): scan analysis still works, full-pipeline analysis is rejected by the server.",
+    "submit.model.vision": "Multimodal check",
+    "submit.model.verified": "Verified (image test passed)",
+    "submit.model.unverified": "Unverified (full analysis blocked)",
+    "submit.blockedUnverified": "The selected model profile has not passed the multimodal test. Test it in “Models & Access” before full analysis, or use scan analysis.",
     "submit.model.err": "Failed to read the model config: {v}",
     "submit.model.unknown": "Unknown source",
 
@@ -278,6 +291,10 @@ registerDict({
     "submit.params.packDefault": "Default (server decides)",
     "submit.params.packEmpty": "Pack list unavailable: no pack is sent and the server uses its default.",
     "submit.params.packNote": "The pack defines the event list, severities and prompt versions (read-only reference, never copied into the UI).",
+    "submit.params.model": "Model profile",
+    "submit.params.modelAuto": "Automatic (default profile)",
+    "submit.params.modelNote": "Only profiles that passed the multimodal test can run full analysis; unverified profiles are rejected by the server.",
+    "submit.params.modelUnverified": " (unverified)",
     "submit.params.strictness": "Strictness",
     "submit.params.strict.normal": "Normal",
     "submit.params.strict.normalNote": "Engine default rung: no extra tightening, no extra spreading.",
@@ -295,7 +312,8 @@ registerDict({
     "submit.mode.analyzeBadge": "incurs cost",
     "submit.mode.scanNote": "Zero token, no model credentials: produces the free-signal overview first (P0+L0) and calls no model at all.",
     "submit.mode.analyzeNote": "Calls models, incurs cost, and takes much longer (needs model credentials).",
-    "submit.mode.scanWhy": "Selected by default: zero cost, zero credentials, free signal first.",
+    "submit.mode.scanWhy": "No verified model on this account: run the zero-cost free signals first.",
+    "submit.mode.analyzeWhy": "Selected by default: the model is verified, so the task runs the full P0–P6 analysis (calls models and incurs cost).",
     "submit.mode.costWarn": "Note: full-pipeline analysis calls models and incurs cost; scan analysis is zero-token.",
 
     "submit.go": "Submit analysis task",
@@ -483,13 +501,14 @@ export async function view(ctx) {
   const $ = (sel) => ctx.main.querySelector(sel);
 
   const state = {
-    model: null, modelErr: null,
+    model: null, modelErr: null, profiles: [], profileId: "",
     videos: [], videosErr: null,
     packs: [], packId: "",
     selected: "",                                // 本次分析的输入（视频资产 id）
     uploading: false, upPct: 0, upResult: null, upErr: null, dropHint: false,
     confirmDelete: "", delBusy: false, delErr: null,
-    concern: "", strictness: "normal", reportLang: LANG, mode: "scan",
+    concern: "", strictness: "normal", reportLang: LANG,
+    mode: Store.session?.capabilities?.can_submit_analyze ? "analyze" : "scan",
     submitting: false, submitErr: null,
     active: [], activeLoaded: false, activeFails: 0, activeErr: null,
     confirmCancel: "", cancelBusy: "", cancelErr: null,
@@ -577,6 +596,9 @@ export async function view(ctx) {
       eff.strong_model ? [esc(t("submit.model.strong")), `<span class="mono">${esc(eff.strong_model)}</span>`] : null,
       eff.base_url ? [esc(t("submit.model.baseUrl")), `<span class="mono" style="font-size:11.5px;word-break:break-all;">${esc(eff.base_url)}</span>`] : null,
       eff.api_key_hint ? [esc(t("submit.model.keyHint")), `<span class="mono">${esc(eff.api_key_hint)}</span>`] : null,
+      [esc(t("submit.model.vision")), eff.vision_ok
+        ? pill(esc(t("submit.model.verified")), "green")
+        : pill(esc(t("submit.model.unverified")), "amber")],
     ];
     const hints = (m.hints || []).length
       ? `<div class="hint" style="margin-top:10px;">${esc(t("submit.model.hints"))}</div>
@@ -824,8 +846,10 @@ export async function view(ctx) {
       ? t("submit.params.strict.strictNote") : t("submit.params.strict.normalNote");
 
     const modes = [
-      { id: "scan", badge: t("submit.mode.scanBadge"), tone: "green", note: t("submit.mode.scanNote"), why: t("submit.mode.scanWhy") },
-      { id: "analyze", badge: t("submit.mode.analyzeBadge"), tone: "amber", note: t("submit.mode.analyzeNote"), why: "" },
+      { id: "scan", badge: t("submit.mode.scanBadge"), tone: "green", note: t("submit.mode.scanNote"),
+        why: Store.session?.capabilities?.can_submit_analyze ? "" : t("submit.mode.scanWhy") },
+      { id: "analyze", badge: t("submit.mode.analyzeBadge"), tone: "amber", note: t("submit.mode.analyzeNote"),
+        why: Store.session?.capabilities?.can_submit_analyze ? t("submit.mode.analyzeWhy") : "" },
     ].map((m) => `<label class="sub-mode ${state.mode === m.id ? "on" : ""}">
         <input type="radio" name="sub-mode" value="${m.id}" ${state.mode === m.id ? "checked" : ""}>
         <span class="sub-mode-hd"><span class="t">${esc(t("submit.mode." + m.id))}</span>${pill(esc(m.badge), m.tone)}</span>
@@ -846,6 +870,17 @@ export async function view(ctx) {
             <select id="sub-pack" ${packs.length ? "" : "disabled"}>${packOpts}</select>
             <div class="hint">${esc(packs.length ? t("submit.params.packNote") : t("submit.params.packEmpty"))}</div>
           </div>
+          <div class="sub-field">
+            <label class="sub-label" for="sub-profile">${esc(t("submit.params.model"))}</label>
+            <select id="sub-profile">
+              <option value="">${esc(t("submit.params.modelAuto"))}</option>
+              ${(state.profiles || []).map((p) => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${
+                esc(p.name || p.label || p.preset)}${p.vision_ok ? "" : esc(t("submit.params.modelUnverified"))}</option>`).join("")}
+            </select>
+            <div class="hint">${esc(t("submit.params.modelNote"))}</div>
+          </div>
+        </div>
+        <div class="sub-cols">
           <div class="sub-field">
             <div class="sub-label">${esc(t("submit.params.strictness"))}</div>
             <div class="sub-radios">
@@ -875,6 +910,8 @@ export async function view(ctx) {
         <div id="sub-submit-msg"></div>
       </div>`);
 
+    const profileSel = host.querySelector("#sub-profile");
+    if (profileSel) profileSel.onchange = () => { state.profileId = profileSel.value; syncSubmit(); };
     host.querySelectorAll("[data-strict]").forEach((b) => {
       b.onclick = () => { state.strictness = b.dataset.strict; drawParams(); syncSubmit(); };
     });
@@ -902,6 +939,11 @@ export async function view(ctx) {
     if (!v) block = t("submit.needVideo");
     else if (state.mode === "analyze" && !["user", "system", "local"].includes(modelSource())) {
       block = modelSource() === "unknown" ? t("submit.blockedModelUnknown") : t("submit.blockedModel");
+    } else if (state.mode === "analyze" && state.profileId) {
+      const chosen = (state.profiles || []).find((p) => p.id === state.profileId);
+      if (chosen && !chosen.vision_ok) block = t("submit.blockedUnverified");
+    } else if (state.mode === "analyze" && !(state.model && state.model.effective && state.model.effective.vision_ok)) {
+      block = t("submit.blockedUnverified");
     } else if (!canSubmitPerm()) block = t("submit.blockedPerm");
 
     btn.disabled = state.submitting || !!block;
@@ -940,6 +982,7 @@ export async function view(ctx) {
     const concern = (state.concern || "").trim();
     if (concern) payload.concern = concern;
     if (state.packId) payload.pack = state.packId;
+    if (state.profileId) payload.model_profile_id = state.profileId;
     try {
       const task = await submitTask(payload);
       location.href = `task.html?id=${encodeURIComponent(task.id)}`;   // 成功 → 权威视图（任务详情）
@@ -1055,6 +1098,13 @@ export async function view(ctx) {
     state.modelErr = null;
     try { state.model = await getModelConfig(); }
     catch (e) { state.model = null; state.modelErr = e; }
+    try {
+      const d = await listModelProfiles();
+      state.profiles = (d && d.profiles) || [];
+    } catch (e) {
+      state.profiles = [];
+      state.modelErr = state.modelErr || e;
+    }
   }
 
   async function loadVideos() {

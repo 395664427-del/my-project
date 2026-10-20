@@ -3,17 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Panoptes</title>
+<title>九问百目 · 设置</title>
 <link rel="stylesheet" href="app/tokens.css">
 <link rel="stylesheet" href="app/app.css">
-<link rel="stylesheet" href="app/config.css">
+<link rel="stylesheet" href="app/proto.css?v=20261020k">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
-  import { mount } from "./app/shell.js";
+  /* 原型 S8：设置（语言 / 动效 / 账号与租户 / 数据源 / 通知）。 */
+  import { mount } from "./app/shell.js?v=20261020k";
   import { view } from "./app/views/settings.js";
-  mount({ view, active: "settings.html" });
+  mount({ view, active: "settings.html", layout: "bare" });
 </script>
 </body>
 </html>

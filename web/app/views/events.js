@@ -4,7 +4,7 @@
             ·FR-026（低置信度/伪影/跳过必须可见）·FR-028（时间口径一致）
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, getTask } from "../api.js";
+import { listTasks, getTask } from "../api.js?v=20261020j";
 import { fmtClock, fmtClockMs, fmtNum } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead } from "../ui.js";
 

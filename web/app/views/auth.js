@@ -12,7 +12,7 @@
    ========================================================================== */
 import { t, LANG, toggleLang, registerDict } from "../i18n.js";
 import { icon, esc, notice } from "../ui.js";
-import { Store, boot, login as apiLogin, register as apiRegister, ApiError } from "../api.js";
+import { Store, boot, login as apiLogin, register as apiRegister, guestLogin, ApiError } from "../api.js?v=20261020j";
 
 /* ---------- 文案（zh / en 成对；中文为主识别，英文为地道文案而非直译） ---------- */
 registerDict({
@@ -29,8 +29,8 @@ registerDict({
 
     "auth.login.title": "欢迎登录",
     "auth.login.sub": "登录你的 Panoptes 账号，进入分析指挥中心",
-    "auth.f.account": "账号 / 邮箱",
-    "auth.ph.account": "name@company.com",
+    "auth.f.account": "账号",
+    "auth.ph.account": "用户名",
     "auth.f.password": "密码",
     "auth.ph.password": "请输入密码",
     "auth.login.remember": "记住我",
@@ -42,28 +42,30 @@ registerDict({
     "auth.sso.note": "企业 SSO <b>尚未实现</b>：平台当前是本地账号 + 口令（按钮为禁用态，不假装可用）。",
     "auth.login.noAccount": "还没有账号？",
     "auth.login.gotoSignup": "立即注册",
+    "auth.guest.title": "游客一次性令牌",
+    "auth.guest.note": "由平台管理员签发，只能成功使用一次。打开管理员给的链接会自动登录；也可以把令牌粘贴到这里。",
+    "auth.guest.ph": "pg_…（一次性令牌）",
+    "auth.guest.btn": "用游客令牌进入",
+    "auth.guest.invalid": "令牌无效、已使用、已过期或已被吊销，请向管理员索取新的令牌。",
 
     "auth.signup.title": "创建账号",
-    "auth.signup.sub": "填写以下信息，开通你的 Panoptes 工作区",
-    "auth.f.name": "姓名",
+    "auth.signup.sub": "只需要用户名和密码；姓名、组织可以以后补充",
+    "auth.f.username": "用户名",
+    "auth.ph.username": "3–64 位字母、数字或 _ . - @",
+    "auth.f.name": "姓名（选填）",
     "auth.ph.name": "你的姓名",
-    "auth.f.email": "工作邮箱",
-    "auth.ph.email": "name@company.com",
-    "auth.f.org": "组织 / 公司",
-    "auth.ph.org": "组织名称（选填）",
-    "auth.f.invite": "邀请码",
-    "auth.ph.invite": "组织邀请码（选填）",
-    "auth.invite.note": "邀请码 = 目标租户的 id（由该租户成员在「系统管理」里查看）：填了就加入既有租户，<b>留空则新建一个属于你自己的租户</b>，你将成为该租户管理员。",
-    "auth.workspace.note": "每个账号有<b>自己的模型配置</b>（API Key 加密保存、只有你本人可见、可随时改回上一版）；没配时自动使用平台系统默认。同一租户内共享分析记录，模型配置各管各的。",
+    "auth.f.org": "组织 / 公司（选填）",
+    "auth.ph.org": "组织名称",
+    "auth.f.invite": "邀请码（选填）",
+    "auth.ph.invite": "组织邀请码",
+    "auth.invite.note": "邀请码 = 目标租户的 id。填了就加入既有租户，<b>留空则新建一个属于你自己的租户</b>，你将成为该租户管理员。",
+    "auth.workspace.note": "平台<b>暂不发送邮件</b>，所以注册不要求邮箱。你的视频、任务和模型配置<b>只有你自己能看到</b>；同一租户的成员也不会看到彼此的内容。",
     "auth.f.pwd": "设置密码",
     "auth.ph.pwd": "至少 8 位，含字母与数字",
-    "auth.pwd.rule": "强度按长度与字符种类估算，仅供参考；密码只留在本页面，不会被保存。",
-    "auth.f.pwd2": "确认密码",
-    "auth.ph.pwd2": "再次输入密码",
+    "auth.pwd.rule": "强度按长度与字符种类估算，仅供参考；密码只提交给平台后端，不会被保存在浏览器。",
     "auth.strength.weak": "弱",
     "auth.strength.medium": "中",
     "auth.strength.strong": "强",
-    "auth.terms": "我已阅读并同意《服务条款》与《隐私政策》，并知悉：分析结果仅为辅助线索，建议人工复核。",
     "auth.signup.submit": "创建账号",
     "auth.signup.haveAccount": "已有账号？",
     "auth.signup.gotoLogin": "直接登录",
@@ -71,12 +73,10 @@ registerDict({
     "auth.pwd.show": "显示密码",
     "auth.pwd.hide": "隐藏密码",
     "auth.err.required": "请填写{field}",
-    "auth.err.accountFormat": "邮箱格式不正确（若使用账号名，请不要包含 @）",
-    "auth.err.email": "请输入有效的邮箱地址",
+    "auth.err.accountFormat": "用户名只能包含字母、数字与 _ . - @，长度 3–64 位",
+    "auth.err.username": "用户名需为 3–64 位，只能包含字母、数字与 _ . - @",
     "auth.err.pwdRule": "密码至少 8 位，且需同时含字母与数字",
-    "auth.err.pwdMatch": "两次输入的密码不一致",
     "auth.err.invite": "邀请码不含空格，且不超过 64 个字符",
-    "auth.err.terms": "请先勾选服务条款与隐私政策",
     "auth.err.summary": "有 {n} 处需要修正，请检查标红的字段。",
 
     "auth.preview.title": "没有连上平台后端，这次提交不会真正登录。",
@@ -103,8 +103,8 @@ registerDict({
 
     "auth.login.title": "Welcome back",
     "auth.login.sub": "Sign in to your Panoptes account to enter the analysis command center",
-    "auth.f.account": "Account / Email",
-    "auth.ph.account": "name@company.com",
+    "auth.f.account": "Account",
+    "auth.ph.account": "Username",
     "auth.f.password": "Password",
     "auth.ph.password": "Enter your password",
     "auth.login.remember": "Remember me",
@@ -116,28 +116,30 @@ registerDict({
     "auth.sso.note": "Enterprise SSO is <b>not implemented yet</b>: the platform currently uses local accounts with passwords (the button is disabled rather than pretending to work).",
     "auth.login.noAccount": "No account yet?",
     "auth.login.gotoSignup": "Sign up",
+    "auth.guest.title": "One-time guest token",
+    "auth.guest.note": "Issued by the platform administrator; it can be used successfully only once. Opening the admin-provided link signs you in automatically, or paste the token here.",
+    "auth.guest.ph": "pg_… (one-time token)",
+    "auth.guest.btn": "Enter with guest token",
+    "auth.guest.invalid": "The token is invalid, already used, expired, or revoked. Ask the administrator for a new one.",
 
     "auth.signup.title": "Create account",
-    "auth.signup.sub": "Complete the form to open your Panoptes workspace",
-    "auth.f.name": "Full name",
+    "auth.signup.sub": "Only a username and password are required; name and organization can be added later",
+    "auth.f.username": "Username",
+    "auth.ph.username": "3–64 letters, digits or _ . - @",
+    "auth.f.name": "Full name (optional)",
     "auth.ph.name": "Your name",
-    "auth.f.email": "Work email",
-    "auth.ph.email": "name@company.com",
-    "auth.f.org": "Organization / Company",
-    "auth.ph.org": "Organization name (optional)",
-    "auth.f.invite": "Invite code",
-    "auth.ph.invite": "Organization invite code (optional)",
-    "auth.invite.note": "The invite code is the target <b>tenant id</b> (visible to members in Administration): with one you join that tenant; <b>leave it empty to create your own tenant</b> and become its administrator.",
-    "auth.workspace.note": "Every account has <b>its own model configuration</b> (API keys stored encrypted, visible to you only, and you can roll back to a previous revision); when unset, the platform's system default is used. Analysis records are shared inside a tenant, model configs are not.",
+    "auth.f.org": "Organization / Company (optional)",
+    "auth.ph.org": "Organization name",
+    "auth.f.invite": "Invite code (optional)",
+    "auth.ph.invite": "Organization invite code",
+    "auth.invite.note": "The invite code is the target <b>tenant id</b>. With one you join that tenant; <b>leave it empty to create your own tenant</b> and become its administrator.",
+    "auth.workspace.note": "The platform <b>does not send email yet</b>, so registration does not require an email address. Your videos, tasks and model profiles are <b>visible only to you</b>; members of the same tenant cannot see each other's content.",
     "auth.f.pwd": "Set password",
     "auth.ph.pwd": "At least 8 characters, letters and digits",
-    "auth.pwd.rule": "Strength is estimated from length and character classes and is indicative only; the password stays on this page and is never stored.",
-    "auth.f.pwd2": "Confirm password",
-    "auth.ph.pwd2": "Re-enter your password",
+    "auth.pwd.rule": "Strength is estimated from length and character classes and is indicative only; the password is sent to the backend and never stored in the browser.",
     "auth.strength.weak": "Weak",
     "auth.strength.medium": "Medium",
     "auth.strength.strong": "Strong",
-    "auth.terms": "I have read and agree to the Terms of Service and Privacy Policy, and understand that analysis results are assistive leads only — human review is recommended.",
     "auth.signup.submit": "Create account",
     "auth.signup.haveAccount": "Already have an account?",
     "auth.signup.gotoLogin": "Sign in",
@@ -145,12 +147,10 @@ registerDict({
     "auth.pwd.show": "Show password",
     "auth.pwd.hide": "Hide password",
     "auth.err.required": "{field} is required",
-    "auth.err.accountFormat": "Email format looks wrong (account names must not contain @)",
-    "auth.err.email": "Enter a valid email address",
+    "auth.err.accountFormat": "Usernames may contain letters, digits and _ . - @ only, 3–64 characters",
+    "auth.err.username": "The username must be 3–64 characters using letters, digits and _ . - @ only",
     "auth.err.pwdRule": "The password needs at least 8 characters and must include letters and digits",
-    "auth.err.pwdMatch": "The two passwords do not match",
     "auth.err.invite": "The invite code must contain no spaces and at most 64 characters",
-    "auth.err.terms": "Please accept the Terms of Service and Privacy Policy first",
     "auth.err.summary": "{n} field(s) need fixing — please check the highlighted ones.",
 
     "auth.preview.title": "The platform backend is not reachable, so this submission will not sign you in.",
@@ -167,8 +167,9 @@ registerDict({
 });
 
 /* ---------- 常量 ---------- */
-/* 深色渐变底用深色版组合标（品牌规范 §5：浅色版只放亮底、深色版只放深底，绝不错配） */
-const LOGO = "../docs/branding/assets/dark-logo.png";
+/* 深色渐变底用深色版组合标（品牌规范 §5：浅色版只放亮底、深色版只放深底，绝不错配）。
+   放在 web/assets 内随静态站点发布；容器镜像只拷 web/，不能再引用仓库里的 docs/。 */
+const LOGO = "./assets/logo-dark.png";
 const CONSOLE = "index.html";           // 预览入口（真实登录态由 003 后端决定）
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
@@ -233,7 +234,7 @@ function loginForm(state) {
     <label class="remember"><input type="checkbox" data-key="remember">${esc(t("auth.login.remember"))}</label>
     <button type="button" class="linklike" id="forgot">${esc(t("auth.login.forgot"))}</button>
   </div>
-  <div class="hint ${state.open.forgot ? "" : "hidden"}" id="forgotNote">${esc(t("auth.forgot.note"))}</div>
+  <div class="hint ${state.open.forgot ? "" : "hidden"}" id="forgotNote">${t("auth.forgot.note")}</div>
 
   <button type="submit" class="btn primary cta">${esc(t("auth.login.submit"))}</button>
 
@@ -242,7 +243,14 @@ function loginForm(state) {
   <button type="button" class="btn sso" disabled aria-disabled="true">
     ${icon("globe", { size: 16 })}${esc(t("auth.sso"))}
   </button>
-  <div class="hint sso-note">${esc(t("auth.sso.note"))}</div>
+  <div class="hint sso-note">${t("auth.sso.note")}</div>
+
+  <div class="guest-box">
+    <div class="section-title">${esc(t("auth.guest.title"))}</div>
+    <div class="hint">${esc(t("auth.guest.note"))}</div>
+    ${inputRow({ key: "guestToken", ic: "lock", ph: t("auth.guest.ph"), dashed: true })}
+    <button type="button" class="btn sso" id="guestGo">${icon("lock", { size: 16 })}${esc(t("auth.guest.btn"))}</button>
+  </div>
 
   <div class="alt">${esc(t("auth.login.noAccount"))} <a href="signup.html">${esc(t("auth.login.gotoSignup"))}</a></div>`;
 }
@@ -250,13 +258,13 @@ function loginForm(state) {
 function signupForm(state) {
   return `
   <div class="form-row">
-    <label for="f-name">${esc(t("auth.f.name"))}</label>
-    ${inputRow({ key: "name", ic: "user", ph: t("auth.ph.name"), ac: "name" })}
+    <label for="f-acct">${esc(t("auth.f.username"))}</label>
+    ${inputRow({ key: "acct", ic: "user", ph: t("auth.ph.username"), ac: "username" })}
   </div>
 
   <div class="form-row">
-    <label for="f-email">${esc(t("auth.f.email"))}</label>
-    ${inputRow({ key: "email", ic: "mail", type: "email", ph: t("auth.ph.email"), ac: "email" })}
+    <label for="f-name">${esc(t("auth.f.name"))}</label>
+    ${inputRow({ key: "name", ic: "user", ph: t("auth.ph.name"), ac: "name" })}
   </div>
 
   <div class="form-row">
@@ -267,7 +275,7 @@ function signupForm(state) {
   <div class="form-row">
     <label for="f-invite">${esc(t("auth.f.invite"))}</label>
     ${inputRow({ key: "invite", ic: "clip", ph: t("auth.ph.invite"), dashed: true })}
-    <div class="hint">${esc(t("auth.invite.note"))}</div>
+    <div class="hint">${t("auth.invite.note")}</div>
     <div class="hint">${t("auth.workspace.note")}</div>
   </div>
 
@@ -279,20 +287,6 @@ function signupForm(state) {
     })}
     ${strengthBar(state)}
     <div class="hint">${esc(t("auth.pwd.rule"))}</div>
-  </div>
-
-  <div class="form-row">
-    <label for="f-pwd2">${esc(t("auth.f.pwd2"))}</label>
-    ${inputRow({
-      key: "pwd2", ic: "lock", type: "password", ph: t("auth.ph.pwd2"),
-      ac: "new-password", peek: true, peekOn: !!state.peek.pwd2,
-    })}
-  </div>
-
-  <div class="form-row">
-    <label class="terms"><input type="checkbox" data-key="terms">
-      <span>${esc(t("auth.terms"))}</span></label>
-    <div class="err" id="e-terms" aria-live="polite"></div>
   </div>
 
   <button type="submit" class="btn primary cta">${esc(t("auth.signup.submit"))}</button>
@@ -337,18 +331,14 @@ function validateLogin(state) {
 function validateSignup(state) {
   const v = state.values;
   const errs = {};
-  if (!(v.name || "").trim()) errs.name = t("auth.err.required", LANG, { field: t("auth.f.name") });
-  const mail = (v.email || "").trim();
-  if (!mail) errs.email = t("auth.err.required", LANG, { field: t("auth.f.email") });
-  else if (!EMAIL_RE.test(mail)) errs.email = t("auth.err.email");
+  const acct = (v.acct || "").trim();
+  if (!acct) errs.acct = t("auth.err.required", LANG, { field: t("auth.f.username") });
+  else if (!/^[A-Za-z0-9_.@\-]{3,64}$/.test(acct)) errs.acct = t("auth.err.username");
   const inv = (v.invite || "").trim();
   if (inv && (/\s/.test(inv) || inv.length > 64)) errs.invite = t("auth.err.invite");
   const p = v.pwd || "";
   if (!p) errs.pwd = t("auth.err.required", LANG, { field: t("auth.f.pwd") });
   else if (!(p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p))) errs.pwd = t("auth.err.pwdRule");
-  if (!v.pwd2) errs.pwd2 = t("auth.err.required", LANG, { field: t("auth.f.pwd2") });
-  else if (v.pwd2 !== p) errs.pwd2 = t("auth.err.pwdMatch");
-  if (!state.checked.terms) errs.terms = t("auth.err.terms");
   return errs;
 }
 
@@ -357,7 +347,8 @@ function authPage(root, kind, spec) {
   const titleKey = kind === "login" ? "auth.login.title" : "auth.signup.title";
   const subKey = kind === "login" ? "auth.login.sub" : "auth.signup.sub";
   // 表单内容与显隐状态都放在这里：切换语言重渲染后原样恢复（FR-047）
-  const state = { values: {}, checked: {}, peek: {}, open: {}, errors: {}, notice: "" };
+  const state = { values: {}, checked: {}, peek: {}, open: {}, errors: {},
+    notice: spec.guestError ? "guest" : "" };
 
   const q = (sel) => root.querySelector(sel);
   const el = (key) => root.querySelector(`[data-key="${key}"]`);
@@ -411,7 +402,31 @@ function authPage(root, kind, spec) {
   function paintNotice() {
     if (state.notice === "preview") paintPreview();
     else if (state.notice === "invalid") paintSummary(Object.keys(state.errors).length);
-    else if (state.notice === "server") { /* 由 paintServer 负责，重渲染后清空 */ }
+    else if (state.notice === "guest") {
+      const slot = q("#authNotice");
+      if (slot) slot.innerHTML = notice(esc(t("auth.guest.invalid")), "bad");
+    } else if (state.notice === "server") { /* 由 paintServer 负责，重渲染后清空 */ }
+  }
+
+  async function doGuest() {
+    const token = (state.values.guestToken || "").trim();
+    if (!token) { el("guestToken")?.focus(); return; }
+    if (Store.mode !== "api") {
+      state.notice = "preview";
+      paintPreview();
+      return;
+    }
+    setBusy(true);
+    try {
+      await guestLogin(token);
+      location.href = nextUrl();
+    } catch (err) {
+      state.notice = "guest";
+      paintNotice();
+      console.error("[auth guest]", err);
+    } finally {
+      setBusy(false);
+    }
   }
 
   /** 强度条实时重画（不重渲染整个表单，避免输入焦点丢失） */
@@ -488,7 +503,7 @@ function authPage(root, kind, spec) {
         await apiLogin(state.values.account.trim(), state.values.password);
       } else {
         await apiRegister({
-          username: state.values.email.trim(),      // 用工作邮箱做账号：注册与登录字段一致，用户不必记两个标识
+          username: state.values.acct.trim(),
           password: state.values.pwd,
           display_name: (state.values.name || "").trim(),
           org: (state.values.org || "").trim(),
@@ -545,6 +560,9 @@ function authPage(root, kind, spec) {
         q("#forgotNote")?.classList.remove("hidden");
       };
     }
+
+    const guestGo = q("#guestGo");
+    if (guestGo) guestGo.onclick = doGuest;
   }
 
   function render() {
@@ -585,7 +603,24 @@ function authPage(root, kind, spec) {
 export async function loginView(root) {
   await boot();                                   // 先探测数据面：决定是"真登录"还是"诚实预览"
   if (Store.mode === "api" && Store.session) { location.href = "index.html"; return null; }
-  return authPage(root, "login", { form: loginForm, validate: validateLogin, failTitle: "auth.server.failed" });
+  // 管理员给的游客链接：自动兑换一次，成功后立刻把令牌从地址栏移除（不留在历史/分享里）
+  const guest = new URLSearchParams(location.search).get("guest") || "";
+  let guestError = false;
+  if (guest && Store.mode === "api") {
+    try {
+      await guestLogin(guest);
+      history.replaceState({}, "", location.pathname);
+      location.href = "index.html";
+      return null;
+    } catch (err) {
+      guestError = true;
+      history.replaceState({}, "", location.pathname);
+      console.error("[auth guest link]", err);
+    }
+  }
+  return authPage(root, "login", {
+    form: loginForm, validate: validateLogin, failTitle: "auth.server.failed", guestError,
+  });
 }
 
 /** 注册页：姓名 / 工作邮箱 / 组织 / 邀请码（虚线框）/ 密码+强度 / 确认密码 / 条款（含产品红线） */

@@ -6,14 +6,15 @@
 <title>九问百目 · 分析报告</title>
 <link rel="stylesheet" href="app/tokens.css">
 <link rel="stylesheet" href="app/app.css">
+<link rel="stylesheet" href="app/proto.css?v=20261020m">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
-  /* 页面壳只做两件事：挂载视图 + 声明导航高亮。文案与逻辑都在视图模块里（零构建，ES 模块直载）。 */
-  import { mount } from "./app/shell.js";
-  import { view } from "./app/views/report.js";
-  mount({ view, active: "report.html" });
+  /* 原型 S5：六章节报告（左目录 + 报告纸 + 双语版本说明）。 */
+  import { mount } from "./app/shell.js?v=20261020k";
+  import { view } from "./app/views/report.js?v=20261020m";
+  mount({ view, active: "report.html", layout: "bare" });
 </script>
 </body>
 </html>

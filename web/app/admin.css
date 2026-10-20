@@ -30,7 +30,7 @@
 .adm-edit .field{min-width:0;}
 
 /* ---------- 表格 ---------- */
-.adm-scroll{overflow-x:auto;}
+.adm-scroll{overflow-x:auto;overscroll-behavior-x:contain;}
 .adm-scroll table.tbl{min-width:1020px;}
 .adm-editrow>td{background:var(--surface-3);border-bottom:1px solid var(--line);}
 .adm-row-on{background:var(--surface-2);}

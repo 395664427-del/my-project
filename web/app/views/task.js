@@ -4,7 +4,7 @@
    设计基准：design.md §8.1「视频分析工作台」与 §8.2「AR 证据卡与措辞红线」
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js";
-import { getTask, listTasks, mediaUrl, Store, statusLabel } from "../api.js";
+import { getTask, listTasks, mediaUrl, Store, statusLabel, lifecycleLabel, taskCalls } from "../api.js?v=20261020j";
 import { fmtClock, fmtClockMs, fmtDuration, fmtInt, fmtNum, fmtRelative, videoName } from "../format.js";
 import { esc, icon, pill, dotPill, card, notice, empty, kv, pageHead, stageBar, sparkline } from "../ui.js";
 import { createPlayer } from "../player.js";
@@ -15,6 +15,11 @@ registerDict({
     "task.notFound": "找不到该任务",
     "task.notFoundHint": "任务 id 不存在，或产物目录已被清理。返回任务列表重新选择。",
     "task.crumb": "分析任务",
+    "task.live.running": "运行中 · {stage} · {done}/{total} 阶段 · 已用 {elapsed} · 调用 {calls} 次 · 输入 {inp} token",
+    "task.live.finishing": "收尾中",
+    "task.live.queued": "排队第 {n} 位 · 进度每 2 秒自动更新",
+    "task.live.poll": "进度每 2 秒自动更新",
+    "task.live.done": "已完成，正在刷新产物…",
     "task.events": "本任务事件",
     "task.noEvents": "本次分析未检出事件",
     "task.noEventsHint": "「未检出」的可信度取决于对照窗：请看下方「对照窗」结论，证明缺失时不能读作「没有异常」",
@@ -55,12 +60,34 @@ registerDict({
     "task.yes": "有",
     "task.no": "无",
     "task.select": "选中",
+    "task.calls": "逐笔模型调用（token 台账）",
+    "task.calls.lead": "每一笔真实调用（含失败与缓存命中）都来自引擎台账，不是前端估算。",
+    "task.calls.empty": "本次任务没有模型调用记录（扫描分析零 token）。",
+    "task.calls.incomplete": "台账可能不完整：任务失败/取消或仍在运行，以下只是已记录的部分。",
+    "task.calls.stage": "阶段",
+    "task.calls.model": "模型",
+    "task.calls.window": "窗口",
+    "task.calls.tokens": "输入 / 输出 token",
+    "task.calls.latency": "时延",
+    "task.calls.cache": "缓存",
+    "task.calls.result": "结果",
+    "task.calls.hit": "命中",
+    "task.calls.miss": "实调",
+    "task.calls.parseFail": "解析失败",
+    "task.calls.ok": "成功",
+    "task.calls.failed": "失败",
+    "task.calls.totals": "合计：{calls} 次实调 · 缓存 {cached} 次 · 失败 {failed} 次 · 输入 {inp} / 输出 {out} token",
   },
   en: {
     "task.title": "Task detail",
     "task.notFound": "Task not found",
     "task.notFoundHint": "The task id does not exist, or its artifact folder was cleaned up. Go back to the task list.",
     "task.crumb": "Tasks",
+    "task.live.running": "Running · {stage} · {done}/{total} stages · {elapsed} elapsed · {calls} live call(s) · input {inp} tokens",
+    "task.live.finishing": "finishing",
+    "task.live.queued": "Queue position {n} · progress updates every 2s",
+    "task.live.poll": "Progress updates every 2s",
+    "task.live.done": "Finished; refreshing artifacts…",
     "task.events": "Events in this task",
     "task.noEvents": "No events found in this run",
     "task.noEventsHint": "'Nothing found' depends on the control windows — see the control conclusion below; without it, never read this as 'no anomaly'",
@@ -101,6 +128,23 @@ registerDict({
     "task.yes": "yes",
     "task.no": "no",
     "task.select": "Selected",
+    "task.calls": "Per-call model ledger (tokens)",
+    "task.calls.lead": "Every real call (including failures and cache hits) comes from the engine ledger, never estimated by the UI.",
+    "task.calls.empty": "No model calls in this task (scan analysis is zero-token).",
+    "task.calls.incomplete": "The ledger may be incomplete: the task failed/was cancelled or is still running; only recorded entries are shown.",
+    "task.calls.stage": "Stage",
+    "task.calls.model": "Model",
+    "task.calls.window": "Window",
+    "task.calls.tokens": "Input / output tokens",
+    "task.calls.latency": "Latency",
+    "task.calls.cache": "Cache",
+    "task.calls.result": "Result",
+    "task.calls.hit": "hit",
+    "task.calls.miss": "live",
+    "task.calls.parseFail": "parse failed",
+    "task.calls.ok": "ok",
+    "task.calls.failed": "failed",
+    "task.calls.totals": "Total: {calls} live calls · {cached} cached · {failed} failed · input {inp} / output {out} tokens",
   },
 });
 
@@ -124,21 +168,49 @@ export async function view(ctx) {
     return;
   }
   const { pkg, summary } = detail;
-  const events = pkg.events || [];
-  const reportable = new Set(pkg.reportable_event_ids || []);
-  const video = pkg.video;
+  const events = (pkg && pkg.events) || [];
+  const reportable = new Set((pkg && pkg.reportable_event_ids) || []);
+  const video = (pkg && pkg.video) || summary.video || {};
   ctx.setTitle(`${t("task.title")} · ${summary.video.name}`, `${videoName(summary.video.uri)} · ${video.width}×${video.height} · ${fmtDuration(video.duration_s)}`);
 
   let selected = events[0] || null;
   let player = null;
 
+  const lifeStatus = detail.platform?.status || summary.status;
+  const liveStatus = ["queued", "running"].includes(lifeStatus);
+
+  function liveLine(fresh) {
+    const p = fresh.platform || {};
+    const st = p.status || fresh.summary?.status || "";
+    if (!["queued", "running"].includes(st)) return "";
+    const prog = p.progress || {};
+    const stages = fresh.summary?.stages || {};
+    const done = Object.values(stages).filter((s) => ["done", "skipped"].includes(s?.state)).length;
+    let stage = prog.stage || "";
+    if (stage === "P5_render") stage = "P5";
+    if (stage === "P3P4") stage = "P3/P4";
+    if (["start", "end"].includes(stage)) stage = "";
+    if (st === "queued") return t("task.live.queued", { n: p.queue_position || 1 });
+    const usage = p.usage || {};
+    const total = 7;
+    return t("task.live.running", {
+      stage: stage || (done >= total ? t("task.live.finishing") : t("task.life.running")),
+      done, total,
+      elapsed: fmtDuration(p.elapsed_s),
+      calls: fmtInt(usage.calls || 0),
+      inp: fmtInt(usage.input_tokens || 0),
+    });
+  }
+
   ctx.main.innerHTML = `
     <div>
       <div class="row" style="gap:10px;margin-bottom:10px;">
         <a class="crumb" href="tasks.html">← ${esc(t("task.crumb"))}</a>
-        <span class="pill ${summary.status === "completed" ? "green" : summary.status === "l0_only" ? "amber" : "grey"}">
+        <span class="pill ${summary.status === "completed" ? "green" : summary.status === "l0_only" ? "amber" : "grey"}"
+          id="task-status-pill">
           ${esc(t(statusLabel(summary.status)))}</span>
         ${summary.status_note ? `<span class="hint">${esc(summary.status_note)}</span>` : ""}
+        <span class="hint" id="task-live">${esc(liveLine(detail))}</span>
       </div>
       ${detail.platform?.text_lang && detail.platform.text_lang !== LANG ? `
       <div class="notice" style="margin-bottom:10px;">
@@ -147,12 +219,13 @@ export async function view(ctx) {
           ui: esc(LANG === "zh" ? t("common.langZh") : t("common.langEn")),
         }))}
       </div>` : ""}
-      ${card("", stageBar(summary.stages, LANG), { pad: true })}
+      <div id="task-stagebar">${card("", stageBar(summary.stages, LANG), { pad: true })}</div>
     </div>
 
     <div style="display:grid;grid-template-columns:1fr 372px;gap:18px;align-items:start;">
       <div class="stack" style="gap:14px;">
         <div id="task-player"></div>
+        <div id="task-calls"></div>
         <div id="task-artifacts"></div>
         <div id="task-meta"></div>
       </div>
@@ -160,11 +233,16 @@ export async function view(ctx) {
     </div>`;
 
   /* ------------------------------------------------------------- 观演台 */
-  player = createPlayer(document.getElementById("task-player"), {
-    pkg,
-    videoUrl: detail.video_url || mediaUrl(summary),
-    lang: LANG,
-  });
+  if (pkg) {
+    player = createPlayer(document.getElementById("task-player"), {
+      pkg,
+      videoUrl: detail.video_url || mediaUrl(summary),
+      lang: LANG,
+    });
+  } else {
+    document.getElementById("task-player").innerHTML = notice(
+      esc(summary.status_note || t("task.noVideo")), "warn");
+  }
 
   /* ------------------------------------------------------- 事件选取与证据 */
   const aside = document.getElementById("task-aside");
@@ -311,7 +389,7 @@ export async function view(ctx) {
 
   function renderLayers() {
     const host = document.getElementById("task-layers");
-    const rows = Object.entries(pkg.layers || {}).map(([k, v]) => {
+    const rows = Object.entries((pkg && pkg.layers) || {}).map(([k, v]) => {
       const tone = { measured: "ok", pending: "warn", failed: "bad", skipped: "grey", sample: "dashed" }[v.state] || "grey";
       return `<div class="row" style="gap:8px;align-items:flex-start;margin-bottom:8px;">
         ${dotPill(esc(t("layer." + k)), tone)}
@@ -342,7 +420,7 @@ export async function view(ctx) {
           <b style="color:${ok ? "var(--ok-ink)" : "var(--faint)"}">${ok ? esc(t("task.yes")) : esc(t("task.no"))}</b></span>`).join("")}
     </div>`);
 
-  const plan = pkg.plan || {};
+  const plan = (pkg && pkg.plan) || {};
   const meta = document.getElementById("task-meta");
   meta.innerHTML = card(t("task.meta"), `
     <div class="g2" style="gap:14px;">
@@ -356,8 +434,8 @@ export async function view(ctx) {
     [t("task.mismatch"), `<span class="mono">${video.duration_mismatch_s != null ? fmtNum(video.duration_mismatch_s, 3) + "s" : "—"}</span>`],
   ])}</div>
       <div>${kv([
-    [t("task.pack"), `<span class="mono">${esc(pkg.scenario_pack || "—")}</span>`],
-    [t("task.generated"), fmtRelative(pkg.generated_at, LANG)],
+    [t("task.pack"), `<span class="mono">${esc((pkg && pkg.scenario_pack) || "—")}</span>`],
+    [t("task.generated"), fmtRelative((pkg && pkg.generated_at) || summary.generated_at, LANG)],
     [t("task.window"), `<span class="mono">${plan.window_s ?? "—"}s / ${plan.stride_s ?? "—"}s</span>`],
     [t("task.sampling"), `<span class="mono">${plan.fps ?? "—"}fps · ${plan.width ?? "—"}px</span>`],
     [t("task.budgetEst"), `<span class="mono">${plan.budget_calls_est ?? "—"}</span>`],
@@ -366,7 +444,73 @@ export async function view(ctx) {
     </div>
     ${(detail.notes || []).length ? `<div style="height:1px;background:var(--line);margin:12px 0;"></div>
       <div class="hint">${(detail.notes || []).map(esc).join("<br>")}</div>` : ""}
-    ${(pkg.notes || []).length ? `<div class="hint" style="margin-top:8px;">${(pkg.notes || []).map(esc).join("<br>")}</div>` : ""}`);
+    ${((pkg && pkg.notes) || []).length ? `<div class="hint" style="margin-top:8px;">${((pkg && pkg.notes) || []).map(esc).join("<br>")}</div>` : ""}`);
 
   renderAside();
+  renderCalls();
+
+  // 运行中：任务页原先只在首次加载时画阶段条，引擎跑到 P3 界面也停在 P0/P1。
+  // 这里每 2 秒取一次权威任务状态，只更新阶段条/状态行；终态后整页刷新一次以挂上播放器与报告。
+  if (liveStatus) {
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const fresh = await getTask(id, { force: true });
+        const freshLife = fresh.platform?.status || fresh.summary?.status || "";
+        const host = document.getElementById("task-stagebar");
+        if (host) host.innerHTML = card("", stageBar(fresh.summary?.stages || {}, LANG), { pad: true });
+        const liveEl = document.getElementById("task-live");
+        if (liveEl) liveEl.textContent = liveLine(fresh);
+        const pillEl = document.getElementById("task-status-pill");
+        if (pillEl) {
+          const key = lifecycleLabel(freshLife) || statusLabel(fresh.summary?.status);
+          pillEl.textContent = t(key);
+          pillEl.className = `pill ${fresh.summary?.status === "completed" ? "green" : "grey"}`;
+        }
+        if (!["queued", "running"].includes(freshLife)) {
+          clearInterval(timer);
+          if (liveEl) liveEl.textContent = t("task.live.done");
+          setTimeout(() => location.reload(), 600);
+        }
+      } catch { /* 网络抖动：下一拍再试 */ }
+    }, 2000);
+  }
+
+  async function renderCalls() {
+    const host = document.getElementById("task-calls");
+    if (!host) return;
+    try {
+      const d = await taskCalls(id);
+      const rows = (d.calls || []).map((c) => `<tr>
+        <td class="mono">${esc(String(c.seq))}</td>
+        <td class="mono">${esc(c.stage || "—")}</td>
+        <td class="mono">${esc(c.model || "—")}</td>
+        <td class="mono">${c.window_start != null ? `${fmtNum(c.window_start, 2)}–${fmtNum(c.window_end, 2)}s` : "—"}</td>
+        <td class="mono">${fmtInt(c.input_tokens)} / ${fmtInt(c.output_tokens)}</td>
+        <td class="mono">${c.latency_s != null ? `${fmtNum(c.latency_s, 2)}s` : "—"}</td>
+        <td>${c.cached ? esc(t("task.calls.hit")) : esc(t("task.calls.miss"))}</td>
+        <td>${!c.ok ? `<span class="pill red">${esc(t("task.calls.failed"))}</span>`
+          : c.parse_failed ? `<span class="pill amber">${esc(t("task.calls.parseFail"))}</span>`
+            : `<span class="pill green">${esc(t("task.calls.ok"))}</span>`}</td>
+      </tr>`).join("");
+      const totals = d.totals || {};
+      host.innerHTML = card(t("task.calls"), `
+        <div class="hint" style="margin-bottom:8px;">${esc(t("task.calls.lead"))}</div>
+        ${!d.complete ? `<div style="margin-bottom:8px;">${notice(esc(d.note || t("task.calls.incomplete")), "warn")}</div>` : ""}
+        ${rows ? `<div class="cfg-tblwrap"><table class="tbl">
+          <thead><tr>
+            <th>#</th><th>${esc(t("task.calls.stage"))}</th><th>${esc(t("task.calls.model"))}</th>
+            <th>${esc(t("task.calls.window"))}</th><th>${esc(t("task.calls.tokens"))}</th>
+            <th>${esc(t("task.calls.latency"))}</th><th>${esc(t("task.calls.cache"))}</th>
+            <th>${esc(t("task.calls.result"))}</th>
+          </tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="hint" style="margin-top:8px;">${esc(t("task.calls.totals", {
+            calls: fmtInt(totals.calls), cached: fmtInt(totals.cached), failed: fmtInt(totals.failed),
+            inp: fmtInt(totals.input_tokens), out: fmtInt(totals.output_tokens),
+          }))}</div>`
+          : `<div class="hint-ink">${esc(d.note || t("task.calls.empty"))}</div>`}`);
+    } catch (e) {
+      host.innerHTML = card(t("task.calls"), notice(esc(e && e.message ? e.message : String(e)), "bad"));
+    }
+  }
 }

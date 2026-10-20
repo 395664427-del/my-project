@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九问百目 · AR 证据工作台</title>
+<link rel="stylesheet" href="app/tokens.css">
+<link rel="stylesheet" href="app/app.css">
+<link rel="stylesheet" href="app/proto.css?v=20261020m">
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  /* 原型 S4：AR 证据工作台。?id= 任务；?event= 指定事件。 */
+  import { mount } from "./app/shell.js?v=20261020k";
+  import { view } from "./app/views/analysis.js?v=20261020r";
+  mount({ view, active: "analysis.html", layout: "bare" });
+</script>
+</body>
+</html>

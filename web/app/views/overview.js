@@ -4,7 +4,7 @@
    设计基准：design.md §4 需求映射（分区 C 四张平级入口卡）
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, Store, statusLabel } from "../api.js";
+import { listTasks, Store, statusLabel } from "../api.js?v=20261020j";
 import { fmtDuration, fmtInt, fmtRelative } from "../format.js";
 import { esc, icon, pill, stat, card, notice, pageHead, dotPill } from "../ui.js";
 

@@ -2,18 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>九问百目 · 任务详情</title>
-<link rel="stylesheet" href="app/tokens.css">
-<link rel="stylesheet" href="app/app.css">
-</head>
-<body>
-<div id="app"></div>
-<script type="module">
-  /* 页面壳只做两件事：挂载视图 + 声明导航高亮。文案与逻辑都在视图模块里（零构建，ES 模块直载）。 */
-  import { mount } from "./app/shell.js";
-  import { view } from "./app/views/task.js";
-  mount({ view, active: "tasks.html" });
+<title>九问百目 · AR 证据工作台</title>
+<script>
+  /* 005 v3 IA：任务详情升级为「AR 证据工作台」。保留本文件只为旧链接不 404。 */
+  location.replace("analysis.html" + location.search + location.hash);
 </script>
-</body>
+</head>
+<body></body>
 </html>

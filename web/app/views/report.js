@@ -1,151 +1,496 @@
 /* ============================================================================
-   分析报告：六章节 + 章节目录 + 语言版本与导出
-   对应规格：US5 / FR-029（六章覆盖）·FR-030（中英两版与标示）·FR-031（品牌双 lockup）
-            ·FR-032（与事件卡同源）·FR-033（措辞红线）·FR-034（导航与导出）·FR-035（回跳）
-   诚实边界：本预览只展示**已产出那一版**报告（`--lang` 决定）；切另一语言需要重跑（缓存命中，零新调用）。
+   S5 分析报告 · 原型 prototypes/report.html
+   - 左章节目录 + 右侧报告纸（双 lockup：九问百目 Panoptes）
+   - 六章节：执行摘要 / 事件时间线 / 逐事件证据链 / 已知局限 / 参数与成本 / 人工复核建议
+   - 双语版本：**一次运行只产出一版报告语言**（--lang 决定）。界面可以切，
+     但产物原文不翻译——页面把这件事说清楚，不假装有另一版。
+   - 数据同源：报告页与事件卡/工作台读同一份观影包与平台记录（FR-032）
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, getTask, Store } from "../api.js";
-import { fmtDuration, fmtRelative, videoName } from "../format.js";
-import { esc, icon, pill, card, empty, notice, pageHead, mdToHtml } from "../ui.js";
+import { t, LANG, registerDict } from "../i18n.js";
+import { Store, listTasks, getTask, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261020j";
+import { icon, esc, notice, sparkline, mdToHtml } from "../ui.js";
 
 registerDict({
   zh: {
-    "rp.title": "分析报告",
-    "rp.sub": "六章证据链报告（与事件卡同源）",
-    "rp.pick": "选择任务",
-    "rp.chapters": "章节目录",
-    "rp.lang": "报告语言",
-    "rp.langValue": "本版为{lang}版",
-    "rp.langNote": "切换语言需要重跑（panoptes analyze --lang en），缓存命中、零新调用；预览里只展示已产出那一版。",
-    "rp.export": "导出",
-    "rp.downloadMd": "下载 Markdown",
-    "rp.downloadHtml": "下载 HTML",
-    "rp.noReport": "该任务没有报告",
-    "rp.noReportHint": "scan 只产出观影包与免费信号；报告需要跑完整分析：panoptes analyze <video>",
-    "rp.sameSource": "同源声明：本报告与事件卡、时间线、观影包来自同一次运行的同一份数据（FR-032）。",
-    "rp.limitationsJump": "定位到「已知局限」",
-    "rp.raw": "原始 Markdown",
-    "rp.backToTask": "回到任务与证据",
-    "rp.chapterMissing": "报告缺少章节：{names}",
-    "rp.redlineOk": "措辞红线检查：报告中未出现责任认定类表述（FR-033）。",
-    "rp.redlineBad": "⚠️ 报告中出现疑似责任认定表述，需要人工复核措辞：{hits}",
-    "rp.zh": "中文",
-    "rp.en": "英文",
+    "report.title": "分析报告",
+    "report.sub": "六章证据链报告 · 与事件卡同源",
+    "report.pick": "选择任务",
+    "report.noTasks": "还没有任务。回到欢迎页上传视频开始分析。",
+    "report.toc": "报告目录",
+    "report.langVersion": "报告语言版本",
+    "report.langArtifact": "产物语言：{lang}",
+    "report.langNote": "一次运行只产出一版报告语言（提交时决定）；切换界面语言不会翻译产物原文。",
+    "report.exportMd": "导出 Markdown",
+    "report.exportBundle": "导出证据包",
+    "report.docSub": "视频异常事件分析报告 · 初步线索，建议人工复核",
+    "report.s1": "1 · 执行摘要",
+    "report.s2": "2 · 事件时间线",
+    "report.s3": "3 · 逐事件证据链",
+    "report.s4": "4 · 已知局限",
+    "report.s5": "5 · 参数与成本",
+    "report.s6": "6 · 人工复核建议",
+    "report.summary": "本次对 {dur} 的片段完成分析，检出 {n} 起候选事件（{m} 起证据完整）。本报告为初步线索，结论需结合人工复核，不构成责任认定。",
+    "report.summaryEmpty": "本次对 {dur} 的片段完成分析，未检出达到阈值的候选事件。未检出不等于确认安全：阴性对照与遮挡情况见「已知局限」。",
+    "report.evidenceComplete": "证据完整",
+    "report.evidencePartial": "证据不齐",
+    "report.chipLang": "{lang}版 · v{ver}",
+    "report.tlStart": "事件进入观测窗",
+    "report.tlContact": "接触/冲突时刻",
+    "report.tlEnd": "事件结束",
+    "report.jump": "回跳证据卡 ↗",
+    "report.frames": "关键帧序列（点击回跳时刻）",
+    "report.measure": "测量数值与曲线",
+    "report.method": "方法：{m}",
+    "report.noMeasure": "该事件没有 L4 定量测量；未完成测量一律标「疑似」。",
+    "report.voice": "模型原话",
+    "report.noVoice": "该事件没有模型原话（免费信号层候选，未进入模型审问）。",
+    "report.voiceMeta": "模型：{model} · 提示词版本：{prompt}",
+    "report.noLimits": "本次运行没有登记已知局限。",
+    "report.limitControl": "阴性对照不可用：假阳率基线不可信（宪法 Principle VI）。",
+    "report.limitDegrade": "预算断路器触发 {n} 次降级，降级阶段已在阶段条与参数章节登记。",
+    "report.limitStub": "本产物由桩模型客户端生成（零演示），不代表真实模型效果。",
+    "report.stubBanner": "警告：这是桩模型生成的演示报告（零 token），不代表真实模型效果，不能作为事故结论。",
+    "report.scanBanner": "本次只跑了免费信号扫描（零 token，未调用模型），不判定事故；要识别碰撞/险情请提交全流程分析。",
+    "report.kPack": "场景包 / 版本",
+    "report.kPrompt": "提示词版本",
+    "report.kCalls": "模型调用次数",
+    "report.kTok": "输入 / 输出 token",
+    "report.kTime": "耗时",
+    "report.kCost": "调用 / 预算",
+    "report.rec": "建议值班人员回看事件时间窗片段，并结合现场规则复核候选事件；本报告为辅助线索，不构成事故责任认定。复核结论可在证据卡登记，操作者与时间将被追溯记录。",
+    "report.actReview": "建议人工复核",
+    "report.actFalse": "标记误报",
+    "report.actDone": "标记已复核",
+    "report.dispoNone": "尚未登记处置结论",
+    "report.dispoNow": "当前处置：{v}",
+    "report.dispoOk": "已登记：{v}",
+    "report.dispoFail": "处置登记失败",
+    "report.additions": "附录 · 对话并入的对比表",
+    "report.raw": "报告原文（Markdown）",
+    "report.noRaw": "本次运行没有 report.md（扫描分析只产出观影包）；上面六章由观影包与平台记录渲染。",
+    "report.viewDoc": "完整报告",
+    "report.viewCards": "证据视图",
+    "report.viewMeta": "完整报告是本次运行的 Markdown 正文；证据视图保留可点击帧、测量曲线与处置入口。",
+    "report.footer": "内容由 AI 生成，关键事件请结合人工复核 · 报告与事件卡数据同源",
+    "report.notFound": "任务不存在，或不属于当前账号。",
+    "report.noArtifact": "该任务还没有产物（排队/运行中）。报告完成后再来。",
+    "report.backWorkbench": "回到 AR 工作台",
+    "report.chartUnavailable": "测量曲线不可用（没有 gap_series）。",
+    "report.evTime": "时间",
+    "report.evConf": "置信度",
+    "report.evSubject": "涉事实体",
+    "report.task": "任务",
+    "report.noEvents": "本片段未检出达到阈值的候选事件",
+    "report.noEventsHint": "未检出不等于确认安全：阴性对照与遮挡情况见「已知局限」。",
   },
   en: {
-    "rp.title": "Analysis report",
-    "rp.sub": "Six-chapter evidence report (same source as event cards)",
-    "rp.pick": "Pick a task",
-    "rp.chapters": "Chapters",
-    "rp.lang": "Report language",
-    "rp.langValue": "This is the {lang} version",
-    "rp.langNote": "Switching language requires a re-run (panoptes analyze --lang en) — cache hits, zero new calls; this preview shows the produced version only.",
-    "rp.export": "Export",
-    "rp.downloadMd": "Download Markdown",
-    "rp.downloadHtml": "Download HTML",
-    "rp.noReport": "This task has no report",
-    "rp.noReportHint": "scan only produces the player package and free signal; a report needs a full run: panoptes analyze <video>",
-    "rp.sameSource": "Single source: this report, the event cards, the timeline and the player package all come from the same run (FR-032).",
-    "rp.limitationsJump": "Jump to 'Known Limitations'",
-    "rp.raw": "Raw Markdown",
-    "rp.backToTask": "Back to task & evidence",
-    "rp.chapterMissing": "Report is missing chapters: {names}",
-    "rp.redlineOk": "Wording red line: no liability-attribution wording found (FR-033).",
-    "rp.redlineBad": "⚠️ Possible liability wording found; review the phrasing: {hits}",
-    "rp.zh": "Chinese",
-    "rp.en": "English",
+    "report.title": "Report",
+    "report.sub": "Six-chapter evidence report · same source as event cards",
+    "report.pick": "Pick a task",
+    "report.noTasks": "No tasks yet. Go back to Welcome, upload a video and start an analysis.",
+    "report.toc": "Contents",
+    "report.langVersion": "Report language",
+    "report.langArtifact": "Artifact language: {lang}",
+    "report.langNote": "One run produces one report language (fixed at submission); switching the UI language does not translate the artifact text.",
+    "report.exportMd": "Export Markdown",
+    "report.exportBundle": "Export bundle",
+    "report.docSub": "Video anomaly analysis report · Preliminary lead, human review recommended",
+    "report.s1": "1 · Executive summary",
+    "report.s2": "2 · Event timeline",
+    "report.s3": "3 · Evidence chain",
+    "report.s4": "4 · Known limitations",
+    "report.s5": "5 · Parameters & cost",
+    "report.s6": "6 · Human review",
+    "report.summary": "The {dur} clip was analyzed; {n} candidate event(s) were detected, {m} with complete evidence. This report is a preliminary lead requiring human review; it is not a liability determination.",
+    "report.summaryEmpty": "The {dur} clip was analyzed; no candidate event reached the threshold. “Not detected” is not proof of safety; see Known limitations for control windows and occlusion.",
+    "report.evidenceComplete": "Evidence complete",
+    "report.evidencePartial": "Evidence incomplete",
+    "report.chipLang": "{lang} · v{ver}",
+    "report.tlStart": "Event enters the observation window",
+    "report.tlContact": "Contact / conflict moment",
+    "report.tlEnd": "Event ends",
+    "report.jump": "Back to evidence card ↗",
+    "report.frames": "Key frames (click to jump)",
+    "report.measure": "Measurements & curve",
+    "report.method": "Method: {m}",
+    "report.noMeasure": "No L4 measurement for this event; unmeasured events stay “suspected”.",
+    "report.voice": "Model voice",
+    "report.noVoice": "No model voice (free-signal candidate, not sent to the model).",
+    "report.voiceMeta": "Model: {model} · Prompt: {prompt}",
+    "report.noLimits": "No known limitation was registered in this run.",
+    "report.limitControl": "Negative control unavailable: the false-positive baseline is not reliable (Principle VI).",
+    "report.limitDegrade": "The budget breaker degraded {n} time(s); degraded stages are recorded in the stage bar and this chapter.",
+    "report.limitStub": "This artifact was produced by the stub model client (zero-token demo), not real model output.",
+    "report.stubBanner": "Warning: this is a stub-generated demo report (zero token), not real model output, and must not be used as an accident conclusion.",
+    "report.scanBanner": "This run only executed the free-signal scan (zero token, no model calls) and cannot conclude an accident. Submit a full analysis to detect collisions/near misses.",
+    "report.kPack": "Pack / version",
+    "report.kPrompt": "Prompt version",
+    "report.kCalls": "Model calls",
+    "report.kTok": "Input / output tokens",
+    "report.kTime": "Duration",
+    "report.kCost": "Calls / budget",
+    "report.rec": "Recommend the duty officer review the event windows against on-site rules. This report is an assisting lead, not a liability determination; dispositions are audited with operator and time.",
+    "report.actReview": "Request human review",
+    "report.actFalse": "Mark false positive",
+    "report.actDone": "Mark reviewed",
+    "report.dispoNone": "No disposition recorded",
+    "report.dispoNow": "Current disposition: {v}",
+    "report.dispoOk": "Recorded: {v}",
+    "report.dispoFail": "Failed to record disposition",
+    "report.additions": "Appendix · comparison tables merged from chat",
+    "report.raw": "Raw report (Markdown)",
+    "report.noRaw": "No report.md in this run (scan produces only the player package); the six chapters above are rendered from the package and platform records.",
+    "report.viewDoc": "Full report",
+    "report.viewCards": "Evidence view",
+    "report.viewMeta": "The full report is this run's Markdown body; the evidence view keeps clickable frames, measurement curves and disposition controls.",
+    "report.footer": "AI-generated; critical events require human review · Report shares data with the evidence card",
+    "report.notFound": "The task does not exist or belongs to another account.",
+    "report.noArtifact": "This task has no artifacts yet (queued/running). Come back when the report is ready.",
+    "report.backWorkbench": "Back to AR workbench",
+    "report.chartUnavailable": "Measurement curve unavailable (no gap_series).",
+    "report.evTime": "Time",
+    "report.evConf": "Confidence",
+    "report.evSubject": "Subject",
+    "report.task": "Task",
+    "report.noEvents": "No candidate event reached the threshold",
+    "report.noEventsHint": "“Not detected” is not proof of safety; see Known limitations for control windows and occlusion.",
   },
 });
 
-const CHAPTERS = [
-  { key: "executive_summary", zh: "执行摘要", en: "Executive Summary" },
-  { key: "timeline", zh: "事件时间线", en: "Event Timeline" },
-  { key: "evidence_chains", zh: "逐事件证据链", en: "Per-Event Evidence Chains" },
-  { key: "limitations", zh: "已知局限", en: "Known Limitations" },
-  { key: "params_and_cost", zh: "参数与成本", en: "Parameters & Cost" },
-  { key: "human_review", zh: "人工复核建议", en: "Human Review Recommendations" },
-];
-// 产品红线词（只做"提示人工复核"，不做自动判定；FR-033）
-const REDLINE = ["责任认定", "认定责任", "全责", "主责", "次要责任", "肇事方", "负有责任"];
+function fmtClock(s) {
+  if (s == null) return "—";
+  const v = Math.max(0, Number(s));
+  return `${String(Math.floor(v / 60)).padStart(2, "0")}:${(v % 60).toFixed(2).padStart(5, "0")}`;
+}
+function fmtDur(s) {
+  if (s == null) return "—";
+  const v = Math.max(0, Math.round(Number(s)));
+  return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
+}
+function frameSeconds(path) {
+  const m = String(path).match(/f_(\d+)_(\d+)s/);
+  return m ? Number(m[1]) + Number(`0.${m[2]}`) : null;
+}
+const sevClass = (s) => (s === "high" ? "high" : s === "medium" ? "medium" : "low");
+const sevLabel = (s) => (s === "high" ? "P1" : s === "medium" ? "P2" : "P3");
 
 export async function view(ctx) {
-  ctx.setTitle(t("rp.title"), t("rp.sub"));
-  const tasks = await listTasks();
-  const withReport = tasks.filter((x) => x.has?.report);
-  let id = ctx.taskId || (withReport[0]?.id ?? tasks[0]?.id);
-  if (!id) {
-    ctx.main.innerHTML = empty(t("eps.noTasks"), t("common.banner.noData"), "report");
+  let tasks = [];
+  try { tasks = await listTasks({ force: true }); } catch { tasks = []; }
+  const withPkg = tasks.filter((x) => x.has?.package);
+
+  if (!ctx.taskId) {
+    ctx.setTitle(t("report.title"), t("report.sub"));
+    ctx.main.innerHTML = `
+      <div class="page-head-v3"><div><h1>${esc(t("report.title"))}</h1><div class="sub">${esc(t("report.sub"))}</div></div></div>
+      <div class="panel"><div class="bd">
+        ${withPkg.length ? withPkg.map((x) => `<a class="suggest-item" href="report.html?id=${encodeURIComponent(x.id)}" style="margin-bottom:10px;">
+          <span>${esc(x.video?.name || x.id)}</span><span class="hint">${esc(x.id)}</span>
+          ${icon("arrowUpRight", { size: 15, cls: "go" })}</a>`).join("")
+          : `<div class="empty-state"><div class="big-ic">${icon("report", { size: 22 })}</div>
+             <h3>${esc(t("report.noTasks"))}</h3></div>`}
+      </div></div>`;
     return;
   }
-  const detail = await getTask(id);
-  const md = detail.report?.md || "";
-  const pkg = detail.pkg || {};
-  const reportLang = pkg.lang === "en" ? "en" : "zh";
 
-  const chaptersFound = CHAPTERS.filter((c) => md.includes(reportLang === "en" ? c.en : c.zh));
-  const missing = CHAPTERS.filter((c) => !chaptersFound.includes(c));
-  const redlineHits = REDLINE.filter((w) => md.includes(w));
+  let detail;
+  try { detail = await getTask(ctx.taskId, { force: true }); } catch {
+    ctx.main.innerHTML = notice(esc(t("report.notFound")), "bad");
+    return;
+  }
+  const summary = detail.summary || {};
+  const pkg = detail.pkg || null;
+  const platform = detail.platform || {};
+  const events = pkg?.events || [];
+  const dispositions = new Map((detail.dispositions || []).map((d) => [d.event_id, d]));
+  const additions = detail.report_additions || [];
+  const videoName = summary.video?.name || ctx.taskId;
+  const artifactLang = pkg?.lang || platform.text_lang || summary.text_lang || "zh";
+  const artifactLangName = artifactLang === "en" ? t("common.langEn") : t("common.langZh");
+  const dur = fmtDur(summary.video?.duration_s);
+  const complete = events.filter((e) => e.evidence?.measurement || ["L4", "L3b"].includes(e.reached_level)).length;
+  const stats = pkg?.stats || {};
+  const budget = pkg?.budget || {};
+  const calls = budget.calls ?? summary.cost?.calls ?? 0;
+  const callsBudget = budget.calls_budget ?? summary.cost?.calls_budget ?? 0;
+  const promptVers = (stats.prompt_versions_used || []).filter(Boolean);
+  const models = (stats.models_used || []).filter(Boolean);
+  const layers = pkg?.layers || {};
+  const pkgVersion = (String(pkg?.scenario_pack || "").split("@")[1]) || pkg?.package_version || "—";
+  const pkgName = String(pkg?.scenario_pack || "—").split("@")[0];
 
-  const html = mdToHtml(md);
+  ctx.setTitle(`${t("report.title")} · ${videoName}`, `${t("report.task")} ${ctx.taskId}`);
 
-  const body = md
-    ? `
-      <div class="row wrap" style="gap:8px;margin-bottom:12px;">
-        ${pill(`${esc(t("rp.lang"))}：${reportLang === "zh" ? esc(t("rp.zh")) : esc(t("rp.en"))}`, "blue")}
-        ${pill(`${chaptersFound.length}/6`, missing.length ? "amber" : "green")}
-        <span class="hint">${esc(t("rp.sameSource"))}</span>
-      </div>
-      ${missing.length ? notice(t("rp.chapterMissing", { names: missing.map((c) => reportLang === "en" ? c.en : c.zh).join(" / ") }), "warn") : ""}
-      ${redlineHits.length ? notice(t("rp.redlineBad", { hits: redlineHits.join(" / ") }), "warn")
-        : `<div class="hint" style="margin-bottom:10px;">${esc(t("rp.redlineOk"))}</div>`}
-      <div class="mdnav" style="margin-bottom:12px;">
-        ${chaptersFound.map((c) => {
-          const title = reportLang === "en" ? c.en : c.zh;
-          const anchor = title.replace(/\s+/g, "-");
-          return `<a href="#${anchor}" id="nav-${c.key}">${esc(title)}</a>`;
-        }).join(`<span class="hint">·</span>`)}
-      </div>
-      <div class="mdx">${html}</div>
-    `
-    : notice(`${esc(t("rp.noReport"))}<div class="hint" style="margin-top:6px;">${esc(t("rp.noReportHint"))}</div>`, "warn");
+  if (!pkg) {
+    ctx.main.innerHTML = notice(esc(t("report.noArtifact")), "warn") +
+      `<div class="panel"><div class="bd empty-state"><div class="big-ic">${icon("report", { size: 22 })}</div>
+        <h3>${esc(t("report.noArtifact"))}</h3>
+        <p><a href="analysis.html?id=${encodeURIComponent(ctx.taskId)}">${esc(t("report.backWorkbench"))}</a></p></div></div>`;
+    return;
+  }
+
+  function limitationHtml() {
+    const out = [];
+    const control = layers.control || {};
+    if (control.state === "failed") out.push(control.note || t("report.limitControl"));
+    for (const ev of events) for (const l of ev.limitations || []) out.push(l);
+    if ((budget.degradations || []).length) out.push(t("report.limitDegrade", { n: budget.degradations.length }));
+    if (pkg.stub_generated) out.push(t("report.limitStub"));
+    return out.length
+      ? out.map((x) => `<div class="limit-box"><span class="d"></span><span>${esc(x)}</span></div>`).join("")
+      : `<div class="hint">${esc(t("report.noLimits"))}</div>`;
+  }
+
+  function eventBlock(ev) {
+    const measurement = (pkg.measurements || []).find((m) => m.event_id === ev.event_id) || null;
+    const frames = (ev.evidence?.frames || []).filter((f) => typeof f === "string").slice(0, 5);
+    const evComplete = !!ev.evidence?.measurement || ["L4", "L3b"].includes(ev.reached_level);
+    const disp = dispositions.get(ev.event_id);
+    return `<div class="evidence-card panel" style="margin-top:12px;">
+      <div class="bd" style="padding:16px;">
+        <div class="event-head">
+          <span class="sev ${sevClass(ev.severity)}">${sevLabel(ev.severity)}</span>
+          <span class="event-title">${esc(LANG === "en" ? ev.name_en || ev.type : ev.name_zh || ev.type)}</span>
+          <span class="evidence-chip ${evComplete ? "" : "warn"}">${esc(evComplete ? t("report.evidenceComplete") : t("report.evidencePartial"))}</span>
+          ${disp ? `<span class="evidence-chip warn">${esc(t(`disp.${disp.action}`))}</span>` : ""}
+          <a class="link" style="margin-left:auto;" href="analysis.html?id=${encodeURIComponent(ctx.taskId)}&event=${encodeURIComponent(ev.event_id)}">${esc(t("report.jump"))}</a>
+        </div>
+        <div class="meta-row">
+          <span><span class="k">${esc(t("report.evTime"))}</span><b>${esc(fmtClock(ev.t_start))}–${esc(fmtClock(ev.t_end))}</b></span>
+          <span><span class="k">${esc(t("report.evConf"))}</span><b>${ev.confidence != null ? Number(ev.confidence).toFixed(2) : "—"}</b></span>
+          ${(ev.entities || []).length ? `<span><span class="k">${esc(t("report.evSubject"))}</span><b>${esc((ev.entities || []).map((x) => x.desc).join(" / "))}</b></span>` : ""}
+        </div>
+        <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:var(--ink);">${esc(t("report.frames"))}</div>
+        <div class="frame-strip">
+          ${frames.map((f) => {
+            const name = String(f).split("/").pop();
+            return `<a class="frame-thumb" href="analysis.html?id=${encodeURIComponent(ctx.taskId)}&event=${encodeURIComponent(ev.event_id)}">
+              <img loading="lazy" alt="" src="${framesBase({ id: ctx.taskId })}${encodeURIComponent(name)}"
+                onerror="this.parentNode.style.display='none'">
+              <span class="t">${esc(fmtClock(frameSeconds(name) ?? ev.t_start))}</span></a>`;
+          }).join("")}
+          ${frames.length ? "" : `<div class="hint">${esc(t("report.noMeasure"))}</div>`}
+        </div>
+        <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:var(--ink);">${esc(t("report.measure"))}</div>
+        ${measurement
+          ? `<div class="hint" style="margin-top:3px;">${esc(t("report.method", { m: measurement.method || "—" }))}</div>
+             ${sparkline(measurement.gap_series?.values || [], { w: 620, h: 72 })}
+             <div class="measure-row">
+               <span>gap_end ${measurement.gap_px_end != null ? Number(measurement.gap_px_end).toFixed(1) + " px" : "—"}</span>
+               <span>confidence ${measurement.confidence != null ? Number(measurement.confidence).toFixed(2) : "—"}</span>
+               <span>${esc(measurement.verdict || "")}</span></div>`
+          : `<div class="hint" style="margin-top:3px;">${esc(t("report.noMeasure"))}</div>`}
+        <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:var(--ink);">${esc(t("report.voice"))}</div>
+        ${ev.rationale ? `<p style="font-style:italic;">${esc(ev.rationale)}</p>` : `<div class="hint" style="margin-top:4px;">${esc(t("report.noVoice"))}</div>`}
+        ${ev.rationale ? `<div class="hint" style="margin-top:6px;">${esc(t("report.voiceMeta", {
+          model: models.length ? models.join(", ") : "—",
+          prompt: promptVers.length ? promptVers.join(", ") : "—",
+        }))}</div>` : ""}
+      </div></div>`;
+  }
+
+  const honestyBanner = pkg?.stub_generated
+    ? notice(esc(t("report.stubBanner")), "bad")
+    : (platform.mode === "scan" ? notice(esc(t("report.scanBanner")), "warn") : "");
 
   ctx.main.innerHTML = `
-    ${pageHead(esc(t("rp.title")), esc(t("rp.sub")), `
-      <div class="row" style="gap:8px;">
-        <a class="btn sm ghost" href="task.html?id=${encodeURIComponent(id)}">${esc(t("rp.backToTask"))}</a>
-      </div>`)}
-    ${card("", `
-      <div class="row wrap" style="gap:10px;">
-        <label class="row hint" style="gap:6px;margin:0;">${esc(t("rp.pick"))}
-          <select id="rp-pick" style="width:280px;">
-            ${tasks.map((x) => `<option value="${esc(x.id)}" ${x.id === id ? "selected" : ""}>
-              ${esc(x.video.name)}${x.has?.report ? "" : " · " + esc(t("rp.noReport"))}</option>`).join("")}
-          </select></label>
-        <div class="spacer"></div>
-        ${md ? `<button class="btn sm" id="rp-dl-md">${icon("download", { size: 14 })}${esc(t("rp.downloadMd"))}</button>
-        <a class="btn sm ghost" href="/api/tasks/${encodeURIComponent(id)}" download="${esc(id)}-player-package.json">${esc(t("task.downloadPackage"))}</a>` : ""}
+  ${honestyBanner}
+  <div class="report-switch">
+    <div class="seg" id="reportViewSeg">
+      <button data-view="doc" class="on">${esc(t("report.viewDoc"))}</button>
+      <button data-view="cards">${esc(t("report.viewCards"))}</button>
+    </div>
+    <div class="grow"></div>
+    <a class="btn sm" href="${artifactUrl(ctx.taskId, "report.md")}">${esc(t("report.exportMd"))}</a>
+    <a class="btn sm primary" href="${evidenceExportUrl(ctx.taskId)}">${icon("download", { size: 14 })}${esc(t("report.exportBundle"))}</a>
+  </div>
+  <div class="hint" style="margin:-2px 0 12px;">${esc(t("report.viewMeta"))}</div>
+  <div id="docView" class="report-paper report-doc">${detail.report?.md
+    ? mdToHtml(detail.report.md)
+    : `<div class="hint">${esc(t("report.noRaw"))}</div>`}</div>
+  <div id="cardsView" hidden>
+  <div class="report-layout">
+    <aside class="report-toc">
+      <div class="label">${esc(t("report.toc"))}</div>
+      <a href="#s1" class="on">${esc(t("report.s1"))}</a>
+      <a href="#s2">${esc(t("report.s2"))}</a>
+      <a href="#s3">${esc(t("report.s3"))}</a>
+      <a href="#s4">${esc(t("report.s4"))}</a>
+      <a href="#s5">${esc(t("report.s5"))}</a>
+      <a href="#s6">${esc(t("report.s6"))}</a>
+      ${additions.length ? `<a href="#appendix">${esc(t("report.additions"))}</a>` : ""}
+      <div class="divider-h"></div>
+      <div class="hint" style="margin-bottom:8px;">${esc(t("report.langVersion"))}</div>
+      <div class="chip-row" style="margin-top:0;">
+        <span class="badge ok">${esc(t("report.langArtifact", { lang: artifactLangName }))}</span>
       </div>
-      <div class="hint" style="margin-top:10px;">${esc(t("rp.langNote"))}</div>`)}
-    ${card("", body, { right: md ? `<span class="pill grey mono">${esc(videoName(pkg.video?.uri || ""))}</span>` : "" })}`;
+      <div class="hint" style="margin-top:8px;">${esc(t("report.langNote"))}</div>
+    </aside>
 
-  const pick = ctx.main.querySelector("#rp-pick");
-  pick.onchange = () => { location.href = `report.html?id=${encodeURIComponent(pick.value)}`; };
-  const dl = ctx.main.querySelector("#rp-dl-md");
-  if (dl) {
-    dl.onclick = () => {
-      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${id}-report.md`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    };
-  }
-  const lim = ctx.main.querySelector("#nav-limitations");
-  if (lim) lim.onclick = () => {
-    const title = reportLang === "en" ? "Known Limitations" : "已知局限";
-    const el = [...ctx.main.querySelectorAll(".mdx h3")].find((h) => h.textContent.includes(title));
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    <section class="report-paper" id="paper">
+      <div class="doc-head">
+        <div>
+          <div class="name">九问百目 <span>Panoptes</span></div>
+          <div class="sub">${esc(t("report.docSub"))}</div>
+          <div class="sub">${esc(videoName)} · ${esc(ctx.taskId)}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="btn" href="${artifactUrl(ctx.taskId, "report.md")}">${esc(t("report.exportMd"))}</a>
+          <a class="btn primary" href="${evidenceExportUrl(ctx.taskId)}">${icon("download", { size: 14 })}${esc(t("report.exportBundle"))}</a>
+        </div>
+      </div>
+
+      <div id="s1" style="margin-top:22px;">
+        <h2>${esc(t("report.s1"))}</h2>
+        <div class="chip-row">
+          ${events.length ? `<span class="sev high">${sevLabel(events[0].severity)}</span>` : ""}
+          <span class="badge ${complete === events.length && events.length ? "ok" : "idle"}">${esc(t("report.evidenceComplete"))} ${complete}/${events.length}</span>
+          <span class="badge idle">${esc(t("report.chipLang", { lang: artifactLangName, ver: pkgVersion }))}</span>
+        </div>
+        <p>${esc(events.length
+          ? t("report.summary", { dur, n: events.length, m: complete })
+          : t("report.summaryEmpty", { dur }))}</p>
+      </div>
+
+      <div id="s2">
+        <h2>${esc(t("report.s2"))}</h2>
+        <div class="timeline">
+          ${events.length ? events.flatMap((ev) => {
+            const mid = ev.t_contact_est ?? ev.t_start;
+            return [`<div class="tl-row"><div class="t">${esc(fmtClock(ev.t_start))}</div>
+                <div class="line"><i style="left:0"></i></div><div class="d">${esc(t("report.tlStart"))}</div></div>`,
+              `<div class="tl-row"><div class="t">${esc(fmtClock(mid))}</div>
+                <div class="line"><i class="hot" style="left:50%"></i></div>
+                <div class="d hot">${esc(LANG === "en" ? ev.name_en || ev.type : ev.name_zh || ev.type)} · ${esc(t("report.tlContact"))}</div></div>`,
+              `<div class="tl-row"><div class="t">${esc(fmtClock(ev.t_end))}</div>
+                <div class="line"><i style="right:0"></i></div><div class="d">${esc(t("report.tlEnd"))}</div></div>`];
+          }).join("") : `<div class="hint">${esc(t("report.noEvents"))}</div>`}
+        </div>
+      </div>
+
+      <div id="s3">
+        <h2>${esc(t("report.s3"))}</h2>
+        ${events.length ? events.map(eventBlock).join("") : `<div class="hint">${esc(t("report.noEventsHint"))}</div>`}
+      </div>
+
+      <div id="s4">
+        <h2>${esc(t("report.s4"))}</h2>
+        ${limitationHtml()}
+      </div>
+
+      <div id="s5">
+        <h2>${esc(t("report.s5"))}</h2>
+        <div class="param-grid">
+          <div class="param-cell"><div class="k">${esc(t("report.kPack"))}</div><div class="v">${esc(pkgName)} v${esc(pkgVersion)}</div></div>
+          <div class="param-cell"><div class="k">${esc(t("report.kPrompt"))}</div><div class="v">${esc(promptVers.join(", ") || "—")}</div></div>
+          <div class="param-cell"><div class="k">${esc(t("report.kCalls"))}</div><div class="v">${calls}</div></div>
+          <div class="param-cell"><div class="k">${esc(t("report.kTok"))}</div><div class="v">${budget.input_tokens ?? summary.cost?.input_tokens ?? 0} / ${budget.output_tokens ?? "—"}</div></div>
+          <div class="param-cell"><div class="k">${esc(t("report.kTime"))}</div><div class="v">${esc(fmtDur(stats.total_duration_s))}</div></div>
+          <div class="param-cell"><div class="k">${esc(t("report.kCost"))}</div><div class="v">${calls} / ${callsBudget || "—"}</div></div>
+        </div>
+      </div>
+
+      <div id="s6">
+        <h2>${esc(t("report.s6"))}</h2>
+        <div class="review-box">
+          <p style="margin:0;">${esc(t("report.rec"))}</p>
+          <div class="hint" style="margin-top:10px;" id="dispoNow"></div>
+          <div class="event-actions">
+            <button class="btn primary" data-dispo="review">${esc(t("report.actReview"))}</button>
+            <button class="btn" data-dispo="false_positive">${esc(t("report.actFalse"))}</button>
+            <button class="btn" data-dispo="reviewed">${esc(t("report.actDone"))}</button>
+          </div>
+        </div>
+      </div>
+
+      ${additions.length ? `<div id="appendix"><h2>${esc(t("report.additions"))}</h2>
+        ${additions.map((a) => `<div class="panel" style="margin-top:10px;"><div class="hd"><h3>${esc(a.title || "—")}</h3>
+          <span class="hint">${esc(a.created_by || "")} · ${esc(a.created_at || "")}</span></div>
+          <div class="bd table-scroll">${additionsTable(a.payload)}</div></div>`).join("")}</div>` : ""}
+
+      <div style="margin-top:24px;">
+        <details>
+          <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-2);">${esc(t("report.raw"))}</summary>
+          <div style="margin-top:10px;">${detail.report?.md
+            ? `<div class="rp-raw">${mdToHtml(detail.report.md)}</div>`
+            : `<div class="hint">${esc(t("report.noRaw"))}</div>`}</div>
+        </details>
+      </div>
+
+      <div style="margin-top:22px;padding-top:14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);">${esc(t("report.footer"))}</div>
+    </section>
+  </div>
+  </div>`;
+
+  // ---- 完整报告 / 证据视图 ----
+  const docView = ctx.main.querySelector("#docView");
+  const cardsView = ctx.main.querySelector("#cardsView");
+  const hasDoc = !!detail.report?.md;
+  const viewSeg = ctx.main.querySelector("#reportViewSeg");
+  const setView = (view) => {
+    const showDoc = view === "doc" && hasDoc;
+    docView.hidden = !showDoc;
+    cardsView.hidden = showDoc;
+    viewSeg?.querySelectorAll("[data-view]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.view === (showDoc ? "doc" : "cards"));
+    });
   };
+  viewSeg?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-view]");
+    if (b) setView(b.dataset.view);
+  });
+  setView(hasDoc ? "doc" : "cards");
+
+  // 处置（作用于第一个事件；多事件时到工作台选择具体事件）
+  const dispoEl = ctx.main.querySelector("#dispoNow");
+  function refreshDispo() {
+    const ev = events[0];
+    const d = ev ? dispositions.get(ev.event_id) : null;
+    dispoEl.textContent = d ? t("report.dispoNow", { v: t(`disp.${d.action}`) }) : t("report.dispoNone");
+    return ev;
+  }
+  refreshDispo();
+  ctx.main.querySelectorAll("#s6 [data-dispo]").forEach((b) => {
+    b.onclick = async () => {
+      const ev = events[0];
+      if (!ev) return;
+      if (!canWrite()) { ctx.notice(esc(t("report.dispoFail")), "warn"); return; }
+      b.disabled = true;
+      try {
+        const r = await setDisposition(ctx.taskId, ev.event_id, b.dataset.dispo);
+        dispositions.set(ev.event_id, r.disposition);
+        refreshDispo();
+        ctx.notice(esc(t("report.dispoOk", { v: t(`disp.${b.dataset.dispo}`) })), "ok");
+      } catch (err) {
+        b.disabled = false;
+        ctx.notice(`${esc(t("report.dispoFail"))}：${esc(err && err.message ? err.message : String(err))}`, "bad");
+      }
+    };
+  });
+
+  // 目录高亮
+  const links = Array.from(ctx.main.querySelectorAll(".report-toc a"));
+  const sections = links.map((a) => ctx.main.querySelector(a.getAttribute("href"))).filter(Boolean);
+  const onScroll = () => {
+    let idx = 0;
+    sections.forEach((s, i) => { if (s.getBoundingClientRect().top < 140) idx = i; });
+    links.forEach((a, i) => a.classList.toggle("on", i === idx));
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+}
+
+function additionsTable(payload) {
+  const cols = payload?.columns || [];
+  const rows = payload?.rows || [];
+  if (!cols.length) return `<div class="hint">—</div>`;
+  const head = cols.map((c) => `<th class="${c.align === "right" ? "r" : ""}">${esc(LANG === "en" ? c.label_en : c.label_zh)}</th>`).join("");
+  const body = rows.map((r) => `<tr>${cols.map((c) => {
+    let v = r[c.key] ?? "";
+    if (c.key === "name") v = LANG === "en" ? r.name_en : r.name_zh;
+    if (c.key === "action") v = LANG === "en" ? r.action_en : r.action_zh;
+    if (c.key === "severity") v = ({ high: "P1", medium: "P2", low: "P3" })[v] || v;
+    return `<td class="${c.align === "right" ? "r" : ""}">${esc(v)}</td>`;
+  }).join("")}</tr>`).join("");
+  return `<table class="oc-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }

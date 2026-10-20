@@ -28,6 +28,7 @@ const PATHS = {
   next: '<path d="M5 20 15 12 5 4Z"/>',
   chevL: '<path d="m14 6-6 6 6 6"/>',
   chevR: '<path d="m10 6 6 6-6 6"/>',
+  arrowL: '<path d="M19 12H6m5 6-6-6 6-6"/>',
   arrowR: '<path d="M5 12h13m-5-6 6 6-6 6"/>',
   spike: '<path d="M4 18h3l3-9 3 14 3-11 2 6h2"/>',
   download: '<path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/>',
@@ -51,6 +52,17 @@ const PATHS = {
   sparkle: '<path d="M12 4v6M12 14v6M4 12h6M14 12h6"/>',
   trash: '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>',
   history: '<path d="M4 12a8 8 0 1 0 8-8 8 8 0 0 0-6.9 4"/><path d="M4 4v4h4"/><path d="M12 8v4.5l3 2"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  timer: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  more: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+  chat: '<path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z"/>',
+  arrowUpRight: '<path d="M7 17 17 7M8 7h9v9"/>',
+  file: '<path d="M6 3h8l5 5v13H6Z"/><path d="M14 3v5h5"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };
 
 export function icon(name, { size = 16, stroke = 1.3, cls = "" } = {}) {

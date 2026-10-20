@@ -6,13 +6,14 @@
 <title>Panoptes</title>
 <link rel="stylesheet" href="app/tokens.css">
 <link rel="stylesheet" href="app/app.css">
+<link rel="stylesheet" href="app/proto.css?v=20261020k">
 <link rel="stylesheet" href="app/submit.css">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
-  import { mount } from "./app/shell.js";
-  import { view } from "./app/views/submit.js";
+  import { mount } from "./app/shell.js?v=20261020k";
+  import { view } from "./app/views/submit.js?v=20261020l";
   mount({ view, active: "submit.html" });
 </script>
 </body>

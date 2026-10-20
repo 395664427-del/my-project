@@ -31,6 +31,11 @@
   --line-3:rgba(16,24,40,.12);
   --grid:#EEF1F6;
 
+  /* 滚动条（细、无轨道；只表达"还有内容"，不抢视觉） */
+  --scroll-thumb:rgba(16,24,40,.30);
+  --scroll-thumb-hover:rgba(16,24,40,.44);
+  --scroll-thumb-active:rgba(16,24,40,.56);
+
   /* 状态（不进品牌） */
   --danger:#FF6E76;
   --danger-ink:#D6454F;
@@ -66,6 +71,9 @@
 
   /* 尺寸 */
   --topbar-h:62px;
+  --chat-topbar-h:56px;
   --nav-w:216px;
+  --rail-w:252px;
+  --drawer-w:380px;
   --page-max:1440px;
 }

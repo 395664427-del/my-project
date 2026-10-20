@@ -17,9 +17,12 @@
 from __future__ import annotations
 
 import argparse
+import atexit
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -91,6 +94,14 @@ def seed_task(port: int, video: Path, *, concern: str = "分析有没有交通�
         task_id = r.json()["task"]["id"]
         print(f"  · 已提交扫描任务 {task_id}（视频 {vid['name']} {vid['duration_s']:.1f}s "
               f"{vid['n_frames']} 帧）")
+        # v1 进度（紧凑形状；eta 恒为 null）
+        p = c.get(f"/api/v1/tasks/{task_id}/progress")
+        assert p.status_code == 200, p.text
+        assert p.json()["eta"] is None
+        # 用量（无数据也不编造）
+        u = c.get("/api/v1/usage")
+        assert u.status_code == 200, u.text
+        assert "remaining" in u.json()["quota"]
         deadline = time.time() + 300
         while time.time() < deadline:
             d = c.get(f"/api/tasks/{task_id}").json()
@@ -98,6 +109,16 @@ def seed_task(port: int, video: Path, *, concern: str = "分析有没有交通�
             if st in ("succeeded", "failed", "canceled"):
                 print(f"  · 任务终态 {st}"
                       f"{'：' + d['platform']['error'][:160] if d['platform']['error'] else ''}")
+                if st == "succeeded":
+                    assert d["platform"]["storage_synced"] is True, "产物未同步到对象存储"
+                    # 短时媒体 token：不带 Cookie 也能按 Range 取原片
+                    tok = c.post(f"/api/tasks/{task_id}/media-token", json={"kind": "original"})
+                    assert tok.status_code == 201, tok.text
+                    with httpx.Client(base_url=base, timeout=60.0) as anon:
+                        ranged = anon.get(tok.json()["url"], headers={"Range": "bytes=0-99"})
+                        assert ranged.status_code == 206, ranged.text
+                        assert ranged.headers["Content-Range"].startswith("bytes 0-99/")
+                    print("  · v1 进度/用量/媒体 token/Range 均通过")
                 # 详情页优先展示**全流程（analyze）**任务：它有阶段耗时、事件、报告与标注视频，
                 # 比 scan 更能暴露界面问题；没有 analyze 任务时才用刚播的 scan。
                 best = task_id
@@ -112,6 +133,9 @@ def seed_task(port: int, video: Path, *, concern: str = "分析有没有交通�
                     pass
                 if best != task_id:
                     print(f"  · 详情页改用已有的全流程任务 {best}（含报告与标注视频）")
+                    langs = c.get(f"/api/tasks/{best}").json()["platform"].get("report_langs") or []
+                    if langs:
+                        print(f"  · 双语言报告：{'/'.join(langs)}")
                 return {"id": best, "status": st, "summary": d["summary"]}
             time.sleep(0.5)
         raise RuntimeError("任务超时未到终态")
@@ -131,7 +155,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8123)
     ap.add_argument("--shots-only", action="store_true", help="只出图，不做断言")
+    ap.add_argument("--keep-var", action="store_true",
+                    help="使用仓库 var/（保留现场）；默认用一次性临时目录，避免历史任务影响对话断言")
     args = ap.parse_args()
+
+    if not args.keep_var:
+        var_dir = Path(tempfile.mkdtemp(prefix="panoptes-smoke-"))
+        os.environ["PANOPTES_VAR_DIR"] = str(var_dir)
+        atexit.register(shutil.rmtree, var_dir, ignore_errors=True)
 
     print("▶ 启动平台服务（真实 FastAPI + SQLite）")
     app, server, settings = start_server(args.port)

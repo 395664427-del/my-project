@@ -26,6 +26,10 @@ const CORE = {
     "common.search": "检索",
     "common.filter": "筛选",
     "common.export": "导出",
+    "common.send": "发送",
+    "disp.review": "建议人工复核",
+    "disp.false_positive": "误报",
+    "disp.reviewed": "已复核",
     "common.cancel": "取消",
     "common.confirm": "确认",
     "common.save": "保存",
@@ -288,6 +292,10 @@ const CORE = {
     "common.search": "Search",
     "common.filter": "Filter",
     "common.export": "Export",
+    "common.send": "Send",
+    "disp.review": "Human review requested",
+    "disp.false_positive": "False positive",
+    "disp.reviewed": "Reviewed",
     "common.cancel": "Cancel",
     "common.confirm": "Confirm",
     "common.save": "Save",
@@ -554,8 +562,9 @@ export function t(key, langOrVars = LANG, maybeVars) {
 export let LANG = (() => {
   const saved = localStorage.getItem("panoptes.lang");
   if (saved === "zh" || saved === "en") return saved;
-  const nav = (navigator.language || "zh").toLowerCase();
-  return nav.startsWith("zh") ? "zh" : "en";
+  // 产品默认中文（部署与用户以中文为主）；浏览器语言不再抢在租户默认之前。
+  // 英文用户用右上角「中文 / EN」切换一次即可持久化（并写回账户偏好）。
+  return "zh";
 })();
 export function setLang(lang) {
   LANG = lang === "en" ? "en" : "zh";

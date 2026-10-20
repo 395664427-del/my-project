@@ -30,6 +30,7 @@ export const Store = {
   tasks: [],
   task: null,               // 当前任务详情（含包/日志/报告）
   packs: null,
+  packsPayload: null,
   notes: [],
   errors: [],
   updatedAt: null,
@@ -142,6 +143,13 @@ export async function register(fields) {
   return r;
 }
 
+/** 一次性游客令牌兑换（007）。令牌只能成功使用一次；失败统一为 guest_token_invalid。 */
+export async function guestLogin(token) {
+  const r = await req("/api/auth/guest", { method: "POST", body: { token } });
+  Store.session = r;
+  return r;
+}
+
 export async function logout() {
   try { await req("/api/auth/logout", { method: "POST" }); } finally { Store.session = null; }
 }
@@ -175,19 +183,26 @@ export async function getTask(id, { force = false } = {}) {
   return data;
 }
 
-export async function listPacks({ force = false } = {}) {
-  if (Store.packs && !force) return Store.packs;
+export async function getPacksPayload({ force = false } = {}) {
+  if (Store.packsPayload && !force) return Store.packsPayload;
   const url = Store.mode === "demo" ? new URL("packs.json", DEMO).href : "/api/packs";
   try {
     const data = await getJson(url);
+    Store.packsPayload = data;
     Store.packs = data.packs || [];
     // 服务端在 notes 里写了"读不到场景包的原因"，必须带到界面（丢掉它就等于把原因藏了）
     if (data.notes) Store.notes = [...Store.notes, ...data.notes];
   } catch (e) {
+    Store.packsPayload = { packs: [], can_write: false, audit: [], notes: [`packs: ${e.message}`] };
     Store.packs = [];
     Store.errors.push(`packs: ${e.message}`);
   }
-  return Store.packs;
+  return Store.packsPayload;
+}
+
+export async function listPacks({ force = false } = {}) {
+  const d = await getPacksPayload({ force });
+  return d.packs || [];
 }
 
 /** 观测数据（双速通道）：api/dev 由数据面聚合逐窗时延与模型；demo 用静态快照 */
@@ -255,6 +270,14 @@ export async function cancelTask(id) {
   return req(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 }
 
+/** 删除历史任务（服务端同时清理产物/台账；任务运行中会被拒绝，需先取消） */
+export async function deleteTask(id) {
+  const d = await req(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  Store.tasks = (Store.tasks || []).filter((t) => t.id !== id);
+  if (Store.task && Store.task.id === id) Store.task = null;
+  return d;
+}
+
 export const artifactUrl = (id, name) =>
   `/api/tasks/${encodeURIComponent(id)}/artifact/${encodeURIComponent(name)}`;
 
@@ -285,6 +308,26 @@ export const listAvailableModels = (q) => {
   return req(`/api/model/available?${p.toString()}`, { timeout: 30000 });
 };
 
+// -- 多模型档案（007）--------------------------------------------------------
+export const listModelProfiles = (scope = "user") =>
+  req(`/api/model/profiles${scope === "system" ? "?scope=system" : ""}`);
+export const createModelProfile = (profile) =>
+  req("/api/model/profiles", { method: "POST", body: profile });
+export const updateModelProfile = (id, profile) =>
+  req(`/api/model/profiles/${encodeURIComponent(id)}`, { method: "PUT", body: profile });
+export const deleteModelProfile = (id) =>
+  req(`/api/model/profiles/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** 测试会真实调用快/强模型各一次（有微不足道的费用），页面必须写明 */
+export const testModelProfile = (id) =>
+  req(`/api/model/profiles/${encodeURIComponent(id)}/test`, { method: "POST", timeout: 120000 });
+export const activateModelProfile = (id) =>
+  req(`/api/model/profiles/${encodeURIComponent(id)}/activate`, { method: "POST" });
+
+/** 逐笔模型调用台账（007） */
+export async function taskCalls(taskId) {
+  return req(`/api/tasks/${encodeURIComponent(taskId)}/calls`);
+}
+
 // -- 管理员（平台管理员角色）--------------------------------------------------
 export const adminGetModel = () => req("/api/admin/model");
 export const adminSaveModel = (cfg) => req("/api/admin/model", { method: "PUT", body: cfg });
@@ -293,6 +336,16 @@ export const adminTestModel = (cfg) => req("/api/admin/model/test", { method: "P
 /** 立刻做一次「库 + 加密密钥」的一致性快照（两者必须成对） */
 export const adminBackupVault = (note = "") =>
   req("/api/admin/vault/backup", { method: "POST", body: { note } });
+
+// -- 游客一次性令牌（007，platform_admin）------------------------------------
+export async function adminListGuestTokens() {
+  const d = await req("/api/admin/guest-tokens");
+  return d.tokens || [];
+}
+export const adminCreateGuestToken = (label = "", ttlHours = 24) =>
+  req("/api/admin/guest-tokens", { method: "POST", body: { label, ttl_hours: ttlHours } });
+export const adminRevokeGuestToken = (id) =>
+  req(`/api/admin/guest-tokens/${encodeURIComponent(id)}/revoke`, { method: "POST" });
 
 export async function adminListUsers() {
   const d = await req("/api/admin/users");
@@ -394,3 +447,80 @@ export function lifecycleLabel(status) {
 }
 
 export { videoName };
+
+/* ============================================================================
+   对话式主控台（005 S2/S3）
+   —— 会话、消息、产出卡、处置、报告追加、证据导出、场景包启停
+   ========================================================================== */
+export async function listConversations() {
+  if (Store.mode !== "api") return [];
+  const d = await req("/api/conversations");
+  return d.conversations || [];
+}
+
+export async function createConversation(title = "") {
+  return req("/api/conversations", { method: "POST", body: { title } });
+}
+
+export async function getConversation(id) {
+  return req(`/api/conversations/${encodeURIComponent(id)}`);
+}
+
+export async function patchConversation(id, patch) {
+  return req(`/api/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+}
+
+export async function deleteConversation(id) {
+  return req(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function postMessage(convId, payload) {
+  return req(`/api/conversations/${encodeURIComponent(convId)}/messages`, {
+    method: "POST", body: payload, timeout: 60000,
+  });
+}
+
+export async function answerMessage(convId, messageId, payload) {
+  return req(`/api/conversations/${encodeURIComponent(convId)}/messages/${encodeURIComponent(messageId)}/answer`, {
+    method: "POST", body: payload,
+  });
+}
+
+export async function listEvents() {
+  if (Store.mode !== "api") return [];
+  const d = await req("/api/events");
+  return d.events || [];
+}
+
+export async function setDisposition(taskId, eventId, action, note = "") {
+  return req(`/api/tasks/${encodeURIComponent(taskId)}/events/${encodeURIComponent(eventId)}/disposition`, {
+    method: "POST", body: { action, note },
+  });
+}
+
+export async function appendReport(taskId, title, payload) {
+  return req(`/api/tasks/${encodeURIComponent(taskId)}/report/append`, {
+    method: "POST", body: { kind: "table", title, payload },
+  });
+}
+
+export function evidenceExportUrl(taskId) {
+  return `/api/tasks/${encodeURIComponent(taskId)}/export/evidence`;
+}
+
+export async function updatePack(packId, enabledTypes) {
+  return req(`/api/packs/${encodeURIComponent(packId)}`, {
+    method: "PATCH", body: { enabled_types: enabledTypes },
+  });
+}
+
+/** 场景包启停（api 模式才有后端；dev/demo 只读） */
+export const canConfigurePacks = () => Store.mode === "api";
+
+/** 会话进行中轮询间隔（ms）：只在有 queued/running 任务时轮询 */
+export const CHAT_POLL_MS = 2000;
+
+export async function rerunTask(taskId) {
+  const d = await req(`/api/tasks/${encodeURIComponent(taskId)}/rerun`, { method: "POST", timeout: 30000 });
+  return d.task;
+}

@@ -6,7 +6,7 @@
             相似度分数由 004 定义，此处标注为「关键词命中（非相似度）」。
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, Store } from "../api.js";
+import { listTasks, Store } from "../api.js?v=20261020j";
 import { fmtClock, fmtRelative } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead, kv } from "../ui.js";
 

@@ -35,6 +35,23 @@ html[data-motion="off"] *{animation:none !important;transition:none !important;}
 .nowrap{white-space:nowrap;}
 svg{display:block;}
 
+/* 滚动条：参考 macOS overlay —— 透明轨道 + 细圆角滑块，悬停/拖动时加深。
+   外层 12px、滑块四周各留 3px，可见宽度 6px；不画轨道，避免出现第二条灰带。
+   Chrome 121+ 一旦设置标准属性 scrollbar-width/color 就会忽略 ::-webkit-scrollbar，
+   因此标准属性只给 Firefox；Chrome/Safari 走伪元素，保证滑块常驻且样式一致。 */
+@supports (-moz-appearance:none){
+  *{scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent;}
+}
+*::-webkit-scrollbar{width:12px;height:12px;}
+*::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent;}
+*::-webkit-scrollbar-thumb{
+  min-width:44px;min-height:44px;border:3px solid transparent;border-radius:var(--r-pill);
+  background:var(--scroll-thumb);background-clip:padding-box;
+}
+*::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);background-clip:padding-box;}
+*::-webkit-scrollbar-thumb:active{background:var(--scroll-thumb-active);background-clip:padding-box;}
+*::-webkit-scrollbar-button{display:none;width:0;height:0;}
+
 /* ---------- ② 外壳 ---------- */
 .topbar{
   position:sticky;top:0;z-index:40;height:var(--topbar-h);
@@ -209,7 +226,9 @@ table.kv td.v{color:var(--ink);}
 .tl canvas{position:absolute;inset:0;width:100%;height:100%;}
 .legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:9px;font-size:11.5px;color:var(--ink-3);}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;}
-.panel{display:none;} .panel.on{display:block;}
+/* 观演台的镜头面板由 JS 切换 .on；作用域限定在观演台，避免把通用 .panel 隐藏 */
+.player-host .panel,.player-host .card.panel{display:none;}
+.player-host .panel.on,.player-host .card.panel.on{display:block;}
 .filmstrip{display:grid;grid-template-columns:repeat(9,1fr);gap:7px;}
 .thumb{position:relative;background:var(--stage-1);border-radius:var(--r-sm);overflow:hidden;border:1px solid var(--line-2);}
 .thumb canvas{width:100%;display:block;}

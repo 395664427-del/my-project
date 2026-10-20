@@ -44,7 +44,7 @@
 /* ---------- ③ 视频资产列表 ---------- */
 /* 表格：本页列多，压缩内边距并允许表头折行（表头折行比整体横向溢出好读），
    数值单元格仍强制单行（.nowrap），避免 "18 / MB" 这种被拆开的读数 */
-.sub-tblwrap{overflow-x:auto;}
+.sub-tblwrap{overflow-x:auto;overscroll-behavior-x:contain;}
 .sub-tblwrap table.tbl{min-width:660px;}
 .sub-tblwrap table.tbl thead th{white-space:normal;padding:9px 8px;}
 .sub-tblwrap table.tbl tbody td{padding:10px 8px;}

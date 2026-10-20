@@ -12,7 +12,9 @@ import { icon, pill, dotPill, card, notice, empty, kv, pageHead, esc } from "../
 import {
   Store, canWrite, getModelPresets, getModelConfig, saveModelConfig, clearModelConfig, restoreModelConfig,
   testModel, listAvailableModels, listKeys, createKey, revokeKey,
-} from "../api.js";
+  listModelProfiles, createModelProfile, updateModelProfile, deleteModelProfile,
+  testModelProfile, activateModelProfile,
+} from "../api.js?v=20261020j";
 
 registerDict({
   zh: {
@@ -22,7 +24,34 @@ registerDict({
     "models.mode.dev": "本机预览数据面（dev）",
     "models.mode.demo": "静态样例（demo）",
     "models.secA": "A · 模型配置",
-    "models.secA.lead": "顺序：先看当前生效，再看系统默认；需要自备模型时填最后那张表单",
+    "models.secA.lead": "先管理模型档案（可多份、多厂家），再点「测试」验证多模态；只有验证通过的档案能用于全流程分析",
+    "models.pf.title": "模型档案",
+    "models.pf.lead": "一个账号可以保存多份档案（不同厂家/网关/模型）；任务与对话可以选择本次使用哪一份。",
+    "models.pf.add": "新增档案",
+    "models.pf.empty": "还没有自有档案：全流程分析会使用系统默认（如果已配置并验证）。",
+    "models.pf.name": "档案名",
+    "models.pf.models": "模型",
+    "models.pf.vision": "多模态验证",
+    "models.pf.verified": "已验证",
+    "models.pf.unverified": "未验证",
+    "models.pf.default": "默认",
+    "models.pf.test": "测试",
+    "models.pf.testing": "测试中…",
+    "models.pf.activate": "设为默认",
+    "models.pf.edit": "编辑",
+    "models.pf.delete": "删除",
+    "models.pf.deleteConfirm": "确认删除这份档案？历史版本仍保留在下方「密钥保管」里。",
+    "models.pf.deleteOk": "确认删除",
+    "models.pf.save": "保存档案",
+    "models.pf.saving": "保存中…",
+    "models.pf.cancel": "取消",
+    "models.pf.keyPh": "API Key（编辑时留空 = 沿用已存值）",
+    "models.pf.testFee": "测试会对快/强模型各发起一次真实带图调用（有微不足道的费用）。",
+    "models.pf.testOk": "测试通过：快/强模型均接受图像输入。",
+    "models.pf.testBad": "测试未通过：该档案不能用于全流程分析。",
+    "models.pf.needTest": "未验证：先测试通过，才能设为默认或用于全流程分析。",
+    "models.pf.system": "系统默认",
+    "models.pf.systemNote": "系统默认由平台管理员在「系统管理」里维护；这里只显示它是否已验证。",
     "models.secB": "B · API Key（对外集成）",
     "models.secB.lead": "供外部系统调用平台接口的长期凭证：列表、签发、吊销（契约 §5）",
     "models.gate.preview": "本地预览模式不可用：当前数据源（{mode}）是只读预览，没有租户上下文，也没有可写入的凭证存储。为避免伪造成功，本区不渲染表单、不发起任何请求。",
@@ -163,7 +192,7 @@ registerDict({
     "models.form.key.otherPreset": "已存密钥属于预设「{old}」，与当前选择的「{nw}」不同：留空会沿用旧密钥并必然调用失败，请填当前服务商的 API Key。",
     "models.test.btn": "测试连通性",
     "models.test.btnStrong": "测试强模型",
-    "models.test.fee": "两个测试按钮都会真实发起一次极小调用（有微不足道的费用）；不点就不会产生调用。",
+    "models.test.fee": "两个测试按钮都会真实发起一次极小调用（有微不足道的费用）；不点就不会产生调用。注意：本表单的测试只做连通性诊断，不改变档案验证状态——要让档案可用于全流程分析，请用上方档案表的「测试」。",
     "models.test.target": "测试对象",
     "models.test.running": "测试中…（真实调用，最长等 90 秒）",
     "models.test.ok": "连通",
@@ -229,7 +258,34 @@ registerDict({
     "models.mode.dev": "Local preview data plane (dev)",
     "models.mode.demo": "Static samples (demo)",
     "models.secA": "A · Model configuration",
-    "models.secA.lead": "Order: what is in effect first, then the system default; fill in the last form only if you want your own model",
+    "models.secA.lead": "Manage model profiles first (multiple providers allowed), then run “Test” to prove multimodal support; only verified profiles can be used for full analysis",
+    "models.pf.title": "Model profiles",
+    "models.pf.lead": "One account can keep several profiles (different providers, gateways, models); tasks and chat can choose which one to use.",
+    "models.pf.add": "New profile",
+    "models.pf.empty": "No personal profile yet: full analysis will use the system default (if configured and verified).",
+    "models.pf.name": "Profile name",
+    "models.pf.models": "Models",
+    "models.pf.vision": "Multimodal check",
+    "models.pf.verified": "Verified",
+    "models.pf.unverified": "Unverified",
+    "models.pf.default": "Default",
+    "models.pf.test": "Test",
+    "models.pf.testing": "Testing…",
+    "models.pf.activate": "Make default",
+    "models.pf.edit": "Edit",
+    "models.pf.delete": "Delete",
+    "models.pf.deleteConfirm": "Delete this profile? Previous revisions remain under “Key custody” below.",
+    "models.pf.deleteOk": "Confirm delete",
+    "models.pf.save": "Save profile",
+    "models.pf.saving": "Saving…",
+    "models.pf.cancel": "Cancel",
+    "models.pf.keyPh": "API key (leave blank when editing to keep the stored one)",
+    "models.pf.testFee": "The test makes one real image call per fast/strong model (a negligible cost).",
+    "models.pf.testOk": "Test passed: both fast and strong models accept image input.",
+    "models.pf.testBad": "Test failed: this profile cannot be used for full analysis.",
+    "models.pf.needTest": "Unverified: test it before making it default or using it for full analysis.",
+    "models.pf.system": "System default",
+    "models.pf.systemNote": "The system default is maintained by the platform administrator in Administration; this page only shows whether it is verified.",
     "models.secB": "B · API keys (integration)",
     "models.secB.lead": "Long-lived credentials for external systems: list, issue, revoke (contract §5)",
     "models.gate.preview": "Not available in local preview mode: the current data source ({mode}) is a read-only preview with no tenant context and no credential store to write to. To avoid faking success, this section renders no form and issues no request.",
@@ -370,7 +426,7 @@ registerDict({
     "models.form.key.otherPreset": "The stored key belongs to preset “{old}”, not to the currently selected “{nw}”: leaving it blank would reuse the old key and fail for sure, so enter the current provider's API key.",
     "models.test.btn": "Test connectivity",
     "models.test.btnStrong": "Test strong model",
-    "models.test.fee": "Both test buttons make one real minimal call (a negligible cost); if you never press them, no call happens.",
+    "models.test.fee": "Both test buttons make one real minimal call (a negligible cost); if you never press them, no call happens. Note: tests in this form only diagnose connectivity and do not verify the profile — use “Test” in the profile table above to make a profile usable for full analysis.",
     "models.test.target": "Tested",
     "models.test.running": "Testing… (a real call, up to 90 seconds)",
     "models.test.ok": "Reachable",
@@ -491,6 +547,7 @@ async function load({ force = true } = {}) {
     getModelPresets().then((d) => { S.presets = d || {}; }).catch((e) => { S.errs.presets = e; }),
     getModelConfig().then((d) => { S.config = d || {}; }).catch((e) => { S.errs.config = e; }),
     listKeys().then((d) => { S.keys = d || []; }).catch((e) => { S.errs.keys = e; }),
+    listModelProfiles().then((d) => { S.profiles = d || {}; }).catch((e) => { S.errs.profiles = e; }),
   ]);
 }
 
@@ -558,6 +615,114 @@ function applyPreset(id) {
 }
 
 /* ---------- 区块渲染 ---------- */
+/* ---------- 多模型档案（007） ---------- */
+function pfEmptyForm() {
+  const pr = firstPreset();
+  const ids = pr ? (pr.models || []).map(modelId).filter(Boolean) : [];
+  return {
+    id: "", name: "", preset: pr ? pr.id : "custom",
+    base_url: pr ? pr.base_url || "" : "", api_key: "",
+    models: ids.join("\n"), fast: tierId(pr, "fast") || ids[0] || "",
+    strong: tierId(pr, "strong") || ids[0] || "",
+  };
+}
+
+function pfPresetOptions(cur) {
+  const presets = (S.presets && S.presets.presets) || [];
+  const unknown = cur && !presets.some((p) => p.id === cur);
+  return `${unknown ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ""}
+    ${presets.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? "selected" : ""}>${esc(presetLabel(p))}</option>`).join("")}`;
+}
+
+function pfFormBody() {
+  const f = S.pf;
+  const busy = !!S.pfBusy;
+  const rows = (S.profiles && S.profiles.profiles) || [];
+  const msg = S.pfMsg ? `<div style="margin:10px 0;">${notice(S.pfMsg.html, S.pfMsg.tone)}</div>` : "";
+  const test = S.pfTest && S.pfTest.data;
+  const testBox = S.pfTest && S.pfTest.pending
+    ? `<div class="mdl-res"><div class="h">${esc(t("models.pf.testing"))} · <span class="mono">${esc(S.pfTest.id)}</span></div></div>`
+    : (test ? `<div class="mdl-res ${test.ok ? "ok" : "bad"}">
+        <div class="h">${esc(test.ok ? t("models.pf.testOk") : t("models.pf.testBad"))}</div>
+        <div class="hint" style="margin-top:6px;">${(test.models || []).map((m) =>
+          `<span class="tag-mono">${esc(m.model)} · ${m.ok ? "✓" : "✗"}${m.latency_ms != null ? ` · ${esc(String(m.latency_ms))}ms` : ""}</span>`).join(" ")}</div>
+        ${(test.models || []).filter((m) => !m.ok).map((m) =>
+          `<div class="hint" style="margin-top:4px;">${esc(m.model)}：${esc(m.error_code || "")} ${esc(String(m.error || m.note || "").slice(0, 180))}</div>`).join("")}
+      </div>` : "");
+  const list = rows.length ? `<div class="cfg-tblwrap"><table class="tbl">
+      <thead><tr>
+        <th>${esc(t("models.pf.name"))}</th><th>${esc(t("models.pf.models"))}</th>
+        <th>${esc(t("models.pf.vision"))}</th><th class="r"></th>
+      </tr></thead><tbody>
+      ${rows.map((p) => `<tr>
+        <td><b>${esc(p.name || p.label || p.preset)}</b>
+          ${p.is_default ? `<span class="pill ok" style="margin-left:6px;">${esc(t("models.pf.default"))}</span>` : ""}
+          <div class="hint mono">${esc(p.base_url)}</div></td>
+        <td class="mono">${esc(p.fast_model)}${p.strong_model && p.strong_model !== p.fast_model ? ` / ${esc(p.strong_model)}` : ""}</td>
+        <td>${p.vision_ok
+          ? `<span class="pill ok">${esc(t("models.pf.verified"))}</span>`
+          : `<span class="pill warn">${esc(t("models.pf.unverified"))}</span>`}</td>
+        <td class="r">
+          <button class="btn sm" data-act="pf-test" data-id="${esc(p.id)}">${esc(t("models.pf.test"))}</button>
+          <button class="btn sm" data-act="pf-default" data-id="${esc(p.id)}" ${p.vision_ok ? "" : "disabled"}
+            title="${esc(t("models.pf.needTest"))}">${esc(t("models.pf.activate"))}</button>
+          <button class="btn sm" data-act="pf-edit" data-id="${esc(p.id)}">${esc(t("models.pf.edit"))}</button>
+          ${S.pfDelete === p.id
+            ? `<div class="hint" style="margin-bottom:5px;">${esc(t("models.pf.deleteConfirm"))}</div>
+               <button class="btn sm danger" data-act="pf-del-ok" data-id="${esc(p.id)}">${esc(t("models.pf.deleteOk"))}</button>
+               <button class="btn sm" data-act="pf-del-cancel">${esc(t("common.cancel"))}</button>`
+            : `<button class="btn sm" data-act="pf-del" data-id="${esc(p.id)}">${esc(t("models.pf.delete"))}</button>`}
+        </td></tr>`).join("")}
+      </tbody></table></div>`
+    : `<div class="hint-ink">${esc(t("models.pf.empty"))}</div>`;
+
+  const sys = S.profiles && S.profiles.system_profile;
+  const sysLine = sys ? `<div class="hint" style="margin-top:8px;">${esc(t("models.pf.system"))}：
+      <b>${esc(sys.name || sys.label || sys.preset)}</b> · ${esc(sys.fast_model)} ·
+      ${sys.vision_ok ? `<span class="pill ok">${esc(t("models.pf.verified"))}</span>` : `<span class="pill warn">${esc(t("models.pf.unverified"))}</span>`}
+      <div class="hint">${esc(t("models.pf.systemNote"))}</div></div>` : "";
+
+  if (!f) {
+    return `${msg}${list}${testBox}${sysLine}
+      <div class="mdl-actions"><button class="btn primary" data-act="pf-new">${icon("plus", { size: 14 })}${esc(t("models.pf.add"))}</button></div>`;
+  }
+
+  const ids = parseModels(f.models);
+  return `${msg}
+    <div class="mdl-grid">
+      <label class="field"><span>${esc(t("models.pf.name"))}</span>
+        <input id="pfName" type="text" value="${esc(f.name)}" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>${esc(t("models.form.preset"))}</span>
+        <select id="pfPreset">${pfPresetOptions(f.preset)}</select></label>
+      <label class="field full"><span>${esc(t("models.form.base"))}</span>
+        <input id="pfBase" type="text" value="${esc(f.base_url)}" placeholder="${esc(t("models.form.base.ph"))}" autocomplete="off" spellcheck="false"></label>
+      <label class="field full"><span>${esc(t("models.form.key"))}</span>
+        <input id="pfKey" type="password" value="${esc(f.api_key)}" placeholder="${esc(t("models.pf.keyPh"))}" autocomplete="new-password">
+        <span class="hint">${esc(t("models.form.key.note"))}</span></label>
+      <label class="field full"><span>${esc(t("models.form.models"))}</span>
+        <textarea id="pfModels" rows="4" spellcheck="false">${esc(f.models)}</textarea></label>
+      <label class="field"><span>${esc(t("models.form.fast"))}</span>
+        <input id="pfFast" type="text" value="${esc(f.fast)}" list="pfModelsList" autocomplete="off">
+        <datalist id="pfModelsList">${ids.map((id) => `<option value="${esc(id)}">`).join("")}</datalist></label>
+      <label class="field"><span>${esc(t("models.form.strong"))}</span>
+        <input id="pfStrong" type="text" value="${esc(f.strong)}" list="pfModelsList" autocomplete="off"></label>
+    </div>
+    <div class="mdl-actions">
+      <button class="btn primary" data-act="pf-save" ${busy ? "disabled" : ""}>${esc(busy ? t("models.pf.saving") : t("models.pf.save"))}</button>
+      <button class="btn sm" data-act="pf-cancel">${esc(t("models.pf.cancel"))}</button>
+      <span class="spacer"></span>
+      <span class="hint">${esc(t("models.pf.testFee"))}</span>
+    </div>
+    ${testBox}`;
+}
+
+function profilesCard() {
+  const body = S.errs.profiles
+    ? notice(`${esc(t("models.load.config"))}：${errHtml(S.errs.profiles)}`, "bad")
+    : pfFormBody();
+  return card(esc(t("models.pf.title")), `<div class="hint-ink">${esc(t("models.pf.lead"))}</div>${body}`);
+}
+
 function sectionHead(titleKey, leadKey) {
   return `<div class="mdl-sec">${icon(titleKey === "models.secA" ? "cpu" : "lock", { size: 15 })}
     <span class="t" data-i18n="${titleKey}">${esc(t(titleKey))}</span>
@@ -1070,7 +1235,7 @@ function draw() {
     ${S.msg && !S.msg.inline ? notice(S.msg.html, S.msg.tone) : ""}
     ${g.ok ? sectionHead("models.secA", "models.secA.lead") : ""}
     ${g.ok
-      ? `<div class="stack cfg-stack">${effectiveCard()}${systemCard()}${formCard()}${vaultCard()}</div>`
+      ? `<div class="stack cfg-stack">${profilesCard()}${effectiveCard()}${systemCard()}${formCard()}${vaultCard()}</div>`
       : card(esc(t("models.secA")), gateBody("A"))}
     ${g.ok ? sectionHead("models.secB", "models.secB.lead") : ""}
     ${g.ok ? keysCard() : card(esc(t("models.secB")), gateBody("B"))}`;
@@ -1079,6 +1244,123 @@ function draw() {
 /* ---------- 动作 ---------- */
 async function refreshConfig() {
   try { S.config = await getModelConfig() || {}; } catch (e) { S.msg = failMsg(e); }
+}
+
+/* ---------- 多模型档案动作 ---------- */
+async function refreshProfiles() {
+  try { S.profiles = await listModelProfiles() || {}; } catch (e) { S.pfMsg = failMsg(e); }
+}
+
+function pfNew() {
+  S.pf = pfEmptyForm();
+  S.pfMsg = null;
+  S.pfTest = null;
+  draw();
+}
+
+function pfEdit(id) {
+  const p = ((S.profiles && S.profiles.profiles) || []).find((x) => x.id === id);
+  if (!p) return;
+  S.pf = {
+    id: p.id, name: p.name || p.label || p.preset, preset: p.preset || "custom",
+    base_url: p.base_url || "", api_key: "", models: (p.models || []).join("\n"),
+    fast: p.fast_model || "", strong: p.strong_model || "",
+  };
+  S.pfMsg = null;
+  S.pfTest = null;
+  draw();
+}
+
+function pfApplyPreset(id) {
+  const pr = presetById(id);
+  if (!S.pf || !pr) return;
+  S.pf.preset = id;
+  S.pf.base_url = pr.base_url || "";
+  const ids = (pr.models || []).map(modelId).filter(Boolean);
+  if (ids.length) S.pf.models = ids.join("\n");
+  S.pf.fast = tierId(pr, "fast") || ids[0] || "";
+  S.pf.strong = tierId(pr, "strong") || ids[0] || "";
+  S.pf.api_key = "";
+  draw();
+}
+
+async function doPfSave() {
+  const f = S.pf;
+  if (!f) return;
+  const ids = parseModels(f.models);
+  if (!f.base_url.trim()) {
+    S.pfMsg = { tone: "bad", html: esc(t("models.form.base.req")) }; return draw();
+  }
+  if (!f.fast || !ids.includes(f.fast)) {
+    S.pfMsg = { tone: "bad", html: esc(t("models.form.fast.pick")) }; return draw();
+  }
+  if (!f.id && !f.api_key.trim()) {
+    S.pfMsg = { tone: "bad", html: esc(t("models.form.needKey")) }; return draw();
+  }
+  const payload = {
+    name: f.name.trim(), preset: f.preset, base_url: f.base_url.trim(),
+    models: ids, fast_model: f.fast, strong_model: f.strong || f.fast,
+  };
+  if (f.api_key.trim()) payload.api_key = f.api_key.trim();
+  S.pfBusy = true; S.pfMsg = null; draw();
+  try {
+    const r = f.id ? await updateModelProfile(f.id, payload) : await createModelProfile(payload);
+    await refreshProfiles();
+    await refreshConfig();
+    S.pf = null;
+    S.pfBusy = false;
+    S.pfMsg = { tone: "ok", html: esc((r && r.notice) || t("models.pf.needTest")) };
+    draw();
+  } catch (e) {
+    S.pfBusy = false;
+    S.pfMsg = failMsg(e);
+    draw();
+  }
+}
+
+async function doPfTest(id) {
+  if (!id) return;
+  S.pfTest = { id, pending: true };
+  S.pfMsg = null;
+  draw();
+  try {
+    const r = await testModelProfile(id);
+    S.pfTest = { id, data: r };
+    await refreshProfiles();
+    await refreshConfig();
+  } catch (e) {
+    S.pfTest = { id, err: e };
+    S.pfMsg = failMsg(e);
+  }
+  draw();
+}
+
+async function doPfActivate(id) {
+  S.pfMsg = null;
+  try {
+    await activateModelProfile(id);
+    await refreshProfiles();
+    await refreshConfig();
+    S.pfMsg = { tone: "ok", html: esc(t("models.pf.default")) };
+  } catch (e) {
+    S.pfMsg = failMsg(e);
+  }
+  draw();
+}
+
+async function doPfDelete(id) {
+  S.pfDelete = null;
+  S.pfMsg = null;
+  try {
+    await deleteModelProfile(id);
+    await refreshProfiles();
+    await refreshConfig();
+    if (S.pf && S.pf.id === id) S.pf = null;
+    S.pfMsg = { tone: "ok", html: esc(t("models.pf.delete")) };
+  } catch (e) {
+    S.pfMsg = failMsg(e);
+  }
+  draw();
 }
 
 /** 保存前先自检：契约只写了"api_key 省略 = 沿用已存值"，留空的语义必须由界面替用户想清楚 */
@@ -1263,6 +1545,7 @@ export async function view(ctx) {
   ctx.setTitle(t("models.title"), t("models.sub"));
   S = {
     ctx, main: ctx.main, msg: null, errs: {}, presets: null, config: null, keys: [],
+    profiles: null, pf: null, pfBusy: false, pfMsg: null, pfTest: null, pfDelete: null,
     keyLabel: "", form: DRAFT ? { ...DRAFT } : { preset: "", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" },
     test: null, avail: null, clearConfirm: false, revokeConfirm: null, restoreConfirm: null, restoring: null,
     saving: false, issuePending: false, revokePending: false, copyMsg: "",
@@ -1282,6 +1565,16 @@ export async function view(ctx) {
 
 function onInput(ev) {
   const id = ev.target && ev.target.id;
+  if (S.pf) {
+    if (id === "pfName") S.pf.name = ev.target.value;
+    else if (id === "pfBase") S.pf.base_url = ev.target.value;
+    else if (id === "pfKey") S.pf.api_key = ev.target.value;
+    else if (id === "pfModels") S.pf.models = ev.target.value;
+    else if (id === "pfFast") S.pf.fast = ev.target.value;
+    else if (id === "pfStrong") S.pf.strong = ev.target.value;
+    else if (id === "mkLabel") S.keyLabel = ev.target.value;
+    return;
+  }
   if (id === "mfBase") S.form.base_url = ev.target.value;
   else if (id === "mfKey") S.form.api_key = ev.target.value;
   else if (id === "mfModels") S.form.models = ev.target.value;
@@ -1292,6 +1585,7 @@ function onInput(ev) {
 
 function onChange(ev) {
   const id = ev.target && ev.target.id;
+  if (id === "pfPreset") return pfApplyPreset(ev.target.value);
   if (id === "mfPreset") applyPreset(ev.target.value);
   else if (id === "mfModels") { normalizeForm(); paintModelSelects(); }   // blur 后刷新快/强下拉，且不重建按钮
   else if (id === "mfFast") { S.form.fast = ev.target.value; DRAFT = { ...S.form }; }
@@ -1303,6 +1597,15 @@ async function onClick(ev) {
   if (!btn || !S.main.contains(btn)) return;
   const act = btn.getAttribute("data-act");
   if (act === "reload") return view(S.ctx);   // 重挂本视图：重新探测 + 重取三块数据
+  if (act === "pf-new") return pfNew();
+  if (act === "pf-edit") return pfEdit(btn.getAttribute("data-id"));
+  if (act === "pf-cancel") { S.pf = null; S.pfMsg = null; return draw(); }
+  if (act === "pf-save") return doPfSave();
+  if (act === "pf-test") return doPfTest(btn.getAttribute("data-id"));
+  if (act === "pf-default") return doPfActivate(btn.getAttribute("data-id"));
+  if (act === "pf-del") { S.pfDelete = btn.getAttribute("data-id"); return draw(); }
+  if (act === "pf-del-cancel") { S.pfDelete = null; return draw(); }
+  if (act === "pf-del-ok") return doPfDelete(btn.getAttribute("data-id"));
   if (act === "save") return doSave();
   if (act === "clear-open") { S.clearConfirm = true; return draw(); }
   if (act === "clear-cancel") { S.clearConfirm = false; return draw(); }

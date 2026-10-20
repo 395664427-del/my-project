@@ -6,12 +6,13 @@
 <title>Panoptes</title>
 <link rel="stylesheet" href="app/tokens.css">
 <link rel="stylesheet" href="app/app.css">
+<link rel="stylesheet" href="app/proto.css?v=20261020k">
 <link rel="stylesheet" href="app/admin.css">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
-  import { mount } from "./app/shell.js";
+  import { mount } from "./app/shell.js?v=20261020k";
   import { view } from "./app/views/admin.js";
   // 导航项由调用方接线（shell.js 的 NAV 不含本页，这里只负责挂载与高亮标记）
   mount({ view, active: "admin.html" });

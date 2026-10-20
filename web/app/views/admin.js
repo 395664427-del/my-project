@@ -14,14 +14,16 @@
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js";
 import { icon, pill, card, notice, empty, kv, pageHead, esc } from "../ui.js";
-import { mount } from "../shell.js";
+import { mount } from "../shell.js?v=20261020k";
 import {
   Store, canWrite, ApiError,
   adminGetModel, adminSaveModel, adminImportLocal, adminTestModel, adminBackupVault,
   adminListUsers, adminCreateUser, adminUpdateUser,
+  listModelProfiles, testModelProfile, activateModelProfile,
+  adminListGuestTokens, adminCreateGuestToken, adminRevokeGuestToken,
   adminListTenants, adminUpdateTenant,
   adminAudit, adminGetSettings, adminSaveSettings,
-} from "../api.js";
+} from "../api.js?v=20261020j";
 
 registerDict({
   zh: {
@@ -81,11 +83,46 @@ registerDict({
     // 页内二级标签
     "admin.tab.model": "系统模型",
     "admin.tab.users": "用户",
+    "admin.tab.guests": "游客令牌",
     "admin.tab.tenants": "租户",
     "admin.tab.audit": "审计",
     "admin.tab.settings": "系统设置",
 
+    // 游客令牌
+    "admin.guest.title": "游客一次性令牌",
+    "admin.guest.lead": "每枚令牌只能成功登录一次，可设 1–168 小时有效期；兑换后自动创建独立游客工作区，其他用户（含管理员）看不到其内容。",
+    "admin.guest.label": "标签",
+    "admin.guest.labelPh": "例如：客户演示",
+    "admin.guest.ttl": "有效期",
+    "admin.guest.hours": "{n} 小时",
+    "admin.guest.issue": "签发令牌",
+    "admin.guest.issued": "已签发：完整令牌与登录链接只显示这一次，请立即发给访客。",
+    "admin.guest.copy": "复制登录链接",
+    "admin.guest.copied": "已复制",
+    "admin.guest.list": "已签发令牌",
+    "admin.guest.empty": "还没有签发过游客令牌。",
+    "admin.guest.col.label": "标签",
+    "admin.guest.col.user": "游客账号",
+    "admin.guest.col.created": "签发时间",
+    "admin.guest.col.expires": "有效期至",
+    "admin.guest.col.status": "状态",
+    "admin.guest.status.active": "可用",
+    "admin.guest.status.used": "已使用",
+    "admin.guest.status.expired": "已过期",
+    "admin.guest.status.revoked": "已吊销",
+    "admin.guest.revoke": "吊销",
+    "admin.guest.revokeConfirm": "确认吊销这枚未使用的令牌？",
+    "admin.guest.issuedOk": "令牌已签发。",
+
     // A. 系统模型配置
+    "admin.model.profilesTitle": "系统模型档案与多模态验证",
+    "admin.model.profilesLead": "系统默认也必须先通过带图测试，否则普通用户提交全流程分析会被拒绝（422 model_not_verified）。",
+    "admin.model.profilesEmpty": "还没有系统档案：用下方表单保存一次系统默认后，这里会出现可测试的档案。",
+    "admin.model.profileTest": "测试",
+    "admin.model.profileActivate": "设为系统默认",
+    "admin.model.profileDefault": "系统默认",
+    "admin.model.profileVerified": "已验证",
+    "admin.model.profileUnverified": "未验证",
     "admin.model.currentTitle": "当前系统默认（只回掩码）",
     "admin.model.currentEmpty": "尚未配置系统默认模型。此时普通用户只能用自有配置或本机 CLI 网关；三者都没有时 <span class=\"mono\">mode=analyze</span> 的任务会被拒（422 model_not_configured，契约 §7.2）。",
     "admin.model.kv.preset": "服务商预设",
@@ -138,6 +175,7 @@ registerDict({
     "admin.model.testBtn": "测试连通性",
     "admin.model.testWarn": "会真实发起一次极小调用（有微不足道的费用）——不是干跑，也不是本地校验。",
     "admin.model.testWho": "测试对象：上面表单里的 <b>快模型</b> 与该表单凭证；表单未填时用当前系统默认。",
+    "admin.model.testAdhoc": "这个按钮只做单模型连通性诊断，<b>不改变档案的验证状态</b>；要让系统默认可用于全流程分析，请用上方档案表的「测试」（快/强各一次带图调用）。",
     "admin.model.testNeedModel": "请先在表单里填快模型（或先保存系统默认），再测试连通性。",
     "admin.model.testOk": "连通正常：<b>{model}</b> · {ms} ms · 回复：{reply}",
     "admin.model.testFail": "连通失败：{v}",
@@ -348,10 +386,44 @@ registerDict({
 
     "admin.tab.model": "System model",
     "admin.tab.users": "Users",
+    "admin.tab.guests": "Guest tokens",
     "admin.tab.tenants": "Tenants",
     "admin.tab.audit": "Audit",
     "admin.tab.settings": "System settings",
 
+    "admin.guest.title": "One-time guest tokens",
+    "admin.guest.lead": "Each token can sign in successfully once and is valid for 1–168 hours. Redemption creates an isolated guest workspace; other users (including administrators) cannot see its content.",
+    "admin.guest.label": "Label",
+    "admin.guest.labelPh": "e.g. customer demo",
+    "admin.guest.ttl": "Lifetime",
+    "admin.guest.hours": "{n} hours",
+    "admin.guest.issue": "Issue token",
+    "admin.guest.issued": "Issued: the full token and sign-in link are shown once — send them to the guest now.",
+    "admin.guest.copy": "Copy sign-in link",
+    "admin.guest.copied": "Copied",
+    "admin.guest.list": "Issued tokens",
+    "admin.guest.empty": "No guest token has been issued yet.",
+    "admin.guest.col.label": "Label",
+    "admin.guest.col.user": "Guest account",
+    "admin.guest.col.created": "Issued at",
+    "admin.guest.col.expires": "Expires at",
+    "admin.guest.col.status": "Status",
+    "admin.guest.status.active": "Active",
+    "admin.guest.status.used": "Used",
+    "admin.guest.status.expired": "Expired",
+    "admin.guest.status.revoked": "Revoked",
+    "admin.guest.revoke": "Revoke",
+    "admin.guest.revokeConfirm": "Revoke this unused token?",
+    "admin.guest.issuedOk": "Token issued.",
+
+    "admin.model.profilesTitle": "System profiles & multimodal verification",
+    "admin.model.profilesLead": "The system default must also pass the image test; otherwise ordinary users' full-analysis submissions are refused (422 model_not_verified).",
+    "admin.model.profilesEmpty": "No system profile yet: save a system default with the form below and a testable profile will appear here.",
+    "admin.model.profileTest": "Test",
+    "admin.model.profileActivate": "Make system default",
+    "admin.model.profileDefault": "System default",
+    "admin.model.profileVerified": "Verified",
+    "admin.model.profileUnverified": "Unverified",
     "admin.model.currentTitle": "Current system default (masked only)",
     "admin.model.currentEmpty": "No system default yet. Without one, ordinary users can only rely on their own config or the local CLI gateway; with none of the three, <span class=\"mono\">mode=analyze</span> submissions are refused (422 model_not_configured, contract §7.2).",
     "admin.model.kv.preset": "Provider preset",
@@ -404,6 +476,7 @@ registerDict({
     "admin.model.testBtn": "Test connectivity",
     "admin.model.testWarn": "This makes one real, tiny call (a negligible cost) — it is neither a dry run nor a local check.",
     "admin.model.testWho": "What is tested: the <b>fast model</b> and credentials from the form above; when the form is empty, the current system default.",
+    "admin.model.testAdhoc": "This button only diagnoses one model's connectivity and <b>does not change the profile's verification state</b>; to make the system default usable for full analysis, use “Test” in the profile table above (one image call each for fast and strong).",
     "admin.model.testNeedModel": "Fill in the fast model (or save a system default first) before testing connectivity.",
     "admin.model.testOk": "Reachable: <b>{model}</b> · {ms} ms · reply: {reply}",
     "admin.model.testFail": "Connectivity failed: {v}",
@@ -569,6 +642,7 @@ const LIMITS = [50, 100, 200, 500];
 const TABS = [
   { id: "model", icon: "cpu", key: "admin.tab.model" },
   { id: "users", icon: "user", key: "admin.tab.users" },
+  { id: "guests", icon: "lock", key: "admin.tab.guests" },
   { id: "tenants", icon: "layers", key: "admin.tab.tenants" },
   { id: "audit", icon: "history", key: "admin.tab.audit" },
   { id: "settings", icon: "settings", key: "admin.tab.settings" },
@@ -590,6 +664,10 @@ const freshState = () => ({
   users: null,
   editor: null,         // 正在行内编辑的用户 id
   userMsg: null,        // 行内编辑提示
+  guests: null,
+  guestIssued: null,    // 刚签发的令牌（只在本次页面生命周期内保留）
+  guestMsg: null,
+  guestRevoke: "",
   tenants: null,
   audit: { entries: [], loaded: false, limit: 100, action: "", actions: [], note: "" },
   settings: null,
@@ -816,6 +894,7 @@ function renderBody() {
 function bodyHtml() {
   if (S.tab === "model") return S.model ? modelTab() : (S.err.model ? failCard(S.err.model, "model") : loadingCard());
   if (S.tab === "users") return S.users ? usersTab() : (S.err.users ? failCard(S.err.users, "users") : loadingCard());
+  if (S.tab === "guests") return S.guests ? guestsTab() : (S.err.guests ? failCard(S.err.guests, "guests") : loadingCard());
   if (S.tab === "tenants") return S.tenants ? tenantsTab() : (S.err.tenants ? failCard(S.err.tenants, "tenants") : loadingCard());
   if (S.tab === "audit") return S.audit.loaded ? auditTab() : (S.err.audit ? failCard(S.err.audit, "audit") : loadingCard());
   if (S.tab === "settings") return S.settings ? settingsTab() : (S.err.settings ? failCard(S.err.settings, "settings") : loadingCard());
@@ -826,6 +905,7 @@ async function loadTab(id) {
   try {
     if (id === "model") S.model = await adminGetModel();
     else if (id === "users") S.users = await adminListUsers();
+    else if (id === "guests") S.guests = await adminListGuestTokens();
     else if (id === "tenants") S.tenants = await adminListTenants();
     else if (id === "audit") await loadAudit();
     else if (id === "settings") S.settings = unwrapSettings(await adminGetSettings());
@@ -838,7 +918,7 @@ async function selectTab(id) {
   S.msg = null;
   renderShell();
   renderBody();                                  // 先出 loading / 错误态
-  const loaded = { model: !!S.model, users: !!S.users, tenants: !!S.tenants, audit: S.audit.loaded, settings: !!S.settings }[id];
+  const loaded = { model: !!S.model, users: !!S.users, guests: !!S.guests, tenants: !!S.tenants, audit: S.audit.loaded, settings: !!S.settings }[id];
   if (!loaded && !S.err[id]) await loadTab(id);
   if (S.tab === id) renderBody();
 }
@@ -885,6 +965,7 @@ function modelTab() {
   return `<div class="stack adm-stack">
     ${insecure}
     ${modelSummaryCard(m)}
+    ${systemProfilesCard(m)}
     ${modelLocalCard(m)}
     <div class="adm-cols">${modelFormCard(m)}${modelCredCard()}</div>
     ${vaultCard(m.vault)}
@@ -910,6 +991,27 @@ function modelSummaryCard(m) {
     sys ? `${kv(rows)}<div class="hint" style="margin-top:10px;">${t("admin.model.masked")}</div>`
       : notice(t("admin.model.currentEmpty"), "dashed"),
     { hero: true, right: sys ? pill(esc(t("admin.src.system")), "green") : pill(esc(t("admin.src.none")), "grey") });
+}
+
+function systemProfilesCard(m) {
+  const rows = Array.isArray(m.profiles) ? m.profiles : [];
+  const body = rows.length ? `<div class="cfg-tblwrap"><table class="tbl">
+      <thead><tr><th>${esc(t("admin.model.kv.label"))}</th><th>${esc(t("admin.model.kv.fast"))}</th>
+        <th>${esc(t("admin.model.profileVerified"))}</th><th class="r"></th></tr></thead>
+      <tbody>${rows.map((p) => `<tr>
+        <td><b>${esc(p.name || p.label || p.preset)}</b>
+          ${p.is_default ? `<span class="pill ok" style="margin-left:6px;">${esc(t("admin.model.profileDefault"))}</span>` : ""}
+          <div class="hint mono">${esc(p.base_url)}</div></td>
+        <td class="mono">${esc(p.fast_model)}${p.strong_model !== p.fast_model ? ` / ${esc(p.strong_model)}` : ""}</td>
+        <td>${p.vision_ok ? pill(esc(t("admin.model.profileVerified")), "green") : pill(esc(t("admin.model.profileUnverified")), "amber")}</td>
+        <td class="r">
+          <button class="btn sm" data-act="model-profile-test" data-id="${esc(p.id)}">${esc(t("admin.model.profileTest"))}</button>
+          <button class="btn sm" data-act="model-profile-activate" data-id="${esc(p.id)}" ${p.vision_ok ? "" : "disabled"}>${esc(t("admin.model.profileActivate"))}</button>
+        </td></tr>`).join("")}</tbody></table></div>`
+    : notice(esc(t("admin.model.profilesEmpty")), "dashed");
+  return card(esc(t("admin.model.profilesTitle")),
+    `<div class="hint" style="margin-bottom:10px;">${esc(t("admin.model.profilesLead"))}</div>${body}
+     <div id="admModelMsg" class="adm-slot"></div>`, { hero: true });
 }
 
 function modelLocalCard(m) {
@@ -962,7 +1064,8 @@ function modelFormCard(m) {
     <div style="margin-top:10px;">${notice(t("admin.model.testWarn"), "warn")}</div>
     <div id="admTestMsg" class="adm-slot">
       ${S.testMsg ? notice(S.testMsg.html, S.testMsg.tone) : ""}</div>
-    <div class="hint" style="margin-top:8px;">${t("admin.model.testWho")}</div>`);
+    <div class="hint" style="margin-top:8px;">${t("admin.model.testWho")}</div>
+    <div class="hint" style="margin-top:6px;">${t("admin.model.testAdhoc")}</div>`);
 }
 
 function modelCredCard() {
@@ -1181,6 +1284,61 @@ function userRow(u) {
 }
 
 /* ------------------------------------------------------------------ C. 租户 */
+function guestStatusPill(status) {
+  const tone = { active: "green", used: "blue", expired: "grey", revoked: "red" }[status] || "grey";
+  return pill(esc(t(`admin.guest.status.${status}`)), tone);
+}
+
+function guestsTab() {
+  const list = S.guests || [];
+  const issued = S.guestIssued ? notice(`
+    <div class="title">${esc(t("admin.guest.issued"))}</div>
+    <div class="mono" style="margin-top:8px;word-break:break-all;">${esc(S.guestIssued.token || "")}</div>
+    <div class="mono" style="margin-top:6px;word-break:break-all;">${esc(new URL(S.guestIssued.login_url || "", location.origin).href)}</div>
+    <div style="margin-top:8px;"><button class="btn sm" data-act="guest-copy">${icon("clip", { size: 14 })}${esc(t("admin.guest.copy"))}</button></div>`,
+  "warn") : "";
+  const rows = list.length ? `<div class="cfg-tblwrap" style="margin-top:12px;"><table class="tbl">
+      <thead><tr>
+        <th>${esc(t("admin.guest.col.label"))}</th>
+        <th>${esc(t("admin.guest.col.user"))}</th>
+        <th>${esc(t("admin.guest.col.created"))}</th>
+        <th>${esc(t("admin.guest.col.expires"))}</th>
+        <th>${esc(t("admin.guest.col.status"))}</th>
+        <th class="r"></th>
+      </tr></thead><tbody>
+      ${list.map((g) => `<tr>
+        <td>${esc(g.label || t("common.none"))}</td>
+        <td class="mono">${esc(g.username || "")}<div class="hint">${esc(g.tenant_name || "")}</div></td>
+        <td class="mono">${esc(fmtAt(g.created_at))}</td>
+        <td class="mono">${esc(fmtAt(g.expires_at))}</td>
+        <td>${guestStatusPill(g.status)}</td>
+        <td class="r">${g.status === "active"
+          ? (S.guestRevoke === g.id
+            ? `<button class="btn sm" data-act="guest-revoke-ok" data-id="${esc(g.id)}">${esc(t("admin.guest.revokeConfirm"))}</button>
+               <button class="btn sm" data-act="guest-revoke-cancel">${esc(t("common.cancel"))}</button>`
+            : `<button class="btn sm" data-act="guest-revoke" data-id="${esc(g.id)}">${esc(t("admin.guest.revoke"))}</button>`)
+          : ""}</td>
+      </tr>`).join("")}
+      </tbody></table></div>`
+    : `<div class="hint-ink" style="margin-top:12px;">${esc(t("admin.guest.empty"))}</div>`;
+  return card(esc(t("admin.guest.title")), `
+    <div class="hint-ink">${esc(t("admin.guest.lead"))}</div>
+    ${msgHtml(S.guestMsg)}
+    <div class="mdl-grid" style="margin-top:12px;">
+      <label class="field"><span>${esc(t("admin.guest.label"))}</span>
+        <input id="guestLabel" type="text" placeholder="${esc(t("admin.guest.labelPh"))}" autocomplete="off"></label>
+      <label class="field"><span>${esc(t("admin.guest.ttl"))}</span>
+        <select id="guestTtl">${[1, 6, 24, 72, 168].map((h) =>
+          `<option value="${h}" ${h === 24 ? "selected" : ""}>${esc(t("admin.guest.hours", LANG, { n: h }))}</option>`).join("")}</select></label>
+    </div>
+    <div class="mdl-actions">
+      <button class="btn primary" data-act="guest-issue">${icon("plus", { size: 14 })}${esc(t("admin.guest.issue"))}</button>
+    </div>
+    ${issued}
+    <div class="section-title" style="margin-top:16px;">${esc(t("admin.guest.list"))}</div>
+    ${rows}`, { hero: true });
+}
+
 function tenantsTab() {
   const list = S.tenants || [];
   if (!list.length) return card(esc(t("admin.tenants.title")), empty(esc(t("admin.tenants.empty")), "", "layers"));
@@ -1315,6 +1473,7 @@ async function onTabOrReload(act, btn) {
     S.err[id] = null;
     if (id === "model") S.model = null;
     if (id === "users") S.users = null;
+    if (id === "guests") S.guests = null;
     if (id === "tenants") S.tenants = null;
     if (id === "audit") { S.audit.loaded = false; S.audit.entries = []; }
     if (id === "settings") S.settings = null;
@@ -1360,6 +1519,37 @@ async function onModel(act, btn) {
     } catch (e) {
       setSlot("admModelMsg", { tone: "bad", html: `${esc(t("admin.err", LANG, { v: errText(e) }))}
         ${e instanceof ApiError && e.requestId ? `<div class="hint" style="margin-top:6px;">${esc(t("admin.rid", LANG, { v: e.requestId }))}</div>` : ""}` });
+    } finally { busy(btn, false); }
+    return true;
+  }
+  if (act === "model-profile-test") {
+    const id = btn.getAttribute("data-id") || "";
+    busy(btn, true);
+    try {
+      const r = await testModelProfile(id);
+      S.model = await adminGetModel();
+      renderBody();
+      const detail = ((r && r.models) || []).map((m) => m.ok
+        ? `${esc(m.model)}: ✓${m.latency_ms != null ? ` ${esc(String(m.latency_ms))}ms` : ""}`
+        : `${esc(m.model)}: ✗ ${esc(m.error_code || "")} ${esc(String(m.error || m.note || "").slice(0, 180))}`
+      ).join("<br>");
+      setMsg(r && r.ok ? "ok" : "bad",
+        `${esc((r && (r.note || r.error)) || t("admin.model.profileUnverified"))}${detail ? `<div class="hint" style="margin-top:6px;">${detail}</div>` : ""}`);
+    } catch (e) {
+      setSlot("admModelMsg", { tone: "bad", html: errNote(e) });
+    } finally { busy(btn, false); }
+    return true;
+  }
+  if (act === "model-profile-activate") {
+    const id = btn.getAttribute("data-id") || "";
+    busy(btn, true);
+    try {
+      await activateModelProfile(id);
+      S.model = await adminGetModel();
+      renderBody();
+      setMsg("ok", esc(t("admin.model.profileDefault")));
+    } catch (e) {
+      setSlot("admModelMsg", { tone: "bad", html: errNote(e) });
     } finally { busy(btn, false); }
     return true;
   }
@@ -1554,6 +1744,56 @@ async function onSettings(act, btn) {
   return false;
 }
 
+async function onGuests(act, btn) {
+  if (act === "guest-issue") {
+    const labelEl = CTX.main.querySelector("#guestLabel");
+    const ttlEl = CTX.main.querySelector("#guestTtl");
+    const label = ((labelEl && labelEl.value) || "").trim();
+    const ttl = Number((ttlEl && ttlEl.value) || 24) || 24;
+    busy(btn, true);
+    S.guestMsg = null;
+    try {
+      const res = await adminCreateGuestToken(label, ttl);
+      S.guestIssued = res;
+      S.guests = await adminListGuestTokens();
+      renderBody();
+      setMsg("ok", esc(t("admin.guest.issuedOk")));
+    } catch (e) {
+      S.guestMsg = { tone: "bad", html: errNote(e) };
+      renderBody();
+    } finally { busy(btn, false); }
+    return true;
+  }
+  if (act === "guest-copy") {
+    const link = new URL((S.guestIssued && S.guestIssued.login_url) || "", location.origin).href;
+    try {
+      await navigator.clipboard.writeText(link);
+      setMsg("ok", esc(t("admin.guest.copied")));
+    } catch {
+      setMsg("warn", `<span class="mono">${esc(link)}</span>`);
+    }
+    return true;
+  }
+  if (act === "guest-revoke") { S.guestRevoke = btn.getAttribute("data-id") || ""; renderBody(); return true; }
+  if (act === "guest-revoke-cancel") { S.guestRevoke = ""; renderBody(); return true; }
+  if (act === "guest-revoke-ok") {
+    const id = btn.getAttribute("data-id") || "";
+    busy(btn, true);
+    try {
+      await adminRevokeGuestToken(id);
+      S.guestRevoke = "";
+      S.guests = await adminListGuestTokens();
+      renderBody();
+      setMsg("ok", esc(t("admin.guest.revoke")));
+    } catch (e) {
+      S.guestMsg = { tone: "bad", html: errNote(e) };
+      renderBody();
+    } finally { busy(btn, false); }
+    return true;
+  }
+  return false;
+}
+
 function bind() {
   CTX.main.onclick = async (ev) => {
     const btn = ev.target.closest("[data-act]");
@@ -1563,6 +1803,7 @@ function bind() {
     if (await onTabOrReload(act, btn)) return;
     if (await onModel(act, btn)) return;
     if (await onUsers(act, btn)) return;
+    if (await onGuests(act, btn)) return;
     if (await onTenants(act, btn)) return;
     if (await onSettings(act, btn)) return;
   };

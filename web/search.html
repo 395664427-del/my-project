@@ -6,12 +6,13 @@
 <title>九问百目 · 检索</title>
 <link rel="stylesheet" href="app/tokens.css">
 <link rel="stylesheet" href="app/app.css">
+<link rel="stylesheet" href="app/proto.css?v=20261020k">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
   /* 页面壳只做两件事：挂载视图 + 声明导航高亮。文案与逻辑都在视图模块里（零构建，ES 模块直载）。 */
-  import { mount } from "./app/shell.js";
+  import { mount } from "./app/shell.js?v=20261020k";
   import { view } from "./app/views/search.js";
   mount({ view, active: "index.html" });
 </script>

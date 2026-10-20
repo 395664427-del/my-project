@@ -19,17 +19,16 @@ from pathlib import Path
 
 PAGES_PUBLIC = [("login.html", "登录", "#app"), ("signup.html", "注册", "#app")]
 PAGES_APP = [
-    ("index.html", "概览/检索", "#view"),
-    ("submit.html", "提交分析", "#view"),
-    ("tasks.html", "任务列表", "#view"),
-    ("task.html", "任务详情（观演台）", "#view", True),
+    ("index.html", "欢迎/对话入口", "#view"),
+    ("history.html", "历史记录", "#view"),
+    ("analysis.html", "AR 证据工作台", "#view", True),
     ("events.html", "事件", "#view", True),
     ("report.html", "分析报告", "#view", True),
+    ("packs.html", "场景包工作台", "#view"),
+    ("settings.html", "设置", "#view"),
     ("search.html?q=车辆", "检索结果", "#view"),
     ("models.html", "模型与接入", "#view"),
-    ("packs.html", "场景包工作台", "#view"),
     ("observability.html", "双速可观测", "#view"),
-    ("settings.html", "设置", "#view"),
     ("admin.html", "系统管理", "#view"),
 ]
 
@@ -39,7 +38,8 @@ PAGES_APP = [
 EXPECTED_ANON_401 = "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
 
 RAW_KEY_RE = (r"\b(?:tasks|eps|rp|sr|ov|ev|player|common|task|layer|lstate|stage|nav|cost|read"
-              r"|submit|models|admin|shell|model)\.[A-Za-z][A-Za-z0-9_.]*")
+              r"|submit|models|admin|shell|model|analysis|chat|history|packs|settings|welcome|drawer|disp)"
+              r"\.[A-Za-z][A-Za-z0-9_.]*")
 
 
 def main() -> int:
@@ -123,7 +123,7 @@ def main() -> int:
             fresh()
 
         hook()
-        page.goto(f"{base}/web/tasks.html", wait_until="load")
+        page.goto(f"{base}/web/history.html", wait_until="load")
         page.wait_for_timeout(1000)
         if "login.html" not in page.url:
             problems.append(f"[未登录守卫] 未登录访问控制台未被转到登录页（当前 {page.url}）")
@@ -131,13 +131,13 @@ def main() -> int:
 
         # ---- 通过界面真登录 ----
         hook()
-        page.goto(f"{base}/web/login.html?next=tasks.html", wait_until="load")
+        page.goto(f"{base}/web/login.html?next=history.html", wait_until="load")
         page.wait_for_selector("#f-account", timeout=10000)
         page.fill("#f-account", args.user)
         page.fill("#f-password", args.password)
         page.click("button[type=submit]")
         try:
-            page.wait_for_url("**/web/tasks.html", timeout=20000)
+            page.wait_for_url("**/web/history.html", timeout=20000)
             rows.append(["界面登录", "login.html（表单提交）", 0, "✔"])
         except Exception:
             problems.append("[登录] 表单登录后未跳转到控制台")
@@ -147,6 +147,24 @@ def main() -> int:
                 expected.append("[登录] 登录前 session 探测 401（预期内）")
                 continue
             problems.append(f"[登录] {e}")
+        fresh()
+
+        # ---- 对话主链路：欢迎页发送 → 对话主控台（追问卡）----
+        hook()
+        page.goto(f"{base}/web/index.html", wait_until="load")
+        page.wait_for_timeout(1200)
+        page.fill("#welcomeText", "检查有没有异常")
+        page.click("#sendBtn")
+        try:
+            page.wait_for_url("**/web/chat.html?id=*", timeout=30000)
+            # 助手可能回一张追问卡，也可能直接给出最近任务的事实；
+            # 这里验的是"欢迎页发送 → 对话主链路已建立"，两种回复都算通过。
+            page.wait_for_selector('[data-card="ask"], .msg-agent', timeout=30000)
+            chat_path = page.url.split("/web/", 1)[1]
+            rows.append(["对话主链路", "index → chat（助手回复）", 0, "✔"])
+            PAGES_APP.insert(1, (chat_path, "对话主控台", "#view"))
+        except Exception as exc:
+            problems.append(f"[对话主链路] 发送后未进入对话或未出现追问卡：{exc}")
         fresh()
 
         # ---- 已登录：全站页面 ----
@@ -163,6 +181,8 @@ def main() -> int:
         page.goto(f"{base}/web/index.html", wait_until="load")
         page.wait_for_timeout(1000)
         if page.locator("#btnLogout").count():
+            page.click("#avatarBtn")
+            page.wait_for_timeout(250)
             page.click("#btnLogout")
             try:
                 page.wait_for_url("**/web/login.html", timeout=15000)
@@ -186,7 +206,7 @@ def main() -> int:
             """
             got = page.evaluate("document.documentElement.lang")
             chrome = " ".join(
-                page.inner_text(sel) for sel in (".nav", "#shellTitle")
+                page.inner_text(sel) for sel in (".side-nav", "#shellTitle")
                 if page.locator(sel).count()
             )
             body = page.inner_text("#view") if page.locator("#view").count() else page.inner_text("#app")

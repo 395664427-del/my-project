@@ -1,288 +1,229 @@
 /* ============================================================================
-   设置（US8 / FR-053–056）
-   四项各自的口径：
-     · 动效：motionPref()/setMotionPref()（shell.js）——切换立即生效并持久化（FR-054），
-       首次访问默认尊重系统「减少动态效果」（FR-055）；OFF 时信息不缺失（FR-056）。
-     · 语言：setLang() + 重挂（不整页重载），保持当前页面参数（FR-047/048）。
-     · 数据源：只显示与探测，不伪造；重新探测 = boot() + 重挂。
-     · 显示偏好：三项**只读**展示并写明为什么不能改（spec 注记待澄清）——不做假开关（FR-044 同纪律）。
+   S8 设置 · 原型 prototypes/settings.html
+   - 语言与本地化（个人设置 → 租户默认 → 浏览器；写回账户）
+   - 显示与动效（动效开关持久化；浅色主题如实说明）
+   - 账号与租户（身份、角色、租户、配额；自助改资料未接入就直说）
+   - 数据源模式（api / dev / demo 三模式如实说明，部署决定，成员不可切换）
+   - 通知偏好：本版本未接入（原型留了入口，这里不画假开关）
    ========================================================================== */
-import { t, registerDict, LANG, setLang, audit } from "../i18n.js";
-import { mount, motionPref, setMotionPref } from "../shell.js";
-import { Store, boot, listTasks } from "../api.js";
-import { icon, pill, card, notice, kv, pageHead, esc } from "../ui.js";
+import { t, LANG, setLang, registerDict } from "../i18n.js";
+import { Store, logout, updatePrefs } from "../api.js?v=20261020j";
+import { esc } from "../ui.js";
+import { motionPref, setMotionPref } from "../shell.js?v=20261020k";
 
 registerDict({
   zh: {
     "settings.title": "设置",
-    "settings.sub": "语言、动效与显示偏好（偏好只存本机浏览器）",
-    "settings.appearance": "外观与动效",
-    "settings.motion.t": "动效（Motion）",
-    "settings.motion.d": "关闭后停止一切非必要动效（过渡、脉冲、自动轮播、自动滚动）；信息与操作能力不减，数据刷新属于数据变化、不受影响（FR-053/056）。",
-    "settings.motion.srcSaved": "本机偏好：<b>{v}</b>（键 <span class=\"mono\">panoptes.motion</span>）",
-    "settings.motion.srcSystem": "本机未设置偏好 → 跟随系统「减少动态效果」。系统当前声明：{v}",
-    "settings.motion.on": "开",
-    "settings.motion.off": "关",
-    "settings.motion.sysYes": "是（系统请求减少动效）",
-    "settings.motion.sysNo": "否（系统未声明）",
-    "settings.motion.saved": "已保存到本机偏好并立即生效。",
-    "settings.motion.note": "默认值口径：首次访问尊重系统偏好，系统未声明时默认开（FR-055）；偏好先于渲染应用，不会「先播动效再切换」（FR-054）。",
-    "settings.lang.t": "界面语言",
-    "settings.lang.d": "切换立即生效：重挂当前视图（不整页重载），保持当前页面与参数（FR-047）；默认语言按「用户偏好 → 浏览器语言」解析（FR-048）。",
-    "settings.lang.current": "当前界面语言：<b>{v}</b>",
-    "settings.lang.zh": "中文",
-    "settings.lang.en": "English",
-    "settings.data.title": "数据源",
-    "settings.data.mode": "当前模式",
-    "settings.data.modeDev": "本地数据面（dev）：读 runs/ 下的真实产物",
-    "settings.data.modeDemo": "静态样例（demo）：设计目录的示例数据源",
-    "settings.data.origin": "数据面地址",
-    "settings.data.runs": "runs/ 任务数",
-    "settings.data.updated": "最后成功探测",
-    "settings.data.reprobe": "重新探测",
-    "settings.data.probing": "探测中…",
-    "settings.data.done": "已重新探测数据面并重挂当前页。",
-    "settings.data.note": "数据面是只读预览服务（<span class=\"mono\">web/server.py</span>）：直接读 runs/ 产物，无登录与权限判定。",
-    "settings.data.notePlatform": "数据面是<b>平台后端</b>（FastAPI）：本页的账号、视频、任务、模型配置都由它提供，并按租户隔离。",
-    "settings.data.taskErr": "任务列表拉取失败：{v}",
-    "settings.srcNotes": "数据源说明（数据面自报，原文，未翻译）",
-    "settings.errors": "请求错误（原文）",
-    "settings.display.title": "显示偏好",
-    "settings.display.theme": "主题",
-    "settings.display.themeV": "浅色 v3（主蓝 #0A59F7 / 品牌紫 #7326FF）",
-    "settings.display.density": "密度",
-    "settings.display.densityV": "标准（桌面优先）",
-    "settings.display.unit": "单位",
-    "settings.display.unitV": "像素（平台输出像素量）",
-    "settings.display.readonly": "只读",
-    "settings.display.note": "三项均为<b>只读</b>：暗色指挥中心版、密度与物理单位标定都依赖后续澄清（spec 注记；物理单位需 003/004 给出标定来源）。未定之前不摆开关、不显示未标定的 m / m·s⁻¹（宪法 Principle III）。",
-    "settings.store.title": "本机偏好存储",
-    "settings.store.note": "下列键存在本机浏览器（<span class=\"mono\">localStorage</span>）。<b>语言偏好</b>已改为服务端持久化（平台模式）；动效开关属界面偏好，刻意留在本机。",
-    "settings.store.empty": "本机暂无偏好键（全部使用默认值）。",
-    "settings.store.valEmpty": "（空）",
-    "settings.audit.title": "界面自检",
-    "settings.audit.keys": "已注册文案 key",
-    "settings.audit.missing": "缺翻（zh/en 任一侧为空）",
-    "settings.audit.ok": "0 缺翻",
-    "settings.audit.hint": "口径与 FR-051/077 一致：扫描全部已注册字典的中英两侧；有缺翻时页面顶部同时出现告警，且缺翻 key 会以 key 原文显形（不静默留空）。",
-    "settings.audit.fail": "{n} 个 key 缺翻译：",
-    "settings.notSet": "未设置",
+    "settings.sub": "语言、动效、账号与显示偏好 · 即时保存到账户",
+    "settings.gLang": "语言与本地化",
+    "settings.gDisplay": "显示与动效",
+    "settings.gAccount": "账号与租户",
+    "settings.gData": "数据源模式",
+    "settings.gNotify": "通知偏好",
+    "settings.lang": "默认语言",
+    "settings.langSub": "界面语言按 当前用户设置 → 租户默认 → 浏览器语言 顺序取用",
+    "settings.langZh": "中文（简体）",
+    "settings.langZhSub": "Simplified Chinese",
+    "settings.langEn": "English",
+    "settings.langEnSub": "English (US)",
+    "settings.langMiss": "某界面文案缺译时显式标注「未提供该语言版本」，不静默回退到另一种语言。",
+    "settings.display": "显示与动效",
+    "settings.motion": "界面动效",
+    "settings.motionSub": "卡片浮起、切换过渡等微动效；关闭后保持静态",
+    "settings.theme": "界面主题",
+    "settings.themeSub": "当前为浅色；暗色主题版本规划中，暂不提供",
+    "settings.lightOnly": "浅色",
+    "settings.account": "账号与租户",
+    "settings.role": "角色",
+    "settings.tenant": "租户 / 组织",
+    "settings.quota": "配额档位",
+    "settings.quotaValue": "{used} / {quota} 次调用",
+    "settings.quotaUnlimited": "不限额（已用 {used} 次）",
+    "settings.edit": "编辑资料",
+    "settings.editNote": "本版本未提供自助修改资料；请联系租户管理员。",
+    "settings.logout": "退出登录",
+    "settings.data": "当前数据源模式",
+    "settings.dataNote": "api = 已连接平台后端，数据来自你的租户；dev = 只读预览数据面；demo = 静态样例。模式由部署环境决定，普通成员不可切换。",
+    "settings.mode.api": "api · 平台后端",
+    "settings.mode.dev": "dev · 只读预览",
+    "settings.mode.demo": "demo · 静态样例",
+    "settings.notify": "通知偏好",
+    "settings.notifySub": "邮件 / webhook / 浏览器通知",
+    "settings.notifyPlanned": "通知与推送尚未接入本版本；这里不放置不能生效的开关。",
+    "settings.saved": "已保存",
+    "settings.langFailed": "语言偏好保存失败（界面已切换，账户偏好未写入）",
+    "settings.role.platform_admin": "平台管理员",
+    "settings.role.tenant_admin": "租户管理员",
+    "settings.role.member": "成员",
+    "settings.localOnly": "本浏览器",
   },
   en: {
     "settings.title": "Settings",
-    "settings.sub": "Language, motion and display preferences (stored in this browser only)",
-    "settings.appearance": "Appearance & motion",
-    "settings.motion.t": "Motion",
-    "settings.motion.d": "When off, every non-essential animation stops (transitions, pulses, auto-rotation, auto-scroll); no information or capability is lost, and data refreshes keep working because they are data changes, not motion (FR-053/056).",
-    "settings.motion.srcSaved": "Local preference: <b>{v}</b> (key <span class=\"mono\">panoptes.motion</span>)",
-    "settings.motion.srcSystem": "No local preference yet → follows the system “reduce motion” setting. System currently declares: {v}",
-    "settings.motion.on": "ON",
-    "settings.motion.off": "OFF",
-    "settings.motion.sysYes": "yes (system asks for reduced motion)",
-    "settings.motion.sysNo": "no (system declares nothing)",
-    "settings.motion.saved": "Saved to this browser and applied immediately.",
-    "settings.motion.note": "Default rule: first visit respects the system preference, defaulting to ON when the system declares nothing (FR-055); the preference is applied before rendering, so nothing plays first and then switches off (FR-054).",
-    "settings.lang.t": "Interface language",
-    "settings.lang.d": "Switching takes effect immediately by re-mounting the current view (no full reload), keeping the current page and its parameters (FR-047); the default language resolves as “user preference → browser language” (FR-048).",
-    "settings.lang.current": "Current interface language: <b>{v}</b>",
-    "settings.lang.zh": "中文",
-    "settings.lang.en": "English",
-    "settings.data.title": "Data source",
-    "settings.data.mode": "Mode",
-    "settings.data.modeDev": "Local data plane (dev): reads real artifacts under runs/",
-    "settings.data.modeDemo": "Static samples (demo): the design folder's sample data source",
-    "settings.data.origin": "Data-plane origin",
-    "settings.data.runs": "Tasks under runs/",
-    "settings.data.updated": "Last successful probe",
-    "settings.data.reprobe": "Re-probe",
-    "settings.data.probing": "Probing…",
-    "settings.data.done": "Re-probed the data plane and re-mounted this page.",
-    "settings.data.note": "The data plane is a read-only preview service (<span class=\"mono\">web/server.py</span>): it reads artifacts from runs/, with no login or authorization checks.",
-    "settings.data.notePlatform": "The data plane is the <b>platform backend</b> (FastAPI): it provides accounts, videos, tasks and model config for this page, isolated per tenant.",
-    "settings.data.taskErr": "Task list request failed: {v}",
-    "settings.srcNotes": "Data-source notes (verbatim from the data plane, untranslated)",
-    "settings.errors": "Request errors (verbatim)",
-    "settings.display.title": "Display preferences",
-    "settings.display.theme": "Theme",
-    "settings.display.themeV": "Light v3 (brand blue #0A59F7 / brand purple #7326FF)",
-    "settings.display.density": "Density",
-    "settings.display.densityV": "Standard (desktop first)",
-    "settings.display.unit": "Units",
-    "settings.display.unitV": "Pixels (the platform reports pixel quantities)",
-    "settings.display.readonly": "Read-only",
-    "settings.display.note": "All three are <b>read-only</b>: the dark command-centre theme, density and physical-unit calibration all await clarification (spec notes; physical units need a calibration source from 003/004). Until then: no switches and no uncalibrated m / m·s⁻¹ (Principle III).",
-    "settings.store.title": "Local preference storage",
-    "settings.store.note": "These keys live in this browser (<span class=\"mono\">localStorage</span>). The <b>language preference</b> is now persisted server-side (platform mode); the motion switch is a UI preference and deliberately stays local.",
-    "settings.store.empty": "No local preference key yet (all defaults in use).",
-    "settings.store.valEmpty": "(empty)",
-    "settings.audit.title": "Interface self-check",
-    "settings.audit.keys": "Registered copy keys",
-    "settings.audit.missing": "Missing translations (either zh or en empty)",
-    "settings.audit.ok": "0 missing",
-    "settings.audit.hint": "Same scope as FR-051/077: every registered dictionary is scanned on both the zh and en side; when something is missing the top bar warns too, and the key itself shows as raw text instead of a silent blank.",
-    "settings.audit.fail": "{n} keys without a translation:",
-    "settings.notSet": "not set",
+    "settings.sub": "Language, motion, account & display · saved to your account",
+    "settings.gLang": "Language & locale",
+    "settings.gDisplay": "Display & motion",
+    "settings.gAccount": "Account & tenant",
+    "settings.gData": "Data source",
+    "settings.gNotify": "Notifications",
+    "settings.lang": "Default language",
+    "settings.langSub": "Fallback order: personal setting → tenant default → browser language",
+    "settings.langZh": "Chinese (Simplified)",
+    "settings.langZhSub": "简体中文",
+    "settings.langEn": "English",
+    "settings.langEnSub": "English (US)",
+    "settings.langMiss": "Missing strings are labeled explicitly; the UI never silently falls back to another language.",
+    "settings.display": "Display & motion",
+    "settings.motion": "Motion",
+    "settings.motionSub": "Subtle card lift and transitions; off keeps everything static",
+    "settings.theme": "Theme",
+    "settings.themeSub": "Light only; a dark theme is planned and not available yet",
+    "settings.lightOnly": "Light",
+    "settings.account": "Account & tenant",
+    "settings.role": "Role",
+    "settings.tenant": "Tenant / org",
+    "settings.quota": "Quota",
+    "settings.quotaValue": "{used} / {quota} calls",
+    "settings.quotaUnlimited": "Unlimited (used {used})",
+    "settings.edit": "Edit profile",
+    "settings.editNote": "Self-service profile editing is not available in this version; contact your tenant admin.",
+    "settings.logout": "Sign out",
+    "settings.data": "Current data source",
+    "settings.dataNote": "api = connected backend, data from your tenant; dev = read-only preview; demo = static sample. Mode is set by the deployment; members cannot switch it.",
+    "settings.mode.api": "api · platform backend",
+    "settings.mode.dev": "dev · read-only preview",
+    "settings.mode.demo": "demo · static sample",
+    "settings.notify": "Notifications",
+    "settings.notifySub": "Email / webhook / browser notifications",
+    "settings.notifyPlanned": "Notifications are not integrated in this version; no non-functional switches are shown.",
+    "settings.saved": "Saved",
+    "settings.langFailed": "Failed to save the language preference (UI switched, account preference was not written)",
+    "settings.role.platform_admin": "Platform admin",
+    "settings.role.tenant_admin": "Tenant admin",
+    "settings.role.member": "Member",
+    "settings.localOnly": "This browser",
   },
 });
 
-const LS_KEYS = ["panoptes.lang", "panoptes.motion", "panoptes.packs.overrides", "panoptes.packs.audit"];
-const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n)}…` : s);
-const sysReduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function motionSrcHtml() {
-  const pref = motionPref();
-  const saved = localStorage.getItem("panoptes.motion");
-  return saved
-    ? t("settings.motion.srcSaved", LANG, { v: pref === "off" ? t("settings.motion.off") : t("settings.motion.on") })
-    : t("settings.motion.srcSystem", LANG, { v: sysReduced() ? t("settings.motion.sysYes") : t("settings.motion.sysNo") });
-}
-
-function motionRow() {
-  const pref = motionPref();
-  return `<div class="cfg-set">
-    <div>
-      <div class="t">${esc(t("settings.motion.t"))}</div>
-      <div class="d">${esc(t("settings.motion.d"))}</div>
-      <div class="hint" id="motionSrc">${motionSrcHtml()}</div>
-      <div class="hint">${esc(t("settings.motion.note"))}</div>
-    </div>
-    <div class="cfg-set-ctl">
-      <button class="switch" id="motionSwitch" role="switch" aria-checked="${pref === "on" ? "true" : "false"}"
-        aria-label="${esc(t("settings.motion.t"))}"></button>
-      <div class="cfg-swap" id="motionState">${esc(t("settings.motion.t"))}：<span class="mono">${esc(pref === "on" ? t("settings.motion.on") : t("settings.motion.off"))}</span></div>
-      <div class="hint" id="motionSaved"></div>
-    </div>
-  </div>`;
-}
-
-function langRow() {
-  return `<div class="cfg-set">
-    <div>
-      <div class="t">${esc(t("settings.lang.t"))}</div>
-      <div class="d">${esc(t("settings.lang.d"))}</div>
-      <div class="hint">${t("settings.lang.current", LANG, { v: LANG === "zh" ? "中文" : "English" })}</div>
-    </div>
-    <div class="cfg-set-ctl">
-      <div class="cfg-radio" role="radiogroup" aria-label="${esc(t("settings.lang.t"))}">
-        <button class="btn ${LANG === "zh" ? "on" : ""}" role="radio" aria-checked="${LANG === "zh"}"
-          data-act="lang" data-lang="zh">${esc(t("settings.lang.zh"))}</button>
-        <button class="btn ${LANG === "en" ? "on" : ""}" role="radio" aria-checked="${LANG === "en"}"
-          data-act="lang" data-lang="en">${esc(t("settings.lang.en"))}</button>
-      </div>
-    </div>
-  </div>`;
-}
-
-function dataCard(tasks, taskErr) {
-  const dev = Store.mode === "dev";
-  const n = tasks ? tasks.length : null;
-  const notes = Store.notes || [];
-  const errors = Store.errors || [];
-  const diag = (notes.length || errors.length || taskErr)
-    ? `<div class="cfg-notes" style="margin-top:12px;">
-        ${notes.length ? `<div class="hint">${esc(t("settings.srcNotes"))}</div>
-          <ul style="margin:6px 0 0;padding-left:18px;">${notes.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
-        ${errors.length ? `<div class="hint" style="margin-top:8px;">${esc(t("settings.errors"))}</div>` : ""}
-        ${taskErr ? `<div class="hint" style="margin-top:8px;">${esc(t("settings.data.taskErr", LANG, { v: taskErr }))}</div>` : ""}
-      </div>` : "";
-  return card(esc(t("settings.data.title")), `
-    ${kv([
-      [t("settings.data.mode"), `${dev ? pill(esc("dev"), "blue") : pill(esc("demo"), "amber")}
-        <span class="hint-ink">${esc(t(dev ? "settings.data.modeDev" : "settings.data.modeDemo"))}</span>`],
-      [t("settings.data.origin"), Store.origin ? `<span class="mono">${esc(Store.origin)}</span>` : `<span class="faint">${esc(t("settings.notSet"))}</span>`],
-      [t("settings.data.runs"), n === null ? `<span class="faint">${esc(t("common.none"))}</span>` : `<span class="num strong">${n}</span>`],
-      [t("settings.data.updated"), Store.updatedAt ? `<span class="mono">${esc(Store.updatedAt)}</span>` : `<span class="faint">${esc(t("common.none"))}</span>`],
-    ])}
-    <div class="hint" style="margin-top:10px;">${t(Store.mode === "api" ? "settings.data.notePlatform" : "settings.data.note")}</div>
-    ${diag}`,
-  { right: `<button class="btn sm" id="reprobe">${icon("refresh", { size: 14 })}${esc(t("settings.data.reprobe"))}</button>` });
-}
-
-function displayCard() {
-  return card(esc(t("settings.display.title")), `
-    ${kv([
-      [t("settings.display.theme"), `<span class="strong">${esc(t("settings.display.themeV"))}</span>`],
-      [t("settings.display.density"), `${esc(t("settings.display.densityV"))}`],
-      [t("settings.display.unit"), `${esc(t("settings.display.unitV"))}`],
-    ])}
-    <div style="margin-top:12px;">${notice(t("settings.display.note"), "dashed")}</div>
-    <div class="hint" style="margin-top:10px;">${esc(t("ev.unit.pxNote"))}</div>`,
-  { right: pill(esc(t("settings.display.readonly")), "grey") });
-}
-
-function storeCard() {
-  const rows = LS_KEYS.map((k) => {
-    const v = localStorage.getItem(k);
-    return [k, v === null
-      ? `<span class="faint">${esc(t("settings.store.valEmpty"))}</span>`
-      : `<span class="mono" style="font-size:11.5px;word-break:break-all;">${esc(short(v))}</span>`];
-  });
-  return card(esc(t("settings.store.title")), `
-    ${kv(rows)}
-    <div class="hint" style="margin-top:10px;">${t("settings.store.note")}</div>`);
-}
-
-function auditCard() {
-  const a = audit();
-  return card(esc(t("settings.audit.title")), `
-    <div class="cfg-kpis">
-      <div class="cfg-kpi"><div class="k">${esc(t("settings.audit.keys"))}</div><div class="v">${a.total}</div></div>
-      <div class="cfg-kpi"><div class="k">${esc(t("settings.audit.missing"))}</div>
-        <div class="v" style="color:${a.ok ? "var(--ok-ink)" : "var(--danger-ink)"};">${a.ok ? esc(t("settings.audit.ok")) : a.missing.length}</div></div>
-    </div>
-    ${a.ok ? "" : `<div style="margin-top:12px;">${notice(`${esc(t("settings.audit.fail", LANG, { n: a.missing.length }))}
-      <span class="mono">${esc(a.missing.slice(0, 8).join(", "))}</span>`, "warn")}</div>`}
-    <div class="hint" style="margin-top:10px;">${esc(t("settings.audit.hint"))}</div>`,
-  { right: a.ok ? pill(esc(t("settings.audit.ok")), "green") : pill(String(a.missing.length), "red") });
-}
-
-/* ------------------------------------------------------------------ 视图 */
 export async function view(ctx) {
   ctx.setTitle(t("settings.title"), t("settings.sub"));
-  let tasks = null, taskErr = null;
-  try {
-    tasks = await listTasks();
-  } catch (e) {
-    taskErr = String((e && e.message) || e);
-  }
+  const s = Store.session;
+  const user = s?.user || {};
+  const tenant = s?.tenant || {};
+  const role = user.role || "";
+  const mode = Store.mode;
+  let motion = motionPref();
+  const who = user.display_name || user.username || "—";
+  const initial = (who || "?").charAt(0).toUpperCase();
+  const quota = Number(tenant.call_quota || 0);
+  const used = Number(tenant.calls_used || 0);
 
-  const draw = () => {
-    ctx.main.innerHTML = pageHead(esc(t("settings.title")), esc(t("settings.sub"))) + `
-      <div class="stack cfg-stack">
-        ${card(esc(t("settings.appearance")), motionRow() + langRow())}
-        ${dataCard(tasks, taskErr)}
-        ${displayCard()}
-        ${storeCard()}
-        ${auditCard()}
-      </div>`;
-    const sw = ctx.main.querySelector("#motionSwitch");
-    if (sw) sw.onclick = () => {
-      const next = motionPref() === "off" ? "on" : "off";
-      setMotionPref(next);                     // 立即生效（data-motion）+ 持久化（FR-053/054）
-      sw.setAttribute("aria-checked", next === "on" ? "true" : "false");
-      const st = ctx.main.querySelector("#motionState");
-      if (st) st.innerHTML = `${esc(t("settings.motion.t"))}：<span class="mono">${esc(next === "on" ? t("settings.motion.on") : t("settings.motion.off"))}</span>`;
-      const sr = ctx.main.querySelector("#motionSrc");
-      if (sr) sr.innerHTML = motionSrcHtml();
-      const sv = ctx.main.querySelector("#motionSaved");
-      if (sv) sv.textContent = t("settings.motion.saved");
-    };
-    const rb = ctx.main.querySelector("#reprobe");
-    if (rb) rb.onclick = async () => {
-      rb.disabled = true;
-      rb.textContent = t("settings.data.probing");
-      await boot();
-      try { await listTasks({ force: true }); } catch { /* 失败原因已在 ctx 里如实显示 */ }
-      await mount({ view, active: "settings.html" });   // 重挂：顶栏 chip 与页内数字同步刷新
-    };
-    ctx.main.onclick = (ev) => {
-      const b = ev.target.closest('[data-act="lang"]');
-      if (!b) return;
-      const lang = b.getAttribute("data-lang");
+  ctx.main.innerHTML = `
+  <div class="settings-layout">
+    <aside class="settings-nav">
+      <a href="#gLang" class="on">${esc(t("settings.gLang"))}</a>
+      <a href="#gDisplay">${esc(t("settings.gDisplay"))}</a>
+      <a href="#gAccount">${esc(t("settings.gAccount"))}</a>
+      <a href="#gData">${esc(t("settings.gData"))}</a>
+      <a href="#gNotify">${esc(t("settings.gNotify"))}</a>
+    </aside>
+    <section class="settings-main">
+      <div class="settings-card" id="gLang">
+        <h3>${esc(t("settings.lang"))}</h3>
+        <div class="sub">${esc(t("settings.langSub"))}</div>
+        <div class="radio-cards">
+          <div class="radio-card ${LANG === "zh" ? "on" : ""}" data-lang="zh">
+            <span class="dot"></span><div><div class="t">${esc(t("settings.langZh"))}</div><div class="s">${esc(t("settings.langZhSub"))}</div></div>
+          </div>
+          <div class="radio-card ${LANG === "en" ? "on" : ""}" data-lang="en">
+            <span class="dot"></span><div><div class="t">${esc(t("settings.langEn"))}</div><div class="s">${esc(t("settings.langEnSub"))}</div></div>
+          </div>
+        </div>
+        <div class="hint" style="margin-top:12px;line-height:1.6;">${esc(t("settings.langMiss"))}</div>
+      </div>
+
+      <div class="settings-card" id="gDisplay">
+        <h3>${esc(t("settings.display"))}</h3>
+        <div class="setting-row">
+          <div><div class="t">${esc(t("settings.motion"))}</div><div class="s">${esc(t("settings.motionSub"))}</div></div>
+          <button class="switch" id="motion" role="switch" aria-checked="${motion === "on"}"></button>
+        </div>
+        <div class="setting-row">
+          <div><div class="t">${esc(t("settings.theme"))}</div><div class="s">${esc(t("settings.themeSub"))}</div></div>
+          <span class="badge idle">${esc(t("settings.lightOnly"))}</span>
+        </div>
+      </div>
+
+      <div class="settings-card" id="gAccount">
+        <h3>${esc(t("settings.account"))}</h3>
+        <div style="display:flex;gap:16px;align-items:center;margin-top:14px;">
+          <div class="avatar" style="width:56px;height:56px;border-radius:16px;font-size:20px;">${esc(initial)}</div>
+          <div><div style="font-size:15px;font-weight:700;color:var(--brand-ink);">${esc(who)}</div>
+            <div class="hint" style="margin-top:3px;">${esc(user.username || "")} · ${esc(t(`settings.role.${role}`))}</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px;font-size:13px;">
+          <div><div class="hint">${esc(t("settings.tenant"))}</div>
+            <div style="color:var(--ink);font-weight:600;margin-top:3px;">${esc(tenant.name || "—")}</div></div>
+          <div><div class="hint">${esc(t("settings.quota"))}</div>
+            <div style="color:var(--ink);font-weight:600;margin-top:3px;">${esc(quota ? t("settings.quotaValue", { used, quota }) : t("settings.quotaUnlimited", { used }))}</div></div>
+        </div>
+        <div style="margin-top:18px;display:flex;gap:9px;flex-wrap:wrap;">
+          <button class="btn" id="editProfile" title="${esc(t("settings.editNote"))}">${esc(t("settings.edit"))}</button>
+          <button class="btn" id="logout" style="border-color:rgba(255,110,118,.3);color:var(--danger-ink);font-weight:600;">${esc(t("settings.logout"))}</button>
+        </div>
+      </div>
+
+      <div class="settings-card data-note" id="gData">
+        <h3>${esc(t("settings.data"))}</h3>
+        <p style="font-size:12.5px;line-height:1.7;margin:8px 0 0;color:var(--ink-2);">${esc(t("settings.dataNote"))}</p>
+        <div style="margin-top:10px;"><span class="badge ${mode === "api" ? "ok" : "idle"}">${esc(t(`settings.mode.${mode}`))}</span></div>
+      </div>
+
+      <div class="settings-card" id="gNotify">
+        <h3>${esc(t("settings.notify"))}</h3>
+        <div class="sub">${esc(t("settings.notifySub"))}</div>
+        <div class="hint" style="margin-top:10px;line-height:1.6;">${esc(t("settings.notifyPlanned"))}</div>
+      </div>
+    </section>
+  </div>`;
+
+  ctx.main.querySelectorAll("[data-lang]").forEach((el) => {
+    el.onclick = async () => {
+      const lang = el.dataset.lang;
       if (lang === LANG) return;
       setLang(lang);
-      mount({ view, active: "settings.html" });          // 不整页重载（FR-047）
+      if (Store.mode === "api" && Store.session) {
+        try { await updatePrefs({ lang }); } catch (err) {
+          ctx.notice(`${esc(t("settings.langFailed"))}：${esc(err && err.message ? err.message : String(err))}`, "warn");
+        }
+      }
+      location.reload();
     };
+  });
+
+  const m = ctx.main.querySelector("#motion");
+  m.onclick = () => {
+    motion = motion === "on" ? "off" : "on";
+    setMotionPref(motion);
+    m.setAttribute("aria-checked", String(motion === "on"));
   };
-  draw();
+
+  ctx.main.querySelector("#editProfile").onclick = () => ctx.notice(esc(t("settings.editNote")), "warn");
+  ctx.main.querySelector("#logout").onclick = async (e) => {
+    e.target.disabled = true;
+    await logout();
+    location.href = "login.html";
+  };
+
+  // 左侧分组高亮
+  const links = Array.from(ctx.main.querySelectorAll(".settings-nav a"));
+  const onScroll = () => {
+    let idx = 0;
+    links.forEach((a, i) => {
+      const el = ctx.main.querySelector(a.getAttribute("href"));
+      if (el && el.getBoundingClientRect().top < 160) idx = i;
+    });
+    links.forEach((a, i) => a.classList.toggle("on", i === idx));
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
 }

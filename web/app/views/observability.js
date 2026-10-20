@@ -9,7 +9,7 @@
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js";
 import { icon, pill, dotPill, card, notice, empty, kv, pageHead, sparkline, esc } from "../ui.js";
-import { getObservability, Store } from "../api.js";
+import { getObservability, Store } from "../api.js?v=20261020j";
 
 registerDict({
   zh: {
