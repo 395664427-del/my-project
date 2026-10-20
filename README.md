@@ -7,7 +7,7 @@
 > **BS 架构 · 多用户 · 对外 API · 中英双语** 的通用视频分析平台（v1.2）：上传视频提要求 → 平台自动完成"体检 → 初筛 → 聚焦 → 校验 → 定量验证 → AR 标注 → 报告"；支持**以文搜视频 / 以图搜视频 / 以视频搜视频**；全栈 Docker 部署。
 > **双语硬规则**：UI 每个可见字符串与分析产物（事件名/处置指引/报告）均中英双份，页内即时切换；品牌双语并排——中文语境「九问百目」，英文语境 **Panoptes**。
 > 技术路线：通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）+ **确定性 P0–P6 管线**，**不用视频专有模型**；前台视觉分析指挥中心（风格对标 MetroGuard 并超越）。
-> **运行时的诚实说明（2026-10-20 更新）**：**对话助手已接入 openjiuwen `ReActAgent`**（SDK 0.1.11）：自由提问、进度、事件、报告等问题由 agent 调用平台只读工具（`get_task_status` / `get_task_events` / `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`）后再作答，回复带工具轨迹；当所选模型档案声明视觉能力时，还会注册 `inspect_evidence_frame`（复用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 的 OCR+VQA 能力，只读本任务 `frames/`，结果标为“单帧观察”）。导出/处置/候选事件表等写操作或确定性卡片仍由编排器处理。**任务页新增「执行过程」时间线**：阶段事实、预算降档决策和逐笔真实模型调用都来自引擎进度文件与台账，运行中每 2 秒更新。**spec 002 的 Opsis/Skopos 分析阶段内 ReAct（P0–P6 决策）仍未实现**，当前分析仍是确定性管线 + 任务子进程，平台不会把确定性管线伪装成 agent 调度。
+> **运行时的诚实说明（2026-10-20 更新）**：**对话助手已接入 openjiuwen `ReActAgent`**（SDK 0.1.11）：自由提问、进度、事件、报告等问题由 agent 调用平台只读工具（`get_task_status` / `get_task_events` / `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`）后再作答，回复带工具轨迹；当所选模型档案声明视觉能力时，还会注册 `inspect_evidence_frame`（复用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 的 OCR+VQA 能力，只读本任务 `frames/`，结果标为“单帧观察”）。导出/处置/候选事件表等写操作或确定性卡片仍由编排器处理。**任务页新增「执行过程」时间线**：阶段事实、预算降档决策和逐笔真实模型调用都来自引擎进度文件与台账，运行中每 2 秒更新。**spec 002 的 Harness 层已落地**（角色/工具规格/策略/预算/会话/运行记录），对话助手与 **Opsis P2 三选一裁决**已接入 ReAct；**P0/P1/P3–P6 的阶段内决策仍是确定性规则**，Skopos 检索数据面待 spec 004，平台不会把确定性管线伪装成全链路 agent 调度。
 > **诚实降级**：openjiuwen SDK 不可用、运行失败或超时时，回复回退到单次模型回答，并在回复元信息里标注 `fallback_reason`；不会把回退冒充成 agent 成功。
 
 ## 项目定位

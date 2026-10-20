@@ -6,14 +6,14 @@
 
 **Status**: Draft（Opsis/Skopos 阶段内 ReAct **未实现**；Harness 层已补充设计）
 
-> 实现状态（2026-10-20）：平台的**对话助手**已使用 openjiuwen `ReActAgent`
-> （`src/panoptes/platform/agent_runtime.py`，只读平台工具循环 + 证据帧 OCR/VQA 工具），
-> 但它不属于本 spec 的 Opsis/Skopos P0–P6 阶段内决策，不能据此宣称 M2 完成。
-> 分析仍走确定性 P0–P6 管线；任务页已把阶段事实、预算决策与真实调用台账做成
-> 「执行过程」实时时间线。
-> 本 spec 新增 **Harness 层**（§Harness，FR-042..FR-053），明确"ReActAgent 做循环、
-> Panoptes harness 做角色/工具/策略/session/runlog/预算"，并明确**不照搬** openjiuwen
-> `DeepAgent` 的 bash/filesystem/web/workspace 工具。
+> 实现状态（2026-10-20 晚）：**Harness 层已实现**（`src/panoptes/platform/harness/`：
+> `specs` / `registry` / `policy` / `budget` / `context` / `runlog` / `runtime`），
+> 对话助手已迁到该层并把 run/step 落库；**Opsis 的 P2 三选一裁决**已接入 ReAct
+> （工具取证、允许集合校验、失败逐项回退），引擎写 `agent_run.jsonl`，平台导入
+> `agent_runs/agent_steps/agent_decisions`。
+> **仍未实现**：P0/P1/P3/P4/P5 的阶段内 agent 裁决、任务规划、跨轮上下文引擎、
+> Skopos 检索数据面（spec 004）、Aletheia/Noesis 的复核执行（当前只装配只读工具）。
+> 因此 M2 仍不能宣称完成；分析主体仍是确定性 P0–P6 管线。
 
 **Input**: 设计文档 §9 里程碑 M2（openjiuwen agent 化）+ §3 Agent 层 + §4 P0-P6 决策点
 
@@ -268,10 +268,10 @@ Skopos 注册为 openjiuwen agent，装配四类检索能力：以文搜视频�
 
 - **循环本体**：`openjiuwen.core.single_agent.agents.react_agent.ReActAgent`
   （`AgentCard` + `ReActAgentConfig` + `Runner` + `tool()`，已在对话助手上验证）。
-- **平台 harness**：规划为 `src/panoptes/platform/harness/`，负责角色、工具规格、策略、
-  会话、运行记录、预算/停止条件、回退与可观测；当前 `platform/agent_runtime.py` 是它的
-  **最小实现**（仅对话助手：7 个只读平台工具 + 工具轨迹 + 回退）。Opsis/Skopos 接入时
-  在同一 harness 上装配，不再写第二个 runtime。
+- **平台 harness**：已落地 `src/panoptes/platform/harness/`（`specs` / `registry` /
+  `policy` / `budget` / `context` / `runlog` / `runtime`），负责角色、工具规格、策略、
+  会话、运行记录、预算/停止条件、回退与可观测。对话助手（8 个只读平台工具）与
+  Opsis P2 裁决共用同一 runtime，不再写第二个循环实现。
 
 ### H.2 SDK 采用/不采用清单
 
@@ -289,15 +289,15 @@ Skopos 注册为 openjiuwen agent，装配四类检索能力：以文搜视频�
 | `Todo*` / `Subagent` | **评估** | P0–P6 骨架固定，暂不需要自由 todo；Subagent 可作为 Verifier/第二意见候选，与 FR-030/031 一起澄清 |
 | `Web*` | **不采用（当前）** | 外部检索需要域名白名单、引用规则与合规审查；当前没有该数据面 |
 
-### H.3 Harness 组件（规划）
+### H.3 Harness 组件（已实现）
 
 ```
 API/CLI → PanoptesHarness
             ├─ RoleRegistry        TOOL_SPECS + ROLE_TOOLS（Opsis / Skopos / Aletheia / Noesis / assistant）
-            ├─ ToolRuntime         平台只读工具 + L0/L4 零 token 工具 + 检索工具
-            ├─ Policy              租户/用户收窄；读/写分类；写操作需审批；越权拒绝并审计
-            ├─ SessionStore        会话/任务级 session、上下文窗口、跨轮记忆
-            ├─ RunLog              agent_runs / agent_steps / agent_decisions（DB）
+            ├─ ToolRuntime         平台只读工具 + L0 零 token 工具 + 检索工具契约
+            ├─ Policy              租户/用户收窄；读/写分类；写操作拒绝并留痕
+            ├─ SessionStore        SessionKey + 上下文窗口/截断（跨轮记忆仍待做）
+            ├─ RunLog              agent_runs / agent_steps / agent_decisions（DB v3 + JSONL）
             ├─ Budget              max_iterations / max_tool_calls / token / timeout / 成本归属
             └─ Fallback            失败/超时/空回答 → 确定性路径 + engine_path 如实记录
 ```

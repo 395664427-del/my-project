@@ -54,25 +54,31 @@ POST /api/v1/tasks
 
 ## 4. Agent 运行时（当前真实状态）
 
-已实现（对话助手）：
+已实现：
 
-- `ReActAgent` + `Runner` + `tool()`；每次运行唯一 tool card id / session id，`finally` 清理。
-- 8 个只读平台工具：上下文、任务状态/事件/报告、视频/任务/场景包列表、证据帧 OCR/VQA。
-- 工具白名单 `TOOL_SPECS` / `ROLE_TOOLS["assistant"]`；无写工具、无 bash/filesystem/web。
-- 证据帧工具：仅本任务 `frames/`、拒绝路径穿越、按 tenant/user/task 收窄、返回“单帧观察不是结论”。
-- 回退：SDK 不可用/失败/空回答 → 单次回答，带 `engine` 与 `fallback_reason`。
-- 上限：`agent_max_iterations`、超时、并发信号量。
-- 台账：对话回复带 tool trace、耗时、token；任务本身的调用仍在 `llm_calls`。
+- **Harness 层** `src/panoptes/platform/harness/`：`ToolSpec` 目录、`ROLE_TOOLS`、`RoleRegistry`、
+  `ToolPolicy`（角色×租户/用户、写操作拒绝）、`HarnessBudget`（迭代/工具/墙钟/token）、
+  `SessionKey/ContextWindow`、`DbRunLog`/`JsonlRunLog`、通用 `HarnessRuntime`。
+- 对话助手：8 个只读平台工具（含证据帧 OCR/VQA）；工具 vs 写操作边界由策略层执行，
+  不再只靠提示词。
+- **Opsis P2**：每任务一次批量 ReAct 裁决（`get_p2_evidence` / `get_l0_signals` /
+  `get_pack_policy` / `get_budget_state`），模型只能在 `allowed_decisions` 内选择；
+  越界/缺证据/解析失败逐候选回退 `_decide` 规则。
+- 运行记录：`agent_runs / agent_steps / agent_decisions`（DB v3）；引擎写
+  `agent_run.jsonl`，平台在成功/失败/取消路径导入。
+- 回退：SDK 不可用/失败/超时/空回答 → 确定性裁决或单次回答，带 `engine_path` 与原因。
+- 上限：`agent_max_iterations`、工具调用数、墙钟、并发信号量；模型未返回用量时
+  `usage_available=false`，不以 0 冒充。
 
-**未实现（spec 002 M2 主体）**：
+**未实现（仍属 M2 主体）**：
 
-- Opsis/Skopos 的 P0–P6 **阶段内 ReAct** 决策；当前分析仍是确定性管线。
-- 持久化 `agent_runs / agent_steps / agent_decisions`。
-- 角色注册表（Opsis/Skopos/Aletheia/Noesis）与按角色的工具/模型策略。
-- 跨轮上下文引擎、任务规划（`TaskPlanningRail` / 长任务 loop）。
-- 场景包作为 agent “技能包”的动态加载；当前场景包只供确定性管线使用。
+- P0/P1/P3/P4/P5 的阶段内 agent 裁决（当前仍为确定性规则）。
+- Skopos 检索数据面（spec 004）；当前只装配工具契约，统一返回 `service_unavailable`。
+- Aletheia/Noesis 的复核执行（只装配只读证据/报告工具）。
+- 跨轮上下文引擎、任务规划（`TaskPlanningRail` / 长任务 loop）、场景包作为 agent 技能包动态加载。
 
-因此：**不能把当前系统称为“视频分析已由 agent 全链路调度”**。
+因此：**不能说“视频分析已由 agent 全链路调度”**；可以说“对话与 P2 裁决由 agent 执行，
+其余阶段是确定性管线，且决策/运行记录可审计”。
 
 ## 5. 多租户与安全边界
 

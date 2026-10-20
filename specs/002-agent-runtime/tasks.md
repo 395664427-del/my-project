@@ -1,0 +1,69 @@
+# Tasks: openjiuwen Agent 运行时（Opsis · Skopos · 诚实契约）
+
+**Feature**: 002-agent-runtime · **Plan**: [plan.md](./plan.md) · **Spec**: [spec.md](./spec.md)
+
+> 约定：`[P]` 可并行；任务按依赖顺序排列。**状态以代码与测试为准**，不以勾选代替验证。
+>
+> 本轮结果（2026-10-20）：T001–T034 已落地；新增 harness/runlog/P2 测试后全量
+> **329 passed / 3 skipped**，覆盖率 74%，ruff 全绿。T035（真实种子集 agent 验收）
+> 与 T036（其余阶段决策）仍未完成——未完成前 M2 只能称“部分实现”。
+
+## Phase 1 · Harness 基础（FR-042/043/044/046/047）
+
+- [x] **T001** 建立 `src/panoptes/platform/harness/` 包，声明"只依赖标准库/SDK、不导入 DB/FastAPI"的边界。
+- [x] **T002** `specs.py`：`ToolSpec`（名称/描述/边界/成本类别/阶段/档位/幂等/写操作）与 `TOOL_SPECS`。
+- [x] **T003** `specs.py`：`ROLE_TOOLS` + `ROLE_META`（assistant / opsis / skopos / aletheia / noesis），装配表可枚举。
+- [x] **T004** `registry.py`：`RoleRegistry` 校验"ROLE_TOOLS ⊆ TOOL_SPECS"，提供快照与角色存在性检查。
+- [x] **T005** `policy.py`：角色×工具白名单、租户/用户必填、写工具拒绝、拒绝留痕回调。
+- [x] **T006** `budget.py`：迭代数、工具调用数、token、墙钟超时；`usage_available` 如实标记。
+- [x] **T007** `context.py`：`SessionKey(tenant,user,conversation|task)`、历史窗口与字符截断。
+- [x] **T008** 单测：装配表完整性、零 token 边界文案、越权拒绝、预算、会话隔离。
+- [x] **T009** 迁移 `_LoopThread`/SDK 日志配置到 harness，避免两套事件循环。
+
+## Phase 2 · 运行记录（FR-039/045/048）
+
+- [x] **T010** DB v3 迁移：`agent_runs` / `agent_steps` / `agent_decisions`（SQLite + PG）。
+- [x] **T011** `repo`：导入/查询 run、step、decision；按角色统计 runs/ok/failed/最近错误。
+- [x] **T012** `harness/runlog.py`：`DbRunLog`（API 进程）与 `JsonlRunLog`（引擎子进程）。
+- [x] **T013** 运行记录只存摘要，不存 prompt/工具原文/凭证。
+- [x] **T014** `/api/agent/status` 返回角色工具表与 DB 计数（不泄露用户数据）。
+
+## Phase 3 · 对话助手迁移（FR-049/053）
+
+- [x] **T015** `agent_runtime.PanoptesAgentRuntime` 改用 `HarnessRuntime` 构造/执行循环。
+- [x] **T016** 平台工具经 `Policy` 包装，工具步骤写 `agent_steps`；越权返回结构化错误。
+- [x] **T017** 成功/超时/异常/空回答分别落 `agent_runs.status` 与 `failure_reason`。
+- [x] **T018** 保留既有 `answer_with_fallback` 语义；回退原因继续写入回复元信息。
+- [x] **T019** 扩展本地 mock 回环测试：断言 DB 中 run/step 存在且工具调用可回溯。
+
+## Phase 4 · Opsis P2 阶段内决策（FR-007/008/009/010/050）
+
+- [x] **T020** `pipeline/agent_stage.py`：候选证据打包、ReAct 决策、JSON 解析与逐项校验。
+- [x] **T021** P2 决策工具：`get_p2_evidence` / `get_pack_policy` / `get_budget_state`（零 token）。
+- [x] **T022** `p2_focus.run` 增加决策 hook；hook 只能改 `decision/reason`，不得改触发器或档位。
+- [x] **T023** 校验失败/超时/SDK 缺失 → 逐候选回退 `default_decision`，记录原因。
+- [x] **T024** agent 调用计入 `BudgetLedger`；预算不足时不发起。
+- [x] **T025** 引擎写 `agent_run.jsonl`；任务结束（含失败/取消）导入 DB。
+- [x] **T026** CLI `--agent-decisions auto|off` 与 `--agent-log`；默认 auto。
+- [x] **T027** 决策记录含 stage/subject/decision/reason/triggers/from_tier/to_tier/evidence。
+- [x] **T028** 测试：合法裁决、越界裁决回退、解析失败回退、触发器保留、决策落库。
+
+## Phase 5 · Skopos / Aletheia / Noesis 装配（FR-036..038/051）
+
+- [x] **T029** Skopos 四类检索工具声明与装配；索引未接入时返回 `service_unavailable`。
+- [x] **T030** Aletheia/Noesis 只读工具声明（证据读取/报告事实），不注册写操作。
+- [x] **T031** 装配表在 `/api/agent/status` 可见，标注"装配完成 / 数据面待 004"。
+
+## Phase 6 · 验证与回写
+
+- [x] **T032** `ruff check src tests` 通过。
+- [x] **T033** 全量 `pytest tests` 通过（既有 308 项回归 + 新增 harness 用例）。
+- [x] **T034** 回写 `specs/002-agent-runtime/spec.md` 状态、`specs/README.md`、`docs/architecture.md`。
+- [ ] **T035** 真实种子集 5 段视频的 openjiuwen 路径验收（SC-001/002/003）——需可用网关与视频，本机未执行。
+- [ ] **T036** Opsis P0/P1/P3/P4/P5 阶段决策接入（本迭代只落 P2；其余仍为确定性规则）。
+
+## 依赖与边界
+
+- T010 依赖 T001；T015 依赖 T001–T014；T020 依赖 T001–T019；
+- T035/T036 不阻塞本轮交付，但**未完成前不得宣称 M2 全量完成**；
+- 阶段决策不新增 Gap 触发器、不改 P0–P6 顺序、不引入 DeepAgent 工具。

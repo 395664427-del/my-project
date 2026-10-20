@@ -286,7 +286,7 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 | DELETE | `/api/conversations/{id}` | → `{ok, conversation_id}`；删除会话及全部消息（任务保留在历史记录，不级联删除） |
 | POST | `/api/conversations/{id}/messages` | 发一条用户消息；带 `video_id` 时**同时创建任务** |
 | POST | `/api/conversations/{id}/messages/{mid}/answer` | 回答追问卡（处置 / 导出 / 上传引导） |
-| GET | `/api/agent/status` | 对话运行时自检：`runtime`（openjiuwen.ReActAgent / unavailable）、`mode`、`sdk_version`、工具清单、runs/ok/failed、最近失败；不返回密钥或用户数据 |
+| GET | `/api/agent/status` | 运行时自检：`runtime`（openjiuwen.ReActAgent / unavailable）、`mode`、`sdk_version`、`roles`（角色→工具规格与实现状态）、`runs_by_role`（仅当前 tenant+user）、runs/ok/failed、最近失败；不返回密钥或用户数据 |
 
 会话列表项：
 

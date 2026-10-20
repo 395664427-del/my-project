@@ -34,9 +34,10 @@ python web/tools/smoke.py
 ## 当前真实状态（不要夸大）
 
 - 003 平台后端：功能完整，云部署安全门已在本轮补齐（SSRF/登录限流/Cookie/子进程隔离/Compose 收口）。
-- 002 Agent 运行时：**部分实现**。已落地对话 ReAct（只读工具、工具轨迹、回退、证据帧 OCR/VQA）；
-  **未落地** Opsis/Skopos 阶段内 ReAct、`agent_runs/agent_steps/agent_decisions`、角色工具策略、
-  跨轮上下文引擎、任务规划。不要把确定性 P0–P6 管线说成“agent 调度”。
+- 002 Agent 运行时：**部分实现**。已落地 harness（`platform/harness/`：角色/工具规格/策略/预算/
+  会话/运行记录）、对话 ReAct、证据帧 OCR/VQA、Opsis **P2** 裁决与 `agent_runs/steps/decisions` 落库；
+  **未落地** P0/P1/P3–P6 阶段内 agent 裁决、Skopos 检索数据面（004）、跨轮上下文引擎、任务规划。
+  不要把确定性 P0–P6 管线说成“agent 全链路调度”。
 - 004 检索、006 评测：规格阶段。
 
 ## 提交前
