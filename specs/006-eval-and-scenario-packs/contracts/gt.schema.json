@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/006-eval-and-scenario-packs/contracts/gt.schema.json",
+  "title": "Panoptes GT 版本文件（gt_vN.yaml 的 JSON 形态）",
+  "type": "object",
+  "required": ["gt_version", "source", "videos", "metrics"],
+  "additionalProperties": true,
+  "properties": {
+    "gt_version": { "type": "string", "pattern": "^gt_v[0-9]+$" },
+    "supersedes": { "type": ["string", "null"] },
+    "ratified": { "type": ["string", "null"], "format": "date" },
+    "ratified_at": { "type": ["string", "null"], "format": "date-time" },
+    "status": { "enum": ["draft", "approved"] },
+    "source": { "type": "string", "minLength": 1 },
+    "revision_history": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Revision" }
+    },
+    "videos": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/GTVideo" }
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "enum": ["event_recall", "false_events_per_minute", "localization_hit_rate",
+                 "type_accuracy", "calls_per_minute", "tokens_per_minute",
+                 "end_to_end_latency_s", "near_miss_recall", "near_miss_false_per_minute"]
+      },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "Revision": {
+      "type": "object",
+      "required": ["date", "change"],
+      "additionalProperties": false,
+      "$comment": "v3+ 必须含 reason/evidence（FR-016）；gt_v2 为历史基线，允许缺少这两项，加载时标 legacy_gap。",
+      "properties": {
+        "date": { "type": "string", "format": "date" },
+        "change": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string", "minLength": 1 },
+        "by": { "type": "string" }
+      }
+    },
+    "GTEntry": {
+      "type": "object",
+      "required": ["label", "severity", "t_start", "t_end"],
+      "additionalProperties": true,
+      "properties": {
+        "gt_id": { "type": "string" },
+        "label": { "enum": ["collision", "near_miss", "event"] },
+        "event_type_id": { "type": "string" },
+        "primitive": {
+          "enum": ["contact", "fall", "stationary", "intrusion", "direction",
+                   "density", "object_appearance", "fire_water", "occlusion_change"]
+        },
+        "severity": { "enum": ["high", "medium", "low"] },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "t_contact_est": { "type": ["number", "null"], "minimum": 0 },
+        "note": { "type": "string" },
+        "revision_ref": { "type": "string" }
+      }
+    },
+    "GTVideo": {
+      "type": "object",
+      "required": ["file", "alias", "frames", "fps", "duration_s", "resolution"],
+      "additionalProperties": true,
+      "properties": {
+        "file": { "type": "string", "minLength": 1 },
+        "alias": { "type": "string", "minLength": 1 },
+        "frames": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "resolution": { "type": "string", "pattern": "^[0-9]+x[0-9]+$" },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/GTEntry" } },
+        "near_misses": { "type": "array", "items": { "$ref": "#/$defs/GTEntry" } },
+        "artifacts_warning": { "type": "array", "items": { "type": "string" } },
+        "control_role": { "type": "string" },
+        "revision_history": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Revision" }
+        }
+      }
+    }
+  }
+}

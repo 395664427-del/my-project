@@ -863,6 +863,30 @@
           "default": null,
           "title": "Duration Mismatch S"
         },
+        "capture_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capture Time"
+        },
+        "location_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Text"
+        },
         "has_audio": {
           "default": false,
           "title": "Has Audio",

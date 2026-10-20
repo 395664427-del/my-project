@@ -28,6 +28,9 @@
 | 场景包 | `traffic@1.0.0`（包 id + 版本） | `AnalysisPlan.pack_ref` |
 | 视频 | 文件名、`帧数`、`fps`、`分辨率`、`有效时长`（实测帧数口径） | `VideoProfile` |
 | 分析时间 / 模型 | 起止时间、`fast`/`strong` 模型标识 | `run_log.json`（`models`） |
+| 拍摄时间 / 地点 | 视频元数据有则显示；无则**显式写"未提供/未知"**，不得猜测 | `VideoProfile.capture_time/location_text`（可为空） |
+| 场景类型 / 摄像头视角 | 从模型连续/窗口描述取词（如"高速/车道/行车记录仪"），标注"未独立核验"；无法判定则写"未判定" | `Event.rationale` / `evidence.model_quotes` |
+| 环境与天气 | 只写证据中出现的道路/天气词；未出现则写"未提供" | `Event.rationale` / `evidence.model_quotes` |
 | 提示词版本 | `v-sweep@1.0 / v-gap@1.0 / v-track@1.0` | `run_log.json.prompt_versions_used`（FR-037） |
 | 运行标识 | `run_id` + `video_id` | `run_log.json` |
 
@@ -37,7 +40,9 @@
 
 **必含内容**
 1. 结论句：检出的事件级/险情级数量（两级分开表述，宪法「评测契约」），整体置信度（高/中/低，取事件置信度的保守口径并注明依据）。
-2. 一句话时间线（按时间顺序罗列「时刻 + 类型 + 位置锚定」）。
+2. **场景概述**：场景类型（道路交通/未判定）、判断依据（模型描述，未独立核验）、摄像头视角、环境与天气；地点与拍摄时间未知时必须显式写出。
+3. **综合判断**：在事件类型与 L4 测量之外，给出可读的定性结论（疑似碰撞/交通事故、疑似险情或未检出）；模型描述出现碰撞线索但 L4 未收口时，只能写"疑似"，并注明冲突。
+4. 一句话时间线（按时间顺序罗列「时刻 + 类型 + 位置锚定」）。
 3. **对照与有效性的明确声明**（宪法 V/VI，不可省）：
    - 若**检出**：给出所用档位配置的阳性对照有效性证据（`ControlWindowResult.validity.positive_control`，如"该配置在已知阳性段 `car_into_truck_hood.mp4` 上检出"）。
    - 若**未检出**：必须同时给出 ① 假阳率基线（`false_positive_baseline`，含分子/分母，附"分母小"的局限说明）；② 配置有效性证明；③ 明确表述"未检出 ≠ 不存在"。
@@ -66,14 +71,16 @@
 
 | # | 条目 | 必含内容 | 数据来源 |
 |---|------|---------|---------|
-| 1 | 事件要素 | 类型（中英）、严重度、区间、`t_contact_est`、置信度、是否建议人工复核 | `Event` |
-| 2 | 涉事实体 | 每个实体的锚定描述（中/英）、角色标签、出现区间；标注 `anchor_consistent=false` 者 | `Event.entities[]`（FR-032） |
-| 3 | 连续过程描述 | V-track 单次调用给出的"全程一句话传记"（原文引用），注明帧数与 fps | `Evidence.model_quotes[]` + `run_log.json`（FR-024） |
-| 4 | 定量测量 | 方法名、三类通道是否运行、位移曲线（图 + 关键数值）、间隙-时间曲线（图 + `gap_px_end`）、`impact_detected` / `gap_zeroed`、`verdict`、所用阈值与其场景包出处 | `Evidence.measurement`（FR-027/028） |
-| 5 | AR 标注帧 | 接触/险情时刻的标注帧（内嵌图），帧内已烧录绝对时间戳 | `Evidence.frames[]` + `video_annotated.mp4` |
-| 6 | 判定理由 | `rationale` 原文 | `Event.rationale` |
-| 7 | 矛盾与局限 | `contradictions[]`（并列展示冲突双方，注明采信规则与采信结果）、`limitations[]` 逐条展开 | `Event.contradictions/limitations`（FR-023/029、宪法 I） |
-| 8 | 处置指引 | `guidance_zh/guidance_en`（按 `--lang` 选取） | `Event.guidance_*`（FR-052） |
+| 1 | 时间与地点 | 区间、`t_contact_est`、置信度；画面位置（实体锚定描述）+ "具体地理位置未知"（无 GPS 元数据时） | `Event` + `Entity.desc` + `VideoProfile.location_text` |
+| 2 | 场景描述 | 连续观察（P3）与窗口观察（P2）分列；模型原文，标注来源；不得把窗口描述冒充连续描述 | `Event.rationale` 的 `连续过程/窗口动态` 段 |
+| 3 | 周边情况 | 涉事目标（锚定描述）；窗口描述中的周边动态；其余未覆盖项显式写"未完整覆盖" | `Event.entities[]` + `Event.rationale` |
+| 4 | 定性分析 | 疑似/已确认、事件/险情、是否出现碰撞线索、与 L4 结论的差异、冲突并列 | `Event.state/label` + `Event.contradictions` |
+| 5 | 定量分析 | 方法名、测量结论、`impact_detected`、`gap_px_end`、测量置信度；无测量时写"只能疑似" | `Evidence.measurement`（FR-027/028） |
+| 6 | 涉事实体 | 每个实体的锚定描述（中/英）、角色标签、出现区间；标注 `anchor_consistent=false` 者 | `Event.entities[]`（FR-032） |
+| 7 | AR 标注帧 | 接触/险情时刻的标注帧（内嵌图），帧内已烧录绝对时间戳 | `Evidence.frames[]` + `video_annotated.mp4` |
+| 8 | 判定理由 | `rationale` 原文（作为原始记录，不替代上面的结构化叙述） | `Event.rationale` |
+| 9 | 矛盾与局限 | `contradictions[]`（并列展示冲突双方，注明采信规则与采信结果）、`limitations[]` 逐条展开 | `Event.contradictions/limitations`（FR-023/029、宪法 I） |
+| 10 | 处置指引 | `guidance_zh/guidance_en`（按 `--lang` 选取） | `Event.guidance_*`（FR-052） |
 
 **对齐规则**
 - 条目 4 的曲线图必须随数据落盘（Markdown 用相对路径图片、HTML 内嵌），图与 `dx_series`/`gap_series` 数值同源可复核。

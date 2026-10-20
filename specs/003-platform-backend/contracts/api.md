@@ -7,12 +7,20 @@
 US3 API Key（FR-009…012）、US4 双语与语言协商（FR-032…035）、US5 受权媒体（FR-036…039）、
 US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 §7）对应 FR-045/046 的运营面。
 
+> **007 增量（以 007 契约为准）**：用户级内容隔离、游客一次性令牌、多模型档案/多模态门禁、逐笔 token 台账新增端点见
+> [`../../007-accounts-and-model-profiles/contracts/api.md`](../../007-accounts-and-model-profiles/contracts/api.md)。
+> 007 将 §2/§6 的"租户隔离"收紧为"用户隔离"（同租户成员也互不可见），并把 §7 的单份配置改为多档案。
+>
+> **v1 稳定面（2026-10-20 收口）**：`/api/...` 是 web 别名；对外集成使用等价的 `/api/v1/...`（同一处理器，
+> 响应带 `X-Panoptes-Api-Version: 1`）。版本化、冻结字段、幂等、紧凑进度、用量、媒体 token、健康端点见
+> [`api-v1.md`](api-v1.md)。本文件继续是 `/api` 的完整端点真值，**不因 v1 别名改变**。
+
 ## 0. 通用约定
 
 - **基址**：所有端点在站点根 `/api/...` 下。后端同时把 `web/` 作为静态站点挂在 `/web/`，`/` 302 → `/web/index.html`。
 - **认证**：`Authorization: Bearer <jwt>`，或浏览器同源 Cookie `panoptes_session`（HttpOnly, SameSite=Lax, Path=/）。
   浏览器发起的**状态变更请求**（POST/PUT/PATCH/DELETE）必须带 `X-Panoptes-Client: web`（简单 CSRF 防护）。
-- **API Key 认证**：`Authorization: Bearer pk_<...>`，与用户令牌适用同一套租户隔离、配额与限流。
+- **API Key 认证**：`Authorization: Bearer pk_<...>`，与用户令牌适用同一套用户级内容隔离、配额与限流（007 起隔离单元从租户收紧到用户）。
 - **语言协商**：`?lang=` > `Accept-Language` > 用户默认语言 > 租户默认语言 > 平台默认（`zh`）。
   响应体固定回带 `lang`（实际所用语言）；请求了不支持的语种时回落并明示（诚实降级）。
 - **错误结构**（FR-042）：
@@ -57,13 +65,23 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 | POST | `/api/tasks` | `{video_id, concern?, pack?, strictness?, mode?, lang?}` → 202 `{task:{id, status, …}}` |
 | GET | `/api/tasks` | `{tasks:[摘要…], notes, generated_at}` —— **与预览数据面同形状** |
 | GET | `/api/tasks/{id}` | 任务详情 —— **与预览数据面同形状**，另加 `platform:{…}` 块 |
+| DELETE | `/api/tasks/{id}` | → `{ok, task_id, artifacts_removed, note_zh, note_en}`；删除历史记录与产物（见 §3.1） |
 | POST | `/api/tasks/{id}/cancel` | → `{ok, status}`（排队中→已取消；运行中→请求中止，FR-019） |
 | GET | `/api/tasks/{id}/artifact/{name}` | 产物下载：`report.md` / `report.html` / `events.json` / `player_package.json` / `video_annotated.mp4` / `contact_sheet.jpg` / `run_log.json` |
 | GET | `/api/media/{task_id}` | 原始视频流（**支持 Range**，逐帧与跳时刻的硬前提） |
 | GET | `/api/media/{task_id}/frames/{name}` | 证据帧 |
 
-**`mode`**：`scan`（P0+L0，零 token、不需要模型凭证）/ `analyze`（全流程，需要模型凭证）。默认 `scan`。
+**`mode`**：`scan`（P0+L0，零 token、不需要模型凭证）/ `analyze`（全流程，需要模型凭证）。**未指定时**：模型已配置且通过多模态测试 → `analyze`；否则回落 `scan`（零 token）。显式请求 `analyze` 但模型不可用 → 422 `model_not_configured` / `model_not_verified`，不静默降级。
 **`status`**：`queued` / `running` / `succeeded` / `failed` / `canceled`（生命周期，DB 真值）。
+
+### 3.1 删除历史任务（FR-039）
+
+- 仅任务所有者可删；跨租户/跨用户一律 404（与不存在不可区分）。
+- `queued` / `running` → 409 `task_active`（`{task_status}`）：先取消，等终态后再删；禁止边跑边删。
+- 删除后：`GET /api/tasks/{id}`、`/api/media/{id}`、`/api/tasks/{id}/artifact/*`、`/calls`、`/export/evidence`、`/rerun` 全部 404；列表不再返回该任务。
+- 同步清理：进度 JSONL、任务运行目录（报告 / 证据帧 / 标注视频 / 台账）、`llm_calls`、`event_dispositions`、`report_appends`。
+- **不删**原始视频（它属于资料库，可能被其它任务引用）与审计条目（追加式）；任务行保留 `deleted_at` 墓碑用于隔离/审计追溯。
+- 对话轮次引用已删任务时，读取返回"任务记录已不存在"，不再展开管线/事件卡。
 摘要里的 `status`（`completed|partial|l0_only|failed`）是**产物口径**，与之并列而非替代。
 
 **详情额外块**（平台自有，预览数据面没有）：
@@ -71,7 +89,12 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 "platform": {
   "status": "running", "mode": "analyze", "created_at": "…", "started_at": "…", "ended_at": null,
   "error": "", "exit_code": null, "owner": "jamespang", "tenant": "…",
-  "progress": {"stage": "P2", "stages": {"P0":"done","P1":"done","P2":"running"}, "note": ""},
+  "progress": {"stage": "P2", "stages": {"P0":"done","P1":"done","P2":"running"}, "note": "",
+               "events": [{"stage": "P1", "state": "done", "ts": 1760000000.0,
+                           "duration_s": 12.3, "facts": {"windows": 3, "candidates": 1}}],
+               "stage_started": {"P1": 1759999980.0}, "stage_ended": {"P1": 1760000000.0}},
+  "usage": {"calls": 8, "cached": 1, "input_tokens": 12000, "output_tokens": 800, "source": "ledger"},
+  "stage_usage": {"P1": {"calls": 6, "cached": 1, "input_tokens": 9000, "output_tokens": 600}},
   "model": {"source": "user|system|local", "fast": "deepseek-v4.1-flash", "strong": "glm-5.3-flash", "label": "火山方舟"}
 }
 ```
@@ -121,6 +144,8 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 ```
 
 内置预设：`huoshan`（火山方舟，含 `deepseek-v4.1-flash` 快 / `glm-5.3-flash` 强）、
+`huoshan-gateway`（本部署的火山云专属网关，base_url 为
+`https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1`）、
 `kimi-code`（Kimi Code CLI 托管后端，`kimi-for-coding` 等）、`deepseek`、`zhipu`、
 `dashscope`、`custom`（自定义 OpenAI 兼容，base_url 由用户填）。预设只提供**默认值**，均可覆盖。
 
@@ -244,3 +269,154 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 `adminGetModel/adminSaveModel/adminImportLocal/adminTestModel`、
 `adminListUsers/adminCreateUser/adminUpdateUser/adminListTenants/adminUpdateTenant/adminGetSettings/adminSaveSettings/adminAudit`、
 以及既有的 `listTasks/getTask/listPacks/getObservability/mediaUrl/framesBase/banner/statusLabel`。
+
+## 9. 对话式主控台与事件闭环（005 S2–S8）
+
+> 本节是 005 原型落地时**新增**的后端契约。原则与 §0 一致：所有资源查询把 `tenant_id` 写进 SQL；
+> 会话还额外按 `user_id` 收窄（个人工作台，同租户同事之间也不可见）；跨租户/跨用户一律 404。
+
+### 9.1 会话与消息
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/conversations` | 当前用户的会话列表（`today/yesterday` 分组由前端做） |
+| POST | `/api/conversations` | 新建会话；`{"title":"…"}` 可空 |
+| GET | `/api/conversations/{id}` | 会话 + **已展开**的消息序列（含产出卡） |
+| PATCH | `/api/conversations/{id}` | `{"title"?, "archived"?}` |
+| DELETE | `/api/conversations/{id}` | → `{ok, conversation_id}`；删除会话及全部消息（任务保留在历史记录，不级联删除） |
+| POST | `/api/conversations/{id}/messages` | 发一条用户消息；带 `video_id` 时**同时创建任务** |
+| POST | `/api/conversations/{id}/messages/{mid}/answer` | 回答追问卡（处置 / 导出 / 上传引导） |
+| GET | `/api/agent/status` | 对话运行时自检：`runtime`（openjiuwen.ReActAgent / unavailable）、`mode`、`sdk_version`、工具清单、runs/ok/failed、最近失败；不返回密钥或用户数据 |
+
+会话列表项：
+
+```json
+{"id":"c_…","title":"检查有没有追尾碰撞","created_at":"…","updated_at":"…",
+ "task_id":"task_…","task_status":"running","preview":"…"}
+```
+
+发消息请求：
+
+```json
+{"text":"检查有没有追尾碰撞","video_id":"v_…（可空）",
+ "mode":"scan|analyze","pack":"traffic","strictness":"normal",
+ "model_profile_id":"mp_…（可空；带视频时用于分析，不带视频时用于自由对话）",
+ "context":{"task_id":"task_…（可空）","event_id":"evt_…（可空）"}}
+```
+
+- `video_id` 非空：创建任务（与 `POST /api/tasks` 同一套校验：模型配置、配额、场景包；`mode` 缺省规则也一致），
+  返回 `{"conversation":…, "messages":[用户消息, 展开的 assistant 消息…], "task_id":"…"}`；
+  首条消息自动成为会话标题。
+- `video_id` 为空：**不创建任务**。
+  - **确定性动作不经过模型**：`context.task_id` + "导出/export" → `export` 卡；+ "复核/误报/review"
+    → `ask` 卡（处置选项，带 `event_id`：上下文给了就用，只有一个事件时用那个）；问结果/总结/报告
+    → 任务摘要 + 管线卡 + 候选事件表。
+  - **自由提问/进度/事件/报告**交给 openjiuwen `ReActAgent`（`model_profile_id` 缺省 = 用户默认档案
+    → 系统默认档案）：agent 自行调用平台只读工具（`get_task_status` / `get_task_events` /
+    `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`），把工具观测交回
+    模型后作答。`payload.chat = {engine, model, source, input_tokens, output_tokens, latency_ms,
+    tool_trace, fallback_reason}`；`engine = "openjiuwen.ReActAgent"` 时 `tool_trace` 是真实的
+    工具名/耗时/结果摘要，界面据此展示 Agent 轨迹。
+  - 进度/结果类问题有**工具守卫**：agent 必须实际调用 `get_task_status` / `get_task_events`，
+    否则回退确定性的管线卡/事件表（数字只来自任务产物）。
+  - SDK 不可用/运行失败/超时 → 回退单次模型回答，`engine = "chat.completion"` 且
+    `fallback_reason` 如实标注；没有可用模型 → `chat_no_model` 文案。都不会创建任务，也不会
+    把回退冒充成 agent 成功。
+  - 没有上下文且文本含分析意图（视频对象 + 动作，如"分析这段监控视频"）→ 回答后再附 `ask` 卡
+    （上传视频 / 从资料库选择）；纯问候/闲聊不弹该卡。
+
+`GET /api/conversations/{id}` 的 `messages` 是**读取时展开**的：
+
+| `kind` | 说明 |
+|---|---|
+| `attachment` / `text` | 用户消息；`payload.attachments[]` 含视频名/时长/大小 |
+| `turn-ack` | 一次分析回合的确认语 + `payload.cards[]` 中的 `pipeline` 卡 |
+| `turn-result` | 完成/失败结果语 + `event` 卡（每事件一张）+ `table` 卡（候选事件对比） |
+| `reply` | 无任务的回复：确定性动作（ask / export / 摘要）或模型自由回答（`payload.chat` 标注模型与用量） |
+
+消息文本同时给出 `payload.i18n = {zh,en}`（读取时按请求语言生成 `text`，但界面切语言仍能取到另一版）。
+
+### 9.2 产出卡形状（前端只渲染，不计算）
+
+```json
+// pipeline
+{"type":"pipeline","task_id":"…","status":"queued|running|succeeded|failed|canceled",
+ "stages":[{"key":"P0","state":"done","duration_s":0.9,"parallel":false,"note":""}, …7 项],
+ "percent":42,"stage":"P3","queue_position":0,
+ "cost":{"calls":12,"input_tokens":34000,"output_tokens":2100,"calls_budget":30},
+ "model":{"source":"system","label":"系统默认"},"text_lang":"zh","href":"analysis.html?id=…"}
+
+// event
+{"type":"event","task_id":"…","event_id":"evt_001","name_zh":"碰撞","name_en":"Collision",
+ "severity":"high","label":"event","window":"00:03.10–00:05.40","confidence":0.9,
+ "state":"suspected","text_lang":"zh","rationale":"模型原话…",
+ "guidance_zh":"…","guidance_en":"…","limitations":["…"],
+ "entities":[{"role":"目标1","desc":"白色轿车"}],
+ "frames":["frames/f_0003_10s.jpg"],
+ "measurement":{"method":"template_match","verdict":"collision","gap_px_end":12.5,"confidence":0.9},
+ "evidence_complete":true,"suspected":true,"reportable":true,"non_reportable":false,
+ "action":{"zh":"建议人工复核","en":"Human review recommended","done":false},
+ "disposition":{"action":"review"},"href":"analysis.html?id=…&event=evt_001"}
+
+// table
+{"type":"table","task_id":"…","title_zh":"候选事件对比","title_en":"Candidate events",
+ "columns":[{"key":"name","label_zh":"事件","label_en":"Event","align":"left","sort":"text"}, …],
+ "rows":[{"event_id":"evt_001","name_zh":"碰撞","name_en":"Collision","window":"…",
+          "severity":"high","confidence":0.9,"action_zh":"建议人工复核","action_en":"…",
+          "href":"analysis.html?id=…"}],
+ "sample":false,"text_lang":"zh"}
+
+// ask
+{"type":"ask","task_id":"…","event_id":"evt_001（处置类才有）",
+ "question_zh":"要登记哪种处置结论？","question_en":"…",
+ "options":[{"id":"review","label_zh":"建议人工复核","label_en":"…"}, …]}
+
+// export
+{"type":"export","task_id":"…","href":"/api/tasks/{id}/export/evidence"}
+```
+
+### 9.3 事件、处置、报告追加、证据导出
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/events` | 当前租户跨任务事件（最多 80 个任务）；每条带 `task_id/task_created_at/video_name/task_mode` 与处置状态 |
+| POST | `/api/tasks/{task_id}/events/{event_id}/disposition` | `{"action":"review|false_positive|reviewed","note":"…"}`；写审计，不改原始分析 |
+| POST | `/api/tasks/{task_id}/report/append` | `{"kind":"table","title":"…","payload":{columns,rows}}`；**幂等**（同内容重复并入返回已有记录） |
+| GET | `/api/tasks/{task_id}/export/evidence` | `application/zip`：`player_package.json / report.md / events.json / run_log.json / video_annotated.mp4 / contact_sheet.jpg / frames/*`（不存在的产物不打包） |
+| POST | `/api/tasks/{task_id}/rerun` | 按原视频/场景包/模式重新提交；返回 202 + 新任务 |
+
+`GET /api/tasks/{id}` 的详情新增两个平台字段（引擎产物里没有）：
+
+```json
+{"dispositions":[{"event_id":"evt_001","action":"review","note":"…","actor":"jamespang","updated_at":"…"}],
+ "report_additions":[{"id":"ra_…","kind":"table","title":"候选事件对比","payload":{…},"created_by":"…"}]}
+```
+
+### 9.4 场景包启停（租户级）
+
+`GET /api/packs` 每个包新增：
+
+```json
+{"event_types":[{"id":"collision","name_zh":"碰撞","name_en":"Collision",
+                 "severity":"high","guidance_zh":"…","guidance_en":"…","enabled":true}, …],
+ "enabled_types":["collision","near_miss"],"has_override":true,
+ "override_meta":{"updated_at":"…","updated_by":"jamespang"},
+ "params":[{"key":"focus_fps","value":13,"unit":"","editable":false,"source":"engine threshold"}, …]}
+```
+
+响应级：`{"packs":[…],"can_write":true,"audit":[{"ts":"…","actor":"…","detail":"enabled_types=…"}],"notes":[…]}`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| PATCH | `/api/packs/{pack}` | `{"enabled_types":["collision", …]}`；仅 `tenant_admin` / `platform_admin` |
+
+校验：空列表、未知事件类型一律 400（**不静默忽略**——用户会以为已经关掉）。
+生效方式：任务执行器把租户配置写成 `pack_overrides.json`，经 `panoptes.cli --pack-overrides` 注入；
+引擎 `scenario.loader.apply_overrides()` 返回**新对象**（不改引擎常量，同进程可服务多个租户）。
+启停只影响**新提交**任务；进行中的任务保持提交时的配置。
+
+### 9.5 语言协商（FR-048 修正）
+
+`?lang=` > 用户设置 > 租户默认 > `Accept-Language` > 平台默认。
+浏览器语言是**最后的回落**：中文部署里英文系统的浏览器第一次进入不应把界面抢成英文。
+前端切换语言时把偏好写回账户（`PATCH /api/auth/prefs`），同名用户下次进入仍是所选语言。

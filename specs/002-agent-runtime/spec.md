@@ -4,7 +4,16 @@
 
 **Created**: 2026-10-19
 
-**Status**: Draft
+**Status**: Draft（Opsis/Skopos 阶段内 ReAct **未实现**；Harness 层已补充设计）
+
+> 实现状态（2026-10-20）：平台的**对话助手**已使用 openjiuwen `ReActAgent`
+> （`src/panoptes/platform/agent_runtime.py`，只读平台工具循环 + 证据帧 OCR/VQA 工具），
+> 但它不属于本 spec 的 Opsis/Skopos P0–P6 阶段内决策，不能据此宣称 M2 完成。
+> 分析仍走确定性 P0–P6 管线；任务页已把阶段事实、预算决策与真实调用台账做成
+> 「执行过程」实时时间线。
+> 本 spec 新增 **Harness 层**（§Harness，FR-042..FR-053），明确"ReActAgent 做循环、
+> Panoptes harness 做角色/工具/策略/session/runlog/预算"，并明确**不照搬** openjiuwen
+> `DeepAgent` 的 bash/filesystem/web/workspace 工具。
 
 **Input**: 设计文档 §9 里程碑 M2（openjiuwen agent 化）+ §3 Agent 层 + §4 P0-P6 决策点
 
@@ -247,6 +256,118 @@ Skopos 注册为 openjiuwen agent，装配四类检索能力：以文搜视频�
 - **SC-010（可观测）**: 单条运行记录即可回答"哪一档模型 / 哪些工具与成本 / 各阶段耗时 / 终态"四问；其与报告"参数与成本"的一致率 100%。
 - **SC-011（双语，宪法 IV 验收门）**: 事件 JSON 双语字段与报告语言版本完备率 100%，缺翻 0 例。
 - **SC-012（决策留痕）**: 每阶段决策点的决策记录覆盖率 100%（全部运行全量校验，或按约定抽样且 0 漏项）。
+
+## Harness 层（openjiuwen SDK 适配，2026-10-20 补充）
+
+> 术语澄清：本节说的 **harness** 是 Panoptes 在 openjiuwen 核心循环外面的**平台适配层**，
+> **不是** `openjiuwen.harness.DeepAgent` 的照搬。SDK 的 DeepAgent harness 面向编码/通用
+> agent（bash、filesystem、web、workspace、skills、subagents）；把它整体挂到多租户视频
+> 分析平台上，等于把任意文件/命令执行暴露给模型，和本 spec 的工具边界冲突。
+
+### H.1 结论：ReActAgent 做循环，Panoptes harness 做约束
+
+- **循环本体**：`openjiuwen.core.single_agent.agents.react_agent.ReActAgent`
+  （`AgentCard` + `ReActAgentConfig` + `Runner` + `tool()`，已在对话助手上验证）。
+- **平台 harness**：规划为 `src/panoptes/platform/harness/`，负责角色、工具规格、策略、
+  会话、运行记录、预算/停止条件、回退与可观测；当前 `platform/agent_runtime.py` 是它的
+  **最小实现**（仅对话助手：7 个只读平台工具 + 工具轨迹 + 回退）。Opsis/Skopos 接入时
+  在同一 harness 上装配，不再写第二个 runtime。
+
+### H.2 SDK 采用/不采用清单
+
+| SDK 能力 | 决定 | 理由 |
+|---|---|---|
+| `ReActAgent` / `AgentCard` / `Runner` / `tool()` | **采用** | 已验证的 Reason→Act→Observe 循环；CityGuard 参考实现同源 |
+| `Session` / `ContextEngine` / context processors | **选择性采用** | 当前每次运行新建独立 session；多轮只回放历史。若采用，必须验证无 workspace/文件依赖、按会话/任务隔离 |
+| `SessionRail` / `MemoryRail` / `TrajectoryRail` / `TaskMemoryRail` | **评估后采用** | 只在能用平台 DB/对象存储持久化、且不引入 workspace 假设时接入；否则自研 run/decision 记录 |
+| `TaskPlanningRail` / `task_loop` | **Opsis 长任务评估** | P0-P6 阶段骨架固定，任务循环是否值得引入需在 plan 阶段用真实长视频验证 |
+| `SecurityRail` | **不单独采用** | 它只注入安全提示词，不执行工具白名单/租户隔离；策略必须由 harness 自己实现 |
+| `DeepAgent` / `bash` / `filesystem` / `code` / `web` / `workspace` / `skills` | **不采用** | 平台不需要任意文件/命令执行；多租户下是越权与注入面。工具必须来自 `TOOL_SPECS` 白名单 |
+| `VisionModelConfig` / `ImageOCRTool` / `VisualQuestionAnsweringTool` | **有条件采用** | 仅作为**证据帧** OCR/VQA 的 assistant 工具（`inspect_evidence_frame`）：凭证来自用户档案、只读、按 `tenant_id + user_id + task_id` 收窄；不进入 P0–P6 判定链，不替代 L4 测量 |
+| `VideoUnderstandingTool` | **默认不采用** | 整段视频 base64/URL 直问会绕开抽帧、窗口、预算、缓存与证据链；未来若做"整片第二意见"，必须显式开关、独立预算并标注"非事故结论" |
+| `AudioTranscriptionTool` / `AudioQuestionAnsweringTool` / `AudioMetadataTool` | **Phase 3 评估** | 声学信号（警笛、鸣笛、碰撞声、现场人声）是视频分析的有价值补充层；当前没有音轨抽取/音频模型档案/预算条目，不伪造能力 |
+| `Todo*` / `Subagent` | **评估** | P0–P6 骨架固定，暂不需要自由 todo；Subagent 可作为 Verifier/第二意见候选，与 FR-030/031 一起澄清 |
+| `Web*` | **不采用（当前）** | 外部检索需要域名白名单、引用规则与合规审查；当前没有该数据面 |
+
+### H.3 Harness 组件（规划）
+
+```
+API/CLI → PanoptesHarness
+            ├─ RoleRegistry        TOOL_SPECS + ROLE_TOOLS（Opsis / Skopos / Aletheia / Noesis / assistant）
+            ├─ ToolRuntime         平台只读工具 + L0/L4 零 token 工具 + 检索工具
+            ├─ Policy              租户/用户收窄；读/写分类；写操作需审批；越权拒绝并审计
+            ├─ SessionStore        会话/任务级 session、上下文窗口、跨轮记忆
+            ├─ RunLog              agent_runs / agent_steps / agent_decisions（DB）
+            ├─ Budget              max_iterations / max_tool_calls / token / timeout / 成本归属
+            └─ Fallback            失败/超时/空回答 → 确定性路径 + engine_path 如实记录
+```
+
+### H.4 新增功能需求
+
+- **FR-042**: 平台 MUST 提供独立 harness 层，统一构造 `ReActAgent`、装配工具、执行策略、
+  记录运行；MUST NOT 把 `openjiuwen.harness.DeepAgent` 或 `bash/filesystem/code/web/workspace`
+  工具直接暴露给平台模型。工具来源 MUST 是 `TOOL_SPECS` 白名单。
+- **FR-043**: `TOOL_SPECS` 的每一项 MUST 声明：名称、面向模型的描述、**边界**、成本类别
+  （零 token / 模型型）、所属阶段（P0-P6）与档位（L0-L4）、是否幂等、是否写操作。
+  未声明项 MUST NOT 出现在任何 `ROLE_TOOLS` 中。
+- **FR-044**: harness MUST 在执行前校验"角色 × 工具"白名单与租户/用户归属；越权或表外调用
+  MUST 被拒绝并写入审计（含角色、工具、原因、请求 id），不得只靠提示词约束。
+- **FR-045**: 每次运行 MUST 持久化 run/step/decision 记录：角色、引擎路径、模型档位与身份、
+  工具名/耗时/结果摘要/成本归属、阶段边界、终态与失败原因、提示词版本、场景包标识。
+  记录 MUST 与报告"参数与成本"同源。
+- **FR-046**: 会话/任务级 session MUST 按 `tenant_id + user_id + conversation_id/task_id`
+  隔离；上下文窗口/截断/重载策略 MUST 可配置；跨用户串话 MUST 有测试证明为 0。
+- **FR-047**: harness MUST 强制运行上界（迭代数、工具调用数、token、墙钟超时）与成本记账；
+  SDK 返回的用量若不可得，MUST 从模型回调/台账补齐，MUST NOT 以 0 冒充真实用量。
+- **FR-048**: harness MUST 输出结构化运行事件（模型调用开始/结束、工具开始/结束、决策、
+  终态）供 API/UI 消费；`/api/agent/status` MUST 报告 runtime、SDK 版本、角色工具表、
+  runs/ok/failed 与最近失败原因。
+- **FR-049**: SDK 不可导入/初始化失败/运行异常/空回答/超时时，harness MUST 回退确定性路径，
+  并在 run 记录与回复元信息标注 `engine_path` 与失败原因；失败 MUST NOT 被报为成功。
+- **FR-050**: Opsis harness MUST 固定 P0→P6 阶段骨架，阶段内决策通过工具返回的证据完成；
+  L0/L4 MUST 以零 token 工具注册并先于模型调用；Gap 触发器与升档路径 MUST 可审计。
+- **FR-051**: Skopos/Aletheia/Noesis 的工具装配 MUST 复用同一 `TOOL_SPECS/ROLE_TOOLS` 机制；
+  检索/第二意见/报告洞察的工具边界与不可用状态按 FR-030..FR-038 执行。
+- **FR-052**: 任何写操作（发起分析、导出、处置、删除）MUST NOT 作为 ReAct 工具直接执行；
+  harness MUST 返回待确认动作/卡片，由用户确认后走平台既有接口并留审计。
+- **FR-053**: harness MUST 提供零 token 的 mock 模型/工具回环测试：证明模型→工具→模型至少
+  两轮、工具声明可见、越权工具被拒绝、失败回退带 `engine_path`；测试不得依赖外部网络。
+- **FR-054**: 证据帧视觉工具（`inspect_evidence_frame`）MUST 满足：只在所选模型档案声明
+  视觉能力时注册；只读取**本任务** `frames/` 下的文件名（拒绝绝对路径/目录穿越）；
+  调用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 一类视觉插件时必须使用
+  运行时解析的用户凭证且不落盘；返回必须标注"单帧观察，不是事故结论"；无视觉能力、
+  帧不存在或调用失败时 MUST 如实返回原因，不得让模型用常识补画面。
+
+### H.5 新增成功标准
+
+- **SC-013（运行记录完备）**: 100% 的 agent 运行有 run/step/decision 记录；单条记录可回答
+  "角色 / 模型 / 工具与成本 / 阶段 / 终态"；与报告"参数与成本"一致率 100%。
+- **SC-014（越权为零）**: 跨租户/跨用户工具读取 0 次；表外工具调用 0 次；写操作未确认执行 0 次。
+- **SC-015（真实循环）**: 进度/结果类回答 100% 能在 tool trace 中看到对应工具调用；
+  "没有工具调用却引用任务事实" 0 次。
+- **SC-016（会话隔离）**: 双用户并发会话测试中，上下文/工具结果串话 0 次；SDK 日志中
+  完整 prompt/工具载荷落盘 0 次。
+- **SC-017（证据帧视觉边界）**: 证据帧工具跨任务/跨用户读取 0 次；无视觉能力时"猜测画面
+  内容"0 次；每次视觉调用都有 tool trace（工具名、帧名、耗时、成功/失败）可回溯。
+
+### H.6 视频分析相关插件评估与补充（2026-10-20）
+
+对照 `openjiuwen.harness.tools` 的逐项结论：
+
+| 插件 | 与视频分析的关系 | 当前决定 | 缺口/下一步 |
+|---|---|---|---|
+| `ImageOCRTool` | 读路牌、门牌、车牌、施工告示、仪表文字 | **已接入**（经 `inspect_evidence_frame`，OCR+VQA） | 需要真实视觉模型档案验证；批量关键帧 OCR 可进入 P5 证据增强 |
+| `VisualQuestionAnsweringTool` | 对单帧问"谁在做什么/有没有接触/穿什么" | **已接入**（同一工具） | 输出必须与 L4 测量分栏，不能覆盖测量结论 |
+| `VideoUnderstandingTool` | 整段视频直接问 | **不接默认链路** | 大视频 base64 成本/超时不可控；若做"第二意见"，需独立预算与开关 |
+| `AudioTranscriptionTool` | 现场人声、广播、语音报警 | **未接入** | 需音轨抽取（ffmpeg）+ 转写模型档案 + 调用台账；产物进报告"声学证据" |
+| `AudioQuestionAnsweringTool` | "有没有鸣笛/警笛/碰撞声" | **未接入** | 需音频事件模型与时间对齐；可作为 L2 声学信号层 |
+| `AudioMetadataTool` | 时长/采样率/编码体检 | **未接入** | 低成本；可在 P0 增加音轨体检，但不改变零 token 纪律 |
+| `TodoCreate/List/Modify` | 长任务拆解 | **不接** | P0–P6 骨架固定；自由 todo 会让阶段不可审计 |
+| `Subagent` | 第二意见/并行审问 | **评估** | 与 FR-030/031 的 Verifier 范围一起定；不能绕开预算与工具白名单 |
+| `WebFreeSearch` / `WebFetchWebpage` | 法规/标准检索、事故背景 | **不接** | 需要域名白名单、引用与缓存策略；当前报告不引用外网 |
+
+补充原则：**插件提供能力，不提供治理**。任何 SDK 工具进入平台前，必须由 harness 补上
+租户/用户收窄、读/写分类、超时/预算、调用台账与诚实不可用状态；否则宁可不接。
 
 ## Assumptions
 

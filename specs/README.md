@@ -11,11 +11,12 @@
 | # | 规格 | 里程碑 | 一句话 | 状态 |
 |---|------|--------|--------|------|
 | 001 | [pipeline-engine](001-pipeline-engine/spec.md) | **M1** 引擎 PoC | 深度分析引擎（Opsis P0-P6 管线 + T1-T8 工具 + 预算断路器），输入视频 → 事件 JSON + AR 标注视频 + 证据链报告（CLI 形态） | spec ✅ / plan ✅ / tasks ✅ · **开发中** |
-| 002 | [agent-runtime](002-agent-runtime/spec.md) | M2 | 把引擎挂到 openjiuwen agent 运行时：Opsis/Skopos 注册为 agent，衔接 Verifier 第二意见，诚实契约与确定性兜底路径 | spec ✅ / plan 待生成 |
-| 003 | [platform-backend](003-platform-backend/spec.md) | M3 | BS 平台骨架：FastAPI 网关（JWT 多用户 + API Key 配额审计 + OpenAPI 语言协商）+ 任务队列 + 对象存储 + docker compose | spec ✅ / plan 待生成 |
+| 002 | [agent-runtime](002-agent-runtime/spec.md) | M2 | 把引擎挂到 openjiuwen agent 运行时：Opsis/Skopos 注册为 agent，衔接 Verifier 第二意见，诚实契约与确定性兜底路径；含 2026-10-20 补充的 **Harness 层**（ReActAgent 做循环、平台 harness 做角色/工具/策略/session/runlog/预算） | spec ✅ / plan 待生成 · **部分实现**（对话 ReAct + 证据帧 OCR/VQA + 任务执行时间线；Opsis/Skopos harness 未做） |
+| 003 | [platform-backend](003-platform-backend/spec.md) | M3 | BS 平台骨架：FastAPI 网关（JWT 多用户 + API Key 配额审计 + OpenAPI 语言协商）+ 任务队列 + 对象存储 + docker compose | spec ✅ / plan ✅ / tasks ✅ · **已实现（M3 收口，2026-10-20）**；云部署安全门（登录限流、Cookie Secure、SSRF、子进程隔离、Compose 收口、CI agent 测试）已补 |
 | 004 | [retrieval](004-retrieval/spec.md) | M4 | 跨模态检索：以文/以图/以视频搜视频 + 分析任务内检索 + 误报记忆降权 + 候选语义去重 | spec ✅ / plan 待生成 |
 | 005 | [command-center](005-command-center/spec.md) | M5 | 视觉分析指挥中心前台：检索首屏 / 任务时间线 / 场景包工作台 / 地图-时间轴双视图 + 双语无缺翻 + 零构建 | spec ✅ / plan 待生成 · 设计原型留痕见 [design/design.md](005-command-center/design/design.md) |
-| 006 | [eval-and-scenario-packs](006-eval-and-scenario-packs/spec.md) | M6 | 评测回归体系（gt_v2 + 六项指标 + 一键对比表）与场景包机制（扶梯/政务两个新包试点，半天接入） | spec ✅ / plan 待生成 |
+| 006 | [eval-and-scenario-packs](006-eval-and-scenario-packs/spec.md) | M6 | 评测回归体系（gt_v2 + 六项指标 + 一键对比表）与场景包机制（扶梯/政务两个新包试点，半天接入） | spec ✅ / plan ✅（2026-10-20）/ tasks 待生成 · **未实现** |
+| 007 | [accounts-and-model-profiles](007-accounts-and-model-profiles/spec.md) | M3 增量 | 账号与游客令牌、多模型档案、多模态门禁、用户级隔离、逐笔 token 台账 | spec ✅ / plan ✅ / tasks ✅ · **已实现** |
 
 > 「plan 待生成」不是遗漏，而是 spec-kit 的**纪律**：`plan.md` 必须在动手前基于当时的代码现状生成（`$speckit-plan`），过早写会因为代码演进失真。只有即将开发的规格才需要 plan/tasks。
 
