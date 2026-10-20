@@ -13,7 +13,10 @@
 > `agent_runs/agent_steps/agent_decisions`。
 > **仍未实现**：P0/P1/P3/P4/P5 的阶段内 agent 裁决、任务规划、跨轮上下文引擎、
 > Skopos 检索数据面（spec 004）、Aletheia/Noesis 的复核执行（当前只装配只读工具）。
-> 因此 M2 仍不能宣称完成；分析主体仍是确定性 P0–P6 管线。
+> 2026-10-20 晚已用本机 5 段 `gt_v2` 种子真实跑过：harness 路径全部通过，但
+> **SC-001 未通过**（4 段正样本都未按 GT 定型，负样本 0 事件）；证据与复现命令见
+> [validation-2026-10-20.md](./validation-2026-10-20.md)。因此 M2 仍不能宣称完成；
+> 分析主体仍是确定性 P0–P6 管线，下一阶段先修 P1 候选切分与 L4 跟踪质量。
 
 **Input**: 设计文档 §9 里程碑 M2（openjiuwen agent 化）+ §3 Agent 层 + §4 P0-P6 决策点
 

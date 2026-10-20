@@ -37,7 +37,8 @@ python web/tools/smoke.py
 - 002 Agent 运行时：**部分实现**。已落地 harness（`platform/harness/`：角色/工具规格/策略/预算/
   会话/运行记录）、对话 ReAct、证据帧 OCR/VQA、Opsis **P2** 裁决与 `agent_runs/steps/decisions` 落库；
   **未落地** P0/P1/P3–P6 阶段内 agent 裁决、Skopos 检索数据面（004）、跨轮上下文引擎、任务规划。
-  不要把确定性 P0–P6 管线说成“agent 全链路调度”。
+  不要把确定性 P0–P6 管线说成“agent 全链路调度”。2026-10-20 真实 5 段种子验证：
+  harness 通过，但事件级召回未达 SC-001（见 `specs/002-agent-runtime/validation-2026-10-20.md`）。
 - 004 检索、006 评测：规格阶段。
 
 ## 提交前
