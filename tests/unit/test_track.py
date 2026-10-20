@@ -70,7 +70,7 @@ def test_uniform_motion_gives_constant_dx_and_no_impact():
     # 速度 = 位移 × fps
     assert max(abs(s - _STEP * _FPS) for s in result.speed_series) <= 0.5
     # 质心沿 x 单调前进、y 恒定
-    assert all(b > a for a, b in zip(result.cx, result.cx[1:]))
+    assert all(b > a for a, b in zip(result.cx, result.cx[1:]))  # noqa: B905 - adjacent pairs
     assert max(abs(c - (_ORIGIN[1] + _BLOCK / 2)) for c in result.cy) <= 0.5
     # 时间轴 = 帧号 / fps
     assert result.t_series[0] == 0.0
@@ -130,7 +130,7 @@ def test_update_template_keeps_integer_tracking():
         frames, (*_ORIGIN, _BLOCK, _BLOCK), fps=_FPS, update_template=True
     )
     # 刚性平移下两种模板策略都应给出同一条匀速曲线
-    for a, b in zip(fixed.dx_series, adaptive.dx_series):
+    for a, b in zip(fixed.dx_series, adaptive.dx_series, strict=True):
         assert abs(a - b) <= 0.05
     assert fixed.lost_frames == 0 and adaptive.lost_frames == 0
 

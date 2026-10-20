@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 
 from ..models.candidate import Candidate
-from ..models.evidence import Measurement, MeasurementVerdict
+from ..models.evidence import Measurement
 from ..models.profile import VideoProfile
 from ..scenario.schema import ScenarioPack
 from .p5_annotate import BoxTrack

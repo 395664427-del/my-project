@@ -61,6 +61,7 @@ def run_scan(
 
     try:
         pack = pack or scenario_loader.load(cfg.pack, cfg.scenario_pack_path)
+        pack = scenario_loader.apply_overrides(pack, cfg.pack_overrides)
     except Exception as exc:
         _progress(cfg, "end", "failed", str(exc))
         return ScanResult(
@@ -75,7 +76,13 @@ def run_scan(
         return ScanResult(
             out_dir=Path(cfg.out_dir), exit_code=EXIT_UNREADABLE, error=str(exc)
         )
-    _progress(cfg, "P0", "done", "")
+    _progress(cfg, "P0", "done", "", plan=plan.model_dump(),
+              facts={
+                  "width": profile.width, "height": profile.height,
+                  "frames": profile.n_frames, "duration_s": round(profile.duration_s, 3),
+                  "fps": profile.fps,
+                  "window_s": plan.window_s, "stride_s": plan.stride_s,
+              })
 
     notes.append(f"P0 {plan.rationale}")
     if profile.notes:
@@ -83,7 +90,10 @@ def run_scan(
 
     _progress(cfg, "L0", "running", "免费信号全量扫描")
     l0, t_l0 = p1_sweep.run_l0(video_path, profile, cfg, pack)
-    _progress(cfg, "L0", "done", f"{len(l0.spikes)} 个突变时刻")
+    _progress(cfg, "L0", "done", f"{len(l0.spikes)} 个突变时刻",
+              facts={"spikes": len(l0.spikes),
+                     "coverage_s": round(l0.coverage_s, 2),
+                     "elapsed_s": round(t_l0, 2)})
     notes.append(
         f"L0 免费信号 {t_l0:.2f}s，覆盖 {l0.coverage_s:.1f}s"
         f"（视频 {profile.duration_s:.1f}s 的 "
@@ -101,12 +111,14 @@ def run_scan(
         sweep=p1_sweep.SweepResult(l0=l0, l0_seconds=t_l0),
         scenario_pack=f"{pack.id}@{pack.version}",
         lang=cfg.lang,
-        notes=[f"scan: 仅 P0+L0（零 token）；模型层状态见 layers"],
+        notes=["scan: 仅 P0+L0（零 token）；模型层状态见 layers"],
     )
     path = package_mod.write(out_dir, package)
     notes.append(f"观影包 {path.name}（模型层标 pending——界面必须如实显示「待执行」）")
     notes.append(f"总耗时 {time.time() - t_all:.2f}s")
-    _progress(cfg, "end", "done", "scan 完成（零 token）")
+    _progress(cfg, "end", "done", "scan 完成（零 token）",
+              facts={"exit_code": EXIT_OK, "elapsed_s": round(time.time() - t_all, 2),
+                     "calls": 0, "events": 0})
 
     return ScanResult(
         out_dir=out_dir,

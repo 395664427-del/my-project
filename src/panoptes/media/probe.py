@@ -104,6 +104,23 @@ def probe(path: str | Path, *, count_frames: bool = True, sample_black: int = 0)
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
     black_ratio = _sample_black_ratio(p, sample_black) if sample_black > 0 else 0.0
 
+    tags: dict[str, str] = {}
+    for source in (meta.get("format", {}).get("tags"), vs.get("tags")):
+        if isinstance(source, dict):
+            for k, v in source.items():
+                if v:
+                    tags[str(k).lower()] = str(v)
+    capture_time = _first_tag(tags, ("creation_time", "creationdate", "date"))
+    location_text = _first_tag(
+        tags,
+        (
+            "com.apple.quicktime.location.iso6709",
+            "location",
+            "location-eng",
+            "gps",
+        ),
+    )
+
     notes: list[str] = []
     profile = VideoProfile(
         video_id=p.stem,
@@ -115,6 +132,8 @@ def probe(path: str | Path, *, count_frames: bool = True, sample_black: int = 0)
         has_audio=has_audio,
         black_frame_ratio=black_ratio,
         container_duration_s=container_duration,
+        capture_time=capture_time[:120] if capture_time else None,
+        location_text=location_text[:200] if location_text else None,
     )
     mismatch = profile.container_mismatch_s
     if mismatch is not None and abs(mismatch) > 0.05:
@@ -158,6 +177,15 @@ def _parse_fps(vs: dict) -> float:
             if v > 0:
                 return v
     return 25.0
+
+
+def _first_tag(tags: dict[str, str], keys: tuple[str, ...]) -> str | None:
+    """按优先级取第一个非空元数据标签；值为空/占位符时视为未提供。"""
+    for key in keys:
+        value = (tags.get(key) or "").strip()
+        if value and value.lower() not in ("unknown", "n/a", "none", "null"):
+            return value
+    return None
 
 
 def _parse_float(raw) -> float | None:

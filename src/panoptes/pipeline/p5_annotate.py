@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from ..i18n import strings as i18n
-from ..models.candidate import Candidate, GapTrigger, LadderLevel
+from ..models.candidate import Candidate, LadderLevel
 from ..models.event import (
     ConfirmationState,
     Event,
@@ -204,10 +204,23 @@ def solidify(
 ) -> SolidifyResult:
     """把候选/测量/描述固化为事件。"""
     result = SolidifyResult()
-    for idx, item in enumerate(inputs, start=1):
+    known_types = {e.id for e in pack.event_types}
+    skipped: list[str] = []
+    for item in inputs:
+        type_id = str(item.source_type_id or "")
+        if not type_id or type_id not in known_types:
+            # 场景包已禁用该类型（或测量判定为正常）：不构造事件，也不借用别的类型名冒充。
+            skipped.append(type_id or "normal")
+            continue
+        idx = len(result.events) + 1
         event = _build_event(idx, item, profile, pack, lang=lang)
         result.events.append(event)
 
+    if skipped:
+        result.notes.append(
+            f"{len(skipped)} 个候选未定型：事件类型 {', '.join(sorted(set(skipped)))} "
+            f"不在当前场景包启用的类型中（或测量判定为正常）——不伪造事件名称与处置指引"
+        )
     n_susp = len(result.suspected_only)
     result.notes.append(
         f"事件定型 {len(result.events)} 起（已定型 {len(result.events) - n_susp}、"
@@ -336,10 +349,12 @@ def _build_event(
         state=state,
         trigger=cand.trigger,
         reached_level=cand.target_level or LadderLevel.L2,
-        name_zh=pack.name_of(type_id, "zh"),
-        name_en=pack.name_of(type_id, "en"),
-        guidance_zh=pack.guidance_of(type_id, "zh"),
-        guidance_en=pack.guidance_of(type_id, "en"),
+        # 兜底用引擎词表（仍是双语），但**只有**在场景包意外缺该类型时才会走到；
+        # 正常路径下名称与处置指引全部来自场景包（宪法 VII）。
+        name_zh=pack.name_of(type_id, "zh") or i18n.event_type_name(core, "zh"),
+        name_en=pack.name_of(type_id, "en") or i18n.event_type_name(core, "en"),
+        guidance_zh=pack.guidance_of(type_id, "zh") or i18n.guidance(core, "zh") or i18n.guidance("near_miss", "zh"),
+        guidance_en=pack.guidance_of(type_id, "en") or i18n.guidance(core, "en") or i18n.guidance("near_miss", "en"),
         limitations=limitations,
         contradictions=list(item.contradictions),
     )

@@ -16,9 +16,12 @@ _SRC = str(_REPO_ROOT / "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
+from types import SimpleNamespace
+
 import pytest
 
 from panoptes.models.evidence import Measurement, MeasurementVerdict
+from panoptes.pipeline.orchestrator import _infer_type_id
 from panoptes.pipeline.verdict import measure_verdict
 
 pytestmark = pytest.mark.unit
@@ -177,6 +180,28 @@ def test_verdict_values_stay_within_physical_enum():
         assert verdict.value in allowed
         # 判据本身不得出现"事故/追尾"这类领域措辞（宪法 Principle II 通道纪律）
         assert "事故" not in verdict.value and "追尾" not in verdict.value
+
+
+def test_normal_measurement_does_not_become_an_event():
+    """测量收口为 normal 时不得产出事件（曾把整段候选窗误报成 abnormal_stop）。"""
+    normal = SimpleNamespace(measurement=SimpleNamespace(verdict=MeasurementVerdict.NORMAL))
+    assert _infer_type_id(None, normal, None) == ""
+    # P3 解析失败时即使测量正常，也不能产出事件
+    assert _infer_type_id(None, normal, SimpleNamespace(verdict="contact", parse_failed=True)) == ""
+    # P3 明确说接触/险情、测量却正常：只能以险情疑似登记，绝不升级为碰撞
+    assert _infer_type_id(None, normal, SimpleNamespace(verdict="contact", parse_failed=False)) == "near_miss"
+
+    # 没有测量时：只有 P3 明确说 contact/near_miss 才允许按险情疑似登记
+    assert _infer_type_id(None, None, SimpleNamespace(verdict="normal", parse_failed=False)) == ""
+    assert _infer_type_id(None, None, SimpleNamespace(verdict="contact", parse_failed=False)) == "near_miss"
+    assert _infer_type_id(None, None, SimpleNamespace(verdict=None, parse_failed=False)) == ""
+
+
+def test_collision_and_near_miss_measurements_map_to_event_types():
+    collision = SimpleNamespace(measurement=SimpleNamespace(verdict=MeasurementVerdict.COLLISION))
+    near = SimpleNamespace(measurement=SimpleNamespace(verdict=MeasurementVerdict.NEAR_MISS))
+    assert _infer_type_id(None, collision, None) == "collision"
+    assert _infer_type_id(None, near, None) == "near_miss"
 
 
 def test_verdict_is_deterministic():

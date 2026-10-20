@@ -145,7 +145,7 @@ def test_candidates_are_merged_by_time(synthetic_video, tmp_path):
     result = orchestrator.run_analysis(synthetic_video, _cfg(tmp_path), client=client)
     events = sorted(result.events, key=lambda e: e.t_start)
     assert events, "应有事件产出"
-    for a, b in zip(events, events[1:]):
+    for a, b in zip(events, events[1:]):  # noqa: B905 - adjacent pairs
         assert b.t_start >= a.t_end, (
             f"事件区间重叠（未按时间去重）：{a.event_id} {a.t_start}-{a.t_end} 与 "
             f"{b.event_id} {b.t_start}-{b.t_end}"

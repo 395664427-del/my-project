@@ -90,11 +90,16 @@ class RunConfig:
     window_s: float = 0.0
 
     scenario_pack_path: Path | None = None
+    #: 租户级场景包收紧（事件类型启停 / 阈值覆盖）。平台写成 JSON 文件后经 CLI 注入；
+    #: 引擎常量本身不变，`scenario.loader.apply_overrides` 返回新对象。
+    pack_overrides: dict = field(default_factory=dict)
     #: 阶段进度落点（JSONL，逐行 `{"stage","state","ts"}`）。
     #:
     #: 为什么由引擎写而不是让平台猜：平台要显示"当前跑到哪个阶段"，而阶段边界只有引擎知道；
     #: 让平台去推断（例如数缓存文件）会把"推断"当成"事实"展示。文件为空 = 未提供进度。
     progress_path: Path | None = None
+    #: 逐笔模型调用台账（JSONL，007）。平台据此展示"每一笔 token"，并在失败任务上保留用量。
+    call_log_path: Path | None = None
     extra: dict = field(default_factory=dict)
 
     @property

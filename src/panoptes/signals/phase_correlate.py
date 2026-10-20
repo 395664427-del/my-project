@@ -169,7 +169,7 @@ def displacement_series(
         return fg_disp
 
     bg_disp = _cumulative_series([_crop(arr, bg, i) for i in range(n)], reference)
-    return [(f[0] - b[0], f[1] - b[1]) for f, b in zip(fg_disp, bg_disp)]
+    return [(f[0] - b[0], f[1] - b[1]) for f, b in zip(fg_disp, bg_disp, strict=True)]
 
 
 def relative_displacement_series(
@@ -187,7 +187,7 @@ def relative_displacement_series(
     """
     da = displacement_series(frames, roi_a, reference="first", bg_roi=bg_roi)
     db = displacement_series(frames, roi_b, reference="first", bg_roi=bg_roi)
-    return [float(math.hypot(a[0] - b[0], a[1] - b[1])) for a, b in zip(da, db)]
+    return [float(math.hypot(a[0] - b[0], a[1] - b[1])) for a, b in zip(da, db, strict=True)]
 
 
 def shrink_series(series) -> tuple[float, float]:

@@ -24,6 +24,10 @@ class VideoProfile(BaseModel):
     has_audio: bool = False
     black_frame_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
     container_duration_s: float | None = None
+    #: 视频元数据里的拍摄时间（如 creation_time）；无则为 None，报告必须写“未提供”。
+    capture_time: str | None = None
+    #: 视频元数据里的地点字符串（如 GPS ISO6709）；无则为 None，报告必须写“具体位置未知”。
+    location_text: str | None = None
     notes: list[str] = Field(default_factory=list)
 
     @property

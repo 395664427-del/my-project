@@ -124,8 +124,6 @@ def run(
     cache: ResultCache,
     ledger: BudgetLedger,
 ) -> SweepResult:
-    t_run = time.time()
-
     # ---- ① L0 免费信号（必须先跑完）----
     l0, l0_seconds = run_l0(video_path, profile, cfg, pack)
     if not l0.is_full_coverage(profile.duration_s):
@@ -211,6 +209,10 @@ def run(
     return result
 
 
+#: 用 L0 突变收窄长候选所需的最小强度；低于它的突变可能只是噪声/光照变化。
+LOCALIZE_MIN_STRENGTH = 5.0
+
+
 def _build_candidates(
     l0: FreeSignalResult, windows: list[Window], window_s: float
 ) -> list[Candidate]:
@@ -225,12 +227,17 @@ def _build_candidates(
     交给 M4 检索子系统的能力，此处不做——避免在 M1 引入尚未验证的相似度阈值。
 
     合并规则：
-    - 区间重叠或间隔 ≤ `window_s/2` → 合并为并集；
-    - 合并后来源取"信息量更高"者：模型命中（带动态描述）优先于免费信号（仅位置）。
+    - **模型命中之间**：区间重叠或间隔 ≤ `window_s/2` → 合并为并集；
+    - **免费信号之间**：同样合并，但它们只用于模型没有覆盖的时段——
+      免费信号绝不能把两段相隔较远的模型命中"桥接"成一个整段候选
+      （实测：一段 30s 事故视频被 L0 的零散突变连成 0–30s，事件时间完全失准）；
+    - 一段候选超过 2 个窗口且内部有**强** L0 突变时，用该突变把候选收窄到
+      一个窗口（`LOCALIZE_MIN_STRENGTH`），让 P2/P3 聚焦真正的事发时刻。
     """
-    raw: list[Candidate] = []
+    model_raw: list[Candidate] = []
+    free_raw: list[Candidate] = []
     for s in l0.spikes:
-        raw.append(
+        free_raw.append(
             Candidate(
                 t_start=max(0.0, round(s.t_s - window_s / 2, 3)),
                 t_end=round(s.t_s + window_s / 2, 3),
@@ -241,7 +248,7 @@ def _build_candidates(
     for w in windows:
         if w.verdict is True:
             first_line = (w.text or "").strip().splitlines()
-            raw.append(
+            model_raw.append(
                 Candidate(
                     t_start=w.t_start,
                     t_end=w.t_end,
@@ -250,10 +257,41 @@ def _build_candidates(
                 )
             )
 
+    gap_tol = window_s / 2.0
+    model_merged = _merge_group(model_raw, gap_tol)
+    free_merged = _merge_group(free_raw, gap_tol)
+    if not model_merged and not free_merged:
+        return []
+
+    # 免费信号只在模型没有覆盖的时段独立成候选；与模型候选重叠的直接丢弃，
+    # 避免它把两段模型命中连成一大段。
+    free_kept = [
+        fc for fc in free_merged
+        if not any(fc.t_start <= mc.t_end and fc.t_end >= mc.t_start for mc in model_merged)
+    ]
+    merged = sorted(model_merged + free_kept, key=lambda c: c.t_start)
+
+    # 长候选收窄：只在存在**强**突变时做，且只取最强的一个；弱突变不配当锚点。
+    for cand in merged:
+        span = cand.t_end - cand.t_start
+        if span <= window_s * 2:
+            continue
+        inside = [s for s in l0.spikes if cand.t_start <= s.t_s <= cand.t_end]
+        if not inside:
+            continue
+        anchor = max(inside, key=lambda s: float(getattr(s, "strength", 0.0)))
+        if float(getattr(anchor, "strength", 0.0)) < LOCALIZE_MIN_STRENGTH:
+            continue
+        cand.t_start = max(cand.t_start, round(anchor.t_s - window_s / 2, 3))
+        cand.t_end = min(cand.t_end, round(anchor.t_s + window_s / 2, 3))
+    return merged
+
+
+def _merge_group(raw: list[Candidate], gap_tol: float) -> list[Candidate]:
+    """按时间合并同一来源的候选（模型之间、免费信号之间各成一组）。"""
     if not raw:
         return []
-    raw.sort(key=lambda c: c.t_start)
-    gap_tol = window_s / 2.0
+    raw = sorted(raw, key=lambda c: c.t_start)
     merged: list[Candidate] = [raw[0].model_copy(deep=True)]
     for cand in raw[1:]:
         last = merged[-1]

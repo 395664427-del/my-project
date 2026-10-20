@@ -19,6 +19,7 @@ from datetime import datetime
 from ..i18n import strings as i18n
 from ..models.event import ConfirmationState, EventLabel
 from ..models.report import REPORT_SECTIONS, Report
+from .report_narrative import entity_text, event_narrative, scene_context
 
 # 越界表述（正则）。命中后还要看是否被否定词限定，才判定是否违规。
 _REDLINE_PATTERNS: tuple[str, ...] = (
@@ -36,6 +37,11 @@ _NEGATION_MARKERS = ("不", "无", "未", "非", "免", "勿", "不得", "不构
 
 class RedlineViolation(RuntimeError):
     """报告措辞越界——必须拦截，不允许生成。"""
+
+
+def _cell(value: object) -> str:
+    """Markdown 表格单元格转义：竖线与换行不能破坏表格。"""
+    return str(value).replace("|", "\\|").replace("\n", " ").strip()
 
 
 def check_redline(text: str) -> list[str]:
@@ -72,6 +78,7 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
     )
     lines.append("")
     p = report.profile
+    scene = scene_context(report, lang)
     lines.append(
         f"- {t('report.scenario_pack')}: `{report.scenario_pack}`  |  "
         f"{t('report.language')}: `{lang}`  |  "
@@ -83,6 +90,26 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
     )
     lines.append(f"- {t('report.analyzed_at')}: {report.generated_at or datetime.now().isoformat(timespec='seconds')}")
     lines.append("")
+    lines.append(f"### {t('report.basic_info')}")
+    lines.append("")
+    lines.append(f"| {t('report.item')} | {t('report.value')} |")
+    lines.append("|---|---|")
+    for label, value in (
+        (t("report.capture_time"), scene["capture_time"]),
+        (t("report.location"), scene["location"]),
+        (t("report.scene_type"), scene["scene_type"]),
+        (t("report.camera_view"), scene["camera_view"]),
+        (t("report.environment"), scene["environment"]),
+    ):
+        lines.append(f"| {_cell(label)} | {_cell(value)} |")
+    lines.append("")
+    if scene["scene_basis"]:
+        lines.append(
+            f"> {t('report.scene_basis', basis=scene['scene_basis'])}"
+        )
+        lines.append("")
+    lines.append(f"_{t('report.source_note')}_")
+    lines.append("")
     lines.append("---")
     lines.append("")
 
@@ -92,9 +119,23 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
     events = report.reportable_events
     n_event = sum(1 for e in events if e.label is EventLabel.EVENT)
     n_near = sum(1 for e in events if e.label is EventLabel.NEAR_MISS)
+    # 先给可读的综合判断，再给事件/险情计数；否则读者第一眼只看到“险情 × 2”，
+    # 会把“测量未收口”误读成“只是险情、不是事故”（2026-10-20 用户反馈）。
+    lines.append(f"- **{t('report.overall_judgement')}**: {scene['overall']}")
+    scene_line = scene["scene_type"]
+    if scene["scene_basis"]:
+        scene_line = t("report.scene_basis_line", scene=scene_line, basis=scene["scene_basis"])
+    lines.append(f"- **{t('report.scene_summary')}**: {scene_line}")
+    lines.append(f"- **{t('report.location')}**: {scene['location']}")
+    lines.append(f"- **{t('report.capture_time')}**: {scene['capture_time']}")
+    lines.append(f"- **{t('report.environment')}**: {scene['environment']}")
+    lines.append(f"- **{t('report.surroundings')}**: {scene['surroundings']}")
+    if scene["has_conflict"]:
+        lines.append(f"- ⚠️ {t('report.qualitative_conflict')}")
     lines.append(f"- **{t('summary.conclusion')}**: ", )
     if events:
         lines[-1] += t("summary.detected", n_event=n_event, n_near=n_near)
+        lines.append(f"  {t('summary.count_note')}")
     else:
         lines[-1] += t("summary.none_detected")
     if events:
@@ -117,7 +158,7 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
         )
         lines.append("|---|---|---|---|---|")
         for e in sorted(events, key=lambda x: x.t_start):
-            ents = "; ".join(getattr(x, "desc", "") for x in e.entities) or "—"
+            ents = "; ".join(entity_text(x) for x in e.entities) or "—"
             lines.append(
                 f"| {e.t_start:.1f}–{e.t_end:.1f}s | "
                 f"{i18n.event_type_name(e.type.value, lang)} | "
@@ -131,20 +172,45 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
     lines.append(f"## 三、{REPORT_SECTIONS[2][1 if zh else 2]}")
     lines.append("")
     for e in sorted(events, key=lambda x: x.t_start):
+        narr = event_narrative(report, e, lang)
         lines.append(f"### {e.event_id} · {i18n.event_type_name(e.type.value, lang)} "
                      f"({e.t_start:.1f}–{e.t_end:.1f}s)")
         lines.append("")
+        lines.append(f"**{t('report.time_location')}**")
+        lines.append("")
+        lines.append(f"- {t('report.event_time')}: **{e.t_start:.1f}–{e.t_end:.1f}s**")
         if e.t_contact_est is not None:
             lines.append(f"- 接触时刻估计 / Estimated contact: **{e.t_contact_est:.1f}s**")
+        lines.append(f"- {t('report.location')}: {narr['location']}")
         lines.append(f"- {t('evidence.state')}: {i18n.state_name(e.state.value, lang)}"
                      f"  |  {t('timeline.confidence')}: {e.confidence:.2f}")
         for ent in e.entities:
-            lines.append(
-                f"- {getattr(ent, 'role', '')}: {getattr(ent, 'desc', '')}"
-            )
-        if e.rationale:
-            lines.append(f"- 判定理由 / Rationale: {e.rationale}")
+            line = entity_text(ent)
+            if line:
+                lines.append(f"- {line}")
         lines.append("")
+        lines.append(f"**{t('report.scene_description')}**")
+        lines.append("")
+        lines.append(f"- {t('report.continuous_view')}: {narr['continuous']}")
+        lines.append(f"- {t('report.window_view')}: {narr['window']}")
+        lines.append("")
+        lines.append(f"**{t('report.surroundings')}**")
+        lines.append("")
+        lines.append(narr["surroundings"])
+        lines.append("")
+        lines.append(f"**{t('report.qualitative')}**")
+        lines.append("")
+        lines.append(narr["qualitative"])
+        lines.append("")
+        lines.append(f"**{t('report.quantitative')}**")
+        lines.append("")
+        lines.append(narr["quantitative"])
+        lines.append("")
+        if e.rationale:
+            lines.append(f"**{t('report.raw_rationale')}**")
+            lines.append("")
+            lines.append(f"> {e.rationale}")
+            lines.append("")
         lines.append(f"**{t('evidence.frames')}**")
         lines.append("")
         for f in e.evidence.frames[:6]:

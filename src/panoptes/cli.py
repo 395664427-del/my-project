@@ -48,6 +48,8 @@ def _build_parser() -> argparse.ArgumentParser:
     a.add_argument("--fast-model", default=None, help="快通道模型名（平台按用户/系统配置注入；不得硬编码进业务代码）")
     a.add_argument("--strong-model", default=None, help="强通道模型名（同上）")
     a.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL：{stage,state,ts}），平台用它显示「当前阶段」")
+    a.add_argument("--call-log", default=None, help="逐笔模型调用台账（JSONL）；平台用它展示每笔 token，失败任务也保留")
+    a.add_argument("--pack-overrides", default=None, help="租户级场景包收紧（JSON 文件或内联 JSON）：{enabled_types,thresholds}")
     a.add_argument("--quiet", action="store_true")
 
     sub.add_parser("packs", help="列出内置场景包")
@@ -66,6 +68,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--video-uri", default="", help="写入观影包的可播放地址（默认为视频路径）")
     s.add_argument("--fast-frames", action="store_true", help="用估算帧数代替精确解码计数")
     s.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL）")
+    s.add_argument("--pack-overrides", default=None, help="租户级场景包收紧（JSON 文件或内联 JSON）")
     s.add_argument("--quiet", action="store_true")
 
     return p
@@ -87,6 +90,23 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # ---------------------------------------------------------------------------
+def _load_pack_overrides(raw: str | None) -> dict:
+    """读租户级场景包收紧配置（文件路径或内联 JSON）；读不懂就明确失败。"""
+    if not raw:
+        return {}
+    text = raw
+    p = Path(raw)
+    if p.is_file():
+        text = p.read_text(encoding="utf-8")
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise SystemExit(f"--pack-overrides 不是合法 JSON：{exc}")
+    if not isinstance(data, dict):
+        raise SystemExit("--pack-overrides 必须是 JSON 对象")
+    return data
+
+
 def _cmd_analyze(args) -> int:
     from .pipeline.orchestrator import run_analysis
 
@@ -120,6 +140,9 @@ def _cmd_analyze(args) -> int:
         cfg.strong_model = args.strong_model
     if args.progress_file:
         cfg.progress_path = Path(args.progress_file)
+    if args.call_log:
+        cfg.call_log_path = Path(args.call_log)
+    cfg.pack_overrides = _load_pack_overrides(args.pack_overrides)
 
     print(f"▶ {i18n.t('cli.analyzing', cfg.lang)}: {args.video}")
     result = run_analysis(args.video, cfg, count_frames=not args.fast_frames)
@@ -148,8 +171,8 @@ def _cmd_analyze(args) -> int:
                   f"[{i18n.state_name(e.state.value, cfg.lang)}] conf={e.confidence:.2f}")
         for e in r.non_reportable_events:
             print(f"    - {e.event_id} （证据不完整，仅在报告「已知局限」中登记）")
-        print(f"  产物: events.json / video_annotated.mp4 / contact_sheet.jpg / "
-              f"report.md / report.html / run_log.json")
+        print("  产物: events.json / video_annotated.mp4 / contact_sheet.jpg / "
+              "report.md / report.html / run_log.json")
 
     summary = {
         "exit_code": result.exit_code,
@@ -176,6 +199,7 @@ def _cmd_scan(args) -> int:
         cfg.scenario_pack_path = Path(args.pack_path)
     if args.progress_file:
         cfg.progress_path = Path(args.progress_file)
+    cfg.pack_overrides = _load_pack_overrides(args.pack_overrides)
 
     print(f"▶ 扫描分析（免费信号，零 token）: {args.video}")
     result = run_scan(

@@ -64,3 +64,36 @@ def register_builtin(name: str, target: str) -> None:
 
 def available() -> list[str]:
     return sorted(_BUILTIN)
+
+
+def apply_overrides(pack: ScenarioPack, overrides: dict | None) -> ScenarioPack:
+    """按平台保存的租户配置收紧场景包，**不修改引擎常量**。
+
+    当前只支持两件事（与 005 原型「场景包工作台」一致）：
+    - `enabled_types`：事件清单的子集；空列表/未知 id 一律明确失败，不静默忽略；
+    - `thresholds` / `measure_criteria`：仅覆盖 schema 里已存在的键，未知键忽略
+      （平台只读展示参数，不提供任意键写入）。
+
+    返回新对象；原 pack 不被修改（同一进程里可能服务多个租户）。
+    """
+    if not overrides:
+        return pack
+    data = pack.model_dump()
+    enabled = overrides.get("enabled_types")
+    if enabled is not None:
+        wanted = {str(x) for x in enabled}
+        known = {e["id"] for e in data["event_types"]}
+        unknown = sorted(wanted - known)
+        if unknown:
+            raise ScenarioPackError(f"场景包 {pack.id} 的启停配置含未知事件类型：{unknown}")
+        if not wanted:
+            raise ScenarioPackError(f"场景包 {pack.id} 的启停配置不能为空（至少要启用一个事件类型）")
+        data["event_types"] = [e for e in data["event_types"] if e["id"] in wanted]
+    for section in ("thresholds", "measure_criteria"):
+        patch = overrides.get(section) or {}
+        target = dict(data.get(section) or {})
+        for key, value in patch.items():
+            if key in target and isinstance(value, (int, float)) and not isinstance(value, bool):
+                target[key] = float(value)
+        data[section] = target
+    return ScenarioPack.model_validate(data)

@@ -22,7 +22,6 @@ from ..models.budget import BudgetLedger
 from ..models.candidate import (
     TRIGGER_TARGET,
     Candidate,
-    CandidateSource,
     GapTrigger,
     LadderLevel,
 )

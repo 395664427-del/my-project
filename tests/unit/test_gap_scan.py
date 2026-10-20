@@ -108,10 +108,10 @@ def test_scan_gap_recovers_pixel_gap_across_closing_sequence():
         measured.append(scan_gap(img, box_a, box_b, notes=notes))
         assert notes == []  # 正常测量不得夹带退化标记
 
-    for got, want in zip(measured, truth):
+    for got, want in zip(measured, truth, strict=True):
         assert got == pytest.approx(float(want))
     # 单调不增，末端归零
-    assert all(b <= a for a, b in zip(measured, measured[1:]))
+    assert all(b <= a for a, b in zip(measured, measured[1:]))  # noqa: B905 - adjacent pairs
     assert measured[-1] == pytest.approx(0.0)
 
 
@@ -211,7 +211,7 @@ def test_gap_series_from_boxes_is_monotone_to_zero():
     boxes_b = [(10 + g, 0, 10, 10) for g in truth]
     series = gap_series_from_boxes(boxes_a, boxes_b)
     assert series == pytest.approx([float(g) for g in truth])
-    assert all(b <= a for a, b in zip(series, series[1:]))
+    assert all(b <= a for a, b in zip(series, series[1:]))  # noqa: B905 - adjacent pairs
     assert series[-1] == 0.0
 
 

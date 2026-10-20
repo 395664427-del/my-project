@@ -27,6 +27,7 @@ from ..llm.credentials import CredentialError, get_gateway
 from ..media.probe import VideoProbeError
 from ..models.budget import DEGRADE_ORDER, BudgetLedger, DegradeStep
 from ..models.event import Event
+from ..models.evidence import MeasurementVerdict
 from ..models.profile import AnalysisPlan, VideoProfile
 from ..models.report import Report, RunStats
 from ..prompts.registry import PromptRegistry, build_default_registry
@@ -90,6 +91,7 @@ def run_analysis(
     # ---- 装配（凭证在此单点读取）----
     try:
         pack = pack or scenario_loader.load(cfg.pack, cfg.scenario_pack_path)
+        pack = scenario_loader.apply_overrides(pack, cfg.pack_overrides)
     except Exception as exc:
         _progress(cfg, "end", "failed", str(exc))
         return RunResult(out_dir=Path(cfg.out_dir), exit_code=EXIT_USAGE, error=str(exc))
@@ -111,7 +113,32 @@ def run_analysis(
     except VideoProbeError as exc:
         _progress(cfg, "P0", "failed", str(exc))
         return RunResult(out_dir=Path(cfg.out_dir), exit_code=EXIT_UNREADABLE, error=str(exc))
-    _progress(cfg, "P0", "done", "")
+    _progress(
+        cfg, "P0", "done", "",
+        plan=plan.model_dump(),
+        pipeline={
+            "window_s": plan.window_s,
+            "stride_s": plan.stride_s,
+            "fps": plan.fps,
+            "width": plan.width,
+            "focus_fps": pack.thresholds.get("focus_fps"),
+            "focus_width": pack.thresholds.get("focus_width"),
+            "continuity_fps": pack.thresholds.get("continuity_fps"),
+            "continuity_max_frames": pack.thresholds.get("continuity_max_frames"),
+            "measurement_fps": plan.fps,
+            "concurrency": cfg.concurrency,
+            "parallel": ["P3", "P4"],
+        },
+        facts={
+            "width": profile.width,
+            "height": profile.height,
+            "frames": profile.n_frames,
+            "duration_s": round(profile.duration_s, 3),
+            "fps": profile.fps,
+            "window_s": plan.window_s,
+            "stride_s": plan.stride_s,
+        },
+    )
     notes.append(f"P0 {plan.rationale}")
     if profile.notes:
         warnings.extend(profile.notes)
@@ -140,7 +167,14 @@ def run_analysis(
     _progress(cfg, "P1", "running")
     sweep = p1_sweep.run(video_path, profile, plan, cfg, pack, registry, client, cache, ledger)
     stats.register_stage("P1", time.time() - t0)
-    _progress(cfg, "P1", "done", f"{len(sweep.windows)} 个窗口")
+    _progress(cfg, "P1", "done", f"{len(sweep.windows)} 个窗口",
+              facts={
+                  "windows": len(sweep.windows),
+                  "candidates": len(sweep.candidates),
+                  "spikes": len(sweep.l0.spikes),
+                  "parse_failures": sweep.parse_failures,
+                  "cached": sweep.cache_hits,
+              })
     notes.extend(sweep.notes)
     warnings.extend(sweep.control.notes)
 
@@ -171,7 +205,14 @@ def run_analysis(
         video_path, profile, plan, sweep.candidates, cfg, pack, registry, client, cache, ledger
     )
     stats.register_stage("P2", time.time() - t0)
-    _progress(cfg, "P2", "done", f"升档 {len(focus.escalate)} 个")
+    _progress(cfg, "P2", "done", f"升档 {len(focus.escalate)} 个",
+              facts={
+                  "candidates": len(focus.candidates),
+                  "escalated": len(focus.escalate),
+                  "near_miss": len(focus.near_miss),
+                  "rejected": len(focus.rejected),
+                  "parse_failures": focus.parse_failures,
+              })
     notes.extend(focus.notes)
     if focus.illegal_upgrades:
         warnings.append(
@@ -195,7 +236,14 @@ def run_analysis(
         continuity = f_cont.result()
         measure = f_meas.result()
     stats.register_stage("P3P4_parallel", time.time() - t0)
-    _progress(cfg, "P3P4", "done", "")
+    _progress(cfg, "P3P4", "done", "",
+              facts={
+                  "escalated": len(targets),
+                  "continuity_cases": len(continuity.cases),
+                  "measured": len(measure.decided),
+                  "measure_available": measure.available,
+                  "downgrades": len(continuity.downgrades),
+              })
     notes.extend(continuity.notes)
     notes.extend(measure.notes)
     if not measure.available:
@@ -217,7 +265,9 @@ def run_analysis(
     solidified = p5_annotate.solidify(solid_inputs, profile, pack, lang=cfg.lang)
     notes.extend(solidified.notes)
     stats.register_stage("P5", time.time() - t0)
-    _progress(cfg, "P5", "done", f"{len(solidified.events)} 起事件")
+    _progress(cfg, "P5", "done", f"{len(solidified.events)} 起事件",
+              facts={"events": len(solidified.events),
+                     "reportable": len([e for e in solidified.events if e.reportable])})
 
     # ---- P5 渲染（标记为独立阶段，便于时延归因）----
     t0 = time.time()
@@ -235,7 +285,8 @@ def run_analysis(
     )
     stats.register_stage("P5_render", time.time() - t0)
     _progress(cfg, "P5_render", "done" if (ann_ok and sheet_ok) else "failed",
-              "" if (ann_ok and sheet_ok) else "；".join(ann_notes + sheet_notes))
+              "" if (ann_ok and sheet_ok) else "；".join(ann_notes + sheet_notes),
+              facts={"annotated": ann_ok, "contact_sheet": sheet_ok})
     notes.extend(ann_notes + sheet_notes)
     render_failures = []
     if not ann_ok:
@@ -277,6 +328,19 @@ def run_analysis(
     )
     (out_dir / "report.md").write_text(md, encoding="utf-8")
     (out_dir / "report.html").write_text(html, encoding="utf-8")
+    # 双语言报告：同一 `Report`、同一 `cfg` 事实，再渲染一份另一种语言。
+    # `report.md/html` 仍等于"请求语言"版本（旧消费方不变）；`report.zh.*` / `report.en.*`
+    # 是加法产物。渲染失败不会篡改已成功的请求语言版本，只会留下可读的降级说明。
+    for alt_lang in ("zh", "en"):
+        try:
+            alt_md = p6_report.render_markdown(report, lang=alt_lang)
+            (out_dir / f"report.{alt_lang}.md").write_text(alt_md, encoding="utf-8")
+            (out_dir / f"report.{alt_lang}.html").write_text(
+                p6_report.render_html(alt_md, lang=alt_lang), encoding="utf-8")
+        except p6_report.RedlineViolation as exc:
+            warnings.append(f"report.{alt_lang} 未生成（措辞红线）：{exc}")
+        except Exception as exc:  # noqa: BLE001 - 附加语言失败不应让主报告失败
+            warnings.append(f"report.{alt_lang} 渲染失败：{type(exc).__name__}")
 
     exit_code = EXIT_OK
     if render_failures:
@@ -284,8 +348,24 @@ def run_analysis(
     if ledger.exhausted:
         exit_code = EXIT_BUDGET_EXHAUSTED
     notes.append(f"总耗时 {time.time() - t_all:.1f}s")
+    _progress(cfg, "P6", "done", "报告与产物落盘",
+              facts={
+                  "report": True,
+                  "events": len(solidified.events),
+                  "report_langs": len([lang for lang in ("zh", "en")
+                                       if (out_dir / f"report.{lang}.md").exists()]),
+              })
     _progress(cfg, "end", "done", f"exit={exit_code}", exit_code=exit_code,
-              events=len(solidified.events))
+              events=len(solidified.events),
+              facts={
+                  "exit_code": exit_code,
+                  "events": len(solidified.events),
+                  "elapsed_s": round(time.time() - t_all, 1),
+                  "calls": ledger.calls,
+                  "cached": ledger.cached_windows,
+                  "input_tokens": ledger.input_tokens,
+                  "output_tokens": ledger.output_tokens,
+              })
 
     return RunResult(
         out_dir=out_dir, profile=profile, plan=plan, report=report,
@@ -313,11 +393,25 @@ def _preflight_budget(
         guard += 1
         ev = ledger.apply_next_degrade(at_stage="preflight_P1")
         if ev is None:
+            _progress(
+                cfg, "budget", "decision", "前置降档链已用尽",
+                decision={"phase": "preflight", "action": "exhausted",
+                          "stage": "preflight_P1"},
+                facts={"estimated_calls": est, "call_budget": ledger.call_budget,
+                       "duration_s": round(ledger.video_duration_s, 1)},
+            )
             warnings.append(
                 f"预算估计（{est} 次调用）超出额度（{ledger.call_budget} 次），"
                 f"降级链已用尽：本次将按最小配置运行，成本可能仍超预算——已如实登记"
             )
             break
+        _progress(
+            cfg, "budget", "decision", f"前置降档：{ev.step.value}",
+            decision={"phase": "preflight", "action": "degrade",
+                      "step": ev.step.value, "before": ev.before, "after": ev.after,
+                      "reason": ev.reason, "stage": ev.at_stage},
+            facts={"estimated_calls": est, "call_budget": ledger.call_budget},
+        )
         _apply_degrade_to_config(ev, cfg, notes)
         est = _reestimate_calls(plan, cfg, ledger.video_duration_s)
         notes.append(f"前置降档后重估调用数 ≈{est}")
@@ -360,11 +454,27 @@ def _budget_checkpoint(
         return
     ev = ledger.apply_next_degrade(at_stage=at_stage)
     if ev is None:
+        _progress(
+            cfg, "budget", "decision", f"预算已耗尽且降级链用尽：{at_stage}",
+            decision={"phase": "checkpoint", "action": "exhausted", "stage": at_stage},
+            facts={"calls": ledger.calls, "input_tokens": ledger.input_tokens,
+                   "call_budget": ledger.call_budget, "token_budget": ledger.token_budget,
+                   "over_calls": over_calls, "over_tokens": over_tokens},
+        )
         warnings.append(
             f"预算已耗尽且降级链用尽（{at_stage}）：后续阶段按最小配置继续，"
             f"结果可靠性下降——已如实登记"
         )
         return
+    _progress(
+        cfg, "budget", "decision", f"预算检查点降档：{at_stage}",
+        decision={"phase": "checkpoint", "action": "degrade", "step": ev.step.value,
+                  "before": ev.before, "after": ev.after, "reason": ev.reason,
+                  "stage": at_stage},
+        facts={"calls": ledger.calls, "input_tokens": ledger.input_tokens,
+               "call_budget": ledger.call_budget, "token_budget": ledger.token_budget,
+               "over_calls": over_calls, "over_tokens": over_tokens},
+    )
     _apply_degrade_to_config(ev, cfg, notes)
 
 
@@ -386,6 +496,15 @@ def _assemble_solid_inputs(
             limitations.append("P3 连续校验解析失败，未能取得全过程描述")
         if meas is not None and meas.measurement is None and measure.available:
             limitations.append("P4 定量测量未取得结论")
+        if (
+            meas is not None and meas.measurement is not None
+            and meas.measurement.verdict is MeasurementVerdict.NORMAL
+            and cont is not None and cont.verdict in ("contact", "near_miss")
+        ):
+            limitations.append(
+                "P4 测量判为正常，但 P3 连续描述判定接触/险情——两者矛盾；"
+                "按测量优先，最高只以「险情（疑似）」登记，不升级为碰撞"
+            )
         inputs.append(
             p5_annotate.SolidifyInput(
                 candidate=cand,
@@ -402,25 +521,46 @@ def _assemble_solid_inputs(
                 contradictions=(list(cont.contradictions) if cont else []),
                 limitations=limitations,
                 entities_raw=(list(cont.entities) if cont else []),
-                source_type_id=_infer_type_id(cand, meas),
+                source_type_id=_infer_type_id(cand, meas, cont),
                 confidence=(cont.confidence if cont and cont.confidence is not None else cand.confidence),
             )
         )
     return inputs
 
 
-def _infer_type_id(cand, meas: p4_measure.MeasureOutcome | None) -> str:
-    """按测量结论决定事件类型（测量优先于模型口供，宪法 Principle I）。"""
-    from ..models.evidence import MeasurementVerdict
+def _infer_type_id(cand, meas: p4_measure.MeasureOutcome | None,
+                   cont: p3_continuity.ContinuityCase | None = None) -> str:
+    """按测量结论决定事件类型（测量优先于模型口供，宪法 Principle I）。
 
-    if meas is None or meas.measurement is None:
-        return "near_miss"  # 无测量 → 不得定型碰撞，按险情登记并标疑似
-    v = meas.measurement.verdict
-    if v is MeasurementVerdict.COLLISION:
-        return "collision"
-    if v is MeasurementVerdict.NEAR_MISS:
+    关键门禁：测量判为 `normal` 时**不构造事件**。以前把它映射成 `abnormal_stop`，
+    导致"P3 解析失败 + 间隙 202px + 无冲击"的 9s 片段仍被报成异常停车，
+    事件时间也只能退化成整个候选窗——这正是用户看到的"险情标错位置"。
+    模型单方面说有接触但测量说正常时，以测量为准；反过来，没有测量时只有 P3
+    明确给出 contact/near_miss 才允许以"险情"疑似登记，解析失败不得冒充事件。
+    """
+    if meas is not None and meas.measurement is not None:
+        v = meas.measurement.verdict
+        if v is MeasurementVerdict.COLLISION:
+            return "collision"
+        if v is MeasurementVerdict.NEAR_MISS:
+            return "near_miss"
+        if v is MeasurementVerdict.NORMAL:
+            # 测量说正常：只有 P3 成功解析并明确说接触/险情时，才降级为"险情疑似"；
+            # P3 解析失败/判正常则不出事件（不再把整段候选窗冒充异常停车）。
+            verdict = getattr(cont, "verdict", None) if cont is not None else None
+            if (
+                cont is not None and not getattr(cont, "parse_failed", False)
+                and verdict in ("contact", "near_miss")
+            ):
+                return "near_miss"
+            return ""
+        return ""
+
+    verdict = getattr(cont, "verdict", None) if cont is not None else None
+    if verdict in ("contact", "near_miss"):
+        # 没有可用的定量测量：只能按险情疑似登记，绝不冒充碰撞
         return "near_miss"
-    return "abnormal_stop" if v is MeasurementVerdict.NORMAL else "near_miss"
+    return ""
 
 
 def _build_report(

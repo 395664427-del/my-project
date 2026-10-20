@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .candidate import Candidate, ControlWindowResult, Window
 from .event import Event
-from .evidence import Measurement, MeasurementVerdict
+from .evidence import MeasurementVerdict
 from .profile import AnalysisPlan, VideoProfile
 from .report import RunStats
 from .signal import SignalSeries, SpikeMoment
@@ -88,6 +88,8 @@ class PackageVideo(BaseModel):
     duration_s: float = Field(gt=0.0, description="= n_frames / fps，唯一时间基准")
     container_duration_s: float | None = None
     duration_mismatch_s: float | None = None
+    capture_time: str | None = None
+    location_text: str | None = None
     has_audio: bool = False
     black_frame_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
     below_720p: bool = False
@@ -115,6 +117,8 @@ class PackageVideo(BaseModel):
                 if profile.container_mismatch_s is None
                 else round(profile.container_mismatch_s, 3)
             ),
+            capture_time=profile.capture_time,
+            location_text=profile.location_text,
             has_audio=profile.has_audio,
             black_frame_ratio=profile.black_frame_ratio,
             below_720p=profile.is_below_720p,

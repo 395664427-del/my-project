@@ -111,10 +111,49 @@ class LLMClient:
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
-        if disable_thinking and model not in self._thinking_unsupported:
-            # 火山方舟思考模型开关；**但"不支持该字段所以忽略"不是普遍行为**：
-            # glm-5.3-flash 会直接 400（1210 该模型始终思考）。所以下面按响应判定并按模型记住。
-            body["thinking"] = {"type": "disabled"}
+        return self._call(body, model, max_tokens, timeout, disable_thinking)
+
+    def call_text(
+        self,
+        messages: Sequence[dict],
+        *,
+        model: str,
+        max_tokens: int = 900,
+        timeout: float | None = None,
+        disable_thinking: bool = True,
+        temperature: float = 0.4,
+    ) -> LLMResult:
+        """一次纯文本对话调用（闲聊 / 平台问答），与多模态调用共用同一套重试与脱敏。
+
+        不做工具调用、不写缓存：对话是**多轮上下文相关**的，按窗口缓存会串话。
+        """
+        body: dict = {
+            "model": model,
+            "messages": [dict(m) for m in messages],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        return self._call(body, model, max_tokens, timeout, disable_thinking)
+
+    def _call(
+        self,
+        body: dict,
+        model: str,
+        max_tokens: int,
+        timeout: float | None,
+        disable_thinking: bool,
+    ) -> LLMResult:
+        """构造一次 `/chat/completions` 请求并处理重试。
+
+        **关闭思考字段不是普遍可用的**（实测 glm-5.3-flash 会 400）。这里只在
+        "该模型还没被标记为不支持"时带字段；被拒后去掉字段**不消耗重试次数**重发，
+        因为这不是一次失败的调用，而是兼容性探测。
+        """
+        if disable_thinking:
+            if model not in self._thinking_unsupported:
+                body["thinking"] = {"type": "disabled"}
+            else:
+                body.pop("thinking", None)
 
         url = f"{self._gw.base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self._gw.api_key}"}
@@ -122,14 +161,19 @@ class LLMClient:
 
         last_err = ""
         t0 = time.time()
-        for attempt in range(1, self._cfg.max_retries + 1):
+        attempt = 0
+        while attempt < self._cfg.max_retries:
+            attempt += 1
             try:
                 resp = self._session.post(url, json=body, headers=headers, timeout=tmo)
                 if (resp.status_code == 400 and "thinking" in body
                         and _mentions_thinking(resp.text or "")):
-                    # 该模型要求"始终思考"：去掉字段立即重试一次，并记住这个模型
+                    # 该模型要求"始终思考"：去掉字段立即重试一次，并记住这个模型。
+                    # 这是兼容性探测，不计入失败重试次数——否则 max_retries=1 的
+                    # 对话调用会在这里直接放弃。
                     body.pop("thinking", None)
                     self._thinking_unsupported.add(model)
+                    attempt -= 1
                     continue
                 if resp.status_code >= 500 or resp.status_code == 429:
                     last_err = f"HTTP {resp.status_code}"
@@ -148,7 +192,7 @@ class LLMClient:
             except requests.exceptions.RequestException as exc:
                 last_err = redact(str(exc))[:200]
                 if attempt < self._cfg.max_retries:
-                    time.sleep(self._cfg.max_retries and 5.0 * attempt)
+                    time.sleep(5.0 * attempt)
             except (ValueError, KeyError) as exc:
                 # 响应体不可解析：不重试无意义，直接记为失败
                 return LLMResult(

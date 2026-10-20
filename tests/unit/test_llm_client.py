@@ -90,6 +90,35 @@ def test_model_is_remembered_so_later_calls_skip_the_probe():
     assert "thinking" not in session.bodies[0], "已记住的模型后续调用直接不带该字段"
 
 
+def test_call_text_sends_plain_messages():
+    client, session = make_client([OK_REPLY])
+    result = client.call_text(
+        [{"role": "system", "content": "你是助手"},
+         {"role": "user", "content": "你好"}],
+        model="deepseek-v4.1-flash",
+    )
+
+    assert result.ok and result.text == "红色"
+    body = session.bodies[0]
+    assert body["model"] == "deepseek-v4.1-flash"
+    assert body["messages"][1] == {"role": "user", "content": "你好"}
+    assert "image_url" not in str(body), "纯文本调用不应混入图像载荷"
+
+
+def test_thinking_probe_does_not_consume_retry_budget():
+    """max_retries=1 的对话调用也不能因为一次兼容性探测直接放弃。"""
+    client = LLMClient(Gateway(base_url="https://gw.invalid/v1", api_key="sk-test"),
+                       RunConfig(max_retries=1))
+    session = FakeSession([THINKING_400, OK_REPLY])
+    client._session = session
+
+    result = client.call_text([{"role": "user", "content": "你好"}], model="glm-5.3-flash")
+
+    assert result.ok and result.text == "红色"
+    assert len(session.bodies) == 2
+    assert "thinking" not in session.bodies[1]
+
+
 def test_other_models_still_send_the_thinking_switch():
     client, session = make_client([OK_REPLY])
     client.call_vision(["AAAA"], "描述", model="deepseek-v4.1-flash")

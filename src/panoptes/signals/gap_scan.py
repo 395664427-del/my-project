@@ -162,7 +162,7 @@ def gap_series_from_boxes(boxes_a, boxes_b) -> list[float]:
     la, lb = list(boxes_a), list(boxes_b)
     if len(la) != len(lb):
         raise ValueError(f"两条框序列长度必须一致，得到 {len(la)} vs {len(lb)}")
-    return [gap_between_boxes(a, b) for a, b in zip(la, lb)]
+    return [gap_between_boxes(a, b) for a, b in zip(la, lb, strict=True)]
 
 
 def scan_gap(

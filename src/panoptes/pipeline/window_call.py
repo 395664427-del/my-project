@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..config import RunConfig
+from ..llm.calllog import log_call
 from ..llm.cache import CacheEntry, ResultCache, cache_key
 from ..llm.client import LLMClient
 from ..llm.routing import Stage, route
@@ -94,6 +95,14 @@ def run_window(
     if cached is not None:
         parsed = _parse(cached.text, truncated=cached.truncated, structured=spec.structured)
         ledger.record_cache_hit()
+        log_call(cfg.call_log_path, {
+            "stage": spec.stage.value, "model": model, "prompt": spec.prompt_name,
+            "prompt_version": tpl.qualified, "window_start": spec.t_start,
+            "window_end": spec.t_start + spec.duration, "fps": spec.fps, "frames": 0,
+            "cached": True, "input_tokens": 0, "output_tokens": 0, "latency_s": 0.0,
+            "ok": True, "error": "", "parse_failed": parse_mod.is_parse_failure(parsed),
+            "gateway": getattr(client, "gateway_id", ""),
+        })
         return WindowOutcome(
             window=Window(
                 t_start=spec.t_start,
@@ -150,6 +159,15 @@ def run_window(
 
     if res.error:
         ledger.record_call(0, 0)
+        log_call(cfg.call_log_path, {
+            "stage": spec.stage.value, "model": model, "prompt": spec.prompt_name,
+            "prompt_version": tpl.qualified, "window_start": spec.t_start,
+            "window_end": spec.t_start + spec.duration, "fps": spec.fps, "frames": frames.count,
+            "cached": False, "input_tokens": res.input_tokens, "output_tokens": res.output_tokens,
+            "latency_s": round(res.latency_s, 3), "ok": False, "error": res.error,
+            "parse_failed": True, "attempts": res.attempts,
+            "gateway": getattr(client, "gateway_id", ""),
+        })
         return WindowOutcome(
             window=Window(
                 t_start=spec.t_start, t_end=spec.t_start + spec.duration,
@@ -175,6 +193,17 @@ def run_window(
         notes.append(f"解析失败：{parsed.parse_note}")
     if res.truncated:
         notes.append("输出被截断（按解析失败处理，不得当作无异常）")
+
+    log_call(cfg.call_log_path, {
+        "stage": spec.stage.value, "model": model, "prompt": spec.prompt_name,
+        "prompt_version": tpl.qualified, "window_start": spec.t_start,
+        "window_end": spec.t_start + spec.duration, "fps": spec.fps, "frames": frames.count,
+        "cached": False, "input_tokens": res.input_tokens, "output_tokens": res.output_tokens,
+        "latency_s": round(res.latency_s, 3), "ok": True, "error": "",
+        "parse_failed": parse_mod.is_parse_failure(parsed),
+        "truncated": res.truncated, "attempts": res.attempts,
+        "gateway": getattr(client, "gateway_id", ""),
+    })
 
     return WindowOutcome(
         window=Window(

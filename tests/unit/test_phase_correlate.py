@@ -125,7 +125,7 @@ def test_displacement_series_prev_reference_accumulates_increments():
     prev = displacement_series(frames, roi, reference="prev")
 
     assert prev[0] == (0.0, 0.0)
-    for (fx, _), (px, _) in zip(first, prev):
+    for (fx, _), (px, _) in zip(first, prev, strict=True):
         assert abs(px - fx) <= 1.0  # 两种参考口径在匀速平移下应一致（容许累积误差）
 
 
@@ -174,7 +174,7 @@ def _jittered_scene(relative_steps: list[float]):
         rng_obj.integers(120, 255, (_BG_BOX, _BG_BOX)).astype(np.float32), (0, 0), 1.2
     )
     frames = []
-    for (jx, jy), rel in zip(_JITTER, relative_steps):
+    for (jx, jy), rel in zip(_JITTER, relative_steps, strict=True):
         canvas = bg.copy()
         ox = int(round(_OBJ_BASE[0] + rel))
         oy = _OBJ_BASE[1]
@@ -190,8 +190,8 @@ def test_bg_roi_removes_global_jitter():
     raw = displacement_series(frames, _FG_ROI, reference="first", bg_roi=None)
     dejittered = displacement_series(frames, _FG_ROI, reference="first", bg_roi=_BG_ROI)
 
-    raw_err = max(abs(dx - t) for (dx, _), t in zip(raw, truth))
-    fixed_err = max(abs(dx - t) for (dx, _), t in zip(dejittered, truth))
+    raw_err = max(abs(dx - t) for (dx, _), t in zip(raw, truth, strict=True))
+    fixed_err = max(abs(dx - t) for (dx, _), t in zip(dejittered, truth, strict=True))
 
     # 不做基准修正时抖动原样混进"前景位移"
     assert raw_err >= 1.5
@@ -212,7 +212,7 @@ def test_relative_displacement_series_tracks_closing_targets():
     base_b = (300, 180)
     steps = [0, -2, -4, -6, -8, -10, -12, -14]  # B 相对背景向 A 靠近
     frames = []
-    for (jx, jy), rel in zip(_JITTER, steps):
+    for (jx, jy), rel in zip(_JITTER, steps, strict=True):
         canvas = bg.copy()
         canvas[base_a[1] : base_a[1] + 80, base_a[0] : base_a[0] + 80] = obj_a
         bx = base_b[0] + rel
@@ -228,18 +228,18 @@ def test_relative_displacement_series_tracks_closing_targets():
     truth = [abs(s) for s in steps]
     assert len(series) == len(truth)
     assert series[0] == 0.0
-    assert max(abs(v - t) for v, t in zip(series, truth)) <= 0.5
+    assert max(abs(v - t) for v, t in zip(series, truth, strict=True)) <= 0.5
     # 单调不减：两目标始终在相对靠近
-    assert all(b >= a - 0.1 for a, b in zip(series, series[1:]))
+    assert all(b >= a - 0.1 for a, b in zip(series, series[1:]))  # noqa: B905 - adjacent pairs
 
     # 相对位移的构造本身对整机抖动免疫（背景分量在相减时抵消）
     no_bg = relative_displacement_series(frames, roi_a, roi_b, bg_roi=None)
-    assert max(abs(v - t) for v, t in zip(no_bg, truth)) <= 0.5
+    assert max(abs(v - t) for v, t in zip(no_bg, truth, strict=True)) <= 0.5
     # 但单个目标的位移会被抖动污染——这正是 bg_roi 存在的理由
     solo = displacement_series(frames, roi_b, reference="first", bg_roi=None)
     solo_fixed = displacement_series(frames, roi_b, reference="first", bg_roi=bg_roi)
-    assert max(abs(dx - t) for (dx, _), t in zip(solo, truth)) > max(
-        abs(dx - t) for (dx, _), t in zip(solo_fixed, truth)
+    assert max(abs(dx - t) for (dx, _), t in zip(solo, truth, strict=True)) > max(
+        abs(dx - t) for (dx, _), t in zip(solo_fixed, truth, strict=True)
     )
 
 
