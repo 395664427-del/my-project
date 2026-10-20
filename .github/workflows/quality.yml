@@ -104,7 +104,7 @@ jobs:
         run: docker build -f deploy/Dockerfile -t panoptes:ci .
       - name: Trivy image scan (HIGH/CRITICAL, fixed only; report first)
         continue-on-error: true
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: panoptes:ci
           format: table
