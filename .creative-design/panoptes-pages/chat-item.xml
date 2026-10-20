@@ -1,0 +1,4 @@
+<item type="HTML" path="/deliverables/panoptes-pages" title="Panoptes agentic 聊天主控台 Chat（左会话/对话流/按需调度·v3质感）" brief="以对话为核心的 agentic 主界面：左可隐藏可拖拽会话历史（今天/昨天分组+新建对话），中央对话流（用户视频附件气泡+指令、agent管线足迹P0-P6、多轮补充、内嵌P1事件结果卡带打开AR工作台/报告/导出、正在询问用户追问+快捷选项），底部混合附件输入框（已选视频chip+场景包、上传视频/图片、语音、发送），双语即时切换；分析界面按需由结果卡调出，1440×1141。">
+  <size width="1440" height="1141"/>
+  <asset url="https://aka.doubaocdn.com/s/5VyuinOCx8"/>
+</item>

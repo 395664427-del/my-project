@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="1200" style="width:1440px;height:1200px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes 原型索引 · 九问百目</title>
+<style>
+  body{margin:0;background:linear-gradient(180deg,#FBFCFE,#F2F4F9);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei',sans-serif;color:#1D2433;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1180px;margin:0 auto;padding:40px 32px 60px;}
+  .head{display:flex;align-items:center;gap:14px;margin-bottom:6px;}
+  .lock{height:34px;}
+  h1{font-size:24px;font-weight:700;letter-spacing:-.4px;margin:0;}
+  .sub{color:#667085;font-size:13.5px;margin-top:8px;line-height:1.7;}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:26px;}
+  .card{display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);transition:transform .15s;}
+  .card:hover{transform:translateY(-2px);}
+  .badge{display:inline-block;height:22px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;}
+  .b-done{background:#E8F7F1;color:#179E76;}
+  .b-us{background:#F4F6FA;color:#475467;}
+  .name{font-size:16px;font-weight:700;margin:10px 0 2px;}
+  .en{font-size:12px;color:#98A2B3;}
+  .meta{font-size:12.5px;color:#667085;margin-top:10px;line-height:1.6;}
+  .foot{margin-top:30px;font-size:12px;color:#98A2B3;line-height:1.7;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <img class="lock" src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="九问百目 Panoptes">
+    <h1>Panoptes 高保真原型索引</h1>
+  </div>
+  <div class="sub">agentic 对话核心方向 · v3 蓝紫质感 · 全部中英双语（右上角「中文 / EN」切换）。页内任务名、置信度、成本均为示例占位，运行时由后端契约渲染。点击卡片在新标签打开。</div>
+
+  <div class="grid">
+    <a class="card" href="welcome.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S2 · US1</span><div class="name">欢迎首页（空对话态）</div><div class="en">Welcome · empty chat</div><div class="meta">单眼吉祥物问候、分类 tab、推荐能力、大输入框上传视频/图片。</div></a>
+    <a class="card" href="chat.html"><span class="badge b-done">已交付 v2</span> <span class="badge b-us">S3 · US1/US2</span><div class="name">对话主控台</div><div class="en">Chat console</div><div class="meta">左会话列表、对话流、P0–P6 管线足迹、内嵌事件卡、候选事件对比表（排序/导出CSV/并入报告）、多轮追问、混合附件输入。</div></a>
+    <a class="card" href="analysis.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S4 · US2/US9</span><div class="name">AR 分析工作台</div><div class="en">AR evidence workbench</div><div class="meta">实时/逐帧/扫描三模式、AR HUD、证据三元组（帧/测量/原话）、处置流。</div></a>
+    <a class="card" href="report.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S5 · US5</span><div class="name">分析报告</div><div class="en">Report · six sections</div><div class="meta">六章节、双 lockup、中英版本切换、关键帧回跳证据卡、导出。</div></a>
+    <a class="card" href="history.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S6 · US1</span><div class="name">历史 / 会话记录</div><div class="en">History</div><div class="meta">状态/场景包/时间筛选、查看报告、重新分析、进度、重试。</div></a>
+    <a class="card" href="packs.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S7 · US7</span><div class="name">场景包工作台</div><div class="en">Scenario packs</div><div class="meta">行业包版本、事件类型启停、参数范围/默认/单位、变更审计、只读提示。</div></a>
+    <a class="card" href="settings.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S8 · US4/US8</span><div class="name">设置</div><div class="en">Settings</div><div class="meta">默认语言优先级、动效开关、账号租户、数据源 api/dev/demo 说明。</div></a>
+    <a class="card" href="login.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S0 · 鉴权</span><div class="name">登录</div><div class="en">Login</div><div class="meta">账号/密码、记住我、忘记密码、企业 SSO、邀请码入口。</div></a>
+    <a class="card" href="signup.html"><span class="badge b-done">已交付</span> <span class="badge b-us">S1 · 鉴权</span><div class="name">注册</div><div class="en">Sign up</div><div class="meta">姓名/工作邮箱/组织/邀请码、密码强度条、条款。</div></a>
+  </div>
+
+  <div class="foot">
+    说明：本目录为定稿视觉稿归档；可运行实现见仓库 <code>web/</code>（已接后端，数据驱动，FR-058 只消费契约）。全局指令窗格（右侧可折叠抽屉）与表格/文档产出卡为待补横切组件，见 design.md §13。
+  </div>
+</div>
+</body>
+</html>

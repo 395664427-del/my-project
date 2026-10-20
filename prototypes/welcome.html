@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="900" style="width:1440px;height:900px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes · 欢迎</title>
+</head>
+<body style="width:1440px;height:900px;margin:0;padding:0;box-sizing:border-box;background:#F3F5F9;color:#1D2433;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:'tnum','cv11';text-rendering:optimizeLegibility;">
+<main id="canvas-root" style="position:relative;width:1440px;height:900px;box-sizing:border-box;background:linear-gradient(180deg,#FBFCFE 0%,#F1F4FA 100%);">
+<div style="display:flex;align-items:stretch;">
+
+  <!-- 左栏 -->
+  <aside style="width:252px;flex-shrink:0;background:rgba(255,255,255,.6);border-right:1px solid rgba(16,24,40,.06);display:flex;flex-direction:column;padding:18px 14px;box-sizing:border-box;">
+    <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px;">
+      <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="Panoptes" style="height:28px;object-fit:contain;">
+      <span style="font-size:11.5px;color:#98A2B3;" data-i18n="ver">v0.9.4</span>
+      <div style="flex:1;"></div>
+      <button onclick="toggleLang()" style="height:30px;padding:0 11px;border-radius:9px;border:1px solid rgba(16,24,40,.1);background:#fff;color:#475467;font-size:12.5px;cursor:pointer;">中文 / EN</button>
+    </div>
+    <button style="height:42px;border-radius:11px;border:none;background:linear-gradient(135deg,rgba(20,102,255,.1),rgba(106,63,240,.08));color:#0A59F7;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;margin-bottom:16px;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newChat">新建对话</span>
+    </button>
+    <nav style="display:flex;flex-direction:column;gap:2px;">
+      <div style="display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2Z"/><path d="M9 21h6"/></svg><span data-i18n="navAssist">助理</span></div>
+      <div style="display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3.3 8.3 8.7 4.7 8.7-4.7"/></svg><span data-i18n="navPacks">专家 · 场景包 · 技能</span></div>
+      <div style="display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="navTimer">定时巡检</span></div>
+      <div style="display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg><span data-i18n="navLib">资料库</span></div>
+      <div style="display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg><span data-i18n="navMore">更多</span></div>
+    </nav>
+
+    <div style="font-size:11.5px;font-weight:600;color:#98A2B3;padding:18px 10px 6px;" data-i18n="tasks">任务 (128)</div>
+    <div style="font-size:11px;color:#98A2B3;padding:4px 10px;" data-i18n="today">今天</div>
+    <div style="padding:8px 10px;border-radius:9px;font-size:13px;color:#344054;cursor:pointer;display:flex;justify-content:space-between;gap:8px;"><span data-i18n="t1">扶梯逆行与人流对冲</span><span style="font-size:11px;color:#0A59F7;flex-shrink:0;" data-i18n="running">进行中</span></div>
+    <div style="padding:8px 10px;border-radius:9px;font-size:13px;color:#344054;cursor:pointer;display:flex;justify-content:space-between;gap:8px;"><span data-i18n="t2">南门通道人流密度巡检</span><span style="font-size:11px;color:#98A2B3;flex-shrink:0;">14:22</span></div>
+    <div style="font-size:11px;color:#98A2B3;padding:10px 10px 4px;" data-i18n="yesterday">昨天</div>
+    <div style="padding:8px 10px;border-radius:9px;font-size:13px;color:#344054;cursor:pointer;display:flex;justify-content:space-between;gap:8px;"><span data-i18n="t3">消防通道占用检测</span><span style="font-size:11px;color:#98A2B3;flex-shrink:0;">09:40</span></div>
+    <div style="padding:8px 10px;border-radius:9px;font-size:13px;color:#344054;cursor:pointer;display:flex;justify-content:space-between;gap:8px;"><span data-i18n="t4">夜间越界区域复扫</span><span style="font-size:11px;color:#D6454F;flex-shrink:0;" data-i18n="degraded">降级</span></div>
+
+    <div style="flex:1;"></div>
+    <div style="display:flex;align-items:center;gap:10px;padding:10px 8px;border-top:1px solid rgba(16,24,40,.06);">
+      <div style="width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#0A59F7,#7326FF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;">J</div>
+      <div style="flex:1;"><div style="font-size:13px;font-weight:600;color:#1D2433;">James</div></div>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+    </div>
+  </aside>
+
+  <!-- 中央欢迎区 -->
+  <section style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;padding:64px 60px 0;box-sizing:border-box;">
+
+    <!-- 吉祥物 + 标题 -->
+    <div style="display:flex;align-items:center;gap:20px;margin-bottom:8px;">
+      <div style="width:118px;height:118px;border-radius:30px;background:#fff;box-shadow:0 16px 40px rgba(16,24,40,.1),0 1px 2px rgba(16,24,40,.05);display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid rgba(16,24,40,.05);">
+        <img src="https://aka.doubaocdn.com/s/qfszFqvgY1" alt="Panoptes 吉祥物" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div>
+        <h1 style="font-size:34px;font-weight:700;color:#0E1420;letter-spacing:-.6px;margin:0;" data-i18n="hero">九问百目，看清每一帧</h1>
+        <p style="font-size:15px;color:#667085;margin:10px 0 0;line-height:1.6;" data-i18n="heroSub">上传视频或图片，用一句话让 AI 巡检异常事件，证据链自动留痕。</p>
+      </div>
+    </div>
+
+    <!-- 分类 tab -->
+    <div style="display:flex;gap:8px;margin:22px 0 16px;">
+      <span style="height:36px;padding:0 18px;border-radius:18px;background:#0A59F7;color:#fff;font-size:13.5px;font-weight:600;display:flex;align-items:center;cursor:pointer;" data-i18n="cat1">巡检安防</span>
+      <span style="height:36px;padding:0 18px;border-radius:18px;background:#fff;border:1px solid rgba(16,24,40,.1);color:#475467;font-size:13.5px;display:flex;align-items:center;cursor:pointer;" data-i18n="cat2">交通场站</span>
+      <span style="height:36px;padding:0 18px;border-radius:18px;background:#fff;border:1px solid rgba(16,24,40,.1);color:#475467;font-size:13.5px;display:flex;align-items:center;cursor:pointer;" data-i18n="cat3">消防通道</span>
+      <span style="height:36px;padding:0 18px;border-radius:18px;background:#fff;border:1px solid rgba(16,24,40,.1);color:#475467;font-size:13.5px;display:flex;align-items:center;cursor:pointer;" data-i18n="cat4">周界防范</span>
+    </div>
+
+    <!-- 推荐能力 pill -->
+    <div style="display:flex;gap:9px;flex-wrap:wrap;justify-content:center;max-width:760px;margin-bottom:22px;">
+      <span style="height:38px;padding:0 16px;border-radius:12px;background:#fff;border:1px solid rgba(16,24,40,.08);color:#344054;font-size:13px;display:flex;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04);" data-i18n="cap1">上传视频找异常</span>
+      <span style="height:38px;padding:0 16px;border-radius:12px;background:#fff;border:1px solid rgba(16,24,40,.08);color:#344054;font-size:13px;display:flex;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04);" data-i18n="cap2">人流密度分析</span>
+      <span style="height:38px;padding:0 16px;border-radius:12px;background:#fff;border:1px solid rgba(16,24,40,.08);color:#344054;font-size:13px;display:flex;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04);" data-i18n="cap3">扶梯逆行检测</span>
+      <span style="height:38px;padding:0 16px;border-radius:12px;background:#fff;border:1px solid rgba(16,24,40,.08);color:#344054;font-size:13px;display:flex;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04);" data-i18n="cap4">消防通道占用</span>
+      <span style="height:38px;padding:0 16px;border-radius:12px;background:#fff;border:1px solid rgba(16,24,40,.08);color:#344054;font-size:13px;display:flex;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04);" data-i18n="cap5">周界越界扫描</span>
+      <span style="height:38px;padding:0 16px;border-radius:12px;background:#fff;border:1px solid rgba(16,24,40,.08);color:#344054;font-size:13px;display:flex;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04);" data-i18n="cap6">事件检索</span>
+    </div>
+
+    <!-- 大输入框 -->
+    <div style="width:760px;max-width:100%;background:#fff;border:1px solid rgba(16,24,40,.08);border-radius:20px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 20px 50px rgba(16,24,40,.08);padding:18px 18px 14px;box-sizing:border-box;">
+      <div style="font-size:15px;color:#98A2B3;line-height:1.6;min-height:26px;" data-i18n="ph">描述要检查的视频，可拖入视频 / 图片，@添加上下文，/选择场景包…</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:14px;">
+        <button style="width:38px;height:38px;border-radius:11px;border:1px solid rgba(16,24,40,.1);background:#fff;color:#475467;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <div style="flex:1;"></div>
+        <span style="height:34px;padding:0 12px;border-radius:9px;background:#F4F6FA;color:#475467;font-size:12.5px;display:flex;align-items:center;cursor:pointer;" data-i18n="pack">场景包：自动推荐</span>
+        <button style="width:38px;height:38px;border-radius:11px;border:1px solid rgba(16,24,40,.1);background:#fff;color:#667085;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg>
+        </button>
+        <button style="width:40px;height:40px;border-radius:12px;border:none;background:linear-gradient(135deg,#1466FF,#6A3FF0);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(20,102,255,.28),inset 0 1px 0 rgba(255,255,255,.25);cursor:pointer;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 推荐提问 -->
+    <div style="width:760px;max-width:100%;display:flex;flex-direction:column;gap:10px;margin-top:22px;">
+      <div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:13px;padding:13px 16px;cursor:pointer;color:#344054;font-size:14px;">
+        <span style="flex:1;" data-i18n="q1">检查这段扶梯视频有没有逆行或人流对冲</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:13px;padding:13px 16px;cursor:pointer;color:#344054;font-size:14px;">
+        <span style="flex:1;" data-i18n="q2">统计南门通道早高峰人流密度并标出拥堵点</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:13px;padding:13px 16px;cursor:pointer;color:#344054;font-size:14px;">
+        <span style="flex:1;" data-i18n="q3">复扫夜间周界，找出可疑越界事件</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      </div>
+    </div>
+
+    <div style="margin-top:26px;font-size:12px;color:#98A2B3;" data-i18n="disclaimer">内容由 AI 生成，关键事件请结合人工复核</div>
+  </section>
+</div>
+
+  <div data-canvas-bottom-safe-area="60" style="height:60px;"></div>
+</main>
+
+<script>
+const I18N = {
+  zh: {ver:"v0.9.4",newChat:"新建对话",navAssist:"助理",navPacks:"专家 · 场景包 · 技能",navTimer:"定时巡检",navLib:"资料库",navMore:"更多",tasks:"任务 (128)",today:"今天",t1:"扶梯逆行与人流对冲",t2:"南门通道人流密度巡检",yesterday:"昨天",t3:"消防通道占用检测",t4:"夜间越界区域复扫",running:"进行中",degraded:"降级",hero:"九问百目，看清每一帧",heroSub:"上传视频或图片，用一句话让 AI 巡检异常事件，证据链自动留痕。",cat1:"巡检安防",cat2:"交通场站",cat3:"消防通道",cat4:"周界防范",cap1:"上传视频找异常",cap2:"人流密度分析",cap3:"扶梯逆行检测",cap4:"消防通道占用",cap5:"周界越界扫描",cap6:"事件检索",ph:"描述要检查的视频，可拖入视频 / 图片，@添加上下文，/选择场景包…",pack:"场景包：自动推荐",q1:"检查这段扶梯视频有没有逆行或人流对冲",q2:"统计南门通道早高峰人流密度并标出拥堵点",q3:"复扫夜间周界，找出可疑越界事件",disclaimer:"内容由 AI 生成，关键事件请结合人工复核"},
+  en: {ver:"v0.9.4",newChat:"New chat",navAssist:"Assistant",navPacks:"Experts · Packs · Skills",navTimer:"Scheduled patrol",navLib:"Library",navMore:"More",tasks:"Tasks (128)",today:"Today",t1:"Escalator contra-flow",t2:"South-gate crowd density",yesterday:"Yesterday",t3:"Fire-lane occupancy",t4:"Night boundary re-scan",running:"Running",degraded:"Degraded",hero:"Panoptes, see every frame",heroSub:"Upload video or images and describe the ask in one sentence; the evidence chain is recorded automatically.",cat1:"Security patrol",cat2:"Transit station",cat3:"Fire lane",cat4:"Perimeter",cap1:"Find anomalies in video",cap2:"Crowd density",cap3:"Escalator contra-flow",cap4:"Fire-lane blockage",cap5:"Perimeter breach scan",cap6:"Event search",ph:"Describe the video to check; drag in video / images, @context, /pack…",pack:"Pack: auto-recommended",q1:"Check this escalator video for contra-flow or crowd conflict",q2:"Measure morning crowd density at the south gate and mark bottlenecks",q3:"Re-scan the night perimeter for suspicious breaches",disclaimer:"AI-generated; critical events require human review"}
+};
+function setLang(l){document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(I18N[l][k]!==undefined)el.textContent=I18N[l][k];});}
+function toggleLang(){setLang(document.documentElement.lang==='en'?'zh':'en');}
+</script>
+</body>
+</html>

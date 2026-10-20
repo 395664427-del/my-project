@@ -1,0 +1,77 @@
+{
+  "source": "/Users/jameswang/Desktop/AIVideoPlatform/.creative-design/panoptes-pages/analysis.html",
+  "issues": [],
+  "consoleErrors": [],
+  "resourceErrors": [],
+  "webFontErrors": [],
+  "chromiumExecutable": "/Users/jameswang/Library/Caches/ms-playwright/chromium-1223/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+  "canvas": {
+    "width": 1440,
+    "height": 980
+  },
+  "fontFaces": [],
+  "measurement": {
+    "fixed": [
+      {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 980,
+        "bottom": 980
+      },
+      {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 980,
+        "bottom": 980
+      },
+      {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 980,
+        "bottom": 980
+      }
+    ],
+    "final": {
+      "height": 980,
+      "contentBottom": 884.125,
+      "safe": {
+        "x": 0,
+        "y": 905.625,
+        "width": 1440,
+        "height": 60,
+        "bottom": 965.625
+      }
+    },
+    "natural": {
+      "height": 966,
+      "contentBottom": 884.125,
+      "safe": {
+        "x": 0,
+        "y": 905.625,
+        "width": 1440,
+        "height": 60,
+        "bottom": 965.625
+      }
+    },
+    "safeCount": 1,
+    "safeDeclared": 60,
+    "safeVisible": true,
+    "safePosition": "static",
+    "imageReferences": [
+      "https://aka.doubaocdn.com/s/9GwSPz1KuU"
+    ],
+    "invalidImageReferences": [],
+    "brokenImages": []
+  },
+  "status": "pass",
+  "screenshot": {
+    "path": "/Users/jameswang/Desktop/AIVideoPlatform/.creative-design/panoptes-pages/_shots/analysis.png",
+    "width": 1440,
+    "height": 980
+  },
+  "slices": [],
+  "sliceHint": "先看主图；主图无法读取时再顺序看分片。"
+}

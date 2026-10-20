@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="984" style="width:1440px;height:984px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes · 场景包工作台</title>
+</head>
+<body style="width:1440px;height:984px;margin:0;padding:0;box-sizing:border-box;background:#F3F5F9;color:#1D2433;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:'tnum','cv11';text-rendering:optimizeLegibility;">
+<main id="canvas-root" style="position:relative;width:1440px;height:984px;box-sizing:border-box;background:linear-gradient(180deg,#FBFCFE 0%,#F2F4F9 100%);">
+
+  <!-- 顶栏 -->
+  <header style="position:relative;z-index:20;height:62px;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-bottom:1px solid rgba(16,24,40,.06);display:flex;align-items:center;padding:0 30px;gap:16px;">
+    <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="九问百目 Panoptes" style="height:30px;object-fit:contain;">
+    <div style="width:1px;height:22px;background:rgba(16,24,40,.1);"></div>
+    <div style="display:flex;flex-direction:column;line-height:1.2;">
+      <div style="font-size:13.5px;font-weight:600;color:#1D2433;" data-i18n="pageTitle">场景包工作台</div>
+      <div style="font-size:11.5px;color:#98A2B3;margin-top:2px;" data-i18n="pageSub">选择行业场景包与参数版本 · 变更仅对新任务生效</div>
+    </div>
+    <div style="flex:1;"></div>
+    <button onclick="toggleLang()" style="height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(10,89,247,.18);background:#FFFFFF;color:#0A59F7;font-size:13px;font-weight:500;cursor:pointer;">中文 / EN</button>
+    <div style="width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#0A59F7,#7326FF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;box-shadow:0 6px 14px rgba(10,89,247,.28);">J</div>
+  </header>
+
+  <div style="display:flex;gap:20px;padding:20px 30px 0;box-sizing:border-box;align-items:flex-start;">
+
+    <!-- 左：场景包列表 -->
+    <aside style="width:288px;flex-shrink:0;display:flex;flex-direction:column;gap:12px;">
+      <div style="background:#FFFFFF;border:1px solid rgba(10,89,247,.2);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div style="font-size:14.5px;font-weight:700;color:#0E1420;" data-i18n="pack1">扶梯安全</div>
+          <span style="height:22px;padding:0 9px;border-radius:6px;background:rgba(10,89,247,.1);color:#0A59F7;font-size:11px;font-weight:700;">v0.9</span>
+        </div>
+        <div style="font-size:12px;color:#667085;margin-top:6px;line-height:1.6;" data-i18n="pack1Desc">覆盖逆行、人流对冲、跌倒、异物滞留等扶梯场景。</div>
+        <div style="display:flex;gap:8px;margin-top:12px;">
+          <span style="height:22px;padding:0 9px;border-radius:6px;background:#E8F7F1;color:#179E76;font-size:11px;font-weight:700;display:inline-flex;align-items:center;" data-i18n="active">当前启用</span>
+          <span style="height:22px;padding:0 9px;border-radius:6px;background:#F4F6FA;color:#667085;font-size:11px;display:inline-flex;align-items:center;" data-i18n="recommended">默认推荐</span>
+        </div>
+      </div>
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04);">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div style="font-size:14.5px;font-weight:600;color:#344054;" data-i18n="pack2">周界防范</div>
+          <span style="height:22px;padding:0 9px;border-radius:6px;background:#F4F6FA;color:#667085;font-size:11px;font-weight:700;">v0.7</span>
+        </div>
+        <div style="font-size:12px;color:#98A2B3;margin-top:6px;line-height:1.6;" data-i18n="pack2Desc">越界、徘徊、夜间闯入等周界场景。</div>
+      </div>
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04);">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div style="font-size:14.5px;font-weight:600;color:#344054;" data-i18n="pack3">仓储通道</div>
+          <span style="height:22px;padding:0 9px;border-radius:6px;background:#F4F6FA;color:#667085;font-size:11px;font-weight:700;">v0.8</span>
+        </div>
+        <div style="font-size:12px;color:#98A2B3;margin-top:6px;line-height:1.6;" data-i18n="pack3Desc">违停、通道占用、叉车交汇等仓储场景。</div>
+      </div>
+      <div style="background:#FFFBF2;border:1px solid rgba(255,153,0,.2);border-radius:14px;padding:13px 15px;font-size:12px;color:#8A5A00;line-height:1.6;" data-i18n="liveNote">进行中的任务仍使用提交时选定的包版本，变更不会回溯影响。</div>
+    </aside>
+
+    <!-- 主区 -->
+    <section style="flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;">
+
+      <!-- 事件类型 -->
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:18px 20px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div>
+            <div style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="evTypes">事件类型与处置指引</div>
+            <div style="font-size:12px;color:#98A2B3;margin-top:3px;" data-i18n="evTypesSub">启停该类型是否纳入分析；处置指引供值班参考</div>
+          </div>
+          <span style="font-size:11.5px;color:#98A2B3;" data-i18n="readonly">非管理员只读 · 变更需管理员权限</span>
+        </div>
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:0;">
+          <!-- 表头 -->
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1.6fr 64px;gap:12px;padding:8px 10px;font-size:11.5px;color:#98A2B3;font-weight:600;border-bottom:1px solid rgba(16,24,40,.06);">
+            <span data-i18n="hType">事件类型</span><span data-i18n="hSev">严重度</span><span data-i18n="hAction">处置指引</span><span style="text-align:right;" data-i18n="hOn">启用</span>
+          </div>
+          <!-- 行1 -->
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1.6fr 64px;gap:12px;align-items:center;padding:13px 10px;border-bottom:1px solid rgba(16,24,40,.05);">
+            <div><div style="font-size:13.5px;font-weight:600;color:#1D2433;">逆行 <span style="color:#98A2B3;font-weight:400;">Contra-flow</span></div></div>
+            <span style="height:22px;padding:0 9px;border-radius:6px;background:#FFECEE;color:#D6454F;font-size:11px;font-weight:700;display:inline-flex;align-self:start;">高</span>
+            <div style="font-size:12.5px;color:#667085;line-height:1.5;" data-i18n="a1">建议人工复核，回看接触时刻</div>
+            <div style="width:40px;height:22px;border-radius:11px;background:#0A59F7;position:relative;margin-left:auto;"><span style="position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);"></span></div>
+          </div>
+          <!-- 行2 -->
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1.6fr 64px;gap:12px;align-items:center;padding:13px 10px;border-bottom:1px solid rgba(16,24,40,.05);">
+            <div><div style="font-size:13.5px;font-weight:600;color:#1D2433;">人流对冲 <span style="color:#98A2B3;font-weight:400;">Crowd conflict</span></div></div>
+            <span style="height:22px;padding:0 9px;border-radius:6px;background:#FFF4E5;color:#B26A00;font-size:11px;font-weight:700;display:inline-flex;align-self:start;">中</span>
+            <div style="font-size:12.5px;color:#667085;line-height:1.5;" data-i18n="a2">列入观察，结合客流规则判断</div>
+            <div style="width:40px;height:22px;border-radius:11px;background:#0A59F7;position:relative;margin-left:auto;"><span style="position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);"></span></div>
+          </div>
+          <!-- 行3 -->
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1.6fr 64px;gap:12px;align-items:center;padding:13px 10px;border-bottom:1px solid rgba(16,24,40,.05);">
+            <div><div style="font-size:13.5px;font-weight:600;color:#1D2433;">跌倒 <span style="color:#98A2B3;font-weight:400;">Fall</span></div></div>
+            <span style="height:22px;padding:0 9px;border-radius:6px;background:#FFECEE;color:#D6454F;font-size:11px;font-weight:700;display:inline-flex;align-self:start;">高</span>
+            <div style="font-size:12.5px;color:#667085;line-height:1.5;" data-i18n="a3">立即通知值班，人工确认是否需救助</div>
+            <div style="width:40px;height:22px;border-radius:11px;background:#0A59F7;position:relative;margin-left:auto;"><span style="position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);"></span></div>
+          </div>
+          <!-- 行4 关 -->
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1.6fr 64px;gap:12px;align-items:center;padding:13px 10px;">
+            <div><div style="font-size:13.5px;font-weight:600;color:#1D2433;">异物滞留 <span style="color:#98A2B3;font-weight:400;">Obstruction</span></div></div>
+            <span style="height:22px;padding:0 9px;border-radius:6px;background:#F4F6FA;color:#667085;font-size:11px;font-weight:700;display:inline-flex;align-self:start;">低</span>
+            <div style="font-size:12.5px;color:#98A2B3;line-height:1.5;" data-i18n="a4">当前关闭，不纳入本包分析</div>
+            <div style="width:40px;height:22px;border-radius:11px;background:#D6DCE5;position:relative;margin-left:auto;"><span style="position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 参数区 -->
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:18px 20px;box-shadow:0 1px 2px rgba(16,24,40,.04);">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div>
+            <div style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="params">分析参数（当前包 v0.9）</div>
+            <div style="font-size:12px;color:#98A2B3;margin-top:3px;" data-i18n="paramsSub">范围 / 默认值 / 单位由场景包 schema 提供，缺失即不显示，不编造</div>
+          </div>
+        </div>
+        <div style="margin-top:14px;display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;">
+            <div style="font-size:12.5px;font-weight:600;color:#344054;">window_frames <span style="color:#98A2B3;font-weight:400;" data-i18n="p1n">检测窗口长度</span></div>
+            <div style="display:flex;align-items:baseline;gap:8px;margin-top:8px;"><span style="font-size:20px;font-weight:700;color:#0E1420;font-variant-numeric:tabular-nums;">15</span><span style="font-size:12px;color:#98A2B3;" data-i18n="p1u">帧</span></div>
+            <div style="font-size:11.5px;color:#98A2B3;margin-top:6px;" data-i18n="p1m">范围 5–30 · 默认 15</div>
+          </div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;">
+            <div style="font-size:12.5px;font-weight:600;color:#344054;">min_duration <span style="color:#98A2B3;font-weight:400;" data-i18n="p2n">最小事件时长</span></div>
+            <div style="display:flex;align-items:baseline;gap:8px;margin-top:8px;"><span style="font-size:20px;font-weight:700;color:#0E1420;font-variant-numeric:tabular-nums;">3</span><span style="font-size:12px;color:#98A2B3;" data-i18n="p2u">帧</span></div>
+            <div style="font-size:11.5px;color:#98A2B3;margin-top:6px;" data-i18n="p2m">范围 1–10 · 默认 3</div>
+          </div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;">
+            <div style="font-size:12.5px;font-weight:600;color:#344054;">confidence_threshold</div>
+            <div style="display:flex;align-items:baseline;gap:8px;margin-top:8px;"><span style="font-size:20px;font-weight:700;color:#0E1420;font-variant-numeric:tabular-nums;">0.75</span></div>
+            <div style="font-size:11.5px;color:#98A2B3;margin-top:6px;" data-i18n="p3m">范围 0.5–0.95 · 默认 0.7</div>
+          </div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;">
+            <div style="font-size:12.5px;font-weight:600;color:#344054;">min_gap_px</div>
+            <div style="display:flex;align-items:baseline;gap:8px;margin-top:8px;"><span style="font-size:20px;font-weight:700;color:#0E1420;font-variant-numeric:tabular-nums;">120</span><span style="font-size:12px;color:#98A2B3;">px</span></div>
+            <div style="font-size:11.5px;color:#98A2B3;margin-top:6px;" data-i18n="p4m">仅像素量；未标定物理单位不显示 m</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 审计日志 -->
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:18px 20px;box-shadow:0 1px 2px rgba(16,24,40,.04);">
+        <div style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="audit">变更审计</div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:0;">
+          <div style="display:grid;grid-template-columns:150px 120px 1.4fr 1fr;gap:12px;padding:8px 10px;font-size:11.5px;color:#98A2B3;font-weight:600;border-bottom:1px solid rgba(16,24,40,.06);"><span data-i18n="tTime">时间</span><span data-i18n="tWho">操作者</span><span data-i18n="tField">变更字段</span><span data-i18n="tDiff">旧 → 新</span></div>
+          <div style="display:grid;grid-template-columns:150px 120px 1.4fr 1fr;gap:12px;padding:12px 10px;border-bottom:1px solid rgba(16,24,40,.05);font-size:12.5px;color:#475460;">
+            <span style="font-variant-numeric:tabular-nums;color:#667085;">2026-10-18 14:02</span><span>admin@surge</span><span data-i18n="log1">confidence_threshold</span><span style="font-variant-numeric:tabular-nums;">0.70 → 0.75</span>
+          </div>
+          <div style="display:grid;grid-template-columns:150px 120px 1.4fr 1fr;gap:12px;padding:12px 10px;font-size:12.5px;color:#475460;">
+            <span style="font-variant-numeric:tabular-nums;color:#667085;">2026-10-12 09:40</span><span>admin@surge</span><span data-i18n="log2">异物滞留 · 启停</span><span data-i18n="log2d">开 → 关</span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </div>
+
+  <div data-canvas-bottom-safe-area="60" style="height:60px;"></div>
+</main>
+
+<script>
+const I18N = {
+  zh: {pageTitle:"场景包工作台",pageSub:"选择行业场景包与参数版本 · 变更仅对新任务生效",pack1:"扶梯安全",pack1Desc:"覆盖逆行、人流对冲、跌倒、异物滞留等扶梯场景。",active:"当前启用",recommended:"默认推荐",pack2:"周界防范",pack2Desc:"越界、徘徊、夜间闯入等周界场景。",pack3:"仓储通道",pack3Desc:"违停、通道占用、叉车交汇等仓储场景。",liveNote:"进行中的任务仍使用提交时选定的包版本，变更不会回溯影响。",evTypes:"事件类型与处置指引",evTypesSub:"启停该类型是否纳入分析；处置指引供值班参考",readonly:"非管理员只读 · 变更需管理员权限",hType:"事件类型",hSev:"严重度",hAction:"处置指引",hOn:"启用",a1:"建议人工复核，回看接触时刻",a2:"列入观察，结合客流规则判断",a3:"立即通知值班，人工确认是否需救助",a4:"当前关闭，不纳入本包分析",params:"分析参数（当前包 v0.9）",paramsSub:"范围 / 默认值 / 单位由场景包 schema 提供，缺失即不显示，不编造",p1n:"检测窗口长度",p1u:"帧",p1m:"范围 5–30 · 默认 15",p2n:"最小事件时长",p2u:"帧",p2m:"范围 1–10 · 默认 3",p3m:"范围 0.5–0.95 · 默认 0.7",p4m:"仅像素量；未标定物理单位不显示 m",audit:"变更审计",tTime:"时间",tWho:"操作者",tField:"变更字段",tDiff:"旧 → 新",log1:"confidence_threshold",log2:"异物滞留 · 启停",log2d:"开 → 关"},
+  en: {pageTitle:"Scenario packs",pageSub:"Choose an industry pack & parameter version · changes apply to new tasks only",pack1:"Escalator safety",pack1Desc:"Contra-flow, crowd conflict, fall, obstruction on escalators.",active:"Active",recommended:"Recommended",pack2:"Perimeter",pack2Desc:"Crossing, loitering, night intrusion.",pack3:"Warehouse aisle",pack3Desc:"Illegal parking, aisle blockage, forklift crossing.",liveNote:"Running tasks keep the pack version chosen at submission; changes do not retroactively affect them.",evTypes:"Event types & handling guidance",evTypesSub:"Enable whether a type enters analysis; guidance is for duty staff",readonly:"Read-only for non-admin · changes need admin",hType:"Event type",hSev:"Severity",hAction:"Handling guidance",hOn:"On",a1:"Request human review; replay the contact moment",a2:"Observe; judge against on-site crowd rules",a3:"Notify duty staff immediately; confirm whether help is needed",a4:"Disabled; excluded from this pack",params:"Analysis parameters (pack v0.9)",paramsSub:"Range / default / unit come from the pack schema; missing fields are hidden, never invented",p1n:"Window length",p1u:"frames",p1m:"Range 5–30 · default 15",p2n:"Min event duration",p2u:"frames",p2m:"Range 1–10 · default 3",p3m:"Range 0.5–0.95 · default 0.7",p4m:"Pixels only; no physical unit until calibrated",audit:"Change audit",tTime:"Time",tWho:"Operator",tField:"Field",tDiff:"Old → New",log1:"confidence_threshold",log2:"Obstruction · toggle",log2d:"On → Off"}
+};
+function setLang(l){document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(I18N[l][k]!==undefined)el.textContent=I18N[l][k];});}
+function toggleLang(){setLang(document.documentElement.lang==='en'?'zh':'en');}
+</script>
+</body>
+</html>

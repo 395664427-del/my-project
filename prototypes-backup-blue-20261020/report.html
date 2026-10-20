@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="1807" style="width:1440px;height:1807px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes · 分析报告</title>
+</head>
+<body style="width:1440px;height:1807px;margin:0;padding:0;box-sizing:border-box;background:#F3F5F9;color:#1D2433;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:'tnum','cv11';text-rendering:optimizeLegibility;">
+<main id="canvas-root" style="position:relative;width:1440px;height:1807px;box-sizing:border-box;background:linear-gradient(180deg,#FBFCFE 0%,#F2F4F9 100%);">
+
+  <!-- 顶栏 -->
+  <header style="position:relative;z-index:20;height:62px;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-bottom:1px solid rgba(16,24,40,.06);display:flex;align-items:center;padding:0 30px;gap:16px;">
+    <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="九问百目 Panoptes" style="height:30px;object-fit:contain;">
+    <div style="width:1px;height:22px;background:rgba(16,24,40,.1);"></div>
+    <div style="display:flex;flex-direction:column;line-height:1.2;">
+      <div style="font-size:13.5px;font-weight:600;color:#1D2433;" data-i18n="taskName">任务 #A-1024 · 扶梯逆行与人流对冲 · 分析报告</div>
+      <div style="font-size:11.5px;color:#98A2B3;margin-top:2px;">escalator-2.mp4 · 生成于 2026-10-20</div>
+    </div>
+    <div style="flex:1;"></div>
+    <button onclick="toggleLang()" style="height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(10,89,247,.18);background:#FFFFFF;color:#0A59F7;font-size:13px;font-weight:500;cursor:pointer;">中文 / EN</button>
+    <div style="width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#0A59F7,#7326FF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;box-shadow:0 6px 14px rgba(10,89,247,.28);">J</div>
+  </header>
+
+  <div style="display:flex;gap:22px;padding:22px 30px 0;box-sizing:border-box;align-items:flex-start;">
+
+    <!-- 左：章节目录 -->
+    <aside style="width:218px;flex-shrink:0;background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04);position:sticky;top:18px;">
+      <div style="font-size:12px;font-weight:700;color:#98A2B3;letter-spacing:.5px;margin-bottom:10px;" data-i18n="toc">报告目录</div>
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <div style="padding:8px 10px;border-radius:9px;background:rgba(10,89,247,.08);color:#0A59F7;font-size:13px;font-weight:600;cursor:pointer;" data-i18n="c1">1 · 执行摘要</div>
+        <div style="padding:8px 10px;border-radius:9px;color:#475467;font-size:13px;cursor:pointer;" data-i18n="c2">2 · 事件时间线</div>
+        <div style="padding:8px 10px;border-radius:9px;color:#475467;font-size:13px;cursor:pointer;" data-i18n="c3">3 · 逐事件证据链</div>
+        <div style="padding:8px 10px;border-radius:9px;color:#475467;font-size:13px;cursor:pointer;" data-i18n="c4">4 · 已知局限</div>
+        <div style="padding:8px 10px;border-radius:9px;color:#475467;font-size:13px;cursor:pointer;" data-i18n="c5">5 · 参数与成本</div>
+        <div style="padding:8px 10px;border-radius:9px;color:#475467;font-size:13px;cursor:pointer;" data-i18n="c6">6 · 人工复核建议</div>
+      </div>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(16,24,40,.06);">
+        <div style="font-size:12px;color:#98A2B3;margin-bottom:8px;" data-i18n="verLabel">报告语言版本</div>
+        <div style="display:flex;gap:6px;">
+          <span style="height:32px;padding:0 12px;border-radius:9px;background:#0A59F7;color:#fff;font-size:12.5px;font-weight:600;display:flex;align-items:center;cursor:pointer;">中文</span>
+          <span style="height:32px;padding:0 12px;border-radius:9px;background:#F4F6FA;color:#475467;font-size:12.5px;display:flex;align-items:center;cursor:pointer;">EN</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右：报告纸 -->
+    <section style="flex:1;min-width:0;background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:34px 38px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+
+      <!-- 页眉双 lockup + 工具 -->
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;border-bottom:1px solid rgba(16,24,40,.08);padding-bottom:18px;">
+        <div>
+          <div style="font-size:22px;font-weight:700;color:#0E1420;letter-spacing:-.4px;">九问百目 <span style="font-size:14px;font-weight:500;color:#98A2B3;">Panoptes</span></div>
+          <div style="font-size:12.5px;color:#98A2B3;margin-top:5px;" data-i18n="docSub">视频异常事件分析报告 · 初步线索，建议人工复核</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button style="height:36px;padding:0 14px;border-radius:10px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#475467;font-size:13px;font-weight:500;cursor:pointer;" data-i18n="md">导出 Markdown</button>
+          <button style="height:36px;padding:0 16px;border-radius:10px;border:none;background:linear-gradient(135deg,#1466FF,#6A3FF0);color:#fff;font-size:13px;font-weight:600;box-shadow:0 6px 16px rgba(20,102,255,.24);cursor:pointer;" data-i18n="export">导出报告</button>
+        </div>
+      </div>
+
+      <!-- 1 执行摘要 -->
+      <div style="margin-top:24px;">
+        <div style="font-size:16px;font-weight:700;color:#0E1420;" data-i18n="s1t">1 · 执行摘要</div>
+        <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;">
+          <span style="height:26px;padding:0 11px;border-radius:8px;background:#FFECEE;color:#D6454F;font-size:12px;font-weight:700;display:inline-flex;align-items:center;">P1</span>
+          <span style="height:26px;padding:0 11px;border-radius:8px;background:#E8F7F1;color:#179E76;font-size:12px;font-weight:600;display:inline-flex;align-items:center;" data-i18n="evDone">证据完整</span>
+          <span style="height:26px;padding:0 11px;border-radius:8px;background:#F4F6FA;color:#475467;font-size:12px;display:inline-flex;align-items:center;" data-i18n="langChip">中文版 · v0.9.4</span>
+        </div>
+        <p style="font-size:13.5px;line-height:1.75;color:#344054;margin:12px 0 0;" data-i18n="s1p">本次对 06:04 的扶梯监控片段完成七阶段分析，检出 1 起 P1 候选事件：03:09–03:15 观测到一名东侧红衣人员逆行进入下行扶梯并与顺行客流形成对冲。本报告为初步线索，结论需结合人工复核，不构成责任认定。</p>
+      </div>
+
+      <!-- 2 事件时间线 -->
+      <div style="margin-top:26px;">
+        <div style="font-size:16px;font-weight:700;color:#0E1420;" data-i18n="s2t">2 · 事件时间线</div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:0;">
+          <div style="display:flex;gap:14px;align-items:flex-start;"><div style="width:64px;font-size:12.5px;color:#98A2B3;font-variant-numeric:tabular-nums;flex-shrink:0;">03:09</div><div style="height:2px;flex:1;background:#EEF1F6;position:relative;top:7px;"><span style="position:absolute;left:0;top:-4px;width:10px;height:10px;border-radius:50%;background:#2ED3A0;border:2px solid #fff;"></span></div><div style="font-size:13px;color:#344054;flex:1;" data-i18n="tl1">红衣人员出现在扶梯上口东侧</div></div>
+          <div style="display:flex;gap:14px;align-items:flex-start;margin-top:12px;"><div style="width:64px;font-size:12.5px;color:#98A2B3;font-variant-numeric:tabular-nums;flex-shrink:0;">03:12</div><div style="height:2px;flex:1;background:#EEF1F6;position:relative;top:7px;"><span style="position:absolute;left:50%;top:-4px;width:11px;height:11px;border-radius:50%;background:#FF6E76;border:2px solid #fff;"></span></div><div style="font-size:13px;color:#D6454F;font-weight:600;flex:1;" data-i18n="tl2">逆行进入下行扶梯，形成人流对冲（接触时刻）</div></div>
+          <div style="display:flex;gap:14px;align-items:flex-start;margin-top:12px;"><div style="width:64px;font-size:12.5px;color:#98A2B3;font-variant-numeric:tabular-nums;flex-shrink:0;">03:15</div><div style="height:2px;flex:1;background:#EEF1F6;position:relative;top:7px;"><span style="position:absolute;right:0;top:-4px;width:10px;height:10px;border-radius:50%;background:#2ED3A0;border:2px solid #fff;"></span></div><div style="font-size:13px;color:#344054;flex:1;" data-i18n="tl3">人员离开扶梯口，冲突解除</div></div>
+        </div>
+      </div>
+
+      <!-- 3 逐事件证据链 -->
+      <div style="margin-top:26px;">
+        <div style="font-size:16px;font-weight:700;color:#0E1420;" data-i18n="s3t">3 · 逐事件证据链</div>
+        <div style="background:#FAFBFE;border:1px solid rgba(10,89,247,.12);border-radius:14px;padding:16px;margin-top:12px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="height:22px;padding:0 9px;border-radius:6px;background:#FFECEE;color:#D6454F;font-size:11px;font-weight:800;">P1</span>
+            <span style="font-size:14.5px;font-weight:700;color:#0E1420;" data-i18n="evTitle">扶梯逆行 · 人流对冲</span>
+            <span style="font-size:12px;color:#98A2B3;margin-left:auto;cursor:pointer;text-decoration:underline;" data-i18n="jump">回跳证据卡 ↗</span>
+          </div>
+          <div style="display:flex;gap:20px;margin-top:12px;font-size:12.5px;color:#667085;">
+            <span><span style="color:#98A2B3;" data-i18n="evTime">时间</span> <b style="color:#1D2433;">03:09–03:15</b></span>
+            <span><span style="color:#98A2B3;" data-i18n="evConf">置信度</span> <b style="color:#1D2433;">0.91</b></span>
+            <span><span style="color:#98A2B3;" data-i18n="evAnchor">涉事实体</span> <b style="color:#1D2433;" data-i18n="evAnchorV">东侧红衣人员</b></span>
+          </div>
+          <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:#1D2433;" data-i18n="frames">关键帧序列（点击回跳时刻）</div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <div style="flex:1;aspect-ratio:4/3;border-radius:9px;background:#E8EDF5;display:flex;align-items:center;justify-content:center;color:#98A2B3;font-size:10px;cursor:pointer;">03:09</div>
+            <div style="flex:1;aspect-ratio:4/3;border-radius:9px;background:#E8EDF5;display:flex;align-items:center;justify-content:center;color:#98A2B3;font-size:10px;cursor:pointer;">03:10</div>
+            <div style="flex:1;aspect-ratio:4/3;border-radius:9px;border:2px solid #0A59F7;display:flex;align-items:center;justify-content:center;color:#0A59F7;font-size:10px;font-weight:700;cursor:pointer;">03:12</div>
+            <div style="flex:1;aspect-ratio:4/3;border-radius:9px;background:#E8EDF5;display:flex;align-items:center;justify-content:center;color:#98A2B3;font-size:10px;cursor:pointer;">03:13</div>
+            <div style="flex:1;aspect-ratio:4/3;border-radius:9px;background:#E8EDF5;display:flex;align-items:center;justify-content:center;color:#98A2B3;font-size:10px;cursor:pointer;">03:15</div>
+          </div>
+          <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:#1D2433;" data-i18n="measure">测量数值与曲线</div>
+          <div style="font-size:12.5px;color:#667085;margin-top:4px;" data-i18n="method">方法：轨迹相对速度差 · 最小间隙</div>
+          <div style="display:flex;gap:16px;margin-top:8px;font-size:12.5px;color:#475460;">
+            <span data-i18n="gap">最小间隙 0.4 m</span>
+            <span data-i18n="speed">相对速度差 1.8 m/s</span>
+          </div>
+          <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:#1D2433;" data-i18n="voice">模型原话</div>
+          <p style="font-size:12.5px;line-height:1.65;color:#475460;margin:6px 0 0;font-style:italic;" data-i18n="voiceText">在 03:12 观测到一名东侧红衣人员逆行进入下行扶梯，与顺行客流形成对冲；轨迹相对速度差与最小间隙达到 L4 阈值，建议人工复核。</p>
+          <div style="font-size:11px;color:#98A2B3;margin-top:8px;" data-i18n="voiceMeta">模型：Panoptes-Vision-2.1 · 提示词版本 v0.9.4</div>
+        </div>
+      </div>
+
+      <!-- 4 已知局限 -->
+      <div style="margin-top:26px;">
+        <div style="font-size:16px;font-weight:700;color:#0E1420;" data-i18n="s4t">4 · 已知局限</div>
+        <div style="display:flex;flex-direction:column;gap:9px;margin-top:12px;">
+          <div style="display:flex;gap:10px;align-items:flex-start;background:#FFFBF2;border:1px solid rgba(255,153,0,.18);border-radius:12px;padding:12px 14px;"><span style="width:8px;height:8px;border-radius:50%;background:#FF9900;margin-top:6px;flex-shrink:0;"></span><span style="font-size:13px;color:#475460;line-height:1.6;" data-i18n="lim1">P3 连续性校验在预算约束下降级跳过，事件连续性以 P2/P4 证据支撑。</span></div>
+          <div style="display:flex;gap:10px;align-items:flex-start;background:#FFFBF2;border:1px solid rgba(255,153,0,.18);border-radius:12px;padding:12px 14px;"><span style="width:8px;height:8px;border-radius:50%;background:#FF9900;margin-top:6px;flex-shrink:0;"></span><span style="font-size:13px;color:#475460;line-height:1.6;" data-i18n="lim2">画面在 03:13 存在轻微遮挡，后续帧测量置信度下降，已标注为低置信度区间。</span></div>
+          <div style="display:flex;gap:10px;align-items:flex-start;background:#FFFBF2;border:1px solid rgba(255,153,0,.18);border-radius:12px;padding:12px 14px;"><span style="width:8px;height:8px;border-radius:50%;background:#FF9900;margin-top:6px;flex-shrink:0;"></span><span style="font-size:13px;color:#475460;line-height:1.6;" data-i18n="lim3">本片段无阴性对照窗，「未检出」结论可信度依据不足，已如实标注。</span></div>
+        </div>
+      </div>
+
+      <!-- 5 参数与成本 -->
+      <div style="margin-top:26px;">
+        <div style="font-size:16px;font-weight:700;color:#0E1420;" data-i18n="s5t">5 · 参数与成本</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;">
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;"><div style="font-size:11.5px;color:#98A2B3;" data-i18n="kPack">场景包 / 版本</div><div style="font-size:13.5px;font-weight:600;color:#1D2433;margin-top:4px;">扶梯安全 v0.9</div></div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;"><div style="font-size:11.5px;color:#98A2B3;" data-i18n="kPrompt">提示词版本</div><div style="font-size:13.5px;font-weight:600;color:#1D2433;margin-top:4px;">v0.9.4</div></div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;"><div style="font-size:11.5px;color:#98A2B3;" data-i18n="kCalls">模型调用次数</div><div style="font-size:13.5px;font-weight:600;color:#1D2433;margin-top:4px;font-variant-numeric:tabular-nums;">34 次</div></div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;"><div style="font-size:11.5px;color:#98A2B3;" data-i18n="kTok">输入 / 输出 token</div><div style="font-size:13.5px;font-weight:600;color:#1D2433;margin-top:4px;font-variant-numeric:tabular-nums;">12.4k / 3.1k</div></div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;"><div style="font-size:11.5px;color:#98A2B3;" data-i18n="kTime">耗时</div><div style="font-size:13.5px;font-weight:600;color:#1D2433;margin-top:4px;font-variant-numeric:tabular-nums;">04:32</div></div>
+          <div style="background:#FAFBFE;border:1px solid rgba(16,24,40,.06);border-radius:12px;padding:14px;"><div style="font-size:11.5px;color:#98A2B3;" data-i18n="kCost">总成本 / 预算上限</div><div style="font-size:13.5px;font-weight:600;color:#1D2433;margin-top:4px;font-variant-numeric:tabular-nums;">¥12.40 / ¥20.00</div></div>
+        </div>
+      </div>
+
+      <!-- 6 人工复核建议 -->
+      <div style="margin-top:26px;margin-bottom:8px;">
+        <div style="font-size:16px;font-weight:700;color:#0E1420;" data-i18n="s6t">6 · 人工复核建议</div>
+        <div style="background:linear-gradient(135deg,rgba(20,102,255,.06),rgba(106,63,240,.06));border:1px solid rgba(10,89,247,.16);border-radius:14px;padding:16px;margin-top:12px;">
+          <p style="font-size:13.5px;line-height:1.75;color:#344054;margin:0;" data-i18n="rec">建议值班人员回看 03:09–03:15 片段并结合现场客流规则复核该 P1 候选事件；本报告为辅助线索，不构成事故责任认定。复核结论可在证据卡登记，操作者与时间将被追溯记录。</p>
+          <div style="display:flex;gap:9px;margin-top:14px;">
+            <button style="height:40px;padding:0 18px;border-radius:10px;border:none;background:linear-gradient(135deg,#1466FF,#6A3FF0);color:#fff;font-size:13px;font-weight:600;box-shadow:0 6px 16px rgba(20,102,255,.24);cursor:pointer;" data-i18n="actReview">建议人工复核</button>
+            <button style="height:40px;padding:0 18px;border-radius:10px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#475467;font-size:13px;font-weight:500;cursor:pointer;" data-i18n="actFalse">标记误报</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:22px;padding-top:14px;border-top:1px solid rgba(16,24,40,.06);font-size:11.5px;color:#98A2B3;" data-i18n="footer">内容由 AI 生成，关键事件请结合人工复核 · 报告与事件卡数据同源</div>
+    </section>
+  </div>
+
+  <div data-canvas-bottom-safe-area="60" style="height:60px;"></div>
+</main>
+
+<script>
+const I18N = {
+  zh: {taskName:"任务 #A-1024 · 扶梯逆行与人流对冲 · 分析报告",toc:"报告目录",c1:"1 · 执行摘要",c2:"2 · 事件时间线",c3:"3 · 逐事件证据链",c4:"4 · 已知局限",c5:"5 · 参数与成本",c6:"6 · 人工复核建议",verLabel:"报告语言版本",docSub:"视频异常事件分析报告 · 初步线索，建议人工复核",md:"导出 Markdown",export:"导出报告",evDone:"证据完整",langChip:"中文版 · v0.9.4",s1t:"1 · 执行摘要",s1p:"本次对 06:04 的扶梯监控片段完成七阶段分析，检出 1 起 P1 候选事件：03:09–03:15 观测到一名东侧红衣人员逆行进入下行扶梯并与顺行客流形成对冲。本报告为初步线索，结论需结合人工复核，不构成责任认定。",s2t:"2 · 事件时间线",tl1:"红衣人员出现在扶梯上口东侧",tl2:"逆行进入下行扶梯，形成人流对冲（接触时刻）",tl3:"人员离开扶梯口，冲突解除",s3t:"3 · 逐事件证据链",evTitle:"扶梯逆行 · 人流对冲",jump:"回跳证据卡 ↗",evTime:"时间",evConf:"置信度",evAnchor:"涉事实体",evAnchorV:"东侧红衣人员",frames:"关键帧序列（点击回跳时刻）",measure:"测量数值与曲线",method:"方法：轨迹相对速度差 · 最小间隙",gap:"最小间隙 0.4 m",speed:"相对速度差 1.8 m/s",voice:"模型原话",voiceText:"在 03:12 观测到一名东侧红衣人员逆行进入下行扶梯，与顺行客流形成对冲；轨迹相对速度差与最小间隙达到 L4 阈值，建议人工复核。",voiceMeta:"模型：Panoptes-Vision-2.1 · 提示词版本 v0.9.4",s4t:"4 · 已知局限",lim1:"P3 连续性校验在预算约束下降级跳过，事件连续性以 P2/P4 证据支撑。",lim2:"画面在 03:13 存在轻微遮挡，后续帧测量置信度下降，已标注为低置信度区间。",lim3:"本片段无阴性对照窗，「未检出」结论可信度依据不足，已如实标注。",s5t:"5 · 参数与成本",kPack:"场景包 / 版本",kPrompt:"提示词版本",kCalls:"模型调用次数",kTok:"输入 / 输出 token",kTime:"耗时",kCost:"总成本 / 预算上限",s6t:"6 · 人工复核建议",rec:"建议值班人员回看 03:09–03:15 片段并结合现场客流规则复核该 P1 候选事件；本报告为辅助线索，不构成事故责任认定。复核结论可在证据卡登记，操作者与时间将被追溯记录。",actReview:"建议人工复核",actFalse:"标记误报",footer:"内容由 AI 生成，关键事件请结合人工复核 · 报告与事件卡数据同源"},
+  en: {taskName:"Task #A-1024 · Escalator contra-flow · Report",toc:"Contents",c1:"1 · Executive summary",c2:"2 · Event timeline",c3:"3 · Evidence chain",c4:"4 · Known limitations",c5:"5 · Parameters & cost",c6:"6 · Human review",verLabel:"Report language",docSub:"Video anomaly analysis report · Preliminary lead, human review recommended",md:"Export Markdown",export:"Export report",evDone:"Evidence complete",langChip:"EN · v0.9.4",s1t:"1 · Executive summary",s1p:"The 06:04 escalator clip went through the seven-stage pipeline; one P1 candidate was detected: at 03:09–03:15 a red-clothed person on the east entered the downward escalator contra-flow, forming a head-on crowd conflict. This report is a preliminary lead requiring human review; it is not a liability determination.",s2t:"2 · Event timeline",tl1:"Red-clothed person appears at the east escalator entry",tl2:"Enters downward escalator contra-flow (contact moment)",tl3:"Person leaves the escalator; conflict resolves",s3t:"3 · Evidence chain",evTitle:"Escalator contra-flow",jump:"Back to evidence card ↗",evTime:"Time",evConf:"Conf.",evAnchor:"Subject",evAnchorV:"Red-clothed person east",frames:"Key frames (click to jump)",measure:"Measurements & curve",method:"Method: relative velocity gap · min distance",gap:"Min gap 0.4 m",speed:"Rel. speed diff 1.8 m/s",voice:"Model voice",voiceText:"At 03:12 a red-clothed person entered the downward escalator contra-flow, forming a head-on crowd conflict; relative velocity gap and minimum distance reach the L4 threshold — recommend human review.",voiceMeta:"Model: Panoptes-Vision-2.1 · Prompt v0.9.4",s4t:"4 · Known limitations",lim1:"P3 continuity check was degraded and skipped under budget; continuity rests on P2/P4 evidence.",lim2:"Slight occlusion at 03:13 lowers later-frame confidence; marked as a low-confidence interval.",lim3:"No negative control window; the 'not detected' basis is insufficient and flagged honestly.",s5t:"5 · Parameters & cost",kPack:"Pack / version",kPrompt:"Prompt version",kCalls:"Model calls",kTok:"In / out tokens",kTime:"Duration",kCost:"Cost / budget cap",s6t:"6 · Human review",rec:"Recommend the duty officer review 03:09–03:15 against on-site crowd rules. This report is an assisting lead, not a liability determination; register the review outcome on the evidence card with operator and time traceable.",actReview:"Request human review",actFalse:"Mark false positive",footer:"AI-generated; critical events require human review · Report shares data with the evidence card"}
+};
+function setLang(l){document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(I18N[l][k]!==undefined)el.textContent=I18N[l][k];});}
+function toggleLang(){setLang(document.documentElement.lang==='en'?'zh':'en');}
+</script>
+</body>
+</html>
