@@ -49,6 +49,9 @@ def _build_parser() -> argparse.ArgumentParser:
     a.add_argument("--strong-model", default=None, help="强通道模型名（同上）")
     a.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL：{stage,state,ts}），平台用它显示「当前阶段」")
     a.add_argument("--call-log", default=None, help="逐笔模型调用台账（JSONL）；平台用它展示每笔 token，失败任务也保留")
+    a.add_argument("--agent-log", default=None, help="agent 运行记录（JSONL）；平台导入 agent_runs/steps/decisions")
+    a.add_argument("--agent-decisions", choices=["auto", "off"], default="auto",
+                   help="Opsis P2 阶段内裁决：auto=有凭证/SDK 时走 harness，失败回退规则；off=强制规则")
     a.add_argument("--pack-overrides", default=None, help="租户级场景包收紧（JSON 文件或内联 JSON）：{enabled_types,thresholds}")
     a.add_argument("--quiet", action="store_true")
 
@@ -142,6 +145,9 @@ def _cmd_analyze(args) -> int:
         cfg.progress_path = Path(args.progress_file)
     if args.call_log:
         cfg.call_log_path = Path(args.call_log)
+    if getattr(args, "agent_log", None):
+        cfg.agent_log_path = Path(args.agent_log)
+    cfg.agent_decisions = getattr(args, "agent_decisions", "auto") or "auto"
     cfg.pack_overrides = _load_pack_overrides(args.pack_overrides)
 
     print(f"▶ {i18n.t('cli.analyzing', cfg.lang)}: {args.video}")

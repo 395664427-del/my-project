@@ -26,6 +26,7 @@ from ..llm.calllog import read_calls
 from . import artifacts, health, modelconfig, repo
 from .config import PlatformSettings
 from .db import Database, now_iso
+from .harness.runlog import read_agent_run
 from .messages import t_error
 from .secrets import SecretBox
 from .storage import StorageError, make_storage, safe_name
@@ -192,6 +193,7 @@ class TaskRunner:
                 "--strictness", task["strictness"],
                 "--progress-file", str(progress_path),
                 "--call-log", str(call_log_path),
+                "--agent-log", str(run_root / "agent_run.jsonl"),
                 "--fast-model", task["model_fast"] or "deepseek-v4.1-flash",
                 "--strong-model", task["model_strong"] or "glm-5.3-flash",
                 "--cache-dir", str(self.settings.var_dir / "engine-cache" / task["tenant_id"]),
@@ -225,6 +227,10 @@ class TaskRunner:
                 return
             env.update(resolved.child_env())
             env["PYTHONIOENCODING"] = "utf-8"
+            # agent 运行记录的归属（非敏感 id）；导入 DB 时仍以任务行为准。
+            env["PANOPTES_TASK_TENANT_ID"] = task["tenant_id"]
+            env["PANOPTES_TASK_USER_ID"] = task["user_id"]
+            env["PANOPTES_TASK_ID"] = task_id
         # 引擎源码路径：平台与引擎可能不在同一个已安装环境里
         src = str(self.settings.repo_root / "src")
         env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
@@ -431,6 +437,12 @@ class TaskRunner:
         task = dict(task)
         root = run_root or (self.settings.runs_dir / task_id)
         entries = read_calls(root / "llm_calls.jsonl")
+        # 002 harness：引擎把 run/step/decision 写成 JSONL；成功、失败、取消都要导入。
+        agent_payload = read_agent_run(root / "agent_run.jsonl")
+        if agent_payload:
+            repo.import_agent_run(
+                self.db, tenant_id=task["tenant_id"], user_id=task["user_id"],
+                task_id=task_id, payload=agent_payload)
         if not entries:
             return {}
         repo.replace_llm_calls(

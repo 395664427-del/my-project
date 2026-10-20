@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Callable
 
 from ..config import RunConfig
 from ..llm.cache import ResultCache
@@ -39,6 +40,9 @@ class FocusResult:
     parse_failures: int = 0
     notes: list[str] = field(default_factory=list)
     calls_made: int = 0
+    decision_source: str = "deterministic"
+    agent_run_id: str = ""
+    agent_error: str = ""
 
     @property
     def escalate(self) -> list[Candidate]:
@@ -136,6 +140,31 @@ def _target_level(triggers: list[GapTrigger], already_at: LadderLevel) -> Ladder
     return best
 
 
+def allowed_decisions(parsed, triggers: list[GapTrigger],
+                      target: LadderLevel | None) -> tuple[str, ...]:
+    """返回该候选**允许**的裁决集合（确定性规则的硬边界）。
+
+    Agent 可以在这个集合里选择，但不能把"解析失败/接触/疑似"降级成否决，也不能在
+    没有可用升档目标时凭空升级。集合之外的选择会被逐项回退并留痕。
+    """
+    if parsed is None or getattr(parsed, "parse_failed", False):
+        return ("escalate",)
+    verdict = getattr(parsed, "verdict", None)
+    if verdict in ("contact", "suspected"):
+        return ("escalate",)
+    if verdict == "near_miss":
+        if GapTrigger.GAP_APPROACHING_ZERO in triggers:
+            return ("escalate",)
+        return ("escalate", "near_miss")
+    if verdict == "normal":
+        hard = {GapTrigger.LOW_CONFIDENCE, GapTrigger.ENTITY_UNCLEAR}
+        if hard & set(triggers):
+            return ("escalate",)
+        # 没有可用的升档目标时，只允许否决；否则允许 agent 选择复核。
+        return ("escalate", "reject") if target is not None else ("reject",)
+    return ("escalate",)
+
+
 def run(
     video_path: str,
     profile: VideoProfile,
@@ -147,8 +176,15 @@ def run(
     client: LLMClient,
     cache: ResultCache,
     ledger: BudgetLedger,
+    *,
+    decision_hook: Callable[[list[dict]], dict] | None = None,
 ) -> FocusResult:
-    """执行 P2 聚焦审问。"""
+    """执行 P2 聚焦审问。
+
+    `decision_hook` 是 Opsis harness 的接入点：它拿到**全部候选的证据摘要**，返回
+    逐候选的 `decision/reason` 覆盖值。hook 失败、返回缺失或越界时，逐项回退到
+    `_decide` 的确定性裁决——agent 不可用不能阻断分析交付。
+    """
     focus_fps = int(pack.thresholds.get("focus_fps", 13.0))
     focus_width = int(pack.thresholds.get("focus_width", 704))
     pad = float(pack.thresholds.get("focus_pad_s", 1.0))
@@ -175,7 +211,8 @@ def run(
     batch = map_concurrent(candidates, work, concurrency=cfg.concurrency)
 
     result = FocusResult()
-    for item in batch.results:
+    rows: list[dict] = []
+    for idx, item in enumerate(batch.results):
         if not (isinstance(item, tuple) and len(item) == 2):
             result.parse_failures += 1
             continue
@@ -186,15 +223,80 @@ def run(
 
         triggers = evaluate_triggers(parsed, pack=pack, cfg=cfg)
         target = _target_level(triggers, already_at=LadderLevel.L2)
+        default = _decide(parsed, triggers)
+        allowed = allowed_decisions(parsed, triggers, target)
+        if default not in allowed:  # 防御：规则与允许集合不得互相矛盾
+            allowed = allowed + (default,)
+        rows.append({
+            "index": idx,
+            "candidate_id": f"c{idx}",
+            "candidate": cand,
+            "outcome": outcome,
+            "parsed": parsed,
+            "triggers": triggers,
+            "target": target,
+            "default_decision": default,
+            "decision": default,
+            "reason": _reject_reason(parsed),
+            "allowed_decisions": list(allowed),
+        })
 
+    if decision_hook is not None and rows:
+        records = [{
+            "candidate_id": row["candidate_id"],
+            "window": [round(row["outcome"].window.t_start, 3),
+                       round(row["outcome"].window.t_end, 3)],
+            "verdict": getattr(row["parsed"], "verdict", None),
+            "confidence": getattr(row["parsed"], "confidence", None),
+            "dynamics": (getattr(row["parsed"], "dynamics", "") or "")[:200],
+            "entities": [str(e.get("desc") or "") for e in
+                         (getattr(row["parsed"], "entities", []) or [])][:8],
+            "triggers": [t.value for t in row["triggers"]],
+            "target_level": row["target"].value if row["target"] else None,
+            "default_decision": row["default_decision"],
+            "allowed_decisions": row["allowed_decisions"],
+        } for row in rows]
+        try:
+            payload = decision_hook(records) or {}
+        except Exception as exc:
+            payload = {"error": f"{type(exc).__name__}: {exc}"}
+        if not isinstance(payload, dict):
+            payload = {"error": "decision hook returned a non-object"}
+        overrides = payload.get("decisions") if "decisions" in payload else payload
+        if isinstance(overrides, dict):
+            by_id = {str(k): v for k, v in overrides.items()}
+            for row in rows:
+                got = by_id.get(row["candidate_id"])
+                if not isinstance(got, dict):
+                    continue
+                decision = str(got.get("decision") or "")
+                if decision not in row["allowed_decisions"]:
+                    result.agent_error = (
+                        f"{row['candidate_id']}: decision {decision!r} not in "
+                        f"{row['allowed_decisions']}")
+                    continue
+                row["decision"] = decision
+                reason = str(got.get("reason") or "").strip()
+                if reason:
+                    row["reason"] = reason[:500]
+        result.decision_source = str(payload.get("engine_path") or "openjiuwen.ReActAgent")
+        result.agent_run_id = str(payload.get("run_id") or "")
+        if payload.get("error"):
+            result.agent_error = str(payload["error"])[:500]
+
+    for row in rows:
+        cand = row["candidate"]
+        outcome = row["outcome"]
+        parsed = row["parsed"]
         updated = cand.model_copy(
             update={
                 "t_start": outcome.window.t_start,
                 "t_end": outcome.window.t_end,
-                "decision": _decide(parsed, triggers),
-                "reject_reason": _reject_reason(parsed),
-                "trigger": triggers[0] if triggers else None,
-                "target_level": target,
+                "decision": row["decision"],
+                "reject_reason": row["reason"] if row["decision"] == "reject"
+                else _reject_reason(parsed),
+                "trigger": row["triggers"][0] if row["triggers"] else None,
+                "target_level": row["target"],
                 "confidence": getattr(parsed, "confidence", None),
                 "artifact_suspected": bool(getattr(parsed, "artifact_suspected", False)),
                 "dynamics": (getattr(parsed, "dynamics", "") or cand.dynamics)[:120],
@@ -210,6 +312,12 @@ def run(
         f"升级复核 {len(result.escalate)}、判险情 {len(result.near_miss)}、"
         f"否决 {len(result.rejected)}、解析失败 {result.parse_failures}"
     )
+    if result.decision_source != "deterministic":
+        result.notes.append(
+            f"P2 裁决引擎：{result.decision_source}"
+            + (f"（run {result.agent_run_id}）" if result.agent_run_id else "")
+            + (f"；部分裁决回退：{result.agent_error}" if result.agent_error else "")
+        )
     if result.illegal_upgrades:
         result.notes.append(
             f"⚠️ {len(result.illegal_upgrades)} 个候选的升档目标与 Gap 触发器规定不一致"

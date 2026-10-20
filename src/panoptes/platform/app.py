@@ -515,16 +515,18 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         """
         p = principal_of(request)
         lang = _lang(request, p)
-        status = app.state.agent_runtime.status(probe=True)
+        status = app.state.agent_runtime.status(
+            probe=True, db=app.state.db, tenant_id=p.tenant_id, user_id=p.user_id)
         notes = [
-            "对话自由提问优先走 openjiuwen ReActAgent；进度/导出/处置/摘要仍由确定性编排回答。",
-            "If the SDK is unavailable or a run fails/times out, the reply falls back to a single "
-            "model completion and says so in its metadata.",
+            "对话自由提问优先走 openjiuwen ReActAgent；Opsis 目前只把 P2 三选一裁决接入 "
+            "harness，P0–P6 其余阶段仍是确定性规则。",
+            "运行记录在 agent_runs / agent_steps / agent_decisions；SDK 不可用或运行失败时"
+            "回退确定性路径，并在回复元信息里标注原因。",
         ] if lang != "en" else [
-            "Free-form chat runs through the openjiuwen ReActAgent; progress/export/disposition/"
-            "summary remain deterministic.",
-            "If the SDK is unavailable or a run fails/times out, the reply falls back to a single "
-            "model completion and states that in its metadata.",
+            "Free-form chat runs through the openjiuwen ReActAgent. Opsis currently routes only "
+            "P2 triage through the harness; the rest of P0–P6 remains deterministic.",
+            "Runs are recorded in agent_runs / agent_steps / agent_decisions. If the SDK is "
+            "unavailable or a run fails, the reply falls back and states the reason.",
         ]
         return lang_response(request, {"agent": status, "notes": notes}, p)
 

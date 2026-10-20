@@ -1,0 +1,526 @@
+"""通用 ReAct 执行器：构造 agent、装配工具、跑循环、记录、回退。
+
+这里只认识 openjiuwen 与 harness 自己的类型，不认识平台 DB / FastAPI。平台工具
+仍由调用方（`agent_runtime.py` 或 `pipeline/agent_stage.py`）提供，经 `ToolPolicy`
+包装后交给本模块。
+
+失败不是异常穿透：`HarnessResult.ok=False` 带 `engine_path` 与原因，调用方据此
+回退确定性路径并如实上报（宪法 Principle V）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+import copy
+import importlib.metadata
+import json
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from ...llm.credentials import redact
+from .budget import BudgetExceeded, HarnessBudget
+from .context import ContextWindow, SessionKey
+from .policy import PolicyContext, ToolPolicy
+from .registry import REGISTRY, RoleRegistry
+from .runlog import DbRunLog, RunRecord, new_run_id, now_iso
+
+ENGINE_REACT = "openjiuwen.ReActAgent"
+ENGINE_FALLBACK = "deterministic_fallback"
+
+
+def configure_sdk_logging() -> None:
+    """把 SDK 日志压到 ERROR，并禁止写文件（prompt/工具结果属于用户数据）。"""
+    try:
+        from openjiuwen.core.common.logging.default.constant import DEFAULT_INNER_LOG_CONFIG
+        from openjiuwen.core.common.logging.log_config import configure_log_config
+
+        cfg = copy.deepcopy(DEFAULT_INNER_LOG_CONFIG)
+        cfg.update({"level": "ERROR", "output": ["console"], "propagate": False})
+        configure_log_config(cfg)
+    except Exception:
+        pass
+
+
+class LoopThread:
+    """openjiuwen 的 Runner 需要常驻 asyncio 事件循环；平台是同步/请求线程模型。"""
+
+    def __init__(self) -> None:
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._started = threading.Event()
+
+    def ensure(self) -> asyncio.AbstractEventLoop:
+        if self.loop is not None and self._thread and self._thread.is_alive():
+            return self.loop
+        self._started.clear()
+
+        def _run() -> None:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            self.loop = loop
+            self._started.set()
+            loop.run_forever()
+
+        self._thread = threading.Thread(target=_run, name="panoptes-agent-loop", daemon=True)
+        self._thread.start()
+        if not self._started.wait(timeout=10):
+            raise RuntimeError("openjiuwen event loop did not start")
+        assert self.loop is not None
+        return self.loop
+
+    def submit(self, coro, timeout: float = 60.0) -> Any:
+        loop = self.ensure()
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError:
+            future.cancel()
+            raise
+
+    def shutdown(self) -> None:
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self.loop = None
+        self._thread = None
+
+
+@dataclass
+class HarnessRequest:
+    role: str
+    query: str
+    system_prompt: str
+    tools: dict[str, Callable[..., Any]]
+    policy_context: PolicyContext
+    model: str
+    resolved: Any
+    budget: HarnessBudget = field(default_factory=HarnessBudget)
+    run_id: str = ""
+    run_log: Any = None
+    conversation_id: str = ""
+    task_id: str = ""
+    prompt_version: str = ""
+    pack: str = ""
+    agent_name: str = ""
+    agent_description: str = ""
+    history: list[dict] | None = None
+
+
+@dataclass
+class HarnessResult:
+    ok: bool
+    text: str = ""
+    engine_path: str = ENGINE_REACT
+    reason: str = ""
+    error: str = ""
+    tool_trace: list[dict] = field(default_factory=list)
+    run_id: str = ""
+    usage: dict = field(default_factory=dict)
+    latency_ms: int = 0
+    sdk_version: str = ""
+
+    def meta(self) -> dict:
+        return {
+            "engine": self.engine_path,
+            "fallback_reason": "" if self.ok else (self.error or self.reason),
+            "run_id": self.run_id,
+            "usage": self.usage,
+            "sdk_version": self.sdk_version,
+        }
+
+
+class HarnessRuntime:
+    """一个进程一份；并发由信号量限制，每次运行使用独立工具 card id 与 session。"""
+
+    def __init__(self, settings: Any, *, registry: RoleRegistry | None = None) -> None:
+        self.settings = settings
+        self.registry = registry or REGISTRY
+        self.mode = (getattr(settings, "agent_runtime", "auto") or "auto").lower()
+        self.available: bool | None = None if self.mode != "off" else False
+        self.sdk_version = ""
+        self.import_error = (
+            "disabled by PANOPTES_AGENT_RUNTIME=off" if self.mode == "off" else "")
+        self._loop = LoopThread()
+        self._runner_started = False
+        self._lock = threading.Lock()
+        self._sem = threading.BoundedSemaphore(max(1, int(getattr(
+            settings, "agent_concurrency", 2) or 2)))
+        self._runs = 0
+        self._ok = 0
+        self._failed = 0
+        self._last_error = ""
+        self._last_latency_ms = 0
+
+    # -- lifecycle -----------------------------------------------------
+    def ensure_sdk(self) -> bool:
+        if self.available is not None:
+            return self.available
+        with self._lock:
+            if self.available is not None:
+                return self.available
+            if self.mode == "off":
+                self.available = False
+                self.import_error = "disabled by PANOPTES_AGENT_RUNTIME=off"
+                return False
+            try:
+                configure_sdk_logging()
+                import openjiuwen  # noqa: F401
+                from openjiuwen.core.foundation.tool.tool import tool  # noqa: F401
+                from openjiuwen.core.runner import Runner  # noqa: F401
+                from openjiuwen.core.single_agent.agents.react_agent import (  # noqa: F401
+                    ReActAgent, ReActAgentConfig)
+                from openjiuwen.core.single_agent.schema.agent_card import AgentCard  # noqa: F401
+
+                try:
+                    self.sdk_version = importlib.metadata.version("openjiuwen")
+                except Exception:
+                    self.sdk_version = "unknown"
+                self.available = True
+                self.import_error = ""
+            except Exception as exc:  # SDK 不可用是可接受的回退路径，但必须如实记录
+                self.available = False
+                self.import_error = f"{type(exc).__name__}: {redact(str(exc))[:240]}"
+            return self.available
+
+    def ensure_runner(self) -> None:
+        if self._runner_started:
+            return
+        from openjiuwen.core.runner import Runner
+
+        async def _boot() -> None:
+            await Runner.start()
+
+        self._loop.submit(_boot(), timeout=60)
+        self._runner_started = True
+
+    def shutdown(self) -> None:
+        self._loop.shutdown()
+
+    # -- helpers -------------------------------------------------------
+    @staticmethod
+    def text_of(result: Any) -> str:
+        if result is None:
+            return ""
+        if isinstance(result, str):
+            return result
+        if isinstance(result, dict):
+            for key in ("output", "content", "text", "answer", "response"):
+                if key in result:
+                    inner = result[key]
+                    if isinstance(inner, str) and inner.strip():
+                        return inner
+                    if isinstance(inner, dict):
+                        got = HarnessRuntime.text_of(inner)
+                        if got:
+                            return got
+                    if inner is not None and not isinstance(inner, (str, dict, list)):
+                        for attr in ("content", "text"):
+                            v = getattr(inner, attr, None)
+                            if isinstance(v, str) and v.strip():
+                                return v
+            return json.dumps(result, ensure_ascii=False, default=str)
+        for attr in ("content", "text", "output"):
+            v = getattr(result, attr, None)
+            if isinstance(v, str) and v.strip():
+                return v
+        return str(result)
+
+    @staticmethod
+    def usage_of(result: Any) -> tuple[dict, bool]:
+        """从 SDK 结果里取用量；取不到就返回 `( {}, False )`，不伪造 0。"""
+        raw = None
+        if isinstance(result, dict):
+            raw = result.get("usage") or result.get("token_usage")
+        else:
+            for attr in ("usage", "token_usage"):
+                raw = getattr(result, attr, None)
+                if raw is not None:
+                    break
+        if raw is None:
+            return {}, False
+        if not isinstance(raw, dict):
+            raw = {k: getattr(raw, k) for k in ("input_tokens", "output_tokens",
+                                                "total_tokens", "prompt_tokens",
+                                                "completion_tokens")
+                   if getattr(raw, k, None) is not None}
+        data = {
+            "input_tokens": int(raw.get("input_tokens") or raw.get("prompt_tokens") or 0),
+            "output_tokens": int(raw.get("output_tokens") or raw.get("completion_tokens") or 0),
+        }
+        return data, True
+
+    def _configure_tls(self, config: Any) -> None:
+        if not bool(getattr(self.settings, "agent_verify_ssl", True)):
+            return
+        import certifi
+
+        cert_path = Path(certifi.where()).resolve()
+        os.environ.setdefault("SAFE_CERT_DIR", str(cert_path.parent))
+        config.model_client_config.ssl_cert = str(cert_path)
+
+    def _build_agent(self, req: HarnessRequest, run_id: str,
+                     trace: list[dict]) -> tuple[Any, dict[str, Any], list[Any]]:
+        from openjiuwen.core.runner import Runner
+        from openjiuwen.core.single_agent.agents.react_agent import (
+            ReActAgent, ReActAgentConfig)
+        from openjiuwen.core.single_agent.schema.agent_card import AgentCard
+
+        policy = ToolPolicy(self.registry)
+        tools: dict[str, Any] = {}
+        for name, fn in req.tools.items():
+            self.registry.spec(name)
+            # 每次运行唯一 card id，避免并发时 Runner.resource_mgr 的同名覆盖。
+            fn.card.id = f"panoptes.{run_id}.{fn.card.name}"
+
+            def _on_step(record: dict, _name: str = name) -> None:
+                trace.append({
+                    "tool": _name,
+                    "latency_ms": record.get("latency_ms", 0),
+                    "ok": bool(record.get("ok")),
+                    "summary": record.get("summary", ""),
+                    "stage": record.get("stage", ""),
+                    "cost_kind": record.get("cost_kind", "zero_token"),
+                })
+                if req.run_log is not None:
+                    req.run_log.step(
+                        run_id, kind="tool", name=_name,
+                        stage=record.get("stage", ""),
+                        status=record.get("status", "ok"),
+                        latency_ms=record.get("latency_ms", 0),
+                        cost_kind=record.get("cost_kind", "zero_token"),
+                        cost_tokens=record.get("cost_tokens", 0),
+                        summary=record.get("summary", ""),
+                        error=record.get("error", ""),
+                    )
+
+            # 注意：`@tool` 返回的是 LocalFunction（Tool 子类），不是普通函数。
+            # 直接 functools.wraps 会把它降级成 function，Runner 会报
+            # "expected Tool, got function"；因此替换它的内部 `_func`，
+            # 保留 Tool 类型与已生成的参数 schema。
+            fn._func = policy.wrap(
+                req.role, name, req.policy_context, fn._func, on_step=_on_step)
+            tools[name] = fn
+
+        registered: list[Any] = []
+        try:
+            for fn in tools.values():
+                res = Runner.resource_mgr.add_tool(fn)
+                if getattr(res, "is_err", lambda: False)():
+                    raise RuntimeError(f"tool registration failed: {fn.card.name}")
+                registered.append(fn)
+            config = (ReActAgentConfig()
+                      .configure_model_client(
+                          provider="OpenAI", api_key=req.resolved.api_key,
+                          api_base=req.resolved.base_url, model_name=req.model,
+                          verify_ssl=bool(getattr(self.settings, "agent_verify_ssl", True)))
+                      .configure_max_iterations(max(1, int(req.budget.max_iterations or 6)))
+                      .configure_prompt_template([{
+                          "role": "system", "content": req.system_prompt,
+                      }]))
+            self._configure_tls(config)
+            if config.model_config_obj is not None:
+                config.model_config_obj.temperature = 0.2
+            card = AgentCard(
+                id=f"panoptes-{req.role}-{run_id}",
+                name=req.agent_name or f"Panoptes {req.role}",
+                description=req.agent_description or f"Panoptes {req.role} agent")
+            agent = ReActAgent(card=card)
+            agent.configure(config)
+            for fn in tools.values():
+                result = agent.ability_manager.add(fn.card)
+                if getattr(result, "added", True) is False:
+                    raise RuntimeError(f"ability registration failed: {fn.card.name}")
+            return agent, tools, registered
+        except Exception:
+            for fn in registered:
+                try:
+                    Runner.resource_mgr.remove_tool(fn.card.id)
+                except Exception:
+                    pass
+            raise
+
+    async def _run_coro(self, agent: Any, query: str, session_id: str) -> Any:
+        from openjiuwen.core.runner import Runner
+
+        try:
+            return await Runner.run_agent(
+                agent, {"query": query, "conversation_id": session_id})
+        finally:
+            try:
+                await Runner.release(session_id)
+            except Exception:
+                pass
+
+    # -- execution -----------------------------------------------------
+    def run(self, req: HarnessRequest) -> HarnessResult:
+        run_id = req.run_id or new_run_id(f"{req.role}-{req.policy_context.task_id or 'chat'}")
+        req.run_id = run_id
+        t0 = time.time()
+        self._runs += 1
+
+        record = RunRecord(
+            id=run_id, role=req.role, engine_path=ENGINE_REACT,
+            tenant_id=req.policy_context.tenant_id, user_id=req.policy_context.user_id,
+            task_id=req.task_id or req.policy_context.task_id,
+            conversation_id=req.conversation_id or req.policy_context.conversation_id,
+            sdk_version=self.sdk_version, model=req.model,
+            model_tier="fast", prompt_version=req.prompt_version, pack=req.pack,
+            status="running", started_at=now_iso(),
+        )
+        log = req.run_log
+        if log is not None:
+            try:
+                log.start(record)
+            except Exception:
+                log = None
+
+        def _finish(status: str, reason: str = "",
+                    usage: dict | None = None) -> None:
+            if log is not None:
+                try:
+                    log.finish(run_id, status, failure_reason=reason, usage=usage)
+                except Exception:
+                    pass
+
+        if self.mode == "off":
+            self._failed += 1
+            _finish("failed", "disabled")
+            return HarnessResult(ok=False, engine_path=ENGINE_REACT, reason="disabled",
+                                 error="disabled by PANOPTES_AGENT_RUNTIME=off",
+                                 run_id=run_id, sdk_version=self.sdk_version)
+        if not self.ensure_sdk():
+            self._failed += 1
+            self._last_error = self.import_error
+            _finish("failed", f"sdk_unavailable: {self.import_error}")
+            return HarnessResult(ok=False, engine_path=ENGINE_FALLBACK,
+                                 reason="sdk_unavailable", error=self.import_error,
+                                 run_id=run_id, sdk_version=self.sdk_version)
+
+        trace: list[dict] = []
+        tools: dict[str, Any] = {}
+        with self._sem:
+            try:
+                req.budget.check_deadline()
+                self.ensure_runner()
+                agent, tools, _registered = self._build_agent(req, run_id, trace)
+                out = self._loop.submit(
+                    self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
+                    timeout=max(0.1, req.budget.remaining_s()),
+                )
+                answer = self.text_of(out).strip()
+                if not answer:
+                    raise RuntimeError("SDK returned an empty answer")
+                usage, available = self.usage_of(out)
+                req.budget.observe_model(
+                    usage.get("input_tokens", 0), usage.get("output_tokens", 0),
+                    available=available)
+                if not available:
+                    usage = {"input_tokens": 0, "output_tokens": 0,
+                             "usage_available": False}
+                else:
+                    usage["usage_available"] = True
+                latency = round((time.time() - t0) * 1000, 1)
+                if log is not None:
+                    try:
+                        log.step(run_id, kind="model", name=req.model,
+                                 status="ok", latency_ms=latency,
+                                 cost_kind="model",
+                                 cost_tokens=int(usage.get("input_tokens", 0)),
+                                 summary=f"{len(answer)} chars",
+                                 payload={"usage_available": available})
+                    except Exception:
+                        pass
+                self._ok += 1
+                self._last_latency_ms = latency
+                self._last_error = ""
+                _finish("succeeded", usage=usage)
+                return HarnessResult(
+                    ok=True, text=answer, engine_path=ENGINE_REACT,
+                    tool_trace=trace, run_id=run_id, usage=usage,
+                    latency_ms=int(latency), sdk_version=self.sdk_version)
+            except concurrent.futures.TimeoutError:
+                self._failed += 1
+                self._last_error = "agent timeout"
+                _finish("failed", "timeout")
+                return HarnessResult(
+                    ok=False, engine_path=ENGINE_REACT, reason="timeout",
+                    error="ReAct loop timed out", tool_trace=trace, run_id=run_id,
+                    latency_ms=int((time.time() - t0) * 1000),
+                    sdk_version=self.sdk_version)
+            except BudgetExceeded as exc:
+                self._failed += 1
+                self._last_error = str(exc)
+                _finish("failed", f"budget_exceeded: {exc.code}")
+                return HarnessResult(
+                    ok=False, engine_path=ENGINE_REACT, reason="budget_exceeded",
+                    error=f"{exc.code}: {exc}", tool_trace=trace, run_id=run_id,
+                    latency_ms=int((time.time() - t0) * 1000),
+                    sdk_version=self.sdk_version)
+            except Exception as exc:
+                self._failed += 1
+                err = redact(f"{type(exc).__name__}: {exc}")[:300]
+                self._last_error = err
+                _finish("failed", err)
+                return HarnessResult(
+                    ok=False, engine_path=ENGINE_REACT, reason="failed", error=err,
+                    tool_trace=trace, run_id=run_id,
+                    latency_ms=int((time.time() - t0) * 1000),
+                    sdk_version=self.sdk_version)
+            finally:
+                if tools:
+                    from openjiuwen.core.runner import Runner
+
+                    for fn in tools.values():
+                        try:
+                            Runner.resource_mgr.remove_tool(fn.card.id)
+                        except Exception:
+                            pass
+
+    def status(self, db: Any = None, *, tenant_id: str = "", user_id: str = "") -> dict:
+        self.ensure_sdk()
+        roles = self.registry.snapshot()
+        result = {
+            "runtime": (ENGINE_REACT if self.available else
+                        ("not_loaded" if self.available is None else "unavailable")),
+            "mode": self.mode,
+            "sdk_version": self.sdk_version,
+            "import_error": self.import_error,
+            "runner_started": self._runner_started,
+            "loop_thread": bool(self._loop._thread and self._loop._thread.is_alive()),
+            "runs": self._runs, "ok": self._ok, "failed": self._failed,
+            "last_error": self._last_error,
+            "last_latency_ms": self._last_latency_ms,
+            "roles": roles["roles"],
+        }
+        if db is not None:
+            try:
+                log = DbRunLog(db)
+                result["runs_by_role"] = {
+                    role["role"]: log.counts(
+                        role["role"], tenant_id=tenant_id, user_id=user_id)
+                    for role in roles["roles"]}
+            except Exception:
+                pass
+        return result
+
+
+class ContextBuilder:
+    """把历史消息按窗口策略拼成提示词片段（供调用方复用）。"""
+
+    def __init__(self, window: ContextWindow | None = None) -> None:
+        self.window = window or ContextWindow()
+
+    def render(self, history: list[dict] | None, lang: str = "zh") -> str:
+        return self.window.render(history, lang)
+
+    @staticmethod
+    def key(tenant_id: str, user_id: str, *, conversation_id: str = "",
+            task_id: str = "") -> SessionKey:
+        return SessionKey(tenant_id=tenant_id, user_id=user_id,
+                          conversation_id=conversation_id, task_id=task_id)

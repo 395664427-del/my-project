@@ -100,6 +100,11 @@ class RunConfig:
     progress_path: Path | None = None
     #: 逐笔模型调用台账（JSONL，007）。平台据此展示"每一笔 token"，并在失败任务上保留用量。
     call_log_path: Path | None = None
+    #: Opsis 阶段内裁决开关（002）：auto 在有凭证/SDK 时走 harness，失败回退规则；
+    #: off 强制确定性规则（对照实验/离线环境）。
+    agent_decisions: str = "auto"
+    #: agent 运行记录（JSONL）；平台在任务结束时导入 agent_runs/steps/decisions。
+    agent_log_path: Path | None = None
     extra: dict = field(default_factory=dict)
 
     @property

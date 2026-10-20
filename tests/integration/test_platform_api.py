@@ -1175,6 +1175,15 @@ def test_chat_react_loop_calls_platform_tool(settings: PlatformSettings, monkeyp
                 for b in bodies), "模型请求里必须有平台工具声明"
             assert any(m.get("role") == "tool" for b in bodies for m in b.get("messages") or []), \
                 "第二轮必须带上工具观测"
+
+            # 002 harness：运行记录必须落库，且工具步骤可在单条 run 里回溯。
+            runs = repo.list_agent_runs(db, user["tenant_id"], user["id"], role="assistant")
+            assert runs, "chat ReAct run must be recorded"
+            detail = repo.get_agent_run(db, user["tenant_id"], user["id"], runs[0]["id"])
+            assert detail["status"] == "succeeded"
+            assert detail["engine_path"] == "openjiuwen.ReActAgent"
+            assert any(step["kind"] == "tool" and step["name"] == "get_task_status"
+                       for step in detail["steps"]), detail["steps"]
         app.state.runner.shutdown()
     finally:
         srv.shutdown()

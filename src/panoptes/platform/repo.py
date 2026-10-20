@@ -1418,3 +1418,142 @@ def list_llm_calls(db: Database, task_id: str) -> list[dict]:
             d[key] = bool(d.get(key))
         out.append(d)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Agent 运行记录（002 harness）。引擎写 JSONL，主进程导入；导入必须是幂等的，
+# 且归属以任务行为准——不能信任子进程文件里的 tenant/user。
+# ---------------------------------------------------------------------------
+def import_agent_run(db: Database, *, tenant_id: str, user_id: str, task_id: str,
+                     payload: dict) -> int:
+    """把一个引擎运行记录导入 DB；返回写入的 step+decision 数。"""
+    run = dict(payload.get("run") or {})
+    run_id = str(run.get("id") or "")
+    if not run_id or not tenant_id or not user_id:
+        return 0
+    existing = db.one("SELECT tenant_id, user_id FROM agent_runs WHERE id = ?", (run_id,))
+    if existing and (str(existing["tenant_id"]) != tenant_id
+                     or str(existing["user_id"]) != user_id):
+        return 0
+    steps = list(payload.get("steps") or [])
+    decisions = list(payload.get("decisions") or [])
+    with db.tx() as cur:
+        cur.execute("DELETE FROM agent_steps WHERE run_id = ?", (run_id,))
+        cur.execute("DELETE FROM agent_decisions WHERE run_id = ?", (run_id,))
+        cur.execute(
+            "INSERT INTO agent_runs (id, tenant_id, user_id, task_id, conversation_id,"
+            " role, engine_path, sdk_version, model, model_tier, prompt_version, pack,"
+            " status, failure_reason, usage_json, started_at, ended_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(id) DO UPDATE SET"
+            " role = excluded.role, engine_path = excluded.engine_path,"
+            " sdk_version = excluded.sdk_version, model = excluded.model,"
+            " model_tier = excluded.model_tier, prompt_version = excluded.prompt_version,"
+            " pack = excluded.pack, status = excluded.status,"
+            " failure_reason = excluded.failure_reason, usage_json = excluded.usage_json,"
+            " started_at = excluded.started_at, ended_at = excluded.ended_at",
+            (run_id, tenant_id, user_id, task_id,
+             str(run.get("conversation_id") or ""), str(run.get("role") or "opsis"),
+             str(run.get("engine_path") or "deterministic_fallback"),
+             str(run.get("sdk_version") or ""), str(run.get("model") or ""),
+             str(run.get("model_tier") or "fast"),
+             str(run.get("prompt_version") or ""), str(run.get("pack") or ""),
+             str(run.get("status") or "failed")[:20],
+             str(run.get("failure_reason") or "")[:2000],
+             json.dumps(run.get("usage") or {}, ensure_ascii=False),
+             str(run.get("started_at") or now_iso()), run.get("ended_at")),
+        )
+        for idx, step in enumerate(steps, start=1):
+            cur.execute(
+                "INSERT INTO agent_steps (id, run_id, seq, kind, name, stage, status,"
+                " latency_ms, cost_tokens, cost_kind, summary, error, payload_json, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (f"{run_id}_s{idx}", run_id, int(step.get("seq") or idx),
+                 str(step.get("kind") or "tool")[:20], str(step.get("name") or "")[:120],
+                 str(step.get("stage") or "")[:20], str(step.get("status") or "ok")[:20],
+                 float(step.get("latency_ms") or 0), int(step.get("cost_tokens") or 0),
+                 str(step.get("cost_kind") or "zero_token")[:20],
+                 str(step.get("summary") or "")[:500], str(step.get("error") or "")[:500],
+                 json.dumps(step.get("payload") or {}, ensure_ascii=False, default=str)[:4000],
+                 str(step.get("ts") or step.get("created_at") or now_iso())),
+            )
+        for idx, dec in enumerate(decisions, start=1):
+            cur.execute(
+                "INSERT INTO agent_decisions (id, run_id, seq, stage, subject, decision,"
+                " reason, triggers_json, from_tier, to_tier, evidence_json, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (f"{run_id}_d{idx}", run_id, int(dec.get("seq") or idx),
+                 str(dec.get("stage") or "")[:20], str(dec.get("subject") or "")[:120],
+                 str(dec.get("decision") or "")[:40], str(dec.get("reason") or "")[:1000],
+                 json.dumps(dec.get("triggers") or [], ensure_ascii=False, default=str)[:2000],
+                 str(dec.get("from_tier") or "")[:10], str(dec.get("to_tier") or "")[:10],
+                 json.dumps(dec.get("evidence") or {}, ensure_ascii=False, default=str)[:4000],
+                 str(dec.get("ts") or dec.get("created_at") or now_iso())),
+            )
+    return len(steps) + len(decisions)
+
+
+def list_agent_runs(db: Database, tenant_id: str, user_id: str, *,
+                    task_id: str = "", role: str = "", limit: int = 20) -> list[dict]:
+    clauses = ["tenant_id = ?", "user_id = ?"]
+    params: list = [tenant_id, user_id]
+    if task_id:
+        clauses.append("task_id = ?")
+        params.append(task_id)
+    if role:
+        clauses.append("role = ?")
+        params.append(role)
+    params.append(max(1, min(int(limit or 20), 100)))
+    rows = db.query(
+        f"SELECT * FROM agent_runs WHERE {' AND '.join(clauses)}"
+        f" ORDER BY started_at DESC LIMIT ?", tuple(params))
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["usage"] = loads(item.pop("usage_json", "{}"), {})
+        out.append(item)
+    return out
+
+
+def get_agent_run(db: Database, tenant_id: str, user_id: str, run_id: str) -> dict | None:
+    row = db.one("SELECT * FROM agent_runs WHERE id = ? AND tenant_id = ? AND user_id = ?",
+                 (run_id, tenant_id, user_id))
+    if not row:
+        return None
+    out = dict(row)
+    out["usage"] = loads(out.pop("usage_json", "{}"), {})
+    out["steps"] = [dict(r) for r in db.query(
+        "SELECT * FROM agent_steps WHERE run_id = ? ORDER BY seq", (run_id,))]
+    for step in out["steps"]:
+        step.pop("payload_json", None)
+    out["decisions"] = []
+    for row in db.query(
+            "SELECT * FROM agent_decisions WHERE run_id = ? ORDER BY seq", (run_id,)):
+        dec = dict(row)
+        dec["triggers"] = loads(dec.pop("triggers_json", "[]"), [])
+        dec["evidence"] = loads(dec.pop("evidence_json", "{}"), {})
+        out["decisions"].append(dec)
+    return out
+
+
+def agent_run_counts(db: Database, role: str = "") -> dict:
+    where, params = ("WHERE role = ?", (role,)) if role else ("", ())
+    row = db.one(
+        f"SELECT COUNT(*) AS runs,"
+        f" SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS ok,"
+        f" SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,"
+        f" SUM(CASE WHEN status = 'degraded' THEN 1 ELSE 0 END) AS degraded"
+        f" FROM agent_runs {where}", params)
+    data = dict(row) if row else {}
+    last = db.one(
+        f"SELECT failure_reason, ended_at FROM agent_runs {where}"
+        f" {'AND' if where else 'WHERE'} failure_reason <> ''"
+        f" ORDER BY ended_at DESC LIMIT 1", params)
+    return {
+        "runs": int(data.get("runs") or 0),
+        "ok": int(data.get("ok") or 0),
+        "failed": int(data.get("failed") or 0),
+        "degraded": int(data.get("degraded") or 0),
+        "last_error": str((dict(last) if last else {}).get("failure_reason") or ""),
+        "last_failure_at": str((dict(last) if last else {}).get("ended_at") or ""),
+    }

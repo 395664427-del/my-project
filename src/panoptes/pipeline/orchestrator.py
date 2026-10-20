@@ -34,6 +34,7 @@ from ..prompts.registry import PromptRegistry, build_default_registry
 from ..scenario import loader as scenario_loader
 from ..scenario.schema import ScenarioPack
 from . import (
+    agent_stage,
     p0_profile,
     p1_sweep,
     p2_focus,
@@ -66,6 +67,7 @@ class RunResult:
     warnings: list[str] = field(default_factory=list)
     exit_code: int = EXIT_OK
     error: str = ""
+    agent: dict = field(default_factory=dict)
 
 
 def _progress(cfg: RunConfig, stage: str, state: str, note: str = "", **extra) -> None:
@@ -83,6 +85,9 @@ def run_analysis(
 ) -> RunResult:
     """执行一次完整分析。"""
     cfg = cfg or RunConfig()
+    # 注入 client 的调用方（测试/自定义网关）自己控制模型行为；此时不额外发起
+    # P2 agent 调用，避免测试或离线脚本意外打到真实网关。
+    client_injected = client is not None
     t_all = time.time()
     notes: list[str] = []
     warnings: list[str] = []
@@ -201,9 +206,34 @@ def run_analysis(
     # ---- P2 ----
     t0 = time.time()
     _progress(cfg, "P2", "running")
+    decision_hook = None
+    if (not client_injected
+            and (getattr(cfg, "agent_decisions", "auto") or "auto").lower() != "off"):
+        def _p2_decision_hook(records, _cfg=cfg, _pack=pack, _ledger=ledger,
+                              _sweep=sweep, _profile=profile):
+            l0 = {
+                "coverage_s": round(_sweep.l0.coverage_s, 3),
+                "full_coverage": _sweep.l0.is_full_coverage(_profile.duration_s),
+                "motion_energy": _sweep.l0.motion_energy,
+                "spikes": [
+                    {"t_s": s.t_s, "strength": round(s.strength, 4)}
+                    for s in sorted(_sweep.l0.spikes, key=lambda x: -x.strength)[:8]
+                ],
+            }
+            return agent_stage.decide_p2(
+                records, cfg=_cfg, pack=_pack, ledger=_ledger,
+                run_dir=Path(_cfg.out_dir), l0_summary=l0,
+            ).payload()
+        decision_hook = _p2_decision_hook
     focus = p2_focus.run(
-        video_path, profile, plan, sweep.candidates, cfg, pack, registry, client, cache, ledger
+        video_path, profile, plan, sweep.candidates, cfg, pack, registry, client, cache,
+        ledger, decision_hook=decision_hook,
     )
+    agent_info = {
+        "p2_engine_path": focus.decision_source,
+        "p2_run_id": focus.agent_run_id,
+        "p2_error": focus.agent_error,
+    }
     stats.register_stage("P2", time.time() - t0)
     _progress(cfg, "P2", "done", f"升档 {len(focus.escalate)} 个",
               facts={
@@ -212,8 +242,13 @@ def run_analysis(
                   "near_miss": len(focus.near_miss),
                   "rejected": len(focus.rejected),
                   "parse_failures": focus.parse_failures,
+                  "decision_source": focus.decision_source,
+                  "agent_run_id": focus.agent_run_id,
+                  "agent_error": focus.agent_error,
               })
     notes.extend(focus.notes)
+    if focus.agent_error and focus.decision_source.startswith("openjiuwen"):
+        warnings.append(f"P2 agent 裁决部分回退：{focus.agent_error}")
     if focus.illegal_upgrades:
         warnings.append(
             f"{len(focus.illegal_upgrades)} 个候选的升档目标与 Gap 触发器不一致（实现缺陷）"
@@ -324,7 +359,7 @@ def run_analysis(
     # ---- 落盘 ----
     _write_outputs(
         out_dir, report, solidified.events, profile, plan, sweep, measure, ledger, cfg,
-        focus=focus, video_path=video_path,
+        focus=focus, video_path=video_path, agent=agent_info,
     )
     (out_dir / "report.md").write_text(md, encoding="utf-8")
     (out_dir / "report.html").write_text(html, encoding="utf-8")
@@ -370,6 +405,7 @@ def run_analysis(
     return RunResult(
         out_dir=out_dir, profile=profile, plan=plan, report=report,
         events=solidified.events, notes=notes, warnings=warnings, exit_code=exit_code,
+        agent=agent_info,
     )
 
 
@@ -635,6 +671,7 @@ def _write_outputs(
     *,
     focus: p2_focus.FocusResult | None = None,
     video_path: str = "",
+    agent: dict | None = None,
 ) -> None:
     """落盘事件 JSON、运行记录与观影包。"""
     events_payload = {
@@ -696,6 +733,7 @@ def _write_outputs(
         },
         "budget": ledger.summary(),
         "stats": report.stats.model_dump(mode="json"),
+        "agent": agent or {},
     }
     (out_dir / "run_log.json").write_text(
         json.dumps(run_log, ensure_ascii=False, indent=2), encoding="utf-8"

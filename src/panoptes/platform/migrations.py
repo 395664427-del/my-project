@@ -134,6 +134,126 @@ V2_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_heartbeat_kind ON worker_heartbeats(kind, heartbeat_at DESC)",
 ]
 
+#: 版本 3：agent 运行记录（002 FR-039/045）。引擎子进程写 JSONL，主进程导入这三张表。
+#: 只存摘要；完整 prompt / 工具原文 / 凭证不入库（宪法 Principle VIII）。
+V3_TABLES = {
+    "sqlite": [
+        """CREATE TABLE IF NOT EXISTS agent_runs (
+  id              TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  task_id         TEXT NOT NULL DEFAULT '',
+  conversation_id TEXT NOT NULL DEFAULT '',
+  role            TEXT NOT NULL,
+  engine_path     TEXT NOT NULL,
+  sdk_version     TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  model_tier      TEXT NOT NULL DEFAULT 'fast',
+  prompt_version  TEXT NOT NULL DEFAULT '',
+  pack            TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL DEFAULT 'running',
+  failure_reason  TEXT NOT NULL DEFAULT '',
+  usage_json      TEXT NOT NULL DEFAULT '{}',
+  started_at      TEXT NOT NULL,
+  ended_at        TEXT
+)""",
+        """CREATE TABLE IF NOT EXISTS agent_steps (
+  id          TEXT PRIMARY KEY,
+  run_id      TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  kind        TEXT NOT NULL DEFAULT 'tool',
+  name        TEXT NOT NULL DEFAULT '',
+  stage       TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'ok',
+  latency_ms  REAL NOT NULL DEFAULT 0,
+  cost_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_kind   TEXT NOT NULL DEFAULT 'zero_token',
+  summary     TEXT NOT NULL DEFAULT '',
+  error       TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at  TEXT NOT NULL,
+  UNIQUE (run_id, seq)
+)""",
+        """CREATE TABLE IF NOT EXISTS agent_decisions (
+  id            TEXT PRIMARY KEY,
+  run_id        TEXT NOT NULL,
+  seq           INTEGER NOT NULL,
+  stage         TEXT NOT NULL DEFAULT '',
+  subject       TEXT NOT NULL DEFAULT '',
+  decision      TEXT NOT NULL DEFAULT '',
+  reason        TEXT NOT NULL DEFAULT '',
+  triggers_json TEXT NOT NULL DEFAULT '[]',
+  from_tier     TEXT NOT NULL DEFAULT '',
+  to_tier       TEXT NOT NULL DEFAULT '',
+  evidence_json TEXT NOT NULL DEFAULT '{}',
+  created_at    TEXT NOT NULL,
+  UNIQUE (run_id, seq)
+)""",
+    ],
+    "postgresql": [
+        """CREATE TABLE IF NOT EXISTS agent_runs (
+  id              TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  task_id         TEXT NOT NULL DEFAULT '',
+  conversation_id TEXT NOT NULL DEFAULT '',
+  role            TEXT NOT NULL,
+  engine_path     TEXT NOT NULL,
+  sdk_version     TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  model_tier      TEXT NOT NULL DEFAULT 'fast',
+  prompt_version  TEXT NOT NULL DEFAULT '',
+  pack            TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL DEFAULT 'running',
+  failure_reason  TEXT NOT NULL DEFAULT '',
+  usage_json      TEXT NOT NULL DEFAULT '{}',
+  started_at      TEXT NOT NULL,
+  ended_at        TEXT
+)""",
+        """CREATE TABLE IF NOT EXISTS agent_steps (
+  id          TEXT PRIMARY KEY,
+  run_id      TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  kind        TEXT NOT NULL DEFAULT 'tool',
+  name        TEXT NOT NULL DEFAULT '',
+  stage       TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'ok',
+  latency_ms  REAL NOT NULL DEFAULT 0,
+  cost_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_kind   TEXT NOT NULL DEFAULT 'zero_token',
+  summary     TEXT NOT NULL DEFAULT '',
+  error       TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at  TEXT NOT NULL,
+  UNIQUE (run_id, seq)
+)""",
+        """CREATE TABLE IF NOT EXISTS agent_decisions (
+  id            TEXT PRIMARY KEY,
+  run_id        TEXT NOT NULL,
+  seq           INTEGER NOT NULL,
+  stage         TEXT NOT NULL DEFAULT '',
+  subject       TEXT NOT NULL DEFAULT '',
+  decision      TEXT NOT NULL DEFAULT '',
+  reason        TEXT NOT NULL DEFAULT '',
+  triggers_json TEXT NOT NULL DEFAULT '[]',
+  from_tier     TEXT NOT NULL DEFAULT '',
+  to_tier       TEXT NOT NULL DEFAULT '',
+  evidence_json TEXT NOT NULL DEFAULT '{}',
+  created_at    TEXT NOT NULL,
+  UNIQUE (run_id, seq)
+)""",
+    ],
+}
+
+V3_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_agent_runs_owner"
+    " ON agent_runs(tenant_id, user_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_runs_task ON agent_runs(task_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_runs_role ON agent_runs(role, status)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_steps_run ON agent_steps(run_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_decisions_run ON agent_decisions(run_id, seq)",
+]
+
 
 def _pg_schema() -> str:
     """由 SQLite 基线 DDL 派生 PostgreSQL 基线。
@@ -230,6 +350,16 @@ def apply(db: "Database") -> dict:
                 cur.execute(stmt)
         _record(db, 2, "storage objects / idempotency / worker leases")
         applied.append(2)
+
+    if _version(db) < 3:
+        for stmt in V3_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V3_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 3, "agent runs / steps / decisions")
+        applied.append(3)
 
     return {
         "from": started or 1,
