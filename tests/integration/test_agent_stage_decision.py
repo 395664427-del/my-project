@@ -121,6 +121,7 @@ def test_p2_decisions_run_two_model_turns_and_persist(monkeypatch, tmp_path):
         assert result.decisions["c0"]["decision"] == "escalate"
         assert result.decisions["c1"]["decision"] == "reject"
         assert ledger.calls == 1, "P2 裁决必须计入预算台账"
+        assert ledger.input_tokens > 0, "SDK 回调应累计 P2 agent 的输入 token"
         from panoptes.llm.calllog import read_calls
         calls = read_calls(tmp_path / "llm_calls.jsonl")
         assert any(c.get("stage") == "P2_AGENT" for c in calls), calls
@@ -134,6 +135,8 @@ def test_p2_decisions_run_two_model_turns_and_persist(monkeypatch, tmp_path):
         assert payload["run"]["role"] == "opsis"
         assert payload["run"]["engine_path"] == "openjiuwen.ReActAgent"
         assert payload["run"]["status"] == "succeeded"
+        assert payload["run"]["usage"]["usage_available"] is True
+        assert payload["run"]["usage"]["input_tokens"] > 0
         assert any(s.get("name") == "get_p2_evidence" for s in payload["steps"])
         assert {d["subject"] for d in payload["decisions"]} == {"c0", "c1"}
         c0 = next(d for d in payload["decisions"] if d["subject"] == "c0")

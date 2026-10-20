@@ -140,6 +140,24 @@ def _target_level(triggers: list[GapTrigger], already_at: LadderLevel) -> Ladder
     return best
 
 
+def decisive_trigger(triggers: list[GapTrigger],
+                     target: LadderLevel | None) -> GapTrigger | None:
+    """选出发起本次升档的触发器。
+
+    一个候选可能同时命中多个触发器（例如 entity_unclear → L2 与
+    gap_approaching_zero → L3a）。`Candidate.trigger` 只能存一个；如果存第一个，
+    `upgrade_is_legal()` 会拿 L2 的目标去比 L3a 的 target_level，误报“升档不一致”。
+    因此存**与 target_level 对应的那个**触发器。
+    """
+    if not triggers:
+        return None
+    if target is not None:
+        for trigger in triggers:
+            if TRIGGER_TARGET.get(trigger) is target:
+                return trigger
+    return triggers[0]
+
+
 def allowed_decisions(parsed, triggers: list[GapTrigger],
                       target: LadderLevel | None) -> tuple[str, ...]:
     """返回该候选**允许**的裁决集合（确定性规则的硬边界）。
@@ -234,6 +252,7 @@ def run(
             "outcome": outcome,
             "parsed": parsed,
             "triggers": triggers,
+            "trigger": decisive_trigger(triggers, target),
             "target": target,
             "default_decision": default,
             "decision": default,
@@ -295,7 +314,7 @@ def run(
                 "decision": row["decision"],
                 "reject_reason": row["reason"] if row["decision"] == "reject"
                 else _reject_reason(parsed),
-                "trigger": row["triggers"][0] if row["triggers"] else None,
+                "trigger": row["trigger"],
                 "target_level": row["target"],
                 "confidence": getattr(parsed, "confidence", None),
                 "artifact_suspected": bool(getattr(parsed, "artifact_suspected", False)),

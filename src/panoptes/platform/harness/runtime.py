@@ -255,6 +255,57 @@ class HarnessRuntime:
         }
         return data, True
 
+    @staticmethod
+    def usage_numbers(meta: Any) -> tuple[int, int] | None:
+        """从 SDK 的 usage_metadata 中取 (input, output)；取不到返回 None。"""
+        if meta is None:
+            return None
+
+        def _get(name: str) -> int | None:
+            value = meta.get(name) if isinstance(meta, dict) else getattr(meta, name, None)
+            if value is None:
+                return None
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+
+        inp = _get("input_tokens")
+        if inp is None:
+            inp = _get("prompt_tokens")
+        out = _get("output_tokens")
+        if out is None:
+            out = _get("completion_tokens")
+        if inp is None and out is None:
+            return None
+        return (inp or 0, out or 0)
+
+    def _attach_usage_callback(self, agent: Any, sink: dict) -> tuple[Any, Any]:
+        """看护 ReAct 的每一次模型调用，累计 token。
+
+        SDK 的最终结果只含 `output`，不含 usage；用量在 `AFTER_MODEL_CALL` 的
+        `response.usage_metadata` 上。拿不到就保持 `available=False`，不伪造 0。
+        """
+        from openjiuwen.core.single_agent.rail.base import AgentCallbackEvent
+
+        async def _on_model(ctx: Any) -> None:
+            response = getattr(getattr(ctx, "inputs", None), "response", None)
+            meta = getattr(response, "usage_metadata", None)
+            if meta is None and isinstance(response, dict):
+                meta = response.get("usage_metadata") or response.get("usage")
+            nums = self.usage_numbers(meta)
+            if nums is not None:
+                sink["input_tokens"] += nums[0]
+                sink["output_tokens"] += nums[1]
+                sink["available"] = True
+
+        async def _register() -> Any:
+            await agent.register_callback(AgentCallbackEvent.AFTER_MODEL_CALL, _on_model)
+            return _on_model
+
+        callback = self._loop.submit(_register(), timeout=10)
+        return AgentCallbackEvent, callback
+
     def _configure_tls(self, config: Any) -> None:
         if not bool(getattr(self.settings, "agent_verify_ssl", True)):
             return
@@ -404,11 +455,16 @@ class HarnessRuntime:
 
         trace: list[dict] = []
         tools: dict[str, Any] = {}
+        agent: Any = None
+        usage_event: Any = None
+        usage_cb: Any = None
+        usage_sink = {"input_tokens": 0, "output_tokens": 0, "available": False}
         with self._sem:
             try:
                 req.budget.check_deadline()
                 self.ensure_runner()
                 agent, tools, _registered = self._build_agent(req, run_id, trace)
+                usage_event, usage_cb = self._attach_usage_callback(agent, usage_sink)
                 out = self._loop.submit(
                     self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
                     timeout=max(0.1, req.budget.remaining_s()),
@@ -416,7 +472,12 @@ class HarnessRuntime:
                 answer = self.text_of(out).strip()
                 if not answer:
                     raise RuntimeError("SDK returned an empty answer")
-                usage, available = self.usage_of(out)
+                if usage_sink["available"]:
+                    usage = {"input_tokens": usage_sink["input_tokens"],
+                             "output_tokens": usage_sink["output_tokens"]}
+                    available = True
+                else:
+                    usage, available = self.usage_of(out)
                 req.budget.observe_model(
                     usage.get("input_tokens", 0), usage.get("output_tokens", 0),
                     available=available)
@@ -473,6 +534,14 @@ class HarnessRuntime:
                     latency_ms=int((time.time() - t0) * 1000),
                     sdk_version=self.sdk_version)
             finally:
+                if usage_cb is not None and agent is not None:
+                    async def _unregister() -> None:
+                        await agent.agent_callback_manager.unregister(usage_event, usage_cb)
+
+                    try:
+                        self._loop.submit(_unregister(), timeout=5)
+                    except Exception:
+                        pass
                 if tools:
                     from openjiuwen.core.runner import Runner
 
