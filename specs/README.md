@@ -10,13 +10,17 @@
 
 | # | 规格 | 里程碑 | 一句话 | 状态 |
 |---|------|--------|--------|------|
-| 001 | [pipeline-engine](001-pipeline-engine/spec.md) | **M1** 引擎 PoC | 深度分析引擎（Opsis P0-P6 管线 + T1-T8 工具 + 预算断路器），输入视频 → 事件 JSON + AR 标注视频 + 证据链报告（CLI 形态） | spec ✅ / plan ✅ / tasks ✅ · **开发中** |
-| 002 | [agent-runtime](002-agent-runtime/spec.md) | M2 | 把引擎挂到 openjiuwen agent 运行时：Opsis/Skopos 注册为 agent，衔接 Verifier 第二意见，诚实契约与确定性兜底路径；含 2026-10-20 补充的 **Harness 层**（ReActAgent 做循环、平台 harness 做角色/工具/策略/session/runlog/预算） | spec ✅ / plan ✅ / tasks ✅ · **部分实现**（harness 全层 + 对话 ReAct + Opsis P2 裁决 + 运行记录；P0/P1/P3-P6 阶段决策仍确定性，Skopos 数据面待 004） |
+| 001 | [pipeline-engine](001-pipeline-engine/spec.md) | **M1** 引擎 PoC | 深度分析引擎（Opsis P0-P6 管线 + T1-T8 工具 + 预算断路器），输入视频 → 事件 JSON + AR 标注视频 + 证据链报告（CLI 形态） | spec ✅ / plan ✅ / tasks ✅ · **开发中**；2026-10-21 新增公路风险快速链路（`road_debris`/`wrong_way`，小模型 → VLM 复核），见 [hazard-fast-path.md](001-pipeline-engine/hazard-fast-path.md) |
+| 002 | [agent-runtime](002-agent-runtime/spec.md) | M2 | 把引擎挂到 openjiuwen agent 运行时：Opsis/Skopos 注册为 agent，衔接 Verifier 第二意见，诚实契约与确定性兜底路径；含 2026-10-20 补充的 **Harness 层**（ReActAgent 做循环、平台 harness 做角色/工具/策略/session/runlog/预算） | spec ✅ / plan ✅ / tasks ✅ · **部分实现**（harness 全层 + 对话 ReAct + Opsis P2 裁决 + 运行记录 + 通用只读工具：时间/计算/搜索/受控抓取/能力自描述；P0/P1/P3-P6 阶段决策仍确定性，Skopos 数据面待 004） |
 | 003 | [platform-backend](003-platform-backend/spec.md) | M3 | BS 平台骨架：FastAPI 网关（JWT 多用户 + API Key 配额审计 + OpenAPI 语言协商）+ 任务队列 + 对象存储 + docker compose | spec ✅ / plan ✅ / tasks ✅ · **已实现（M3 收口，2026-10-20）**；云部署安全门（登录限流、Cookie Secure、SSRF、子进程隔离、Compose 收口、CI agent 测试）已补 |
-| 004 | [retrieval](004-retrieval/spec.md) | M4 | 跨模态检索：以文/以图/以视频搜视频 + 分析任务内检索 + 误报记忆降权 + 候选语义去重 | spec ✅ / plan 待生成 |
+| 004 | [retrieval](004-retrieval/spec.md) | M4 | 跨模态检索：以文/以图/以视频搜视频 + 分析任务内检索 + 误报记忆降权 + 候选语义去重 | spec ✅ / design ✅（plan/research/data-model/contracts/corpus）· **P0/P1 文本 + P2/P3 视觉已实现**（EmbeddingGemma 2 为默认，SigLIP 2 legacy）；音频、原生视频层、误报记忆、语义去重未实现，见 [EG2 验证](004-retrieval/validation-2026-10-23-eg2.md) |
 | 005 | [command-center](005-command-center/spec.md) | M5 | 视觉分析指挥中心前台：检索首屏 / 任务时间线 / 场景包工作台 / 地图-时间轴双视图 + 双语无缺翻 + 零构建 | spec ✅ / plan 待生成 · 设计原型留痕见 [design/design.md](005-command-center/design/design.md) |
 | 006 | [eval-and-scenario-packs](006-eval-and-scenario-packs/spec.md) | M6 | 评测回归体系（gt_v2 + 六项指标 + 一键对比表）与场景包机制（扶梯/政务两个新包试点，半天接入） | spec ✅ / plan ✅（2026-10-20）/ tasks 待生成 · **未实现** |
 | 007 | [accounts-and-model-profiles](007-accounts-and-model-profiles/spec.md) | M3 增量 | 账号与游客令牌、多模型档案、多模态门禁、用户级隔离、逐笔 token 台账 | spec ✅ / plan ✅ / tasks ✅ · **已实现** |
+| 008 | [traffic-accident-quality](008-traffic-accident-quality/spec.md) | M1 质量 | 交通事故端到端识别质量：场景路由、路用户感知、几何/掩码接触、确定性决策、ROI 裁决、分层评测 | spec ✅ / plan ✅ / tasks ✅ · **骨架已实现，真实语料回归待跑** |
+| 009 | [recall-analysis](009-recall-analysis/spec.md) | M4/M5 增量 | 召回式识别与自主检索分析：物品/片段召回比对、agent 自主召回与决策痕迹、召回分析工作台、gallery 反馈闭环、召回质量分析 | spec ✅ / **未实现** |
+| 010 | [retrieval-space-view](010-retrieval-space-view/spec.md) | M4 增量 | 检索空间视图：768 维向量空间的离线二维投影、模态同图、查询点亮、缺口可见 | spec ✅ / plan ✅ / tasks ✅ · **已实现**，见 [验证记录](010-retrieval-space-view/validation-2026-10-23-space.md) |
+| 011 | [agentic-video-platform](011-agentic-video-platform/spec.md) | M7 / 平台总纲 | Agentic Video Platform：统一入口、意图/计划/恢复、检索/分析/预警建议、中心/边缘部署、Web/CLI/API/MCP/A2A、领域包与算法扩展 | spec ✅ / 架构设计 ✅（[图](../docs/agentic-video-platform/architecture.html) / [文](../docs/agentic-video-platform/architecture.md) / [结构](../docs/agentic-video-platform/structure.md)） / plan 待生成 |
 
 > 「plan 待生成」不是遗漏，而是 spec-kit 的**纪律**：`plan.md` 必须在动手前基于当时的代码现状生成（`$speckit-plan`），过早写会因为代码演进失真。只有即将开发的规格才需要 plan/tasks。
 
@@ -29,9 +33,11 @@
  │    ├── 004 检索 (M4)      ← 依赖 003 的存储与任务产物
  │    └── 005 前台 (M5)      ← 依赖 003 的 API 契约 + 004 的检索接口
  └── 006 评测与场景包 (M6)  ← 贯穿依赖 001（管线参数）、002（agent 决策）、003（产物）
+
+011 Agentic Video Platform（统一入口与编排）← 依赖 002 harness、003 平台、004 检索、005 前台、006 packs/eval；消费 001/007/008/009/010
 ```
 
-004/005 可并行推进，两者共用 003 的契约。006 是回归闸门，任一 spec 变更后都要过它的对比表。
+004/005 可并行推进，两者共用 003 的契约。006 是回归闸门，任一 spec 变更后都要过它的对比表。011 是产品级总纲，优先冻结契约与领域包边界，再进入实现。
 
 ## 开发一个规格的标准流程
 

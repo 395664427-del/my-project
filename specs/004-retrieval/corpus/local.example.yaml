@@ -1,0 +1,50 @@
+# 本机语料路径映射模板（复制到 var/corpus/local.yaml 后编辑）
+#
+#   cp specs/004-retrieval/corpus/local.example.yaml var/corpus/local.yaml
+#   export PANOPTES_CORPUS_ROOT="$PWD/var/corpus"
+#
+# 这个文件只在本机存在；var/ 已 gitignore。不要把真实主目录/客户路径提交到仓库。
+# 路径可以指向仓库外的素材库（例如 09_视频素材），索引时按引用读取，不复制。
+
+version: 1
+
+# 语料根：媒体、帧、查询图、标注都放这里。
+# 若媒体已经在别处，可把 root 指向外部挂载点。
+root: ${PANOPTES_CORPUS_ROOT:-var/corpus}
+
+sources:
+  local_aivideotest_seed:
+    root: /path/to/AIVIDEOTEST/videos
+    note: "5 段种子；与 eval/videos 的 LFS 资产对应，不要重复复制"
+    readonly: true
+
+  local_traffic_library:
+    root: /path/to/09_视频素材/交通事故
+    note: "257 段本地交通素材；需筛选与事件标注"
+    readonly: true
+
+  local_lta:
+    root: /path/to/09_视频素材/LTA/LTA视频样例-2608
+    note: "LTA/客户 NDA 素材；禁止再分发与对外截图"
+    readonly: true
+
+  local_idn_rail_station:
+    root: /path/to/09_视频素材/印尼国铁AI视频集/05_火车站AI安全监控与视频分析
+    note: "合作方素材；授权范围待确认"
+    readonly: true
+
+  local_partner_hospital:
+    root: /path/to/partner/hospital/cctv
+    note: "需 DPA；真实医院数据不得外传"
+    readonly: true
+
+  local_partner_community:
+    root: /path/to/partner/community/cctv
+    note: "需 DPA；居民隐私"
+    readonly: true
+
+# 可选：查询图/查询视频目录；retrieval_v1 用
+queries:
+  root: ${PANOPTES_CORPUS_ROOT:-var/corpus}/queries
+  images: images/
+  videos: videos/

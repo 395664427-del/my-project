@@ -1,0 +1,619 @@
+# 监控视频语料源登记（只登记，不下载、不提交媒体）
+#
+# 使用规则见 README.md：
+#   - 本文件只含 URL/许可/访问方式，不含视频、图片、缩略图或 embedding；
+#   - 媒体根目录由 PANOPTES_CORPUS_ROOT 指定（默认 var/corpus，gitignored）；
+#   - license_status/redistribution/commercial_use 为 unknown 的源，只允许内网评测，
+#     不得进入对外演示、截图、报告附录或再分发；
+#   - 获取前逐源复核许可；本清单不是法律意见。
+
+schema_version: "1.0"
+updated: "2026-10-22"
+
+policy:
+  media_in_git: forbidden
+  media_in_lfs_for_new_corpus: forbidden
+  manifests_in_git: allowed
+  derived_artifacts_in_git: forbidden
+  require_sha256: true
+  require_license_metadata: true
+  unknown_license_scope: internal_only
+  face_or_plate_recognition: forbidden
+  external_demo_requires:
+    license_status: verified
+    redistribution: allowed
+    pii_review: done
+
+storage:
+  root_env: PANOPTES_CORPUS_ROOT
+  default_root: var/corpus
+  layout:
+    - "{root}/media/{source_id}/{clip_id}.mp4"
+    - "{root}/frames/{source_id}/{clip_id}/"
+    - "{root}/queries/"
+    - "{root}/annotations/"
+  local_overlay: var/corpus/local.yaml   # gitignored；逻辑 ID → 本机绝对路径
+  manifest_schema: corpus-manifest.schema.json
+
+domains:
+  metro:
+    label: {zh: 地铁/车站, en: Metro/Station}
+    events:
+      - escalator_fall
+      - platform_edge_intrusion
+      - crowding
+      - unattended_baggage
+      - wrong_direction
+      - fare_gate_evasion
+  road:
+    label: {zh: 公路交通, en: Road Traffic}
+    events:
+      - collision
+      - debris
+      - wrong_way
+      - stopped_vehicle
+      - pedestrian_intrusion
+      - near_miss
+  medical:
+    label: {zh: 医疗/养老, en: Medical/Elderly Care}
+    events:
+      - patient_fall
+      - bed_exit
+      - wandering
+      - aggression
+      - prolonged_inactivity
+  community:
+    label: {zh: 社区安防, en: Community Security}
+    events:
+      - intrusion
+      - loitering
+      - fight
+      - package_theft
+      - fire_smoke
+      - abandoned_object
+  construction:
+    label: {zh: 工地/工业, en: Construction/Industrial}
+    events:
+      - ppe_violation
+      - fall_from_height
+      - unauthorized_entry
+      - fire_smoke
+  retail:
+    label: {zh: 零售/园区, en: Retail/Campus}
+    events:
+      - shoplifting
+      - abandoned_object
+      - crowd_gathering
+      - slip_fall
+
+sources:
+  # ---------------- 地铁/车站 ----------------
+  - id: sfmp_metro_fisheye
+    name: SFMP — Structured Fisheye Metro Passenger Detection
+    domains: [metro]
+    url: https://doi.org/10.21227/edht-6v71
+    access: subscription
+    license: "IEEE DataPort subscription terms"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "24 fisheye videos, ~13 h, 20,390 sampled images"
+    annotations: "rotated bounding boxes, passenger detection"
+    camera_modes: [fisheye]
+    suitable_for: [metro_carriage, crowding, occlusion, fisheye]
+    caveats: "乘客检测数据，不是事件标注；需自行构造事件级 GT；订阅访问"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: metrostation_figshare
+    name: MetroStation Dataset
+    domains: [metro]
+    url: https://doi.org/10.6084/m9.figshare.20521848
+    access: open
+    license: CC0-1.0
+    license_status: verified
+    redistribution: allowed
+    commercial_use: allowed
+    size: "2,123 annotated images, 12,974 labels, ~99.8 MB"
+    annotations: "passenger bounding boxes; stairs/escalator/gate/platform"
+    camera_modes: [fixed]
+    suitable_for: [metro_station, passenger_detection, text_to_image, visual_index]
+    caveats: "只有图片，没有视频/时序；适合以文搜图与视觉索引冷启动，不适合事件时序；CC0 允许再分发，但含乘客画面，对外演示仍需脱敏"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: streetscene_merl
+    name: StreetScene (MERL)
+    domains: [road, community]
+    url: https://www.merl.com/research/downloads/StreetScene
+    access: open
+    license: "not stated on dataset page; see Zenodo record"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "203,257 frames, ~3.8 h, 46 train / 35 test sequences"
+    annotations: "205 anomalous events, 17 categories, per-frame boxes + track ids"
+    camera_modes: [fixed]
+    suitable_for: [street, anomaly, track, hard_negative]
+    caveats: "单场景、白天；许可以 Zenodo/论文为准"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  # ---------------- 公路交通 ----------------
+  - id: ai_city_challenge
+    name: AI City Challenge
+    domains: [road]
+    url: https://www.aicitychallenge.org/
+    access: registration
+    license: "challenge dataset agreement; per-track terms"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "multi-track; 2026 includes 1,500-camera synthetic, anomaly, text-based person ReID"
+    annotations: "per-track; detection/tracking/incident/caption"
+    camera_modes: [fixed, ptz, drone]
+    suitable_for: [multi_camera, traffic, anomaly, long_video, text_person_reid]
+    caveats: "部分赛道为合成数据；真值/许可逐年变化；需注册"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: ua_detrac
+    name: UA-DETRAC
+    domains: [road]
+    url: https://www.albany.edu/cnse/research/computer-vision-machine-learning-lab
+    access: registration
+    license: "research use; see project page"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "24 scenes, ~10 h, 8,250 vehicles, 1.21M boxes"
+    annotations: "vehicle bounding boxes, weather/occlusion attributes"
+    camera_modes: [fixed]
+    suitable_for: [vehicle_detection, tracking, traffic, hard_negative]
+    caveats: "车辆检测/跟踪，不是事件；页面可能迁移"
+    pii: true
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+  - id: visdrone
+    name: VisDrone
+    domains: [road, community]
+    url: https://github.com/VisDrone/VisDrone-Dataset
+    access: open
+    license: "not stated on repo; check per-subset"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "288 clips, 261,908 frames, 10,209 images"
+    annotations: "boxes, tracking, crowd counting; 14 Chinese cities"
+    camera_modes: [drone]
+    suitable_for: [aerial, crowd, tracking, domain_shift]
+    caveats: "航拍不是固定监控；不要与固定机位结果混报"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: mot_challenge
+    name: MOT Challenge (MOT17/MOT20)
+    domains: [road, community]
+    url: https://motchallenge.net/
+    access: registration
+    license: "research use; per-sequence terms"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "pedestrian tracking sequences"
+    annotations: "pedestrian boxes + track ids"
+    camera_modes: [fixed]
+    suitable_for: [tracking, crowd, track_level_retrieval]
+    caveats: "跟踪基准，不提供事件标签；人群密集场景可作负样本"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  # ---------------- 社区安防 ----------------
+  - id: meva
+    name: MEVA (Multiview Extended Video with Activities)
+    domains: [community]
+    url: https://mevadata.org/
+    access: open
+    license: CC-BY-4.0
+    license_status: verified
+    redistribution: allowed
+    commercial_use: allowed
+    size: "328 h ground (516 GB) + 4.6 h UAV (26 GB)"
+    annotations: "ActEV activities, tracks, MEVID person re-ID"
+    camera_modes: [fixed, ir, drone]
+    suitable_for: [multi_camera, long_video, intrusion, loitering, community]
+    caveats: "MUTC 训练场摆拍，不是自然社区；需署名；含演员画面，对外演示需脱敏"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: virat
+    name: VIRAT Video Dataset
+    domains: [community, road]
+    url: https://viratdata.org/
+    access: agreement
+    license: "VIRAT Video Dataset Protection Agreement"
+    license_status: verified
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "~8.5 h HD ground + aerial subsets"
+    annotations: "12 event types, 46 activities, tracks"
+    camera_modes: [fixed, drone]
+    suitable_for: [community, intrusion, vehicle_person_interaction, multi_camera]
+    caveats: "需签署保护协议；空中数据分发受限"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: ucf_crime
+    name: UCF-Crime
+    domains: [community, retail, road]
+    url: https://www.crcv.ucf.edu/projects/real-world/
+    access: open
+    license: "research use; verify current terms"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "~128 h, ~1,900 untrimmed videos, 13 anomaly classes"
+    annotations: "video-level weak labels; some temporal annotations"
+    camera_modes: [fixed, handheld]
+    suitable_for: [community, violence, shoplifting, fire, hard_negative]
+    caveats: "网络收集 CCTV，画质/机位差异大；弱标签，不适合精确时刻评测"
+    pii: true
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+  - id: xd_violence
+    name: XD-Violence
+    domains: [community]
+    url: https://roc-ng.github.io/XD-Violence/
+    access: open
+    license: "not stated on page; verify"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "217 h, 4,754 untrimmed videos"
+    annotations: "weak video-level labels; 6 violence classes; audio"
+    camera_modes: [fixed, handheld]
+    suitable_for: [violence, fight, long_video, audio]
+    caveats: "弱标签；含电影/网络片段；画面与监控分布不同"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: shanghaitech_campus
+    name: ShanghaiTech Campus Anomaly Detection
+    domains: [community]
+    url: https://svip-lab.github.io/dataset/campus_dataset.html
+    access: open
+    license: "academic use; not stated on page"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "13 scenes, 130 abnormal events, 270k+ training frames"
+    annotations: "pixel-level anomaly masks"
+    camera_modes: [fixed]
+    suitable_for: [campus, anomaly, pixel_gt, hard_negative]
+    caveats: "单校园多机位；异常类型偏追逐/打斗"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: cuhk_avenue
+    name: CUHK Avenue
+    domains: [community]
+    url: https://www.cse.cuhk.edu.hk/leojia/projects/detectabnormal/dataset.html
+    access: open
+    license: "not stated on page; academic use"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "16 train + 21 test clips, 30,652 frames"
+    annotations: "abnormal event boxes"
+    camera_modes: [fixed]
+    suitable_for: [campus, anomaly, short_clip]
+    caveats: "小规模；镜头抖动；适合冒烟不适合统计结论"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  # ---------------- 医疗/养老 ----------------
+  - id: urfd
+    name: UR Fall Detection Dataset
+    domains: [medical]
+    url: http://fenix.ur.edu.pl/~mkepski/ds/uf.html
+    access: open
+    license: CC-BY-NC-SA-4.0
+    license_status: verified
+    redistribution: allowed
+    commercial_use: prohibited
+    size: "70 sequences: 30 falls, 40 ADL; RGB + depth + accelerometer"
+    annotations: "fall/ADL labels; frame-level features"
+    camera_modes: [fixed, ceiling]
+    suitable_for: [fall, elderly_care, depth, low_light]
+    caveats: "实验室模拟，不是医院真实监控；非商业"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: mcfd
+    name: Multiple Cameras Fall Dataset
+    domains: [medical]
+    url: http://www.iro.umontreal.ca/~labimage/Dataset/
+    access: open
+    license: "not stated on page; academic use"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "24 scenarios, 8 IP cameras"
+    annotations: "fall + confounding events; scenario-level"
+    camera_modes: [fixed, multi_view]
+    suitable_for: [fall, multi_camera, elderly_care, hard_negative]
+    caveats: "护理院模拟；许可需向作者确认"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  - id: vfp290k
+    name: VFP290K Fallen Person Detection
+    domains: [medical, community]
+    url: https://github.com/DASH-Lab/VFP290K
+    access: open
+    license: "paper states CC BY 4.0; repo code GPL-3.0 — verify dataset terms"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "294,713 frames, 178 videos, 49 locations"
+    annotations: "fallen person bounding boxes; day/night, low/high camera"
+    camera_modes: [fixed, handheld]
+    suitable_for: [fall, night, outdoor, hard_negative]
+    caveats: "真实场景但非医院；数据集/代码许可可能不同，逐项核对"
+    pii: true
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  # ---------------- 工地/工业 ----------------
+  - id: mocs
+    name: MOCS — Moving Objects in Construction Sites
+    domains: [construction]
+    url: https://www.openconstruction.org/datasets/detail.html?id=MOCS
+    access: request
+    license: "non-commercial research; request form (official page is dynamic; confirm terms)"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "41,668 images, 222,861 instances, 174 sites"
+    annotations: "13 classes, boxes + masks"
+    camera_modes: [fixed, drone]
+    suitable_for: [construction, ppe, heavy_equipment, aerial]
+    caveats: "只有图片；需申请；非商业；官方页面为动态模板，获取前向作者确认条款"
+    pii: true
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+  - id: d_fire
+    name: D-Fire (fire and smoke)
+    domains: [construction, community]
+    url: https://github.com/gaiasd/DFireDataset
+    access: open
+    license: "repo LICENSE; third-party subsets keep original terms"
+    license_status: unclear
+    redistribution: unknown
+    commercial_use: unknown
+    size: "21,000+ images; fire/smoke/no-fire; some surveillance videos"
+    annotations: "YOLO boxes for fire/smoke"
+    camera_modes: [fixed]
+    suitable_for: [fire_smoke, industrial, community, night]
+    caveats: "图片为主；子集来源条款不同；需署名 HPWREN/FESB/FireNet"
+    pii: false
+    demo_allowed: false
+    status: verified
+    verified_at: "2026-10-22"
+
+  # ---------------- 检索基准（只做模型 sanity check） ----------------
+  - id: msr_vtt
+    name: MSR-VTT
+    domains: [retrieval_benchmark]
+    url: https://www.microsoft.com/en-us/research/publication/msr-vtt-a-large-video-description-dataset-for-bridging-video-and-language/
+    access: open
+    license: "research use; video sources vary"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "~10k clips, ~200k caption pairs"
+    annotations: "clip-level captions"
+    camera_modes: [mixed]
+    suitable_for: [text_video_sanity, embedder_bakeoff]
+    caveats: "开放域视频，不是监控；不能替代 retrieval_v1"
+    pii: false
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+  - id: vatex
+    name: VATEX
+    domains: [retrieval_benchmark]
+    url: https://eric-xw.github.io/VATEX-Retrieval/
+    access: open
+    license: "research use; YouTube sources"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "~41k clips; zh/en captions"
+    annotations: "multilingual captions"
+    camera_modes: [mixed]
+    suitable_for: [cross_lingual_sanity, zh_en_retrieval]
+    caveats: "开源视频；中文/英文对照可用；非监控"
+    pii: false
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+  - id: activitynet_captions
+    name: ActivityNet Captions
+    domains: [retrieval_benchmark]
+    url: https://cs.stanford.edu/people/ranjaykrishna/densevid/
+    access: open
+    license: "annotations research use; videos YouTube"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "~20k videos, ~100k temporal captions"
+    annotations: "moment-level captions"
+    camera_modes: [mixed]
+    suitable_for: [moment_retrieval_sanity]
+    caveats: "长视频活动，不是监控；用于时刻检索 sanity"
+    pii: false
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+  - id: qvhighlights
+    name: QVHighlights
+    domains: [retrieval_benchmark]
+    url: https://github.com/jayleicn/moment_detr
+    access: open
+    license: "code MIT; videos YouTube"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "10k+ queries over daily vlogs"
+    annotations: "moment retrieval + highlight detection"
+    camera_modes: [handheld]
+    suitable_for: [moment_retrieval_sanity]
+    caveats: "vlog 域；与监控差异大"
+    pii: false
+    demo_allowed: false
+    status: canonical
+    verified_at: "2026-10-22"
+
+# ---------------- 本地/合作方源（逻辑 ID；实际路径在 var/corpus/local.yaml） ----------------
+local_sources:
+  - id: local_aivideotest_seed
+    name: AIVIDEOTEST 种子 5 段
+    domains: [road]
+    access: internal
+    license: "internal; existing eval seed (LFS)"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "5 clips (~57 MB)"
+    annotations: "gt_v2/gt_v3 event-level GT"
+    camera_modes: [fixed, dashcam]
+    suitable_for: [regression, smoke]
+    caveats: "仓库已有 LFS 指针；不要再复制进 Git；路径由本机 overlay 指定"
+    pii: true
+    demo_allowed: false
+
+  - id: local_traffic_library
+    name: 09_视频素材/交通事故
+    domains: [road]
+    access: internal
+    license: "internal/unknown; verify before external use"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "257 clips (local)"
+    annotations: "none; needs event GT"
+    camera_modes: [fixed, dashcam, handheld]
+    suitable_for: [hard_negative, breadth, event_mining]
+    caveats: "本机素材，不入库；需人工筛选与事件标注"
+    pii: true
+    demo_allowed: false
+
+  - id: local_lta
+    name: LTA 视频样例
+    domains: [road, metro]
+    access: internal
+    license: "customer/NDA; do not redistribute"
+    license_status: prohibited
+    redistribution: prohibited
+    commercial_use: prohibited
+    size: "22 clips (local)"
+    annotations: "none"
+    camera_modes: [fixed]
+    suitable_for: [demo, traffic, station]
+    caveats: "NDA 素材；只在本机/授权环境使用；不进入任何仓库或截图"
+    pii: true
+    demo_allowed: false
+
+  - id: local_idn_rail_station
+    name: 印尼国铁 火车站 AI 安全监控
+    domains: [metro]
+    access: internal
+    license: "internal/partner; verify"
+    license_status: unclear
+    redistribution: prohibited
+    commercial_use: unknown
+    size: "13 clips (local)"
+    annotations: "none"
+    camera_modes: [fixed]
+    suitable_for: [station, platform, crowd, demo]
+    caveats: "合作方素材；授权范围需确认"
+    pii: true
+    demo_allowed: false
+
+  - id: local_partner_hospital
+    name: 合作医院（待接入）
+    domains: [medical]
+    access: internal
+    license: "DPA required"
+    license_status: prohibited
+    redistribution: prohibited
+    commercial_use: prohibited
+    size: "TBD"
+    annotations: "TBD"
+    camera_modes: [fixed, ceiling]
+    suitable_for: [patient_fall, bed_exit, ward]
+    caveats: "真实医院监控涉及患者隐私；必须签 DPA、最小化访问、脱敏演示"
+    pii: true
+    demo_allowed: false
+
+  - id: local_partner_community
+    name: 合作物业/园区（待接入）
+    domains: [community]
+    access: internal
+    license: "DPA required"
+    license_status: prohibited
+    redistribution: prohibited
+    commercial_use: prohibited
+    size: "TBD"
+    annotations: "TBD"
+    camera_modes: [fixed]
+    suitable_for: [intrusion, package_theft, loitering]
+    caveats: "同样涉及居民隐私；只做内网评测"
+    pii: true
+    demo_allowed: false
+
+# ---------------- 采集配额（规划值；不是自动下载指令） ----------------
+quotas:
+  metro: {clips: 25, min_duration_s: 60, sources: [sfmp_metro_fisheye, metrostation_figshare, streetscene_merl, local_idn_rail_station, local_lta]}
+  road: {clips: 30, min_duration_s: 60, sources: [ai_city_challenge, ua_detrac, visdrone, local_traffic_library, local_aivideotest_seed]}
+  medical: {clips: 15, min_duration_s: 20, sources: [urfd, mcfd, vfp290k, local_partner_hospital]}
+  community: {clips: 25, min_duration_s: 60, sources: [meva, virat, ucf_crime, xd_violence, shanghaitech_campus, cuhk_avenue, local_partner_community]}
+  construction: {clips: 10, min_duration_s: 30, sources: [mocs, d_fire]}
+  retail: {clips: 10, min_duration_s: 30, sources: [streetscene_merl, ucf_crime]}
