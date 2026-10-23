@@ -24,15 +24,21 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from pydantic import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
+from ..agent import agent_runtime
+from ..i18n.langdetect import report_language
 from ..llm.credentials import redact
-from . import (agent_runtime, artifacts, conversations, health as health_mod,
+from ..retrieval import service as retrieval_service
+from ..retrieval.errors import RetrievalError
+from ..retrieval.models import SearchRequest
+from . import (artifacts, conversations, health as health_mod,
                idempotency, modelconfig, repo, security, vault)
 from .config import PlatformSettings, get_settings
 from .db import Database, now_iso
@@ -222,6 +228,12 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                                + "; ".join(problems))
     db = Database(settings.db_target)
     box = SecretBox(settings.secret_key_path)
+    try:
+        from ..retrieval import repo as retrieval_repo
+
+        retrieval_repo.reset_stale_running_outbox(db)
+    except Exception:  # noqa: BLE001 - 索引恢复失败不得阻止平台启动
+        pass
 
     # 首次启动：建立平台管理员（已存在则不动，绝不重置口令）
     boot = repo.bootstrap_admin(db, username=settings.bootstrap_admin,
@@ -485,7 +497,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             "capabilities": [
                 "auth", "tenants", "videos", "tasks", "media", "model_config",
                 "model_profiles", "guest_tokens", "token_ledger",
-                "api_keys", "admin", "i18n", "email:false",
+                "api_keys", "admin", "i18n", "retrieval", "email:false",
             ],
             "email": False,
             "notes": notes + [
@@ -796,8 +808,95 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         path = settings.var_dir / video["rel_path"] if video.get("rel_path") else None
         if path and path.exists():
             path.unlink(missing_ok=True)
+        # 004：视觉索引的本地帧与 DB 记录一起失效；对象存储里没有这些派生帧。
+        shutil.rmtree(
+            settings.var_dir / "library" / p.tenant_id / p.user_id / video_id,
+            ignore_errors=True,
+        )
         audit(request, "video_delete", p=p, target=video_id, detail=video["name"])
         return lang_response(request, {"ok": True}, p)
+
+    # ---- 004 P2/P3：任意视频入库与受权播放 ------------------------------
+    @app.get("/api/videos/{video_id}/stream")
+    async def stream_video(request: Request, video_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        return _stream_video(request, video, lang)
+
+    @app.get("/api/videos/{video_id}/frames/{name}")
+    async def video_frame(request: Request, video_id: str, name: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video or Path(name).name != name or name.startswith("."):
+            raise ApiError("not_found", 404, lang)
+        path = (settings.var_dir / "library" / p.tenant_id / p.user_id
+                / video_id / "frames" / name)
+        if not path.is_file():
+            raise ApiError("not_found", 404, lang)
+        return FileResponse(
+            path, media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+
+    @app.post("/api/videos/{video_id}/index")
+    async def index_video(request: Request, video_id: str, background: BackgroundTasks):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        if not getattr(settings, "retrieval_enabled", True):
+            raise ApiError("search_unavailable", 503, lang, detail="retrieval is disabled")
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        from ..retrieval.embeddings import get_embedder, supports_images
+
+        try:
+            embedder = get_embedder(settings)
+        except Exception as exc:  # noqa: BLE001 - 能力缺失必须显式返回，不静默排队
+            raise ApiError("search_unavailable", 503, lang, detail=redact(str(exc))[:200]) from exc
+        if not supports_images(embedder):
+            raise ApiError(
+                "unsupported_modality", 400, lang,
+                detail="visual encoder is not loaded; video indexing is unavailable",
+            )
+        outbox_id = retrieval_service.enqueue_video(db, video, settings=settings)
+        if not outbox_id:
+            raise ApiError("search_unavailable", 503, lang, detail="could not enqueue indexing")
+
+        def _job() -> None:
+            # 后台任务使用独立 Database；每个 query 自借连接，不跨线程复用请求连接。
+            from ..platform.db import Database as _Database
+
+            worker_db = _Database(settings.db_target)
+            retrieval_service.process_video_outbox(
+                worker_db, settings=settings, limit=1, video_id=video_id
+            )
+
+        background.add_task(_job)
+        audit(request, "retrieval_video_index", p=p, target=video_id,
+              detail=f"name={video['name']} outbox={outbox_id}")
+        return lang_response(request, {
+            "video_id": video_id,
+            "status": "pending",
+            "outbox_id": outbox_id,
+            "note": "后台抽帧并编码；用 GET /api/videos/{id}/index 查询进度。",
+        }, p, status=202)
+
+    @app.get("/api/videos/{video_id}/index")
+    async def video_index_status(request: Request, video_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        try:
+            result = retrieval_service.video_index_status(
+                db, settings=settings, tenant_id=p.tenant_id,
+                user_id=p.user_id, video_id=video_id,
+            )
+        except RetrievalError as exc:
+            raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
+        return lang_response(request, result, p)
 
     # =======================================================================
     # 任务
@@ -863,11 +962,15 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                       detail="租户额度已耗尽")
                 raise ApiError("quota_exceeded", 429, lang)
 
+        concern = str(body.get("concern") or "")[:2000]
+        # 报告语言跟用户指令走：中文指令 → 中文报告，英文指令 → 英文报告；
+        # 没有指令或无法判定时才回退到请求/界面语言。
+        task_lang = report_language(concern, str(body.get("lang") or lang))
         task = repo.create_task(
             db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=video["id"], mode=mode,
-            concern=str(body.get("concern") or "")[:2000], pack=str(body.get("pack") or "traffic"),
+            concern=concern, pack=str(body.get("pack") or "traffic"),
             strictness=str(body.get("strictness") or "normal"),
-            lang=str(body.get("lang") or lang),
+            lang=task_lang,
             model_source=resolved.source if mode == "analyze" else "none",
             model_label=resolved.label if mode == "analyze" else "",
             model_profile_id=(resolved.profile_id if mode == "analyze" else ""),
@@ -1439,6 +1542,100 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 out.append(ev)
         return lang_response(request, {"events": out, "generated_at": now_iso()}, p)
 
+    # ---- 检索（004）--------------------------------------------------------
+    @app.post("/api/search")
+    async def search(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        if not body:
+            raise ApiError("validation_failed", 400, lang, detail="body")
+        # 租户身份只从认证主体取；正文里出现一律拒绝，避免越权探测。
+        if "tenant_id" in body or "user_id" in body:
+            raise ApiError("tenant_in_body", 400, lang)
+        try:
+            req = SearchRequest.model_validate(body)
+        except ValidationError as exc:
+            detail = "; ".join(
+                f"{'.'.join(str(x) for x in err.get('loc') or [])}: {err.get('msg')}"
+                for err in (exc.errors()[:3])
+            )
+            raise ApiError("validation_failed", 400, lang, detail=detail) from exc
+        try:
+            result = retrieval_service.search(
+                db, settings=settings, tenant_id=p.tenant_id,
+                user_id=p.user_id, lang=lang, request=req,
+            )
+        except RetrievalError as exc:
+            raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
+        return lang_response(request, result, p)
+
+    @app.get("/api/index/space")
+    async def index_space(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        try:
+            result = retrieval_service.space_view(
+                db, settings=settings, tenant_id=p.tenant_id, user_id=p.user_id,
+            )
+        except RetrievalError as exc:
+            raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
+        return lang_response(request, result, p)
+
+    @app.post("/api/search/space")
+    async def search_space(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        if not body:
+            raise ApiError("validation_failed", 400, lang, detail="body")
+        if "tenant_id" in body or "user_id" in body:
+            raise ApiError("tenant_in_body", 400, lang)
+        try:
+            req = SearchRequest.model_validate(body)
+        except ValidationError as exc:
+            detail = "; ".join(
+                f"{'.'.join(str(x) for x in err.get('loc') or [])}: {err.get('msg')}"
+                for err in (exc.errors()[:3])
+            )
+            raise ApiError("validation_failed", 400, lang, detail=detail) from exc
+        try:
+            result = retrieval_service.space_query(
+                db, settings=settings, tenant_id=p.tenant_id,
+                user_id=p.user_id, lang=lang, request=req,
+            )
+        except RetrievalError as exc:
+            raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
+        return lang_response(request, result, p)
+
+    @app.get("/api/search/capabilities")
+    async def search_capabilities(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        try:
+            result = retrieval_service.capabilities(
+                db, settings=settings, tenant_id=p.tenant_id
+            )
+        except RetrievalError as exc:
+            raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
+        return lang_response(request, result, p)
+
+    @app.get("/api/index/status")
+    async def index_status(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        task_id = str(request.query_params.get("task_id") or "").strip()
+        if not task_id:
+            raise ApiError("validation_failed", 400, lang, detail="task_id")
+        try:
+            result = retrieval_service.index_status(
+                db, settings=settings, tenant_id=p.tenant_id,
+                user_id=p.user_id, task_id=task_id,
+            )
+        except RetrievalError as exc:
+            raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
+        return lang_response(request, result, p)
+
     @app.post("/api/tasks/{task_id}/events/{event_id}/disposition")
     async def set_disposition(request: Request, task_id: str, event_id: str):
         p = principal_of(request)
@@ -1553,7 +1750,9 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         return row
 
     def _stream_video(request: Request, row: dict, lang: str) -> Response:
-        video = repo.get_video(db, row["tenant_id"], row["video_id"], row["user_id"])
+        # 任务媒体行用 `video_id`；库视频行本身就用 `id`。两种入口共用同一流式实现。
+        video_id = str(row.get("video_id") or row.get("id") or "")
+        video = repo.get_video(db, row["tenant_id"], video_id, row["user_id"])
         if not video:
             raise ApiError("not_found", 404, lang)
         key = video.get("storage_key") or ""

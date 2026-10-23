@@ -254,6 +254,161 @@ V3_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_agent_decisions_run ON agent_decisions(run_id, seq)",
 ]
 
+#: 版本 4：跨模态检索（004）的索引元数据、向量、outbox 与检索审计。
+#: P0/P1 只用文本记录；向量列以 JSON 存储，避免在 pgvector 未安装时让迁移失败。
+#: 真实 EmbeddingGemma 接入后，可在 V5 增加 `halfvec(768)` 列并回填，不改变记录表。
+_V4_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS embedding_profiles (
+  id                    TEXT PRIMARY KEY,
+  family                TEXT NOT NULL DEFAULT '',
+  model_id              TEXT NOT NULL DEFAULT '',
+  revision              TEXT NOT NULL DEFAULT '',
+  modalities_json       TEXT NOT NULL DEFAULT '[]',
+  encoder_config_json   TEXT NOT NULL DEFAULT '{}',
+  dimension             INTEGER NOT NULL DEFAULT 768,
+  mrl_dims_json         TEXT NOT NULL DEFAULT '[512,256,128]',
+  max_tokens            INTEGER NOT NULL DEFAULT 8192,
+  normalize             INTEGER NOT NULL DEFAULT 1,
+  distance              TEXT NOT NULL DEFAULT 'cosine',
+  dtype                 TEXT NOT NULL DEFAULT 'bf16',
+  quantization          TEXT NOT NULL DEFAULT 'none',
+  prompt_version        TEXT NOT NULL DEFAULT '',
+  license               TEXT NOT NULL DEFAULT '',
+  semantic              INTEGER NOT NULL DEFAULT 0,
+  fingerprint           TEXT NOT NULL UNIQUE,
+  status                TEXT NOT NULL DEFAULT 'active',
+  created_at            TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS index_generations (
+  id            TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL DEFAULT '',
+  profile_id    TEXT NOT NULL DEFAULT '',
+  generation_no INTEGER NOT NULL DEFAULT 1,
+  status        TEXT NOT NULL DEFAULT 'active',
+  created_at    TEXT NOT NULL,
+  activated_at  TEXT,
+  retired_at    TEXT,
+  UNIQUE (tenant_id, generation_no)
+)""",
+    """CREATE TABLE IF NOT EXISTS index_records (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  generation_id   TEXT NOT NULL,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  video_id        TEXT NOT NULL DEFAULT '',
+  task_id         TEXT NOT NULL DEFAULT '',
+  event_id        TEXT NOT NULL DEFAULT '',
+  report_id       TEXT NOT NULL DEFAULT '',
+  source_id       TEXT NOT NULL,
+  content_type    TEXT NOT NULL,
+  source_type     TEXT NOT NULL DEFAULT 'analysis',
+  doc_group_id    TEXT NOT NULL DEFAULT '',
+  scenario_pack   TEXT NOT NULL DEFAULT '',
+  language        TEXT NOT NULL DEFAULT '',
+  title_zh        TEXT NOT NULL DEFAULT '',
+  title_en        TEXT NOT NULL DEFAULT '',
+  snippet_zh      TEXT NOT NULL DEFAULT '',
+  snippet_en      TEXT NOT NULL DEFAULT '',
+  text_norm       TEXT NOT NULL DEFAULT '',
+  t_start         REAL,
+  t_end           REAL,
+  thumb_key       TEXT NOT NULL DEFAULT '',
+  camera_id       TEXT NOT NULL DEFAULT '',
+  site_id         TEXT NOT NULL DEFAULT '',
+  geo_json        TEXT NOT NULL DEFAULT '{}',
+  confidence      REAL,
+  status          TEXT NOT NULL DEFAULT 'active',
+  attributes_json TEXT NOT NULL DEFAULT '{}',
+  evidence_json   TEXT NOT NULL DEFAULT '{}',
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  UNIQUE (generation_id, tenant_id, source_type, content_type, source_id)
+)""",
+    """CREATE TABLE IF NOT EXISTS index_vectors (
+  record_id   BIGINT NOT NULL,
+  profile_id  TEXT NOT NULL,
+  vector_json TEXT NOT NULL DEFAULT '[]',
+  norm        REAL NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (record_id, profile_id)
+)""",
+    """CREATE TABLE IF NOT EXISTS index_outbox (
+  id           TEXT PRIMARY KEY,
+  tenant_id    TEXT NOT NULL,
+  user_id      TEXT NOT NULL DEFAULT '',
+  task_id      TEXT NOT NULL DEFAULT '',
+  video_id     TEXT NOT NULL DEFAULT '',
+  kind         TEXT NOT NULL DEFAULT 'task',
+  status       TEXT NOT NULL DEFAULT 'pending',
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  last_error   TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  UNIQUE (tenant_id, task_id, kind)
+)""",
+    """CREATE TABLE IF NOT EXISTS search_audit (
+  id              TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL DEFAULT '',
+  modality        TEXT NOT NULL DEFAULT 'text',
+  query_len       INTEGER NOT NULL DEFAULT 0,
+  filters_json    TEXT NOT NULL DEFAULT '{}',
+  hits            INTEGER NOT NULL DEFAULT 0,
+  took_ms         REAL NOT NULL DEFAULT 0,
+  degraded        INTEGER NOT NULL DEFAULT 0,
+  degraded_reason TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL
+)""",
+]
+
+V5_TABLES = {
+    "sqlite": [
+        """CREATE TABLE IF NOT EXISTS space_projections (
+  id            TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  profile_id    TEXT NOT NULL,
+  generation_id TEXT NOT NULL,
+  algo          TEXT NOT NULL,
+  point_count   INTEGER NOT NULL DEFAULT 0,
+  sampled       INTEGER NOT NULL DEFAULT 0,
+  payload_json  TEXT NOT NULL DEFAULT '{}',
+  created_at    TEXT NOT NULL,
+  UNIQUE (tenant_id, user_id, profile_id)
+)"""
+    ],
+}
+V5_TABLES["postgresql"] = [stmt for stmt in V5_TABLES["sqlite"]]
+
+V5_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_space_projections_owner"
+    " ON space_projections(tenant_id, user_id)",
+]
+
+
+V4_TABLES = {
+    "sqlite": _V4_SQLITE,
+    "postgresql": [
+        stmt.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+        for stmt in _V4_SQLITE
+    ],
+}
+
+V4_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_index_records_owner"
+    " ON index_records(tenant_id, user_id, status, content_type)",
+    "CREATE INDEX IF NOT EXISTS idx_index_records_task"
+    " ON index_records(tenant_id, task_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_index_records_video"
+    " ON index_records(tenant_id, video_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_index_outbox_status ON index_outbox(status, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_index_vectors_profile ON index_vectors(profile_id)",
+    "CREATE INDEX IF NOT EXISTS idx_search_audit_tenant ON search_audit(tenant_id, created_at DESC)",
+]
+
+
 
 def _pg_schema() -> str:
     """由 SQLite 基线 DDL 派生 PostgreSQL 基线。
@@ -360,6 +515,26 @@ def apply(db: "Database") -> dict:
                 cur.execute(stmt)
         _record(db, 3, "agent runs / steps / decisions")
         applied.append(3)
+
+    if _version(db) < 4:
+        for stmt in V4_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V4_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 4, "retrieval index records / vectors / outbox / audit")
+        applied.append(4)
+
+    if _version(db) < 5:
+        for stmt in V5_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V5_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 5, "retrieval space projections")
+        applied.append(5)
 
     return {
         "from": started or 1,
