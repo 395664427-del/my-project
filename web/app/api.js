@@ -7,7 +7,7 @@
    纪律（FR-058）：视图只消费本层给的对象，不自己读文件、不自己算判定/测量结论。
    ========================================================================== */
 import { videoName } from "./format.js";
-import { LANG } from "./i18n.js";
+import { LANG } from "./i18n.js?v=20261022j";
 
 const HEALTH = "/api/health";   // 站点根绝对路径（页面在 /web/ 下，相对路径会解析成 /web/api/...）
 const DEMO = new URL("../demo/", import.meta.url);
@@ -88,6 +88,16 @@ async function getJson(url, { timeout = 8000 } = {}) {
   const r = await fetch(url, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(timeout) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
+}
+
+/** 检索空间视图底图（spec 010）：只读投影，不在前端重算坐标。 */
+export async function getIndexSpace() {
+  return req("/api/index/space", { timeout: 20000 });
+}
+
+/** 查询点亮：与 /api/search 同源打分，额外返回每条记录的余弦与查询落位。 */
+export async function searchSpace(payload) {
+  return req("/api/search/space", { method: "POST", body: payload, timeout: 60000 });
 }
 
 /** 探测数据面；失败则退回静态样例（两条路径都在页面上写明，不静默） */
@@ -490,6 +500,30 @@ export async function listEvents() {
   if (Store.mode !== "api") return [];
   const d = await req("/api/events");
   return d.events || [];
+}
+
+/** 004 检索：文本查询。dev/demo 数据面没有检索 API，调用方必须显式降级。 */
+export async function searchRecords(payload) {
+  return req("/api/search", { method: "POST", body: payload, timeout: 20000 });
+}
+
+/** 004 能力声明：决定哪些入口可用、哪些必须标注不可用。 */
+export async function searchCapabilities() {
+  return req("/api/search/capabilities", { timeout: 8000 });
+}
+
+/** 004 索引状态：expected/indexed/pending/failed，用于诚实展示索引新鲜度。 */
+export async function indexStatus(taskId) {
+  return req(`/api/index/status?task_id=${encodeURIComponent(taskId)}`);
+}
+
+/** 004 P2/P3：任意视频入库（抽帧+视觉编码）。返回 202 后需轮询状态。 */
+export async function indexVideo(videoId) {
+  return req(`/api/videos/${encodeURIComponent(videoId)}/index`, { method: "POST", timeout: 15000 });
+}
+
+export async function videoIndexStatus(videoId) {
+  return req(`/api/videos/${encodeURIComponent(videoId)}/index`, { timeout: 8000 });
 }
 
 export async function setDisposition(taskId, eventId, action, note = "") {
