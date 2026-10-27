@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/008-traffic-accident-quality/contracts/benchmark-manifest.schema.json",
+  "title": "九问百目 · 分层评测清单（traffic_quality_v1）",
+  "$comment": "视频放对象存储，清单进 git。校验器必须额外检查：hard_negative 比例 >=50%、case_id 唯一、gt_ref 在 gt_v3 中存在、每个场景/相机分层至少有最小样本数。",
+  "type": "object",
+  "required": ["schema_version", "benchmark_id", "gt_version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "benchmark_id": { "type": "string", "minLength": 1 },
+    "gt_version": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "strata": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scene_type", "camera_mode", "target_cases"],
+        "additionalProperties": false,
+        "properties": {
+          "scene_type": { "enum": ["intersection", "highway", "tunnel", "parking", "other", "unknown"] },
+          "camera_mode": { "enum": ["fixed", "dashcam", "ptz", "drone", "handheld", "unknown"] },
+          "target_cases": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 60,
+      "items": { "$ref": "#/$defs/BenchmarkCase" }
+    }
+  },
+  "$defs": {
+    "BenchmarkCase": {
+      "type": "object",
+      "required": [
+        "case_id", "video_uri", "video_sha256", "scene_type", "camera_mode",
+        "visibility", "hard_negative", "gt_ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "case_id": { "type": "string", "minLength": 1 },
+        "video_uri": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "对象存储 URI 或相对路径；不得写本地绝对路径。"
+        },
+        "video_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "scene_type": { "enum": ["intersection", "highway", "tunnel", "parking", "other", "unknown"] },
+        "camera_mode": { "enum": ["fixed", "dashcam", "ptz", "drone", "handheld", "unknown"] },
+        "visibility": {
+          "enum": ["clear", "night", "rain", "fog", "glare", "occlusion", "low_res"]
+        },
+        "hard_negative": { "type": "boolean" },
+        "gt_ref": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "gt_v3.yaml 中的视频级 GT 条目 id；纯负样本也有视频级条目（events 为空），不得留空。"
+        },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

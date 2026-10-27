@@ -277,6 +277,46 @@ def scan_gap(
     return float(np.median(gaps))
 
 
+def mask_gap(mask_a, mask_b) -> float | None:
+    """两张二值掩码之间的最近边界距离（像素）。
+
+    与 `scan_gap` 的区别：掩码已经把目标从背景里分出来，不再需要扫描带/阈值；
+    返回 `None` 表示掩码为空（退化），**不是**间隙 0。
+    """
+    a = np.asarray(mask_a)
+    b = np.asarray(mask_b)
+    if a.ndim != 2 or b.ndim != 2 or a.shape != b.shape:
+        return None
+    a = a > 0
+    b = b > 0
+    if not a.any() or not b.any():
+        return None
+    if np.logical_and(a, b).any():
+        return 0.0
+    # 到 A 的距离场；B 上取最小值即两掩码最近边界。
+    # distanceTransform 对相邻像素（边界紧贴、无重叠）返回 1，物理间隙是 0，
+    # 因此减 1；这避免把“贴上”误判成 1px 的缝隙。
+    dist = cv2.distanceTransform((~a).astype(np.uint8), cv2.DIST_L2, 3)
+    return max(0.0, float(np.min(dist[b])) - 1.0)
+
+
+def gap_series_from_masks(masks_a, masks_b, *, notes: list[str] | None = None) -> list[float]:
+    """逐帧掩码间隙；退化帧返回 0 并在 notes 标注（沿用 scan_gap 的退化纪律）。"""
+    la, lb = list(masks_a), list(masks_b)
+    if len(la) != len(lb):
+        raise ValueError(f"两条掩码序列长度必须一致，得到 {len(la)} vs {len(lb)}")
+    out: list[float] = []
+    for i, (a, b) in enumerate(zip(la, lb, strict=True)):
+        gap = mask_gap(a, b)
+        if gap is None:
+            if notes is not None:
+                notes.append(f"frame{i}:{NOTE_NO_CONTENT}")
+            out.append(0.0)
+        else:
+            out.append(gap)
+    return out
+
+
 def gap_series_from_frames(
     frames,
     boxes_a,

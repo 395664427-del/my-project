@@ -1,0 +1,35 @@
+# 路用户检测模型清单（spec 008）
+#
+# 纪律：
+# - 权重文件（*.onnx）不进仓库；本文件只记录相对路径、sha256、许可与类别表。
+# - sha256 留空 = 尚未固定权重；加载器会把它记为 available 但不做哈希校验。
+#   生产发布必须填满 64 位小写十六进制。
+# - 许可白名单：Apache-2.0 / MIT / BSD-2-Clause / BSD-3-Clause / ISC / MPL-2.0。
+#   AGPL / GPL / CC-BY-NC 会被直接标记 license_blocked，不得进入生产链路。
+# - 本文件不含任何凭证；路径不得写成绝对路径。
+
+schema_version: "1.0"
+models:
+  - model_id: road_user_dfine_s
+    version: "1.0.0"
+    task: detection
+    path: var/models/road_user_dfine_s.onnx
+    sha256: ""
+    license: Apache-2.0
+    source: "https://github.com/Peterande/D-FINE (Apache-2.0); fine-tune on COCO + EBD + OnSiteVRU + tenant-consented data"
+    input_size: [960, 960]
+    class_map:
+      "0": person
+      "1": rider
+      "2": bicycle
+      "3": e_bike
+      "4": tricycle
+      "5": motorcycle
+      "6": car
+      "7": van
+      "8": truck
+      "9": bus
+      "10": fallen_person
+    status: missing
+    notes:
+      - "权重未随仓库分发；缺失时引擎回退 YOLOX/模板链路并如实降级"

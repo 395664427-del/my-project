@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/008-traffic-accident-quality/contracts/scene-profile.schema.json",
+  "title": "九问百目 · 场景路由产物（SceneProfile）",
+  "$comment": "由 P0 场景路由产出，写入 AnalysisPlan.scene_profile / events.json 的 perception.scene / perception.json。所有字段必须可追溯；unknown 必须显式降级，不得默认成 fixed。",
+  "type": "object",
+  "required": [
+    "schema_version", "route_id", "camera_mode", "scene_type", "day_night",
+    "lens", "width", "height", "calibration_status", "confidence",
+    "degraded", "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "route_id": {
+      "type": "string",
+      "minLength": 1,
+      "$comment": "场景包路由 id，如 fixed_intersection / fixed_highway / dashcam / ptz / night / fisheye / generic。"
+    },
+    "camera_mode": {
+      "enum": ["fixed", "dashcam", "ptz", "drone", "handheld", "unknown"]
+    },
+    "scene_type": {
+      "enum": ["intersection", "highway", "tunnel", "parking", "other", "unknown"]
+    },
+    "day_night": {
+      "enum": ["day", "night", "dusk", "unknown"]
+    },
+    "lens": {
+      "enum": ["pinhole", "fisheye", "unknown"]
+    },
+    "width": { "type": "integer", "minimum": 1 },
+    "height": { "type": "integer", "minimum": 1 },
+    "calibration_status": {
+      "enum": ["uncalibrated", "valid", "invalid"]
+    },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "degraded": { "type": "boolean" },
+    "source": { "enum": ["auto", "cli", "pack_default"] },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string" },
+      "$comment": "路由依据（光流中位幅值、单应内点率、场景覆盖）与降级原因；degraded=true 时必须非空。"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "camera_mode": { "const": "unknown" } }, "required": ["camera_mode"] },
+      "then": {
+        "required": ["notes"],
+        "properties": {
+          "degraded": { "const": true },
+          "notes": { "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "degraded": { "const": true } }, "required": ["degraded"] },
+      "then": {
+        "required": ["notes"],
+        "properties": { "notes": { "minItems": 1 } }
+      },
+      "$comment": "任何降级（未知相机、低置信度、无法标定）都必须留下可读原因。"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "fixture": "white_van_overtake",
+  "video": "eval/videos/van_lane_change_rear_end.mp4",
+  "note": "spec 008 硬负样本；gt_v2 对该段的碰撞标注存在冲突，见 gt_v3 notes。",
+  "candidate": {"t_start": 19.0, "t_end": 22.0},
+  "expected": {
+    "decision_must_not_be": "confirmed_collision",
+    "invalid_measurement_must_have_reason": true
+  }
+}

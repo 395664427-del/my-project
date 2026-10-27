@@ -1,0 +1,17 @@
+{
+  "fixture": "motorcycle_into_van",
+  "video": "eval/videos/motorcycle_into_van.mp4",
+  "note": "种子视频走 git-lfs；测试在文件缺失时 skip，不伪造证据。",
+  "candidate": {"t_start": 0.5, "t_end": 3.5},
+  "expected": {
+    "decision": "confirmed_collision",
+    "contact_tolerance_s": [0.5, 3.5],
+    "measurement_validity": "valid",
+    "gap_min_px_max": 2.0,
+    "impact_detected": true,
+    "post_impact_cue_nonempty": true,
+    "identity_distinct": true,
+    "track_coverage_min": 0.70,
+    "classes_include_any": ["motorcycle", "person"]
+  }
+}
