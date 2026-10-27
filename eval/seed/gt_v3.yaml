@@ -1,0 +1,87 @@
+gt_version: gt_v3
+ratified: '2026-10-21'
+source: gt_v2 + spec 008 hard-negative adjudication
+videos:
+- id: motorcycle_into_van
+  file: motorcycle_into_van.mp4
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  duration_s: 37.7667
+  hard_negative: false
+  events:
+  - type: collision
+    label: collision
+    t_start: 2.0
+    t_end: 4.5
+    t_contact_est: 3.2
+    note: 电动车在左车道倒地
+    parties:
+    - motor vehicle–motorcycle
+    measurement_contact: true
+  notes: []
+- id: car_into_truck_hood
+  file: car_into_truck_hood.mp4
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  duration_s: 30.1
+  hard_negative: false
+  events:
+  - type: collision
+    label: collision
+    t_start: 20.5
+    t_end: 22.0
+    t_contact_est: 21.0
+    parties:
+    - motor vehicle–motor vehicle
+    measurement_contact: true
+  notes: []
+- id: jilin_tonghua_rear_end
+  file: jilin_tonghua_rear_end.mp4
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  duration_s: 42.58
+  hard_negative: false
+  events:
+  - type: collision
+    label: collision
+    t_start: 4.6
+    t_end: 5.8
+    t_contact_est: 5.2
+    parties:
+    - motor vehicle–motor vehicle
+    measurement_contact: true
+  - type: collision
+    label: collision
+    t_start: 12.2
+    t_end: 14.8
+    t_contact_est: 13.6
+    parties:
+    - motor vehicle–motor vehicle
+    measurement_contact: true
+  notes: []
+- id: van_lane_change_rear_end
+  file: van_lane_change_rear_end.mp4
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  duration_s: 48.0
+  hard_negative: true
+  events: []
+  notes:
+  - 'GT conflict: gt_v2 records a rear-end at 20-26s; spec 008 designates the 19.9-26.9s
+    white-van overtaking segment as a hard negative. Human adjudication is required
+    before production gating.'
+- id: highway_multicar_pileup
+  file: highway_multicar_pileup.mp4
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  duration_s: 30.07
+  hard_negative: true
+  events: []
+  notes:
+  - 'Pure negative: no collision in the clip; a lane-crossing near-miss at 18.0-18.5s
+    is not an event.'

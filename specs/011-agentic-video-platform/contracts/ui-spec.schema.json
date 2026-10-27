@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/ui-spec.schema.json",
+  "title": "UISpec（声明式 UI 信封）",
+  "$comment": "Agent 不能返回 HTML/JS；只能返回声明式组件与数据引用，由前端组件注册表安全渲染。组件 props 的细 schema 在 tasks 阶段按组件类型补充。",
+  "type": "object",
+  "required": [
+    "ui_spec_version",
+    "components",
+    "fallback_text"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ui_spec_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      },
+      "minItems": 1
+    },
+    "fallback_text": {
+      "$ref": "#/$defs/localizedText"
+    }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "required": [
+        "component_id",
+        "type",
+        "data_refs",
+        "actions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "type": {
+          "enum": [
+            "answer_card",
+            "evidence_card",
+            "search_results",
+            "table",
+            "timeline",
+            "confirmation",
+            "dossier",
+            "progress"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "data_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "action_id",
+        "label",
+        "kind",
+        "requires_confirmation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "label": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "kind": {
+          "enum": [
+            "navigate",
+            "open_evidence",
+            "confirm",
+            "cancel",
+            "export",
+            "retry",
+            "escalate"
+          ]
+        },
+        "requires_confirmation": {
+          "type": "boolean"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

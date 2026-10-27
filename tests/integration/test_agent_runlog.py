@@ -9,10 +9,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
+from panoptes.agent.harness.runlog import (DbRunLog, JsonlRunLog, RunRecord,  # noqa: E402
+                                           read_agent_run)
 from panoptes.platform import repo  # noqa: E402
 from panoptes.platform.db import Database  # noqa: E402
-from panoptes.platform.harness.runlog import (DbRunLog, JsonlRunLog, RunRecord,  # noqa: E402
-                                               read_agent_run)
 
 
 def _db() -> Database:

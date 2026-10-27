@@ -13,11 +13,11 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
+from panoptes.agent.harness.runlog import read_agent_run  # noqa: E402
 from panoptes.config import RunConfig  # noqa: E402
 from panoptes.llm.credentials import CredentialError, Gateway  # noqa: E402
 from panoptes.models.budget import BudgetLedger  # noqa: E402
 from panoptes.pipeline import agent_stage  # noqa: E402
-from panoptes.platform.harness.runlog import read_agent_run  # noqa: E402
 from panoptes.scenario import loader  # noqa: E402
 
 

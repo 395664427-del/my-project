@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/claim.schema.json",
+  "title": "Claim（结论项）",
+  "$comment": "Claim 必须绑定 Observation；confirmed 的业务门槛（至少两个独立证据，除非 pack 声明例外）由 evidence/binder.py 执行，JSON Schema 只保证最小形状。",
+  "type": "object",
+  "required": [
+    "claim_id",
+    "tenant_id",
+    "user_id",
+    "statement",
+    "subject",
+    "predicate",
+    "value",
+    "state",
+    "confidence",
+    "evidence_ids",
+    "counter_evidence_ids",
+    "method",
+    "citations",
+    "created_at",
+    "updated_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "claim_id": {
+      "type": "string",
+      "pattern": "^claim_[A-Za-z0-9]+$"
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "statement": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "event",
+            "video",
+            "entity",
+            "task",
+            "alert"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "predicate": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value": {},
+    "time": {
+      "$ref": "#/$defs/timeRange"
+    },
+    "state": {
+      "enum": [
+        "unverified",
+        "suspected",
+        "confirmed",
+        "refuted"
+      ]
+    },
+    "confidence": {
+      "$ref": "#/$defs/confidence"
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^obs_[A-Za-z0-9]+$"
+      },
+      "uniqueItems": true
+    },
+    "counter_evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^obs_[A-Za-z0-9]+$"
+      },
+      "uniqueItems": true
+    },
+    "method": {
+      "type": "object",
+      "required": [
+        "fusion",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fusion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": [
+        "required"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reviewed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "decision": {
+          "enum": [
+            "pending",
+            "confirmed",
+            "refuted",
+            "needs_more_evidence"
+          ]
+        }
+      }
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/citation"
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "extensions": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "confirmed"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence_ids": {
+            "minItems": 1
+          }
+        },
+        "$comment": "业务层要求 >=2；单证据例外必须由 pack 提供理由并写入 review/limitations。"
+      }
+    }
+  ],
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "required": [
+        "score",
+        "calibrated",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "calibrated": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "model",
+            "rule",
+            "measurement",
+            "human",
+            "fusion"
+          ]
+        }
+      }
+    },
+    "timeRange": {
+      "type": "object",
+      "required": [
+        "start_s",
+        "end_s",
+        "timezone",
+        "alignment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "alignment": {
+          "enum": [
+            "exact",
+            "estimated",
+            "unknown"
+          ]
+        },
+        "error_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": [
+        "citation_id",
+        "observation_id",
+        "accessible"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "citation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observation_id": {
+          "type": "string",
+          "pattern": "^obs_[A-Za-z0-9]+$"
+        },
+        "locator": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "label": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "accessible": {
+          "type": "boolean"
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

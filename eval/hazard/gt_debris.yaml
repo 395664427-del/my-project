@@ -1,0 +1,17 @@
+# 公路抛洒物回归集（人工标注，用于快速链路对照；不是 SC-001 的 gt_v2）
+#
+# 视频来源：YouTube CCTV compilation（Z5WCJjtSnV8），截取 1.5–8.5s。
+# 仅用于本机算法回归/演示；版权归原作者，不随仓库分发原始视频。
+video: eval/hazard/debris_fast_cctv.mp4
+scenario_pack: road_debris
+source:
+  url: https://www.youtube.com/watch?v=Z5WCJjtSnV8
+  note: "CCTV excerpt; downloaded 2026-10-21 for evaluation only"
+events:
+  - type: debris_spill
+    t_start: 3.5
+    t_end: 7.0
+    note: >-
+      隧道/高速固定机位，路面出现多块白色扁平板材并持续存在。
+      小模型候选 4.12–7.0s；大模型复核确认。事件起点为人工目测近似值。
+negative: false

@@ -49,5 +49,9 @@ def test_both_report_languages_exist_and_agree(synthetic_video, tmp_path: Path):
     events = json.loads((out / "events.json").read_text(encoding="utf-8"))["events"]
     assert zh_md.count("### evt_") == en_md.count("### evt_") == len(events)
     for ev in events:
-        window = f"{ev['t_start']:.1f}-{ev['t_end']:.1f}s"
+        start, end = float(ev["t_start"]), float(ev["t_end"])
+        window = (
+            f"{int(start // 60):02d}:{start - int(start // 60) * 60:05.2f}"
+            f"–{int(end // 60):02d}:{end - int(end // 60) * 60:05.2f}"
+        )
         assert window in zh_md and window in en_md

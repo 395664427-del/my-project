@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九问百目 · 多视频调查</title>
+<link rel="stylesheet" href="app/tokens.css?v=20261027a">
+<link rel="stylesheet" href="app/app.css?v=20261027a">
+<link rel="stylesheet" href="app/proto.css?v=20261027a">
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  import { mount } from "./app/shell.js?v=20261027a";
+  import { view } from "./app/views/dossier.js?v=20261027a";
+  mount({ view, active: "dossier.html", navActive: "dossier.html" });
+</script>
+</body>
+</html>

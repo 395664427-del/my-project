@@ -1,0 +1,97 @@
+"""Append-only, database-backed reasoning events for reconnect and multi-worker recovery."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..platform.db import Database, now_iso
+from ..platform.security import gen_id
+
+EVENT_TYPES = {
+    "run_accepted", "waiting_index", "confirmation_required", "run_confirmed",
+    "plan_created", "plan_updated", "task_started", "task_completed", "routing_decided",
+    "hypothesis_updated", "answer_snapshot_ready", "artifact_ready", "report_ready",
+    "user_correction_recorded", "feedback_recorded", "round_started", "locate_completed",
+    "observation_recorded", "link_completed", "assess_completed", "model_call_completed",
+    "cost_updated", "cancellation_requested", "run_cancelled", "answer_ready",
+    "run_completed", "run_degraded", "run_failed",
+}
+NULL_ROUND_TYPES = {
+    "run_accepted", "waiting_index", "confirmation_required", "run_confirmed",
+    "plan_created", "plan_updated", "hypothesis_updated", "answer_snapshot_ready",
+    "artifact_ready", "report_ready", "user_correction_recorded", "feedback_recorded",
+    "cancellation_requested", "run_cancelled", "answer_ready", "run_completed",
+    "run_degraded", "run_failed",
+}
+REQUIRED_ROUND_TYPES = {"round_started", "locate_completed", "link_completed", "assess_completed"}
+SAFE_PAYLOAD_KEYS = {
+    "status", "execution_status", "evidence_status", "premise_status", "answer_version",
+    "plan_version", "task_id", "node_id", "candidate_id", "observation_id", "claim_id",
+    "citation_id", "artifact_id", "report_id", "feedback_id", "correction_id", "model_call_id",
+    "round_index", "frames_observed", "slot_filled", "slot_total", "new_evidence_groups",
+    "marginal_gain", "decision", "reason", "code", "cost", "current_round", "next_cursor",
+    "source_answer_version", "target_answer_version", "action", "progress", "message",
+    "artifact_version", "report_version", "kind", "template_version", "verification_status",
+    "review_status", "corroboration_group", "affected_node_ids", "links",
+}
+
+
+def _safe_payload(payload: dict | None) -> dict:
+    safe: dict[str, Any] = {}
+    for key, value in (payload or {}).items():
+        if key not in SAFE_PAYLOAD_KEYS:
+            continue
+        encoded = json.dumps(value, ensure_ascii=False, default=str)
+        if len(encoded) <= 12000:
+            safe[key] = value
+    return safe
+
+
+def append(db: Database, *, tenant_id: str, user_id: str, run_id: str,
+           event_type: str, payload: dict | None = None,
+           round_index: int | None = None) -> dict:
+    if event_type not in EVENT_TYPES:
+        raise ValueError("unsupported run event type")
+    if event_type in REQUIRED_ROUND_TYPES and (round_index is None or round_index < 1):
+        raise ValueError("round event requires a positive round_index")
+    if event_type in NULL_ROUND_TYPES:
+        round_index = None
+    created_at = now_iso()
+    event_id = gen_id("evt_")
+    safe = _safe_payload(payload)
+    with db.tx() as cur:
+        cur.execute("SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_run_events WHERE run_id = ?",
+                    (run_id,))
+        row = cur.fetchone()
+        seq = int(dict(row)["seq"] if isinstance(row, dict) else row[0]) + 1
+        cur.execute(
+            "INSERT INTO agent_run_events (event_id, run_id, tenant_id, user_id, seq, type,"
+            " round_index, payload_json, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (event_id, run_id, tenant_id, user_id, seq, event_type, round_index,
+             json.dumps(safe, ensure_ascii=False), created_at))
+    return {"schema_version": "reasoning.run_event@1", "event_id": event_id,
+            "run_id": run_id, "seq": seq, "type": event_type, "round_index": round_index,
+            "payload": safe, "created_at": created_at}
+
+
+def _from_row(row: dict) -> dict:
+    return {"schema_version": "reasoning.run_event@1", "event_id": row["event_id"],
+            "run_id": row["run_id"], "seq": int(row["seq"]), "type": row["type"],
+            "round_index": row["round_index"], "payload": json.loads(row["payload_json"] or "{}"),
+            "created_at": row["created_at"]}
+
+
+def list_events(db: Database, tenant_id: str, user_id: str, run_id: str, *,
+                after_seq: int = 0, limit: int = 500) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM agent_run_events WHERE run_id = ? AND tenant_id = ? AND user_id = ?"
+        " AND seq > ? ORDER BY seq LIMIT ?",
+        (run_id, tenant_id, user_id, max(0, int(after_seq)), max(1, min(int(limit), 1000))))
+    return [_from_row(dict(row)) for row in rows]
+
+
+def last_seq(db: Database, tenant_id: str, user_id: str, run_id: str) -> int:
+    row = db.one("SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_run_events"
+                 " WHERE run_id = ? AND tenant_id = ? AND user_id = ?",
+                 (run_id, tenant_id, user_id))
+    return int(dict(row)["seq"] if row else 0)

@@ -1,0 +1,29 @@
+/* A2UI 结构化回答卡：结论、指标、事件链、覆盖、引用、局限分层。 */
+.a2ui-answer{padding:2px 0;}
+.ans-head{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:10px;}
+.ans-kicker{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--ink-2);}
+.ans-badge{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:5px;background:var(--surface-2);color:var(--ink-3);font-size:10.5px;}
+.ans-badge.ok{background:var(--ok-bg);color:var(--ok-ink);}
+.ans-badge.warn{background:var(--warn-bg);color:var(--warn-ink);}
+.ans-conclusion{font-size:14px;line-height:1.8;color:var(--ink);}
+.ans-conclusion p{margin:0 0 7px;}
+.ans-conclusion p:last-child{margin-bottom:0;}
+.ans-metrics{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;}
+.ans-metric{display:flex;align-items:baseline;gap:7px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-3);}
+.ans-metric b{font-size:10px;font-weight:500;color:var(--faint);}
+.ans-metric span{font-size:13px;font-weight:650;color:var(--ink);}
+.ans-metric small{font-size:10px;font-weight:400;color:var(--faint);}
+.ans-subhead{margin:12px 0 7px;font-size:11px;font-weight:600;color:var(--ink-3);}
+.ans-timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;}
+.ans-timeline li{display:grid;grid-template-columns:9px 48px 1fr auto;align-items:start;gap:8px;font-size:12px;line-height:1.6;}
+.ans-node{width:8px;height:8px;margin-top:5px;border-radius:50%;background:var(--ok);}
+.ans-node.inferred{background:var(--warn);}
+.ans-chain-label{color:var(--ink);}
+.ans-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:9.5px;white-space:nowrap;}
+.ans-pill.observed{background:var(--ok-bg);color:var(--ok-ink);}
+.ans-pill.inferred{background:var(--warn-bg);color:var(--warn-ink);}
+.ans-followup{margin-top:10px;padding:7px 10px;border-radius:7px;background:var(--surface-2);font-size:10.5px;line-height:1.55;color:var(--ink-3);}
+.ans-coverage{margin-top:10px;}
+.ans-limits{margin-top:12px;}
+.ans-limits ul{margin:0;padding-left:18px;font-size:11.5px;line-height:1.7;color:var(--ink-3);}
+.ans-cites{margin-top:10px;}

@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/pack-manifest.schema.json",
+  "title": "PackManifest（领域包声明）",
+  "$comment": "领域知识只允许进 pack：本体/事件/测量/严重度/提示词/模板/评测/成熟度/合规。核心代码不得出现领域词。",
+  "type": "object",
+  "required": [
+    "pack_id",
+    "version",
+    "display_name",
+    "ontology",
+    "measurements",
+    "severity",
+    "prompts",
+    "report_templates",
+    "evaluation",
+    "maturity",
+    "compliance",
+    "compatible_event_schema"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pack_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "display_name": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "ontology": {
+      "type": "object",
+      "required": [
+        "entities",
+        "events",
+        "primitives"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/eventType"
+          },
+          "minItems": 1
+        },
+        "primitives": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "measurements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/measurement"
+      },
+      "minItems": 1
+    },
+    "severity": {
+      "type": "object",
+      "required": [
+        "levels"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "prompts": {
+      "$ref": "#/$defs/assetMap"
+    },
+    "report_templates": {
+      "$ref": "#/$defs/assetMap"
+    },
+    "evaluation": {
+      "type": "object",
+      "required": [
+        "set",
+        "metrics",
+        "baseline"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "baseline": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "maturity": {
+      "enum": [
+        "draft",
+        "shadow",
+        "assisted",
+        "auto"
+      ]
+    },
+    "compliance": {
+      "type": "object",
+      "required": [
+        "retention_days",
+        "human_review"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "retention_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "human_review": {
+          "enum": [
+            "always",
+            "high_risk",
+            "never"
+          ]
+        },
+        "data_residency": {
+          "type": "string"
+        }
+      }
+    },
+    "compatible_event_schema": {
+      "type": "string",
+      "pattern": "^[34]\\.[0-9]+$"
+    },
+    "tenant_overrides": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hooks": {
+      "type": "object",
+      "additionalProperties": true,
+      "$comment": "领域措辞/判据词表；pipeline 只保留通用机制（T117）。"
+    }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "eventType": {
+      "type": "object",
+      "required": [
+        "id",
+        "display_name",
+        "level",
+        "severity",
+        "primitive"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "display_name": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "level": {
+          "enum": [
+            "event",
+            "hazard"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primitive": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "$comment": "领域同义词/口语说法；只存在于 pack，核心代码不硬编码领域词。"
+        }
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "required": [
+        "id",
+        "unit",
+        "method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "$ref": "#/$defs/localizedText"
+        }
+      }
+    },
+    "assetMap": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

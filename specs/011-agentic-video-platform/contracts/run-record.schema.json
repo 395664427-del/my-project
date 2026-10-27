@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/run-record.schema.json",
+  "title": "RunRecord / ReplayBundle（运行记录与复现包）",
+  "$comment": "每次运行必须可回答：谁、何时、什么意图/计划、用了哪些能力/版本、基于什么证据、花了多少成本、哪里降级。",
+  "type": "object",
+  "required": [
+    "run_id",
+    "tenant_id",
+    "user_id",
+    "intent",
+    "plan",
+    "steps",
+    "versions",
+    "evidence_ids",
+    "claim_ids",
+    "cost",
+    "degradations",
+    "input_hashes",
+    "replay",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^run_[A-Za-z0-9]+$"
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "conversation_id": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "intent": {
+      "type": "object",
+      "required": [
+        "intent",
+        "slots"
+      ],
+      "additionalProperties": true
+    },
+    "plan": {
+      "type": "object",
+      "required": [
+        "plan_id",
+        "level",
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stepRun"
+      }
+    },
+    "versions": {
+      "type": "object",
+      "required": [
+        "pack",
+        "recipe",
+        "model",
+        "prompt",
+        "capability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pack": {
+          "type": "string"
+        },
+        "recipe": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        }
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^obs_[A-Za-z0-9]+$"
+      },
+      "uniqueItems": true
+    },
+    "claim_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^claim_[A-Za-z0-9]+$"
+      },
+      "uniqueItems": true
+    },
+    "cost": {
+      "type": "object",
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "calls",
+        "amount",
+        "currency"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "amount": {
+          "type": "number",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "degradations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/degradation"
+      }
+    },
+    "input_hashes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "replay": {
+      "type": "object",
+      "required": [
+        "command",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requires_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "stepRun": {
+      "type": "object",
+      "required": [
+        "step_id",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "step_id": {
+          "type": "string"
+        },
+        "capability_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "skipped",
+            "degraded"
+          ]
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "observation_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^obs_[A-Za-z0-9]+$"
+          }
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "degradation": {
+      "type": "object",
+      "required": [
+        "code",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "step": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

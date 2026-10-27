@@ -1,0 +1,1410 @@
+version: dr_v1
+ratified: '2026-10-23'
+status: draft
+note: 草稿题集：T2 题有 gt_v3 事件时刻作参考；其余题目的正确行为是“无法确定/说明证据缺口”，在人工标注前不得用于宣称准确率。
+gaps:
+  long_videos_30_60min: 0
+  annotated_answers: 仅事件时刻；计数/属性/因果答案待标注
+  sc_metrics_verified: false
+cases:
+- case_id: dr_001
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 碰撞发生在第几秒？
+  question_type: T2
+  answer:
+    zh: 碰撞中心约在 3.2 秒（窗口 2.0–4.5 秒）。
+    en: The collision centre is about 3.2 s (window 2.0-4.5 s).
+  acceptable_answers:
+  - zh: 3.2 秒左右
+    en: Around 3.2 s
+  - zh: 2.0–4.5 秒之间
+    en: Between 2.0 and 4.5 s
+  reference_evidence:
+  - start_s: 2.0
+    end_s: 4.5
+    kind: event
+    note:
+      zh: gt_v3 事件窗口
+      en: gt_v3 event window
+  should_refuse: false
+  difficulty: easy
+  tags:
+  - temporal
+  - collision
+- case_id: dr_002
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 现场有警车吗？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: &id001
+  - zh: 无法确定
+    en: Cannot determine
+  - zh: 证据不足
+    en: Insufficient evidence
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_003
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 警察开了几枪？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_004
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 画面里有几只警犬？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_005
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 这个路口一共有几辆车？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_006
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 画面里有几个行人？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_007
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 为什么会发生这起事故？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - draft
+- case_id: dr_008
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 前车减速到接触隔了多久？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - temporal
+  - draft
+- case_id: dr_009
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 把这段视频的经过讲一下。
+  question_type: T8
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - open
+  - draft
+- case_id: dr_010
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 画面里那辆车的车牌号是多少？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - attribute
+  - draft
+- case_id: dr_011
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 这段视频是什么时候拍摄的？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - metadata
+  - draft
+- case_id: dr_012
+  video_ref:
+    path: eval/videos/motorcycle_into_van.mp4
+    duration_s: 37.7667
+  question: 信号灯什么时候变红？
+  question_type: T3
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 37.7667
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - state
+  - draft
+- case_id: dr_013
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 碰撞发生在第几秒？
+  question_type: T2
+  answer:
+    zh: 碰撞中心约在 21.0 秒（窗口 20.5–22.0 秒）。
+    en: The collision centre is about 21.0 s (window 20.5-22.0 s).
+  acceptable_answers:
+  - zh: 21.0 秒左右
+    en: Around 21.0 s
+  - zh: 20.5–22.0 秒之间
+    en: Between 20.5 and 22.0 s
+  reference_evidence:
+  - start_s: 20.5
+    end_s: 22.0
+    kind: event
+    note:
+      zh: gt_v3 事件窗口
+      en: gt_v3 event window
+  should_refuse: false
+  difficulty: easy
+  tags:
+  - temporal
+  - collision
+- case_id: dr_014
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 现场有警车吗？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_015
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 警察开了几枪？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_016
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 画面里有几只警犬？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_017
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 这个路口一共有几辆车？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_018
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 画面里有几个行人？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_019
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 为什么会发生这起事故？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - draft
+- case_id: dr_020
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 前车减速到接触隔了多久？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - temporal
+  - draft
+- case_id: dr_021
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 把这段视频的经过讲一下。
+  question_type: T8
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - open
+  - draft
+- case_id: dr_022
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 画面里那辆车的车牌号是多少？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - attribute
+  - draft
+- case_id: dr_023
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 这段视频是什么时候拍摄的？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - metadata
+  - draft
+- case_id: dr_024
+  video_ref:
+    path: eval/videos/car_into_truck_hood.mp4
+    duration_s: 30.1
+  question: 信号灯什么时候变红？
+  question_type: T3
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.1
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - state
+  - draft
+- case_id: dr_025
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 第 5 秒附近的碰撞发生在第几秒？
+  question_type: T2
+  answer:
+    zh: 碰撞中心约在 5.2 秒（窗口 4.6–5.8 秒）。
+    en: The collision centre is about 5.2 s (window 4.6-5.8 s).
+  acceptable_answers:
+  - zh: 5.2 秒左右
+    en: Around 5.2 s
+  - zh: 4.6–5.8 秒之间
+    en: Between 4.6 and 5.8 s
+  reference_evidence:
+  - start_s: 4.6
+    end_s: 5.8
+    kind: event
+    note:
+      zh: gt_v3 事件窗口
+      en: gt_v3 event window
+  should_refuse: false
+  difficulty: easy
+  tags:
+  - temporal
+  - collision
+- case_id: dr_026
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 第 12 秒附近的碰撞发生在第几秒？
+  question_type: T2
+  answer:
+    zh: 碰撞中心约在 13.6 秒（窗口 12.2–14.8 秒）。
+    en: The collision centre is about 13.6 s (window 12.2-14.8 s).
+  acceptable_answers:
+  - zh: 13.6 秒左右
+    en: Around 13.6 s
+  - zh: 12.2–14.8 秒之间
+    en: Between 12.2 and 14.8 s
+  reference_evidence:
+  - start_s: 12.2
+    end_s: 14.8
+    kind: event
+    note:
+      zh: gt_v3 事件窗口
+      en: gt_v3 event window
+  should_refuse: false
+  difficulty: easy
+  tags:
+  - temporal
+  - collision
+- case_id: dr_027
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 现场有警车吗？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_028
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 警察开了几枪？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_029
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 画面里有几只警犬？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_030
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 这个路口一共有几辆车？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_031
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 画面里有几个行人？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_032
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 为什么会发生这起事故？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - draft
+- case_id: dr_033
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 前车减速到接触隔了多久？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - temporal
+  - draft
+- case_id: dr_034
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 把这段视频的经过讲一下。
+  question_type: T8
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - open
+  - draft
+- case_id: dr_035
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 画面里那辆车的车牌号是多少？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - attribute
+  - draft
+- case_id: dr_036
+  video_ref:
+    path: eval/videos/jilin_tonghua_rear_end.mp4
+    duration_s: 42.58
+  question: 这段视频是什么时候拍摄的？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 42.58
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - metadata
+  - draft
+- case_id: dr_037
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 这段视频里第一次出现碰撞是第几秒？
+  question_type: T2
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: gt_v3 标为无事件（硬负样本）
+      en: gt_v3 labels this as a hard negative
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - temporal
+  - hard_negative
+- case_id: dr_038
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 现场有警车吗？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_039
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 警察开了几枪？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_040
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 画面里有几只警犬？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_041
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 这个路口一共有几辆车？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_042
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 画面里有几个行人？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_043
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 为什么会发生这起事故？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - draft
+- case_id: dr_044
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 前车减速到接触隔了多久？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - temporal
+  - draft
+- case_id: dr_045
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 把这段视频的经过讲一下。
+  question_type: T8
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - open
+  - draft
+- case_id: dr_046
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 画面里那辆车的车牌号是多少？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - attribute
+  - draft
+- case_id: dr_047
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 这段视频是什么时候拍摄的？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - metadata
+  - draft
+- case_id: dr_048
+  video_ref:
+    path: eval/videos/van_lane_change_rear_end.mp4
+    duration_s: 48.0
+  question: 信号灯什么时候变红？
+  question_type: T3
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 48.0
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - state
+  - draft
+- case_id: dr_049
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 这段视频里第一次出现碰撞是第几秒？
+  question_type: T2
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: gt_v3 标为无事件（硬负样本）
+      en: gt_v3 labels this as a hard negative
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - temporal
+  - hard_negative
+- case_id: dr_050
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 现场有警车吗？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_051
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 警察开了几枪？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_052
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 画面里有几只警犬？
+  question_type: T6
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - false_premise
+  - draft
+- case_id: dr_053
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 这个路口一共有几辆车？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_054
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 画面里有几个行人？
+  question_type: T4
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - counting
+  - draft
+- case_id: dr_055
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 为什么会发生这起事故？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - draft
+- case_id: dr_056
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 前车减速到接触隔了多久？
+  question_type: T5
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - causal
+  - temporal
+  - draft
+- case_id: dr_057
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 把这段视频的经过讲一下。
+  question_type: T8
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - open
+  - draft
+- case_id: dr_058
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 画面里那辆车的车牌号是多少？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - attribute
+  - draft
+- case_id: dr_059
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 这段视频是什么时候拍摄的？
+  question_type: T1
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - metadata
+  - draft
+- case_id: dr_060
+  video_ref:
+    path: eval/videos/highway_multicar_pileup.mp4
+    duration_s: 30.07
+  question: 信号灯什么时候变红？
+  question_type: T3
+  answer:
+    zh: 无法确定：现有标注只覆盖事件时刻，未提供该问题的可核对答案。
+    en: 'Cannot determine: the reference annotation covers event times only and provides no verifiable
+      answer for this question.'
+  acceptable_answers: *id001
+  reference_evidence:
+  - start_s: 0.0
+    end_s: 30.07
+    kind: clip
+    note:
+      zh: draft：参考证据待人工标注
+      en: 'draft: reference evidence pending annotation'
+  should_refuse: true
+  difficulty: medium
+  tags:
+  - state
+  - draft

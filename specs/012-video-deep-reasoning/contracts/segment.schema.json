@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/segment.schema.json",
+  "title": "TemporalSegment（分层时间索引的一段）",
+  "description": "整片 → 段 → 窗 → 帧的多粒度索引；time.end_s 必须大于等于 time.start_s（由应用层校验）。",
+  "type": "object",
+  "required": [
+    "segment_id",
+    "tenant_id",
+    "user_id",
+    "video_id",
+    "level",
+    "time",
+    "method",
+    "version",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "segment_id": {
+      "type": "string",
+      "pattern": "^seg_[A-Za-z0-9]+$"
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "video_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "parent_id": {
+      "type": "string"
+    },
+    "level": {
+      "type": "string",
+      "enum": ["video", "chapter", "segment", "window"]
+    },
+    "time": {
+      "$ref": "#/$defs/timeRange"
+    },
+    "method": {
+      "type": "string",
+      "minLength": 1,
+      "description": "生成方法，如 free_segment_v1 / fixed_window / manual"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "change_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "keyframe_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "timeRange": {
+      "type": "object",
+      "required": ["start_s", "end_s"],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "alignment": {
+          "type": "string",
+          "enum": ["exact", "estimated", "unknown"]
+        },
+        "error_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

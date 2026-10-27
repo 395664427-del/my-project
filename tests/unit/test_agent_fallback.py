@@ -8,8 +8,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
-from panoptes.platform import agent_runtime, assistant  # noqa: E402
-from panoptes.platform.assistant import Reply  # noqa: E402
+from panoptes.agent import agent_runtime, assistant  # noqa: E402
+from panoptes.agent.assistant import Reply  # noqa: E402
 
 
 class FakeRuntime:

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/evidence-slot.schema.json",
+  "title": "EvidenceSlot（问题分解出的证据需求）",
+  "description": "每个槽位对应一类必须被证据填满的需求；filled 必须有证据，insufficient/contradicted 必须说明缺口。",
+  "type": "object",
+  "required": [
+    "slot_id",
+    "type",
+    "target",
+    "status",
+    "evidence_ids",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "slot_id": {
+      "type": "string",
+      "pattern": "^slot_[A-Za-z0-9]+$"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["entity", "event", "time", "attribute", "relation", "counter_evidence"]
+    },
+    "target": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["open", "filled", "insufficient", "contradicted"]
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^obs_[A-Za-z0-9]+$"}
+    },
+    "note": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["status"],
+        "properties": {"status": {"const": "filled"}}
+      },
+      "then": {
+        "properties": {"evidence_ids": {"minItems": 1}}
+      }
+    },
+    {
+      "if": {
+        "required": ["status"],
+        "properties": {"status": {"enum": ["insufficient", "contradicted"]}}
+      },
+      "then": {"required": ["note"]}
+    }
+  ],
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

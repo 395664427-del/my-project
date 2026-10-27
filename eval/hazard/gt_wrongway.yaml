@@ -1,0 +1,21 @@
+# 车辆逆行回归集（人工标注，用于快速链路对照；不是 SC-001 的 gt_v2）
+#
+# 视频来源：YouTube 夜间行车记录仪（12ghj8aRVew），截取 8–24s。
+# 仅用于本机算法回归/演示；版权归原作者，不随仓库分发原始视频。
+video: eval/hazard/wrongway_fast_12gh.mp4
+scenario_pack: wrong_way
+source:
+  url: https://www.youtube.com/watch?v=12ghj8aRVew
+  note: "Night dashcam; burned-in subtitles; downloaded 2026-10-21 for evaluation only"
+events:
+  - type: wrong_way
+    t_start: 10.5
+    t_end: 13.0
+    note: >-
+      夜间车载视角，车灯在 ego 车道内快速逼近；字幕提示 head-on。
+      事件时间按小模型候选 10.88–12.8s 与人工目测取近似值；
+      画面只有车灯、无清晰车身，结论必须保持"疑似"。
+negative_candidates:
+  - t_start: 0.0
+    t_end: 4.9
+    note: "对向车灯在路面上的反光；期望被大模型复核排除（已实测排除）"

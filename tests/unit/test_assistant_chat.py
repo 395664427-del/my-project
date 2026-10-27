@@ -14,8 +14,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
+from panoptes.agent import assistant
 from panoptes.llm.client import LLMResult  # noqa: E402
-from panoptes.platform import assistant, modelconfig  # noqa: E402
+from panoptes.platform import modelconfig  # noqa: E402
 
 
 def _resolved(**over) -> modelconfig.Resolved:

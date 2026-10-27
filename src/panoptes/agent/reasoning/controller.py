@@ -1,0 +1,948 @@
+"""有界取证控制器（012 T046；research D6/D10）。
+
+每一轮固定四步：**定位 → 观察 → 关联 → 评估**。循环只在下述任一条件下继续：
+槽位仍有缺口、预算未触顶、上一轮确有新增证据、候选没有来回摆动。
+
+控制器不直接调用 ffmpeg 或网关：`IndexPort` / `VisionPort` / `MemoryPort` /
+`InterpreterPort` 都由上层注入；因此单测可以用确定性桩覆盖全部分支。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+from ...evidence import memory as memory_mod
+from ...evidence import store as evidence_store
+from ...evidence.models import Citation, ClaimSubject, LocalizedText, Observation
+from ...perception import state as state_mod
+from ...platform.db import Database, now_iso
+from ...platform.security import gen_id
+from .. import run_events
+from .budget import BudgetLedger, ReasoningBudget, plan_budget_degradation
+from . import assess as assess_mod
+from . import answer_gate
+from . import measurements as measurements_mod
+from . import planner
+from . import compose as compose_mod
+from . import count as count_mod
+from . import coverage as coverage_mod
+from . import link as link_mod
+from . import locate as locate_mod
+from . import observe as observe_mod
+from . import premise as premise_mod
+from .models import (
+    EvidenceSlot,
+    ReasoningState,
+    RoundTrace,
+    Termination,
+    localized,
+)
+from .ports import (
+    IndexPort,
+    InterpreterPort,
+    Interpretation,
+    MemoryPort,
+    NullIndex,
+    NullInterpreter,
+    NullMemory,
+    NullVision,
+    VisionPort,
+)
+from .question import QuestionPlan
+from .task_contract import build_question_contract
+from .costs import CostLedger, ModelCallRecord
+from . import coverage_v2
+from . import trace_v2
+
+
+class ReasoningError(ValueError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(detail or code)
+
+
+@dataclass
+class ReasoningOutcome:
+    answer: dict
+    state: ReasoningState
+    observations: list[Observation]
+    claim_id: str = ""
+    degradations: list[dict] = field(default_factory=list)
+    trace_v2_data: dict = field(default_factory=dict)
+
+    @property
+    def trace(self) -> dict:
+        return self.state.as_trace()
+
+    @property
+    def trace_v2(self) -> dict:
+        return self.trace_v2_data or self.state.as_trace()
+
+
+class ReasoningController:
+    """一次深推理的完整执行器。"""
+
+    def __init__(self, *, db: Database | None, tenant_id: str, user_id: str,
+                 video: dict, question: str, plan: QuestionPlan, run_id: str,
+                 index: IndexPort | None = None, vision: VisionPort | None = None,
+                 memory: MemoryPort | None = None, interpreter: InterpreterPort | None = None,
+                 budget: ReasoningBudget | None = None, lang: str = "zh",
+                 conversation_id: str = "", task_id: str = "",
+                 prior_scanned: list[dict] | None = None,
+                 prior_claim_id: str = "",
+                 prior_refuted: list[dict] | None = None,
+                 max_cost_usd: float | None = None,
+                 pack_events: list[str] | None = None,
+                 should_cancel=None) -> None:
+        self.db = db
+        self.tenant_id = tenant_id
+        self.user_id = user_id
+        self.video = video
+        self.video_id = str(video.get("id") or "")
+        self.duration = float(video.get("duration_s") or 0.0)
+        self.question = question
+        self.plan = plan
+        self.run_id = run_id
+        self.index = index or NullIndex()
+        self.vision = vision or NullVision()
+        self.memory = memory or NullMemory()
+        self.interpreter = interpreter or NullInterpreter()
+        self.budget = (budget or ReasoningBudget()).for_duration(self.duration)
+        self.lang = lang
+        self.conversation_id = conversation_id
+        self.task_id = task_id
+        self.should_cancel = should_cancel or (lambda: False)
+        self.prior_scanned = list(prior_scanned or [])
+        self.prior_claim_id = str(prior_claim_id or "")
+        self.prior_refuted = list(prior_refuted or [])
+        self.max_cost_usd = max_cost_usd
+        self.ledger = BudgetLedger(budget=self.budget)
+        self.degradations: list[dict] = []
+        self.observations: list[Observation] = []
+        self._observation_ids: set[str] = set()
+        self._index_version = "none"
+        self._index_segments: list[dict] = []
+        self._interpretation: Interpretation | None = None
+        self._last_windows: list[dict] = []
+        self._last_filled = 0
+        self._last_assessment: assess_mod.AssessResult | None = None
+        self.cost_ledger = CostLedger()
+        self.provenance: list = []
+        self.frame_refs: list = []
+        self._candidates_by_round: dict[int, list[dict]] = {}
+        self._chains_by_round: dict[int, dict] = {}
+        self._assessments_by_round: dict[int, dict] = {}
+        self._provenance_by_round: dict[int, list] = {}
+        self.presuppositions = premise_mod.map_to_pack(
+            premise_mod.extract(question), pack_events) \
+            if plan.question_type == "T6" else []
+        self._count_result = None
+
+    # -- public ---------------------------------------------------------
+    def run(self) -> ReasoningOutcome:
+        started = time.monotonic()
+        state = ReasoningState(
+            run_id=self.run_id, tenant_id=self.tenant_id, user_id=self.user_id,
+            question=self.question, question_type=self.plan.question_type,
+            conversation_id=self.conversation_id, video_id=self.video_id,
+            slots=list(self.plan.slots), created_at=now_iso(),
+        )
+        self.ledger.start(started)
+        status = self.index.index_status(video_id=self.video_id) or {}
+        self._index_version = str(status.get("version") or "none")
+        if status.get("status") in ("missing", "failed", None):
+            self.degradations.append({
+                "code": "index_stale", "reason": "index_missing",
+                "step": "locate", "capability": "segment_index"})
+        if self.duration <= 0:
+            return self._fail(state, "invalid_duration")
+
+        self._record_deterministic_measurements()
+
+        hint = self.plan.time_hint
+        termination: Termination | None = None
+        previous_windows: list[dict] = []
+        for round_index in range(self.budget.rounds):
+            if self.should_cancel():
+                termination = self._termination("cancelled", round_index, "user_requested")
+                break
+            if self.ledger.exhausted(time.monotonic()):
+                termination = self._termination(
+                    "budget", round_index, self.ledger.exhausted(time.monotonic()))
+                break
+            self.ledger.record_round()
+            self._event("round_started", {"current_round": round_index + 1}, round_index + 1)
+            located = locate_mod.locate(
+                self.index, video_id=self.video_id, duration_s=self.duration,
+                question=self.question, hint=hint,
+                top_k=self.budget.windows_per_round)
+            windows = self._windows_for_round(located.windows, round_index)
+            self._event("locate_completed", {
+                "candidate_id": str((windows[0] if windows else {}).get("candidate_id") or "fixed_window"),
+                "current_round": round_index + 1}, round_index + 1)
+            if located.degraded:
+                self._degrade("index_stale", located.degraded, "locate")
+            if not windows:
+                termination = self._termination("failed", round_index, "no_window")
+                break
+
+            round_start = time.monotonic()
+            budget_frames = max(0, self.budget.max_frames - self.ledger.frames)
+            budget_calls = max(0, self.budget.max_vision_calls - self.ledger.vision_calls)
+            windows, frames_per_call, budget_degs = plan_budget_degradation(
+                windows, remaining_frames=budget_frames, remaining_calls=budget_calls,
+                default_frames_per_call=6)
+            for deg in budget_degs:
+                self._degrade(str(deg["code"]), str(deg["reason"]), str(deg["step"]),
+                              capability=str(deg.get("capability") or ""),
+                              action=str(deg.get("action") or ""),
+                              reason_text=deg.get("reason_text"))
+            batch = observe_mod.observe_windows(
+                self.vision, tenant_id=self.tenant_id, user_id=self.user_id,
+                video_id=self.video_id, windows=windows, question=self.question,
+                run_id=self.run_id, task_id=self.task_id, lang=self.lang,
+                max_frames=budget_frames, max_calls=budget_calls,
+                frames_per_call=frames_per_call, should_cancel=self.should_cancel)
+            self._candidates_by_round[round_index + 1] = list(windows)
+            self._provenance_by_round[round_index + 1] = list(batch.provenance)
+            self.provenance.extend(batch.provenance)
+            self.frame_refs.extend(batch.frame_refs)
+            for call in batch.model_calls:
+                call.round_index = round_index + 1
+                self.cost_ledger.add(call)
+                self._event("model_call_completed", {
+                    "model_call_id": call.model_call_id, "status": call.status,
+                    "cost": self.cost_ledger.summary()}, round_index + 1)
+            for item in batch.degradations:
+                self._degrade(str(item.get("code") or "degraded"),
+                              str(item.get("reason") or ""), "observe")
+            fresh = self._persist_observations(batch)
+            self._event("observation_recorded", {
+                "observation_id": fresh[0].observation_id if fresh else "",
+                "frames_observed": batch.frames_observed,
+                "new_evidence_groups": len({item.corroboration_group for item in batch.provenance})},
+                round_index + 1)
+            self._event("cost_updated", {"cost": self.cost_ledger.summary()}, round_index + 1)
+            if batch.vision_calls:
+                self.ledger.record_observe(
+                    frames=batch.frames_observed, calls=batch.vision_calls,
+                    input_tokens=batch.input_tokens, output_tokens=batch.output_tokens,
+                    observations=len(fresh))
+
+            fine_ranges = self._fine_ranges(windows if fresh else [])
+            self._index_segments = self.index.segments(
+                video_id=self.video_id, level="segment", limit=2000)
+            report = self._coverage(fine_ranges, sufficient=False)
+            fully_watched = not report.unscanned_ranges and not [
+                item for item in report.scanned_ranges
+                if str(item.get("mode")) == "index_only"]
+
+            interpretation = (self._interpret(report)
+                              if self.observations and not self.should_cancel() else None)
+            self._interpretation = interpretation
+            slots = self._fill_slots(state.slots, interpretation, fully_watched,
+                                     fine_ranges)
+            state.slots = slots
+
+            chain = link_mod.build_chain(
+                (interpretation.chain if interpretation and interpretation.ok else []),
+                measurement_available=self._has_measurement(),
+                fallback_nodes=self._timeline_nodes(),
+                corroboration_groups={item.observation_id: item.corroboration_group
+                                      for item in self.provenance})
+            mechanism = chain.mechanism_observed if chain else False
+            assessment = assess_mod.assess(
+                self.plan, slots, report,
+                event_boundaries=chain.boundaries,
+                time_points=[obs.time.start_s for obs in self._observations_in(fine_ranges)],
+                occlusions=self._occlusion_count(interpretation),
+                identity_ambiguous=False,
+                chain_nodes=len(chain.nodes) if chain else 0,
+                mechanism_observed=mechanism,
+                seconds_precision=(self.plan.question_type == "T2"),
+                fully_watched=fully_watched,
+            )
+            self._chains_by_round[round_index + 1] = chain.as_dict()
+            self._assessments_by_round[round_index + 1] = {
+                "slot_filled": state.slot_progress()[0], "slot_total": state.slot_progress()[1],
+                "new_evidence_groups": len({item.corroboration_group for item in batch.provenance}),
+                "marginal_gain": max(0, state.slot_progress()[0] - self._last_filled) /
+                max(1, len(state.slots)),
+                "decision": "stop" if assessment.sufficient else "continue",
+                "reason": "sufficient" if assessment.sufficient else "slot_gap",
+                "note": assessment.note,
+            }
+            self._event("link_completed", {
+                "observation_id": fresh[0].observation_id if fresh else "",
+                "new_evidence_groups": len({item.corroboration_group for item in batch.provenance})},
+                round_index + 1)
+            filled, total = state.slot_progress()
+            self._event("assess_completed", {
+                "slot_filled": filled, "slot_total": total,
+                "decision": "stop" if assessment.sufficient else "continue",
+                "reason": "sufficient" if assessment.sufficient else "slot_gap",
+                "cost": self.cost_ledger.summary()}, round_index + 1)
+            state.rounds.append(RoundTrace(
+                round_index=round_index, action="observe",
+                candidate_windows=windows, frames_observed=batch.frames_observed,
+                vision_calls=batch.vision_calls,
+                observation_ids=[obs.observation_id for obs in fresh],
+                slot_filled=filled, slot_total=total,
+                latency_ms=(time.monotonic() - round_start) * 1000,
+                note=localized(
+                    f"看 {batch.frames_observed} 帧，填 {filled}/{total} 槽位",
+                    f"Observed {batch.frames_observed} frames; {filled}/{total} slots filled"),
+            ))
+            report = self._coverage(fine_ranges, sufficient=assessment.sufficient)
+            state.coverage = report
+            self._last_assessment = assessment
+
+            if self.should_cancel():
+                termination = self._termination("cancelled", round_index, "user_requested")
+                break
+            cost_reason = self._cost_cap_reason()
+            if cost_reason:
+                termination = self._termination("budget", round_index, cost_reason)
+                break
+            if assessment.sufficient:
+                termination = self._termination("sufficient", round_index, assessment.reason)
+                break
+            if self.ledger.exhausted(time.monotonic()):
+                termination = self._termination(
+                    "budget", round_index, self.ledger.exhausted(time.monotonic()))
+                break
+            if round_index > 0 and assess_mod.oscillating(previous_windows, windows):
+                termination = self._termination("oscillation", round_index, "windows")
+                break
+            if round_index > 0 and assess_mod.low_gain(
+                    self._last_filled, filled, 0, len(fresh)):
+                termination = self._termination("low_gain", round_index, "slots")
+                break
+            if not fresh and round_index > 0:
+                termination = self._termination("low_gain", round_index, "no_new_observation")
+                break
+            previous_windows = windows
+            self._last_filled = filled
+            self._last_windows = windows
+        if termination is None:
+            termination = self._termination("budget", self.ledger.rounds, "rounds")
+
+        state.termination = termination
+        state.cost = self._cost()
+        state.versions = {
+            "segment_index": self._index_version or "none",
+            "prompt": "reasoning.interpret@1",
+            "model": str(
+                getattr(self.interpreter, "model", "") or "none"),
+        }
+        state.degradations = list(self.degradations)
+        final_report = state.coverage or self._coverage([], sufficient=False)
+        assessment = self._last_assessment or assess_mod.AssessResult(
+            sufficient=False, reason="not_assessed",
+            note=localized("没有完成评估", "Assessment did not run"))
+        answer = compose_mod.compose(
+            level="A2", question=self.question, question_type=self.plan.question_type,
+            interpretation=self._interpretation, assessment=assessment,
+            coverage_report=final_report.as_dict(), observations=self.observations,
+            termination=termination,
+            degradation_codes=[item["code"] for item in self.degradations],
+            lang=self.lang, followup=bool(self.prior_scanned),
+            count_detail=(self._count_result.as_dict() if self._count_result else None),
+            repeat_correction=bool(self.prior_refuted
+                                   and self.plan.question_type == "T6"),
+        )
+        if self._count_result is not None:
+            answer["count"] = self._count_result.as_dict()
+        claim_id = self._write_claim(answer, final_report, assessment)
+        if claim_id and self.db is not None:
+            claim = evidence_store.get_claim(
+                self.db, self.tenant_id, self.user_id, claim_id)
+            if claim is not None:
+                answer["claims"] = [{
+                    "claim_id": claim["claim_id"], "state": claim["state"],
+                    "statement": claim["statement"],
+                    "evidence_ids": claim["evidence_ids"],
+                    "counter_evidence_ids": claim["counter_evidence_ids"],
+                    "citations": claim["citations"],
+                }]
+        contract = build_question_contract(self.question)
+        task_plan = planner.build_task_graph(contract, [self.video_id])
+        coverage2 = coverage_v2.build_coverage_v2(
+            video_id=self.video_id, duration_s=self.duration,
+            frame_times=[item.time_s for item in self.frame_refs],
+            observed_ranges=[item for item in final_report.scanned_ranges if item.get("mode") == "fine"],
+            index_ranges=[item for item in final_report.scanned_ranges if item.get("mode") == "index_only"],
+            index_version=self._index_version, sufficient=assessment.sufficient,
+            failed_decode=any(item.get("reason", "").startswith("frame_extract") for item in self.degradations))
+        answer["cost_v2"] = self.cost_ledger.summary()
+        answer = answer_gate.apply_answer_gate(
+            answer, evidence_sufficient=assessment.sufficient,
+            negation_eligible=coverage2["negation_eligible"])
+        answer["coverage_v2"] = coverage2
+        answer["task_graph"] = task_plan
+        self._write_memory(answer, final_report, assessment)
+        trace = trace_v2.build(
+            state, question=self.question, video_id=self.video_id,
+            provenance=self.provenance, model_calls=self.cost_ledger.calls, coverage=coverage2,
+            candidates_by_round=self._candidates_by_round, chains_by_round=self._chains_by_round,
+            assessment_by_round=self._assessments_by_round, answer=answer,
+            plan_version=task_plan["plan_version"],
+            provenance_by_round=self._provenance_by_round)
+        answer["reasoning_trace"] = trace
+        return ReasoningOutcome(
+            answer=answer, state=state, observations=self.observations,
+            claim_id=claim_id, degradations=self.degradations, trace_v2_data=trace)
+
+    # -- internals ------------------------------------------------------
+    def _event(self, event_type: str, payload: dict | None = None,
+               round_index: int | None = None) -> None:
+        """Publish safe execution facts after their corresponding state is committed."""
+        if self.db is None:
+            return
+        run_events.append(self.db, tenant_id=self.tenant_id, user_id=self.user_id,
+                          run_id=self.run_id, event_type=event_type,
+                          payload=payload or {}, round_index=round_index)
+
+    def _windows_for_round(self, windows: list[dict], round_index: int) -> list[dict]:
+        """首轮尊重定位；追问时只补未看区间（US6 增量覆盖）。"""
+        if round_index == 0 and self.prior_scanned:
+            unseen: list[dict] = []
+            for window in windows:
+                unseen.extend(coverage_mod.increment_ranges(
+                    self.prior_scanned, start_s=float(window["start_s"]),
+                    end_s=float(window["end_s"])))
+            if unseen:
+                windows = unseen[: self.budget.windows_per_round]
+            else:
+                # 上一轮已覆盖定位窗：改看尚未覆盖的区间，而不是重复扫描同一段。
+                remaining = coverage_mod.increment_ranges(
+                    self.prior_scanned, start_s=0.0, end_s=self.duration)
+                if remaining:
+                    windows = remaining[: self.budget.windows_per_round]
+        # 短片的排除类问题：整段细看一次，才能诚实地否定预设。
+        if (self.plan.question_type == "T6" and self.duration <= 120.0
+                and round_index == 0 and self._budget_allows_full_short()):
+            windows = [{"start_s": 0.0, "end_s": self.duration, "mode": "fine"}]
+        # Keep adjacent candidate windows separate for independent model calls;
+        # coverage normalization happens only when calculating viewed ranges.
+        return sorted((dict(window) for window in windows
+                       if 0 <= float(window["start_s"]) < float(window["end_s"])
+                       and float(window["start_s"]) < self.duration),
+                      key=lambda item: float(item["start_s"]))
+
+    def _budget_allows_full_short(self) -> bool:
+        remaining_frames = self.budget.max_frames - self.ledger.frames
+        remaining_calls = self.budget.max_vision_calls - self.ledger.vision_calls
+        return remaining_frames >= 6 and remaining_calls >= 1
+
+    def _persist_observations(self, batch: observe_mod.ObservationBatch) -> list[Observation]:
+        if batch.observations:
+            batch.observations = [
+                obs for obs in batch.observations
+                if obs.observation_id not in self._observation_ids]
+        stored: list[Observation] = []
+        if self.db is not None:
+            stored = observe_mod.persist(
+                self.db, batch, run_id=self.run_id, task_id=self.task_id,
+                video_id=self.video_id)
+        else:
+            stored = list(batch.observations)
+        for obs in stored:
+            if obs.observation_id in self._observation_ids:
+                continue
+            self._observation_ids.add(obs.observation_id)
+            self.observations.append(obs)
+        return stored
+
+    def _fine_ranges(self, windows: list[dict]) -> list[dict]:
+        ranges = list(self.prior_scanned)
+        ranges.extend(dict(window, mode="fine") for window in windows)
+        return coverage_mod.normalize_ranges(ranges, duration_s=self.duration)
+
+    def _coverage(self, fine_ranges: list[dict], *, sufficient: bool):
+        index_ranges = []
+        for segment in self._index_segments:
+            time = segment.get("time") or {}
+            index_ranges.append({
+                "start_s": float(time.get("start_s") or 0.0),
+                "end_s": float(time.get("end_s") or 0.0),
+                "mode": "index_only",
+            })
+        frame_times = sorted({item.time_s for item in self.frame_refs
+                              if any(float(row["start_s"]) <= item.time_s <= float(row["end_s"])
+                                     for row in fine_ranges)})
+        # Precision is local to each viewed window, never averaged across a long
+        # unviewed gap between two candidates.
+        fps_by_range = []
+        for row in fine_ranges:
+            local = [value for value in frame_times
+                     if float(row["start_s"]) <= value <= float(row["end_s"])]
+            span = local[-1] - local[0] if len(local) > 1 else 0.0
+            fps_by_range.append((len(local) - 1) / span if span > 0 else (1.0 if local else 0.0))
+        effective_fps = max(fps_by_range, default=0.0)
+        return coverage_mod.build_coverage(
+            level="A2", video_ids=[self.video_id], duration_s=self.duration,
+            fine_ranges=fine_ranges, index_ranges=index_ranges,
+            watched_frames=len(frame_times),
+            sampling={"method": "decoded_frames",
+                      "fps": round(effective_fps, 6), "max_frames": self.budget.max_frames},
+            index_version=self._index_version or "none", sufficient=sufficient,
+            notes=localized(
+                "覆盖只描述本次实际查看/索引的范围，不等于全视频已核实。",
+                "Coverage describes only what was viewed or indexed in this run; "
+                "it is not a full-video verification."),
+            created_at=now_iso(),
+        )
+
+    def _observations_in(self, ranges: list[dict]) -> list[Observation]:
+        out: list[Observation] = []
+        for obs in self.observations:
+            t = float(obs.time.start_s)
+            if any(float(item["start_s"]) - 0.05 <= t <= float(item["end_s"]) + 0.05
+                   for item in ranges):
+                out.append(obs)
+        return out
+
+    def _nearest(self, t: float | None, limit: int = 4) -> list[str]:
+        if not self.observations:
+            return []
+        if t is None:
+            return [obs.observation_id for obs in self.observations[:limit]]
+        ordered = sorted(self.observations,
+                         key=lambda obs: abs(float(obs.time.start_s) - float(t)))
+        return [obs.observation_id for obs in ordered[:limit]]
+
+    def _fill_slots(self, slots: list[EvidenceSlot],
+                    interpretation: Interpretation | None,
+                    fully_watched: bool,
+                    fine_ranges: list[dict]) -> list[EvidenceSlot]:
+        if not self.observations:
+            return slots
+        ok = bool(interpretation and interpretation.ok)
+        answer_present = bool(
+            interpretation and (interpretation.answer_zh or interpretation.answer_en)
+            and interpretation.confidence >= 0.2) if ok else False
+        time_present = bool(interpretation and interpretation.time_s is not None) if ok else False
+        evidence_near = self._nearest(
+            interpretation.time_s if interpretation else None)
+        evidence_all = [obs.observation_id for obs in self.observations][:6]
+        refuted_full = bool(
+            fully_watched and ok and interpretation is not None
+            and interpretation.premise_status == "refuted")
+        out: list[EvidenceSlot] = []
+        for slot in slots:
+            if slot.status == "filled":
+                out.append(slot)
+                continue
+            if refuted_full and slot.type != "counter_evidence":
+                # 预设被充分否定时，时间/实体槽位由同一批观察共同支撑。
+                out.append(slot.model_copy(update={
+                    "status": "filled", "evidence_ids": evidence_all}))
+                continue
+            if slot.type == "counter_evidence":
+                plan = premise_mod.plan_refutation(
+                    self.presuppositions, coverage_sufficient=fully_watched,
+                    counter_evidence_ids=(
+                        evidence_all if ok and interpretation.premise_status == "refuted"
+                        else []))
+                if plan.status == "refuted":
+                    out.append(slot.model_copy(update={
+                        "status": "filled", "evidence_ids": evidence_all}))
+                elif plan.status == "insufficient" and fully_watched:
+                    out.append(slot.model_copy(update={
+                        "status": "insufficient",
+                        "note": localized(plan.reason_zh, plan.reason_en)}))
+                else:
+                    out.append(slot)
+                continue
+            if slot.type == "time" and time_present:
+                out.append(slot.model_copy(update={
+                    "status": "filled", "evidence_ids": evidence_near}))
+                continue
+            explicit_insufficient = bool(
+                interpretation and (interpretation.insufficient_reason_zh
+                                    or interpretation.insufficient_reason_en)
+                and not answer_present)
+            if answer_present or (fully_watched and ok and fine_ranges and not explicit_insufficient):
+                out.append(slot.model_copy(update={
+                    "status": "filled", "evidence_ids": evidence_near or evidence_all}))
+                continue
+            out.append(slot)
+        return out
+
+    def _interpret(self, report) -> Interpretation | None:
+        payload = [{
+            "observation_id": obs.observation_id,
+            "t_start": obs.time.start_s,
+            "t_end": obs.time.end_s,
+            "capability_id": obs.method.capability_id,
+            "summary": obs.content.summary.model_dump(mode="json"),
+        } for obs in self.observations]
+        call = ModelCallRecord.started(
+            call_id="call_" + gen_id("").replace("-", "")[:16],
+            task_id=self.task_id or self.run_id, purpose="interpretation",
+            model=str(getattr(self.interpreter, "model", "") or "unknown"),
+            model_profile_id=str(getattr(self.interpreter, "profile_id", "") or "default"),
+            prompt_version="reasoning.interpret@1", round_index=max(1, self.ledger.rounds))
+        self.cost_ledger.add(call)
+        try:
+            result = self.interpreter.interpret(
+                question=self.question, question_type=self.plan.question_type,
+                observations=payload, coverage=report.as_dict(), lang=self.lang)
+        except Exception as exc:
+            call.finish(error_code=type(exc).__name__)
+            round_no = max(1, self.ledger.rounds)
+            self._event("model_call_completed", {
+                "model_call_id": call.model_call_id, "status": call.status,
+                "cost": self.cost_ledger.summary()}, round_no)
+            self._event("cost_updated", {"cost": self.cost_ledger.summary()}, round_no)
+            self._degrade("model_unavailable", type(exc).__name__, "interpret",
+                          capability="reasoning.interpret")
+            return Interpretation(ok=False, error=type(exc).__name__)
+        call.finish(input_tokens=result.input_tokens, output_tokens=result.output_tokens,
+                    amount=result.amount, error_code=None if result.ok else result.error or "model_error",
+                    timed_out="timeout" in result.error.lower())
+        round_no = max(1, self.ledger.rounds)
+        self._event("model_call_completed", {
+            "model_call_id": call.model_call_id, "status": call.status,
+            "cost": self.cost_ledger.summary()}, round_no)
+        self._event("cost_updated", {"cost": self.cost_ledger.summary()}, round_no)
+        if not result.ok:
+            self._degrade("model_unavailable", result.error or "interpreter",
+                          "interpret", capability="reasoning.interpret")
+        else:
+            self._attach_evidence_to_chain(result)
+        if self._count_result is not None and self._count_result.method == "track_dedup_v1":
+            result.count_value = self._count_result.confirmed
+            result.count_range = self._count_result.range
+            return result
+        if (result.ok and self.plan.question_type == "T4"
+                and result.count_value is not None):
+            self._count_result = count_mod.CountResult(
+                confirmed=int(result.count_value),
+                range=list(result.count_range or [result.count_value, result.count_value]),
+                method="interpreter")
+        if (result.ok and self.plan.question_type == "T4"
+                and result.count_value is None and result.count_range is None):
+            # 计数题：模型没给数时，用逐帧观察文本的中位数+范围兜底；
+            # 遮挡/不一致时只给范围（不把峰值当总量）。
+            fallback = count_mod.count_from_texts(
+                [obs["summary"].get("zh", "") for obs in payload],
+                occluded=self._occlusion_count(result) > 0)
+            result.count_value = fallback.confirmed
+            result.count_range = fallback.range
+            result.count_unit_zh = result.count_unit_zh or "个"
+            result.count_unit_en = result.count_unit_en or "items"
+            self._count_result = fallback
+        return result
+
+    def _attach_evidence_to_chain(self, result: Interpretation) -> None:
+        """把链节点挂到最近的观察上；否则“机制边”永远缺独立证据。"""
+        for node in result.chain:
+            t = node.get("t_s")
+            if t is None:
+                continue
+            def distance(obs: Observation, target: float = float(t)) -> float:
+                start, end = float(obs.time.start_s), float(obs.time.end_s)
+                if start <= target <= end:
+                    return 0.0
+                return min(abs(start - target), abs(end - target))
+
+            nearest = sorted(self.observations, key=distance)[:2]
+            node["evidence_ids"] = [obs.observation_id for obs in nearest
+                                    if distance(obs) <= 2.0]
+
+    def _timeline_nodes(self) -> list[dict]:
+        return [{"t_s": obs.time.start_s,
+                 "label_zh": obs.content.summary.zh[:160],
+                 "label_en": obs.content.summary.en[:160],
+                 "kind": "observed"} for obs in self.observations]
+
+    def _has_measurement(self) -> bool:
+        return any(obs.method.capability_id.startswith("measurement")
+                   or obs.modality == "structured" for obs in self.observations)
+
+    def _occlusion_count(self, interpretation: Interpretation | None) -> int:
+        if interpretation is None:
+            return 0
+        text = (interpretation.insufficient_reason_zh + " "
+                + interpretation.insufficient_reason_en).lower()
+        return 1 if any(key in text for key in ("遮挡", "occlu", "ambiguous", "歧义")) else 0
+
+    def _coverage_for_claim(self, report) -> dict:
+        return {
+            "sufficient": bool(report.sufficient),
+            "index_version": report.index_version,
+            "scanned": coverage_mod.counts(report.as_dict()),
+        }
+
+    def _write_claim(self, answer: dict, report, assessment) -> str:
+        if self.db is None or not self.observations:
+            return ""
+        claim_id = "claim_" + gen_id("").replace("-", "")[:16]
+        statement = LocalizedText(
+            zh=str((answer.get("text") or {}).get("zh") or "深推理观察")[:1200],
+            en=str((answer.get("text") or {}).get("en") or "Deep reasoning observation")[:1200],
+        )
+        citations = [
+            Citation(citation_id=str(item["citation_id"]),
+                     observation_id=str(item["observation_id"]),
+                     locator=item.get("locator") or {}, accessible=True)
+            for item in answer.get("citations") or []
+        ]
+        value = {
+            "video_id": self.video_id,
+            "question_type": self.plan.question_type,
+            "time_s": (self._interpretation.time_s if self._interpretation else None),
+            "coverage": self._coverage_for_claim(report),
+            "assessment": assessment.as_dict(),
+            "premise_status": (self._interpretation.premise_status
+                               if self._interpretation else "unknown"),
+        }
+        if self.prior_claim_id:
+            # 纠错不覆盖历史：新 Claim 指向被更正的旧 Claim，旧引用仍在。
+            value["supersedes_claim_id"] = self.prior_claim_id
+        refuted = bool(
+            self._interpretation and self._interpretation.ok
+            and self._interpretation.premise_status == "refuted"
+            and assessment.sufficient
+            and compose_mod.fully_watched(report.as_dict()))
+        try:
+            claim = evidence_store.make_claim(
+                claim_id=claim_id, tenant_id=self.tenant_id, user_id=self.user_id,
+                statement=statement,
+                subject=ClaimSubject(type="video", id=self.video_id),
+                predicate=f"reasoning.{self.plan.question_type}",
+                value=value, state="refuted" if refuted else "suspected",
+                score=(self._interpretation.confidence if self._interpretation else 0.3),
+                evidence_ids=[] if refuted else
+                [obs.observation_id for obs in self.observations],
+                counter_evidence_ids=(
+                    [obs.observation_id for obs in self.observations] if refuted else []),
+                citations=citations, fusion="reasoning.evidence_loop@1",
+            )
+            evidence_store.create_claim(
+                self.db, claim, run_id=self.run_id, task_id=self.task_id)
+            return claim_id
+        except Exception as exc:  # noqa: BLE001 - Claim 写入失败需可见但不阻断回答
+            self._degrade("evidence_insufficient", f"claim:{type(exc).__name__}",
+                          "claim")
+            return ""
+
+    def _write_memory(self, answer: dict, report, assessment) -> None:
+        if self.db is None or not self.observations:
+            return
+        summary = answer.get("text") or {}
+        try:
+            record = memory_mod.make_record(
+                tenant_id=self.tenant_id, user_id=self.user_id, kind="semantic",
+                video_id=self.video_id, task_id=self.task_id,
+                summary_zh=str(summary.get("zh") or "")[:1500],
+                summary_en=str(summary.get("en") or "")[:1500],
+                evidence_ids=[obs.observation_id for obs in self.observations],
+                scope_time={"start_s": 0.0, "end_s": self.duration},
+                label="reasoning_answer")
+            memory_mod.write_summary(self.db, record)
+        except Exception:  # noqa: BLE001 - 记忆写入失败不影响回答
+            return
+        interpretation = self._interpretation
+        if (interpretation and interpretation.ok
+                and interpretation.premise_status == "refuted"
+                and report.sufficient
+                and compose_mod.fully_watched(report.as_dict())):
+            try:
+                negative = memory_mod.make_record(
+                    tenant_id=self.tenant_id, user_id=self.user_id, kind="negative",
+                    video_id=self.video_id, task_id=self.task_id,
+                    summary_zh=interpretation.refutation_zh
+                    or interpretation.answer_zh or "预设不成立",
+                    summary_en=interpretation.refutation_en
+                    or interpretation.answer_en or "Premise does not hold",
+                    scope_time={"start_s": 0.0, "end_s": self.duration},
+                    coverage=report.as_dict(), label="premise_refuted")
+                memory_mod.write_negative(self.db, negative)
+            except Exception:  # noqa: BLE001
+                return
+
+    def _cost_cap_reason(self) -> str:
+        if self.max_cost_usd is None or not self.cost_ledger.calls:
+            return ""
+        summary = self.cost_ledger.summary()
+        if summary.get("amount_status") == "unavailable":
+            self._degrade(
+                "cost_cap_unverifiable", "amount_unavailable", "budget",
+                capability="cost_ledger", action="skip_optional_review",
+                reason_text=localized(
+                    "设置了费用上限但模型调用单价不可用，无法核验费用上限。",
+                    "max_cost_usd is configured, but model pricing is unavailable to verify the cap."))
+            return "cost_cap_unverifiable"
+        amount = summary.get("amount")
+        if amount is not None and float(amount) >= float(self.max_cost_usd):
+            return "max_cost_usd"
+        return ""
+
+    def _record_deterministic_measurements(self) -> None:
+        batch = observe_mod.ObservationBatch()
+        seed = self.run_id.replace("_", "").replace("-", "")[:8]
+        state_series = self.video.get("state_series")
+        if isinstance(state_series, list) and state_series:
+            series_res = state_mod.detect_changes(state_series)
+            for idx, change in enumerate(series_res.changes, 1):
+                obs_id = f"obs_state{seed}{idx}"
+                summary = LocalizedText(
+                    zh=f"ROI 状态在 {change.t_s:.2f}s 由 {change.before} 变为 {change.after}",
+                    en=f"ROI state changed from {change.before} to {change.after} at {change.t_s:.2f}s",
+                )
+                batch.observations.append(evidence_store.make_observation(
+                    observation_id=obs_id, tenant_id=self.tenant_id, user_id=self.user_id,
+                    source_type="sensor", source_id=f"{self.video_id}:state:{change.t_s:.2f}",
+                    modality="structured", summary=summary,
+                    capability_id="measurement.state_change@1", version="1.0",
+                    score=1.0, calibrated=True, confidence_source="rule",
+                    start_s=change.t_s, end_s=change.t_s,
+                    frame_path=f"/api/agent/observations/{obs_id}/frame",
+                    label="state_change",
+                    attributes={"run_id": self.run_id, **change.as_dict(),
+                                "corroboration_group": f"measure_state_{idx}"},
+                ))
+        tracks = self.video.get("tracks")
+        if isinstance(tracks, list) and tracks:
+            contract = build_question_contract(self.question)
+            if self.plan.question_type == "T4" or "T3" in (contract.get("evaluation_tags") or []):
+                self._count_result = count_mod.count_tracks(
+                    tracks, occlusions=int(self.video.get("occlusions") or 0))
+            for rule in contract.get("rules") or []:
+                if rule.get("kind") == "dwell":
+                    dwells = measurements_mod.dwell_intervals(
+                        tracks, threshold_s=float(rule["threshold_s"]),
+                        operator=str(rule["operator"]))
+                    for idx, item in enumerate(dwells, 1):
+                        obs_id = f"obs_dwell{seed}{idx}"
+                        summary = LocalizedText(
+                            zh=(f"轨迹 {item['track_id']} 在 {item['start_s']:.2f}–{item['end_s']:.2f}s "
+                                f"停留 {item['duration_s']:.2f}s（{item['operator']} {item['threshold_s']}s）"),
+                            en=(f"Track {item['track_id']} dwelled {item['duration_s']:.2f}s "
+                                f"at {item['start_s']:.2f}-{item['end_s']:.2f}s "
+                                f"({item['operator']} {item['threshold_s']}s)"),
+                        )
+                        batch.observations.append(evidence_store.make_observation(
+                            observation_id=obs_id, tenant_id=self.tenant_id, user_id=self.user_id,
+                            source_type="sensor", source_id=f"{self.video_id}:dwell:{item['track_id']}",
+                            modality="structured", summary=summary,
+                            capability_id="measurement.dwell@1", version="1.0",
+                            score=1.0, calibrated=True, confidence_source="rule",
+                            start_s=float(item["start_s"]), end_s=float(item["end_s"]),
+                            frame_path=f"/api/agent/observations/{obs_id}/frame",
+                            label="dwell_measurement",
+                            attributes={"run_id": self.run_id, **item,
+                                        "corroboration_group": f"measure_dwell_{idx}"},
+                        ))
+            roi_polygon = self.video.get("roi_polygon")
+            if isinstance(roi_polygon, list) and len(roi_polygon) >= 3:
+                intrusions = measurements_mod.intrusion_intervals(tracks, polygon=roi_polygon)
+                for idx, item in enumerate(intrusions, 1):
+                    obs_id = f"obs_roi{seed}{idx}"
+                    summary = LocalizedText(
+                        zh=f"轨迹 {item['track_id']} 在 {item['start_s']:.2f}–{item['end_s']:.2f}s 进入授权 ROI 区域",
+                        en=f"Track {item['track_id']} entered the authorized ROI during {item['start_s']:.2f}-{item['end_s']:.2f}s",
+                    )
+                    batch.observations.append(evidence_store.make_observation(
+                        observation_id=obs_id, tenant_id=self.tenant_id, user_id=self.user_id,
+                        source_type="sensor", source_id=f"{self.video_id}:roi:{item['track_id']}",
+                        modality="structured", summary=summary,
+                        capability_id="measurement.roi_intrusion@1", version="1.0",
+                        score=1.0, calibrated=True, confidence_source="rule",
+                        start_s=float(item["start_s"]), end_s=float(item["end_s"]),
+                        frame_path=f"/api/agent/observations/{obs_id}/frame",
+                        label="roi_intrusion",
+                        attributes={"run_id": self.run_id, **item,
+                                    "region": {"shape": "polygon", "coordinates": roi_polygon},
+                                    "corroboration_group": f"measure_roi_{idx}"},
+                    ))
+        if batch.observations:
+            self._persist_observations(batch)
+
+    def _degrade(self, code: str, reason: str, step: str,
+                 capability: str = "", action: str = "",
+                 reason_text: dict | None = None) -> None:
+        for item in self.degradations:
+            if (item.get("code"), item.get("reason"), item.get("step")) == (
+                    code, reason, step):
+                return
+        entry = {
+            "code": code, "reason": reason or code, "step": step,
+            "capability": capability}
+        if action:
+            entry["action"] = action
+        if isinstance(reason_text, dict):
+            entry["reason_text"] = reason_text
+        self.degradations.append(entry)
+
+    def _termination(self, reason: str, round_index: int, detail: str) -> Termination:
+        return Termination(
+            reason=reason,  # type: ignore[arg-type]
+            round=int(round_index),
+            note=localized(
+                f"终止原因：{reason}（{detail}）",
+                f"Terminated: {reason} ({detail})"))
+
+    def _cost(self) -> dict:
+        return {
+            "calls": self.ledger.vision_calls + (1 if self._interpretation else 0),
+            "input_tokens": self.ledger.input_tokens + int(
+                self._interpretation.input_tokens if self._interpretation else 0),
+            "output_tokens": self.ledger.output_tokens + int(
+                self._interpretation.output_tokens if self._interpretation else 0),
+            "amount": round(self.ledger.amount + float(
+                (self._interpretation.amount or 0.0) if self._interpretation else 0.0), 6),
+            "currency": "USD",
+        }
+
+    def _fail(self, state: ReasoningState, code: str) -> ReasoningOutcome:
+        report = compose_mod.empty_coverage(
+            video_ids=[self.video_id], duration_s=max(0.0, self.duration),
+            index_version=self._index_version or "none")
+        state.coverage = None
+        state.termination = self._termination("failed", 0, code)
+        state.cost = self._cost()
+        state.degradations = [{"code": "capability_unavailable", "reason": code,
+                               "step": "locate"}]
+        answer = compose_mod.compose(
+            level="A2", question=self.question, question_type=self.plan.question_type,
+            interpretation=None,
+            assessment=assess_mod.AssessResult(
+                sufficient=False, reason=code,
+                note=localized(f"无法开始取证：{code}", f"Cannot start: {code}")),
+            coverage_report=report, observations=[], termination=state.termination,
+            degradation_codes=[code], lang=self.lang)
+        return ReasoningOutcome(answer=answer, state=state, observations=[],
+                                degradations=state.degradations)
+
+
+def run_reasoning(*, db: Database | None, tenant_id: str, user_id: str,
+                  video: dict, question: str, run_id: str,
+                  index: IndexPort | None = None, vision: VisionPort | None = None,
+                  memory: MemoryPort | None = None,
+                  interpreter: InterpreterPort | None = None,
+                  question_type: str = "", lang: str = "zh",
+                  conversation_id: str = "", task_id: str = "",
+                  prior_scanned: list[dict] | None = None,
+                  prior_claim_id: str = "",
+                  prior_refuted: list[dict] | None = None,
+                  max_cost_usd: float | None = None,
+                  budget: ReasoningBudget | None = None,
+                  pack_events: list[str] | None = None) -> ReasoningOutcome:
+    """便捷入口：构造问题计划并执行一次深推理。"""
+    from .question import build_question_plan
+
+    plan = build_question_plan(question, question_type=question_type, deep=True)
+    controller = ReasoningController(
+        db=db, tenant_id=tenant_id, user_id=user_id, video=video, question=question,
+        plan=plan, run_id=run_id, index=index, vision=vision, memory=memory,
+        interpreter=interpreter, lang=lang, conversation_id=conversation_id,
+        task_id=task_id, prior_scanned=prior_scanned, prior_claim_id=prior_claim_id,
+        prior_refuted=prior_refuted, max_cost_usd=max_cost_usd, budget=budget,
+        pack_events=pack_events)
+    return controller.run()

@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/reasoning-trace.schema.json",
+  "title": "ReasoningTrace（一次深推理的取证轨迹）",
+  "description": "记录每一轮看了哪里、为什么、花了多少、新增什么证据；终止原因与覆盖必须可见。",
+  "type": "object",
+  "required": [
+    "run_id",
+    "tenant_id",
+    "user_id",
+    "question_type",
+    "question",
+    "slots",
+    "rounds",
+    "coverage",
+    "termination",
+    "cost",
+    "versions",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^run_[A-Za-z0-9]+$"
+    },
+    "tenant_id": {"type": "string", "minLength": 1},
+    "user_id": {"type": "string", "minLength": 1},
+    "conversation_id": {"type": "string"},
+    "question_type": {
+      "type": "string",
+      "enum": ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "slots": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/slot"}
+    },
+    "rounds": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/round"}
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    },
+    "termination": {
+      "$ref": "#/$defs/termination"
+    },
+    "cost": {
+      "$ref": "#/$defs/cost"
+    },
+    "versions": {
+      "type": "object",
+      "required": ["segment_index", "prompt", "model"],
+      "additionalProperties": false,
+      "properties": {
+        "segment_index": {"type": "string"},
+        "encoder": {"type": "string"},
+        "prompt": {"type": "string"},
+        "model": {"type": "string"},
+        "pack": {"type": "string"}
+      }
+    },
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "slot": {
+      "type": "object",
+      "required": ["slot_id", "type", "target", "status", "evidence_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "slot_id": {"type": "string", "pattern": "^slot_[A-Za-z0-9]+$"},
+        "type": {
+          "type": "string",
+          "enum": ["entity", "event", "time", "attribute", "relation", "counter_evidence"]
+        },
+        "target": {"$ref": "#/$defs/localizedText"},
+        "status": {
+          "type": "string",
+          "enum": ["open", "filled", "insufficient", "contradicted"]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^obs_[A-Za-z0-9]+$"}
+        },
+        "note": {"$ref": "#/$defs/localizedText"}
+      }
+    },
+    "round": {
+      "type": "object",
+      "required": [
+        "round_index",
+        "action",
+        "candidate_windows",
+        "frames_observed",
+        "vision_calls",
+        "observation_ids",
+        "latency_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "round_index": {"type": "integer", "minimum": 0},
+        "action": {
+          "type": "string",
+          "enum": ["locate", "observe", "link", "assess"]
+        },
+        "candidate_windows": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/range"}
+        },
+        "frames_observed": {"type": "integer", "minimum": 0},
+        "vision_calls": {"type": "integer", "minimum": 0},
+        "observation_ids": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^obs_[A-Za-z0-9]+$"}
+        },
+        "slot_filled": {"type": "integer", "minimum": 0},
+        "slot_total": {"type": "integer", "minimum": 0},
+        "latency_ms": {"type": "number", "minimum": 0},
+        "note": {"$ref": "#/$defs/localizedText"}
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": ["start_s", "end_s", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "minimum": 0},
+        "mode": {"type": "string", "enum": ["fine", "index_only"]}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "level",
+        "watched_frames",
+        "scanned_ranges",
+        "unscanned_ranges",
+        "sampling",
+        "index_version",
+        "sufficient",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {"type": "string", "enum": ["A1", "A2", "A3", "A4", "deep"]},
+        "watched_frames": {"type": "integer", "minimum": 0},
+        "scanned_ranges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/range"}
+        },
+        "unscanned_ranges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/range"}
+        },
+        "sampling": {
+          "type": "object",
+          "required": ["method"],
+          "additionalProperties": false,
+          "properties": {
+            "method": {"type": "string", "minLength": 1},
+            "fps": {"type": "number", "minimum": 0},
+            "max_frames": {"type": "integer", "minimum": 0}
+          }
+        },
+        "index_version": {"type": "string", "minLength": 1},
+        "sufficient": {"type": "boolean"},
+        "notes": {"$ref": "#/$defs/localizedText"}
+      }
+    },
+    "termination": {
+      "type": "object",
+      "required": ["reason", "round", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": ["sufficient", "budget", "low_gain", "oscillation", "failed", "cancelled"]
+        },
+        "round": {"type": "integer", "minimum": 0},
+        "note": {"$ref": "#/$defs/localizedText"}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": ["calls", "input_tokens", "output_tokens", "amount", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "calls": {"type": "integer", "minimum": 0},
+        "input_tokens": {"type": "integer", "minimum": 0},
+        "output_tokens": {"type": "integer", "minimum": 0},
+        "amount": {"type": "number", "minimum": 0},
+        "currency": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "baseline_id": "agent_frozen_v0",
+  "created_at": "2026-10-23T10:49:20+00:00",
+  "sources": {
+    "gt_v2": {
+      "path": "eval/seed/gt_v2.yaml",
+      "sha256": "7f205f4348ad23f831da2cb365cb41dfa6ab2f9d763c70d7f73c1d1065f00b4f",
+      "videos": 5
+    },
+    "queries": {}
+  },
+  "seed_videos": [
+    {
+      "file": "car_into_truck_hood.mp4",
+      "alias": "accident_truck_hood",
+      "events": 1
+    },
+    {
+      "file": "motorcycle_into_van.mp4",
+      "alias": "accident_motorcycle",
+      "events": 1
+    },
+    {
+      "file": "van_lane_change_rear_end.mp4",
+      "alias": "accident_van_lane",
+      "events": 1
+    },
+    {
+      "file": "jilin_tonghua_rear_end.mp4",
+      "alias": "accident_jilin",
+      "events": 2
+    },
+    {
+      "file": "highway_multicar_pileup.mp4",
+      "alias": "accident_highway_pileup",
+      "events": 0
+    }
+  ],
+  "coverage": {
+    "simple_questions": 0,
+    "search_queries": 0,
+    "golden_paths": 0,
+    "required_sc005_queries": 100,
+    "required_sc015_golden_paths": 20
+  },
+  "sufficient": {
+    "SC-005": false,
+    "SC-015": false,
+    "SC-016": false
+  },
+  "note": {
+    "zh": "gt_v2 的 5 段种子只够做回归对照，不能单独证明检索召回/任务成功率/证据覆盖达标；缺项见 coverage。",
+    "en": "The five gt_v2 seeds are enough for regression comparison only; they cannot alone prove recall/task-success/coverage. See coverage for missing sets."
+  },
+  "performance": {
+    "status": "measured_local",
+    "iterations": 8,
+    "paths": {
+      "a0_chat": {
+        "n": 8,
+        "p50_ms": 6.51,
+        "p95_ms": 7.138
+      },
+      "a3_plan_preview": {
+        "n": 8,
+        "p50_ms": 1.11,
+        "p95_ms": 3.648
+      },
+      "capability_list": {
+        "n": 8,
+        "p50_ms": 0.1,
+        "p95_ms": 0.214
+      },
+      "event_v4_roundtrip_10": {
+        "n": 5,
+        "p50_ms": 0.16,
+        "p95_ms": 0.39
+      }
+    },
+    "cost": {
+      "model_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "amount_usd": 0.0
+    },
+    "model_paths": {
+      "status": "not_measured",
+      "reason": {
+        "zh": "A2 视觉调用与 A3 真实分析需要模型网关凭证；本机基线不发起计费调用。",
+        "en": "A2 vision and real A3 need gateway credentials; this local baseline makes no billable calls."
+      }
+    },
+    "targets": {
+      "A0_p95_s": 10,
+      "A1_p95_s": 10,
+      "A2_p95_s": 30,
+      "A3_plan_preview_p95_s": 5
+    },
+    "target_check": {
+      "A0": true,
+      "A3_plan_preview": true
+    },
+    "note": {
+      "zh": "本地确定性路径已测；模型路径（A2/A3）未测。",
+      "en": "Local deterministic paths measured; model paths (A2/A3) not measured."
+    }
+  }
+}

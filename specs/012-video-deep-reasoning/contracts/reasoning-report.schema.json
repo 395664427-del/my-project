@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/reasoning-report.schema.json",
+  "title": "ReasoningReport v1（由已验证回答派生的可复核报告）",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "report_id",
+    "report_version",
+    "supersedes_report_version",
+    "run_id",
+    "plan_version",
+    "source_answer_version",
+    "template_id",
+    "template_version",
+    "pack_id",
+    "verification_status",
+    "exploratory",
+    "title",
+    "sections",
+    "statements",
+    "coverage_notes",
+    "limitations",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "reasoning.report@1"},
+    "report_id": {"type": "string", "minLength": 1},
+    "report_version": {"type": "integer", "minimum": 1},
+    "supersedes_report_version": {"type": ["integer", "null"], "minimum": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "plan_version": {"type": "string", "minLength": 1},
+    "source_answer_version": {"type": "integer", "minimum": 1},
+    "template_id": {"type": "string", "minLength": 1},
+    "template_version": {"type": "string", "minLength": 1},
+    "pack_id": {"type": ["string", "null"], "minLength": 1},
+    "verification_status": {
+      "type": "string",
+      "enum": ["unverified", "partially_verified", "verified", "insufficient", "contradicted"]
+    },
+    "exploratory": {"type": "boolean"},
+    "title": {"$ref": "#/$defs/localizedText"},
+    "sections": {
+      "type": "array",
+      "minItems": 4,
+      "items": {"$ref": "#/$defs/reportSection"}
+    },
+    "statements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/reportStatement"}
+    },
+    "coverage_notes": {"$ref": "#/$defs/localizedText"},
+    "limitations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/localizedText"}
+    },
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"required": ["report_version"], "properties": {"report_version": {"const": 1}}},
+      "then": {"properties": {"supersedes_report_version": {"const": null}}}
+    },
+    {
+      "if": {"required": ["report_version"], "properties": {"report_version": {"minimum": 2}}},
+      "then": {"properties": {"supersedes_report_version": {"type": "integer", "minimum": 1}}}
+    }
+  ],
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "reportSection": {
+      "type": "object",
+      "required": ["section_id", "kind", "title", "statement_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "section_id": {"type": "string", "minLength": 1},
+        "kind": {
+          "type": "string",
+          "enum": ["executive_summary", "timeline", "evidence", "analysis", "alternatives", "limitations", "recommendations", "appendix", "other"]
+        },
+        "title": {"$ref": "#/$defs/localizedText"},
+        "statement_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "reportStatement": {
+      "type": "object",
+      "required": ["statement_id", "section_id", "text", "mode", "claim_ids", "citation_ids", "artifact_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "statement_id": {"type": "string", "minLength": 1},
+        "section_id": {"type": "string", "minLength": 1},
+        "text": {"$ref": "#/$defs/localizedText"},
+        "mode": {"type": "string", "enum": ["observed", "inferred", "refuted", "unknown", "recommendation"]},
+        "claim_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "citation_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "artifact_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "仅引用同源 EvidenceArtifact；不得替代 observed/inferred/refuted 所需的 Claim/Citation。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {"required": ["mode"], "properties": {"mode": {"enum": ["observed", "inferred", "refuted"]}}},
+          "then": {
+            "properties": {
+              "claim_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+              "citation_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

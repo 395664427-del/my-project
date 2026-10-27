@@ -38,8 +38,13 @@ class PromptTemplate:
         measurement_summary: str = "",
         prior_verdict: str = "",
         fps: float = 0.0,
+        **extra: str,
     ) -> str:
-        """渲染模板。占位符缺失时保留原文（便于发现未注入的位）。"""
+        """渲染模板。占位符缺失时保留原文（便于发现未注入的位）。
+
+        `extra` 让新提示词（如 v-hazard）注入候选摘要/允许类型，而不必为每个
+        场景给 registry 增加具名参数；占位符统一写成 `{key}`。
+        """
         text = self.body
         repl = {
             "{duration}": f"{duration:.0f}",
@@ -49,6 +54,8 @@ class PromptTemplate:
             "{measurement_summary}": measurement_summary or "（无测量摘要）",
             "{prior_verdict}": prior_verdict or "（无此前结论）",
         }
+        for key, value in extra.items():
+            repl[f"{{{key}}}"] = value
         for key, value in repl.items():
             text = text.replace(key, value)
         return text
@@ -88,9 +95,9 @@ class PromptRegistry:
 
 def build_default_registry() -> PromptRegistry:
     """装配全部内置提示词版本。"""
-    from .versions import v_gap, v_sweep, v_track, v_verify
+    from .versions import v_adjudicate, v_gap, v_hazard, v_sweep, v_track, v_verify
 
     reg = PromptRegistry()
-    for mod in (v_sweep, v_gap, v_track, v_verify):
+    for mod in (v_sweep, v_gap, v_track, v_verify, v_hazard, v_adjudicate):
         reg.register(mod.TEMPLATE)
     return reg

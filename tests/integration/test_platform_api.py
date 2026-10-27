@@ -47,7 +47,7 @@ def settings(tmp_path: Path) -> PlatformSettings:
 def client(settings: PlatformSettings, monkeypatch):
     # 默认不联网：自由对话一律按"没有可用模型"处理（确定性上传引导）。
     # 需要验证真实对话路径的用例自己再 monkeypatch `assistant.answer`。
-    from panoptes.platform import assistant
+    from panoptes.agent import assistant
 
     def _no_model(*args, **kwargs):
         return assistant.Reply(ok=False, reason="no_model")
@@ -291,6 +291,24 @@ def test_scan_task_end_to_end(client: TestClient, tmp_path: Path):
     listed = client.get("/api/tasks", headers=H).json()["tasks"]
     assert [t["id"] for t in listed] == [task["id"]]
     assert listed[0]["platform"]["status"] == "succeeded"
+
+
+def test_task_report_language_follows_user_instruction(client: TestClient, tmp_path: Path):
+    """用户指令语言决定产物语言，界面语言只作回退。"""
+    login(client, *ADMIN)
+    video = upload(client, make_video(tmp_path / "lang.mp4"))
+    cases = [
+        ("检查有没有车辆逆行", "en", "zh"),
+        ("Look for a wrong-way vehicle", "zh", "en"),
+    ]
+    for concern, ui_lang, expected in cases:
+        submitted = client.post("/api/tasks?lang=" + ui_lang, headers=H, json={
+            "video_id": video["id"], "mode": "scan", "concern": concern,
+        })
+        assert submitted.status_code == 202, submitted.text
+        detail = wait_task(client, submitted.json()["task"]["id"])
+        assert detail["platform"]["status"] == "succeeded", detail["platform"]["error"]
+        assert detail["pkg"]["lang"] == expected
 
 
 def test_upload_rejects_unreadable_and_does_not_register(client: TestClient, tmp_path: Path):
@@ -1044,7 +1062,7 @@ def test_conversations_ask_and_ownership(client: TestClient):
 
 def test_chat_reply_uses_model_and_keeps_actions_deterministic(client: TestClient, monkeypatch):
     """自由提问走模型；分析指令在没有视频时仍给上传引导，不假装开始分析。"""
-    from panoptes.platform import assistant
+    from panoptes.agent import assistant
 
     login(client, *ADMIN)
     calls = []
@@ -1337,6 +1355,42 @@ def test_conversation_turn_expands_pipeline_cards(client: TestClient, settings: 
     assert d["conversation"]["title"] == "检查有没有异常"
 
 
+def test_chat_statistics_creates_a_linked_agent_run(client: TestClient,
+                                                   settings: PlatformSettings,
+                                                   tmp_path: Path):
+    """对话页发起的统计任务必须留下可反查的 Agent 运行记录。
+
+    2026-10-26 用户实测：新跑的统计任务报告页仍显示"该任务没有 Agent 运行记录"——
+    统计/监测入口直接建任务、从不写运行记录，报告页按 task_id 反查永远 404。
+    """
+    login(client, *ADMIN)
+    video = upload(client, make_video(tmp_path / "stats_chat.mp4", 1.0), "stats_chat.mp4")
+    cid = client.post("/api/conversations", headers=H, json={}).json()["conversation"]["id"]
+    # 界面走的是 /api/agent/chat（chat.js 的 agentChat），不是旧版 conversations/messages
+    r = client.post("/api/agent/chat", headers=H, json={
+        "text": "统计车流人流", "video_ids": [video["id"]],
+        "conversation_id": cid, "mode": "statistics"})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    tid = body["task_id"]
+    cid = body["conversation"]["id"]
+    assert tid and body.get("run_id", "").startswith("run_")
+
+    record = client.get(f"/api/agent/tasks/{tid}/run", headers=H)
+    assert record.status_code == 200, record.text
+    run = record.json()["run"]
+    assert run["task_id"] == tid and run["conversation_id"] == cid
+    assert run["plan"]["execution"] == "deterministic_pipeline"
+    assert run["plan"]["recipe_id"] == "flow_stats.ledger.v1"
+    assert [st["step_id"] for st in run["steps"]] == ["submit", "await", "answer"]
+
+    # 任务落终态后，记录必须跟着收尾（成功或失败都行；这里验的是"不再挂着 running"）
+    wait_task(client, tid)
+    fresh = client.get(f"/api/agent/tasks/{tid}/run", headers=H).json()["run"]
+    assert fresh["plan"]["status"] in ("completed", "failed"), fresh["plan"]["status"]
+    assert all(st["status"] != "pending" for st in fresh["steps"]), fresh["steps"]
+
+
 def _insert_running_task(client: TestClient, *, video_id: str) -> str:
     """直接插一条运行中的任务（绕过队列，避免后台 runner 在测试里真的启动引擎）。"""
     from panoptes.platform.db import now_iso
@@ -1354,6 +1408,94 @@ def _insert_running_task(client: TestClient, *, video_id: str) -> str:
              "analyze", "", "traffic", "normal", "zh", "running", ts, ts),
         )
     return task_id
+
+
+def _insert_flow_task(client: TestClient, *, video_id: str, mode: str,
+                      status: str = "succeeded") -> str:
+    """插一条统计/监测任务（不走引擎：这里要验的是**渲染口径**，不是管线本身）。"""
+    from panoptes.platform.db import now_iso
+
+    session = client.get("/api/auth/session", headers=H).json()
+    task_id = f"task_{mode}_flow"
+    ts = now_iso()
+    with client.app.state.db.tx() as cur:
+        cur.execute(
+            "INSERT INTO tasks (id, tenant_id, user_id, video_id, mode, concern, pack, strictness,"
+            " lang, status, model_source, model_label, model_fast, model_strong,"
+            " model_profile_id, created_at, started_at, ended_at, exit_code)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,'system','test','m-fast','m-strong','',?,?,?,0)",
+            (task_id, session["tenant"]["id"], session["user"]["id"], video_id,
+             mode, "", "traffic", "normal", "zh", status, ts, ts, ts),
+        )
+    return task_id
+
+
+def _write_flow_artifacts(settings: PlatformSettings, task_id: str, *, provenance: str,
+                          summary: dict) -> None:
+    """写一份**旧版形态**的进度文件（每阶段只有 running、没有终态）+ 产物。"""
+    settings.progress_dir.mkdir(parents=True, exist_ok=True)
+    records = [
+        {"stage": "scan", "state": "running", "ts": 1.0, "note": ""},
+        {"stage": "ledger", "state": "running", "ts": 5.0, "note": ""},
+        {"stage": "crops", "state": "running", "ts": 6.0, "note": ""},
+        {"stage": "report", "state": "running", "ts": 8.0, "note": ""},
+        {"stage": "end", "state": "done", "ts": 9.0, "note": "done"},
+    ]
+    (settings.progress_dir / f"{task_id}.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    run_root = settings.runs_dir / task_id
+    run_root.mkdir(parents=True, exist_ok=True)
+    (run_root / "player_package.json").write_text(json.dumps({
+        "scenario_pack": "flow_stats", "lang": "zh", "events": [], "windows": [], "spikes": [],
+        "video": {"uri": "clip.mp4", "duration_s": 60.0, "fps": 25.0, "width": 1280,
+                  "height": 720, "n_frames": 1500},
+        "budget": {"calls": 0, "calls_budget": 0, "input_tokens": 0, "token_budget": 0},
+        "stub_generated": False, "provenance": provenance, "layers": {},
+    }, ensure_ascii=False), encoding="utf-8")
+    (run_root / "run_log.json").write_text(json.dumps({"summary": summary}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode,provenance,summary_key", [
+    ("statistics", "statistics; deterministic ledger; no P0-P6 pipeline stages", "vehicle_count"),
+    ("monitoring", "monitoring; deterministic zone events; no P0-P6 pipeline stages", "events"),
+])
+def test_flow_task_stages_use_ledger_pipeline(client: TestClient, settings: PlatformSettings,
+                                              tmp_path: Path, mode: str, provenance: str,
+                                              summary_key: str):
+    """统计/监测任务的阶段必须来自台账管线，且跑完的旧任务不再"进行中"。
+
+    2026-10-26 用户实测：371 辆车的统计任务已经"结束 完成"，界面阶段条却全停在 running，
+    并把 P2–P6 画成"待执行的模型阶段"（它们在这条管线上根本不存在）。
+    """
+    login(client, *ADMIN)
+    video = upload(client, make_video(tmp_path / f"{mode}.mp4", 1.0), f"{mode}.mp4")
+    tid = _insert_flow_task(client, video_id=video["id"], mode=mode)
+    _write_flow_artifacts(settings, tid, provenance=provenance,
+                          summary={summary_key: 371, "stopped_count": 3, "min_stop_s": 3})
+
+    detail = client.get(f"/api/tasks/{tid}", headers=H).json()
+    stages = detail["summary"]["stages"]
+    assert [k for k in stages] == ["scan", "ledger", "crops", "report", "hud"], \
+        "台账管线阶段集合：不得退回 P0–P6"
+    assert "P0" not in stages and "P6" not in stages
+    for key in ("scan", "ledger", "crops", "report"):
+        assert stages[key]["state"] == "done", key
+        assert stages[key]["duration_s"] is not None, key
+    # 本次没请求 HUD 渲染：已收尾的任务里只能是 skipped，不能是 running/pending
+    assert stages["hud"]["state"] == "skipped"
+    assert detail["platform"]["mode"] == mode
+
+    from panoptes.platform import conversations, repo
+    db = client.app.state.db
+    row = repo.get_task(db, session_tenant(client), tid)
+    card = conversations.pipeline_card(db, settings, row, "zh")
+    assert [s["key"] for s in card["stages"]] == ["scan", "ledger", "crops", "report", "hud"]
+    assert card["percent"] == 100, f"四个阶段 done + hud skipped → 全完成：{card['stages']}"
+    assert card["mode"] == mode
+
+
+def session_tenant(client: TestClient) -> str:
+    return client.get("/api/auth/session", headers=H).json()["tenant"]["id"]
 
 
 def test_progress_query_reports_running_state_and_never_returns_null_cards(
@@ -1448,6 +1590,36 @@ def test_context_summary_with_no_events_has_no_null_card(client: TestClient, set
     cards = reply["payload"]["cards"]
     assert cards and all(isinstance(c, dict) for c in cards)
     assert any(c["type"] == "pipeline" and c["status"] == "succeeded" for c in cards)
+    # 扫描任务没有六章报告：不能发一个把用户带到空页面的报告入口
+    assert not any(c["type"] == "report" for c in cards)
+
+
+def test_context_summary_includes_direct_report_entry(client: TestClient, settings: PlatformSettings):
+    """分析完成后，对话里必须能直接打开报告，而不是让用户再回历史记录里找。"""
+    login(client, *ADMIN)
+    session = client.get("/api/auth/session", headers=H).json()
+    seeded = _seed_package(settings, client.app.state.db,
+                           session["tenant"]["id"], session["user"]["id"],
+                           task_id="task_seed_report_entry")
+    tid = seeded["task_id"]
+    cid = client.post("/api/conversations", headers=H, json={}).json()["conversation"]["id"]
+
+    r = client.post(f"/api/conversations/{cid}/messages", headers=H,
+                    json={"text": "总结一下", "context": {"task_id": tid}})
+    assert r.status_code == 201, r.text
+    reply = next(m for m in r.json()["messages"] if m["role"] == "assistant")
+    cards = reply["payload"]["cards"]
+
+    report = next((c for c in cards if c["type"] == "report"), None)
+    assert report, f"缺少报告入口卡：{[c.get('type') for c in cards]}"
+    assert report["task_id"] == tid
+    assert report["href"] == f"report.html?id={tid}"
+    assert report["report_langs"] == ["zh"]
+    assert report["workbench_href"] == f"analysis.html?id={tid}"
+
+    pipeline = next(c for c in cards if c["type"] == "pipeline")
+    assert pipeline["report_ready"] is True
+    assert pipeline["report_href"] == f"report.html?id={tid}"
 
 
 def test_events_disposition_report_append_and_export(client: TestClient, settings: PlatformSettings):

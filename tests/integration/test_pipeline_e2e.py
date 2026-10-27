@@ -60,6 +60,12 @@ def test_end_to_end_skeleton(synthetic_video, tmp_path):
     assert log["first_model_call_offset_s"] <= 0, "首次模型调用早于 L0 完成（违反宪法 II）"
     assert log["l0"]["seconds"] >= 0.0
 
+    # --- SC-015 强 L0 突变覆盖审计 ---
+    audit = log["l0"].get("spike_audit")
+    assert audit, "run_log.l0 必须记录 spike_audit"
+    assert audit["coverage_after_repair"] == 1.0, audit
+    assert audit["repaired"] <= audit["uncovered_before_repair"], audit
+
     # --- SC-005 对照窗与假阳率基线 ---
     assert log["control"]["false_positive_baseline"] >= 0.0
     control = result.report.control
@@ -95,6 +101,10 @@ def test_end_to_end_skeleton(synthetic_video, tmp_path):
         ("human_review", "人工复核建议", ""),
     ]:
         assert zh in md, f"报告缺少章节：{zh}"
+    # 结论必须说清"是什么"，并列出检查范围/未检出，而不是只写"险情"
+    assert "明确结论" in md
+    assert "检查范围" in md
+    assert "未检出" in md
     # 提示词版本必须记录（宪法 VI）
     assert "v-sweep@1.0" in md and "v-gap@1.1" in md
     # 对照窗数量必须与事实一致（防"报告写了 0 个阴性对照窗"这类假话回归）

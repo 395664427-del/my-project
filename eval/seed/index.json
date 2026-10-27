@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "datasets": [
+    {
+      "id": "gt_v2",
+      "path": "eval/seed/gt_v2.yaml",
+      "status": "readonly",
+      "note": "历史种子 GT；008 不改写，只追加 gt_v3"
+    },
+    {
+      "id": "gt_v3",
+      "path": "eval/seed/gt_v3.yaml",
+      "status": "active",
+      "note": "scene_type/camera_mode/visibility/hard_negative/parties/measurement_contact；白车段硬负样本与 gt_v2 的冲突已记录"
+    }
+  ]
+}

@@ -12,13 +12,13 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
-from panoptes.platform.harness.budget import BudgetExceeded, HarnessBudget  # noqa: E402
-from panoptes.platform.harness.context import (ContextWindow, SessionKey,  # noqa: E402
-                                               SessionStore)
-from panoptes.platform.harness.policy import (PolicyContext, PolicyDenied,  # noqa: E402
-                                              ToolPolicy)
-from panoptes.platform.harness.registry import REGISTRY  # noqa: E402
-from panoptes.platform.harness.specs import ToolSpec  # noqa: E402
+from panoptes.agent.harness.budget import BudgetExceeded, HarnessBudget  # noqa: E402
+from panoptes.agent.harness.context import (ContextWindow, SessionKey,  # noqa: E402
+                                            SessionStore)
+from panoptes.agent.harness.policy import (PolicyContext, PolicyDenied,  # noqa: E402
+                                           ToolPolicy)
+from panoptes.agent.harness.registry import REGISTRY  # noqa: E402
+from panoptes.agent.harness.specs import ToolSpec  # noqa: E402
 
 CTX = PolicyContext(tenant_id="t1", user_id="u1")
 

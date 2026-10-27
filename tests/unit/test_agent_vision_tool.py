@@ -9,7 +9,7 @@ from types import SimpleNamespace
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
-from panoptes.platform import agent_runtime  # noqa: E402
+from panoptes.agent import agent_runtime  # noqa: E402
 
 
 def _scope():

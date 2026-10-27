@@ -1,0 +1,687 @@
+schema_version: '1.0'
+benchmark_id: traffic_quality_v1
+gt_version: gt_v3
+description: Structural fixture manifest for spec 008. 60 cases derived from 5 seed
+  clips; only 2 scene/camera strata are represented. Production gating requires 60
+  independent clips across 6 strata. Hard negatives include the white-van segment
+  designated by spec 008 (GT conflict documented in gt_v3).
+strata:
+- scene_type: intersection
+  camera_mode: fixed
+  target_cases: 10
+- scene_type: highway
+  camera_mode: fixed
+  target_cases: 10
+- scene_type: other
+  camera_mode: dashcam
+  target_cases: 10
+- scene_type: other
+  camera_mode: ptz
+  target_cases: 10
+- scene_type: tunnel
+  camera_mode: fixed
+  target_cases: 10
+- scene_type: intersection
+  camera_mode: fixed
+  target_cases: 10
+cases:
+- case_id: motorcycle_into_van_c01
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c02
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c03
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c04
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c05
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c06
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c07
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c08
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c09
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: motorcycle_into_van_c10
+  video_uri: eval/videos/motorcycle_into_van.mp4
+  video_sha256: 06c80cddb349497053060240ff00cb23101a88a7d916e5180414c566abf64807
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: motorcycle_into_van
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c01
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c02
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c03
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c04
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c05
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c06
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c07
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c08
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c09
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: car_into_truck_hood_c10
+  video_uri: eval/videos/car_into_truck_hood.mp4
+  video_sha256: ddc6ab5b4a8cc53fc946169f745cf844211e98a101b3b39fd26aeb028b586af7
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: false
+  gt_ref: car_into_truck_hood
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c01
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c02
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c03
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c04
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c05
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c06
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c07
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c08
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c09
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: jilin_tonghua_rear_end_c10
+  video_uri: eval/videos/jilin_tonghua_rear_end.mp4
+  video_sha256: fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: occlusion
+  hard_negative: false
+  gt_ref: jilin_tonghua_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c01
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c02
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c03
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c04
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c05
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c06
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c07
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c08
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c09
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c10
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c11
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c12
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c13
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c14
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: van_lane_change_rear_end_c15
+  video_uri: eval/videos/van_lane_change_rear_end.mp4
+  video_sha256: 6f0b74dacd54328d3c5d4d32b24495f9268e609ce7096fcf2ce5ac929de89a96
+  scene_type: intersection
+  camera_mode: fixed
+  visibility: glare
+  hard_negative: true
+  gt_ref: van_lane_change_rear_end
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c01
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c02
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c03
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c04
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c05
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c06
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c07
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c08
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c09
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c10
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c11
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c12
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c13
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c14
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'
+- case_id: highway_multicar_pileup_c15
+  video_uri: eval/videos/highway_multicar_pileup.mp4
+  video_sha256: 14848f68fc5d48e2bf4c8bd881f91beae367449d0516172bb7983e247ee71571
+  scene_type: highway
+  camera_mode: fixed
+  visibility: clear
+  hard_negative: true
+  gt_ref: highway_multicar_pileup
+  notes:
+  - 'fixture-derived case: the seed corpus has fewer than 60 independent clips; replace
+    before production gating.'

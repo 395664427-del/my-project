@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/capability.schema.json",
+  "title": "CapabilityDescriptor（能力描述）",
+  "$comment": "统一描述大模型、VLM、embedding、检测、跟踪、CV、检索、OCR/ASR、传感器与动作。quality 未评测必须 status=unknown，不得用文字宣称准确率。",
+  "type": "object",
+  "required": [
+    "capability_id",
+    "kind",
+    "display_name",
+    "modalities",
+    "tasks",
+    "deployment",
+    "cost",
+    "latency",
+    "quality",
+    "constraints",
+    "version",
+    "health",
+    "fallback"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "capability_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+    },
+    "kind": {
+      "enum": [
+        "llm",
+        "vlm",
+        "embedding",
+        "detector",
+        "tracker",
+        "cv",
+        "retrieval",
+        "ocr",
+        "asr",
+        "sensor",
+        "action"
+      ]
+    },
+    "display_name": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "modalities": {
+      "type": "object",
+      "required": [
+        "input",
+        "output"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "deployment": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "central",
+          "edge"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gpu": {
+          "type": "boolean"
+        },
+        "cpu_cores": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memory_mb": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": [
+        "kind",
+        "unit",
+        "estimate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "compute",
+            "token",
+            "request",
+            "license",
+            "zero"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "estimate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      }
+    },
+    "latency": {
+      "type": "object",
+      "required": [
+        "p50_ms",
+        "p95_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "p50_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p95_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "measured",
+            "unknown"
+          ]
+        },
+        "benchmark": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sample_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "measured"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "benchmark",
+              "metric",
+              "value",
+              "sample_size"
+            ]
+          }
+        }
+      ]
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "max_resolution": {
+          "type": "string"
+        },
+        "min_object_px": {
+          "type": "number",
+          "minimum": 0
+        },
+        "night": {
+          "enum": [
+            "supported",
+            "degraded",
+            "unsupported",
+            "unknown"
+          ]
+        },
+        "occlusion": {
+          "enum": [
+            "supported",
+            "degraded",
+            "unsupported",
+            "unknown"
+          ]
+        },
+        "notes": {
+          "$ref": "#/$defs/localizedText"
+        }
+      }
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "health": {
+      "enum": [
+        "ready",
+        "degraded",
+        "unavailable",
+        "unknown"
+      ]
+    },
+    "fallback": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "license": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

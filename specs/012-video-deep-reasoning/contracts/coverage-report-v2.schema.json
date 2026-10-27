@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/coverage-report-v2.schema.json",
+  "title": "CoverageReport v2（真实覆盖、证据状态与否定资格）",
+  "description": "范围在应用层规范化后必须互不重叠且并集等于 scope；effective_fps 与 max_gap_s 由真实帧时间计算，不能填写配置目标值。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "scope",
+    "ranges",
+    "gaps",
+    "index_versions",
+    "evidence_status",
+    "negation_eligible",
+    "negation_reason",
+    "notes",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "reasoning.coverage@2"},
+    "scope": {"$ref": "#/$defs/scope"},
+    "ranges": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/range"}
+    },
+    "gaps": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/gap"}
+    },
+    "index_versions": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "evidence_status": {
+      "type": "string",
+      "enum": ["pending", "sufficient", "insufficient", "contradicted"]
+    },
+    "negation_eligible": {"type": "boolean"},
+    "negation_reason": {
+      "type": "string",
+      "enum": [
+        "eligible",
+        "not_applicable",
+        "insufficient_fine_coverage",
+        "sampling_gap",
+        "index_stale",
+        "decode_gap",
+        "model_unavailable",
+        "budget_exhausted",
+        "control_invalid"
+      ]
+    },
+    "notes": {"$ref": "#/$defs/localizedText"},
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["negation_eligible"],
+        "properties": {"negation_eligible": {"const": true}}
+      },
+      "then": {
+        "properties": {"negation_reason": {"const": "eligible"}}
+      }
+    },
+    {
+      "if": {
+        "required": ["negation_eligible"],
+        "properties": {"negation_eligible": {"const": false}}
+      },
+      "then": {
+        "properties": {
+          "negation_reason": {"not": {"const": "eligible"}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": ["video_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "video_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        },
+        "time": {"$ref": "#/$defs/timeRange"}
+      }
+    },
+    "timeRange": {
+      "type": "object",
+      "required": ["start_s", "end_s"],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "exclusiveMinimum": 0},
+        "alignment": {
+          "type": "string",
+          "enum": ["exact", "estimated", "unknown"]
+        },
+        "error_s": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": [
+        "video_id",
+        "start_s",
+        "end_s",
+        "mode",
+        "frame_count",
+        "unique_frame_count",
+        "effective_fps",
+        "max_gap_s",
+        "method",
+        "index_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "video_id": {"type": "string", "minLength": 1},
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "exclusiveMinimum": 0},
+        "mode": {"type": "string", "enum": ["fine", "index_only", "unscanned"]},
+        "frame_count": {"type": "integer", "minimum": 0},
+        "unique_frame_count": {"type": "integer", "minimum": 0},
+        "effective_fps": {"type": "number", "minimum": 0},
+        "max_gap_s": {"type": ["number", "null"], "minimum": 0},
+        "method": {"type": "string", "minLength": 1},
+        "index_version": {"type": "string"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["mode"],
+            "properties": {"mode": {"const": "fine"}}
+          },
+          "then": {
+            "properties": {
+              "frame_count": {"minimum": 1},
+              "unique_frame_count": {"minimum": 1},
+              "effective_fps": {"exclusiveMinimum": 0}
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["mode"],
+            "properties": {"mode": {"enum": ["index_only", "unscanned"]}}
+          },
+          "then": {
+            "properties": {
+              "frame_count": {"const": 0},
+              "unique_frame_count": {"const": 0},
+              "effective_fps": {"const": 0},
+              "max_gap_s": {"const": null}
+            }
+          }
+        }
+      ]
+    },
+    "gap": {
+      "type": "object",
+      "required": ["video_id", "start_s", "end_s", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "video_id": {"type": "string", "minLength": 1},
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "exclusiveMinimum": 0},
+        "reason": {
+          "type": "string",
+          "enum": [
+            "not_indexed",
+            "decode_failed",
+            "not_observed",
+            "stale_index",
+            "budget",
+            "cancelled"
+          ]
+        },
+        "notes": {"$ref": "#/$defs/localizedText"}
+      }
+    }
+  }
+}
