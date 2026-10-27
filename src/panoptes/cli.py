@@ -17,8 +17,20 @@ from pathlib import Path
 
 from .config import RunConfig
 from .i18n import strings as i18n
+from .i18n.langdetect import report_language
 
 EXIT_USAGE = 1
+EXIT_BENCH_GATE = 9
+
+
+def _localized(text: str, lang: str) -> str:
+    """CLI 输出也按语言取双语一侧；报告里的 [[zh]]/[[en]] 标记不能漏到终端。"""
+    try:
+        from .pipeline.report_narrative import localized_text
+
+        return localized_text(text, lang)
+    except Exception:  # noqa: BLE001 - CLI 文本降级不能影响分析结果
+        return text
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -37,7 +49,12 @@ def _build_parser() -> argparse.ArgumentParser:
     a.add_argument("--budget-tokens", type=int, default=None, help="输入 token 上限")
     a.add_argument("--min-call-budget", type=int, default=None, help="短片调用额度下限")
     a.add_argument("--out", default="runs", help="产物目录（默认 runs/）")
-    a.add_argument("--lang", choices=["zh", "en"], default="zh", help="报告语言")
+    a.add_argument(
+        "--lang",
+        choices=["zh", "en"],
+        default=None,
+        help="报告语言；缺省按 --concern 的语言自动判断，再退回 zh",
+    )
     a.add_argument("--strictness", choices=["normal", "strict"], default="normal")
     a.add_argument("--concurrency", type=int, default=None, help="并发调用数（默认 3）")
     a.add_argument("--cache-dir", default=None, help="缓存目录（默认 .eval-cache/）")
@@ -53,11 +70,161 @@ def _build_parser() -> argparse.ArgumentParser:
     a.add_argument("--agent-decisions", choices=["auto", "off"], default="auto",
                    help="Opsis P2 阶段内裁决：auto=有凭证/SDK 时走 harness，失败回退规则；off=强制规则")
     a.add_argument("--pack-overrides", default=None, help="租户级场景包收紧（JSON 文件或内联 JSON）：{enabled_types,thresholds}")
+    # ---- 008 感知链路 ----
+    a.add_argument(
+        "--scene-route", choices=["fixed", "dashcam", "ptz", "drone", "handheld", "unknown"],
+        default=None, help="强制相机模式（默认自动判定：光流+单应内点率）",
+    )
+    a.add_argument("--calibration", default=None, help="地面单应标定 JSON（控制点 ≥4）；缺失时只做像素测量")
+    a.add_argument(
+        "--perception", choices=["auto", "on", "off"], default="auto",
+        help="感知测量：auto=有模型时启用；on=不可用则如实降级；off=旧模板链路",
+    )
+    a.add_argument("--model-manifest", default=None, help="模型清单（默认 var/models/manifest.yaml）")
+    a.add_argument(
+        "--perception-device", choices=["auto", "cpu", "cuda"], default="auto",
+        help="感知推理设备；CUDA 不可用时回退 CPU 并在报告标注",
+    )
+    a.add_argument(
+        "--second-pass", choices=["auto", "on", "off"], default="auto",
+        help="长视频二遍回扫：auto=长档启用；off=单遍（召回可能下降，报告标注）",
+    )
+    a.add_argument(
+        "--roi-adjudication", choices=["auto", "on", "off"], default="auto",
+        help="top-K 候选的 VLM 裁决：auto=有凭证时启用；off=只用本地测量",
+    )
     a.add_argument("--quiet", action="store_true")
+
+    e = sub.add_parser("eval", help="分层评测（spec 008 / 006 口径）")
+    esub = e.add_subparsers(dest="eval_cmd", required=True)
+    b = esub.add_parser("bench", help="跑分层评测清单并执行门禁")
+    b.add_argument(
+        "--manifest", default="eval/bench/traffic_quality_v1/manifest.yaml",
+        help="分层评测清单",
+    )
+    b.add_argument("--gt", default="eval/seed/gt_v3.yaml", help="GT v3 文件")
+    b.add_argument(
+        "--predictions-dir", default=None,
+        help="回放模式：每个 case_id 一个运行产物的目录（零 token）",
+    )
+    b.add_argument("--out", default=None, help="评测产物目录（默认 eval/runs/<时间戳>）")
+    b.add_argument("--allow-cost", action="store_true", help="真实逐段跑分析（产生费用）")
+    b.add_argument("--case", action="append", default=None, help="只跑指定 case_id（可重复）")
+    b.add_argument("--quiet", action="store_true")
+
+    d = esub.add_parser("deep", help="深推理评测（012 dr_v1：答案/时序/引用/覆盖/成本）")
+    d.add_argument("--cases", default="eval/dr_v1.yaml", help="评测题集（默认 eval/dr_v1.yaml）")
+    d.add_argument("--out", default=None, help="输出目录（默认 var/eval/dr_v1/<时间戳>）")
+    d.add_argument("--limit", type=int, default=0, help="只跑前 N 题（0 = 全部）")
+    d.add_argument("--no-loop", action="store_true", help="消融：单次均匀抽帧，不做有界循环")
+    d.add_argument("--no-memory", action="store_true", help="消融：不复用记忆")
+    d.add_argument("--no-l0", action="store_true", help="消融：跳过分段/免费信号定位")
+    d.add_argument("--allow-cost", action="store_true", help="允许真实模型调用（产生费用）")
+    d.add_argument("--json", action="store_true")
+
+    f = esub.add_parser("flow-stats", help="交通流统计评测（013：计数误差/停车 F1/截图可归属率）")
+    zsub = esub.add_parser("zone-intrusion",
+                           help="区域闯入监测评测（014：事件 P/R（±1s）/分区域误报/列车裁决正确率）")
+    zsub.add_argument("--run-dir", required=True, help="监测任务产物目录（含 ledger.json）")
+    zsub.add_argument("--gt", default="specs/014-zone-intrusion/gt/zone_intrusion_gt_v1.json",
+                      help="GT 文件（zone_intrusion_gt_v1 格式）")
+    zsub.add_argument("--tolerance", type=float, default=1.0, help="事件区间对齐容差（秒）")
+    zsub.add_argument("--json", action="store_true", help="输出 JSON")
+    zsub.add_argument("--lang", choices=["zh", "en"], default="zh")
+    f.add_argument("--run-dir", required=True, help="统计任务产物目录（含 report/ledger.json）")
+    f.add_argument("--gt", default="specs/013-vehicle-stop-statistics/gt/flow_stats_gt_v1.json",
+                   help="GT v1 标签文件")
+    f.add_argument("--json", action="store_true")
+
+    ag = sub.add_parser("agent", help="011 统一 Agent：提问/计划/检索/证据/运行记录")
+    asub = ag.add_subparsers(dest="agent_cmd", required=True)
+    aa = asub.add_parser("ask", help="向统一 Agent 提问（A0–A4 由意图选择）")
+    aa.add_argument("text", help="自然语言问题")
+    aa.add_argument("--video-id", action="append", default=None, help="绑定视频 id（可重复）")
+    aa.add_argument("--conversation-id", default="", help="沿用已有会话（多轮约束）")
+    aa.add_argument("--lang", choices=["zh", "en"], default="zh")
+    aa.add_argument("--ladder", choices=["A0", "A1", "A2", "A3", "A4"], default="")
+    aa.add_argument("--deep", action="store_true",
+                    help="强制深推理（分层索引 + 有界取证）；不给定时按意图与问题类型判断")
+    aa.add_argument("--no-deep", action="store_true", help="关闭深推理（单轮观察）")
+    aa.add_argument("--max-cost-usd", type=float, default=None,
+                    help="本次深推理的成本上限（USD）；触顶后如实降级")
+    aa.add_argument("--json", action="store_true", help="输出完整 JSON")
+
+    ap = asub.add_parser("plan", help="只生成深度分析计划（不执行）")
+    ap.add_argument("text", help="自然语言问题")
+    ap.add_argument("--video-id", action="append", default=None)
+    ap.add_argument("--pack", default="", help="领域包 id")
+    ap.add_argument("--lang", choices=["zh", "en"], default="zh")
+    ap.add_argument("--json", action="store_true")
+
+    ac = asub.add_parser("confirm", help="用一次性令牌确认计划")
+    ac.add_argument("plan_id")
+    ac.add_argument("--token", required=True)
+    ac.add_argument("--json", action="store_true")
+
+    asr = asub.add_parser("search", help="检索视频/产物（A1）")
+    asr.add_argument("query")
+    asr.add_argument("--video-id", action="append", default=None)
+    asr.add_argument("--task-id", action="append", default=None)
+    asr.add_argument("--modality", choices=["text", "image", "video"], default="text")
+    asr.add_argument("--top-k", type=int, default=10)
+    asr.add_argument("--lang", choices=["zh", "en"], default="zh")
+    asr.add_argument("--json", action="store_true")
+
+    ast = asub.add_parser("status", help="查看任务状态")
+    ast.add_argument("task_id")
+    ast.add_argument("--follow", action="store_true", help="轮询到终态")
+    ast.add_argument("--json", action="store_true")
+
+    aev = asub.add_parser("evidence", help="列出 Observation")
+    aev.add_argument("--run-id", default="")
+    aev.add_argument("--task-id", default="")
+    aev.add_argument("--video-id", default="")
+    aev.add_argument("--json", action="store_true")
+
+    acl = asub.add_parser("claims", help="列出 Claim")
+    acl.add_argument("--run-id", default="")
+    acl.add_argument("--task-id", default="")
+    acl.add_argument("--state", default="")
+    acl.add_argument("--json", action="store_true")
+
+    arp = asub.add_parser("report", help="打印已有报告")
+    arp.add_argument("task_id")
+    arp.add_argument("--lang", choices=["zh", "en"], default="zh")
+
+    arun = asub.add_parser("run", help="查看运行记录/复现包")
+    arun.add_argument("run_id")
+    arun.add_argument("--json", action="store_true")
+
+    atr = asub.add_parser("trace", help="查看深推理取证轨迹（轮次/覆盖/终止原因）")
+    atr.add_argument("run_id")
+    atr.add_argument("--lang", choices=["zh", "en"], default="zh")
+    atr.add_argument("--json", action="store_true")
+
+    asub.add_parser("capabilities", help="列出真实能力清单（含 unknown 质量声明）")
+    asub.add_parser("packs", help="列出 011 领域包")
+    ar = asub.add_parser("recipes", help="列出声明式 Recipe")
+    ar.add_argument("--pack", default="")
+    av = asub.add_parser("pack", help="领域包操作")
+    vsub = av.add_subparsers(dest="pack_cmd", required=True)
+    avv = vsub.add_parser("validate", help="校验 pack manifest")
+    avv.add_argument("path")
+    aparity = asub.add_parser("parity", help="能力对等矩阵")
+    aparity.add_argument("--json", action="store_true")
+    asub.add_parser("deployment", help="当前部署 profile 与全部声明")
 
     sub.add_parser("packs", help="列出内置场景包")
     sub.add_parser("audit", help="双语缺翻检测（宪法 Principle IV 的可执行证明）")
     sub.add_parser("doctor", help="环境自检：外部依赖、凭证、场景包")
+
+    ix = sub.add_parser("index", help="分层时间索引（012）：整片 → 段 → 窗")
+    ixsub = ix.add_subparsers(dest="index_cmd", required=True)
+    ixs = ixsub.add_parser("segments", help="构建/查看视频的分段索引")
+    ixs.add_argument("--video-id", action="append", default=None, help="只处理指定视频（可重复）")
+    ixs.add_argument("--rebuild", action="store_true", help="删除旧版本分段后重建")
+    ixs.add_argument("--dry-run", action="store_true", help="只计算不写库")
+    ixs.add_argument("--json", action="store_true")
 
     s = sub.add_parser(
         "scan",
@@ -74,6 +241,40 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--pack-overrides", default=None, help="租户级场景包收紧（JSON 文件或内联 JSON）")
     s.add_argument("--quiet", action="store_true")
 
+    st = sub.add_parser(
+        "stats",
+        help="交通流统计（013 flow_stats）：逐车台账 + 双语报告 + 统计 HUD 标注视频",
+    )
+    st.add_argument("video", help="视频文件路径")
+    st.add_argument("--pack", default="flow_stats", help="统计场景包 id（默认 flow_stats）")
+    st.add_argument("--pack-path", default=None, help="自定义场景包文件（YAML/JSON）")
+    st.add_argument("--out", default="runs", help="产物目录（默认 runs/）")
+    st.add_argument("--lang", choices=["zh", "en"], default="zh", help="产物语言")
+    st.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL）")
+    st.add_argument("--no-hud", dest="render_hud", action="store_false",
+                    help="跳过统计 HUD 标注视频渲染（默认渲染）")
+    st.add_argument("--adjudicate", action="store_true",
+                    help="启用大模型对可疑轨迹对的有界裁决（US4；需网关）")
+    st.add_argument("--quiet", action="store_true")
+
+    zn = sub.add_parser(
+        "zone",
+        help="区域闯入监测（014 zone_intrusion）：区域判定 + 事件时间线 + 列车裁决 + 巡检记录",
+    )
+    zn.add_argument("video", help="视频文件路径")
+    zn.add_argument("--pack", default="zone_intrusion", help="监测场景包 id（默认 zone_intrusion）")
+    zn.add_argument("--pack-path", default=None, help="自定义场景包文件（YAML/JSON）")
+    zn.add_argument("--out", default="runs", help="产物目录（默认 runs/）")
+    zn.add_argument("--lang", choices=["zh", "en"], default="zh", help="产物语言")
+    zn.add_argument("--zones-json", default=None,
+                    help="区域定义 JSON 文件：[{\"name\", \"polygon\": [[x,y],...]}]（1280×720 标准系）；缺省用包默认示例区域")
+    zn.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL）")
+    zn.add_argument("--no-hud", dest="render_hud", action="store_false",
+                    help="跳过区域 HUD 标注视频渲染（默认渲染）")
+    zn.add_argument("--adjudicate", action="store_true",
+                    help="启用大模型对候选列车区间的逐区间裁决（US4；需网关）")
+    zn.add_argument("--quiet", action="store_true")
+
     return p
 
 
@@ -85,10 +286,20 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_audit()
     if args.cmd == "doctor":
         return _cmd_doctor()
+    if args.cmd == "eval":
+        return _cmd_eval(args)
+    if args.cmd == "index":
+        return _cmd_index(args)
     if args.cmd == "analyze":
         return _cmd_analyze(args)
     if args.cmd == "scan":
         return _cmd_scan(args)
+    if args.cmd == "stats":
+        return _cmd_stats(args)
+    if args.cmd == "zone":
+        return _cmd_zone(args)
+    if args.cmd == "agent":
+        return _cmd_agent(args)
     return EXIT_USAGE
 
 
@@ -115,7 +326,7 @@ def _cmd_analyze(args) -> int:
 
     cfg = RunConfig(
         out_dir=Path(args.out),
-        lang=args.lang,
+        lang=args.lang or report_language(args.concern, "zh"),
         pack=args.pack,
         concern=args.concern,
         strictness=args.strictness,
@@ -149,6 +360,16 @@ def _cmd_analyze(args) -> int:
         cfg.agent_log_path = Path(args.agent_log)
     cfg.agent_decisions = getattr(args, "agent_decisions", "auto") or "auto"
     cfg.pack_overrides = _load_pack_overrides(args.pack_overrides)
+    # 008：感知链路参数（只改配置；行为接入在 P0/P4/P5）
+    cfg.perception = getattr(args, "perception", "auto") or "auto"
+    cfg.perception_device = getattr(args, "perception_device", "auto") or "auto"
+    cfg.scene_route = getattr(args, "scene_route", None)
+    cfg.second_pass = getattr(args, "second_pass", "auto") or "auto"
+    cfg.roi_adjudication = getattr(args, "roi_adjudication", "auto") or "auto"
+    if getattr(args, "calibration", None):
+        cfg.calibration_path = Path(args.calibration)
+    if getattr(args, "model_manifest", None):
+        cfg.model_manifest = Path(args.model_manifest)
 
     print(f"▶ {i18n.t('cli.analyzing', cfg.lang)}: {args.video}")
     result = run_analysis(args.video, cfg, count_frames=not args.fast_frames)
@@ -157,7 +378,7 @@ def _cmd_analyze(args) -> int:
         if not args.quiet:
             print(f"  · {note}")
     for w in result.warnings:
-        print(f"  ⚠️ {w}", file=sys.stderr)
+        print(f"  ⚠️ {_localized(w, cfg.lang)}", file=sys.stderr)
 
     if result.report is not None:
         r = result.report
@@ -172,7 +393,10 @@ def _cmd_analyze(args) -> int:
             print(f"  {i18n.t('cost.degradations', cfg.lang)}: {len(r.ledger.degradations)} 次"
                   f"（详见报告参数与成本章节）")
         for e in r.reportable_events:
-            print(f"    - {e.event_id} {i18n.event_type_name(e.type.value, cfg.lang)} "
+            label = (e.name_en if cfg.lang == "en" else e.name_zh) or i18n.event_type_name(
+                e.type.value, cfg.lang
+            )
+            print(f"    - {e.event_id} {label} "
                   f"{e.t_start:.1f}-{e.t_end:.1f}s "
                   f"[{i18n.state_name(e.state.value, cfg.lang)}] conf={e.confidence:.2f}")
         for e in r.non_reportable_events:
@@ -194,6 +418,201 @@ def _cmd_analyze(args) -> int:
     if result.error:
         print(f"✘ {result.error}", file=sys.stderr)
     return result.exit_code
+
+
+def _cmd_stats(args) -> int:
+    """交通流统计（013）：确定性台账 + 双语报告 + 统计 HUD 标注视频。"""
+    from .scenario import loader as scenario_loader
+    from .pipeline.stats_pipeline import StatsError, run_statistics
+
+    try:
+        pack = scenario_loader.load(args.pack, path=args.pack_path)
+    except Exception as exc:  # noqa: BLE001 - 场景包错误要如实回到调用方
+        print(f"✘ 场景包加载失败：{exc}", file=sys.stderr)
+        return 2
+    if pack.analysis_mode != "statistics":
+        print(f"✘ 场景包 {pack.id} 不是统计型（analysis_mode={pack.analysis_mode}）",
+              file=sys.stderr)
+        return 2
+
+    print(f"▶ 交通流统计（确定性，零 token）: {args.video}")
+    adjudicator = None
+    if args.adjudicate:
+        from .agent.stats_adjudication import adjudicate
+
+        def adjudicator(*, rows, tracks, crop_dir, lang):
+            model_fn = None
+            try:
+                from .config import RunConfig
+                from .llm.client import LLMClient
+                from .llm.credentials import CredentialError, get_gateway
+
+                cfg = RunConfig(out_dir=Path(args.out), lang=lang)
+                client = LLMClient(get_gateway(), cfg)
+                model = cfg.strong_model
+
+                def model_fn(images, prompt):
+                    return client.call_vision(images, prompt, model=model, max_tokens=200)
+            except (CredentialError, Exception) as exc:  # noqa: BLE001 - 降级留痕
+                print(f"  · 裁决网关不可用（{type(exc).__name__}）：台账照常产出并标注未复核",
+                      file=sys.stderr)
+            return adjudicate(rows=rows, tracks=tracks, model_fn=model_fn,
+                              crop_dir=crop_dir, lang=lang)
+
+    try:
+        result = run_statistics(
+            args.video,
+            out_dir=Path(args.out),
+            pack=pack,
+            lang=args.lang,
+            progress_path=args.progress_file,
+            render_hud=args.render_hud,
+            adjudicator=adjudicator,
+        )
+    except StatsError as exc:
+        from .i18n import strings as i18n
+
+        if exc.code == "model_missing":
+            print(f"✘ {i18n.t('stats.error.model_missing', args.lang, detail=exc.detail)}",
+                  file=sys.stderr)
+        else:
+            print(f"✘ {exc.code}: {exc.detail}", file=sys.stderr)
+        print("#PANOPTES_SUMMARY " + json.dumps(
+            {"cmd": "stats", "exit_code": 2, "error": exc.code, "detail": exc.detail},
+            ensure_ascii=False))
+        return 2
+
+    for note in result.notes:
+        if not args.quiet:
+            print(f"  · {note}")
+    s = result.summary
+    print("✔ 统计完成（零大模型调用）"
+          if args.lang == "zh" else "✔ Statistics finished (zero LLM calls)")
+    print(f"  车辆: {s['vehicle_count']}  停车≥{s['min_stop_s']}s: {s['stopped_count']}"
+          if args.lang == "zh" else
+          f"  vehicles: {s['vehicle_count']}  stopped≥{s['min_stop_s']}s: {s['stopped_count']}")
+    print(f"  报告: {Path(args.out) / 'report.md'}  标注视频: {Path(args.out) / 'video_annotated.mp4'}")
+    print("#PANOPTES_SUMMARY " + json.dumps({
+        "cmd": "stats", "exit_code": 0,
+        "out_dir": str(Path(args.out)),
+        "summary": s,
+        "elapsed_s": round(result.elapsed_s, 1),
+        "calls": 0,
+    }, ensure_ascii=False))
+    return 0
+
+
+def _cmd_zone(args) -> int:
+    """区域闯入监测（014）：区域判定 + 事件时间线 + 列车裁决 + 巡检记录。"""
+    from .pipeline.zone_pipeline import ZoneError, run_zone_monitoring
+    from .scenario import loader as pack_loader
+
+    try:
+        pack = pack_loader.load(args.pack, path=args.pack_path)
+    except Exception as exc:  # noqa: BLE001 - 明确失败
+        print(f"✘ 场景包加载失败：{exc}", file=sys.stderr)
+        return 2
+    if pack.analysis_mode != "monitoring":
+        print(f"✘ 场景包 {pack.id} 不是监测型（analysis_mode={pack.analysis_mode}）",
+              file=sys.stderr)
+        return 2
+
+    zones: list[dict] = []
+    used_default_zones = False
+    if args.zones_json:
+        try:
+            zones = json.loads(Path(args.zones_json).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"✘ --zones-json 读取失败：{exc}", file=sys.stderr)
+            return 2
+        if not isinstance(zones, list) or not zones:
+            print("✘ --zones-json 必须是非空数组", file=sys.stderr)
+            return 2
+    else:
+        # 包默认示例区域（v2 铁路走廊实测值）；报告会声明"未提供区域定义"
+        zones = [{"name": "default_zone",
+                  "polygon": [[940, 480], [1160, 480], [1160, 220], [940, 220]]}]
+        used_default_zones = True
+        print("⚠️ 未提供 --zones-json：使用包默认示例区域（结果仅作演示口径）",
+              file=sys.stderr)
+
+    print(f"▶ 区域闯入监测（确定性，事件时间线）: {args.video}")
+    adjudicator = None
+    if args.adjudicate:
+        from .agent.zone_adjudication import adjudicate_intervals
+
+        def adjudicator(*, intervals, video_path, fps, lang):
+            model_fn = None
+            model = ""
+            try:
+                from .config import RunConfig
+                from .llm.client import LLMClient
+                from .llm.credentials import CredentialError, get_gateway
+
+                cfg = RunConfig(out_dir=Path(args.out), lang=lang)
+                client = LLMClient(get_gateway(), cfg)
+                # 视觉调用必须走 fast 模型（research R5：strong 收图 400）
+                model = cfg.fast_model
+
+                def model_fn(b64, prompt):
+                    return client.call_vision([b64], prompt, model=model, max_tokens=400)
+            except (CredentialError, Exception) as exc:  # noqa: BLE001 - 降级留痕
+                print(f"  · 裁决网关不可用（{type(exc).__name__}）：区间按未复核处理",
+                      file=sys.stderr)
+            out = adjudicate_intervals(
+                intervals, video_path=video_path, fps=fps, lang=lang,
+                model_fn=model_fn,
+                max_intervals=pack.zone.max_adjudication_intervals if pack.zone else 3)
+            out["model"] = model
+            return out
+
+    notes: list[str] = []
+    if used_default_zones:
+        from .i18n import strings as i18n
+
+        notes.append(i18n.t("zone.limit.no_zones", args.lang))
+    try:
+        result = run_zone_monitoring(
+            args.video,
+            zones=zones,
+            out_dir=Path(args.out),
+            pack=pack,
+            lang=args.lang,
+            progress_path=args.progress_file,
+            render_hud=args.render_hud,
+            adjudicator=adjudicator,
+        )
+    except ZoneError as exc:
+        print(f"✘ {exc.code}: {exc.detail}", file=sys.stderr)
+        print("#PANOPTES_SUMMARY " + json.dumps(
+            {"cmd": "zone", "exit_code": 2, "error": exc.code, "detail": exc.detail},
+            ensure_ascii=False))
+        return 2
+
+    for note in result.notes:
+        if not args.quiet:
+            print(f"  · {note}")
+    n_conf = sum(1 for e in result.events if e["train_state"] == "confirmed")
+    n_susp = sum(1 for e in result.events if e["train_state"] == "suspected")
+    max_dwell = max((e["dwell_s"] for e in result.events), default=0.0)
+    print("✔ 监测完成" if args.lang == "zh" else "✔ Monitoring finished")
+    if args.lang == "zh":
+        print(f"  事件: {len(result.events)}（高风险 {n_conf} / 疑似 {n_susp}）  "
+              f"最长滞留: {max_dwell:.1f}s  轨迹: {len(result.tracks)}")
+    else:
+        print(f"  events: {len(result.events)} (high risk {n_conf} / suspected {n_susp})  "
+              f"longest dwell: {max_dwell:.1f}s  tracks: {len(result.tracks)}")
+    print(f"  报告: {Path(args.out) / 'report.md'}  标注视频: {Path(args.out) / 'video_annotated.mp4'}")
+    print("#PANOPTES_SUMMARY " + json.dumps({
+        "cmd": "zone", "exit_code": 0,
+        "out_dir": str(Path(args.out)),
+        "summary": {"events": len(result.events), "train_risk": n_conf,
+                    "train_suspect": n_susp, "max_dwell_s": max_dwell,
+                    "persons": len(result.tracks)},
+        "elapsed_s": round(result.elapsed_s, 1),
+        "calls": result.calls,
+    }, ensure_ascii=False))
+    return 0
 
 
 def _cmd_scan(args) -> int:
@@ -219,7 +638,7 @@ def _cmd_scan(args) -> int:
         if not args.quiet:
             print(f"  · {note}")
     for w in result.warnings:
-        print(f"  ⚠️ {w}", file=sys.stderr)
+        print(f"  ⚠️ {_localized(w, cfg.lang)}", file=sys.stderr)
 
     summary = {
         "cmd": "scan",
@@ -244,6 +663,126 @@ def _cmd_scan(args) -> int:
 
     print("#PANOPTES_SUMMARY " + json.dumps(summary, ensure_ascii=False))
     return result.exit_code
+
+
+def _cmd_eval(args) -> int:
+    if getattr(args, "eval_cmd", "") == "zone-intrusion":
+        from .eval.zone_intrusion import evaluate, evaluate_train_adjudication, load_gt, render_report
+
+        run_dir = Path(args.run_dir)
+        ledger_path = run_dir / "ledger.json"
+        if not ledger_path.is_file():
+            print(f"✘ 找不到 {ledger_path}（监测任务产物需含 ledger.json）", file=sys.stderr)
+            return 2
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        gt = load_gt(args.gt)
+        result = evaluate(ledger.get("events") or [], gt, tolerance_s=args.tolerance)
+        adj = evaluate_train_adjudication(ledger.get("train_intervals") or [], gt)
+        if args.json:
+            print(json.dumps({"events": result, "train": adj}, ensure_ascii=False, indent=1))
+        else:
+            print(render_report(result, adj, args.lang))
+        return 0
+    if getattr(args, "eval_cmd", "") == "flow-stats":
+        from .eval.flow_stats import evaluate, load_gt
+
+        run_dir = Path(args.run_dir)
+        ledger_path = run_dir / "ledger.json"
+        if not ledger_path.is_file():
+            print(f"✘ 找不到 {ledger_path}（统计任务产物需含 ledger.json）", file=sys.stderr)
+            return 2
+        rows = json.loads(ledger_path.read_text(encoding="utf-8"))
+        gt = load_gt(args.gt)
+        result = evaluate(rows, gt, crop_dir=run_dir / "frames")
+        print(json.dumps(result.as_dict(), ensure_ascii=False, indent=1) if args.json
+              else f"计数误差: {result.count_errors}\n"
+                   f"停车段 F1: {result.stop_f1:.3f}（P {result.stop_precision:.3f} / "
+                   f"R {result.stop_recall:.3f}）\n"
+                   f"截图可归属率: {result.crop_attribution_rate}")
+        for n in result.notes:
+            print(f"  · {n}", file=sys.stderr)
+        return 0
+    if getattr(args, "eval_cmd", "") == "deep":
+        from .eval import deep_reasoning
+
+        result = deep_reasoning.run(
+            cases_path=args.cases,
+            out_dir=args.out,
+            limit=args.limit,
+            allow_cost=args.allow_cost,
+            ablations={
+                "no_loop": bool(args.no_loop),
+                "no_memory": bool(args.no_memory),
+                "no_l0": bool(args.no_l0),
+            },
+        )
+        if args.json:
+            _print_json(result)
+        else:
+            print(result.get("report_md") or "")
+            print(f"评测产物: {result.get('out_dir')}")
+        return EXIT_BENCH_GATE if result.get("failures") else 0
+    if getattr(args, "eval_cmd", "") != "bench":
+        return EXIT_USAGE
+    from .eval import bench
+
+    result = bench.run(
+        manifest_path=args.manifest,
+        gt_path=args.gt,
+        predictions_dir=args.predictions_dir,
+        out_dir=args.out,
+        allow_cost=args.allow_cost,
+        case_filter=args.case,
+    )
+    if not args.quiet:
+        print(result.report_md)
+        for err in result.errors:
+            print(f"  ⚠️ {err}", file=sys.stderr)
+    print(f"评测产物: {result.out_dir}")
+    print("#PANOPTES_SUMMARY " + json.dumps({
+        "cmd": "eval_bench",
+        "out_dir": str(result.out_dir),
+        "failures": result.failures,
+        "overall": result.metrics.get("overall"),
+    }, ensure_ascii=False))
+    return EXIT_BENCH_GATE if result.failures else 0
+
+
+def _cmd_index(args) -> int:
+    """构建/查看分层时间索引（012）。不打印任何凭证，只写分段与关键帧。"""
+    if getattr(args, "index_cmd", "") != "segments":
+        return EXIT_USAGE
+    from .platform import repo
+    from .retrieval import segment_service
+
+    settings, db, _box, user, tenant = _cli_platform()
+    tenant_id, user_id = tenant["id"], user["id"]
+    video_ids = [str(v) for v in (args.video_id or []) if str(v)]
+    if not video_ids:
+        rows = repo.list_videos(db, tenant_id, user_id=user_id)
+        video_ids = [str(row.get("id")) for row in rows if row.get("id")]
+    results = []
+    for video_id in video_ids:
+        video = repo.get_video(db, tenant_id, video_id, user_id)
+        if not video:
+            results.append({"video_id": video_id, "status": "not_found"})
+            continue
+        result = segment_service.build_index(
+            db, settings, tenant_id=tenant_id, user_id=user_id, video=video,
+            rebuild=bool(args.rebuild), dry_run=bool(args.dry_run))
+        results.append(result)
+    payload = {"videos": results}
+    if getattr(args, "json", False):
+        _print_json(payload)
+    else:
+        if not results:
+            print("没有可索引的视频。")
+        for item in results:
+            print(f"{item.get('video_id')} · status={item.get('status')} · "
+                  f"segments={item.get('segments', 0)} · version={item.get('version', '')}")
+            if item.get("error"):
+                print(f"  ⚠️ {item['error']}", file=sys.stderr)
+    return 0 if all(r.get("status") not in ("failed", "not_found") for r in results) else EXIT_USAGE
 
 
 def _cmd_packs() -> int:
@@ -331,6 +870,31 @@ def _cmd_doctor() -> int:
         except Exception as exc:
             print(f"✘ 场景包 {name}: {exc}")
             problems += 1
+    # 008 感知：模型清单 / 设备 / 许可（不打印路径中的用户目录与任何凭证）
+    try:
+        from .perception import manifest as manifest_mod
+
+        manifest = manifest_mod.load_manifest()
+        if not manifest.models:
+            print("⚠️ 感知模型清单为空（var/models/manifest.yaml）——将回退 YOLOX/模板链路")
+        for entry in manifest.models:
+            print(
+                f"{'✔' if entry.status.value == 'available' else '⚠️'} "
+                f"感知模型 {entry.model_id}@{entry.version}：{entry.status.value}"
+                f" / {entry.license}"
+            )
+            for note in entry.notes[:2]:
+                print(f"    · {note}")
+        try:
+            import onnxruntime
+
+            print(f"✔ onnxruntime {onnxruntime.__version__}"
+                  f"（providers={onnxruntime.get_available_providers()}）")
+        except ImportError:
+            print("⚠️ onnxruntime 未安装：D-FINE 路径不可用（perception extra）")
+    except Exception as exc:  # noqa: BLE001 - doctor 不能因清单损坏中断
+        print(f"⚠️ 感知清单检查失败：{type(exc).__name__}")
+
     # 双语
     from .i18n import strings
 
@@ -341,6 +905,296 @@ def _cmd_doctor() -> int:
     print()
     print("环境就绪" if problems == 0 else f"存在 {problems} 个问题")
     return 0 if problems == 0 else EXIT_USAGE
+
+
+# ---------------------------------------------------------------------------
+# 011 统一 Agent CLI
+# ---------------------------------------------------------------------------
+def _cli_platform():
+    """本地 CLI 的可信上下文：引导管理员 + 其租户（不打印任何凭证）。"""
+    from .platform import repo
+    from .platform.config import get_settings
+    from .platform.db import Database
+    from .platform.secrets import SecretBox
+
+    settings = get_settings()
+    db = Database(settings.db_target)
+    box = SecretBox(settings.secret_key_path)
+    user = repo.get_user_by_username(db, settings.bootstrap_admin)
+    if not user:
+        raise SystemExit("本地平台还没有引导管理员；先启动一次 API 或运行平台初始化")
+    tenant = repo.get_tenant(db, user["tenant_id"])
+    if not tenant:
+        raise SystemExit("引导管理员所属租户不存在")
+    return settings, db, box, user, tenant
+
+
+def _print_json(payload) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+
+
+def _cmd_agent(args) -> int:
+    from .agent import core, planning, run_record, search_tools
+    from .agent.recipes import builtin as recipes_builtin
+    from .capabilities.registry import build_registry
+    from .evidence import store as evidence_store
+    from .interfaces.parity import parity_matrix
+    from .packs import loader as pack_loader
+    from .platform import repo
+
+    cmd = args.agent_cmd
+    if cmd == "pack":
+        if args.pack_cmd == "validate":
+            try:
+                manifest = pack_loader.load_file(args.path)
+            except pack_loader.PackError as exc:
+                print(f"✘ {exc.code}: {exc.detail}", file=sys.stderr)
+                return EXIT_USAGE
+            print(f"✔ {manifest.pack_id}@{manifest.version} events={len(manifest.ontology.events)} "
+                  f"maturity={manifest.maturity}")
+            return 0
+        return EXIT_USAGE
+
+    settings, db, box, user, tenant = _cli_platform()
+    tenant_id, user_id = tenant["id"], user["id"]
+    lang = getattr(args, "lang", "zh")
+
+    if cmd == "packs":
+        catalog = pack_loader.pack_catalog(db, tenant_id=tenant_id)
+        if getattr(args, "json", False):
+            _print_json({"packs": catalog})
+        else:
+            for pack in catalog:
+                name = pack["display_name"].get(lang) or pack["display_name"].get("zh")
+                print(f"{pack['pack_id']}@{pack['version']} · {name} · "
+                      f"{pack['maturity']} · {pack['event_count']} events")
+        return 0
+
+    if cmd == "recipes":
+        recipes = (recipes_builtin.recipes_for(args.pack) if args.pack
+                   else recipes_builtin.all_recipes())
+        if getattr(args, "json", False):
+            _print_json({"recipes": [r.model_dump(mode="json") for r in recipes]})
+        else:
+            for recipe in recipes:
+                print(f"{recipe.recipe_id}@{recipe.version} · {recipe.pack_id} · "
+                      f"{recipe.maturity} · {len(recipe.steps)} steps")
+        return 0
+
+    if cmd == "capabilities":
+        from .agent.core import _resolve_model, _snapshot
+
+        resolved, _err = _resolve_model(db, settings, box, user_id=user_id, lang="zh")
+        registry = build_registry(settings, model=_snapshot(resolved), db=db, tenant_id=tenant_id)
+        payload = registry.capabilities_payload(
+            deployment=str(getattr(settings, "deployment_profile", "on_prem")))
+        if getattr(args, "json", False):
+            _print_json(payload)
+        else:
+            for cap in payload["capabilities"]:
+                name = cap["display_name"].get(lang) or cap["display_name"].get("zh")
+                print(f"{cap['capability_id']} · {cap['kind']} · {cap['health']} · "
+                      f"quality={cap['quality']['status']} · {name}")
+        return 0
+
+    if cmd == "parity":
+        _print_json(parity_matrix(settings=settings, surface="cli"))
+        return 0
+
+    if cmd == "deployment":
+        from .platform import profiles
+
+        _print_json({
+            "profile": profiles.active(settings),
+            "profiles": profiles.catalog(repo_root=getattr(settings, "repo_root", None)),
+        })
+        return 0
+
+    if cmd == "search":
+        result = search_tools.search(
+            db, settings, tenant_id=tenant_id, user_id=user_id, lang=lang,
+            query=args.query, modality=args.modality,
+            video_ids=args.video_id or [], task_ids=args.task_id or [],
+            top_k=args.top_k)
+        payload = search_tools.search_payload(result)
+        if args.json:
+            _print_json(payload)
+        else:
+            print(f"status={payload['status']} hits={len(payload['hits'])}")
+            if payload["status"] == "unavailable":
+                print("检索服务不可用；这不等于没有结果。")
+            for hit in payload["hits"]:
+                print(f"- {hit.get('content_type')} {hit.get('title')} "
+                      f"t={hit.get('t_start')} band={hit.get('band')} score={hit.get('score')}")
+        return 0
+
+    if cmd == "status":
+        import time as _time
+
+        task = repo.get_task(db, tenant_id, args.task_id, user_id)
+        if not task:
+            print("任务不存在或不属于当前账号", file=sys.stderr)
+            return EXIT_USAGE
+        while True:
+            task = repo.get_task(db, tenant_id, args.task_id, user_id) or task
+            if not args.follow or task.get("status") in ("succeeded", "failed", "canceled"):
+                break
+            _time.sleep(1.0)
+        payload = {k: task.get(k) for k in (
+            "id", "status", "mode", "pack", "error", "calls", "input_tokens",
+            "output_tokens", "created_at", "started_at", "ended_at")}
+        if args.json:
+            _print_json(payload)
+        else:
+            print(f"{payload['id']} status={payload['status']} mode={payload['mode']} "
+                  f"pack={payload['pack']} calls={payload['calls']} error={payload['error'] or '—'}")
+        return 0
+
+    if cmd == "evidence":
+        rows = evidence_store.list_observations(
+            db, tenant_id, user_id, run_id=args.run_id, task_id=args.task_id,
+            video_id=args.video_id)
+        if args.json:
+            _print_json({"observations": rows})
+        else:
+            for row in rows:
+                summary = (row.get("content") or {}).get("summary") or {}
+                print(f"{row['observation_id']} · {row['modality']} · "
+                      f"{row['source'].get('type')}:{row['source'].get('id')} · "
+                      f"{summary.get(lang) or summary.get('zh')}")
+        return 0
+
+    if cmd == "claims":
+        rows = evidence_store.list_claims(
+            db, tenant_id, user_id, run_id=args.run_id, task_id=args.task_id,
+            state=args.state)
+        if args.json:
+            _print_json({"claims": rows})
+        else:
+            for row in rows:
+                statement = (row.get("statement") or {}).get(lang) or (row.get("statement") or {}).get("zh")
+                print(f"{row['claim_id']} · {row['state']} · {statement} · "
+                      f"evidence={len(row.get('evidence_ids') or [])}")
+        return 0
+
+    if cmd == "report":
+        task = repo.get_task(db, tenant_id, args.task_id, user_id)
+        if not task:
+            print("任务不存在或不属于当前账号", file=sys.stderr)
+            return EXIT_USAGE
+        run_dir = Path(str(task.get("run_dir") or ""))
+        candidates = [run_dir / f"report.{lang}.md", run_dir / "report.md"]
+        for path in candidates:
+            if path.is_file():
+                print(path.read_text(encoding="utf-8", errors="replace"))
+                return 0
+        print("没有报告产物（任务可能仍在运行，或只是扫描模式）", file=sys.stderr)
+        return EXIT_USAGE
+
+    if cmd == "run":
+        record = run_record.get(db, tenant_id, user_id, args.run_id)
+        if not record:
+            print("运行记录不存在或不属于当前账号", file=sys.stderr)
+            return EXIT_USAGE
+        _print_json(record)
+        return 0
+
+    if cmd == "trace":
+        record = run_record.get(db, tenant_id, user_id, args.run_id)
+        if not record:
+            print("运行记录不存在或不属于当前账号", file=sys.stderr)
+            return EXIT_USAGE
+        trace = (record.get("plan") or {}).get("reasoning")
+        if args.json:
+            _print_json({"run_id": args.run_id, "trace": trace})
+            return 0
+        if not trace:
+            print("该运行没有深推理轨迹（可能是 A0/A1/A3 或旧记录）。")
+            return 0
+        from .i18n.strings import termination_name
+
+        print(f"run={args.run_id} type={trace.get('question_type')} "
+              f"question={trace.get('question')}")
+        coverage = trace.get("coverage") or {}
+        print(f"  coverage sufficient={coverage.get('sufficient')} "
+              f"scanned={len(coverage.get('scanned_ranges') or [])} "
+              f"unscanned={len(coverage.get('unscanned_ranges') or [])} "
+              f"index={coverage.get('index_version')}")
+        for item in trace.get("rounds") or []:
+            print(f"  round {item.get('round_index')} {item.get('action')} "
+                  f"frames={item.get('frames_observed')} calls={item.get('vision_calls')} "
+                  f"slots={item.get('slot_filled')}/{item.get('slot_total')} "
+                  f"{item.get('latency_ms'):.0f}ms")
+        for slot in trace.get("slots") or []:
+            target = (slot.get("target") or {}).get(lang) or \
+                (slot.get("target") or {}).get("zh") or ""
+            print(f"  slot {slot.get('slot_id')} {slot.get('status')} {target}")
+        termination = trace.get("termination") or {}
+        print(f"  termination={termination_name(str(termination.get('reason') or ''), lang)}"
+              f"（{termination.get('reason')}）")
+        return 0
+
+    if cmd == "confirm":
+        try:
+            plan = planning.confirm_plan(
+                db, tenant_id=tenant_id, user_id=user_id, plan_id=args.plan_id,
+                token=args.token, secret=settings.media_secret())
+        except Exception as exc:  # noqa: BLE001 - CLI 需要稳定错误码
+            print(f"确认失败：{exc}", file=sys.stderr)
+            return EXIT_USAGE
+        if args.json:
+            _print_json({"plan": plan})
+        else:
+            print(f"✔ 计划 {plan['plan_id']} 已确认（{plan['level']}）")
+        return 0
+
+    if cmd in ("ask", "plan"):
+        conversation_id = getattr(args, "conversation_id", "") or ""
+        if conversation_id:
+            conv = repo.get_conversation(db, tenant_id, user_id, conversation_id)
+            if not conv:
+                print("会话不存在或不属于当前账号", file=sys.stderr)
+                return EXIT_USAGE
+        else:
+            conv = repo.create_conversation(
+                db, tenant_id=tenant_id, user_id=user_id, title=args.text[:40])
+            conversation_id = conv["id"]
+        ladder = "A3" if cmd == "plan" else getattr(args, "ladder", "")
+        context: dict = {"pack": getattr(args, "pack", "")}
+        if getattr(args, "deep", False):
+            context["reasoning"] = "deep"
+        elif getattr(args, "no_deep", False):
+            context["reasoning"] = "off"
+        if getattr(args, "max_cost_usd", None) is not None:
+            context["max_cost_usd"] = float(args.max_cost_usd)
+        result = core.handle_turn(
+            db, settings, box, tenant_id=tenant_id, user_id=user_id,
+            conversation_id=conversation_id, text=args.text, lang=lang,
+            video_ids=args.video_id or [], context=context,
+            requested_ladder=ladder,
+        )
+        if getattr(args, "json", False):
+            _print_json(result)
+            return 0
+        answer = result.get("answer") or {}
+        text = (answer.get("text") or {}).get(lang) or (answer.get("text") or {}).get("zh") or ""
+        print(f"level={result['ladder']['level']} status={result['status']}")
+        if text:
+            print(text)
+        coverage = (answer.get("evidence_coverage") or {}).get("statement") or {}
+        if coverage:
+            print(f"证据覆盖：{coverage.get(lang) or coverage.get('zh')}")
+        plan = result.get("plan")
+        if plan:
+            print(f"plan={plan['plan_id']} status={plan['status']} "
+                  f"recipe={plan.get('recipe_id')} estimated={plan.get('estimated_cost')}")
+        confirmation = result.get("confirmation")
+        if confirmation:
+            print(f"confirmation_token={confirmation.get('confirmation_token')} "
+                  f"expires_in={confirmation.get('expires_in_s')}s")
+        return 0
+
+    return EXIT_USAGE
 
 
 if __name__ == "__main__":  # pragma: no cover

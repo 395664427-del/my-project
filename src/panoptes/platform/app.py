@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import secrets
@@ -40,8 +41,10 @@ from ..retrieval.errors import RetrievalError
 from ..retrieval.models import SearchRequest
 from . import (artifacts, conversations, health as health_mod,
                idempotency, modelconfig, repo, security, vault)
+from .agent_api import mount_agent_api
 from .config import PlatformSettings, get_settings
 from .db import Database, now_iso
+from .events import RunEventBus
 from .media import range_response, storage_range_response
 from .messages import audit as messages_audit
 from .messages import negotiate_lang, t_error, t_notice
@@ -256,6 +259,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     app.state.box = box
     app.state.runner = runner
     app.state.agent_runtime = agent_runtime.PanoptesAgentRuntime(settings)
+    app.state.run_events = RunEventBus()
     app.state.storage = storage
     app.state.worker_id = runner.worker_id
     app.state.limiter = RateLimiter(redis_url=settings.redis_url)
@@ -445,10 +449,25 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                                request_id=getattr(request.state, "request_id", ""))
                     raise ApiError("rate_limited", 429, _lang(request, p), retry_after=retry)
         else:
-            allowed, retry = limiter.check(f"p:{p.tenant_id}:{p.user_id}",
-                                           per_minute=300, burst=60)
-            if not allowed:
-                raise ApiError("rate_limited", 429, _lang(request, p), retry_after=retry)
+            # 媒体/产物/运行只读端点豁免会话限流：报告页与推理工作台一次要拉取多项
+            # 证据帧/截图/计划/Trace/事件，300/min 且 burst=60 的会话桶容易打出 429。
+            # 这些端点已过鉴权、只读本租户本用户对象，不扩大可枚举面；写路径与 API Key 桶不受影响。
+            path = request.url.path
+            read_exempt = request.method == "GET" and (
+                path.startswith("/api/media/")
+                or "/artifact" in path
+                or "/observations/" in path
+                or "/frames/" in path
+                or path.startswith("/api/agent/runs/")
+                or path.endswith("/stream")
+                or path.endswith("/segments")
+                or path.endswith("/memory")
+            )
+            if not read_exempt:
+                allowed, retry = limiter.check(f"p:{p.tenant_id}:{p.user_id}",
+                                               per_minute=300, burst=60)
+                if not allowed:
+                    raise ApiError("rate_limited", 429, _lang(request, p), retry_after=retry)
         return p
 
     def admin_of(request: Request) -> Principal:
@@ -836,11 +855,88 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         path = (settings.var_dir / "library" / p.tenant_id / p.user_id
                 / video_id / "frames" / name)
         if not path.is_file():
+            raw_t = name[:-4] if name.endswith(".jpg") else name
+            raw_t = raw_t[:-1] if raw_t.endswith("s") else raw_t
+            try:
+                t_s = float(raw_t)
+            except ValueError as exc:
+                raise ApiError("not_found", 404, lang) from exc
+            duration = float(video.get("duration_s") or 0.0)
+            src = settings.var_dir / video["rel_path"] if video.get("rel_path") else None
+            if t_s < 0 or (duration > 0 and t_s > duration + 1.0) or not src or not src.is_file():
+                raise ApiError("not_found", 404, lang)
+            try:
+                import subprocess as _sp
+
+                path.parent.mkdir(parents=True, exist_ok=True)
+                await run_in_threadpool(
+                    _sp.run,
+                    ["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, t_s):.3f}",
+                     "-i", str(src), "-frames:v", "1", "-vf", "scale=640:-2",
+                     "-q:v", "3", str(path)],
+                    check=False,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        if not path.is_file():
             raise ApiError("not_found", 404, lang)
         return FileResponse(
             path, media_type="image/jpeg",
             headers={"Cache-Control": "private, max-age=3600"},
         )
+
+    # -- 014：区域闯入监测的区域预设（按 tenant+user+video 隔离，FR-015） ------
+    @app.get("/api/videos/{video_id}/zones")
+    async def list_zone_presets(request: Request, video_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        presets = repo.list_zone_presets(db, tenant_id=p.tenant_id,
+                                         user_id=p.user_id, video_id=video_id)
+        return lang_response(request, {"presets": presets}, p)
+
+    @app.post("/api/videos/{video_id}/zones")
+    async def create_zone_preset(request: Request, video_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        body = await _json_body(request)
+        name = str(body.get("name") or "").strip()
+        polygon = body.get("polygon")
+        if not name:
+            raise ApiError("validation_failed", 422, lang, detail="name")
+        if not isinstance(polygon, list) or len(polygon) < 3:
+            raise ApiError("validation_failed", 422, lang,
+                           detail="polygon 需要 ≥3 个顶点")
+        for pt in polygon:
+            if (not isinstance(pt, (list, tuple)) or len(pt) != 2
+                    or not all(isinstance(v, (int, float)) for v in pt)):
+                raise ApiError("validation_failed", 422, lang,
+                               detail="polygon 顶点必须是 [x, y] 数值对")
+        params = body.get("params") if isinstance(body.get("params"), dict) else {}
+        created = repo.create_zone_preset(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                          video_id=video_id, name=name,
+                                          polygon=polygon, params=params)
+        if not created:
+            raise ApiError("already_exists", 409, lang,
+                           detail=f"同名区域预设已存在：{name}")
+        audit(request, "zone_preset_create", p=p, target=video_id, detail=f"name={name}")
+        return lang_response(request, created, p, status=201)
+
+    @app.delete("/api/videos/{video_id}/zones/{preset_id}")
+    async def remove_zone_preset(request: Request, video_id: str, preset_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        removed = repo.delete_zone_preset(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                          preset_id=preset_id)
+        if not removed:
+            raise ApiError("not_found", 404, lang)
+        audit(request, "zone_preset_delete", p=p, target=preset_id)
+        return lang_response(request, {"deleted": True}, p)
 
     @app.post("/api/videos/{video_id}/index")
     async def index_video(request: Request, video_id: str, background: BackgroundTasks):
@@ -939,8 +1035,24 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 return existing, video, {"deduplicated": True}
 
         requested_mode = str(body.get("mode") or "").strip()
-        if requested_mode and requested_mode not in ("scan", "analyze"):
-            raise ApiError("validation_failed", 400, lang, detail="mode 只支持 scan / analyze")
+        if requested_mode and requested_mode not in ("scan", "analyze", "statistics",
+                                                     "monitoring"):
+            raise ApiError("validation_failed", 400, lang,
+                           detail="mode 只支持 scan / analyze / statistics / monitoring")
+
+        # 014：区域闯入监测必须携带区域定义（FR-012 诚实失败——缺区域不静默兜底）。
+        zones_body = body.get("zones")
+        task_params = ""
+        if requested_mode == "monitoring":
+            if not isinstance(zones_body, list) or not zones_body:
+                raise ApiError("validation_failed", 422, lang,
+                               detail="zones（监测任务必须提供区域定义）")
+            for z in zones_body:
+                poly = (z or {}).get("polygon") or []
+                if not isinstance(poly, list) or len(poly) < 3:
+                    raise ApiError("validation_failed", 422, lang,
+                                   detail="zones.polygon 需要 ≥3 个顶点")
+            task_params = json.dumps({"zones": zones_body}, ensure_ascii=False)
 
         profile_id = str(body.get("model_profile_id") or "").strip()
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang,
@@ -968,7 +1080,10 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         task_lang = report_language(concern, str(body.get("lang") or lang))
         task = repo.create_task(
             db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=video["id"], mode=mode,
-            concern=concern, pack=str(body.get("pack") or "traffic"),
+            concern=concern, pack=str(body.get("pack")
+                                      or ("flow_stats" if mode == "statistics"
+                                          else "zone_intrusion" if mode == "monitoring"
+                                          else "traffic")),
             strictness=str(body.get("strictness") or "normal"),
             lang=task_lang,
             model_source=resolved.source if mode == "analyze" else "none",
@@ -977,6 +1092,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             model_fast=(resolved.fast_model if mode == "analyze" else ""),
             model_strong=(resolved.strong_model if mode == "analyze" else ""),
             idempotency_key=idem_key, dedupe_hash=(req_hash if idempotent else ""),
+            params=task_params,
         )
         if idem_key:
             idempotency.remember(db, tenant_id=p.tenant_id, user_id=p.user_id,
@@ -1293,6 +1409,18 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         status = ""
         if task_id:
             status = repo.task_status(db, conv["tenant_id"], task_id, conv["user_id"])
+        else:
+            exec_status = next((str((m.get("payload") or {}).get("execution_status") or "")
+                                for m in reversed(rows)
+                                if (m.get("payload") or {}).get("run_id")), "")
+            if exec_status in ("queued", "running", "cancelling", "awaiting_confirmation", "waiting_index"):
+                status = "queued" if exec_status == "queued" else "running"
+            elif exec_status in ("completed", "degraded"):
+                status = "succeeded"
+            elif exec_status == "failed":
+                status = "failed"
+            elif exec_status == "cancelled":
+                status = "canceled"
         return {
             "id": conv["id"], "title": conv["title"], "created_at": conv["created_at"],
             "updated_at": conv["updated_at"], "task_id": task_id, "task_status": status,
@@ -1327,6 +1455,10 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             if m.get("task_id"):
                 if repo.task_status(db, p.tenant_id, m["task_id"], p.user_id) in ("queued", "running"):
                     running = True
+            elif (m.get("payload") or {}).get("execution_status") in (
+                "queued", "running", "cancelling", "awaiting_confirmation", "waiting_index"
+            ):
+                running = True
         return lang_response(request, {
             "conversation": _conversation_status(conv),
             "messages": expanded,
@@ -2557,6 +2689,15 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         return lang_response(request, {"ok": True, "settings": modelconfig.policy(db, settings)}, p)
 
     # =======================================================================
+    # 011 统一 Agent 入口（意图/计划/证据/运行记录/能力清单）
+    # =======================================================================
+    mount_agent_api(
+        app, settings=settings, db=db, box=box, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
+        submit_task=_submit_task_core, run_in_threadpool=run_in_threadpool,
+    )
+
+    # =======================================================================
     # 静态站点（前台）
     # =======================================================================
     web_dir = settings.repo_root / "web"
@@ -2571,8 +2712,24 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     async def root():
         return RedirectResponse("/web/index.html")
 
+    @app.on_event("startup")
+    async def _resume_reasoning_runs():
+        """Resume only persisted non-terminal runs; completed snapshots are never replayed."""
+        from ..agent.reasoning import execution
+
+        app.state.reasoning_jobs = set()
+        for item in execution.pending_runs(db):
+            job = asyncio.create_task(asyncio.to_thread(
+                execution.execute, db, settings, box, tenant_id=item["tenant_id"],
+                user_id=item["user_id"], run_id=item["run_id"]))
+            app.state.reasoning_jobs.add(job)
+            job.add_done_callback(app.state.reasoning_jobs.discard)
+
     @app.on_event("shutdown")
     async def _shutdown():
+        for job in list(getattr(app.state, "reasoning_jobs", set())):
+            if not job.done():
+                job.cancel()
         app.state.runner.shutdown()
         app.state.agent_runtime.shutdown()
 
@@ -2713,6 +2870,8 @@ def _public_video(video: dict) -> dict:
         "width": video.get("width"), "height": video.get("height"),
         "n_frames": video.get("n_frames"), "created_at": video.get("created_at"),
         "task_count": video.get("task_count", 0), "notes": video.get("notes", []),
+        "camera_id": video.get("camera_id", ""), "site_id": video.get("site_id", ""),
+        "capture_time": video.get("capture_time", ""), "timezone": video.get("timezone", ""),
         "deleted": bool(video.get("deleted_at")),
     }
 
@@ -2885,7 +3044,12 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
             "scenario_pack": "", "generated_at": task["created_at"], "status": task["status"],
             "status_note": task["error"] or _default_note(task, lang),
             "layers": {},
-            "stages": artifacts.progress_to_stages(platform["progress"]["stages"], platform["progress"]),
+            # 统计/监测型任务走确定性台账管线：阶段集合由进度文件决定（scan→ledger→crops→report→hud），
+            # 不是 P0–P6（否则跑完的任务会显示成"七步全待执行"）。
+            "stages": (artifacts.flow_stages(task.get("mode", ""), progress)
+                       if artifacts.is_flow_mode(task.get("mode", ""))
+                       else artifacts.progress_to_stages(platform["progress"]["stages"],
+                                                         platform["progress"])),
             "events": None,
             "cost": {"calls": usage.get("calls", 0), "input_tokens": usage.get("input_tokens", 0),
                      "output_tokens": usage.get("output_tokens", 0),
@@ -2912,7 +3076,8 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
         return {"summary": summary, "detail": detail, "platform": platform}
 
     run_log = artifacts._read_json(run_dir / "run_log.json")
-    summary = artifacts.summary_from_package(run_dir, pkg, run_log, lang=lang)
+    summary = artifacts.summary_from_package(run_dir, pkg, run_log, lang=lang,
+                                             mode=task.get("mode", ""), progress=progress)
     summary["id"] = task["id"]
     # **有产物时以 derive_stages 为准**（它带实测耗时、层映射与并行标记）；
     # 进度文件只是运行期的旁证，绝不能覆盖它——否则阶段条会丢掉耗时，

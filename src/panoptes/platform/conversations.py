@@ -19,8 +19,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..agent.assistant import Reply, conversation_history
 from . import artifacts, repo
-from .assistant import Reply, conversation_history
 from .config import PlatformSettings
 from .db import Database, now_iso
 from .security import gen_id
@@ -119,7 +119,33 @@ TEXT = {
         "zh": "已登记：{label}。操作者与时间已写入审计；原始分析结果未被修改。",
         "en": "Recorded: {label}. Operator and time were written to the audit log; the original analysis is unchanged.",
     },
+    "ack_stats": {
+        "zh": "已收到《{name}》：将执行交通流统计（确定性逐车台账 + HUD 标注视频，零大模型调用，场景包 {pack}）。",
+        "en": "Received {name}: running traffic-flow statistics (deterministic per-vehicle ledger + stats HUD video, zero LLM calls, pack {pack}).",
+    },
+    "stats.recipe.done": {
+        "zh": "统计完成：共 {count} 辆（{by_class}），其中 {stopped} 辆停车 ≥{min_stop_s}s。报告：{report_url}；标注视频：{video_url}",
+        "en": "Statistics done: {count} vehicles ({by_class}), {stopped} stopped ≥{min_stop_s}s. Report: {report_url}; annotated video: {video_url}",
+    },
+    "stats.class.car": {"zh": "汽车", "en": "car"},
+    "stats.class.bus": {"zh": "公交", "en": "bus"},
+    "stats.class.truck": {"zh": "卡车", "en": "truck"},
+    "stats.class.motorcycle": {"zh": "摩托车", "en": "motorcycle"},
+    "stats.class.bicycle": {"zh": "自行车", "en": "bicycle"},
+    "ack_zone": {
+        "zh": "已收到《{name}》：将执行区域闯入监测（确定性区域判定 + 滞留事件时间线{zone_note}，场景包 {pack}）。",
+        "en": "Received {name}: running zone intrusion monitoring (deterministic zone containment + event timeline{zone_note}, pack {pack}).",
+    },
+    "zone.recipe.done": {
+        "zh": "监测完成：闯入事件 {events} 起（高风险 {train_risk}、疑似 {train_suspect}），最长滞留 {max_dwell}s。报告：{report_url}；标注视频：{video_url}",
+        "en": "Monitoring done: {events} intrusion event(s) ({train_risk} high risk, {train_suspect} suspected), longest dwell {max_dwell}s. Report: {report_url}; annotated video: {video_url}",
+    },
+    "zone.ack.zone_default": {
+        "zh": "；未提供区域，将使用包默认示例区域",
+        "en": "; no zone provided, the pack default example zone will be used",
+    },
 }
+
 
 DISPOSITION_LABELS = {
     "review": {"zh": "建议人工复核", "en": "Human review requested"},
@@ -237,6 +263,12 @@ _ACTION_WORDS = (
     "分析", "检查", "检测", "识别", "看一下", "看看", "查一下", "找一下",
     "analyz", "check", "detect", "inspect", "find", "look for",
 )
+#: 通用知识/联网检索意图：即使句子里有“视频/分析”，也不该弹“上传视频”卡。
+_EXTERNAL_WORDS = (
+    "搜索", "搜一下", "搜一搜", "查资料", "新闻", "最新进展", "趋势", "研究", "论文",
+    "什么是", "介绍一下", "官网", "维基", "百度百科",
+    "search", "news", "latest", "trend", "research", "what is", "wikipedia",
+)
 
 
 def _asks_results(text: str) -> bool:
@@ -251,6 +283,8 @@ def _looks_like_analysis_intent(text: str) -> bool:
     这正是首版把闲聊又变成催上传的原因。
     """
     lowered = (text or "").lower()
+    if any(word in lowered for word in _EXTERNAL_WORDS):
+        return False
     return (any(word in lowered for word in _VIDEO_WORDS)
             and any(word in lowered for word in _ACTION_WORDS))
 
@@ -418,6 +452,11 @@ def pipeline_card(db: Database, settings: PlatformSettings, task: dict, lang: st
     mode = task.get("mode", "scan")
     if mode == "scan":
         ordered = _scan_stages(progress, pkg)
+    elif artifacts.is_flow_mode(mode):
+        # 统计/监测型任务：阶段真值来自进度 JSONL（scan→ledger→crops→report→hud）。
+        # 以前这里落到 P0–P6 分支，对话卡上永远显示"七步待执行"，与任务"完成"自相矛盾。
+        flow = artifacts.flow_stages(mode, progress)
+        ordered = [{"key": k, **flow[k]} for k in artifacts.flow_order(mode)]
     else:
         if pkg:
             stages = artifacts.derive_stages(pkg, artifacts._read_json(run_dir / "run_log.json"))
@@ -430,6 +469,10 @@ def pipeline_card(db: Database, settings: PlatformSettings, task: dict, lang: st
     usage = artifacts.task_usage(task, run_dir)
     queue_position = repo.queued_before(db, task["tenant_id"], task["id"]) if task["status"] == "queued" else 0
     plan = (pkg or {}).get("plan") or progress.get("plan") or {}
+    report_langs = artifacts.report_langs(run_dir) if run_dir else []
+    report_lang = str((pkg or {}).get("lang") or task.get("lang") or "zh")
+    if not report_langs and artifacts.report_available(run_dir):
+        report_langs = [report_lang]
     return {
         "type": "pipeline",
         "task_id": task["id"],
@@ -454,6 +497,11 @@ def pipeline_card(db: Database, settings: PlatformSettings, task: dict, lang: st
                  "calls_budget": (pkg or {}).get("budget", {}).get("calls_budget", 0)},
         "model": {"source": task.get("model_source", ""), "label": task.get("model_label", "")},
         "text_lang": (pkg or {}).get("lang", task.get("lang", "")),
+        "report_ready": bool(report_langs),
+        "report_langs": report_langs,
+        "report_lang": report_lang,
+        "report_href": f"report.html?id={task['id']}",
+        "workbench_href": f"analysis.html?id={task['id']}",
         "href": f"analysis.html?id={task['id']}",
     }
 
@@ -497,6 +545,9 @@ def event_cards(db: Database, settings: PlatformSettings, task: dict, pkg: dict,
             "event_id": eid,
             "name_zh": ev.get("name_zh") or ev.get("type", ""),
             "name_en": ev.get("name_en") or ev.get("type", ""),
+            "category_zh": ev.get("category_zh", ""),
+            "category_en": ev.get("category_en", ""),
+            "category_code": ev.get("category_code", ""),
             "severity": ev.get("severity", ""),
             "label": ev.get("label", ""),
             "t_start": ev.get("t_start"),
@@ -559,6 +610,31 @@ def table_card(db: Database, settings: PlatformSettings, task: dict, pkg: dict, 
     }
 
 
+def report_card(task: dict, pkg: dict | None, run_dir: Path | None) -> dict | None:
+    """分析完成后的报告入口卡。
+
+    只有**真实存在的报告产物**才发这张卡：扫描任务没有六章报告，失败/运行中也没有，
+    不能用一个按钮把用户带到空页面。报告语言取产物语言（提交时已由指令决定）。
+    """
+    if task.get("mode") == "scan" or not pkg:
+        return None
+    if not artifacts.report_available(run_dir):
+        return None
+    report_lang = str(pkg.get("lang") or task.get("lang") or "zh")
+    report_langs = artifacts.report_langs(run_dir) or [report_lang]
+    return {
+        "type": "report",
+        "task_id": task["id"],
+        "mode": task.get("mode", ""),
+        "report_langs": report_langs,
+        "report_lang": report_lang,
+        "text_lang": report_lang,
+        "href": f"report.html?id={task['id']}",
+        "workbench_href": f"analysis.html?id={task['id']}",
+        "export_href": f"/api/tasks/{task['id']}/export/evidence",
+    }
+
+
 def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: str) -> list[dict]:
     """把一条 `turn` 消息展开成对话里的 assistant 消息序列（读取时展开）。"""
     task, pkg, _run_dir = _task_and_package(
@@ -574,7 +650,16 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
     mode = task["mode"]
     pack = task["pack"]
     video_name = (turn.get("payload") or {}).get("video_name") or task["id"]
-    ack_text = t("ack_analyze" if mode == "analyze" else "ack_scan", lang, name=video_name, pack=pack)
+    zone_note = (turn.get("payload") or {}).get("zone_note") or ""
+    ack_key = ("ack_stats" if mode == "statistics"
+               else "ack_zone" if mode == "monitoring"
+               else "ack_analyze" if mode == "analyze" else "ack_scan")
+    if mode == "monitoring":
+        ack_text = t("ack_zone", lang, name=video_name, pack=pack, zone_note=zone_note)
+        ack_i18n = pair("ack_zone", name=video_name, pack=pack, zone_note=zone_note)
+    else:
+        ack_text = t(ack_key, lang, name=video_name, pack=pack)
+        ack_i18n = pair(ack_key, name=video_name, pack=pack)
     pipeline = pipeline_card(db, settings, task, lang)
 
     out = [{
@@ -583,8 +668,7 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
         "kind": "turn-ack",
         "created_at": turn["created_at"],
         "text": ack_text,
-        "payload": {"i18n": pair("ack_analyze" if mode == "analyze" else "ack_scan",
-                                 name=video_name, pack=pack), "cards": [pipeline]},
+        "payload": {"i18n": ack_i18n, "cards": [pipeline]},
     }]
 
     status = task["status"]
@@ -599,7 +683,12 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
 
     if status != "succeeded" or not pkg:
         done = sum(1 for s in pipeline["stages"] if s.get("state") in ("done", "skipped"))
-        if status == "running":
+        if status == "running" and mode in ("statistics", "monitoring"):
+            # 013/014：确定性任务运行中同样保留 ack 口径声明（进度由 pipeline 卡承载）。
+            # 2026-10-25 实测竞态：submit 先于 turn 落库，任务快启就会命中 running 分支，
+            # 把“区域闯入监测”ack 顶成“引擎正在收尾（0/7…）”，同一操作两次端到端文案不一致。
+            pass
+        elif status == "running":
             stage_key = pipeline.get("stage", "")
             if not stage_key or done >= len(pipeline["stages"]):
                 text_key = "finishing"
@@ -614,7 +703,8 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
                 text_key, stage=stage_text,
                 done=done, total=len(pipeline["stages"]),
                 elapsed=_elapsed_text(pipeline.get("elapsed_s")))
-        elif status == "queued":
+        elif status == "queued" and mode not in ("statistics", "monitoring"):
+            # 013/014：确定性任务排队时保留 ack 口径声明（不替换成通用排队文案）
             out[0]["text"] = t("queued", lang, n=pipeline.get("queue_position") or 1)
             out[0]["payload"]["i18n"] = pair("queued", n=pipeline.get("queue_position") or 1)
         elif status == "canceled":
@@ -622,12 +712,60 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
             out[0]["payload"]["i18n"] = pair("canceled")
         return out
 
+    if mode == "statistics":
+        # 013：统计任务完成回统计摘要（不套"事件完成/未检出事件"措辞）
+        from pathlib import Path as _Path
+
+        from .artifacts import _read_json
+
+        run_log = _read_json(_Path(_run_dir) / "run_log.json") if _run_dir else None
+        s = (run_log or {}).get("summary") or {}
+        by_class = " / ".join(
+            f"{t(f'stats.class.{k}', lang)} {v}"
+            for k, v in (s.get("by_class") or {}).items())
+        text = t("stats.recipe.done", lang, count=s.get("vehicle_count", 0),
+                 by_class=by_class or "—", stopped=s.get("stopped_count", 0),
+                 min_stop_s=s.get("min_stop_s", 3),
+                 report_url=f"/api/tasks/{task['id']}/artifact/report.md",
+                 video_url=f"/api/media/{task['id']}/artifact/video_annotated.mp4")
+        report = report_card(task, pkg, _run_dir)
+        out.append({
+            "id": f"{turn['id']}:result", "role": "assistant", "kind": "turn-result",
+            "created_at": turn["created_at"], "text": text,
+            "payload": {"i18n": {"zh": text, "en": text},
+                        "cards": [report] if report else []},
+        })
+        return out
+
+    if mode == "monitoring":
+        # 014：监测任务完成回事件时间线摘要（不套"统计/事件检出"措辞）
+        from pathlib import Path as _Path
+
+        from .artifacts import _read_json
+
+        run_log = _read_json(_Path(_run_dir) / "run_log.json") if _run_dir else None
+        s = (run_log or {}).get("summary") or {}
+        text = t("zone.recipe.done", lang, events=s.get("events", 0),
+                 train_risk=s.get("train_risk", 0), train_suspect=s.get("train_suspect", 0),
+                 max_dwell=s.get("max_dwell_s", 0),
+                 report_url=f"/api/tasks/{task['id']}/artifact/report.md",
+                 video_url=f"/api/media/{task['id']}/artifact/video_annotated.mp4")
+        report = report_card(task, pkg, _run_dir)
+        out.append({
+            "id": f"{turn['id']}:result", "role": "assistant", "kind": "turn-result",
+            "created_at": turn["created_at"], "text": text,
+            "payload": {"i18n": {"zh": text, "en": text},
+                        "cards": [report] if report else []},
+        })
+        return out
+
     if mode == "scan":
+        report = report_card(task, pkg, _run_dir)
         out.append({
             "id": f"{turn['id']}:result",
             "role": "assistant", "kind": "turn-result", "created_at": turn["created_at"],
             "text": t("done_scan", lang),
-            "payload": {"i18n": pair("done_scan"), "cards": []},
+            "payload": {"i18n": pair("done_scan"), "cards": [report] if report else []},
         })
         return out
 
@@ -645,7 +783,8 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
             "zh": f"{i18n['zh']} {t('stub_note', 'zh')}",
             "en": f"{i18n['en']} {t('stub_note', 'en')}",
         }
-    cards: list[dict] = list(events)
+    report = report_card(task, pkg, _run_dir)
+    cards: list[dict] = ([report] if report else []) + list(events)
     table = table_card(db, settings, task, pkg, lang)
     if table:
         cards.append(table)
@@ -718,7 +857,7 @@ def reply_without_task(db: Database, settings: PlatformSettings, text: str,
                if conversation_id and chat else [])
 
     if task_id:
-        task, pkg, _ = _task_and_package(db, settings, task_id, tenant_id, user_id)
+        task, pkg, run_dir = _task_and_package(db, settings, task_id, tenant_id, user_id)
         if task:
             pipeline = pipeline_card(db, settings, task, lang)
             events = event_cards(db, settings, task, pkg, lang) if pkg else []
@@ -768,7 +907,8 @@ def reply_without_task(db: Database, settings: PlatformSettings, text: str,
                 }
                 return [_assistant("context_review", payload, lang)]
 
-            summary = _summary_reply(db, settings, task, pipeline, events, complete, pkg, lang)
+            summary = _summary_reply(db, settings, task, pipeline, events, complete, pkg, lang,
+                                     run_dir=run_dir)
             reply = _try_chat(chat, text=text, history=history, task_facts=facts)
             requires_tool = _asks_results(text)
             if (reply and reply.ok
@@ -777,6 +917,9 @@ def reply_without_task(db: Database, settings: PlatformSettings, text: str,
                 cards: list[dict] = []
                 if _used_any(reply, {"get_task_events", "get_task_status", "get_task_report"}):
                     cards = [pipeline]
+                    report = report_card(task, pkg, run_dir)
+                    if report:
+                        cards.append(report)
                     table = table_card(db, settings, task, pkg, lang)
                     if table:
                         cards.append(table)
@@ -788,9 +931,9 @@ def reply_without_task(db: Database, settings: PlatformSettings, text: str,
             summary["text"] = f"{t('chat_failed', lang, reason=reason)}\n\n{summary['text']}"
             return [summary]
 
-    if progress_query:
-        return [_assistant("progress_none", {"i18n": pair("progress_none"), "cards": []}, lang)]
-
+    # 没有任务上下文时不要把“最新进展/状态”直接短路成“没有任务”：
+    # 用户可能在问外部信息，也可能想查最近任务。统一交给 agent；它可以调用
+    # list_my_tasks / web_search，再决定是回答还是给出上传引导。
     ask = _ask_card()
     reply = _try_chat(chat, text=text, history=history, task_facts="")
     if reply and reply.ok:
@@ -808,8 +951,12 @@ def reply_without_task(db: Database, settings: PlatformSettings, text: str,
 
 
 def _summary_reply(db: Database, settings: PlatformSettings, task: dict, pipeline: dict,
-                   events: list[dict], complete: int, pkg: dict, lang: str) -> dict:
+                   events: list[dict], complete: int, pkg: dict, lang: str,
+                   run_dir: Path | None = None) -> dict:
     cards = [pipeline]
+    report = report_card(task, pkg, run_dir)
+    if report:
+        cards.append(report)
     table = table_card(db, settings, task, pkg, lang)
     if table:
         cards.append(table)

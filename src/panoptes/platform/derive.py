@@ -38,9 +38,134 @@ _STAGE_ALWAYS_DONE = {"P0", "P3", "P6"}
 #: scan 模式（仅 P0+L0）的阶段名与 P0–P6 不同，单独给一张表
 SCAN_STAGE_KEYS = {"P0", "L0"}
 
+#: "流量统计 / 区域监测"型任务的阶段集合：走的是确定性台账管线，与碰撞管线 P0–P6 无关。
+#: 2026-10-26 实测故障：371 辆车的统计任务跑完，界面仍按 P0–P6 画七步 → P2–P6 永远
+#: "待执行"、"进行中"永不收尾，用户以为模型还在跑。
+FLOW_STAGE_ORDER: dict[str, tuple[str, ...]] = {
+    "statistics": ("scan", "ledger", "crops", "report", "hud"),
+    "monitoring": ("scan", "ledger", "crops", "report", "hud"),
+}
+
+
+def is_flow_mode(mode: str) -> bool:
+    return (mode or "") in FLOW_STAGE_ORDER
+
+
+def flow_order(mode: str) -> tuple[str, ...]:
+    """阶段顺序（渲染顺序的唯一来源；前端不得自己复制一份）。"""
+    return FLOW_STAGE_ORDER.get(mode or "", ())
+
+
+def flow_stages(mode: str, progress: dict | None) -> dict[str, dict]:
+    """统计/监测型任务的阶段状态（真值来自引擎逐阶段写的进度 JSONL）。
+
+    纪律：
+    - 任务**已收尾**时，没有记录的阶段标 `skipped`（未执行）；还在跑时才是 `pending`，
+      否则"永远不会开始"和"马上要跑"会被显示成同一个状态。
+    - 耗时只取实测的起止时间戳；未结束的阶段不估算（Principle V）。
+    """
+    prog = progress or {}
+    raw = prog.get("stages") or {}
+    started = prog.get("stage_started") or {}
+    ended = prog.get("stage_ended") or {}
+    notes = prog.get("stage_notes") or {}
+    finished = bool(prog.get("ended"))
+    out: dict[str, dict] = {}
+    for key in FLOW_STAGE_ORDER.get(mode or "", ()):
+        state = raw.get(key)
+        if state not in ("done", "running", "failed", "skipped", "pending"):
+            state = "skipped" if finished else "pending"
+        t0, t1 = _ts(started.get(key)), _ts(ended.get(key))
+        duration = round(t1 - t0, 3) if t0 is not None and t1 is not None and t1 >= t0 else None
+        out[key] = {
+            "state": state,
+            "duration_s": duration,
+            "parallel": False,
+            "note": str(notes.get(key) or ""),
+        }
+    return out
+
+
+
+def _layer_stage_state(layer: dict | None) -> str:
+    state = (layer or {}).get("state")
+    if state == "measured":
+        return "done"
+    if state in ("skipped", "failed", "pending"):
+        return state
+    return "pending"
+
+
+def _derive_hazard_stages(pkg: dict, run_log: dict | None) -> dict:
+    """hazard 链路：P0 → L0 → L1 小模型 → P2 大模型复核 → P6 报告。
+
+    不能套 P0–P6 碰撞阶段：P1/P3/P4/P5 在这条链路里没有执行，显示成"已完成"
+    或"未开始"都会误导用户。阶段集合由 `plan.stages` 声明（引擎写产物，前端只读）。
+    """
+    durations = dict((pkg.get("stats") or {}).get("stage_durations_s") or {})
+    layers = pkg.get("layers") or {}
+    hazard = (run_log or {}).get("hazard") or {}
+    small = hazard.get("smallmodel") or {}
+    reviews = hazard.get("reviews") or []
+    out: dict[str, dict] = {
+        "P0": {
+            "state": "done" if pkg.get("video") and pkg.get("plan") else "pending",
+            "duration_s": durations.get("P0"),
+            "parallel": False,
+            "note": "媒体体检 / media check",
+        },
+        "L0": {
+            "state": _layer_stage_state(layers.get("l0")),
+            "duration_s": durations.get("L0"),
+            "parallel": False,
+            "note": (layers.get("l0") or {}).get("note", ""),
+        },
+    }
+    if "L1_smallmodel" in durations:
+        if small.get("available") is False:
+            state, note = "failed", "小模型不可用 / small model unavailable"
+        else:
+            state = "done"
+            note = (
+                f"{len(small.get('candidates') or [])} 个候选 / "
+                f"{len(small.get('candidates') or [])} candidate(s)"
+            )
+    else:
+        state, note = "pending", "小模型未执行 / small model not run"
+    out["L1"] = {
+        "state": state,
+        "duration_s": durations.get("L1_smallmodel"),
+        "parallel": False,
+        "note": note,
+    }
+    if not reviews:
+        p2_state, p2_note = "skipped", "无候选，未调用大模型 / no candidate, large model not called"
+    elif all(r.get("is_hazard") is None for r in reviews):
+        p2_state, p2_note = "failed", "复核全部失败 / all reviews failed"
+    else:
+        confirmed = sum(1 for r in reviews if r.get("is_hazard") is True)
+        p2_state = "done"
+        p2_note = f"{confirmed}/{len(reviews)} 确认 / confirmed"
+    out["P2"] = {
+        "state": p2_state,
+        "duration_s": durations.get("P2_review"),
+        "parallel": False,
+        "note": p2_note,
+    }
+    out["P6"] = {
+        "state": "done" if durations.get("P6") else "pending",
+        "duration_s": durations.get("P6"),
+        "parallel": False,
+        "note": "六章报告 / six-chapter report",
+    }
+    return out
+
 
 def derive_stages(pkg: dict, run_log: dict | None = None) -> dict:
-    """把 `stats.stage_durations_s` + 层状态 + 跳过登记，推导成 P0–P6 的阶段状态。"""
+    """把 `stats.stage_durations_s` + 层状态 + 跳过登记，推导成阶段状态。"""
+    plan_stages = (pkg.get("plan") or {}).get("stages") or []
+    if "L1" in plan_stages:
+        return _derive_hazard_stages(pkg, run_log)
     durations = dict((pkg.get("stats") or {}).get("stage_durations_s") or {})
     skipped = set(((pkg.get("budget") or {}).get("skipped_stages") or []))
     layers = pkg.get("layers") or {}
@@ -186,14 +311,19 @@ def progress_to_stages(flat: dict, detail: dict | None = None) -> dict:
     started = detail.get("stage_started") or {}
     ended = detail.get("stage_ended") or {}
     notes = detail.get("stage_notes") or {}
+    hazard = "L1" in ((detail.get("plan") or {}).get("stages") or [])
+    skip = {"start", "end", "P5_render"} if hazard else _PROGRESS_SKIP
     out: dict[str, dict] = {}
     for key, value in (flat or {}).items():
-        if key in _PROGRESS_SKIP:
+        if key in skip:
             continue
         names = _PROGRESS_ALIAS.get(key, (key,))
-        # 只认 P0…P6；进度里可能出现的其它名字（如 scan 的 L0）不进阶段条
         for name in names:
-            if not (len(name) == 2 and name.startswith("P") and name[1].isdigit()):
+            if hazard:
+                if name not in ("P0", "L0", "L1", "P2", "P6"):
+                    continue
+            elif not (len(name) == 2 and name.startswith("P") and name[1].isdigit()):
+                # 碰撞管线只认 P0…P6；L0 不单独进阶段条
                 continue
             t0, t1 = _ts(started.get(key)), _ts(ended.get(key))
             duration = round(t1 - t0, 3) if t0 is not None and t1 is not None and t1 >= t0 else None
@@ -292,6 +422,32 @@ def progress_from_jsonl(lines: list[str]) -> dict:
                 current = ""
         note = stage_note or note
         events.append(event)
+
+    # 兼容归一：2026-10-26 之前的 stats/zone 引擎只发 running、不发终态，让已结束的任务
+    # 在界面上永远停在"进行中"（与"结束 完成"自相矛盾）。这里用**阶段顺序**这一确凿证据补终态：
+    # 后续阶段已经开始 → 先前没收尾的阶段必然已经跑完；整条管线以 done 收尾 → 最后一个阶段也跑完。
+    # 任务还在跑（未出现 end）时不动任何状态，避免把运行中的阶段写成已完成（Principle V）。
+    stage_order: list[str] = []
+    for ev in events:
+        name = ev["stage"]
+        if name == "end" or name in stage_order:
+            continue
+        if ev["state"] in ("running", "done", "failed", "skipped"):
+            stage_order.append(name)
+    for idx, name in enumerate(stage_order):
+        if stages.get(name) != "running" or stage_ended.get(name) is not None:
+            continue
+        if idx < len(stage_order) - 1:
+            stages[name] = "done"
+            sub = stage_started.get(stage_order[idx + 1])
+            if sub is not None:
+                stage_ended[name] = sub
+        elif ended and end_state == "done":
+            stages[name] = "done"
+            if ended_ts is not None:
+                stage_ended[name] = ended_ts
+    if ended and end_state == "done":
+        current = ""
     return {
         "stage": current,
         "stages": stages,

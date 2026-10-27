@@ -22,11 +22,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ..agent.harness.runlog import read_agent_run
 from ..llm.calllog import read_calls
 from . import artifacts, health, modelconfig, repo
 from .config import PlatformSettings
 from .db import Database, now_iso
-from .harness.runlog import read_agent_run
 from .messages import t_error
 from .secrets import SecretBox
 from .storage import StorageError, make_storage, safe_name
@@ -201,6 +201,37 @@ class TaskRunner:
             ]
             if task["concern"]:
                 cmd += ["--concern", task["concern"]]
+        elif task["mode"] == "statistics":
+            # 013 交通流统计：确定性管线，零模型调用，不读凭证
+            cmd += [
+                "stats", str(video_path),
+                "--out", str(run_root),
+                "--pack", task["pack"],
+                "--lang", task["lang"],
+                "--progress-file", str(progress_path),
+            ]
+        elif task["mode"] == "monitoring":
+            # 014 区域闯入监测：确定性管线 + 有界列车裁决（网关不可用时诚实降级）
+            zones = []
+            try:
+                params = json.loads(task.get("params") or "{}")
+                zones = params.get("zones") or []
+            except ValueError:
+                zones = []
+            if not zones:
+                self._finish(task, "failed", "缺少区域定义（zones）——监测任务必须提供区域")
+                return
+            zones_path = run_root / "zones.json"
+            zones_path.write_text(json.dumps(zones, ensure_ascii=False), encoding="utf-8")
+            cmd += [
+                "zone", str(video_path),
+                "--out", str(run_root),
+                "--pack", task["pack"],
+                "--lang", task["lang"],
+                "--zones-json", str(zones_path),
+                "--progress-file", str(progress_path),
+                "--adjudicate",
+            ]
         else:
             cmd += [
                 "scan", str(video_path),
@@ -372,6 +403,40 @@ class TaskRunner:
                    detail=f"{task['mode']} 用时 {elapsed:.1f}s"
                           + (f"；{final_error}" if final_error else ""))
 
+        # 004：只写索引 outbox，不同步等 embedding；失败不得改变任务终态。
+        if final_status == "succeeded":
+            # 012 T012：把事件绑成 Claim（幂等）。失败只审计，不改变任务终态；
+            # 但绝不静默——报告页看不到 Claim 时必须能从审计里查到原因。
+            try:
+                from ..evidence import task_binding
+
+                bound = task_binding.bind_task_events(
+                    self.db, tenant_id=task["tenant_id"], user_id=task["user_id"],
+                    task_id=task_id, video_id=str(task.get("video_id") or ""),
+                    pkg=pkg, run_dir=run_dir)
+                repo.audit(self.db, action="task_claims", tenant_id=task["tenant_id"],
+                           user_id=task["user_id"], target=task_id, result="ok",
+                           detail=f"claims={len(bound['claim_ids'])} "
+                                  f"observations={len(bound['observation_ids'])}"
+                                  + (f" limits={'; '.join(bound['limitations'][:3])}"
+                                     if bound["limitations"] else ""))
+            except Exception as exc:  # noqa: BLE001 - Claim 绑定是尽力而为
+                repo.audit(self.db, action="task_claims", tenant_id=task["tenant_id"],
+                           user_id=task["user_id"], target=task_id, result="failed",
+                           detail=type(exc).__name__)
+            try:
+                from ..retrieval import service as retrieval_service
+                indexed_task = dict(task)
+                indexed_task.update(fields)
+                indexed_task["status"] = "succeeded"
+                retrieval_service.enqueue_task(
+                    self.db, indexed_task, settings=self.settings
+                )
+            except Exception as exc:  # noqa: BLE001 - 检索入队是尽力而为
+                repo.audit(self.db, action="retrieval_enqueue", tenant_id=task["tenant_id"],
+                           user_id=task["user_id"], target=task_id, result="failed",
+                           detail=type(exc).__name__)
+
     # -- 辅助 --------------------------------------------------------------
     def _materialize_video(self, task: dict, video: dict) -> Path | None:
         """本地 staging 缺失时从对象存储落盘（compose 里 api/worker 共享 /data，通常无需下载）。"""
@@ -409,13 +474,39 @@ class TaskRunner:
         if self.embedded:
             repo.update_task(self.db, task["id"], **payload, lease_owner="",
                              lease_until=None, heartbeat_at=None)
+            self._sync_run_record(task, status)
             return True
         if repo.finish_task_if_owner(self.db, task["id"], self.worker_id, **payload):
+            self._sync_run_record(task, status)
             return True
         repo.audit(self.db, action="task_lease_lost", tenant_id=task.get("tenant_id", ""),
                    user_id=task.get("user_id", ""), target=task.get("id", ""),
                    result="failed", detail="终态写入被拒绝：租约已不属于本 worker")
         return False
+
+    def _sync_run_record(self, task: dict, status: str) -> None:
+        """任务终态同步到 Agent 运行记录（报告页"执行轨迹"读的就是这条记录）。
+
+        不这么做：统计/监测任务没有 A3 计划确认路径，记录会永远停在 running，
+        报告页与任务页对同一次执行给出两种状态（2026-10-26 实测故障）。
+        失败不影响任务终态本身——记录只是旁证。
+        """
+        try:
+            from ..agent import run_record
+
+            run_record.sync_task_status(
+                self.db, tenant_id=str(task.get("tenant_id") or ""),
+                user_id=str(task.get("user_id") or ""), task_id=str(task.get("id") or ""),
+                status=status)
+        except Exception as exc:  # noqa: BLE001 - 记录同步失败不得改写任务终态
+            try:
+                repo.audit(self.db, action="agent_run_sync_failed",
+                           tenant_id=str(task.get("tenant_id") or ""),
+                           user_id=str(task.get("user_id") or ""),
+                           target=str(task.get("id") or ""), result="failed",
+                           detail=f"{type(exc).__name__}: {exc}"[:200])
+            except Exception:  # noqa: BLE001 - 审计也不得挡住收尾
+                pass
 
     def _resolve_for_task(self, task: dict):
         from .modelconfig import resolve

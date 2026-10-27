@@ -16,6 +16,9 @@ from .derive import (  # noqa: F401 - progress_to_stages 供 app 层调用，保
     derive_stages,
     derive_status,
     event_stats,
+    flow_order,
+    flow_stages,
+    is_flow_mode,
     progress_from_jsonl,
     progress_to_stages,
 )
@@ -53,7 +56,8 @@ def find_package(run_root: Path) -> tuple[Path, dict] | tuple[None, None]:
 
 
 def summary_from_package(run_dir: Path, pkg: dict, run_log: dict | None = None,
-                         lang: str = "zh") -> dict:
+                         lang: str = "zh", mode: str = "",
+                         progress: dict | None = None) -> dict:
     """任务摘要（与预览数据面同形状；`id` 由调用方覆盖成平台任务 id）。
 
     `lang` 决定**说明文字**的语言（界面语言）；产物自身的语言记在 `text_lang` 里——
@@ -81,7 +85,10 @@ def summary_from_package(run_dir: Path, pkg: dict, run_log: dict | None = None,
         "status": status,
         "status_note": status_note,
         "layers": pkg.get("layers") or {},
-        "stages": derive_stages(pkg, run_log),
+        # 统计/监测型任务的产物里没有 P0–P6 阶段（`plan.stages` 为空、无帧差 spikes），
+        # 硬套碰撞管线会把已经跑完的台账管线显示成"七步全待执行"。
+        "stages": (flow_stages(mode, progress) if is_flow_mode(mode)
+                   else derive_stages(pkg, run_log)),
         "events": event_stats(events, pkg.get("reportable_event_ids"), pkg.get("non_reportable_event_ids")),
         "cost": {
             "calls": (pkg.get("budget") or {}).get("calls", 0),
@@ -126,7 +133,7 @@ def fill_has(summary: dict, run_dir: Path) -> dict:
 ARTIFACTS = (
     "report.md", "report.html",
     "report.zh.md", "report.zh.html", "report.en.md", "report.en.html",
-    "events.json", "player_package.json",
+    "events.json", "player_package.json", "perception.json",
     "video_annotated.mp4", "contact_sheet.jpg", "run_log.json",
 )
 
@@ -141,6 +148,13 @@ def report_langs(run_dir: Path | None) -> list[str]:
     if run_dir is None:
         return []
     return [lang for lang in REPORT_LANGS if (run_dir / f"report.{lang}.md").is_file()]
+
+
+def report_available(run_dir: Path | None) -> bool:
+    """报告是否真实存在：新产物有 `report.{lang}.md`，旧产物只有 `report.md`。"""
+    if run_dir is None:
+        return False
+    return (run_dir / "report.md").is_file() or bool(report_langs(run_dir))
 
 
 def artifacts_on_disk(run_dir: Path | None) -> list[tuple[str, Path]]:
@@ -227,6 +241,7 @@ def _put_artifact(db, storage, tenant_id: str, user_id: str, task_id: str,
             "report" if name.startswith("report.") else
             "events" if name == "events.json" else
             "package" if name == "player_package.json" else
+            "perception" if name == "perception.json" else
             "annotated_video" if name == "video_annotated.mp4" else
             "contact_sheet" if name == "contact_sheet.jpg" else
             "run_log" if name == "run_log.json" else "other")

@@ -5,11 +5,12 @@
    - 右侧证据三元组：关键帧序列 / 测量曲线与数值 / 模型原话
    - 一键处置（建议人工复核 / 误报 / 已复核 / 导出证据），处置写审计、不改原始分析
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js";
-import { Store, getTask, setDisposition, evidenceExportUrl, mediaUrl, framesBase, canWrite, taskCalls } from "../api.js?v=20261020j";
-import { icon, esc, notice, sparkline, card } from "../ui.js";
-import { pipelineDetailsHtml } from "../cards.js?v=20261020j";
-import { createPlayer } from "../player.js";
+import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
+import { Store, getTask, setDisposition, evidenceExportUrl, mediaUrl, framesBase, canWrite, taskCalls, getTaskAgentRun, artifactUrl } from "../api.js?v=20261027a";
+import { icon, esc, notice, sparkline, card, localizeText, localizeDesc } from "../ui.js?v=20261027a";
+import { pipelineDetailsHtml } from "../cards.js?v=20261027a";
+import { createPlayer } from "../player.js?v=20261027a";
+import { mountAgentEvidence } from "../evidence.js";
 
 registerDict({
   zh: {
@@ -17,11 +18,16 @@ registerDict({
     "analysis.mode.play": "实时播放",
     "analysis.mode.frame": "逐帧分析",
     "analysis.mode.scan": "扫描分析",
+    "analysis.src.annotated": "标注视频（统计 HUD）",
+    "analysis.src.original": "原始视频",
     "analysis.evidence": "证据三元组",
     "analysis.frames": "关键帧序列",
     "analysis.framesHint": "点击跳转时刻",
     "analysis.measure": "测量数值与曲线",
     "analysis.measureMethod": "方法：{m}",
+    "analysis.measureUnbound": "L4 测量对象由小模型自动选取，尚未绑定到事件当事人；曲线只描述这两个目标的相对运动，画面中的「测量目标 A/B」不代表事故当事方。",
+    "analysis.gapMin": "最小间隙",
+    "analysis.gapEnd": "终点间隙",
     "analysis.measureNone": "该事件没有 L4 定量测量（未完成测量时一律标「疑似」）。",
     "analysis.voice": "模型原话",
     "analysis.voiceMeta": "模型：{model} · 提示词版本：{prompt}",
@@ -32,10 +38,15 @@ registerDict({
     "analysis.evidenceComplete": "证据完整",
     "analysis.evidencePartial": "证据不齐",
     "analysis.suspected": "疑似",
+    "analysis.conclusionLabel": "结论",
+    "analysis.categoryLegacy": "旧产物未含事故类别；重新分析后显示具体分类。",
     "analysis.actReview": "建议人工复核",
     "analysis.actFalse": "标记误报",
     "analysis.actDone": "标记已复核",
     "analysis.actExport": "导出证据",
+    "analysis.openReport": "打开分析报告",
+    "analysis.taskList": "任务列表",
+    "analysis.reportPending": "报告将在分析完成后生成",
     "analysis.dispo.now": "当前处置：{v}",
     "analysis.dispo.none": "尚未登记处置结论",
     "analysis.dispo.ok": "已登记：{v}（已写入审计）",
@@ -49,6 +60,14 @@ registerDict({
     "analysis.calls.window": "窗口",
     "analysis.calls.tokens": "输入/输出",
     "analysis.calls.latency": "时延",
+    "analysis.agentPlan": "Agent 计划与进度",
+    "analysis.agentPlan.none": "该任务没有 Agent 计划记录（旧任务或直接提交的任务）。",
+    "analysis.agentPlan.status": "计划状态",
+    "analysis.agentPlan.step": "步骤",
+    "analysis.agentPlan.pending": "待执行",
+    "analysis.agentPlan.done": "已完成",
+    "analysis.agentPlan.failed": "失败",
+    "analysis.agentPlan.note": "计划已确认；实际执行由既有 P0–P6 管线承接，阶段进度见上方执行条。",
     "analysis.calls.cache": "缓存",
     "analysis.calls.result": "结果",
     "analysis.calls.hit": "缓存命中",
@@ -92,6 +111,19 @@ registerDict({
     "analysis.exec.renderDone": "标注视频：{annotated} · 关键帧大图：{sheet}",
     "analysis.exec.p6": "报告与产物已落盘（{langs} 种语言）",
     "analysis.exec.l0": "全片免费信号：{spikes} 个突变 · 覆盖 {coverage}s · 耗时 {elapsed}",
+    // 台账管线（013/014）阶段产出：只报引擎实测计数
+    "analysis.exec.statsScan": "采样 {samples} 帧 · 车辆轨迹 {tracks} 条 · 素材 {dur}",
+    "analysis.exec.zoneScan": "采样 {samples} 帧 · 素材 {dur}",
+    "analysis.exec.statsLedger": "车辆 {vehicles} 辆 · 有停车段 {stopped} 辆 · 大模型复核 {calls} 次",
+    "analysis.exec.zoneLedger": "闯入事件 {events} 起 · 人员轨迹 {tracks} 条 · 列车区间 {train} 段",
+    "analysis.exec.flowCrops": "取证截图 {crops} 张{calls}",
+    "analysis.exec.flowCalls": " · 大模型裁决 {calls} 次",
+    "analysis.exec.flowReport": "中英双语报告各一份",
+    "analysis.exec.flowHudDone": "标注视频已生成",
+    "analysis.exec.flowHudFailed": "标注渲染失败（{reason}），台账与报告仍有效",
+    "analysis.flow.banner": "统计任务只产出逐车台账与报告，不做事件结论；完成度看台账摘要。",
+    "analysis.flow.bannerZone": "监测任务只产出闯入事件时间线与巡检记录，不做事故结论。",
+    "analysis.flow.zeroEvents": "本次监测未检出闯入事件（时间线为空是实测结果，不是渲染失败）",
     "analysis.exec.end": "退出码 {exit} · {events} 起事件 · 真实调用 {calls} 次 · 输入 {inp} / 输出 {out} token · 总耗时 {elapsed}",
     "analysis.exec.preflight": "前置预算闸门",
     "analysis.exec.checkpoint": "阶段前预算检查",
@@ -120,11 +152,16 @@ registerDict({
     "analysis.mode.play": "Live play",
     "analysis.mode.frame": "Frame step",
     "analysis.mode.scan": "Scan",
+    "analysis.src.annotated": "Annotated video (stats HUD)",
+    "analysis.src.original": "Original video",
     "analysis.evidence": "Evidence triad",
     "analysis.frames": "Key-frame sequence",
     "analysis.framesHint": "Click to jump",
     "analysis.measure": "Measurements & curve",
     "analysis.measureMethod": "Method: {m}",
+    "analysis.measureUnbound": "The L4 measurement targets are auto-selected and are not yet bound to the event parties; the curve only describes these two targets. “Measurement target A/B” in the video is not an identification of the parties.",
+    "analysis.gapMin": "Minimum gap",
+    "analysis.gapEnd": "Final gap",
     "analysis.measureNone": "This event has no L4 measurement (unmeasured events stay “suspected”).",
     "analysis.voice": "Model voice",
     "analysis.voiceMeta": "Model: {model} · Prompt: {prompt}",
@@ -135,10 +172,15 @@ registerDict({
     "analysis.evidenceComplete": "Evidence complete",
     "analysis.evidencePartial": "Evidence incomplete",
     "analysis.suspected": "Suspected",
+    "analysis.conclusionLabel": "Conclusion",
+    "analysis.categoryLegacy": "Legacy artifact has no accident category; re-run analysis to show the specific classification.",
     "analysis.actReview": "Request human review",
     "analysis.actFalse": "Mark false positive",
     "analysis.actDone": "Mark reviewed",
     "analysis.actExport": "Export evidence",
+    "analysis.openReport": "Open analysis report",
+    "analysis.taskList": "Task list",
+    "analysis.reportPending": "The report is generated when analysis finishes",
     "analysis.dispo.now": "Current disposition: {v}",
     "analysis.dispo.none": "No disposition recorded",
     "analysis.dispo.ok": "Recorded: {v} (audited)",
@@ -195,6 +237,18 @@ registerDict({
     "analysis.exec.renderDone": "annotated video: {annotated} · contact sheet: {sheet}",
     "analysis.exec.p6": "report and artifacts written ({langs} language version(s))",
     "analysis.exec.l0": "Full-length free signals: {spikes} spikes · {coverage}s covered · {elapsed} elapsed",
+    "analysis.exec.statsScan": "{samples} sampled frames · {tracks} vehicle tracks · {dur} of source",
+    "analysis.exec.zoneScan": "{samples} sampled frames · {dur} of source",
+    "analysis.exec.statsLedger": "{vehicles} vehicles · {stopped} with stop segments · {calls} model adjudications",
+    "analysis.exec.zoneLedger": "{events} intrusions · {tracks} person tracks · {train} train intervals",
+    "analysis.exec.flowCrops": "{crops} evidence crops{calls}",
+    "analysis.exec.flowCalls": " · {calls} model adjudications",
+    "analysis.exec.flowReport": "bilingual report (zh + en)",
+    "analysis.exec.flowHudDone": "annotated video rendered",
+    "analysis.exec.flowHudFailed": "render failed ({reason}); ledger and report remain valid",
+    "analysis.flow.banner": "A statistics run yields a per-vehicle ledger and a report — no event verdicts; completion is shown by the ledger summary.",
+    "analysis.flow.bannerZone": "A monitoring run yields an intrusion timeline and a patrol record — no incident verdicts.",
+    "analysis.flow.zeroEvents": "No intrusion was detected in this run (an empty timeline is a measured result, not a render failure)",
     "analysis.exec.end": "exit {exit} · {events} event(s) · {calls} live calls · input {inp} / output {out} tokens · {elapsed} total",
     "analysis.exec.preflight": "Preflight budget gate",
     "analysis.exec.checkpoint": "Pre-stage budget check",
@@ -217,10 +271,32 @@ registerDict({
     "analysis.backHistory": "History",
     "analysis.notFound": "The task does not exist or belongs to another account.",
     "analysis.dispo.audit": "Dispositions are audited (operator and time traceable) and never overwrite the original analysis.",
+    "analysis.agentPlan": "Agent plan & progress",
+    "analysis.agentPlan.none": "This task has no Agent plan record (legacy task or direct submission).",
+    "analysis.agentPlan.status": "Plan status",
+    "analysis.agentPlan.step": "Steps",
+    "analysis.agentPlan.pending": "Pending",
+    "analysis.agentPlan.done": "Done",
+    "analysis.agentPlan.failed": "Failed",
+    "analysis.agentPlan.note": "The plan was confirmed; execution is carried by the existing P0–P6 pipeline. See the execution bar above for stage progress.",
   },
 });
 
 const ORDER = ["P0", "P1", "P2", "P3", "P4", "P5", "P6"];
+//: 台账管线（013 流量统计 / 014 区域监测）的阶段顺序；顺序以服务端对象键序为准
+const FLOW_ORDER = ["scan", "ledger", "crops", "report", "hud"];
+let HAZARD = false;
+/** 当前任务的模式（平台任务行给出）：stats/zone 任务没有 P0–P6 阶段，
+ *  阶段条、执行行、步骤表都必须换一套词汇（2026-10-26 用户实测："跑完还显示进行中"）。 */
+let MODE = "analyze";
+const isFlowMode = (m = MODE) => m === "statistics" || m === "monitoring";
+const freshFreshMode = (fresh) =>
+  fresh?.platform?.mode || fresh?.summary?.platform?.mode || MODE;
+function flowKeys(stages) {
+  const keys = Object.keys(stages || {});
+  const order = keys.filter((k) => FLOW_ORDER.includes(k));
+  return order.length ? order : (isFlowMode() ? FLOW_ORDER : []);
+}
 
 function fmtTime(s) {
   if (s == null) return "—";
@@ -232,17 +308,30 @@ function frameSeconds(path) {
   if (!m) return null;
   return Number(m[1]) + Number(`0.${m[2]}`);
 }
+/** 严重度用可读分级，不再把内部 P1/P2/P3 当结论展示。 */
+function sevName(s) {
+  return t(`sev.${s === "high" ? "high" : s === "medium" ? "medium" : "low"}`);
+}
+/** 后端生成的事故类别；旧产物没有该字段时退回事件名，并提示重跑。 */
+function eventCategory(ev) {
+  return (LANG === "en" ? ev.category_en : ev.category_zh)
+    || (LANG === "en" ? ev.name_en : ev.name_zh) || ev.type;
+}
+function hasCategory(ev) {
+  return !!(LANG === "en" ? ev.category_en : ev.category_zh);
+}
 function stageBar(stages) {
   const map = stages || {};
-  return ORDER.map((k, i) => {
+  const order = map.L1 || (map.L0 && !map.P1) ? ["P0", "L0", "L1", "P2", "P6"] : ORDER;
+  return order.map((k, i) => {
     const st = map[k] || { state: "pending" };
     const state = ["done", "running", "failed", "skipped", "pending"].includes(st.state) ? st.state : "pending";
     const mark = state === "done" ? "✓" : state === "failed" ? "!" : state === "skipped" ? "–" : String(i);
     const dur = st.duration_s != null ? `<span class="hint" style="display:block;font-size:9.5px;">${st.duration_s.toFixed(1)}s</span>` : "";
-    const lineCls = state === "done" && ["done", "skipped"].includes(map[ORDER[i + 1]]?.state) ? "done"
+    const lineCls = state === "done" && ["done", "skipped"].includes(map[order[i + 1]]?.state) ? "done"
       : state === "done" ? "active" : "";
     return `<div class="pstage ${state}"><span class="dot">${mark}</span><span class="k">${k}</span>${dur}</div>
-      ${i < ORDER.length - 1 ? `<span class="stage-line ${lineCls}"></span>` : ""}`;
+      ${i < order.length - 1 ? `<span class="stage-line ${lineCls}"></span>` : ""}`;
   }).join("");
 }
 
@@ -267,8 +356,9 @@ function liveLine(fresh) {
   const st = p.status || "";
   if (!["queued", "running"].includes(st)) return "";
   const isScan = (p.mode || "") === "scan";
-  const keys = isScan ? ["P0", "L0"] : ORDER;
-  const stages = isScan ? (p.progress?.stages || {}) : (fresh.summary?.stages || {});
+  const flow = isFlowMode(p.mode || "");
+  const keys = isScan ? ["P0", "L0"] : flow ? flowKeys(fresh.summary?.stages) : ORDER;
+  const stages = isScan || flow ? (p.progress?.stages || {}) : (fresh.summary?.stages || {});
   const done = keys.filter((k) => ["done", "skipped"].includes(stages[k]?.state)).length;
   const prog = p.progress || {};
   let stage = prog.stage || "";
@@ -293,6 +383,8 @@ function liveLine(fresh) {
 function execStageLabel(key) {
   if (key === "P3P4") return "P3 / P4";
   if (key === "P5_render") return t("analysis.exec.render", LANG);
+  if (HAZARD && key === "P2") return t("stage.P2.hazard", LANG);
+  if (FLOW_ORDER.includes(key)) return t(`stage.flow.${key}`, LANG);
   const label = t(`stage.${key}`, LANG);
   return label === `stage.${key}` ? key : label;
 }
@@ -301,6 +393,38 @@ function execStageLabel(key) {
 function stageFactText(key, ev) {
   const f = ev.facts || {};
   const has = (k) => f[k] != null;
+  // 台账管线（013/014）：只报引擎写入的实测计数；没有结构化事实就退回引擎原文
+  if (key === "scan" && has("samples")) {
+    const base = { samples: fmtCount(f.samples), dur: fmtExecDuration(f.duration_s) };
+    return MODE === "monitoring"
+      ? t("analysis.exec.zoneScan", base)
+      : t("analysis.exec.statsScan", { ...base, tracks: fmtCount(f.vehicle_tracks) });
+  }
+  if (key === "ledger" && (has("vehicles") || has("events"))) {
+    return MODE === "monitoring"
+      ? t("analysis.exec.zoneLedger", {
+        events: fmtCount(f.events), tracks: fmtCount(f.tracks),
+        train: fmtCount(f.train_intervals),
+      })
+      : t("analysis.exec.statsLedger", {
+        vehicles: fmtCount(f.vehicles), stopped: fmtCount(f.stopped),
+        calls: fmtCount(f.calls),
+      });
+  }
+  if (key === "crops" && has("crops")) {
+    return t("analysis.exec.flowCrops", {
+      crops: fmtCount(f.crops),
+      calls: f.calls ? t("analysis.exec.flowCalls", { calls: fmtCount(f.calls) }) : "",
+    });
+  }
+  if (key === "report" && has("langs")) {
+    return t("analysis.exec.flowReport");
+  }
+  if (key === "hud" && has("hud")) {
+    return f.hud === "rendered"
+      ? t("analysis.exec.flowHudDone")
+      : t("analysis.exec.flowHudFailed", { reason: String(f.hud).replace(/^failed:\s*/, "") });
+  }
   if (key === "P0" && has("width")) {
     const base = {
       w: f.width, h: f.height, frames: fmtCount(f.frames), dur: fmtExecDuration(f.duration_s),
@@ -349,7 +473,7 @@ function stageFactText(key, ev) {
       spikes: fmtCount(f.spikes), coverage: fmtCount(f.coverage_s), elapsed: fmtExecDuration(f.elapsed_s),
     });
   }
-  return ev.note || (t(`stage.desc.${key}`, LANG) === `stage.desc.${key}`
+  return localizeText(ev.note || "", LANG) || (t(`stage.desc.${key}`, LANG) === `stage.desc.${key}`
     ? "" : t(`stage.desc.${key}`, LANG));
 }
 
@@ -390,7 +514,7 @@ function execEndText(ev) {
       elapsed: fmtExecDuration(f.elapsed_s),
     });
   }
-  return ev.note || "";
+  return localizeText(ev.note || "", LANG);
 }
 
 /** 任务执行过程：引擎逐条写入的阶段事实 + 预算决策 + 运行中的真实调用。 */
@@ -499,6 +623,28 @@ function executionHtml(fresh) {
   </div>`;
 }
 
+/** 台账管线的阶段条：状态与耗时都取自归一后的进度事实（含旧任务的兼容归一）。 */
+function flowStageBar(progress, stages) {
+  const raw = (progress && Object.keys(progress.stages || {}).length)
+    ? progress.stages : null;
+  const started = progress?.stage_started || {};
+  const ended = progress?.stage_ended || {};
+  return flowKeys(stages || raw || {}).map((k, i, arr) => {
+    const st = stages?.[k] || {};
+    const state = raw?.[k] || st.state || "pending";
+    const shown = ["done", "running", "failed", "skipped", "pending"].includes(state) ? state : "pending";
+    const mark = shown === "done" ? "✓" : shown === "failed" ? "!" : shown === "skipped" ? "–" : String(i);
+    // 耗时优先用归一后的阶段事实（stages），退回进度文件的实测起止
+    let dur = st.duration_s != null ? Number(st.duration_s) : null;
+    if (dur == null && started[k] != null && ended[k] != null) dur = ended[k] - started[k];
+    const durHtml = dur != null
+      ? `<span class="hint" style="display:block;font-size:9.5px;">${dur.toFixed(1)}s</span>` : "";
+    return `<div class="pstage ${shown}"><span class="dot">${mark}</span>
+      <span class="k">${esc(t("stage.flow." + k, LANG))}</span>${durHtml}</div>
+      ${i < arr.length - 1 ? `<span class="stage-line ${shown === "done" ? "done" : ""}"></span>` : ""}`;
+  }).join("");
+}
+
 /** 扫描只有 P0 + L0；不要把 P2–P6 画成"永远 pending 的模型阶段"。 */
 function scanStageBar(progress) {
   const raw = progress?.stages || {};
@@ -519,10 +665,15 @@ function detailsCard(fresh) {
   const p = fresh.platform || {};
   const s = fresh.summary || {};
   const isScan = (p.mode || "") === "scan";
+  const flow = isFlowMode(p.mode || "");
   const prog = p.progress || {};
   const raw = prog.stages || {};
   let ordered;
-  if (isScan) {
+  if (flow) {
+    // 台账管线：有序阶段来自服务端 summary.stages（mode 感知），键序即执行顺序
+    const sv = s.stages || {};
+    ordered = flowKeys(sv).map((k) => ({ key: k, ...(sv[k] || { state: "pending", duration_s: null }) }));
+  } else if (isScan) {
     ordered = ["P0", "L0"].map((k) => {
       const t0 = prog.stage_started?.[k];
       const t1 = prog.stage_ended?.[k];
@@ -539,7 +690,11 @@ function detailsCard(fresh) {
       const t0 = started[src], t1 = ended[src];
       return t0 != null && t1 != null ? Math.round((t1 - t0) * 10) / 10 : null;
     };
-    ordered = ["P0", "P1", "P2", "P3", "P4", "P5", "P6"].map((k) => {
+    const planStages = prog.plan?.stages || fresh.pkg?.plan?.stages || [];
+    const order = planStages.includes("L1")
+      ? ["P0", "L0", "L1", "P2", "P6"]
+      : ["P0", "P1", "P2", "P3", "P4", "P5", "P6"];
+    ordered = order.map((k) => {
       const st = s.stages?.[k] || { state: "pending", duration_s: null };
       return { key: k, ...st, duration_s: st.duration_s ?? durationFor(k) };
     });
@@ -564,16 +719,43 @@ export async function view(ctx) {
   const taskId = ctx.taskId;
   if (!taskId) { location.href = "history.html"; return; }
   let detail;
-  try { detail = await getTask(taskId, { force: true }); } catch (err) {
+  try { detail = await getTask(taskId, { force: true });
+    HAZARD = !!(detail.pkg?.plan?.stages || []).includes("L1");
+    MODE = detail.platform?.mode || detail.summary?.platform?.mode || "analyze";
+  } catch (err) {
     ctx.main.innerHTML = notice(esc(t("analysis.notFound")), "bad");
     return;
   }
   const summary = detail.summary || {};
   const platform = detail.platform || summary.platform || {};
   const pkg = detail.pkg || null;
+  // 画面源：产物里有标注视频（AR HUD 已烧录）时默认播标注版，可切回原始视频；
+  // URL 参数 `src=original|annotated` 显式选择（切换即整页重载，播放器重建，原型从简）。
+  const hasAnnotated = !!(summary.has && summary.has.annotated);
+  const srcParam = new URLSearchParams(location.search).get("src");
+  const useAnnotated = hasAnnotated && srcParam !== "original";
+  const videoSrc = useAnnotated
+    ? artifactUrl(ctx.taskId, "video_annotated.mp4")
+    : mediaUrl({ id: taskId });
   const stages = summary.stages || {};
   const videoName = summary.video?.name || taskId;
   ctx.setTitle(`${t("analysis.title")} · ${videoName}`, `${t("analysis.task")} ${taskId}`);
+
+  const contextBar = () => `<div class="context-bar">
+    <div class="crumbs">
+      <a href="history.html">${esc(t("nav.tasks"))}</a><span class="sep">/</span>
+      <span class="now">${esc(videoName)}</span><span class="sep">/</span>
+      <span class="now">${esc(t("analysis.title"))}</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="actions">
+      <a class="btn sm ghost" href="search.html">${icon("search", { size: 14 })}${esc(t("nav.search"))}</a>
+      <a class="btn sm ghost" href="history.html">${esc(t("analysis.taskList"))}</a>
+      ${summary.has?.report
+        ? `<a class="btn sm primary" href="report.html?id=${encodeURIComponent(taskId)}">${icon("report", { size: 14 })}${esc(t("analysis.openReport"))}</a>`
+        : `<span class="hint">${esc(t("analysis.reportPending"))}</span>`}
+    </div>
+  </div>`;
 
   const events = (pkg?.events || []).slice();
   let selectedId = new URLSearchParams(location.search).get("event") || events[0]?.event_id || "";
@@ -586,22 +768,52 @@ export async function view(ctx) {
     return events.find((e) => e.event_id === selectedId) || events[0] || null;
   }
 
+  /** 打开事件时定位到碰撞/最小间隙时刻，而不是候选窗起点——
+   *  L4 种子可能落在窗中段，停在 0.05s 会看不到任何框。 */
+  function eventFocusTime(ev) {
+    if (!ev) return 0;
+    if (ev.t_contact_est != null) return ev.t_contact_est;
+    const m = (pkg?.measurements || []).find((x) => x.event_id === ev.event_id);
+    const gs = m?.gap_series;
+    if (gs?.values?.length) {
+      let best = 0;
+      for (let i = 1; i < gs.values.length; i++) {
+        if (gs.values[i] < gs.values[best]) best = i;
+      }
+      return (gs.t_start_s ?? ev.t_start) + best * (gs.t_step_s ?? 0.1);
+    }
+    return ev.t_start + 0.05;
+  }
+
   function renderAside() {
     const ev = selectedEvent();
     const aside = ctx.main.querySelector("#aside");
     if (!aside) return;
     if (!ev) {
+      // 台账管线（统计/监测）本来就不产出事件：套"未检出候选事件"会让用户以为分析漏了。
+      const flow = isFlowMode();
+      const title = flow
+        ? (MODE === "monitoring" ? t("analysis.flow.zeroEvents") : t("analysis.flow.banner"))
+        : t("analysis.noEvents");
+      const hint = flow
+        ? (MODE === "monitoring" ? t("analysis.flow.bannerZone") : t("analysis.noEventsHint"))
+        : t("analysis.noEventsHint");
       aside.innerHTML = `<div class="evidence-card panel"><div class="bd empty-state" style="padding:26px 16px;">
-        <div class="big-ic">${icon("search", { size: 22 })}</div>
-        <h3>${esc(t("analysis.noEvents"))}</h3><p>${esc(t("analysis.noEventsHint"))}</p></div></div>
+        <div class="big-ic">${icon(flow ? "table" : "search", { size: 22 })}</div>
+        <h3>${esc(title)}</h3><p>${esc(hint)}</p></div></div>
+        ${summary.has?.report ? `<a class="btn primary" href="report.html?id=${encodeURIComponent(taskId)}">${icon("report", { size: 14 })}${esc(t("analysis.openReport"))}</a>` : ""}
         <a class="btn ghost" href="${evidenceExportUrl(taskId)}">${icon("download", { size: 14 })}${esc(t("analysis.export"))}</a>`;
       return;
     }
     const complete = !!ev.evidence?.measurement || ["L4", "L3b"].includes(ev.reached_level);
     const disp = dispositions.get(ev.event_id);
     const frames = (ev.evidence?.frames || []).filter((f) => typeof f === "string").slice(0, 5);
-    const measurement = (pkg.measurements || []).find((m) => m.event_id === ev.event_id) || null;
+    const measurement = (pkg.measurements || []).find((m) => m.event_id === ev.event_id) || ev.evidence?.measurement || null;
     const gap = measurement?.gap_series?.values || [];
+    const unboundTracks = !!measurement?.box_tracks?.length
+      && !(ev.entities || []).some((e) => (e.bbox_track || []).length);
+    const perception = ev.perception || null;
+    const invalid = perception?.measurement_validity === "invalid";
     const stats = pkg.stats || {};
     const models = (stats.models_used || []).filter(Boolean);
     const prompts = (stats.prompt_versions_used || []).filter(Boolean);
@@ -610,16 +822,24 @@ export async function view(ctx) {
     aside.innerHTML = `
       <div class="evidence-card panel"><div class="bd" style="padding:18px;">
         <div class="event-head">
-          <span class="sev ${ev.severity === "high" ? "high" : ev.severity === "medium" ? "medium" : "low"}">${ev.severity === "high" ? "P1" : ev.severity === "medium" ? "P2" : "P3"}</span>
-          <span class="event-title">${esc(LANG === "en" ? ev.name_en || ev.type : ev.name_zh || ev.type)}</span>
+          <span class="sev ${ev.severity === "high" ? "high" : ev.severity === "medium" ? "medium" : "low"}">${esc(sevName(ev.severity))}</span>
+          <span class="event-title">${esc(eventCategory(ev))}</span>
           <span class="evidence-chip ${complete ? "" : "warn"}">${esc(complete ? t("analysis.evidenceComplete") : t("analysis.evidencePartial"))}</span>
           ${ev.state === "suspected" ? `<span class="evidence-chip warn">${esc(t("analysis.suspected"))}</span>` : ""}
         </div>
+        <div class="conclusion-line"><span class="k">${esc(t("analysis.conclusionLabel"))}</span><b>${esc(eventCategory(ev))}</b></div>
+        ${hasCategory(ev) ? "" : `<div class="hint" style="margin-top:4px;">${esc(t("analysis.categoryLegacy"))}</div>`}
+        ${perception ? `<div class="meta-row" style="margin-top:6px;">
+          <span><span class="k">${esc(t("perception.validity"))}</span><b>${esc(t(`perception.validity.${perception.measurement_validity}`))}</b></span>
+          <span><span class="k">${esc(t("perception.scene"))}</span><b>${esc(t(`perception.camera_mode.${perception.camera_mode}`))} · ${esc(t(`perception.calibration.${perception.calibration_status}`))}</b></span>
+          ${perception.track_ids?.length ? `<span><span class="k">${esc(t("perception.trackIds"))}</span><b>#${perception.track_ids.join(" / #")}</b></span>` : ""}
+        </div>` : ""}
+        ${invalid ? `<div class="notice bad" style="margin-top:8px;">${esc(t("perception.measurementInvalid"))} — ${esc(t("perception.measurementInvalidHint", { reason: t(`perception.invalid.${perception.invalid_reason}`) }))}</div>` : ""}
         <div class="meta-row">
           <span><span class="k">${esc(t("analysis.evTime"))}</span><b>${esc(eventWindow(ev))}</b></span>
           <span><span class="k">${esc(t("analysis.evConf"))}</span><b>${ev.confidence != null ? Number(ev.confidence).toFixed(2) : "—"}</b></span>
         </div>
-        ${(ev.entities || []).length ? `<div class="hint" style="margin-top:8px;">${esc(t("analysis.evSubject"))}：${esc((ev.entities || []).map((e) => e.desc).join(" / "))}</div>` : ""}
+        ${(ev.entities || []).length ? `<div class="hint" style="margin-top:8px;">${esc(t("analysis.evSubject"))}：${esc((ev.entities || []).map((e) => localizeDesc(e.desc, LANG)).join(" / "))}</div>` : ""}
         ${textLang ? `<div class="hint" style="margin-top:8px;">${esc(t("analysis.textLang", { lang: pkg.lang === "en" ? t("common.langEn") : t("common.langZh") }))}</div>` : ""}
       </div></div>
 
@@ -640,16 +860,20 @@ export async function view(ctx) {
       <div class="evidence-card panel"><div class="bd" style="padding:16px;">
         <div class="row" style="justify-content:space-between;"><h4>${esc(t("analysis.measure"))}</h4>
           <span class="sub">${measurement ? esc(t("analysis.measureMethod", { m: measurement.method || "—" })) : ""}</span></div>
-        ${measurement ? sparkline(gap, { w: 300, h: 64 }) : `<div class="hint" style="margin-top:8px;">${esc(t("analysis.measureNone"))}</div>`}
+        ${measurement && measurement.method !== "smallmodel_track" ? sparkline(gap, { w: 300, h: 64 }) : ""}
         ${measurement ? `<div class="measure-row">
-          <span>gap_end ${measurement.gap_px_end != null ? `${Number(measurement.gap_px_end).toFixed(1)} px` : "—"}</span>
+          ${measurement.method !== "smallmodel_track" ? `<span>${esc(t("analysis.gapMin"))} ${measurement.gap_px_min != null ? `${Number(measurement.gap_px_min).toFixed(1)} px` : "—"}</span>
+          <span>${esc(t("analysis.gapEnd"))} ${measurement.gap_px_end != null ? `${Number(measurement.gap_px_end).toFixed(1)} px` : "—"}</span>` : ""}
           <span>confidence ${measurement.confidence != null ? Number(measurement.confidence).toFixed(2) : "—"}</span>
-          <span>${esc(measurement.verdict || "")}</span></div>` : ""}
+          <span>${esc(measurement.verdict || "")}</span>
+          ${perception ? `<span>${esc(t(`perception.validity.${perception.measurement_validity}`))}</span>` : ""}</div>
+          ${measurement.notes ? `<div class="hint" style="margin-top:8px;">${esc(localizeText(measurement.notes, LANG))}</div>` : ""}
+          ${unboundTracks ? `<div class="hint" style="margin-top:8px;">${esc(t("analysis.measureUnbound"))}</div>` : ""}` : `<div class="hint" style="margin-top:8px;">${esc(t("analysis.measureNone"))}</div>`}
       </div></div>
 
       <div class="evidence-card panel voice-card"><div class="bd" style="padding:16px;">
         <h4>${esc(t("analysis.voice"))}</h4>
-        ${ev.rationale ? `<p>${esc(ev.rationale)}</p>` : `<p class="hint" style="font-style:normal;">${esc(t("analysis.voiceNone"))}</p>`}
+        ${ev.rationale ? `<p>${esc(localizeText(ev.rationale, LANG))}</p>` : `<p class="hint" style="font-style:normal;">${esc(t("analysis.voiceNone"))}</p>`}
         ${(ev.rationale || models.length) ? `<div class="meta">${esc(t("analysis.voiceMeta", {
           model: models.length ? models.join(", ") : "—",
           prompt: prompts.length ? prompts.join(", ") : "—",
@@ -695,9 +919,12 @@ export async function view(ctx) {
     `<button class="mode-tab ${k === "play" ? "on" : ""}" data-mode="${k}">${icon(k === "play" ? "video" : k === "frame" ? "frames" : "scan", { size: 14 })}${esc(t(`analysis.mode.${k}`))}</button>`).join("");
   const stagebarHtml = platform.mode === "scan"
     ? scanStageBar(platform.progress)
-    : stageBar(stages);
+    : isFlowMode(platform.mode || "")
+      ? flowStageBar(platform.progress, stages)
+      : stageBar(stages);
 
   ctx.main.innerHTML = `
+  ${contextBar()}
   <div class="workbench">
     <section class="workbench-main">
       <div class="panel stage-bar"><div class="bd" style="padding:13px 18px;">
@@ -711,14 +938,20 @@ export async function view(ctx) {
       ${pkg?.stub_generated ? `<div class="notice bad">${esc(t("analysis.stub"))}</div>` : ""}
       ${!pkg?.stub_generated && platform.mode === "scan"
         ? `<div class="notice warn">${esc(t("analysis.scanOnly"))}</div>` : ""}
+      ${isFlowMode(platform.mode || "")
+        ? `<div class="notice warn">${esc(t(MODE === "monitoring" ? "analysis.flow.bannerZone" : "analysis.flow.banner"))}</div>` : ""}
       ${platform.status === "running" || platform.status === "queued"
         ? `<div class="notice warn">${esc(t("analysis.running"))}</div>` : ""}
       ${platform.status === "failed" ? `<div class="notice bad">${esc(t("analysis.failed", { reason: platform.error || summary.status_note || "—" }))}</div>` : ""}
       ${!pkg && platform.status !== "failed" ? `<div class="notice warn">${esc(t("analysis.noPackage"))}</div>` : ""}
       <div id="analysis-calls"></div>
+      <div id="analysis-agent-plan"></div>
+      <div id="analysis-agent-evidence"></div>
     </section>
     <aside class="workbench-aside" id="aside"></aside>
   </div>`;
+  mountAgentEvidence(document.getElementById("analysis-agent-evidence"), ctx.taskId);
+  mountAgentPlan(document.getElementById("analysis-agent-plan"), ctx.taskId);
 
   if (events.length > 1) {
     // 多事件时给一个紧凑选择器（原型单事件；多事件不能藏在 URL 里猜）
@@ -727,8 +960,8 @@ export async function view(ctx) {
     bar.style.marginTop = "-4px";
     bar.innerHTML = `<span class="hint" style="align-self:center;">${esc(t("analysis.eventPick"))}</span>` +
       events.map((ev) => `<button class="mode-tab ${ev.event_id === selectedId ? "on" : ""}" data-event="${esc(ev.event_id)}">
-        <span class="sev ${ev.severity === "high" ? "high" : ev.severity === "medium" ? "medium" : "low"}" style="height:18px;padding:0 6px;">${ev.severity === "high" ? "P1" : ev.severity === "medium" ? "P2" : "P3"}</span>
-        ${esc(LANG === "en" ? ev.name_en || ev.type : ev.name_zh || ev.type)}</button>`).join("");
+        <span class="sev ${ev.severity === "high" ? "high" : ev.severity === "medium" ? "medium" : "low"}" style="height:18px;padding:0 6px;">${esc(sevName(ev.severity))}</span>
+        <span class="ev-cat">${esc(eventCategory(ev))}</span></button>`).join("");
     ctx.main.querySelector(".workbench-main").insertBefore(bar, ctx.main.querySelector("#playerHost"));
     bar.addEventListener("click", (e) => {
       const b = e.target.closest("[data-event]");
@@ -736,18 +969,39 @@ export async function view(ctx) {
       selectedId = b.dataset.event;
       bar.querySelectorAll("[data-event]").forEach((x) => x.classList.toggle("on", x === b));
       renderAside();
+      const ev = events.find((e) => e.event_id === selectedId);
+      if (ev && player) player.seek(eventFocusTime(ev));
     });
   }
 
   renderAside();
 
+  if (hasAnnotated) {
+    // 标注/原始画面源切换：有标注产物才出现（原始视频是 P6 测量场景的底片）
+    const srcBar = document.createElement("div");
+    srcBar.className = "mode-tabs";
+    srcBar.style.marginTop = "-4px";
+    srcBar.innerHTML =
+      `<button class="mode-tab ${useAnnotated ? "on" : ""}" data-src="annotated">${esc(t("analysis.src.annotated"))}</button>` +
+      `<button class="mode-tab ${useAnnotated ? "" : "on"}" data-src="original">${esc(t("analysis.src.original"))}</button>`;
+    ctx.main.querySelector(".workbench-main").insertBefore(srcBar, ctx.main.querySelector("#playerHost"));
+    srcBar.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-src]");
+      if (!b || b.classList.contains("on")) return;
+      const u = new URL(location.href);
+      u.searchParams.set("src", b.dataset.src);
+      location.href = u.href;
+    });
+  }
+
   if (pkg) {
     const host = ctx.main.querySelector("#playerHost");
     player = createPlayer(host, {
       pkg,
-      videoUrl: mediaUrl({ id: taskId }),
+      videoUrl: videoSrc,
       framesBase: framesBase({ id: taskId }),
       lang: LANG,
+      initialTime: eventFocusTime(selectedEvent()),
     });
     // 观演台自带的镜头切换隐藏，用工作台的三模式统一控制（原型 S4）
     const innerTabs = host.querySelector(".lens-tabs");
@@ -829,13 +1083,17 @@ export async function view(ctx) {
       if (document.hidden) return;
       try {
         const fresh = await getTask(taskId, { force: true });
+        HAZARD = !!(fresh.pkg?.plan?.stages || []).includes("L1");
+        MODE = freshFreshMode(fresh);
         const st = fresh.platform?.status;
         const freshPlatform = fresh.platform || {};
         const bar = document.getElementById("stagebar");
         if (bar) {
           bar.innerHTML = freshPlatform.mode === "scan"
             ? scanStageBar(freshPlatform.progress)
-            : stageBar(fresh.summary?.stages || {});
+            : isFlowMode(freshPlatform.mode || "")
+              ? flowStageBar(freshPlatform.progress, fresh.summary?.stages || {})
+              : stageBar(fresh.summary?.stages || {});
         }
         const live = document.getElementById("analysis-live");
         if (live) live.textContent = liveLine(fresh);
@@ -850,3 +1108,34 @@ export async function view(ctx) {
     }, 2000);
   }
 }
+
+async function mountAgentPlan(host, taskId) {
+  if (!host || !taskId) return;
+  let run = null;
+  try { run = (await getTaskAgentRun(taskId)).run; } catch { run = null; }
+  if (!run) {
+    host.innerHTML = `<div class="hint">${esc(t("analysis.agentPlan.none"))}</div>`;
+    return;
+  }
+  const plan = run.plan || {};
+  const planned = plan.steps || [];
+  const actual = new Map((run.steps || []).map((s) => [s.step_id, s]));
+  const rows = planned.map((step) => {
+    const done = actual.get(step.id);
+    const status = done?.status || step.status || "pending";
+    const label = status === "succeeded" || status === "degraded"
+      ? t("analysis.agentPlan.done")
+      : status === "failed" ? t("analysis.agentPlan.failed") : t("analysis.agentPlan.pending");
+    return `<div class="hint" style="margin-top:4px;">· <span class="mono">${esc(step.id)}</span>
+      · ${esc(step.use || "")} · ${esc(label)}${done?.error_code ? ` · ${esc(done.error_code)}` : ""}</div>`;
+  }).join("");
+  host.innerHTML = `<div class="card pad">
+    <div class="row"><b>${icon("report", { size: 14 })} ${esc(t("analysis.agentPlan"))}</b></div>
+    <div class="hint" style="margin-top:6px;">${esc(t("analysis.agentPlan.status"))}：
+      <span class="mono">${esc(plan.status || run.plan?.status || "—")}</span>
+      · ${esc(String(plan.level || run.plan?.level || ""))}</div>
+    ${rows || `<div class="hint">${esc(t("analysis.agentPlan.none"))}</div>`}
+    ${rows ? `<div class="hint" style="margin-top:8px;color:var(--faint);">${esc(t("analysis.agentPlan.note"))}</div>` : ""}
+  </div>`;
+}
+

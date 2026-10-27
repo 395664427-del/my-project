@@ -34,14 +34,189 @@ SEVERITY_EN: dict[str, str] = {"high": "High", "medium": "Medium", "low": "Low"}
 # ---------------------------------------------------------------------------
 # 确认状态（"疑似"语义是宪法 Principle I 的产物，必须双语可见）
 # ---------------------------------------------------------------------------
-STATE_ZH: dict[str, str] = {"suspected": "疑似", "confirmed": "已定型"}
-STATE_EN: dict[str, str] = {"suspected": "Suspected", "confirmed": "Confirmed"}
+STATE_ZH: dict[str, str] = {
+    "suspected": "疑似",
+    "confirmed": "已确认",
+    "measurement_invalid": "测量无效",
+}
+STATE_EN: dict[str, str] = {
+    "suspected": "Suspected",
+    "confirmed": "Confirmed",
+    "measurement_invalid": "Measurement invalid",
+}
+
+# ---------------------------------------------------------------------------
+# 008 感知：相机模式 / 场景类型 / 标定 / 测量有效性 / 碰撞后证据
+# ---------------------------------------------------------------------------
+CAMERA_MODE_ZH: dict[str, str] = {
+    "fixed": "固定机位",
+    "dashcam": "车载/行车记录仪",
+    "ptz": "云台/可变视角",
+    "drone": "无人机",
+    "handheld": "手持/移动",
+    "unknown": "未判定",
+}
+CAMERA_MODE_EN: dict[str, str] = {
+    "fixed": "Fixed camera",
+    "dashcam": "Dashcam",
+    "ptz": "PTZ / variable view",
+    "drone": "Drone",
+    "handheld": "Handheld",
+    "unknown": "Undetermined",
+}
+SCENE_TYPE_ZH: dict[str, str] = {
+    "intersection": "路口",
+    "highway": "高速/快速路",
+    "tunnel": "隧道",
+    "parking": "停车场",
+    "other": "其他道路场景",
+    "unknown": "未识别",
+}
+SCENE_TYPE_EN: dict[str, str] = {
+    "intersection": "Intersection",
+    "highway": "Highway / expressway",
+    "tunnel": "Tunnel",
+    "parking": "Parking area",
+    "other": "Other road scene",
+    "unknown": "Undetermined",
+}
+CALIBRATION_STATUS_ZH: dict[str, str] = {
+    "uncalibrated": "未标定",
+    "valid": "标定有效",
+    "invalid": "标定无效",
+}
+CALIBRATION_STATUS_EN: dict[str, str] = {
+    "uncalibrated": "Uncalibrated",
+    "valid": "Calibration valid",
+    "invalid": "Calibration invalid",
+}
+MEASUREMENT_VALIDITY_ZH: dict[str, str] = {
+    "valid": "测量有效",
+    "invalid": "测量无效",
+    "unknown": "测量未完成",
+}
+MEASUREMENT_VALIDITY_EN: dict[str, str] = {
+    "valid": "Measurement valid",
+    "invalid": "Measurement invalid",
+    "unknown": "Measurement not completed",
+}
+INVALID_REASON_ZH: dict[str, str] = {
+    "identity_not_distinct": "身份不可分（两个轨迹落在同一物体上）",
+    "scale_jump": "尺度跳变（疑似跟踪身份切换）",
+    "insufficient_track_coverage": "跟踪覆盖不足",
+    "gap_scan_degenerate": "间隙扫描退化（夜间/低对比度/目标过小）",
+    "calibration_missing": "标定缺失",
+    "camera_motion_uncompensated": "相机运动未补偿",
+    "model_unavailable": "感知模型不可用",
+    "budget_skipped": "预算不足，测量被跳过",
+}
+INVALID_REASON_EN: dict[str, str] = {
+    "identity_not_distinct": "Identity not distinct (two tracks on the same object)",
+    "scale_jump": "Scale jump (suspected ID switch)",
+    "insufficient_track_coverage": "Insufficient track coverage",
+    "gap_scan_degenerate": "Gap scan degenerate (night / low contrast / small target)",
+    "calibration_missing": "Calibration missing",
+    "camera_motion_uncompensated": "Camera motion not compensated",
+    "model_unavailable": "Perception model unavailable",
+    "budget_skipped": "Budget exhausted; measurement skipped",
+}
+POST_IMPACT_CUE_ZH: dict[str, str] = {
+    "deceleration": "碰撞后急减速",
+    "yaw_change": "碰撞后偏航/转向突变",
+    "fall_aspect": "碰撞后倒地（长宽比塌缩）",
+    "stop": "碰撞后停止",
+    "debris": "抛洒物/碎片",
+    "sustained_contact": "持续接触（两车贴零且仍在运动）",
+    "loss_of_control": "失控（航向/横向大幅突变）",
+}
+POST_IMPACT_CUE_EN: dict[str, str] = {
+    "deceleration": "Post-impact deceleration",
+    "yaw_change": "Post-impact yaw change",
+    "fall_aspect": "Post-impact fall (aspect collapse)",
+    "stop": "Post-impact stop",
+    "debris": "Debris / scattered objects",
+    "sustained_contact": "Sustained contact (boxes stay merged while both move)",
+    "loss_of_control": "Loss of control (large heading/lateral change)",
+}
 
 # ---------------------------------------------------------------------------
 # 两级标签（宪法「评测契约」）
 # ---------------------------------------------------------------------------
 LABEL_ZH: dict[str, str] = {"event": "事件", "near_miss": "险情"}
 LABEL_EN: dict[str, str] = {"event": "Event", "near_miss": "Near miss"}
+
+# ---------------------------------------------------------------------------
+# 012 深推理：题型 / 覆盖模式 / 槽位状态 / 终止原因 / 事件链标签
+# ---------------------------------------------------------------------------
+QUESTION_TYPE_ZH: dict[str, str] = {
+    "T1": "实体与属性",
+    "T2": "时序定位",
+    "T3": "状态变化",
+    "T4": "计数",
+    "T5": "前因后果",
+    "T6": "假前提核查",
+    "T7": "关系判断",
+    "T8": "开放叙述",
+}
+QUESTION_TYPE_EN: dict[str, str] = {
+    "T1": "Entity and attribute",
+    "T2": "Temporal localization",
+    "T3": "State change",
+    "T4": "Counting",
+    "T5": "Cause and effect",
+    "T6": "False-premise check",
+    "T7": "Relation",
+    "T8": "Open narration",
+}
+
+COVERAGE_MODE_ZH: dict[str, str] = {"fine": "细看", "index_only": "仅索引"}
+COVERAGE_MODE_EN: dict[str, str] = {"fine": "Watched", "index_only": "Index only"}
+
+SLOT_STATUS_ZH: dict[str, str] = {
+    "open": "待取证",
+    "filled": "已取证",
+    "insufficient": "证据不足",
+    "contradicted": "被反证",
+}
+SLOT_STATUS_EN: dict[str, str] = {
+    "open": "Open",
+    "filled": "Filled",
+    "insufficient": "Insufficient",
+    "contradicted": "Contradicted",
+}
+
+TERMINATION_ZH: dict[str, str] = {
+    "sufficient": "证据足够",
+    "budget": "预算触顶",
+    "low_gain": "新增证据不足",
+    "oscillation": "候选来回摆动",
+    "failed": "执行失败",
+    "cancelled": "已取消",
+}
+TERMINATION_EN: dict[str, str] = {
+    "sufficient": "Sufficient evidence",
+    "budget": "Budget exhausted",
+    "low_gain": "Low marginal gain",
+    "oscillation": "Candidate oscillation",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+}
+
+CHAIN_RELATION_ZH: dict[str, str] = {
+    "before": "在此之前",
+    "after": "在此之后",
+    "same_entity": "同一实体（外观连续）",
+    "triggers": "导致",
+}
+CHAIN_RELATION_EN: dict[str, str] = {
+    "before": "Before",
+    "after": "After",
+    "same_entity": "Same entity (appearance continuity)",
+    "triggers": "Triggers",
+}
+
+EVIDENCE_KIND_ZH: dict[str, str] = {"observed": "观察到", "inferred": "推断"}
+EVIDENCE_KIND_EN: dict[str, str] = {"observed": "Observed", "inferred": "Inferred"}
 
 # ---------------------------------------------------------------------------
 # 通用文案
@@ -55,6 +230,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "report.scenario_pack": ("场景包", "Scenario pack"),
     "report.language": ("语言", "Language"),
     "report.video": ("视频", "Video"),
+    "report.frames": ("帧", "frames"),
     "report.analyzed_at": ("分析时间", "Analyzed at"),
     "report.model": ("模型", "Model"),
     # 报告基本信息 / 场景上下文
@@ -76,7 +252,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "report.camera_dashcam": ("前向车载视角（模型描述）", "Forward dashcam view (model description)"),
     "report.camera_unknown": ("未标注", "Not labelled"),
     "report.scene_summary": ("场景概述", "Scene overview"),
-    "report.scene_basis_line": ("场景判断：{scene}（{basis}）", "Scene: {scene} ({basis})"),
+    "report.scene_basis_line": ("{scene}（{basis}）", "{scene} ({basis})"),
     "report.environment": ("环境与天气", "Environment & weather"),
     "report.environment_value": ("{road}；{weather}", "{road}; {weather}"),
     "report.road_unknown": ("道路/场所类型未标注", "Road/venue type not labelled"),
@@ -84,20 +260,28 @@ STRINGS: dict[str, tuple[str, str]] = {
     "report.weather_mentioned": ("模型描述提及：{terms}", "Model description mentions: {terms}"),
     "report.overall_judgement": ("综合判断", "Overall assessment"),
     "report.overall_suspected_contact": (
-        "疑似交通事故/碰撞：模型描述出现接触、追尾、撞击或气囊/骤停等碰撞线索，但 L4 定量测量未确认接触；事件类型按测量保守记为险情，需人工复核。",
-        "Suspected traffic accident/collision: the model output contains contact, rear-end impact, a strike, or impact clues such as airbag deployment/rapid stop, but L4 measurement did not confirm contact. The event is conservatively classified as a near miss and needs human review.",
+        "疑似交通事故/碰撞：模型/窗口描述出现接触、追尾、撞击或气囊/骤停等碰撞线索，但 L4 定量测量未确认接触；已按「疑似碰撞」登记，需人工复核接触部位与过程。",
+        "Suspected traffic accident/collision: the model/window output contains contact, rear-end impact, a strike, or impact clues such as airbag deployment/rapid stop, but L4 measurement did not confirm contact. The event is registered as a suspected collision and needs human review of the contact area and sequence.",
     ),
     "report.overall_suspected_event": (
         "疑似事件：检出了事件级候选，但定量测量尚未完成收口。",
         "Suspected event: an event-level candidate was detected, but quantitative measurement has not closed it out.",
     ),
     "report.overall_suspected_near": (
-        "疑似险情：检出未接触的危险行为，未确认碰撞。",
-        "Suspected near miss: risky behaviour without confirmed contact.",
+        "险情（待复核）：检出未接触的危险行为，未确认碰撞。",
+        "Near miss (pending review): risky behaviour without confirmed contact.",
+    ),
+    "report.overall_confirmed_near": (
+        "已确认险情：视频观测到未接触的危险行为，未发生接触/碰撞。",
+        "Confirmed near miss: the video shows risky interaction without contact; no contact or collision occurred.",
     ),
     "report.overall_confirmed": (
         "碰撞已由 L4 测量收口（{n} 起）。",
         "Collision confirmed by L4 measurement ({n} event(s)).",
+    ),
+    "report.overall_hazard": (
+        "疑似道路风险（{names}）：小模型候选经大模型复核，需人工确认。",
+        "Suspected road hazard ({names}): small-model candidates reviewed by the large model; human confirmation required.",
     ),
     "report.overall_none": (
         "未检出达到阈值的事件或险情。未检出不等于确认安全，见「已知局限」。",
@@ -112,8 +296,10 @@ STRINGS: dict[str, tuple[str, str]] = {
     ),
     "report.no_entities": ("无可用锚定实体", "No anchored entity available"),
     "report.scene_description": ("场景描述", "Scene description"),
-    "report.continuous_view": ("连续观察（P3）", "Continuous view (P3)"),
-    "report.window_view": ("窗口观察（P2）", "Window view (P2)"),
+    "report.continuous_view": ("连续观察（全片时序复核）", "Continuous view (full-clip temporal check)"),
+    "report.window_view": ("窗口观察（候选窗复核）", "Window view (candidate-window check)"),
+    "report.smallmodel_view": ("小模型候选（L1）", "Small-model candidate (L1)"),
+    "report.vlm_view": ("大模型复核（VLM）", "Large-model review (VLM)"),
     "report.scene_missing": ("现有证据未提供可用的场景描述", "No usable scene description in the available evidence"),
     "report.surroundings": ("周边情况", "Surroundings"),
     "report.surroundings_entities": ("涉事目标：{entities}", "Involved objects: {entities}"),
@@ -126,6 +312,10 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Scene, surroundings and process descriptions come from raw model output or event rationale and are not independently verified; critical conclusions require human review.",
     ),
     "report.qualitative": ("定性分析", "Qualitative analysis"),
+    "report.qualitative_category": (
+        "结论分类：{category}；本报告不做责任认定。",
+        "Classification: {category}; this report does not assign liability.",
+    ),
     "report.qualitative_confirmed_collision": (
         "已确认碰撞：L4 测量收口为 collision。",
         "Collision confirmed: L4 measurement closed out as collision.",
@@ -139,12 +329,20 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Suspected event: event-level candidate; quantitative measurement incomplete.",
     ),
     "report.qualitative_suspected_near": (
-        "疑似险情：未确认接触的危险行为。",
-        "Suspected near miss: risky behaviour without confirmed contact.",
+        "险情（待复核）：未确认接触的危险行为。",
+        "Near miss (pending review): risky behaviour without confirmed contact.",
+    ),
+    "report.qualitative_confirmed_near": (
+        "已确认险情：未发生接触的危险行为。",
+        "Confirmed near miss: risky interaction observed without contact.",
+    ),
+    "report.qualitative_hazard": (
+        "初步线索：小模型候选已由大模型复核，结论仍需人工确认；本报告不做责任认定。",
+        "Preliminary lead: the small-model candidate was reviewed by the large model and still requires human confirmation; this report does not assign liability.",
     ),
     "report.qualitative_conflict": (
-        "模型窗口描述与连续描述存在冲突，已并列展示并按 P3 连续版优先；冲突本身不构成事故确认。",
-        "The window description and continuous description conflict; both are shown and the P3 continuous version takes precedence. The conflict itself does not confirm an accident.",
+        "模型窗口描述与连续描述存在冲突，已并列展示并按连续观察版优先；冲突本身不构成事故确认。",
+        "The window description and continuous description conflict; both are shown and the continuous view takes precedence. The conflict itself does not confirm an accident.",
     ),
     "report.quantitative": ("定量分析", "Quantitative analysis"),
     "report.yes": ("是", "Yes"),
@@ -157,13 +355,301 @@ STRINGS: dict[str, tuple[str, str]] = {
         "该事件没有可用的 L4 定量测量；因此只能标记为疑似。",
         "No usable L4 quantitative measurement; the event can only remain suspected.",
     ),
+    "report.quant_smallmodel": (
+        "小模型轨迹：{summary}。这是 L1 候选指标，不是 L4 碰撞物理测量。",
+        "Small-model track: {summary}. This is an L1 candidate metric, not an L4 collision measurement.",
+    ),
     "report.raw_rationale": ("原始判定理由", "Original rationale"),
+    # 结构化报告：结论速览 / 场景 / 证据链 / 定性 / 定量 / 复核
+    "report.glance": ("结论速览", "At a glance"),
+    "report.verdict": ("分析结论", "Verdict"),
+    "report.explicit_conclusion": ("明确结论", "Explicit conclusion"),
+    "report.judgement_state": ("判定状态", "Judgement status"),
+    "report.checked_scope": ("检查范围", "Checked scope"),
+    "report.not_detected": ("未检出", "Not detected"),
+    "report.category_near_miss": (
+        "险情（未确认碰撞）",
+        "Near miss (no confirmed collision)",
+    ),
+    "report.conclusion_near_miss": (
+        "险情 {n} 起（无接触危险行为）",
+        "Near miss: {n} event(s) (risky behaviour without contact)",
+    ),
+    "report.conclusion_collision_confirmed": (
+        "已确认碰撞 {n} 起",
+        "Collision confirmed: {n} event(s)",
+    ),
+    "report.conclusion_collision_suspected": (
+        "疑似碰撞 {n} 起（L4 定量测量未收口）",
+        "Suspected collision: {n} event(s) (L4 measurement not conclusive)",
+    ),
+    "report.conclusion_other": (
+        "{state}{name} {n} 起",
+        "{state} {name}: {n} event(s)",
+    ),
+    "report.conclusion_category": (
+        "{name}（{n} 起）",
+        "{name} ({n} event(s))",
+    ),
+    "report.conclusion_no_collision": (
+        "未确认车辆碰撞；",
+        "No vehicle collision confirmed; ",
+    ),
+    "report.conclusion_possible_collision": (
+        "疑似车辆碰撞（L4 定量测量未收口）；",
+        "Suspected vehicle collision (L4 measurement not conclusive); ",
+    ),
+    "report.state_confirmed": ("已确认", "Confirmed"),
+    "report.state_suspected": ("疑似", "Suspected"),
+    "report.state_mixed": ("部分已确认", "Partially confirmed"),
+    "report.state_none": ("未检出", "Not detected"),
+    "report.key_period": ("关键时段", "Key period"),
+    "report.onscreen_location": ("画面位置", "On-screen location"),
+    "report.evidence_level": ("证据等级", "Evidence level"),
+    "report.event_counts": ("事件 / 险情", "Events / near misses"),
+    "report.recommended_action": ("建议动作", "Recommended action"),
+    "report.one_line": ("一句话结论", "One-line finding"),
+    "report.video_scene": ("视频与场景", "Video & scene"),
+    "report.duration_params": ("时长 / 帧率 / 分辨率", "Duration / FPS / resolution"),
+    "report.analysis_mode": ("分析模式", "Analysis mode"),
+    "report.mode_hazard": (
+        "hazard 快速链路：L1 小模型 → P2 VLM 复核 → P6 报告",
+        "hazard fast path: L1 small model → P2 VLM review → P6 report",
+    ),
+    "report.mode_collision": (
+        "碰撞链路：P0–P6 + L4 定量测量",
+        "collision pipeline: P0–P6 + L4 measurement",
+    ),
+    "report.camera_smallmodel": ("{camera}（小模型判定）", "{camera} (small-model assessment)"),
+    "report.camera_fixed": ("固定机位", "Fixed camera"),
+    "report.camera_dashcam_short": ("车载视角", "Dashcam"),
+    "report.mean_brightness": ("画面平均亮度 {v}", "mean frame brightness {v}"),
+    "report.analysis_frames": ("小模型分析 {n} 帧", "Small model analyzed {n} frames"),
+    "report.smallmodel_unknown": ("未提供", "Not provided"),
+    "report.smallmodel_params": ("小模型参数", "Small-model parameters"),
+    "report.smallmodel_result": (
+        "触发规则 {trigger}；候选置信度 {conf}",
+        "Trigger {trigger}; candidate confidence {conf}",
+    ),
+    "report.event_nature": ("事件性质", "Event nature"),
+    "report.hazard_nature": (
+        "疑似危险物：{name}（险情级，未确认接触）",
+        "Suspected hazard: {name} (near-miss level, no contact confirmed)",
+    ),
+    "report.near_nature": ("险情级（未接触）", "Near-miss level (no contact)"),
+    "report.event_nature_event": ("事件级", "Event level"),
+    "report.evidence_level_hazard": (
+        "L1 小模型 + P2 VLM 复核（L3C，疑似）",
+        "L1 small model + P2 VLM review (L3C, suspected)",
+    ),
+    "report.evidence_level_l4": ("L4 定量测量", "L4 quantitative measurement"),
+    "report.evidence_level_collision_clue": (
+        "模型碰撞证据（L4 未收口）",
+        "Model collision evidence (L4 not closed)",
+    ),
+    "report.evidence_level_model": (
+        "模型观察，未定量收口",
+        "Model observation, not quantitatively closed out",
+    ),
+    "report.evidence_chain": ("证据链", "Evidence chain"),
+    "report.stage": ("环节", "Stage"),
+    "report.result": ("本次结果", "Result"),
+    "report.basis": ("依据", "Basis"),
+    "report.stage_smallmodel": ("L1 小模型", "L1 small model"),
+    "report.stage_review": ("P2 大模型复核", "P2 large-model review"),
+    "report.stage_evidence": ("证据完整性", "Evidence completeness"),
+    "report.evidence_track": ("轨迹指标", "track metrics"),
+    "report.stage_measure": ("L4 定量测量", "L4 quantitative measurement"),
+    "report.candidate_count": (
+        "{n} 个候选；触发规则 {trigger}；置信度 {conf}",
+        "{n} candidate(s); trigger {trigger}; confidence {conf}",
+    ),
+    "report.review_summary": (
+        "{verdict}；{severity}；置信度 {conf}",
+        "{verdict}; {severity}; confidence {conf}",
+    ),
+    "report.verdict_hazard": ("确认是危险物", "Confirmed hazard"),
+    "report.verdict_rejected": ("排除（不是危险物）", "Rejected (not a hazard)"),
+    "report.verdict_failed": ("复核失败", "Review failed"),
+    "report.severity_high": ("高", "High"),
+    "report.severity_medium": ("中", "Medium"),
+    "report.severity_low": ("低", "Low"),
+    # 结论分类（事故/风险 + 形态 + 当事方）
+    "taxonomy.confirmed": ("{prefix} · {subject}", "{prefix} · {subject}"),
+    "taxonomy.suspected": (
+        "疑似{prefix} · {subject}；{pending}",
+        "Suspected {prefix} · {subject}; {pending}",
+    ),
+    "taxonomy.risk": (
+        "{prefix} · {subject}；{no_contact}",
+        "{prefix} · {subject}; {no_contact}",
+    ),
+    "taxonomy.confirmed_near": (
+        "已确认险情 · {subject}；{no_contact}",
+        "Confirmed near miss · {subject}; {no_contact}",
+    ),
+    "taxonomy.confirmed_event": (
+        "已确认事件 · {subject}；{no_contact}",
+        "Confirmed event · {subject}; {no_contact}",
+    ),
+    "taxonomy.no_contact": ("未接触", "no contact"),
+    "taxonomy.pending_l4": ("待 L4 定量确认", "pending L4 quantitative confirmation"),
+    "taxonomy.pending_review_l4": (
+        "待人工复核（L4 跟踪不完整）",
+        "pending human review (incomplete L4 tracking)",
+    ),
+    "taxonomy.generic_near": ("未接触险情", "risky interaction without contact"),
+    "taxonomy.party_pending": ("当事方待定", "party pending"),
+    "taxonomy.generic_vehicle": ("车辆", "vehicle"),
+    "report.consequence": ("后果等级", "Consequence class"),
+    "report.consequence_unknown": (
+        "待现场核实（财产损失 / 伤人 / 死亡）——视频无法判定人员伤亡",
+        "To be verified on site (property loss / injury / fatal); video cannot determine casualties",
+    ),
+    "report.consequence_none": (
+        "视频范围内未见接触或损失，按现有画面不构成交通事故；人员伤亡/财产损失仍以现场核实为准",
+        "No contact or loss observed in the video; on the available footage this is not a traffic accident. Casualties/property loss still require on-site verification",
+    ),
+    "report.classification_basis": ("分类口径", "Classification basis"),
+    "report.classification_basis_value": (
+        "事故形态（碰撞/刮擦/碾压/翻车等）+ 当事方（机动车/非机动车/行人）；"
+        "后果等级按《道路交通事故处理程序规定》第三条（财产损失/伤人/死亡）需现场核实；不做责任认定",
+        "Accident form (collision/sideswipe/run-over/rollover, etc.) + parties "
+        "(motor vehicle/non-motor vehicle/pedestrian); consequence class per Article 3 of the "
+        "Road Traffic Accident Handling Procedures (property loss/injury/fatal) requires on-site "
+        "verification; no liability determination",
+    ),
+    "report.observation": ("观察到的现象", "Observed phenomenon"),
+    "report.possible_source": ("可能来源", "Possible source"),
+    "report.source_unknown": ("模型未给出明确来源", "No explicit source from the model"),
+    "report.risk_assessment": ("风险判断", "Risk assessment"),
+    "report.risk_hazard": (
+        "路面障碍物可能迫使后车避让或引发二次事故；本片段未观察到实际接触。",
+        "The road obstacle may force following vehicles to swerve or cause a secondary incident; no actual contact was observed in this clip.",
+    ),
+    "report.risk_wrong_way": (
+        "对向车辆逆行可能引发正面碰撞；本片段未观察到实际接触。",
+        "The wrong-way vehicle may cause a head-on collision; no actual contact was observed in this clip.",
+    ),
+    "report.risk_generic": (
+        "需结合原始视频判断影响范围；本报告不认定责任。",
+        "Impact must be assessed against the source video; this report does not determine liability.",
+    ),
+    "report.review_reason": ("大模型判断依据", "Large-model rationale"),
+    "report.quant_metrics": ("定量指标", "Quantitative metrics"),
+    "report.indicator": ("指标", "Metric"),
+    "report.metric_value": ("数值", "Value"),
+    "report.note": ("说明", "Note"),
+    "report.metric_method": ("方法", "Method"),
+    "report.metric_trigger": ("触发规则", "Trigger rule"),
+    "report.metric_engine": ("小模型引擎", "Small-model engine"),
+    "report.metric_track_frames": ("轨迹帧数", "Tracked frames"),
+    "report.metric_persist": ("持续时长", "Persistence"),
+    "report.metric_area_ratio": ("面积占比", "Area ratio"),
+    "report.metric_area_growth": ("面积增长", "Area growth"),
+    "report.metric_duration": ("轨迹时长", "Track duration"),
+    "report.metric_dy": ("纵向位移", "Vertical displacement"),
+    "report.metric_color": ("目标颜色", "Target colour"),
+    "report.metric_type": ("目标类别", "Target type"),
+    "report.metric_position": ("画面位置", "On-screen position"),
+    "report.metric_label": ("检测标签", "Detector label"),
+    "report.metric_tracker": ("跟踪器", "Tracker"),
+    "report.metric_frame_size": ("分析分辨率", "Analysis resolution"),
+    "report.metric_candidate_conf": ("候选置信度", "Candidate confidence"),
+    "report.metric_review_conf": ("复核置信度", "Review confidence"),
+    "report.metric_measure_conf": ("测量置信度", "Measurement confidence"),
+    "report.metric_measure_targets": ("测量对象", "Measurement targets"),
+    "report.metric_measure_targets_unbound": (
+        "小模型自动选取的 2 个目标，未绑定到事件当事人；间隙数值只描述这两个目标",
+        "Two auto-selected targets, not bound to the event parties; gap values describe only these two targets",
+    ),
+    "report.metric_gap_min": ("间隙最小值", "Minimum gap"),
+    "report.metric_gap_max": ("间隙最大值", "Maximum gap"),
+    "report.metric_verdict": ("事件判定", "Event verdict"),
+    "report.metric_state": ("事件状态", "Event state"),
+    "report.metric_note_persist": (
+        "目标在画面中持续存在的时长",
+        "Time the target persists in frame",
+    ),
+    "report.metric_note_frames": (
+        "小模型轨迹点数",
+        "Number of small-model track points",
+    ),
+    "report.metric_note_area_ratio": (
+        "目标框面积 / 分析画面面积",
+        "Target box area / analysis frame area",
+    ),
+    "report.metric_note_area_growth": (
+        "末帧面积 / 首帧面积",
+        "Last-frame area / first-frame area",
+    ),
+    "report.metric_note_duration": (
+        "轨迹首末时刻差",
+        "Time between first and last track points",
+    ),
+    "report.metric_note_dy": (
+        "目标在画面纵向移动的像素距离",
+        "Vertical pixel displacement of the target",
+    ),
+    "report.not_l4": (
+        "小模型轨迹，不是 L4 物理测量",
+        "Small-model track, not an L4 physical measurement",
+    ),
+    "report.review_table": ("大模型复核", "Large-model review"),
+    "report.review_model": ("复核模型", "Review model"),
+    "report.prompt_version": ("提示词版本", "Prompt version"),
+    "report.review_verdict": ("复核结论", "Review verdict"),
+    "report.review_type": ("复核类型 / 等级", "Review type / severity"),
+    "report.review_latency": ("复核耗时", "Review latency"),
+    "report.review_tokens": ("输入 / 输出 token", "Input / output tokens"),
+    "report.review_unavailable": (
+        "本次产物未记录复核元数据",
+        "Review metadata was not recorded in this run",
+    ),
+    "report.review_priority": ("优先级", "Priority"),
+    "report.review_window": ("时间窗", "Time window"),
+    "report.review_event": ("事件", "Event"),
+    "report.review_check": ("需要核对", "What to verify"),
+    "report.review_high": ("高", "High"),
+    "report.review_routine": ("常规", "Routine"),
+    "report.review_full_clip": ("全片", "Full clip"),
+    "report.review_no_events": (
+        "未发现需要优先复核的事件",
+        "No event requiring priority review",
+    ),
+    "report.review_check_event": (
+        "回看原视频，确认物体是否真实存在、位置是否准确，并核对关键帧；"
+        "现场条件允许时确认是否已清理/处置。",
+        "Review the source video to confirm the object is real and its position is accurate, "
+        "compare with the key frames, and confirm whether it has been cleared where possible.",
+    ),
+    "report.review_check_generic": (
+        "回看事件时间窗，核对模型描述与视频画面是否一致。",
+        "Review the event window and check whether the model description matches the video.",
+    ),
+    "report.conclusion_none": (
+        "未发现达到阈值的事件或险情；未检出不等于安全",
+        "No threshold event or near miss found; not detected is not proof of safety",
+    ),
+    "report.key_period_value": ("{eid} {window}", "{eid} {window}"),
+    "report.location_onscreen": (
+        "{loc}；具体地理位置未知",
+        "{loc}; exact geographic location unknown",
+    ),
+    "report.action_value": (
+        "人工回看 {window} 原视频并核对关键帧",
+        "Review the source video at {window} and compare the key frames",
+    ),
     # 执行摘要
     "summary.conclusion": ("结构化计数", "Structured counts"),
     "summary.detected": ("检测到 {n_event} 起事件、{n_near} 起险情", "Detected {n_event} event(s), {n_near} near-miss(es)"),
     "summary.count_note": (
         "（事件级/险情级是按 L4 测量收口的保守计数，不替代上面的综合判断）",
         "(Event/near-miss counts are conservative labels from L4 measurement and do not replace the overall assessment above.)",
+    ),
+    "summary.count_note_hazard": (
+        "（事件级/险情级为保守计数；hazard 场景由小模型候选 + 大模型复核，不替代综合判断）",
+        "(Event/near-miss counts are conservative; hazard runs use small-model candidates plus large-model review and do not replace the overall assessment.)",
     ),
     "summary.none_detected": (
         "未检出事件。**注意：未检出不等于没有**——本条视频的假阳率基线与本档配置的有效性对照见参照窗章节。",
@@ -181,6 +667,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "evidence.measurement": ("定量测量", "Quantitative measurement"),
     "evidence.model_quotes": ("模型原话", "Model statements"),
     "evidence.method": ("方法", "Method"),
+    "evidence.gap_min": ("最小间隙(px)", "Minimum gap (px)"),
     "evidence.gap_end": ("终点间隙(px)", "Final gap (px)"),
     "evidence.impact": ("冲击转折", "Impact turn detected"),
     "evidence.state": ("状态", "State"),
@@ -207,6 +694,26 @@ STRINGS: dict[str, tuple[str, str]] = {
     "cost.input_tokens": ("输入 token", "Input tokens"),
     "cost.output_tokens": ("输出 token", "Output tokens"),
     "cost.total_time": ("总耗时", "Total time"),
+    "cost.end_to_end": ("端到端总耗时", "End-to-end time"),
+    "cost.stage_sum": ("阶段合计", "Sum of measured stages"),
+    "cost.stage_table": ("阶段耗时", "Stage durations"),
+    "cost.stage": ("阶段", "Stage"),
+    "cost.seconds": ("秒", "Seconds"),
+    "cost.stage_p3p4": ("连续校验与定量测量", "Temporal check & quantitative measurement"),
+    "cost.stage_p5render": ("AR 标注渲染", "AR annotation render"),
+    "cost.stage_p2agent": ("聚焦审问 Agent 裁决", "Focused-review agent decision"),
+    "cost.stage_p0": ("素材体检", "Media check"),
+    "cost.stage_p1": ("广域初筛", "Window sweep"),
+    "cost.stage_p2": ("聚焦审问", "Focused review"),
+    "cost.stage_p3": ("连续校验", "Temporal check"),
+    "cost.stage_p4": ("定量测量", "Quantitative measurement"),
+    "cost.stage_p5": ("事件定型", "Event solidification"),
+    "cost.stage_p6": ("报告生成", "Report generation"),
+    "cost.not_measured": ("未单独计时（旧产物）", "Not separately timed (legacy artifact)"),
+    "cost.timing_note": (
+        "阶段合计只统计已注册阶段；端到端是引擎墙钟，包含未单独分阶段的启动、渲染与落盘开销。",
+        "The stage sum only covers registered stages; end-to-end is the engine wall clock, including startup, rendering and artifact writes that are not split into stages.",
+    ),
     "cost.cache_hits": ("缓存命中窗口", "Cached windows"),
     "cost.degradations": ("降级记录", "Degradation log"),
     "cost.no_degradation": ("无降级", "No degradation"),
@@ -224,6 +731,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     # 对照窗
     "control.header": ("对照窗与假阳率基线", "Control windows & false-positive baseline"),
     "control.baseline": ("假阳率基线", "False-positive baseline"),
+    "control.negative_count": ("（{n} 个阴性对照窗）", "({n} negative control windows)"),
     "control.positive_control": ("阳性对照是否通过", "Positive control passed"),
     "control.not_run": ("未运行", "Not run"),
     # CLI 与错误
@@ -237,6 +745,106 @@ STRINGS: dict[str, tuple[str, str]] = {
     "err.budget_exhausted": ("预算已耗尽且降级链用尽", "Budget exhausted and degradation chain fully applied"),
     "err.parse_failed_all": ("全部分析窗解析失败——无法得出任何结论", "All windows failed to parse — no conclusion can be drawn"),
     "err.llm_unavailable": ("模型网关不可用", "Model gateway unavailable"),
+    "perception.route_failed": (
+        "场景路由失败（{err}）",
+        "Scene routing failed ({err})",
+    ),
+    "perception.report_scene": ("场景与标定", "Scene & calibration"),
+    "perception.report_validity": ("测量有效性", "Measurement validity"),
+    "perception.report_invalid": ("测量无效，无法判定是否接触", "Measurement invalid; contact cannot be determined"),
+    "perception.report_invalid_hint": (
+        "这不是「未接触/无事故」；原因是 {reason}，建议人工复核。",
+        "This is not a 'no contact / no accident' finding. Reason: {reason}. Human review recommended.",
+    ),
+    "perception.report_no_metric": ("无米制标定：仅像素/相对测量", "No metric calibration: pixel/relative measurement only"),
+    "perception.report_tracks": ("轨迹 ID", "Track IDs"),
+    "perception.report_cues": ("碰撞后证据", "Post-impact cues"),
+    "perception.report_conflict": (
+        "模型描述与测量冲突（以测量为准）：{note}",
+        "Model description conflicts with measurement (measurement takes precedence): {note}",
+    ),
+    "perception.invalidReason": ("无效原因", "Invalid reason"),
+    "perception.calibration": ("标定状态", "Calibration"),
+    "perception.track_ids": ("轨迹 ID", "Track IDs"),
+    "perception.metric_gap": ("米制最小间隙", "Metric minimum gap"),
+    "perception.pixel_gap": ("像素最小间隙", "Pixel minimum gap"),
+    "perception.ttc": ("最小 TTC", "Minimum TTC"),
+    "perception.post_cues": ("碰撞后证据", "Post-impact cues"),
+    "perception.no_metric": ("无米制标定：仅像素/相对测量", "No metric calibration: pixel/relative measurement only"),
+    "perception.measurement_invalid": ("测量无效，无法判定是否接触", "Measurement invalid; contact cannot be determined"),
+    "perception.measurement_invalid_hint": (
+        "这不是「未接触/无事故」；原因是 {reason}，建议人工复核。",
+        "This is not a 'no contact / no accident' finding. Reason: {reason}. Human review recommended.",
+    ),
+    "perception.scene_undefined": ("场景路由未提供", "Scene routing not provided"),
+    "perception.tracks_undefined": ("轨迹未提供", "Tracks not provided"),
+    # -- 012 深推理：问题理解与回答契约 --
+    "reasoning.question_type": ("问题类型：{type}", "Question type: {type}"),
+    "reasoning.coverage.fine": ("细看", "Watched"),
+    "reasoning.coverage.index_only": ("仅索引", "Index only"),
+    "reasoning.coverage.none": ("未查看", "Not viewed"),
+    "reasoning.coverage.statement": (
+        "细看 {fine} 段、仅索引 {index_only} 段、未查看 {unseen} 段；"
+        "未查看区间不会被当作“没有发生”。",
+        "Watched {fine} ranges, indexed {index_only} ranges, and left {unseen} ranges unviewed; "
+        "unviewed ranges are never treated as 'did not happen'.",
+    ),
+    "reasoning.slot.filled": ("已取得 {count} 条证据", "{count} evidence item(s) obtained"),
+    "reasoning.slot.insufficient": ("证据不足：{reason}", "Insufficient evidence: {reason}"),
+    "reasoning.slot.contradicted": ("现有证据与问题预设冲突", "Evidence contradicts the premise"),
+    "reasoning.template.direct": ("结论：{answer}", "Conclusion: {answer}"),
+    "reasoning.template.refuted": (
+        "该预设不成立：{reason}。反证：{counter}",
+        "The premise does not hold: {reason}. Counter-evidence: {counter}",
+    ),
+    "reasoning.template.insufficient": (
+        "无法确定：{reason}。本次查看范围：{coverage}。",
+        "Cannot determine: {reason}. Scope viewed: {coverage}.",
+    ),
+    "reasoning.template.chain": ("事件链：{nodes}", "Event chain: {nodes}"),
+    "reasoning.template.count": (
+        "确认 {count} 个{unit}；方法：{method}；遮挡/不确定性：{uncertainty}。",
+        "Confirmed {count} {unit}; method: {method}; occlusion/uncertainty: {uncertainty}.",
+    ),
+    "reasoning.chain.node": ("{time} {label}（{kind}）", "{time} {label} ({kind})"),
+    "reasoning.chain.observed": ("观察到", "observed"),
+    "reasoning.chain.inferred": ("推断", "inferred"),
+    "reasoning.chain.partial": (
+        "接触前时段未查看，因此不补写前因。",
+        "The pre-contact period was not viewed, so no preceding cause is asserted.",
+    ),
+    # -- 012 错误码与降级文案 --
+    "reasoning.error.reasoning_unavailable": (
+        "深推理当前不可用：{reason}。没有查看完所需范围，因此不下结论。",
+        "Deep reasoning is unavailable: {reason}. The required range was not viewed, "
+        "so no conclusion is given.",
+    ),
+    "reasoning.error.index_stale": (
+        "时间索引版本已过期（{reason}），需重建后才能否定“没有发生”。",
+        "The temporal index is stale ({reason}); it cannot be used to refute 'did not happen' "
+        "until it is rebuilt.",
+    ),
+    "reasoning.error.coverage_insufficient": (
+        "查看范围不足：{reason}。这只说明没看全，不代表视频里没有。",
+        "Coverage is insufficient: {reason}. This means the video was not fully viewed; "
+        "it does not mean the event was absent.",
+    ),
+    "reasoning.error.premise_refuted": (
+        "问题中的预设已被现有证据否定：{reason}。",
+        "The premise in the question was refuted by the available evidence: {reason}.",
+    ),
+    "reasoning.error.budget_exhausted": (
+        "推理预算已触顶（{reason}），结论仅覆盖已查看范围。",
+        "The reasoning budget was exhausted ({reason}); the answer covers only what was viewed.",
+    ),
+    "reasoning.error.model_unavailable": (
+        "视觉模型不可用（{reason}），本次没有完成观察。",
+        "The vision model is unavailable ({reason}); the observation did not complete.",
+    ),
+    "reasoning.error.citation_unresolvable": (
+        "引用无法解析或超出当前账号权限：{reason}。",
+        "Citations cannot be resolved or are outside the current account: {reason}.",
+    ),
 }
 
 # 事件处置指引（按类型给默认建议；场景包可按 extend-never-rename 覆盖）
@@ -252,6 +860,230 @@ GUIDANCE_EN: dict[str, str] = {
     "near_miss": "No contact occurred; recommend reviewing the traffic behaviour in this period.",
     "abnormal_stop": "Recommend reviewing the cause of the abnormal stop (breakdown, illegal parking, or queueing).",
 }
+
+
+# ---------------------------------------------------------------------------
+# 交通流统计（spec 013 flow_stats；台账/报告/HUD/任务/Recipe 的可见字符串）
+# ---------------------------------------------------------------------------
+_STATS_STRINGS: dict[str, tuple[str, str]] = {
+    "stats.report.title": ("车辆计数与停车统计", "Vehicle Count & Stop Statistics"),
+    "stats.report.provenance": (
+        "全视频逐车统计（确定性管线，非抽样估计）；数字均可由台账复算。",
+        "Full-video per-vehicle statistics (deterministic pipeline, not sampling); every number is reproducible from the ledger.",
+    ),
+    "stats.report.section.method": ("统计口径", "Method & Definitions"),
+    "stats.report.section.summary": ("汇总", "Summary"),
+    "stats.report.section.top": ("停车时长 TOP{top_n}", "Top {top_n} longest stops"),
+    "stats.report.section.ledger": ("全量台账（每车截图，共 {count} 辆）", "Full ledger with per-vehicle crops ({count})"),
+    "stats.report.section.limits": ("误差与边界（如实）", "Known Biases & Limits"),
+    "stats.method.vehicle_def": (
+        "“车”= {classes}；行人不计入车辆统计（单独标注）",
+        "Vehicles = {classes}; pedestrians are annotated but not counted as vehicles",
+    ),
+    "stats.method.stop_rule": (
+        "停车：相邻采样质心位移 ≤ {speed_ratio}×bbox对角线/秒；间隔 <{merge_gap}s 的碎段合并；时长 ≥{min_stop}s 记停车段",
+        "Stop: centroid displacement ≤ {speed_ratio} × bbox diagonal per second between samples; fragments <{merge_gap}s merged; a segment requires ≥{min_stop}s",
+    ),
+    "stats.method.confirmed": (
+        "只统计确认轨迹（≥{min_hits} 次命中且 ≥{min_dets} 次检出）",
+        "Confirmed tracks only (≥{min_hits} hits and ≥{min_dets} detections)",
+    ),
+    "stats.metric.count": ("车辆轨迹总数", "Vehicle trajectories"),
+    "stats.metric.stopped": ("有 ≥{min_stop}s 停车", "Stopped ≥{min_stop}s"),
+    "stats.metric.moving": ("未停车", "Never stopped"),
+    "stats.col.id": ("ID", "ID"),
+    "stats.col.class": ("类别", "Class"),
+    "stats.col.seen": ("出现(s)", "Seen (s)"),
+    "stats.col.stop": ("停车段(s)", "Stop (s)"),
+    "stats.col.total": ("合计(s)", "Total (s)"),
+    "stats.col.dets": ("检出", "Dets"),
+    "stats.class.car": ("汽车", "car"),
+    "stats.class.bus": ("公交", "bus"),
+    "stats.class.truck": ("卡车", "truck"),
+    "stats.class.motorcycle": ("摩托车", "motorcycle"),
+    "stats.class.bicycle": ("自行车", "bicycle"),
+    "stats.limits.queue_miss": (
+        "密集静止车队漏检：packed 车队中的目标可能未被单独检出——该类计数偏低，漏检车辆不在台账与截图中",
+        "Packed queues are under-detected — those vehicles are missing from the ledger and crops (count biased low)",
+    ),
+    "stats.limits.id_fragment": (
+        "大车“一车多 ID”：车头/车斗分轨、类别漂移——该类计数偏高，裁决开启时由模型修正并留痕",
+        "Large vehicles may split into multiple IDs (cab/bed, class drift) — count biased high; adjudication (when enabled) corrects with audit trail",
+    ),
+    "stats.limits.fragments": (
+        "短碎片轨迹（<{min_stop}s）部分为重复计数",
+        "Short fragment tracks (<{min_stop}s) are partly double counts",
+    ),
+    "stats.limits.no_stop_crop": (
+        "停车段横跨遮挡空档的车辆无停车段截图（主截图仍在）",
+        "Stops spanning detection gaps have no stop-segment crop (main crop only)",
+    ),
+    "stats.limits.crop_neighbours": (
+        "密集处裁图可能包含相邻车辆",
+        "Crops in dense clusters may include neighbours",
+    ),
+    "stats.limits.zero_detections": (
+        "本次统计 0 检出：请结合本次配置有效性判断——不等于“没有车”（宪法 Principle V/VI）",
+        "Zero detections this run: judge together with config validity — NOT 'no vehicles' (Constitution V/VI)",
+    ),
+    "stats.hud.title": ("车辆停车统计", "VEHICLE STOP STATS"),
+    "stats.hud.vehicles": ("车辆累计 {cum}（{parts}）", "VEHICLES cum {cum}  ({parts})"),
+    "stats.hud.on_screen": ("在画 {on_screen}   当前停车 {now_stopped}", "ON SCREEN {on_screen}   NOW STOPPED {now_stopped}"),
+    "stats.hud.stopped_cum": ("停车≥{min_stop}s 累计 {stopped_cum}", "STOPPED>={min_stop}s cum {stopped_cum}"),
+    "stats.hud.persons": ("行人累计 {persons_cum}  在画 {persons_on}", "PERSONS cum {persons_cum}  on-screen {persons_on}"),
+    "stats.hud.legend": ("绿=行驶  红=停车  橙=行人", "green=moving  red=stopped  orange=person"),
+    "stats.hud.disclaimer": (
+        "漏检目标不画框（小模型上限）",
+        "missed targets are NOT boxed (detector limit)",
+    ),
+    "stats.hud.stop_prefix": ("STOP {seconds:.1f}s", "STOP {seconds:.1f}s"),
+    "ack_stats": (
+        "已收到《{name}》：将执行交通流统计（确定性逐车台账 + HUD 标注视频，零大模型调用，场景包 {pack}）。",
+        "Received {name}: running traffic-flow statistics (deterministic per-vehicle ledger + stats HUD video, zero LLM calls, pack {pack}).",
+    ),
+    "stats.task.concern": (
+        "交通流统计：全视频逐车计数与停车台账（确定性管线，非事件检测）",
+        "Traffic flow statistics: full-video per-vehicle count and stop ledger (deterministic, not event detection)",
+    ),
+    "stats.progress.scan": ("全片采样扫描（检测+跟踪）", "Full-video scan (detection + tracking)"),
+    "stats.progress.scanDone": (
+        "扫描完成：{samples} 个采样帧，{tracks} 条车辆轨迹",
+        "Scan complete: {samples} sampled frames, {tracks} vehicle tracks",
+    ),
+    "stats.progress.ledger": ("生成逐车台账", "Building vehicle ledger"),
+    "stats.progress.ledgerDone": (
+        "台账完成：{vehicles} 辆车（{stopped} 辆有停车段）",
+        "Ledger complete: {vehicles} vehicles ({stopped} with stop segments)",
+    ),
+    "stats.progress.crops": ("逐车取证截图", "Per-vehicle evidence crops"),
+    "stats.progress.cropsDone": (
+        "取证截图完成：{crops} 张",
+        "Evidence crops complete: {crops} images",
+    ),
+    "stats.progress.report": ("渲染双语报告", "Rendering bilingual report"),
+    "stats.progress.reportDone": ("报告完成：中英双语各一份", "Report complete: zh + en"),
+    "stats.progress.hud": ("渲染统计 HUD 标注视频", "Rendering stats-HUD annotated video"),
+    "stats.progress.hudDone": ("HUD 标注视频已生成", "HUD annotated video rendered"),
+    "stats.progress.hudFailed": (
+        "HUD 标注渲染失败（{reason}）：台账与报告仍有效",
+        "HUD render failed ({reason}); ledger and report remain valid",
+    ),
+    "stats.error.model_missing": (
+        "统计检测模型不可用：{detail}；请先运行 scripts/fetch_smallmodel.sh 获取权重",
+        "Detection model unavailable: {detail}; run scripts/fetch_smallmodel.sh first",
+    ),
+    "stats.recipe.plan": (
+        "将执行交通流统计：全片逐车检测+跟踪（确定性管线，约 {minutes} 分钟，零大模型调用），产出逐车台账报告与统计 HUD 标注视频。",
+        "Will run traffic flow statistics: full-video detection + tracking (deterministic, ~{minutes} min, zero LLM calls), producing a per-vehicle ledger report and a stats-HUD annotated video.",
+    ),
+    "stats.recipe.done": (
+        "统计完成：共 {count} 辆（{by_class}），其中 {stopped} 辆停车 ≥{min_stop}s。报告：{report_url}；标注视频：{video_url}",
+        "Done: {count} vehicles ({by_class}), {stopped} stopped ≥{min_stop}s. Report: {report_url}; annotated video: {video_url}",
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# 区域闯入监测（spec 014 zone_intrusion；报告/HUD/横幅/任务/Recipe 的可见字符串）
+# ---------------------------------------------------------------------------
+_ZONE_STRINGS: dict[str, tuple[str, str]] = {
+    "zone.report.title": ("高价值区域巡检记录", "High-value Zone Patrol Record"),
+    "zone.report.provenance": (
+        "固定机位区域闯入监测（确定性管线：检测跟踪 + 区域判定 + 滞留事件化；列车在场由免费信号提议、大模型逐区间裁决）。",
+        "Fixed-camera zone intrusion monitoring (deterministic pipeline: detection+tracking, zone containment, dwell eventization; train presence proposed by free signals and adjudicated interval-by-interval by the LLM).",
+    ),
+    "zone.report.reviewed": ("本记录已经大模型复核（{model}）。", "This record was reviewed by the LLM ({model})."),
+    "zone.report.not_reviewed": ("本记录**未经**大模型复核：结论仅由确定性管线给出。", "This record was **NOT** reviewed by the LLM: conclusions come from the deterministic pipeline only."),
+    "zone.report.section.summary": ("巡检结论", "Patrol Conclusion"),
+    "zone.report.section.timeline": ("事件时间线", "Event Timeline"),
+    "zone.report.section.evidence": ("证据截图", "Evidence Crops"),
+    "zone.report.section.train": ("列车区间（信号→复核）", "Train Intervals (signal → adjudication)"),
+    "zone.report.section.limits": ("边界与诚实声明", "Boundaries & Honest Disclosures"),
+    "zone.metric.duration": ("视频时长", "Video duration"),
+    "zone.metric.samples": ("采样帧数", "Sampled frames"),
+    "zone.metric.tracks": ("确认行人轨迹", "Confirmed person tracks"),
+    "zone.metric.events": ("闯入事件", "Intrusion events"),
+    "zone.metric.train_risk": ("与已确认列车同框（高风险）", "Overlapping a confirmed train (high risk)"),
+    "zone.metric.train_suspect": ("与未确认信号重叠（疑似）", "Overlapping an unreviewed signal (suspected)"),
+    "zone.metric.max_dwell": ("最长滞留", "Longest dwell"),
+    "zone.metric.persons": ("人员轨迹", "Person tracks"),
+    "zone.col.no": ("#", "#"),
+    "zone.col.track": ("轨迹ID", "Track"),
+    "zone.col.zone": ("区域", "Zone"),
+    "zone.col.enter": ("进入", "Enter"),
+    "zone.col.exit": ("离开", "Exit"),
+    "zone.col.dwell": ("滞留", "Dwell"),
+    "zone.col.train": ("列车", "Train"),
+    "zone.col.max_h": ("最大高度px", "Max height px"),
+    "zone.col.conf": ("最大置信", "Max conf"),
+    "zone.risk.confirmed": ("⚠️ 列车同框", "⚠️ Train overlap"),
+    "zone.risk.suspected": ("疑似列车", "Suspected train"),
+    "zone.risk.none": ("—", "—"),
+    "zone.train.confirmed": ("已确认在场", "Confirmed present"),
+    "zone.train.rejected": ("已否决（镜头移动/植被等误报）", "Rejected (camera motion / vegetation false positive)"),
+    "zone.train.unreviewed": ("未复核", "Not reviewed"),
+    "zone.train.note_confirmed": ("列车区间 {interval}s 经大模型复核确认在场", "Train interval {interval}s confirmed present by LLM review"),
+    "zone.train.note_rejected": ("信号区间 {interval}s 经大模型复核**否决**（误报，如镜头晃动/植被摆动）", "Signal interval {interval}s **rejected** by LLM review (false positive, e.g. camera shake / vegetation)"),
+    "zone.train.note_none": ("无列车信号触发", "No train signal triggered"),
+    "zone.limit.fixed_camera": (
+        "本包前提为固定机位；手持/云台巡航视频会触发大量免费信号误报（由大模型裁决兜底否决），不保证列车判据可靠",
+        "Fixed camera is a prerequisite; handheld/PTZ footage triggers many false free-signal candidates (rejected by LLM adjudication), train presence is not reliable",
+    ),
+    "zone.limit.min_height": (
+        "远场极小目标（高度 <10px）可能漏检；本配置不宣称全覆盖，漏检不画框",
+        "Very small far-field targets (<10px tall) may be missed; full coverage is not claimed; missed targets get no box",
+    ),
+    "zone.limit.id_fragmentation": (
+        "跟踪 ID 碎片化可能把同一人拆成多条轨迹/多起事件；GT 评测按事件对口径衡量",
+        "Track ID fragmentation may split one person into multiple tracks/events; GT evaluation uses event-pair alignment",
+    ),
+    "zone.limit.train_initial": (
+        "列车信号判据为初值（前景占比+最大块宽度），未经标定；以大模型裁决为准",
+        "Train signal thresholds are initial values (foreground fraction + blob width), not calibrated; LLM adjudication is authoritative",
+    ),
+    "zone.limit.no_zones": (
+        "本任务未提供区域定义，使用了包默认示例区域——结果仅作演示口径，不代表部署区域",
+        "No zone definition provided; the pack default example zone was used — results are demonstrative only",
+    ),
+    "zone.error.zones_missing": ("缺少区域定义：请在首帧上绘制区域或传入 zones 参数", "Zone definition missing: draw a zone on a frame or pass the zones parameter"),
+    "zone.progress.scan": ("扫描视频（人员检测跟踪）", "Scanning video (person detection & tracking)"),
+    "zone.progress.scanDone": (
+        "扫描完成：{samples} 个采样帧", "Scan complete: {samples} sampled frames",
+    ),
+    "zone.progress.ledger": ("区域判定与事件化", "Zone containment & eventization"),
+    "zone.progress.ledgerDone": (
+        "事件化完成：{events} 起闯入事件（{tracks} 条人员轨迹）",
+        "Eventization complete: {events} intrusions ({tracks} person tracks)",
+    ),
+    "zone.progress.crops": ("事件取证截图", "Event evidence crops"),
+    "zone.progress.cropsDone": (
+        "取证截图完成：{crops} 张（大模型裁决 {calls} 次）",
+        "Evidence crops complete: {crops} images ({calls} model adjudications)",
+    ),
+    "zone.progress.report": ("生成巡检记录", "Rendering patrol record"),
+    "zone.progress.reportDone": ("巡检记录完成：中英双语各一份", "Patrol record complete: zh + en"),
+    "zone.progress.hud": ("渲染区域标注视频", "Rendering zone-annotated video"),
+    "zone.progress.hudDone": ("区域标注视频已生成", "Zone-annotated video rendered"),
+    "zone.progress.hudFailed": (
+        "区域标注渲染失败（{reason}）：事件与记录仍有效",
+        "Zone render failed ({reason}); events and record remain valid",
+    ),
+    "zone.hud.title": ("区域闯入监测 · 闯入事件 {n} 起", "Zone intrusion · {n} event(s)"),
+    "zone.hud.banner_train": ("▲ 列车在场", "▲ Train present"),
+    "zone.hud.banner_suspect": ("▲ 疑似列车(未确认)", "▲ Suspected train (unreviewed)"),
+    "zone.hud.missed": ("漏检目标不画框", "Missed targets get no box"),
+    "zone.ack": (
+        "已收到《{name}》：将执行区域闯入监测（确定性区域判定 + 滞留事件时间线{zone_note}，场景包 {pack}）。",
+        "Received {name}: running zone intrusion monitoring (deterministic zone containment + event timeline{zone_note}, pack {pack}).",
+    ),
+    "zone.ack.zone_default": ("；未提供区域，将使用包默认示例区域", "; no zone provided, the pack default example zone will be used"),
+    "zone.recipe.done": (
+        "监测完成：闯入事件 {events} 起（高风险 {train_risk}、疑似 {train_suspect}），最长滞留 {max_dwell}s。报告：{report_url}；标注视频：{video_url}",
+        "Monitoring done: {events} intrusion event(s) ({train_risk} high risk, {train_suspect} suspected), longest dwell {max_dwell}s. Report: {report_url}; annotated video: {video_url}",
+    ),
+}
+STRINGS.update(_STATS_STRINGS)
+STRINGS.update(_ZONE_STRINGS)
 
 
 def t(key: str, lang: str = "zh", **fmt) -> str:
@@ -290,6 +1122,66 @@ def guidance(value: str, lang: str = "zh") -> str:
     return table.get(value, "")
 
 
+def camera_mode_name(value: str, lang: str = "zh") -> str:
+    table = CAMERA_MODE_ZH if lang == "zh" else CAMERA_MODE_EN
+    return table.get(value, value)
+
+
+def scene_type_name(value: str, lang: str = "zh") -> str:
+    table = SCENE_TYPE_ZH if lang == "zh" else SCENE_TYPE_EN
+    return table.get(value, value)
+
+
+def calibration_status_name(value: str, lang: str = "zh") -> str:
+    table = CALIBRATION_STATUS_ZH if lang == "zh" else CALIBRATION_STATUS_EN
+    return table.get(value, value)
+
+
+def validity_name(value: str, lang: str = "zh") -> str:
+    table = MEASUREMENT_VALIDITY_ZH if lang == "zh" else MEASUREMENT_VALIDITY_EN
+    return table.get(value, value)
+
+
+def invalid_reason_name(value: str, lang: str = "zh") -> str:
+    table = INVALID_REASON_ZH if lang == "zh" else INVALID_REASON_EN
+    return table.get(value, value)
+
+
+def post_impact_cue_name(value: str, lang: str = "zh") -> str:
+    table = POST_IMPACT_CUE_ZH if lang == "zh" else POST_IMPACT_CUE_EN
+    return table.get(value, value)
+
+
+def question_type_name(value: str, lang: str = "zh") -> str:
+    table = QUESTION_TYPE_ZH if lang == "zh" else QUESTION_TYPE_EN
+    return table.get(value, value)
+
+
+def coverage_mode_name(value: str, lang: str = "zh") -> str:
+    table = COVERAGE_MODE_ZH if lang == "zh" else COVERAGE_MODE_EN
+    return table.get(value, value)
+
+
+def slot_status_name(value: str, lang: str = "zh") -> str:
+    table = SLOT_STATUS_ZH if lang == "zh" else SLOT_STATUS_EN
+    return table.get(value, value)
+
+
+def termination_name(value: str, lang: str = "zh") -> str:
+    table = TERMINATION_ZH if lang == "zh" else TERMINATION_EN
+    return table.get(value, value)
+
+
+def chain_relation_name(value: str, lang: str = "zh") -> str:
+    table = CHAIN_RELATION_ZH if lang == "zh" else CHAIN_RELATION_EN
+    return table.get(value, value)
+
+
+def evidence_kind_name(value: str, lang: str = "zh") -> str:
+    table = EVIDENCE_KIND_ZH if lang == "zh" else EVIDENCE_KIND_EN
+    return table.get(value, value)
+
+
 def audit_coverage() -> dict:
     """缺翻检测：枚举全部可见字符串与词表，报告缺失项（SC-009 的可执行证明）。
 
@@ -311,6 +1203,18 @@ def audit_coverage() -> dict:
         ("state", STATE_ZH, STATE_EN),
         ("label", LABEL_ZH, LABEL_EN),
         ("guidance", GUIDANCE_ZH, GUIDANCE_EN),
+        ("camera_mode", CAMERA_MODE_ZH, CAMERA_MODE_EN),
+        ("scene_type", SCENE_TYPE_ZH, SCENE_TYPE_EN),
+        ("calibration_status", CALIBRATION_STATUS_ZH, CALIBRATION_STATUS_EN),
+        ("measurement_validity", MEASUREMENT_VALIDITY_ZH, MEASUREMENT_VALIDITY_EN),
+        ("invalid_reason", INVALID_REASON_ZH, INVALID_REASON_EN),
+        ("post_impact_cue", POST_IMPACT_CUE_ZH, POST_IMPACT_CUE_EN),
+        ("question_type", QUESTION_TYPE_ZH, QUESTION_TYPE_EN),
+        ("coverage_mode", COVERAGE_MODE_ZH, COVERAGE_MODE_EN),
+        ("slot_status", SLOT_STATUS_ZH, SLOT_STATUS_EN),
+        ("termination", TERMINATION_ZH, TERMINATION_EN),
+        ("chain_relation", CHAIN_RELATION_ZH, CHAIN_RELATION_EN),
+        ("evidence_kind", EVIDENCE_KIND_ZH, EVIDENCE_KIND_EN),
     ):
         keys = set(zh_tab) | set(en_tab)
         for key in sorted(keys):

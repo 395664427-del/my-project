@@ -4,11 +4,50 @@
    数据纪律：所有数值都来自服务端卡片的 payload，本文件**不做任何计算**，
              只做展示与排序（排序是视图行为，不改变数值）。
    ========================================================================== */
-import { t, LANG, registerDict } from "./i18n.js";
+import { t, LANG, registerDict } from "./i18n.js?v=20261027a";
 import { icon, esc } from "./ui.js";
+import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261027a";
 
 registerDict({
   zh: {
+    "card.answer": "回答",
+    "card.level": "档位",
+    "card.coverage": "证据覆盖",
+    "card.citations": "引用",
+    "card.seek": "定位",
+    "card.questionType": "题型",
+    "card.time": "时刻",
+    "card.count": "计数",
+    "card.eventChain": "事件链",
+    "card.observed": "观察到",
+    "card.inferred": "推断",
+    "card.evidenceSufficient": "证据充分",
+    "card.evidenceInsufficient": "证据不足",
+    "card.degraded": "有降级",
+    "card.followup": "本次只补看此前未查看的区间",
+    "card.limit.index_stale": "索引未建或过期，已使用固定窗取证",
+    "card.limit.capability_unavailable": "所需能力不可用",
+    "card.limit.model_error": "模型调用失败",
+    "card.limit.timeout": "模型调用超时",
+    "card.limit.parse_error": "模型输出无法解析",
+    "card.limit.output_truncated": "模型输出被截断",
+    "card.limit.budget_exceeded": "预算触顶",
+    "card.limit.insufficient_track_coverage": "跟踪覆盖不足",
+    "card.limitations": "已知局限",
+    "card.planTitle": "分析计划",
+    "card.planSteps": "步骤",
+    "card.estimated": "预计调用 {calls} 次 · {s}s · ${cost}",
+    "card.dataBoundary": "数据边界",
+    "card.risks": "降级风险",
+    "card.confirm": "确认执行",
+    "card.cancel": "先不执行",
+    "card.confirmed": "已确认，任务已提交",
+    "card.noCitations": "本次没有引用（未查看视频或未检索到可引用项）",
+    "card.observation": "证据",
+    "card.actionConfirm": "确认执行该写操作？",
+    "card.actionCancel": "取消",
+    "card.actionDone": "已执行",
+    "card.actionFailed": "执行失败",
     "card.pipeline": "分析管线",
     "card.calls": "调用",
     "card.tokens": "输入 token",
@@ -22,7 +61,6 @@ registerDict({
     "card.scanNote": "扫描只跑免费信号，不调用模型、不判定事故；要识别事故请切到「全流程」重新提交。",
     "card.stub": "桩演示",
     "card.stubNote": "桩模型生成的演示产物，不代表真实模型效果，不能作为事故结论。",
-    "stage.L0": "L0 免费信号",
     "card.steps": "执行步骤",
     "card.stage": "阶段",
     "card.status": "状态",
@@ -45,20 +83,23 @@ registerDict({
     "stage.desc.P0": "媒体体检：容器/实测帧数/时长/分辨率",
     "stage.desc.P1": "滑窗初筛：5s 窗 / 2s 步长，10fps 抽帧",
     "stage.desc.P2": "聚焦审问：候选窗 13fps / 704px，Gap 触发器决策",
+    "stage.desc.P2.hazard": "小模型候选的大模型复核（VLM），可否定候选",
     "stage.desc.P3": "连续校验：8fps / ≤90 帧，消除时序伪影",
     "stage.desc.P4": "定量测量：10fps 序列，模板跟踪 + 相位相关 + 间隙扫描（与 P3 并行）",
     "stage.desc.P5": "事件定型与 AR 标注渲染",
     "stage.desc.P6": "六章报告与产物落盘",
-    "stage.desc.L0": "逐帧帧差 · 全片 100% · 零 token",
     "card.evidenceComplete": "证据完整",
     "card.evidencePartial": "证据不齐",
     "card.suspected": "疑似",
-    "card.time": "时间",
     "card.confidence": "置信度",
     "card.subject": "涉事实体",
     "card.openWorkbench": "打开 AR 证据工作台",
     "card.openReport": "查看报告",
     "card.exportEvidence": "导出证据",
+    "card.reportReady": "分析报告已生成",
+    "card.reportSub": "结论、场景、事件证据链与定性/定量分析都在报告里；与本次任务产物同源。",
+    "card.reportLang": "报告语言：{lang}",
+    "card.reportWorkbench": "查看证据工作台",
     "card.sortHint": "点击表头排序",
     "card.exportCsv": "导出 CSV",
     "card.mergeReport": "并入报告",
@@ -68,6 +109,43 @@ registerDict({
     "card.downloadEvidence": "下载证据包",
   },
   en: {
+    "card.answer": "Answer",
+    "card.level": "Rung",
+    "card.coverage": "Evidence coverage",
+    "card.citations": "Citations",
+    "card.seek": "Seek",
+    "card.questionType": "Question type",
+    "card.count": "Count",
+    "card.eventChain": "Event chain",
+    "card.observed": "Observed",
+    "card.inferred": "Inferred",
+    "card.evidenceSufficient": "Sufficient evidence",
+    "card.evidenceInsufficient": "Insufficient evidence",
+    "card.degraded": "Degraded",
+    "card.followup": "This run only covered previously unviewed ranges",
+    "card.limit.index_stale": "Index missing or stale; fixed-window fallback used",
+    "card.limit.capability_unavailable": "Required capability unavailable",
+    "card.limit.model_error": "Model call failed",
+    "card.limit.timeout": "Model call timed out",
+    "card.limit.parse_error": "Model output could not be parsed",
+    "card.limit.output_truncated": "Model output was truncated",
+    "card.limit.budget_exceeded": "Budget exhausted",
+    "card.limit.insufficient_track_coverage": "Insufficient track coverage",
+    "card.limitations": "Known limitations",
+    "card.planTitle": "Analysis plan",
+    "card.planSteps": "Steps",
+    "card.estimated": "Estimated calls: {calls} · {s}s · ${cost}",
+    "card.dataBoundary": "Data boundary",
+    "card.risks": "Degradation risks",
+    "card.confirm": "Confirm execution",
+    "card.cancel": "Do not execute",
+    "card.confirmed": "Confirmed, task submitted",
+    "card.noCitations": "No citations this run (video not examined or no citable items found)",
+    "card.observation": "Evidence",
+    "card.actionConfirm": "Confirm executing this write action?",
+    "card.actionCancel": "Cancel",
+    "card.actionDone": "Executed",
+    "card.actionFailed": "Execution failed",
     "card.pipeline": "Pipeline",
     "card.calls": "calls",
     "card.tokens": "input tokens",
@@ -81,7 +159,6 @@ registerDict({
     "card.scanNote": "A scan only runs free signals: no model calls, no accident conclusion. Switch to “Full” and resubmit to detect incidents.",
     "card.stub": "stub demo",
     "card.stubNote": "Stub-generated demo artifact; not real model output and not an accident conclusion.",
-    "stage.L0": "L0 free signals",
     "card.steps": "Execution steps",
     "card.stage": "Stage",
     "card.status": "Status",
@@ -104,11 +181,11 @@ registerDict({
     "stage.desc.P0": "Media check: container / decoded frames / duration / resolution",
     "stage.desc.P1": "Window sweep: 5s window / 2s stride, 10fps sampling",
     "stage.desc.P2": "Focused query: candidate 13fps / 704px, Gap triggers",
+    "stage.desc.P2.hazard": "Large-model review of small-model candidates (VLM); candidates may be rejected",
     "stage.desc.P3": "Continuity check: 8fps / ≤90 frames, removes temporal artifacts",
     "stage.desc.P4": "Quantitative measure: 10fps series, template tracking + phase correlation + gap scan (parallel with P3)",
     "stage.desc.P5": "Event solidification and AR annotation render",
     "stage.desc.P6": "Six-chapter report and artifact write",
-    "stage.desc.L0": "Per-frame diff · full duration 100% · zero token",
     "card.evidenceComplete": "Evidence complete",
     "card.evidencePartial": "Evidence incomplete",
     "card.suspected": "Suspected",
@@ -118,6 +195,10 @@ registerDict({
     "card.openWorkbench": "Open AR workbench",
     "card.openReport": "View report",
     "card.exportEvidence": "Export evidence",
+    "card.reportReady": "Analysis report ready",
+    "card.reportSub": "Conclusions, scene, event evidence chains, and qualitative/quantitative analysis — same source as this task's artifacts.",
+    "card.reportLang": "Report language: {lang}",
+    "card.reportWorkbench": "Open evidence workbench",
     "card.sortHint": "Click a header to sort",
     "card.exportCsv": "Export CSV",
     "card.mergeReport": "Merge into report",
@@ -142,10 +223,28 @@ export function pickI18n(payload, fallback = "") {
 }
 
 const SEV = { high: "high", medium: "medium", low: "low" };
-const SEV_LABEL = { high: "P1", medium: "P2", low: "P3" };
+const sevLabel = (s) => t(`sev.${SEV[s] || "low"}`);
 
 export function stageLabel(key) {
   return t(`stage.${key}`, LANG);
+}
+
+/** 台账管线（013 流量统计 / 014 区域监测）的阶段键：与 P0–P6 完全无关。
+ *  读到这些键就按台账管线的名字与说明渲染，绝不画成"碰撞管线的七个阶段"。 */
+const FLOW_STAGE_KEYS = ["scan", "ledger", "crops", "report", "hud"];
+export const isFlowStage = (key) => FLOW_STAGE_KEYS.includes(key);
+export const isFlowCard = (card) =>
+  (card?.stages || []).some((s) => isFlowStage(s?.key))
+  || ["statistics", "monitoring"].includes(card?.mode || "");
+
+function stageName(key, hazard = false) {
+  if (hazard && key === "P2") return t("stage.P2.hazard", LANG);
+  return isFlowStage(key) ? t(`stage.flow.${key}`, LANG) : t(`stage.${key}`, LANG);
+}
+
+function stageDesc(key, hazard = false) {
+  if (hazard && key === "P2") return t("stage.desc.P2.hazard", LANG);
+  return isFlowStage(key) ? t(`stage.desc.flow.${key}`, LANG) : t(`stage.desc.${key}`, LANG);
 }
 
 function statusText(status) {
@@ -181,7 +280,7 @@ export function pipelineCard(card) {
     if (raw === "P5_render") raw = "P5";
     if (["start", "end"].includes(raw)) raw = "";
     const label = raw === "P3P4" ? `${stageLabel("P3")}/${stageLabel("P4")}`
-      : (raw ? stageLabel(raw) : (done >= total ? t("card.finishing") : statusText("running")));
+      : (raw ? stageName(raw) : (done >= total ? t("card.finishing") : statusText("running")));
     liveBits.push(t("card.runningNow", { stage: label }));
     liveBits.push(t("card.elapsed", { s: fmtElapsed(card.elapsed_s) }));
     liveBits.push(t("card.percent", { n: card.percent ?? Math.round((100 * done) / total) }));
@@ -194,24 +293,34 @@ export function pipelineCard(card) {
     const state = ["done", "running", "failed", "skipped", "pending"].includes(s.state) ? s.state : "pending";
     const mark = state === "done" ? "✓" : state === "failed" ? "!" : state === "skipped" ? "–" : String(i);
     rows.push(`<div class="pstage ${state}"><span class="dot">${mark}</span>
-      <span class="k">${esc(s.key || "")}</span></div>`);
+      <span class="k">${esc(stageName(s.key || ""))}</span></div>`);
     if (i < stages.length - 1) {
       const next = stages[i + 1]?.state;
       const cls = state === "done" && ["done", "skipped"].includes(next) ? "done" : state === "done" ? "active" : "";
       rows.push(`<span class="stage-line ${cls}"></span>`);
     }
   });
+  const flow = isFlowCard(card);
+  const flowTitle = card.mode === "monitoring" ? "card.flowMonitoring" : "card.flowStatistics";
   return `<div class="oc-card" data-card="pipeline" data-task-id="${esc(card.task_id || "")}">
     <div class="pipeline-head">
       <span class="live ${live}"></span>
-      <span class="label">${esc(t(card.mode === "scan" ? "card.scanPipeline" : "card.pipeline", LANG))} · ${esc(statusText(card.status))}</span>
+      <span class="label">${esc(t(card.mode === "scan" ? "card.scanPipeline" : flow ? flowTitle : "card.pipeline", LANG))} · ${esc(statusText(card.status))}</span>
       ${card.mode === "scan" ? `<span class="evidence-chip">${esc(t("card.scanOnly", LANG))}</span>` : ""}
+      ${flow ? `<span class="evidence-chip">${esc(t("card.flowNote", LANG))}</span>` : ""}
       ${card.stub_generated ? `<span class="evidence-chip warn">${esc(t("card.stub", LANG))}</span>` : ""}
       <span class="cost">${esc(costBits.join(" · "))}</span>
     </div>
     <div class="stage-track">${rows.join("")}</div>
     ${liveBits.length ? `<div class="hint pipeline-live" style="margin-top:8px;">${esc(liveBits.join(" · "))}</div>` : ""}
     ${pipelineDetailsHtml(card, { open: true })}
+    ${card.status === "succeeded" ? `<div class="event-actions" style="margin-top:10px;">
+      ${card.report_ready ? `<a class="btn primary" href="${esc(card.report_href || `report.html?id=${encodeURIComponent(card.task_id)}`)}">
+        ${icon("report", { size: 14 })}${esc(t("card.openReport", LANG))}</a>` : ""}
+      <a class="btn ${card.report_ready ? "" : "primary"}" href="${esc(card.workbench_href || `analysis.html?id=${encodeURIComponent(card.task_id)}`)}">
+        ${esc(t("card.reportWorkbench", LANG))}</a>
+      <a class="btn ghost" href="/api/tasks/${encodeURIComponent(card.task_id)}/export/evidence">${esc(t("card.exportEvidence", LANG))}</a>
+    </div>` : ""}
     ${card.stub_generated ? `<div class="hint" style="margin-top:8px;color:var(--danger);">${esc(t("card.stubNote", LANG))}</div>` : ""}
   </div>`;
 }
@@ -222,6 +331,7 @@ export function pipelineDetailsHtml(card, { open = true } = {}) {
   const usage = card.stage_usage || {};
   const pipeline = card.pipeline || {};
   const p = Object.keys(pipeline).length ? pipeline : (card.plan || {});
+  const hazard = Array.isArray(p.stages) && p.stages.includes("L1");
   const bits = [];
   if (p.window_s != null) bits.push(t("card.window", { s: p.window_s }));
   if (p.stride_s != null) bits.push(t("card.stride", { s: p.stride_s }));
@@ -243,9 +353,9 @@ export function pipelineDetailsHtml(card, { open = true } = {}) {
     if (u.input_tokens || u.output_tokens) cost.push(`${u.input_tokens || 0}/${u.output_tokens || 0} tok`);
     return `<tr>
       <td class="mono">${esc(s.key || "")}</td>
-      <td>${esc(t(`stage.${s.key || ""}`, LANG))}
+      <td>${esc(stageName(s.key || "", hazard))}
         ${parallel ? `<span class="evidence-chip">${esc(t("card.parallel", LANG))}</span>` : ""}
-        <div class="hint" style="margin-top:2px;">${esc(t(`stage.desc.${s.key || ""}`, LANG))}</div></td>
+        <div class="hint" style="margin-top:2px;">${esc(stageDesc(s.key || "", hazard))}</div></td>
       <td><span class="pill ${state === "done" ? "green" : state === "running" ? "blue" : state === "failed" ? "red" : "grey"}">${esc(t(`stage.state.${state}`, LANG))}</span></td>
       <td class="mono">${esc(dur)}</td>
       <td class="hint">${esc(cost.join(" · ") || "—")}</td>
@@ -260,6 +370,7 @@ export function pipelineDetailsHtml(card, { open = true } = {}) {
         <th>${esc(t("card.status", LANG))}</th><th>${esc(t("card.durationLabel", LANG))}</th><th>${esc(t("card.calls", LANG))}</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : ""}
     ${card.mode === "scan" ? `<div class="hint" style="margin-top:6px;">${esc(t("card.scanSteps", LANG))}</div>` : ""}
+    ${isFlowCard(card) ? `<div class="hint" style="margin-top:6px;">${esc(t("card.flowNote", LANG))}</div>` : ""}
     <div class="hint" style="margin-top:6px;">${esc(t("card.frameBasis", LANG))}</div>
   </details>`;
 }
@@ -285,8 +396,8 @@ export function eventCard(card, { hrefBase = "" } = {}) {
   const uiName = LANG === "en" ? t("common.langEn", LANG) : t("common.langZh", LANG);
   return `<div class="oc-card" data-card="event" data-task-id="${esc(card.task_id || "")}" data-event-id="${esc(card.event_id || "")}">
     <div class="event-head">
-      <span class="sev ${sev}">${SEV_LABEL[sev]}</span>
-      <span class="event-title">${esc(pick(card, "name_zh", "name_en", card.event_id))}</span>
+      <span class="sev ${sev}">${esc(sevLabel(sev))}</span>
+      <span class="event-title">${esc(pick(card, "category_zh", "category_en", pick(card, "name_zh", "name_en", card.event_id)))}</span>
       <span class="evidence-chip ${complete ? "" : "warn"}">${esc(complete ? t("card.evidenceComplete", LANG) : t("card.evidencePartial", LANG))}</span>
       ${card.suspected ? `<span class="evidence-chip warn">${esc(t("card.suspected", LANG))}</span>` : ""}
       ${dispChip}
@@ -303,6 +414,27 @@ export function eventCard(card, { hrefBase = "" } = {}) {
       <a class="btn primary" href="${esc(href)}">${esc(t("card.openWorkbench", LANG))}</a>
       <a class="btn" href="report.html?id=${encodeURIComponent(card.task_id)}">${esc(t("card.openReport", LANG))}</a>
       <a class="btn ghost" href="/api/tasks/${encodeURIComponent(card.task_id)}/export/evidence">${esc(t("card.exportEvidence", LANG))}</a>
+    </div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ 报告 */
+export function reportCard(card) {
+  const reportHref = card.href || `report.html?id=${encodeURIComponent(card.task_id)}`;
+  const workbenchHref = card.workbench_href || `analysis.html?id=${encodeURIComponent(card.task_id)}`;
+  const exportHref = card.export_href || `/api/tasks/${encodeURIComponent(card.task_id)}/export/evidence`;
+  const langName = card.report_lang === "en" ? t("common.langEn", LANG) : t("common.langZh", LANG);
+  return `<div class="oc-card" data-card="report" data-task-id="${esc(card.task_id || "")}">
+    <div class="pipeline-head">
+      <span class="live ok"></span>
+      <span class="label">${esc(t("card.reportReady", LANG))}</span>
+      <span class="evidence-chip">${esc(t("card.reportLang", LANG, { lang: langName }))}</span>
+    </div>
+    <div class="hint" style="margin-top:8px;">${esc(t("card.reportSub", LANG))}</div>
+    <div class="event-actions" style="margin-top:10px;">
+      <a class="btn primary" href="${esc(reportHref)}">${icon("report", { size: 14 })}${esc(t("card.openReport", LANG))}</a>
+      <a class="btn" href="${esc(workbenchHref)}">${esc(t("card.reportWorkbench", LANG))}</a>
+      <a class="btn ghost" href="${esc(exportHref)}">${esc(t("card.exportEvidence", LANG))}</a>
     </div>
   </div>`;
 }
@@ -411,15 +543,247 @@ export function exportCard(card) {
   </div>`;
 }
 
+/* ------------------------------------------------------- 011 统一 Agent 卡 */
+const lx = (obj) => (obj && (obj[LANG] || obj.zh || obj.en)) || "";
+
+const _fmtClock = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value || "");
+  const m = Math.floor(Math.max(0, n) / 60);
+  const s = Math.max(0, n) % 60;
+  return `${m}:${String(Math.floor(s)).padStart(2, "0")}`;
+};
+
+const _parseClock = (text) => {
+  const raw = String(text || "");
+  const clock = raw.match(/(\d{1,2}):(\d{2}(?:\.\d+)?)/);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  const seconds = raw.match(/(\d+(?:\.\d+)?)\s*(?:秒|s\b)/i);
+  return seconds ? Number(seconds[1]) : null;
+};
+
+const _cleanCoverageClaim = (text, hasGaps) => {
+  if (hasGaps) return text;
+  return String(text || "")
+    .replace(/但?覆盖(范围)?(被标记为)?不(充分|足)[，,。]?/g, "")
+    .replace(/coverage (is )?insufficient[,.]?/ig, "");
+};
+
+/* 把 compose 拼在一段里的“时刻/确认 N/事件链/本次只补看/证据覆盖/已知局限”
+   拆开；结构化字段仍以 answer.interpretation 为准，文本只做兜底。 */
+function _splitAnswerText(text) {
+  const normalized = String(text || "")
+    .replace(/\s*(时刻[:：])/g, "\n$1")
+    .replace(/\s*(确认\s*\d+\s*[人辆个名处只])/g, "\n$1")
+    .replace(/\s*(事件链[:：])/g, "\n$1")
+    .replace(/\s*(本次只补看)/g, "\n$1")
+    .replace(/\s*(证据覆盖[:：])/g, "\n$1")
+    .replace(/\s*(已知局限)/g, "\n$1");
+  const out = { main: [], time: "", count: "", chain: "", followup: "" };
+  for (const raw of normalized.split(/\n+/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^时刻[:：]/.test(line)) { out.time = line; continue; }
+    if (/^确认\s*\d+\s*[人辆个名处只]/.test(line)) { out.count = line; continue; }
+    if (/^事件链[:：]/.test(line)) { out.chain = line.replace(/^事件链[:：]\s*/, ""); continue; }
+    if (/^本次只补看/.test(line)) { out.followup = line; continue; }
+    if (/^证据覆盖[:：]/.test(line) || /^已知局限/.test(line)) continue;
+    if (/^termination=/.test(line) || /^index_stale$/.test(line)) continue;
+    if (/^覆盖范围被标记/.test(line)) continue;
+    out.main.push(line);
+  }
+  return out;
+}
+
+function _chainNodes(card, chainText) {
+  const structured = card.interpretation?.chain;
+  if (Array.isArray(structured) && structured.length) {
+    return structured.map((node) => ({
+      time: Number(node.t_s ?? node.time_s),
+      label: LANG === "en"
+        ? (node.label_en || node.label_zh) : (node.label_zh || node.label_en),
+      kind: node.kind === "inferred" ? "inferred" : "observed",
+    })).filter((node) => node.label);
+  }
+  return String(chainText || "").split(/\s*(?:→|->)\s*/).map((part) => {
+    let text = part.trim();
+    if (!text) return null;
+    let time = null;
+    const clock = text.match(/^(\d{1,2}:\d{2}(?:\.\d+)?)\s*(.*)$/);
+    if (clock) {
+      time = _parseClock(clock[1]);
+      text = clock[2];
+    }
+    let kind = "observed";
+    const kindMatch = text.match(/[（(](观察到|推断|observed|inferred)[）)]\s*$/i);
+    if (kindMatch) {
+      kind = /推断|inferred/i.test(kindMatch[1]) ? "inferred" : "observed";
+      text = text.replace(kindMatch[0], "").trim();
+    }
+    return text ? { time, label: text, kind } : null;
+  }).filter(Boolean);
+}
+
+const _limitLabel = (item) => {
+  if (item && typeof item === "object") return lx(item) || String(item.code || item.reason || "");
+  const raw = String(item || "");
+  if (!raw || raw.startsWith("termination=")) return "";
+  const code = raw.replace(/^degradation:\s*/i, "").split(":").pop().trim();
+  const key = `card.limit.${code}`;
+  const label = t(key, LANG);
+  return label === key ? raw : label;
+};
+
+/* opts.citeSeek：引用带时间戳时附“定位”按钮；点击行为由宿主页决定
+   （聊天页用它跳推理工作台并定位播放器；不处理该事件的页面不会传此开关）。
+   opts.compact：工作台“当前回答”只渲染结论/指标/事件链，覆盖与引用另有专区。 */
+export function answerCard(card, opts = {}) {
+  const full = card || {};
+  const text = lx(full.text) || "";
+  const interpretation = full.interpretation || {};
+  const coverage = normalizeCoverage(full) || full.evidence_coverage || {};
+  const gaps = coverage.unscanned_ranges || coverage.gaps || [];
+  const sections = _splitAnswerText(_cleanCoverageClaim(text, gaps.length > 0));
+  const chain = _chainNodes(full, sections.chain);
+  const time = interpretation.time_s ?? _parseClock(sections.time);
+  const timeError = interpretation.time_error_s;
+  const parsedCount = String(sections.count || "").match(/(\d+)\s*([人辆个名处只])?/);
+  const countValue = interpretation.count_value ?? (parsedCount ? Number(parsedCount[1]) : null);
+  const countUnit = (LANG === "en" ? interpretation.count_unit_en : interpretation.count_unit_zh)
+    || (parsedCount ? parsedCount[2] : "");
+  const explicitStatus = full.evidence_status || full.reasoning?.status;
+  const sufficient = explicitStatus === "sufficient" || explicitStatus === "insufficient"
+    || explicitStatus === "contradicted"
+    ? explicitStatus === "sufficient"
+    : (full.assessment?.sufficient === true || full.evidence_coverage?.sufficient === true);
+  const rawDegradations = full.reasoning?.degradations || full.degradations || [];
+  const degradationCodes = rawDegradations
+    .map((item) => (typeof item === "string" ? item : item?.code || item?.reason || ""))
+    .filter((code) => code && !code.startsWith("termination="));
+  const degraded = full.reasoning?.status === "degraded" || degradationCodes.length > 0;
+  const questionType = full.question_type || full.reasoning_trace?.question_type
+    || full.reasoning?.question_type || "";
+  const level = full.level || "A2";
+  const citations = full.citations || [];
+  const limits = [
+    ...(full.limitations || []),
+    ...degradationCodes,
+  ].map(_limitLabel).filter(Boolean);
+  const uniqueLimits = [...new Set(limits)];
+  const statement = lx(coverage.statement) || lx(full.evidence_coverage?.statement);
+  const coverageHtml = coverageBarHtml(coverage)
+    || (statement ? `<div class="hint">${esc(statement)}</div>` : "");
+  const citationsHtml = citations.map((c) => {
+    const label = lx(c.label) || c.observation_id || c.citation_id || "";
+    const timeValue = c.time_s ?? c.locator?.time;
+    const seek = (opts.citeSeek && timeValue != null && Number.isFinite(Number(timeValue)))
+      ? ` <button type="button" class="btn sm" data-seek-cite="${Number(timeValue)}">${esc(t("card.seek", LANG))}</button>`
+      : "";
+    return `<li><span class="mono">${esc(label)}</span>${timeValue != null
+      ? ` · ${esc(_fmtClock(timeValue))}` : ""}${seek}</li>`;
+  }).join("");
+  const metrics = [];
+  if (time != null) {
+    metrics.push(`<span class="ans-metric"><b>${esc(t("card.time", LANG))}</b><span>${esc(_fmtClock(time))}${timeError != null
+      ? ` <small>±${Number(timeError).toFixed(1)}s</small>` : ""}</span></span>`);
+  }
+  if (countValue != null) {
+    metrics.push(`<span class="ans-metric"><b>${esc(t("card.count", LANG))}</b><span>${esc(String(countValue))}${esc(countUnit)}</span></span>`);
+  }
+  const chainHtml = chain.length ? `<div class="ans-chain">
+    <div class="ans-subhead">${esc(t("card.eventChain", LANG))}</div>
+    <ol class="ans-timeline">${chain.map((node) => `
+      <li><span class="ans-node ${node.kind}"></span>
+        <span class="mono">${node.time != null ? esc(_fmtClock(node.time)) : "—"}</span>
+        <span class="ans-chain-label">${esc(node.label)}</span>
+        <span class="ans-pill ${node.kind}">${esc(t(node.kind === "inferred" ? "card.inferred" : "card.observed", LANG))}</span>
+      </li>`).join("")}</ol></div>` : "";
+  return `<div class="oc-card answer-card a2ui-answer" data-card="answer" data-level="${esc(level)}">
+    <div class="ans-head">
+      <span class="ans-kicker">${icon("eye", { size: 14 })}<span>${esc(t("card.answer", LANG))} · ${esc(level)}</span></span>
+      ${questionType ? `<span class="ans-badge">${esc(questionType)}</span>` : ""}
+      <span class="ans-badge ${sufficient ? "ok" : "warn"}">${esc(t(sufficient ? "card.evidenceSufficient" : "card.evidenceInsufficient", LANG))}</span>
+      ${degraded ? `<span class="ans-badge warn">${esc(t("card.degraded", LANG))}</span>` : ""}
+    </div>
+    ${sections.main.length ? `<div class="ans-conclusion">${sections.main.map((p) => `<p>${esc(p)}</p>`).join("")}</div>`
+      : (text ? `<div class="ans-conclusion"><p>${esc(text)}</p></div>` : "")}
+    ${metrics.length ? `<div class="ans-metrics">${metrics.join("")}</div>` : ""}
+    ${chainHtml}
+    ${sections.followup ? `<div class="ans-followup">${esc(sections.followup)}</div>` : ""}
+    ${!opts.compact && coverageHtml ? `<div class="ans-coverage"><div class="ans-subhead">${esc(t("card.coverage", LANG))}</div>${coverageHtml}</div>` : ""}
+    ${!opts.compact ? (citations.length
+      ? `<details class="agent-trace ans-cites"><summary>${esc(t("card.citations", LANG))} (${citations.length})</summary><ul>${citationsHtml}</ul></details>`
+      : `<div class="hint">${esc(t("card.noCitations", LANG))}</div>`) : ""}
+    ${!opts.compact && uniqueLimits.length ? `<div class="ans-limits"><div class="ans-subhead">${esc(t("card.limitations", LANG))}</div><ul>${uniqueLimits.map((item) => `<li>${esc(item)}</li>`).join("")}</ul></div>` : ""}
+  </div>`;
+}
+
+export function planCard(card) {
+  const goal = lx(card.goal);
+  const steps = (card.steps || []).map((s, i) =>
+    `<li><span class="mono">${esc(s.id || s.step_id || `step${i + 1}`)}</span>
+      · ${esc(s.use || "")} ${s.checkpoint ? "· checkpoint" : ""}</li>`).join("");
+  const cost = card.estimated_cost || {};
+  const risks = (card.degradation_risks || []).map((r) => lx(r)).filter(Boolean)
+    .map((r) => `<li>${esc(r)}</li>`).join("");
+  const boundary = lx(card.data_boundary?.notes);
+  return `<div class="oc-card plan-card" data-card="plan" data-plan-id="${esc(card.plan_id || "")}">
+    <div class="agent-meta">${icon("report", { size: 14 })}<span>${esc(t("card.planTitle", LANG))} · ${esc(card.level || "")}</span></div>
+    ${goal ? `<div class="agent-text">${esc(goal)}</div>` : ""}
+    <div class="hint">${esc(t("card.estimated", LANG, {
+      calls: cost.calls || 0, s: Math.round(card.estimated_duration_s || 0), cost: cost.amount || 0,
+    }))}</div>
+    ${steps ? `<div class="hint"><b>${esc(t("card.planSteps", LANG))}</b></div><ul class="hint">${steps}</ul>` : ""}
+    ${boundary ? `<div class="hint"><b>${esc(t("card.dataBoundary", LANG))}</b>：${esc(boundary)}</div>` : ""}
+    ${risks ? `<div class="hint"><b>${esc(t("card.risks", LANG))}</b></div><ul class="hint">${risks}</ul>` : ""}
+  </div>`;
+}
+
+export function confirmationCard(card) {
+  return `<div class="oc-card confirm-card" data-card="confirmation" data-plan-id="${esc(card.plan_id || "")}">
+    <div class="agent-meta">${icon("chat", { size: 14 })}<span>${esc(t("card.planTitle", LANG))}</span></div>
+    <div class="event-actions">
+      <button class="btn primary" data-act="confirm-plan"
+        data-plan-id="${esc(card.plan_id || "")}" data-token="${esc(card.token || "")}">
+        ${icon("play", { size: 14 })}${esc(t("card.confirm", LANG))}</button>
+      <button class="btn" data-act="cancel-plan">${esc(t("card.cancel", LANG))}</button>
+    </div>
+    <div class="hint">${esc(card.level || "")} · ${esc(t("card.estimated", LANG, {
+      calls: card.estimated_cost?.calls || 0,
+      s: Math.round(card.estimated_duration_s || 0),
+      cost: card.estimated_cost?.amount || 0,
+    }))}</div>
+  </div>`;
+}
+
+export function actionCard(card) {
+  return `<div class="oc-card action-card" data-card="action-confirm"
+      data-request-id="${esc(card.request_id || "")}" data-token="${esc(card.token || "")}">
+    <div class="agent-meta">${icon("alert", { size: 14 })}<span>${esc(t("card.actionConfirm", LANG))}</span></div>
+    <div class="hint">${esc(card.summary || card.action || "")}</div>
+    <div class="event-actions" style="margin-top:8px;">
+      <button class="btn primary" data-act="confirm-action"
+        data-request-id="${esc(card.request_id || "")}" data-token="${esc(card.token || "")}">
+        ${esc(t("card.confirm", LANG))}</button>
+      <button class="btn" data-act="cancel-action">${esc(t("card.actionCancel", LANG))}</button>
+    </div>
+  </div>`;
+}
+
 /** 任意卡片 → HTML */
 export function cardHtml(card, opts = {}) {
   if (!card) return "";
   switch (card.type) {
     case "pipeline": return pipelineCard(card);
+    case "report": return reportCard(card);
     case "event": return eventCard(card, opts);
     case "table": return tableCard(card);
     case "ask": return askCard(card);
     case "export": return exportCard(card);
+    case "answer": return answerCard(card, opts);
+    case "plan": return planCard(card);
+    case "confirmation": return confirmationCard(card);
+    case "action-confirm": return actionCard(card);
     default: return "";
   }
 }

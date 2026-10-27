@@ -2,10 +2,42 @@
    UI 基元：图标与小组件（返回 HTML 字符串，视图直接拼装）
    图标语言：1.3px 描边、圆端、currentColor（与设计稿 v3 一致，全部内联 SVG，无 CDN）
    ========================================================================== */
-import { t } from "./i18n.js";
+import { t } from "./i18n.js?v=20261027a";
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/** 引擎写入的双语标记 `[[zh]]…[[/zh]][[en]]…[[/en]]` 按界面语言取一侧。
+ *  报告页/任务页直接渲染事件字段时必须走这里，否则用户会看到原始标记。 */
+export function localizeText(text, lang = "zh") {
+  let s = String(text ?? "");
+  s = s.replace(/\[\[zh\]\]([\s\S]*?)\[\[\/zh\]\]\s*\[\[en\]\]([\s\S]*?)\[\[\/en\]\]/g,
+    (_, zh, en) => (lang === "zh" ? zh : en));
+  s = s.replace(/\[\[zh\]\]([\s\S]*?)\[\[\/zh\]\]/g, (_, zh) => (lang === "zh" ? zh : ""));
+  s = s.replace(/\[\[en\]\]([\s\S]*?)\[\[\/en\]\]/g, (_, en) => (lang === "zh" ? "" : en));
+  if (lang !== "zh") {
+    s = s.replace(/连续过程：/g, "Continuous: ")
+      .replace(/；测量结论：/g, "; Measurement: ")
+      .replace(/；窗口动态：/g, "; Review: ");
+  }
+  return s.trim();
+}
+
+/** 实体描述写成 `中文 / English`；按语言取一侧，避免英文界面夹中文。 */
+export function localizeDesc(desc, lang = "zh") {
+  const s = String(desc ?? "");
+  if (!s.includes(" / ")) return s;
+  const [zh, en] = s.split(" / ");
+  return lang === "zh" ? zh : en;
+}
+
+/** 模型原话带 `[zh]`/`[en]` 前缀；只显示当前语言那条。 */
+export function localizeQuote(quote, lang = "zh") {
+  const s = String(quote ?? "");
+  if (s.startsWith("[zh]")) return lang === "zh" ? s.slice(4).trim() : "";
+  if (s.startsWith("[en]")) return lang === "en" ? s.slice(4).trim() : "";
+  return localizeText(s, lang);
+}
 
 const PATHS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -109,9 +141,38 @@ export const pageHead = (title, sub = "", right = "") => `
   <div class="page-head"><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}
   <div class="spacer"></div>${right}</div>`;
 
-/** 阶段条（P0–P6）：状态与耗时都来自观影包（P3P4 并行档拆成两格） */
+/** 台账管线（013 流量统计 / 014 区域监测）的阶段键与顺序。
+ *  顺序以服务端给的对象键序为准，这里只是缺键时的回退，避免前端自成一套。 */
+const FLOW_ORDER = ["scan", "ledger", "crops", "report", "hud"];
+const isFlowStage = (k) => FLOW_ORDER.includes(k);
+
+/** 阶段条：状态与耗时都来自观影包。
+ *  碰撞任务用 P0–P6（P3P4 并行档拆成两格）；hazard 任务用 P0/L0/L1/P2/P6，
+ *  因为 P1/P3/P4/P5 在 hazard 链路里根本没有执行，不能显示成"已完成"；
+ *  统计/监测任务用台账管线的五个阶段——画成 P0–P6 会让跑完的任务看起来还没跑。 */
 export function stageBar(stages, lang) {
-  const order = ["P0", "P1", "P2", "P3", "P4", "P5", "P6"];
+  const keys = Object.keys(stages || {});
+  if (keys.some(isFlowStage)) {
+    const order = keys.filter(isFlowStage);
+    const cells = order.map((k, i) => {
+      const st = stages?.[k] || { state: "pending" };
+      const state = ["done", "running", "failed", "skipped", "pending"].includes(st.state) ? st.state : "pending";
+      const cue = state === "done" ? "done" : state === "running" ? "active"
+        : state === "failed" ? "failed" : state === "skipped" ? "skipped" : "";
+      const mark = state === "done" ? "✓" : state === "failed" ? "!" : state === "skipped" ? "–" : String(i);
+      const dur = st.duration_s != null ? `<div class="hint">${st.duration_s.toFixed(1)}s</div>` : "";
+      const conn = i < order.length - 1
+        ? `<span class="conn ${stages?.[order[i + 1]]?.state === "done" && state === "done" ? "done"
+            : state === "done" ? "partial" : ""}"></span>` : "";
+      return `<div class="node"><span class="cue ${cue}">${mark}</span>
+        <span class="nm ${cue}">${t(`stage.flow.${k}`, lang)}</span>${dur}</div>${conn}`;
+    }).join("");
+    return `<div class="stages">${cells}</div>`;
+  }
+  const hazard = !!stages && ("L1" in stages || ("L0" in stages && !("P1" in stages)));
+  const order = hazard
+    ? ["P0", "L0", "L1", "P2", "P6"]
+    : ["P0", "P1", "P2", "P3", "P4", "P5", "P6"];
   const cells = order.map((k, i) => {
     const st = stages?.[k] || { state: "pending" };
     const cue = st.state === "done" ? "done" : st.state === "active" ? "active"
@@ -147,20 +208,36 @@ export function sparkline(values, { w = 300, h = 64, color = "var(--brand)", mar
   </svg>`;
 }
 
-/** 极简 Markdown → HTML（只支持报告用到的：标题/表格/列表/粗体/行内码/引用） */
-export function mdToHtml(md) {
+/** 极简 Markdown → HTML（只支持报告用到的：标题/表格/列表/粗体/行内码/引用/图片）
+ *  `resolveSrc` 用于把产物里的相对路径（如 `frames/x.jpg`）换成受权媒体地址。 */
+export function mdToHtml(md, { resolveSrc = (src) => src } = {}) {
   const lines = String(md || "").split("\n");
   const out = [];
-  let inTable = false, inList = false;
+  let inTable = false, inList = false, inFrames = false;
   const closeList = () => { if (inList) { out.push("</ul>"); inList = false; } };
   const closeTable = () => { if (inTable) { out.push("</table>"); inTable = false; } };
+  const closeFrames = () => { if (inFrames) { out.push("</div>"); inFrames = false; } };
   const inline = (s) => esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, "");
-    if (!line.trim()) { closeList(); closeTable(); continue; }
+    if (!line.trim()) { closeList(); closeTable(); closeFrames(); continue; }
+    if (/^-{3,}$/.test(line.trim())) {
+      closeList(); closeTable(); closeFrames();
+      out.push("<hr>");
+      continue;
+    }
+    const img = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (img) {
+      closeList(); closeTable();
+      if (!inFrames) { out.push('<div class="md-frames">'); inFrames = true; }
+      const alt = esc(img[1]);
+      out.push(`<figure><img loading="lazy" alt="${alt}" src="${esc(resolveSrc(img[2]))}"><figcaption>${alt}</figcaption></figure>`);
+      continue;
+    }
+    closeFrames();
     if (/^\|/.test(line)) {
       const cells = line.split("|").slice(1, -1).map((c) => c.trim());
       if (cells.every((c) => /^-{2,}$/.test(c) || !c)) continue;
@@ -174,9 +251,17 @@ export function mdToHtml(md) {
     const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
     if (li) { if (!inList) { out.push("<ul>"); inList = true; } out.push(`<li>${inline(li[1])}</li>`); continue; }
     const bq = line.match(/^>\s?(.*)$/);
-    if (bq) { closeList(); out.push(`<blockquote style="margin:8px 0;padding-left:10px;border-left:3px solid var(--line-2);color:var(--ink-3)">${inline(bq[1])}</blockquote>`); continue; }
+    if (bq) {
+      closeList();
+      const isConclusion = /^\*\*(明确结论|Explicit conclusion)/.test(bq[1]);
+      const style = isConclusion
+        ? "margin:12px 0;padding:12px 14px;border-left:4px solid var(--danger);background:var(--danger-bg);color:var(--danger-ink);font-size:15px;font-weight:800"
+        : "margin:8px 0;padding-left:10px;border-left:3px solid var(--line-2);color:var(--ink-3)";
+      out.push(`<blockquote${isConclusion ? ' class="conclusion"' : ""} style="${style}">${inline(bq[1])}</blockquote>`);
+      continue;
+    }
     out.push(`<p>${inline(line)}</p>`);
   }
-  closeList(); closeTable();
+  closeList(); closeTable(); closeFrames();
   return out.join("\n");
 }

@@ -3,10 +3,10 @@
    对应规格：US1（FR-013~018 时间线与阶段）、US2（FR-020~028 事件卡与证据）、US9（观演台）
    设计基准：design.md §8.1「视频分析工作台」与 §8.2「AR 证据卡与措辞红线」
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
-import { getTask, listTasks, mediaUrl, Store, statusLabel, lifecycleLabel, taskCalls } from "../api.js?v=20261020j";
+import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { getTask, listTasks, mediaUrl, Store, statusLabel, lifecycleLabel, taskCalls } from "../api.js?v=20261027a";
 import { fmtClock, fmtClockMs, fmtDuration, fmtInt, fmtNum, fmtRelative, videoName } from "../format.js";
-import { esc, icon, pill, dotPill, card, notice, empty, kv, pageHead, stageBar, sparkline } from "../ui.js";
+import { esc, icon, pill, dotPill, card, notice, empty, kv, pageHead, stageBar, sparkline, localizeText } from "../ui.js";
 import { createPlayer } from "../player.js";
 
 registerDict({
@@ -22,6 +22,9 @@ registerDict({
     "task.live.done": "已完成，正在刷新产物…",
     "task.events": "本任务事件",
     "task.noEvents": "本次分析未检出事件",
+    "task.flow.noEvents": "统计任务不产出事件结论：结论在逐车台账与报告里",
+    "task.flow.noEventsZone": "本次监测未检出闯入事件（时间线为空是实测结果）",
+    "task.flow.hint": "台账管线（确定性）：阶段是扫描→台账→截图→报告→标注视频",
     "task.noEventsHint": "「未检出」的可信度取决于对照窗：请看下方「对照窗」结论，证明缺失时不能读作「没有异常」",
     "task.selectEvent": "选择事件查看证据三元组",
     "task.actions": "处置",
@@ -90,6 +93,9 @@ registerDict({
     "task.live.done": "Finished; refreshing artifacts…",
     "task.events": "Events in this task",
     "task.noEvents": "No events found in this run",
+    "task.flow.noEvents": "A statistics run has no event verdicts: the conclusions are in the per-vehicle ledger and report",
+    "task.flow.noEventsZone": "No intrusion was detected in this run (an empty timeline is a measured result)",
+    "task.flow.hint": "Ledger pipeline (deterministic): scan → ledger → crops → report → annotated video",
     "task.noEventsHint": "'Nothing found' depends on the control windows — see the control conclusion below; without it, never read this as 'no anomaly'",
     "task.selectEvent": "Pick an event to see its evidence triple",
     "task.actions": "Disposition",
@@ -177,6 +183,8 @@ export async function view(ctx) {
   let player = null;
 
   const lifeStatus = detail.platform?.status || summary.status;
+  const flowMode = ["statistics", "monitoring"].includes(detail.platform?.mode || "")
+    ? detail.platform.mode : "";
   const liveStatus = ["queued", "running"].includes(lifeStatus);
 
   function liveLine(fresh) {
@@ -263,7 +271,11 @@ export async function view(ctx) {
               · ${esc(t("ev.severity." + e.severity))}${reportable.has(e.event_id) ? "" : " · " + esc(t("ev.notReportable"))}</span>
           </button>`;
       }).join("")}</div>`
-      : notice(`${t("task.noEvents")}<div class="hint" style="margin-top:6px;">${t("task.noEventsHint")}</div>`, "warn");
+      : (flowMode === "statistics"
+        ? notice(`${t("task.flow.noEvents")}<div class="hint" style="margin-top:6px;">${t("task.flow.hint")}</div>`, "warn")
+        : flowMode === "monitoring"
+          ? notice(`${t("task.flow.noEventsZone")}<div class="hint" style="margin-top:6px;">${t("task.flow.hint")}</div>`, "warn")
+          : notice(`${t("task.noEvents")}<div class="hint" style="margin-top:6px;">${t("task.noEventsHint")}</div>`, "warn"));
 
     const brand = s => s.replace(/^"|"$/g, "");
     aside.innerHTML = `
@@ -356,7 +368,7 @@ export async function view(ctx) {
 
       ${(e.limitations || []).length || (e.contradictions || []).length ? card(t("ev.limitations"),
         `<ul style="margin:0;padding-left:18px;">${[...(e.limitations || []), ...(e.contradictions || [])]
-          .map((x) => `<li class="hint" style="margin-bottom:4px;">${esc(x)}</li>`).join("")}</ul>`) : ""}
+          .map((x) => `<li class="hint" style="margin-bottom:4px;">${esc(localizeText(x, LANG))}</li>`).join("")}</ul>`) : ""}
 
       ${card(t("task.actions"), `
         <div class="act-grid">

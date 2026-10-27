@@ -102,3 +102,56 @@ def test_failed_end_marks_current_stage_failed():
     assert progress["end_state"] == "failed"
     assert progress["stages"]["P3P4"] == "failed"
     assert progress["stage_ended"]["P3P4"] == 2.0
+
+
+def test_legacy_running_only_progress_is_closed_after_successful_end():
+    """旧版 stats/zone 引擎只发 running：任务已 done 时界面不得再显示"进行中"。
+
+    2026-10-26 实际故障：371 辆车的统计任务结束为 done，阶段条却全停在 running
+    （与"结束 完成"自相矛盾）。
+    """
+    progress = progress_from_jsonl(_lines(
+        '{"stage":"scan","state":"running","ts":100.0,"note":"扫描"}',
+        '{"stage":"ledger","state":"running","ts":110.0,"note":"台账"}',
+        '{"stage":"crops","state":"running","ts":130.0,"note":"截图"}',
+        '{"stage":"end","state":"done","ts":140.0,"note":"371 vehicles"}',
+    ))
+    assert progress["stages"] == {"scan": "done", "ledger": "done", "crops": "done"}
+    assert progress["stage"] == ""
+    # 收尾时间取后一阶段的起始时刻：这是"它确实跑完了"的可观测证据，不是估算
+    assert progress["stage_ended"] == {"scan": 110.0, "ledger": 130.0, "crops": 140.0}
+
+
+def test_legacy_closing_durations_reach_the_collision_stage_bar():
+    """碰撞管线的阶段条要拿到归一后的耗时（progress_to_stages 只认 P0…P6）。"""
+    progress = progress_from_jsonl(_lines(
+        '{"stage":"P1","state":"running","ts":10.0,"note":""}',
+        '{"stage":"P2","state":"running","ts":12.0,"note":""}',
+        '{"stage":"end","state":"done","ts":20.0,"note":"exit=0"}',
+    ))
+    stages = progress_to_stages(progress["stages"], progress)
+    assert stages["P1"]["state"] == "done"
+    assert stages["P1"]["duration_s"] == 2.0
+    assert stages["P2"]["duration_s"] == 8.0
+
+
+def test_running_stage_is_not_closed_while_task_still_runs():
+    """任务还没结束：任何运行中的阶段都必须保持 running，不得提前写成 done。"""
+    progress = progress_from_jsonl(_lines(
+        '{"stage":"scan","state":"running","ts":100.0,"note":""}',
+        '{"stage":"ledger","state":"running","ts":110.0,"note":""}',
+    ))
+    assert progress["stages"] == {"scan": "done", "ledger": "running"}
+    assert progress["ended"] is False
+
+
+def test_failed_end_does_not_invent_done_for_later_running_stages():
+    """失败收尾：已收尾阶段保持原状，失败阶段标 failed，不把后来的阶段写成 done。"""
+    progress = progress_from_jsonl(_lines(
+        '{"stage":"scan","state":"running","ts":1.0,"note":""}',
+        '{"stage":"report","state":"running","ts":5.0,"note":""}',
+        '{"stage":"end","state":"failed","ts":9.0,"note":"boom"}',
+    ))
+    assert progress["stages"]["scan"] == "done"   # 后续阶段已开始 → 它确实跑完了
+    assert progress["stages"]["report"] == "failed"
+    assert progress["stage_ended"]["scan"] == 5.0
