@@ -1,0 +1,154 @@
+/* 首页与报告共用的运行状态、覆盖和版本组件。 */
+[hidden]{display:none !important;}
+.btn:disabled{cursor:not-allowed;opacity:.45;transform:none;box-shadow:none;}
+.section-kicker{
+  display:block;
+  color:#64748B;
+  font-family:var(--mono);
+  font-size:10.5px;
+  font-weight:700;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+
+/* 首页：一个当前案件，不再拆成互相独立的工单与报告卡片。 */
+.current-run{
+  overflow:hidden;
+  border:1px solid #CBD5E1;
+  border-radius:18px;
+  background:#FFFFFF;
+  box-shadow:0 1px 3px rgba(15,23,42,.03);
+}
+.current-run-hd{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:20px;
+  padding:20px 22px 17px;
+}
+.current-run-hd h2{margin:4px 0 4px;font-size:18px;color:#0F172A;letter-spacing:-.02em;}
+.current-run-hd p{margin:0;color:#64748B;font-size:12.5px;line-height:1.55;}
+.run-badges{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;}
+.run-progress{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  margin:0;
+  padding:0;
+  border-top:1px solid #E2E8F0;
+  border-bottom:1px solid #E2E8F0;
+  list-style:none;
+}
+.run-progress li{
+  display:grid;
+  grid-template-columns:26px minmax(0,1fr);
+  gap:9px;
+  align-items:center;
+  min-height:62px;
+  padding:11px 15px;
+  border-left:1px solid #F1F5F9;
+  color:#64748B;
+}
+.run-progress li:first-child{border-left:0;}
+.step-number{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:24px;
+  height:24px;
+  border:1px solid #CBD5E1;
+  border-radius:50%;
+  background:#FFFFFF;
+  font-family:var(--mono);
+  font-size:10.5px;
+  font-weight:700;
+}
+.step-copy{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.step-copy b{color:#334155;font-size:12px;}
+.step-copy span{font-size:10.5px;line-height:1.4;}
+.run-progress li.done{background:#F8FAFC;}
+.run-progress li.done .step-number{border-color:#93C5FD;background:#EFF6FF;color:#0A59F7;}
+.run-progress li.current{background:#EFF6FF;color:#1D4ED8;box-shadow:inset 0 -2px #0A59F7;}
+.run-progress li.current .step-number{border-color:#0A59F7;background:#0A59F7;color:#FFFFFF;}
+.run-progress li.current .step-copy b{color:#1D4ED8;}
+.run-main{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);}
+.run-evidence,.run-disposition{padding:20px 22px 22px;min-width:0;}
+.run-disposition{border-left:1px solid #E2E8F0;background:#F8FAFC;}
+.run-question{margin:0 0 17px;color:#334155;font-size:13px;line-height:1.65;}
+.run-coverage-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;color:#475569;font-size:11.5px;}
+.coverage-track{
+  position:relative;
+  height:9px;
+  overflow:hidden;
+  border-radius:5px;
+  background:#E2E8F0;
+}
+.coverage-track > span{position:absolute;top:0;bottom:0;}
+.coverage-track .track-index{left:0;background:#7DD3FC;}
+.coverage-track .track-unseen{right:0;background:#CBD5E1;}
+.coverage-track .track-fine{background:#0A59F7;border-left:1px solid #FFFFFF;border-right:1px solid #FFFFFF;}
+.coverage-legend{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;color:#64748B;font-size:11px;}
+.coverage-legend b{color:#334155;font-variant-numeric:tabular-nums;}
+.coverage-note{margin:12px 0 0;padding-top:11px;border-top:1px solid #F1F5F9;color:#64748B;font-size:11.5px;line-height:1.6;}
+.run-disposition h3{margin:7px 0 7px;color:#0F172A;font-size:16px;line-height:1.45;}
+.run-disposition p{margin:0;color:#64748B;font-size:12.5px;line-height:1.65;}
+.run-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:17px;}
+.run-audit-line{margin-top:15px;padding-top:11px;border-top:1px solid #E2E8F0;color:#64748B;font-family:var(--mono);font-size:10.5px;line-height:1.6;}
+
+/* 首页与报告保留语音入口，但不覆盖正文和动作。 */
+.global-agent-hub{right:18px;bottom:18px;width:38px;height:38px;padding:0;gap:0;justify-content:center;}
+.global-agent-hub:hover{transform:none;}
+.global-agent-hub .agent-hub-avatar,
+.global-agent-hub .voice-wave-wrap,
+.global-agent-hub .agent-hub-text{display:none;}
+.global-agent-hub .mic-btn-main{width:36px;height:36px;box-shadow:none;}
+.global-agent-hub .mic-btn-main:hover{transform:none;}
+
+/* 报告：版本横幅、空状态与人工复核记录。 */
+.report-brand-lockup{display:flex;align-items:center;gap:14px;margin-bottom:8px;}
+.report-brand-logo{display:block;width:96px;height:42px;object-fit:contain;object-position:left center;}
+.report-version-notice{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:18px;
+  margin:-8px 0 26px;
+  padding:12px 14px;
+  border:1px solid #FDE68A;
+  border-radius:10px;
+  background:#FFFBEB;
+  color:#854D0E;
+  font-size:12.5px;
+  line-height:1.6;
+}
+.report-version-notice.ok{border-color:#A7F3D0;background:#ECFDF5;color:#065F46;}
+.report-version-notice.info{border-color:#BFDBFE;background:#EFF6FF;color:#1E40AF;}
+.report-empty{padding:54px 12px 42px;text-align:center;}
+.report-empty h2{margin:0 0 10px;font-size:19px;color:#0F172A;}
+.report-empty p{max-width:560px;margin:0 auto 20px;color:#64748B;font-size:13px;line-height:1.75;}
+.report-review-record{margin-top:14px;padding-top:13px;border-top:1px solid #E2E8F0;color:#475569;font-size:12.5px;line-height:1.7;}
+.model-quote{font-style:normal !important;}
+.report-demo-note{margin-top:10px;color:#64748B;font-size:11.5px;line-height:1.6;}
+.report-paper-footer{display:flex;justify-content:space-between;gap:18px;margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--faint);font-size:12px;line-height:1.6;}
+
+@media (max-width:1180px){
+  .run-main{grid-template-columns:1fr;}
+  .run-disposition{border-left:0;border-top:1px solid #E2E8F0;}
+  .current-run-hd{flex-direction:column;}
+  .run-badges{justify-content:flex-start;}
+}
+@media (max-width:760px){
+  .run-progress{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .run-progress li:nth-child(3){border-left:0;border-top:1px solid #F1F5F9;}
+  .run-progress li:nth-child(4){border-top:1px solid #F1F5F9;}
+  .run-evidence,.run-disposition{padding:17px;}
+  .report-version-notice{flex-direction:column;}
+  .report-paper-footer{flex-direction:column;}
+}
+@media print{
+  .topbar,.report-toc,.global-agent-hub,.copilot-drawer,.drawer-mask,.run-actions{display:none !important;}
+  body{background:#FFFFFF !important;}
+  .report-layout{display:block;max-width:none;margin:0;padding:0;}
+  .report-paper{border:0;border-radius:0;box-shadow:none;padding:0;}
+  .report-version-notice{break-inside:avoid;}
+  .sec-block,.evidence-box{break-inside:avoid;}
+}

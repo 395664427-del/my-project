@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九问百目 · 证据推理研判工作台</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="duty.css">
+<style>
+/* ============================================================================
+   深度推理研判工作台 · 企业级极简美学重构
+   - 对标 Apple / Linear / openJiuwen / HarmonyOS 浅色设计系统
+   - 彻底告别杂乱堆砌，建立清晰的三维层级：监视舞台、证据流与多维检查器
+   ========================================================================== */
+
+/* 全局工作台分屏网格 */
+.workbench-shell{
+  display:grid;
+  grid-template-columns:420px 1fr;
+  height:calc(100vh - var(--chat-topbar-h));
+  overflow:hidden;
+  background:#F8FAFC;
+}
+
+/* ---------- 左侧：Agent 研判对话与结论流 ---------- */
+.chat-column{
+  border-right:1px solid #E2E8F0;
+  background:#FFFFFF;
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  position:relative;
+  min-width:0;
+}
+.chat-stream{
+  flex:1;
+  overflow-y:auto;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+
+/* 用户提问卡 */
+.user-query-card{
+  align-self:flex-end;
+  max-width:92%;
+  background:linear-gradient(135deg,#0A59F7 0%,#2563EB 100%);
+  color:#FFFFFF;
+  padding:12px 16px;
+  border-radius:16px 16px 4px 16px;
+  font-size:13.5px;
+  line-height:1.55;
+  box-shadow:0 4px 14px rgba(10,89,247,.22);
+}
+
+/* Agent 研判卡 */
+.agent-reply-card{
+  align-self:flex-start;
+  width:100%;
+  background:#FFFFFF;
+  border:1px solid #E2E8F0;
+  border-radius:18px;
+  box-shadow:0 1px 3px rgba(0,0,0,.03), 0 6px 20px rgba(10,89,247,.04);
+  padding:18px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  min-width:0;
+}
+
+/* 结论核心高亮区 (Conclusion First) */
+.hero-conclusion{
+  background:#F8FAFC;
+  border-left:4px solid #0A59F7;
+  border-radius:0 12px 12px 0;
+  padding:14px 16px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.hero-conclusion-hd{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.hero-conclusion-body{
+  font-size:14.5px;
+  font-weight:600;
+  color:#0F172A;
+  line-height:1.6;
+}
+
+/* 证据时序覆盖微型条 */
+.coverage-box{
+  background:#F8FAFC;
+  border:1px solid #E2E8F0;
+  border-radius:12px;
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.coverage-strip{
+  display:flex;
+  height:7px;
+  border-radius:4px;
+  overflow:hidden;
+  background:#E2E8F0;
+}
+.cov-fine{background:#0A59F7;width:45%;}
+.cov-index{background:#38BDF8;width:35%;opacity:.8;}
+.cov-unseen{background:#CBD5E1;width:20%;}
+
+/* 关键帧三联排 */
+.kframe-strip{
+  display:grid;
+  grid-template-columns:repeat(3, 1fr);
+  gap:8px;
+}
+.kframe-item{
+  border:1px solid #E2E8F0;
+  border-radius:10px;
+  overflow:hidden;
+  background:#0B0F19;
+  cursor:pointer;
+  transition:all .18s;
+  position:relative;
+}
+.kframe-item:hover{
+  border-color:#0A59F7;
+  transform:translateY(-2px);
+  box-shadow:0 6px 16px rgba(10,89,247,.12);
+}
+.kframe-item.active{
+  border-color:#0A59F7;
+  box-shadow:0 0 0 2px rgba(10,89,247,.25);
+}
+.kframe-item img{
+  width:100%;
+  aspect-ratio:16/9;
+  object-fit:cover;
+  display:block;
+}
+.kframe-meta-bar{
+  padding:4px 8px;
+  font-size:11px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  background:#FFFFFF;
+  border-top:1px solid #F1F5F9;
+}
+
+/* 三元组模型原话引用 */
+.verbatim-quote{
+  background:#F8FAFC;
+  border:1px solid #E2E8F0;
+  border-radius:10px;
+  padding:10px 12px;
+  font-size:12.5px;
+  color:#334155;
+  line-height:1.55;
+  display:flex;
+  gap:8px;
+}
+
+/* 左侧交互操作栏 */
+.chat-action-bar{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding-top:10px;
+  border-top:1px solid #F1F5F9;
+  flex-wrap:wrap;
+}
+
+/* 底部交互输入框 */
+.chat-composer-wrap{
+  padding:12px 18px 16px;
+  border-top:1px solid #E2E8F0;
+  background:#FFFFFF;
+}
+.chat-composer{
+  border:1px solid #CBD5E1;
+  border-radius:14px;
+  padding:10px 14px;
+  background:#FFFFFF;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  transition:all .15s;
+}
+.chat-composer:focus-within{
+  border-color:#0A59F7;
+  box-shadow:0 0 0 3px rgba(10,89,247,.12);
+}
+.chat-composer-input{
+  border:0;
+  outline:0;
+  resize:none;
+  font-size:13.5px;
+  color:#0F172A;
+  line-height:1.5;
+  height:40px;
+}
+.chat-composer-tools{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+
+/* ---------- 右侧：专业一体化监视分析舱 (Unified Cockpit) ---------- */
+.cockpit-column{
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  overflow-y:auto;
+  padding:20px;
+  gap:16px;
+  background:#F8FAFC;
+}
+
+/* 1. 监视器外壳 */
+.monitor-card{
+  background:#0B0F19;
+  border-radius:18px;
+  overflow:hidden;
+  box-shadow:0 12px 32px rgba(15,23,42,.12), 0 1px 3px rgba(15,23,42,.08);
+  border:1px solid rgba(255,255,255,.08);
+  display:flex;
+  flex-direction:column;
+}
+
+/* 视频画面舞台 */
+.monitor-stage{
+  position:relative;
+  width:100%;
+  aspect-ratio:16/9;
+  background:#000000;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+.monitor-stage img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  display:block;
+}
+
+/* 磨砂玻璃 HUD 指示条 */
+.monitor-glass-hud{
+  position:absolute;
+  top:14px;
+  left:16px;
+  right:16px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  pointer-events:none;
+}
+.hud-chip{
+  background:rgba(11,15,25,.78);
+  backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.14);
+  color:#F8FAFC;
+  padding:5px 12px;
+  border-radius:8px;
+  font-size:12px;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-family:var(--mono);
+}
+
+/* 精密 AR 追踪框 */
+.ar-box{
+  position:absolute;
+  border-radius:4px;
+  transition:all .15s;
+  pointer-events:none;
+}
+.ar-box.target-a{
+  border:1.5px solid #00F0FF;
+  box-shadow:0 0 12px rgba(0,240,255,.4), inset 0 0 8px rgba(0,240,255,.15);
+}
+.ar-box.target-b{
+  border:1.5px solid #FF3B30;
+  box-shadow:0 0 12px rgba(255,59,48,.5), inset 0 0 8px rgba(255,59,48,.15);
+  animation:pulseDanger 1.8s infinite;
+}
+@keyframes pulseDanger{
+  0%,100%{box-shadow:0 0 10px rgba(255,59,48,.4);}
+  50%{box-shadow:0 0 20px rgba(255,59,48,.8);}
+}
+.ar-tag{
+  position:absolute;
+  left:-1px;
+  top:-22px;
+  font-size:11px;
+  font-weight:600;
+  padding:2px 7px;
+  border-radius:4px 4px 4px 0;
+  white-space:nowrap;
+  display:flex;
+  align-items:center;
+  gap:4px;
+}
+.ar-box.target-a .ar-tag{background:#00F0FF;color:#0B0F19;}
+.ar-box.target-b .ar-tag{background:#FF3B30;color:#FFFFFF;}
+
+/* 2. 一体化时间轴与播放条 (Integrated Timeline Scrubber) */
+.timeline-deck{
+  background:#111624;
+  border-top:1px solid rgba(255,255,255,.08);
+  padding:12px 18px 14px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.deck-controls{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  color:#F8FAFC;
+}
+.deck-btn{
+  background:transparent;
+  border:0;
+  color:#94A3B8;
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:30px;
+  height:30px;
+  border-radius:6px;
+  transition:all .15s;
+}
+.deck-btn:hover{
+  color:#FFFFFF;
+  background:rgba(255,255,255,.1);
+}
+.deck-btn.primary-play{
+  color:#FFFFFF;
+  background:#0A59F7;
+  border-radius:50%;
+  width:34px;
+  height:34px;
+}
+.deck-btn.primary-play:hover{
+  background:#2563EB;
+  transform:scale(1.05);
+}
+
+/* 时间条刻度与游标轨道 */
+.timeline-track-wrap{
+  position:relative;
+  height:30px;
+  background:#182032;
+  border-radius:6px;
+  overflow:hidden;
+  cursor:pointer;
+  border:1px solid rgba(255,255,255,.06);
+}
+.timeline-segment-fine{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:24%;
+  width:12%;
+  background:rgba(10,89,247,.6);
+  border-left:1px solid #0A59F7;
+  border-right:1px solid #0A59F7;
+}
+.timeline-segment-index{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:0%;
+  width:70%;
+  background:rgba(56,189,248,.18);
+}
+.timeline-segment-unseen{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:70%;
+  width:30%;
+  background:rgba(255,255,255,.04);
+}
+.scrubber-head{
+  position:absolute;
+  top:0;
+  bottom:0;
+  width:2px;
+  background:#0A59F7;
+  box-shadow:0 0 10px #0A59F7;
+  z-index:20;
+}
+.scrubber-pin{
+  position:absolute;
+  top:4px;
+  width:10px;
+  height:22px;
+  margin-left:-5px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  z-index:15;
+}
+.scrubber-pin::before{
+  content:'';
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:#F59E0B;
+  box-shadow:0 0 0 2px #111624;
+}
+.scrubber-pin::after{
+  content:'';
+  width:2px;
+  flex:1;
+  background:#F59E0B;
+}
+
+/* 3. 多维研判检查器 (Multi-View Inspector Tabs) */
+.inspector-card{
+  background:#FFFFFF;
+  border:1px solid #E2E8F0;
+  border-radius:18px;
+  box-shadow:0 1px 3px rgba(0,0,0,.03), 0 4px 16px rgba(15,23,42,.03);
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+
+/* 检查器选项卡 */
+.inspector-tabs{
+  display:flex;
+  align-items:center;
+  gap:2px;
+  padding:6px 10px;
+  border-bottom:1px solid #E2E8F0;
+  background:#F8FAFC;
+}
+.inspector-tab-btn{
+  height:34px;
+  padding:0 14px;
+  border-radius:8px;
+  border:0;
+  background:transparent;
+  color:#64748B;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  transition:all .15s;
+}
+.inspector-tab-btn:hover{
+  color:#0F172A;
+  background:#EDF2F7;
+}
+.inspector-tab-btn.active{
+  color:#0A59F7;
+  background:#FFFFFF;
+  box-shadow:0 1px 3px rgba(0,0,0,.05), 0 0 0 1px #E2E8F0;
+}
+
+/* 检查器内容区 */
+.inspector-body{
+  padding:18px 20px;
+}
+.tab-content{
+  display:none;
+}
+.tab-content.active{
+  display:block;
+}
+
+/* 模型协作链条步骤卡 */
+.model-flow{
+  display:grid;
+  grid-template-columns:repeat(4, 1fr);
+  gap:12px;
+  position:relative;
+}
+.flow-card{
+  background:#F8FAFC;
+  border:1px solid #E2E8F0;
+  border-radius:12px;
+  padding:14px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  position:relative;
+  transition:all .15s;
+}
+.flow-card.active{
+  border-color:#0A59F7;
+  background:#FFFFFF;
+  box-shadow:0 4px 14px rgba(10,89,247,.08);
+}
+.flow-step-tag{
+  font-size:10.5px;
+  font-weight:700;
+  padding:2px 6px;
+  border-radius:4px;
+  background:#E2E8F0;
+  color:#475569;
+  display:inline-block;
+  width:fit-content;
+}
+.flow-card.active .flow-step-tag{
+  background:rgba(10,89,247,.1);
+  color:#0A59F7;
+}
+
+/* ACH 假设矩阵表 */
+.ach-table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:13px;
+}
+.ach-table th{
+  text-align:left;
+  padding:10px 12px;
+  background:#F8FAFC;
+  color:#64748B;
+  font-weight:600;
+  border-bottom:1px solid #E2E8F0;
+}
+.ach-table td{
+  padding:12px;
+  border-bottom:1px solid #F1F5F9;
+  line-height:1.5;
+}
+
+/* 浮动演练工具条（收拢于左下角，不污染真实业务） */
+.proto-floating-dock{
+  position:fixed;
+  bottom:20px;
+  left:20px;
+  background:rgba(15,23,42,.88);
+  backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:999px;
+  padding:4px 8px 4px 14px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:#F8FAFC;
+  font-size:11.5px;
+  box-shadow:0 12px 32px rgba(0,0,0,.25);
+  z-index:800;
+}
+.proto-floating-dock button{
+  height:26px;
+  padding:0 10px;
+  border-radius:999px;
+  border:0;
+  background:transparent;
+  color:#94A3B8;
+  font-size:11.5px;
+  cursor:pointer;
+  transition:all .15s;
+}
+.proto-floating-dock button.on{
+  background:#0A59F7;
+  color:#FFFFFF;
+  font-weight:600;
+}
+</style>
+<link rel="stylesheet" href="investigate.css">
+</head>
+<body data-state="answer">
+
+<div class="app">
+  <!-- 左侧主导航 -->
+  <aside class="nav" id="nav"></aside>
+
+  <!-- 工作区主体 -->
+  <main style="min-width:0;display:flex;flex-direction:column;">
+    
+    <!-- ==================== 顶部全局操作栏（高质感企业级） ==================== -->
+    <header class="topbar">
+      <a class="btn sm ghost" href="home.html" title="返回主控工作台" style="gap:5px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+        <span>主台</span>
+      </a>
+      <div style="width:1px;height:18px;background:#E2E8F0;"></div>
+      
+      <!-- 任务标题只描述调查对象，不预设事件已经成立。 -->
+      <div class="title" style="gap:2px;">
+        <div class="row" style="gap:8px;">
+          <b style="font-size:14px;color:#0F172A;">吉林通化十字路口 · 车辆接触调查</b>
+          <span class="badge grey" style="height:20px;font-size:11px;padding:0 7px;">CAM-01 · 固定机位</span>
+          <span class="badge info" style="height:20px;font-size:11px;padding:0 7px;">交通监控 v2.1</span>
+        </div>
+        <small class="muted" style="font-size:11.5px;">运行 #A-1042 · demo_intersection_cctv.mp4 · 06:12 · <span id="runStateLabel">回答 v1 · 待人工复核</span></small>
+      </div>
+
+      <div class="spacer"></div>
+
+      <!-- 报告与人工复核分属不同动作，均不直接触发外部处置。 -->
+      <div class="row" style="gap:8px;">
+        <span class="demo-label">交互原型 · 演示数据</span>
+        <div data-show="plan live"><span class="demo-label">报告将在回答生成后可用</span></div>
+        <div data-show="answer revised">
+          <a class="btn sm soft" href="report.html" style="font-weight:600;gap:6px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h8l5 5v13H6Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+            <span id="reportLinkLabel">查看分析报告</span>
+          </a>
+        </div>
+        <div data-show="answer">
+          <button class="btn sm primary" type="button" onclick="openReviewGate()" style="font-weight:600;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3.5 19 6v6c0 4.2-3 7.2-7 8.5-4-1.3-7-4.3-7-8.5V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+            <span data-review-button-label>人工复核</span>
+          </button>
+        </div>
+        <button class="btn sm ghost" type="button" onclick="Duty.toggleLang()">中 / EN</button>
+      </div>
+    </header>
+
+    <!-- ==================== 主工作台双栏布局 ==================== -->
+    <div class="workbench-shell">
+      
+      <!-- ========== 左栏：研判对话与结论先行 (420px) ========== -->
+      <section class="chat-column">
+        <div class="chat-stream">
+          
+          <!-- 用户问题 -->
+          <div class="user-query-card" id="userQueryCard">
+            画面左侧的白色 MPV 第一次出现是几分几秒？它之后有没有和黄色外卖摩托车发生接触碰撞？
+          </div>
+
+          <!-- 状态 1：只确认目标、证据槽位和预算，不展示未来结果。 -->
+          <div class="agent-reply-card" data-show="plan">
+            <div class="row" style="justify-content:space-between;">
+              <span class="badge info">分析计划 · 等待确认</span>
+              <span class="faint mono" style="font-size:11.5px;">预计 20–40s</span>
+            </div>
+            <div style="font-size:13px;color:#334155;line-height:1.65;">
+              <b>本次需要回答</b>
+              <ol style="margin:6px 0 10px 18px;padding:0;">
+                <li>在当前可查看范围内，锚定白色 MPV 的首次入镜时刻；</li>
+                <li>检查 MPV 与外卖摩托车的投影关系，并判断证据是否足以支持物理接触。</li>
+              </ol>
+              <b>证据边界</b>：未查看区间不作否定；投影重叠不直接等于物理接触。
+            </div>
+            <div class="answer-meta">
+              <span>待填证据槽位 4 个</span><span class="sep"></span>
+              <span>模型调用上限 7 次</span><span class="sep"></span>
+              <span>强模型按需触发</span>
+            </div>
+            <div class="chat-action-bar">
+              <button class="btn primary sm" type="button" onclick="startAnalysis()">确认计划并开始取证</button>
+              <button class="btn sm" type="button" data-open-tab="task">查看任务图</button>
+            </div>
+          </div>
+
+          <!-- 状态 2：只呈现当前动作与已提交覆盖，尚未形成回答。 -->
+          <div class="agent-reply-card" data-show="live">
+            <div class="row" style="justify-content:space-between;">
+              <span class="badge agent"><span class="spinner"></span><span id="liveTitle">正在多轮深度取证</span></span>
+              <span class="faint mono" style="font-size:11.5px;" id="liveSubtitle">第 2/3 轮 · 已耗时 14.2s</span>
+            </div>
+            <div style="background:#F8FAFC;border:1px dashed #94A3B8;border-radius:10px;padding:12px;font-size:12.5px;line-height:1.6;color:#475569;">
+              <b style="display:block;color:#0F172A;margin-bottom:4px;">当前动作</b>
+              <span id="liveAction">正在细看 01:34–01:46；只有已提交证据会进入回答。</span>
+            </div>
+            <div class="feedback-note">
+              已索引 00:00–04:20，细看尚未完成。当前不能发布接触结论，也不能对未查看区间作否定。
+            </div>
+            <div class="chat-action-bar">
+              <button class="btn sm soft" type="button" data-open-tab="task">查看实时任务</button>
+              <button class="btn sm" type="button" data-open-tab="evidence">查看已提交证据</button>
+            </div>
+          </div>
+
+          <!-- 状态 3：观察、推断和未知分层回答。 -->
+          <div class="agent-reply-card" data-show="answer">
+            <div class="hero-conclusion">
+              <div class="hero-conclusion-hd">
+                <div class="row" style="gap:6px;">
+                  <span class="badge warn" id="heroReviewBadge">疑似碰擦 · 待人工复核</span>
+                  <span class="badge grey">回答 v1</span>
+                </div>
+                <span class="faint" style="font-size:11px;" id="machineReviewState">机器分析完成 · 待人工复核</span>
+              </div>
+              <div class="hero-conclusion-body">
+                当前证据支持“疑似碰擦”，但不足以确认物理接触。首次入镜与异常判断仅在下列覆盖范围内成立。
+              </div>
+            </div>
+
+            <div class="unknown-note correction-active-note">
+              当前查看的是 v1 历史回答；纠错后的 v2 尚未完成，不能把这版当作重新分析结果。
+            </div>
+
+            <section class="answer-section" aria-labelledby="observedTitle">
+              <div class="answer-section-hd"><span id="observedTitle">观察 · 可直接回查</span><span class="badge info evidence-type">OBSERVED</span></div>
+              <ul class="answer-list observation">
+                <li>在当前已索引范围内，白色 MPV 于 <button class="cite" type="button" data-seek="95">01:35</button> 首次入镜；此前是否一直在画面外，现有证据不能说明。</li>
+                <li><button class="cite" type="button" data-seek="102.3">01:42.300</button> 两车区域出现图像投影重叠，画面测量为 0.0px，持续约 1.25s。</li>
+              </ul>
+            </section>
+
+            <section class="answer-section" aria-labelledby="inferredTitle">
+              <div class="answer-section-hd"><span id="inferredTitle">推断 · 仍有竞争解释</span><span class="badge warn evidence-type">INFERRED</span></div>
+              <ul class="answer-list inference">
+                <li>“变道刮擦”获得投影重叠与相对姿态变化支持，但阴影遮挡和视角压缩仍未排除。</li>
+              </ul>
+            </section>
+
+            <section class="answer-section" aria-labelledby="unknownTitle">
+              <div class="answer-section-hd"><span id="unknownTitle">未知 · 当前不能回答</span><span class="badge grey evidence-type">UNKNOWN</span></div>
+              <div class="unknown-note">没有对向机位，且 04:20–06:12 未查看；因此不能确认物理接触、损伤或责任，也不能否定未查看区间内的事件。</div>
+            </section>
+
+            <div class="coverage-box">
+              <div class="row" style="justify-content:space-between;font-size:12px;">
+                <span style="font-weight:600;color:#0F172A;">证据覆盖声明</span>
+                <span class="faint">全长 06:12</span>
+              </div>
+              <div class="coverage-track" aria-label="视频证据覆盖范围">
+                <span class="track-index" data-coverage="index"></span>
+                <span class="track-unseen" data-coverage="unseen"></span>
+                <span class="track-fine" data-coverage="fine"></span>
+              </div>
+              <div class="coverage-legend">
+                <span>细看 <b data-bind="fineDuration">20s</b></span>
+                <span>索引 <b data-bind="indexDuration">4m20s</b>（含细看）</span>
+                <span>未查看 <b data-bind="unseenDuration">1m52s</b></span>
+              </div>
+            </div>
+
+            <div>
+              <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:6px;">
+                <span style="font-weight:600;color:#0F172A;">关键证据帧</span>
+                <span class="faint">点击回查原始画面</span>
+              </div>
+              <div class="kframe-strip">
+                <button class="kframe-item" type="button" data-seek="95" aria-pressed="false">
+                  <img src="assets/frame-a.jpg" alt="01:35 当前索引范围内首次入镜">
+                  <div class="kframe-meta-bar"><span class="mono">01:35</span><span class="badge info" style="height:17px;font-size:10px;padding:0 4px;">时间锚点</span></div>
+                </button>
+                <button class="kframe-item active" type="button" data-seek="102.3" aria-pressed="true">
+                  <img src="assets/frame-b.jpg" alt="01:42 图像投影重叠">
+                  <div class="kframe-meta-bar"><span class="mono" style="color:#B45309;font-weight:700;">01:42</span><span class="badge warn" style="height:17px;font-size:10px;padding:0 4px;">投影重叠</span></div>
+                </button>
+                <button class="kframe-item" type="button" data-seek="106" aria-pressed="false">
+                  <img src="assets/frame-b.jpg" alt="01:46 两车分离后的画面">
+                  <div class="kframe-meta-bar"><span class="mono">01:46</span><span class="badge grey" style="height:17px;font-size:10px;padding:0 4px;">分离后</span></div>
+                </button>
+              </div>
+            </div>
+
+            <div class="evidence-quote"><b>测量有效性：</b>0.0px 是当前机位下的画面投影测量，不是现实世界的物理距离；阴影、遮挡与标定误差必须在复核时一起查看。</div>
+
+            <div class="chat-action-bar">
+              <button class="btn sm primary" type="button" onclick="openReviewGate()"><span data-review-button-label>人工复核</span></button>
+              <a class="btn sm soft" href="report.html">查看分析报告</a>
+              <button class="btn sm" type="button" onclick="beginCorrection()">提交纠错</button>
+              <span class="spacer"></span>
+              <span class="faint mono" style="font-size:11px;"><span data-bind="answerElapsed">32.4s</span> · <span data-bind="answerCalls">7 次模型调用</span></span>
+            </div>
+            <div id="answerFollowups" class="followup-list" aria-live="polite"></div>
+          </div>
+
+          <!-- 状态 4：反馈是待验证输入，不是自动真值。 -->
+          <div class="agent-reply-card" data-show="revised">
+            <div class="row" style="justify-content:space-between;">
+              <span class="badge warn">反馈已记录 · 待重新取证</span>
+              <span class="faint mono" style="font-size:11.5px;">v1 保留为历史版本</span>
+            </div>
+            <div class="correction-comparison">
+              <div><span>v1 机器推断</span><b>白色 MPV 与摩托车疑似碰擦，现暂停发布。</b></div>
+              <div><span>用户反馈 · 尚未核实</span><b id="correctionText">01:42 的目标不是白色 MPV，而是左转黑色 SUV。</b></div>
+            </div>
+            <div class="feedback-note">不会仅凭用户说法直接改成“未接触”，也不会自动进入评测留出集。需要重新绑定目标、补取证据并重新通过回答检查。</div>
+            <section class="answer-section">
+              <div class="answer-section-hd"><span>v2 重新取证计划</span><span class="badge grey">尚未执行</span></div>
+              <ol class="correction-plan">
+                <li>重新检查目标绑定，保留 v1 证据作为历史对照；</li>
+                <li>细看 01:38–01:46，分别检验“目标绑定错误”和“投影重叠”解释；</li>
+                <li>生成独立 v2 回答与报告，明确哪些结论被证据支持、修改或撤回。</li>
+              </ol>
+            </section>
+            <div class="answer-meta"><span>反馈用途：仅本次纠错</span><span class="sep"></span><span>评测候选：未提交、待审核</span></div>
+            <div class="chat-action-bar">
+              <button class="btn sm primary" type="button" onclick="startReinvestigation()">确认 v2 计划并重新取证</button>
+              <button class="btn sm" type="button" data-open-tab="hypotheses">查看待验证假设</button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 追问和纠错共用同一输入状态。 -->
+        <div class="chat-composer-wrap">
+          <div class="chat-composer">
+            <textarea id="chatInput" class="chat-composer-input" aria-label="向当前调查追加问题或纠错" placeholder="追问当前证据，或指出错误并要求重新取证…"></textarea>
+            <div class="chat-composer-tools">
+              <div class="row" style="gap:6px;">
+                <button class="chip" type="button" data-insert="请框选需要重新核验的目标：" style="height:28px;font-size:11.5px;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>
+                  框选实体
+                </button>
+                <button class="chip" type="button" data-insert="请只在以下时段内回答：" style="height:28px;font-size:11.5px;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>
+                  时段限定
+                </button>
+                <span class="faint" style="font-size:10.5px;">Ctrl / ⌘ + Enter 发送</span>
+              </div>
+              <button id="sendChatBtn" class="btn primary sm" type="button" style="height:30px;padding:0 12px;border-radius:8px;">发送</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 右栏：专业一体化监视分析舱 (Unified Cockpit) ========== -->
+      <section class="cockpit-column">
+        
+        <!-- 1. 监视器只呈现当前阶段已经拥有的信息。 -->
+        <div class="monitor-card">
+          <div class="monitor-stage" id="videoCanvas">
+            <img id="mainFrameImg" src="assets/frame-b.jpg" alt="监控证据帧">
+
+            <div class="monitor-glass-hud">
+              <div class="hud-chip">
+                <span id="stageMode" class="stage-mode" style="color:#7DD3FC;font-weight:700;">EVIDENCE FRAME</span>
+                <span id="hudTime">01:42.300</span>
+                <span style="color:#64748B;">|</span>
+                <span id="stageEvidenceState" style="color:#FCD34D;">回答 v1 · 待人工复核</span>
+              </div>
+              <div class="hud-chip"><span id="stageHint">图像投影测量 · 非物理接触定论</span></div>
+            </div>
+
+            <div class="ar-box target-a" id="boxMpv" style="left:38%;top:50%;width:22%;height:28%;">
+              <div class="ar-tag">目标 A：白色 MPV</div>
+            </div>
+            <div class="ar-box target-b" id="boxMoto" style="left:58%;top:56%;width:9%;height:22%;">
+              <div class="ar-tag">目标 B：摩托车（投影重叠）</div>
+            </div>
+
+            <!-- 精确引线把测量含义贴在证据旁，而不是把推断写成事实。 -->
+            <div class="measurement-annotation" aria-hidden="true">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                <path d="M63 67 L72 39 L76 39"/>
+                <circle cx="63" cy="67" r="1.2"/>
+              </svg>
+              <div class="measurement-note"><b>投影重叠 · 测量受限</b>不能单独证明物理接触</div>
+            </div>
+          </div>
+
+          <div class="timeline-deck">
+            <div class="deck-controls">
+              <button id="playButton" class="deck-btn primary-play" type="button" aria-label="播放关键帧序列" title="播放或暂停关键帧序列">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg>
+              </button>
+              <span class="mono" style="font-size:13px;font-weight:600;" id="playerTime">01:42 / 06:12</span>
+              <div class="spacer"></div>
+              <div class="row" style="gap:6px;">
+                <button class="deck-btn" type="button" data-seek="95" title="跳转至 01:35 时间锚点">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m19 20-10-8 10-8Z"/></svg>
+                  <span style="font-size:11.5px;margin-left:4px;">01:35 时间锚点</span>
+                </button>
+                <button class="deck-btn" type="button" data-seek="102.3" title="跳转至 01:42 候选观察帧" style="color:#FCD34D;">
+                  <span style="font-size:11.5px;margin-right:4px;">01:42 候选帧</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 20 10-8-10-8Z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="timelineTrack" class="timeline-track-wrap" role="slider" tabindex="0" aria-label="关键帧时间轴" aria-valuemin="0" aria-valuemax="372" aria-valuenow="102">
+              <div class="timeline-segment-index" data-coverage="index"></div>
+              <div class="timeline-segment-unseen" data-coverage="unseen"></div>
+              <div class="timeline-segment-fine" data-coverage="fine"></div>
+              <button class="scrubber-pin" type="button" data-seek="95" style="left:25.5%;" title="01:35 时间锚点" aria-label="跳到 01:35 时间锚点"></button>
+              <button class="scrubber-pin" type="button" data-seek="102.3" style="left:27.5%;" title="01:42 候选观察帧" aria-label="跳到 01:42 候选观察帧"></button>
+              <div class="scrubber-head" id="timelineCursor" style="left:27.5%;"></div>
+            </div>
+
+            <div class="row" style="justify-content:space-between;font-size:11px;color:#94A3B8;">
+              <span>00:00 起点</span>
+              <span data-show="live answer revised">01:35 时间锚点</span>
+              <span data-show="answer revised" style="color:#FCD34D;font-weight:600;">01:42 投影重叠</span>
+              <span data-show="live">细看尚未完成</span>
+              <span data-show="plan">尚未产生证据钉</span>
+              <span>04:20 索引边界</span>
+              <span>06:12 终点</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 四个检查器页签由同一任务状态生成，避免固定流程和未来结果泄漏。 -->
+        <div class="inspector-card" id="inspectorCard">
+          <div class="inspector-tabs reasoning-tabs" role="tablist" aria-label="研判检查器">
+            <button id="tabbtn-task" class="inspector-tab-btn reasoning-tab" type="button" role="tab" aria-selected="false" aria-controls="tab-task" tabindex="-1" data-inspector-tab="task">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
+              任务
+            </button>
+            <button id="tabbtn-evidence" class="inspector-tab-btn reasoning-tab active" type="button" role="tab" aria-selected="true" aria-controls="tab-evidence" data-inspector-tab="evidence">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m3 17 5-4 4 3 3-3 6 5"/></svg>
+              证据
+            </button>
+            <button id="tabbtn-hypotheses" class="inspector-tab-btn reasoning-tab" type="button" role="tab" aria-selected="false" aria-controls="tab-hypotheses" tabindex="-1" data-inspector-tab="hypotheses">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v16M5 20h14M6 8h12"/><path d="m6 8-3 6a3 3 0 0 0 6 0Zm12 0-3 6a3 3 0 0 0 6 0Z"/></svg>
+              假设
+            </button>
+            <button id="tabbtn-audit" class="inspector-tab-btn reasoning-tab" type="button" role="tab" aria-selected="false" aria-controls="tab-audit" tabindex="-1" data-inspector-tab="audit">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>
+              审计
+            </button>
+          </div>
+          <div class="inspector-body">
+            <section class="reasoning-pane" id="tab-task" role="tabpanel" aria-labelledby="tabbtn-task" hidden></section>
+            <section class="reasoning-pane active" id="tab-evidence" role="tabpanel" aria-labelledby="tabbtn-evidence"></section>
+            <section class="reasoning-pane" id="tab-hypotheses" role="tabpanel" aria-labelledby="tabbtn-hypotheses" hidden></section>
+            <section class="reasoning-pane" id="tab-audit" role="tabpanel" aria-labelledby="tabbtn-audit" hidden></section>
+          </div>
+        </div>
+
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- 人工复核门：只记录复核意见，不直接确认责任、结案或推送。 -->
+<dialog id="reviewDialog" class="review-dialog" aria-labelledby="reviewDialogTitle">
+  <div class="review-dialog-hd">
+    <div>
+      <h2 id="reviewDialogTitle">人工复核证据</h2>
+      <p>机器结论是“疑似碰擦”。本操作只记录复核意见，不自动结案或推送外部系统。</p>
+    </div>
+    <button class="icon-btn" type="button" aria-label="关闭复核窗口" onclick="document.getElementById('reviewDialog').close()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="review-dialog-bd">
+    <span class="badge warn">回答 v1 · 待人工复核</span>
+    <div class="review-evidence-list">
+      <div class="review-evidence-item"><span class="mono">E1</span><span>01:35 当前索引范围内首次入镜</span><button class="btn sm ghost" type="button" data-review-seek="95">查看原帧</button></div>
+      <div class="review-evidence-item"><span class="mono">E2</span><span>01:42 图像投影重叠，非物理接触定论</span><button class="btn sm ghost" type="button" data-review-seek="102.3">查看原帧</button></div>
+      <div class="review-evidence-item"><span class="mono">U1</span><span>阴影遮挡、单目标定误差与 04:20 后未查看区间</span><button class="btn sm ghost" type="button" data-open-tab="evidence" onclick="document.getElementById('reviewDialog').close()">查看局限</button></div>
+    </div>
+    <div class="unknown-note">如果关键证据无法支持当前结论，请选择“需补充取证”或提交纠错，不要用人工按钮把不确定性一键抹掉。</div>
+    <textarea id="reviewNote" class="review-note-input" aria-label="人工复核备注" placeholder="复核备注（可选）：记录补看机位、现场信息或交接注意事项…"></textarea>
+    <label class="review-ack" style="margin-top:12px;">
+      <input id="reviewAck" type="checkbox">
+      <span>我已核对上述关键证据与覆盖边界，理解当前仍是“疑似事件”，并同意将其转入人工交接队列。</span>
+    </label>
+  </div>
+  <div class="review-dialog-ft">
+    <button id="moreEvidenceBtn" class="btn" type="button">需补充取证</button>
+    <button class="btn ghost" type="button" onclick="document.getElementById('reviewDialog').close()">返回</button>
+    <button id="confirmReviewBtn" class="btn primary" type="button" disabled>记录复核并转待交接</button>
+  </div>
+</dialog>
+
+<!-- 原型状态切换仅用于演示，不属于产品界面。 -->
+<div class="proto-floating-dock" aria-label="原型演示状态">
+  <span>演示状态：</span>
+  <button type="button" data-set-state="plan" title="计划等待确认">① 计划</button>
+  <button type="button" data-set-state="live" title="真实取证进度">② 取证</button>
+  <button type="button" data-set-state="answer" class="on" title="证据化回答">③ 回答</button>
+  <button type="button" data-set-state="revised" title="纠错待重新取证">④ 纠错</button>
+  <button type="button" onclick="resetDemo()" title="清除本页复核记录并复位">复位</button>
+</div>
+<div id="prototypeToast" class="prototype-toast" role="status" aria-live="polite"></div>
+
+<script src="run-store.js"></script>
+<script src="duty.js"></script>
+<script src="investigate.js"></script>
+</body>
+</html>

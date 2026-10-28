@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九问百目 · 值班员视角原型导览</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="duty.css">
+<style>
+.gallery-wrap{
+  max-width:1200px;
+  margin:0 auto;
+  padding:40px 24px 80px;
+}
+.hero-banner{
+  background:linear-gradient(135deg,rgba(10,89,247,.08) 0%,rgba(115,38,255,.05) 100%);
+  border:1px solid var(--brand-line);
+  border-radius:24px;
+  padding:36px 40px;
+  margin-bottom:36px;
+  box-shadow:var(--sh-1);
+}
+.proto-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));
+  gap:20px;
+  margin-top:20px;
+}
+.proto-card{
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:18px;
+  overflow:hidden;
+  box-shadow:var(--sh-1);
+  display:flex;
+  flex-direction:column;
+  transition:all .2s;
+  text-decoration:none;
+  color:inherit;
+}
+.proto-card:hover{
+  border-color:var(--brand);
+  transform:translateY(-3px);
+  box-shadow:0 12px 32px rgba(10,89,247,.12);
+}
+.proto-thumb{
+  aspect-ratio:16/9;
+  background:#0E1420;
+  position:relative;
+  overflow:hidden;
+}
+.proto-thumb img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+}
+.proto-content{
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  flex:1;
+}
+
+/* 方案对比表 */
+.diff-table{
+  width:100%;
+  border-collapse:collapse;
+  margin-top:16px;
+  background:#fff;
+  border-radius:16px;
+  overflow:hidden;
+  border:1px solid var(--line);
+  box-shadow:var(--sh-1);
+}
+.diff-table th{
+  background:var(--surface-2);
+  padding:14px 18px;
+  text-align:left;
+  font-size:13.5px;
+  color:var(--ink-2);
+  font-weight:700;
+  border-bottom:1px solid var(--line-2);
+}
+.diff-table td{
+  padding:14px 18px;
+  font-size:13px;
+  line-height:1.6;
+  border-bottom:1px solid var(--line);
+}
+</style>
+</head>
+<body style="background:linear-gradient(180deg,#F8FAFD 0%,#F0F3F8 100%);">
+
+<div class="gallery-wrap">
+  
+  <!-- 头部 Hero -->
+  <div class="hero-banner">
+    <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+      <span class="badge ok">通用全天候 Agentic 原型套件</span>
+      <span class="badge info">对标 openJiuwen & 华为 HarmonyOS 浅色体系</span>
+      <span class="badge agent">7×24h 自主巡更 + 麦克风全域指挥</span>
+      <span class="badge grey">RTSP / 离线录像 / OpenAPI 3.0</span>
+    </div>
+    <h1 style="margin:0 0 12px;font-size:28px;color:var(--brand-ink);">九问百目 · 通用全天候视频智能推理分析平台</h1>
+    <p style="margin:0;font-size:15px;color:var(--ink-2);line-height:1.65;max-width:980px;">
+      面向<b>安平治安、智慧交通、工业制造、智慧物流、平安校园、医疗院区、体育运动</b>等物理世界全场景：平台打造坚固统一的<b>「时序定位 + 空间关系 + 因果推理 + 几何测距」通用推理底座</b>，通过解耦的场景包驱动垂直业务。支持 <b>7×24h RTSP 实时流、离线录像与外部 OpenAPI</b> 三大多源接入，值班员手持麦克风即可随时下达指令、调阅关键帧与签发六章节结案证据报告。
+    </p>
+  </div>
+
+  <!-- 原型入口矩阵 -->
+  <div class="row" style="margin-bottom:12px;">
+    <h2 style="margin:0;font-size:20px;color:var(--brand-ink);">在线原型快速入口</h2>
+    <span class="muted" style="font-size:13px;">点击直接体验高保真交互</span>
+  </div>
+
+  <div class="proto-grid">
+    
+    <!-- 卡片 0: 60s 电影级 Free-Motion 震撼项目演示 -->
+    <a class="proto-card" href="../../web/showcase/panoptes_freemotion_real_animation.mp4" target="_blank" style="border:1.5px solid var(--brand);box-shadow:0 10px 32px rgba(10,89,247,.16);">
+      <div class="proto-thumb" style="background:#050811;">
+        <img src="../../web/showcase/assets/slides/act2.png" alt="60s FreeMotion 动态演示">
+        <span class="badge agent" style="position:absolute;top:12px;right:12px;">🎬 FreeMotion 逐帧动效</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">九问百目 · 60s 纯正 FreeMotion 动态视频</b>
+          <span class="mono faint" style="font-size:12px;">.mp4</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          基于 Remotion / FreeMotion 引擎逐帧代码渲染，弹性物理动力学文字弹跳、激光测距间隙扫描、Token 飙升打脸动效与 Fish TTS 甜美自然女声口播。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:700;">
+          打开观看 60s 逐帧高能动画原片 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+    <!-- 卡片 1: 核心分屏工作台 -->
+    <a class="proto-card" href="investigate.html?s=answer">
+      <div class="proto-thumb">
+        <img src="assets/frame-b.jpg" alt="工作台截图">
+        <span class="badge warn" style="position:absolute;top:12px;right:12px;">推荐主体验</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">核心分屏调查与证据推理台</b>
+          <span class="mono faint" style="font-size:12px;">investigate.html</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          左屏对话结论先行，右屏播放器、贯穿时间轴、大小模型协同推理链、ACH 假设评估板四联动。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:600;">
+          进入体验结论先行与四联动 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+    <!-- 卡片 2: 任务理解回显卡 -->
+    <a class="proto-card" href="investigate.html?s=plan">
+      <div class="proto-thumb">
+        <img src="assets/frame-a.jpg" alt="回显卡截图">
+        <span class="badge info" style="position:absolute;top:12px;right:12px;">旅程阶段 ①</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">任务理解回显卡（替代模式切换）</b>
+          <span class="mono faint" style="font-size:12px;">?s=plan</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          彻底拿掉机械的内部模式切换，在发令后第一时间回显识别出的目标、所需证据槽位与预算上限。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:600;">
+          体验意图回显与防跑偏 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+    <!-- 卡片 3: 取证直播进度 -->
+    <a class="proto-card" href="investigate.html?s=live">
+      <div class="proto-thumb">
+        <img src="assets/frame-b.jpg" alt="取证直播">
+        <span class="badge agent" style="position:absolute;top:12px;right:12px;">旅程阶段 ②</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">实时取证直播（拒绝黑盒等待）</b>
+          <span class="mono faint" style="font-size:12px;">?s=live</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          长达数分钟的多轮分析不再只有一个转圈动画；时间条逐段点亮，帧缩略图滚动，渐进式输出初步线索。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:600;">
+          体验透明化取证直播 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+    <!-- 卡片 4: 纠错与版本对比 -->
+    <a class="proto-card" href="investigate.html?s=revised">
+      <div class="proto-thumb">
+        <img src="assets/frame-a.jpg" alt="纠错版本">
+        <span class="badge ok" style="position:absolute;top:12px;right:12px;">旅程阶段 ④</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">值班员纠错与版本对比</b>
+          <span class="mono faint" style="font-size:12px;">?s=revised</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          值班员指正目标后，系统生成 v1 → v2 对比卡片，并将纠错用例自动沉淀至评测留出集。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:600;">
+          体验纠错与数据闭环 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+    <!-- 卡片 5: 优化版欢迎主界面 -->
+    <a class="proto-card" href="home.html">
+      <div class="proto-thumb">
+        <img src="assets/frame-a.jpg" alt="优化版欢迎主界面">
+        <span class="badge ok" style="position:absolute;top:12px;right:12px;">主界面优化</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">欢迎主界面（继承原版视觉DNA）</b>
+          <span class="mono faint" style="font-size:12px;">home.html</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          完全保留原生吉祥物、分类标签、780px高质感大输入框，并无缝融合近期六章节报告直达与待复核入口。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:600;">
+          进入体验优化版主界面 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+    <!-- 卡片 6: 六章节证据分析报告 -->
+    <a class="proto-card" href="report.html">
+      <div class="proto-thumb">
+        <img src="assets/frame-b.jpg" alt="六章节证据报告">
+        <span class="badge warn" style="position:absolute;top:12px;right:12px;">六章节核心报告</span>
+      </div>
+      <div class="proto-content">
+        <div class="row" style="justify-content:space-between;">
+          <b style="font-size:16px;color:var(--brand-ink);">六章节证据分析报告</b>
+          <span class="mono faint" style="font-size:12px;">report.html</span>
+        </div>
+        <div class="muted" style="font-size:13px;">
+          宪法严格定义的 6 章节体系：执行摘要、三色时间线、三元组证据链（原画/L4测距曲线/模型原话）、局限、成本与处置闭环。
+        </div>
+        <div class="row" style="margin-top:auto;font-size:12px;color:var(--brand);font-weight:600;">
+          查阅正式六章节报告 <i data-i="arrowR" data-s="14"></i>
+        </div>
+      </div>
+    </a>
+
+  </div>
+
+  <!-- 改造前后对比 -->
+  <div style="margin-top:48px;">
+    <h2 style="font-size:20px;color:var(--brand-ink);margin-bottom:8px;">开发者视角 vs 值班员视角：重构对比矩阵</h2>
+    <table class="diff-table">
+      <thead>
+        <tr>
+          <th style="width:18%;">交互维度</th>
+          <th style="width:41%;">改造前（开发者调试视角）</th>
+          <th style="width:41%;background:rgba(10,89,247,.05);color:var(--brand);">改造后（值班员业务决策视角）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>1. 结论呈现</b></td>
+          <td class="muted">大段叙述性文本，引用折叠成 <code>&lt;details&gt;</code> 列表，点击无任何响应。</td>
+          <td><b>结论先行</b>：加粗一句话结论 + 状态徽标；内联 <code>[1][2]</code> 引用点击直跳原视频帧；3 张关键帧带时戳横排。</td>
+        </tr>
+        <tr>
+          <td><b>2. 推理透明度</b></td>
+          <td class="muted">显示纯机械数字："第1轮·observe·窗口2个·12帧·3次调用·槽位2/4·830ms"。</td>
+          <td><b>大小模型协同链</b>：清晰标明 L0 帧差(免费) → YOLOX小模型 → Flash快模型 → 强模型+L4测距，显示升档原因。</td>
+        </tr>
+        <tr>
+          <td><b>3. 未检出表达</b></td>
+          <td class="muted">文字写"未查看 N 秒"，值班员无法换算为时间段，容易误判为"绝对没发生"。</td>
+          <td><b>三色直观时间条</b>：深蓝(细看 48s) / 浅蓝(仅索引 3m) / 浅灰(未查看 1m54s)，明确提示"未看区间不等于没有"。</td>
+        </tr>
+        <tr>
+          <td><b>4. 复杂决策辅助</b></td>
+          <td class="muted">没有假设对比，只给出单一模型文本判断。</td>
+          <td><b>竞争性假设评估板 (ACH)</b>：并列展示"刮擦接触"与"仅超车未碰"的支持/反驳证据，排除理由明确留痕。</td>
+        </tr>
+        <tr>
+          <td><b>5. 分析与排查体验</b></td>
+          <td class="muted">对话页与 AR 工作台分裂为两个独立页面，深推理产物进不了工作台。</td>
+          <td><b>左对话 + 右工作台分屏四联动</b>：点击对话中的引用，右侧播放器跳转、HUD 标出目标框、时间轴同步移动。</td>
+        </tr>
+        <tr>
+          <td><b>6. 纠错与数据闭环</b></td>
+          <td class="muted">模型识别错目标后只能重新打字，错误样本流失。</td>
+          <td><b>框选实体纠错与版本对比</b>：支持帧上框选指正，输出 v1→v2 结论版本差异，反馈自动沉淀为评测用例。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<script src="duty.js"></script>
+<script>
+Duty.applyLang();
+Duty.hydrateIcons();
+</script>
+</body>
+</html>
