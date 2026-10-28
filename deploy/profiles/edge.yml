@@ -1,0 +1,17 @@
+profile_id: edge
+kind: edge
+display_name:
+  zh: 边缘独立
+  en: Edge standalone
+data_residency: site
+model_placement: edge
+offline: true
+sync_policy: bidirectional_with_conflict_preservation
+capabilities:
+  allowed_kinds: [detector, tracker, cv, retrieval, ocr, action]
+  central: []
+  edge: [detector, tracker, cv, retrieval, ocr, action]
+  requires_central_for: [llm, vlm, embedding]
+limits:
+  zh: 断网可继续检测/跟踪/检索并缓存证据；LLM/VLM 与跨视频关联需恢复连接，冲突保留双方证据。
+  en: Detection/tracking/retrieval continue offline and buffer evidence; LLM/VLM and cross-video linking need connectivity, and conflicts preserve both observations.

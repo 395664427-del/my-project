@@ -1,0 +1,17 @@
+profile_id: air_gapped
+kind: air_gapped
+display_name:
+  zh: 气隙部署
+  en: Air-gapped deployment
+data_residency: site
+model_placement: edge
+offline: true
+sync_policy: manual_signed_bundle
+capabilities:
+  allowed_kinds: [detector, tracker, cv, retrieval, ocr, action]
+  central: []
+  edge: [detector, tracker, cv, retrieval, ocr, action]
+  requires_central_for: [llm, vlm, embedding]
+limits:
+  zh: 不连接公网；升级与同步只通过签名离线包；不可用能力必须在界面声明。
+  en: No public network; upgrades/sync use signed offline bundles only; unavailable capabilities must be declared in the UI.

@@ -1,0 +1,17 @@
+profile_id: cloud
+kind: cloud
+display_name:
+  zh: 云端多租户
+  en: Cloud multi-tenant
+data_residency: region
+model_placement: central
+offline: false
+sync_policy: none
+capabilities:
+  allowed_kinds: [llm, vlm, embedding, detector, tracker, cv, retrieval, ocr, action]
+  central: [llm, vlm, embedding, detector, tracker, cv, retrieval, ocr, action]
+  edge: []
+  requires_central_for: []
+limits:
+  zh: 数据按区域驻留；模型调用经已配置网关，证据帧不出租户对象存储。
+  en: Data stays in the selected region; model calls use the configured gateway and evidence frames stay in tenant object storage.
