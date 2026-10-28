@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .scene import SceneProfile
+
 
 class VideoProfile(BaseModel):
     """素材档案：一段视频的客观技术事实。
@@ -71,6 +73,9 @@ class AnalysisPlan(BaseModel):
         default_factory=lambda: ["P0", "P1", "P2", "P3", "P4", "P5", "P6"]
     )
     rationale: str = ""
+
+    #: 008 场景路由结果；旧 plan 没有该字段，读取方必须回退到 pack 默认值。
+    scene_profile: SceneProfile | None = None
 
     @property
     def stage_count(self) -> int:

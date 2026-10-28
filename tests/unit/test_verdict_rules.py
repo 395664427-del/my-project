@@ -60,6 +60,19 @@ def test_collision_requires_both_impact_and_zeroed_gap():
     )
 
 
+def test_collision_uses_minimum_gap_when_vehicles_separate_after_impact():
+    """撞上后两车分开：终点间隙重新变大，但最小间隙已经归零。"""
+    assert (
+        measure_verdict(
+            impact=True,
+            gap_px_end=180.0,
+            gap_px_min=0.0,
+            gap_series=[80.0, 0.0, 120.0, 180.0],
+        )
+        is MeasurementVerdict.COLLISION
+    )
+
+
 def test_gap_zero_tolerance_boundary_is_inclusive():
     assert measure_verdict(impact=True, gap_px_end=2.0) is MeasurementVerdict.COLLISION
     assert measure_verdict(impact=True, gap_px_end=2.5) is MeasurementVerdict.NEAR_MISS

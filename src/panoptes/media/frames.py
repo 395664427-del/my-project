@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -18,6 +19,21 @@ from pathlib import Path
 import numpy as np
 
 from ..config import JPEG_QUALITY, MAX_FRAMES_PER_CALL
+
+#: P5 写入的证据帧名形如 `f_0021_29s.jpg`（21.29 秒）；兼容未转换的 `f_0003.20s.jpg`。
+_FRAME_TIME_RE = re.compile(r"^f_(\d+)[._](\d+)s")
+
+
+def frame_time_from_name(path: str | Path) -> float | None:
+    """从证据帧文件名解析真实时刻；解析不出返回 None（不假装 0.0 是事实）。"""
+    match = _FRAME_TIME_RE.match(Path(path).name)
+    if not match:
+        return None
+    whole, frac = match.groups()
+    try:
+        return float(f"{int(whole)}.{frac}")
+    except ValueError:
+        return None
 
 
 class PayloadLimitError(ValueError):

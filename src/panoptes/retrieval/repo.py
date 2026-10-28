@@ -28,7 +28,7 @@ _RECORD_COLUMNS = (
     "scenario_pack", "language", "title_zh", "title_en", "snippet_zh",
     "snippet_en", "text_norm", "t_start", "t_end", "thumb_key", "camera_id",
     "site_id", "geo_json", "confidence", "status", "attributes_json",
-    "evidence_json", "created_at", "updated_at",
+    "evidence_json", "created_at", "updated_at", "segment_id",
 )
 
 
@@ -139,6 +139,8 @@ def upsert_record(db: Database, record: dict) -> int:
     """按 `(generation, tenant, source_type, content_type, source_id)` 幂等写入。"""
     data = {key: record.get(key) for key in _RECORD_COLUMNS}
     data["status"] = data.get("status") or "active"
+    # V13 加法列：旧调用方不传 segment_id，必须落到默认空串（列是 NOT NULL）。
+    data["segment_id"] = data.get("segment_id") or ""
     data["created_at"] = data.get("created_at") or _now()
     data["updated_at"] = _now()
     existing = db.one(
@@ -444,21 +446,20 @@ def list_records(db: Database, *, tenant_id: str, user_id: str, filters: dict | 
 
     time_range = filters.get("time_range") or None
     if time_range:
-        start, end = time_range.get("start"), time_range.get("end")
+        from .models import normalize_time_range
+
         try:
-            start_f = float(start) if start is not None else None
-            end_f = float(end) if end is not None else None
-        except (TypeError, ValueError):
-            raise RetrievalError(
-                "invalid_filter", 400,
-                "time_range expects numeric seconds in P1 (ISO timestamps need ingest wall-clock)",
-            ) from None
-        if start_f is not None:
-            where.append("(t_end IS NULL OR t_end >= ?)")
-            params.append(start_f)
-        if end_f is not None:
-            where.append("(t_start IS NULL OR t_start <= ?)")
-            params.append(end_f)
+            normalized = normalize_time_range(time_range)
+        except ValueError as exc:
+            raise RetrievalError("invalid_filter", 400, str(exc)) from None
+        if normalized:
+            start_f, end_f = normalized.get("start"), normalized.get("end")
+            if start_f is not None:
+                where.append("(t_end IS NULL OR t_end >= ?)")
+                params.append(start_f)
+            if end_f is not None:
+                where.append("(t_start IS NULL OR t_start <= ?)")
+                params.append(end_f)
 
     sql = f"SELECT * FROM index_records WHERE {' AND '.join(where)} ORDER BY id LIMIT ?"
     params.append(int(limit))

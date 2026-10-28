@@ -36,6 +36,29 @@ dev = [
 storage = ["boto3>=1.34"]
 # 多 API 副本共享限流（compose 默认启用）。单机可不装。
 redis = ["redis>=5.0"]
+# 008 感知链路：D-FINE 路用户检测 / 可选姿态模型走 ONNX Runtime。
+# 不装时引擎仍可用（回退 YOLOX/模板链路），但必须在报告里如实降级。
+# GPU 部署改装 onnxruntime-gpu（CUDA 版本由部署侧选择，不写死）。
+perception = ["onnxruntime>=1.18"]
+# 004 检索：P0/P1 的词法/stub 检索不依赖它；接入视觉编码器时再安装。
+# 不装时 /api/search/capabilities 必须把 omni 标为 degraded/unavailable。
+retrieval = ["onnxruntime>=1.18", "tokenizers>=0.20", "jieba>=0.42"]
+# EmbeddingGemma 2（740M 多模态）走 PyTorch，不进 API 基础镜像：
+# 生产用 services/embed 独立 sidecar 或单独镜像层；本地开发可直接装进 .venv。
+# 权重不进仓库，放 var/models 或外置盘（PANOPTES_RETRIEVAL_MODEL_DIR）。
+# sentencepiece 是 Gemma tokenizer 必需；torchvision 是视频/图像 processor 的依赖。
+embeddinggemma = [
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "sentence-transformers>=6.1",
+    "sentencepiece>=0.2",
+]
+# 011 MCP/A2A 互操作：适配器本身用标准库实现 JSON-RPC/HTTP，不强制第三方 SDK；
+# 安装本 extra 的部署方可用官方 SDK 做互通验证。缺失时端点返回 capability_unavailable。
+interop = [
+    "mcp>=1.2",
+    "a2a-sdk>=0.2.5",
+]
 # 对话助手的 openjiuwen ReAct 运行时（工具循环）。不装时平台仍可用，
 # 但自由对话会如实回退到单次模型回答。
 agent = [

@@ -24,6 +24,17 @@ REPORT_SECTIONS: list[tuple[str, str, str]] = [
 ]
 
 
+class ReportEventType(BaseModel):
+    """报告里"本次检查范围"的一项：名称来自场景包，报告层不写死领域词汇。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name_zh: str
+    name_en: str
+    label: str = ""
+
+
 class RunStats(BaseModel):
     """运行级统计（可观测性：FR-049）。"""
 
@@ -31,6 +42,15 @@ class RunStats(BaseModel):
 
     stage_durations_s: dict[str, float] = Field(default_factory=dict)
     total_duration_s: float = 0.0
+    """已注册阶段合计；不包含未分阶段的进程启动/最终序列化开销。"""
+
+    end_to_end_s: float | None = None
+    """引擎墙钟端到端耗时（从 run_analysis 入口到产物落盘）。
+
+    旧产物没有这个字段；报告必须回退到 `total_duration_s`，不能把阶段合计
+    冒充成端到端耗时。
+    """
+
     prompt_versions_used: list[str] = Field(default_factory=list)
     models_used: list[str] = Field(default_factory=list)
     l0_first_call_delta_s: float | None = None
@@ -62,6 +82,9 @@ class Report(BaseModel):
     stats: RunStats = Field(default_factory=RunStats)
 
     scenario_pack: str = ""
+    #: 本次场景包启用的全部事件类型（名称来自场景包）。报告用它写"检查范围/未检出"，
+    #: 没有事件时也能明确回答"查了哪些类型、哪些没检出"。
+    checked_event_types: list[ReportEventType] = Field(default_factory=list)
     generated_at: str = ""
 
     @property

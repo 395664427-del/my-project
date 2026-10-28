@@ -50,6 +50,18 @@ SSIM_THRESHOLD_START = 0.92
 CONTINUITY_MAX_FRAMES = 90
 CONTINUITY_FPS = 8
 
+# ---- 感知链路默认值（spec 008；场景包可按路由覆盖）----
+#: 检测采样率。10–15fps 足以覆盖 30–120ms 的接触瞬间；再高只增加 CPU。
+PERCEPTION_DETECTION_FPS = 12.0
+#: 检测输入有效宽度。960 让远场骑手保留更多像素；模型缺失时回退 640。
+PERCEPTION_DETECTION_WIDTH = 960
+#: 每个候选最多测几对轨迹（GrabCut 只对 top-K 执行）。
+PERCEPTION_TOP_K_PAIRS = 3
+#: 最长二遍回扫窗口数（防止长视频把预算吃穿）。
+PERCEPTION_SECOND_PASS_MAX_WINDOWS = 6
+#: ROI 裁决 top-K 候选。
+PERCEPTION_ROI_TOP_K = 5
+
 
 @dataclass
 class RunConfig:
@@ -105,6 +117,21 @@ class RunConfig:
     agent_decisions: str = "auto"
     #: agent 运行记录（JSONL）；平台在任务结束时导入 agent_runs/steps/decisions。
     agent_log_path: Path | None = None
+
+    # ---- 008 感知链路 ----
+    #: auto = 有可用路用户模型时启用；on = 强制（不可用则如实降级）；off = 旧模板链路。
+    perception: str = "auto"
+    perception_device: str = "auto"
+    model_manifest: Path | None = None
+    calibration_path: Path | None = None
+    #: CLI 强制相机模式；None = 自动路由。
+    scene_route: str | None = None
+    #: 长视频二遍回扫：auto 仅长档启用；off 关闭。
+    second_pass: str = "auto"
+    #: ROI 裁决：auto = 有凭证时启用；off 关闭（离线/对照实验）。
+    roi_adjudication: str = "auto"
+    roi_top_k: int = PERCEPTION_ROI_TOP_K
+
     extra: dict = field(default_factory=dict)
 
     @property

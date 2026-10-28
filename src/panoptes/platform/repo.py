@@ -522,7 +522,16 @@ def soft_delete_video(db: Database, tenant_id: str, video_id: str, user_id: str 
         params += (user_id,)
     with db.tx() as cur:
         cur.execute(sql, params)
-        return cur.rowcount > 0
+        changed = cur.rowcount > 0
+    if changed:
+        try:
+            from ..retrieval import repo as retrieval_repo
+            retrieval_repo.tombstone_video(
+                db, tenant_id=tenant_id, video_id=video_id, user_id=user_id
+            )
+        except Exception:  # noqa: BLE001 - 检索失效是尽力而为，不能回滚删除
+            pass
+    return changed
 
 
 def set_video_path(db: Database, video_id: str, rel_path: str, *, sha256: str = "") -> None:
@@ -540,6 +549,22 @@ def update_video_storage(db: Database, video_id: str, *, storage_key: str, sha25
                     (storage_key, sha256, video_id))
 
 
+def update_video_metadata(db: Database, tenant_id: str, user_id: str, video_id: str,
+                          patch: dict) -> dict | None:
+    """更新点位/拍摄时间元数据（只允许白名单列；作用域内不存在返回 None）。"""
+    allowed = ("camera_id", "site_id", "capture_time", "timezone")
+    fields = {k: str(v or "")[:200] for k, v in patch.items() if k in allowed}
+    if fields:
+        assignments = ", ".join(f"{key} = ?" for key in fields)
+        with db.tx() as cur:
+            cur.execute(
+                f"UPDATE videos SET {assignments} WHERE id = ? AND tenant_id = ?"
+                " AND user_id = ? AND deleted_at IS NULL",
+                (*fields.values(), video_id, tenant_id, user_id),
+            )
+    return get_video(db, tenant_id, video_id, user_id)
+
+
 def list_videos_all(db: Database) -> list[dict]:
     """跨租户列出视频（**仅供迁移/GC 命令**；接口层不得调用）。"""
     return [dict(r) for r in db.query("SELECT * FROM videos WHERE deleted_at IS NULL")]
@@ -553,19 +578,68 @@ def create_task(db: Database, *, tenant_id: str, user_id: str, video_id: str, mo
                 concern: str, pack: str, strictness: str, lang: str,
                 model_source: str, model_label: str, model_fast: str, model_strong: str,
                 model_profile_id: str = "", idempotency_key: str = "",
-                dedupe_hash: str = "") -> dict:
+                dedupe_hash: str = "", params: str = "") -> dict:
     task_id = gen_id("task_")
     with db.tx() as cur:
         cur.execute(
             "INSERT INTO tasks (id, tenant_id, user_id, video_id, mode, concern, pack, strictness, lang,"
             " status, model_source, model_label, model_profile_id, model_fast, model_strong,"
-            " idempotency_key, dedupe_hash, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?)",
+            " idempotency_key, dedupe_hash, params, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)",
             (task_id, tenant_id, user_id, video_id, mode, concern, pack, strictness, lang,
              model_source, model_label, model_profile_id, model_fast, model_strong,
-             idempotency_key, dedupe_hash, now_iso()),
+             idempotency_key, dedupe_hash, params, now_iso()),
         )
     return get_task(db, tenant_id, task_id, user_id=user_id) or {}
+
+
+# -- 区域预设（014 zone_intrusion；按 tenant+user+video 隔离） -----------------
+
+def list_zone_presets(db: Database, *, tenant_id: str, user_id: str, video_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM zone_presets WHERE tenant_id = ? AND user_id = ? AND video_id = ?"
+        " AND deleted_at IS NULL ORDER BY created_at DESC",
+        (tenant_id, user_id, video_id),
+    )
+    out = []
+    for r in rows:
+        d = row_to_dict(r) or {}
+        d["polygon"] = json.loads(d.get("polygon") or "[]")
+        out.append(d)
+    return out
+
+
+def create_zone_preset(db: Database, *, tenant_id: str, user_id: str, video_id: str,
+                       name: str, polygon: list, params: dict | None = None) -> dict:
+    existing = db.one(
+        "SELECT id FROM zone_presets WHERE tenant_id = ? AND user_id = ? AND video_id = ?"
+        " AND name = ? AND deleted_at IS NULL",
+        (tenant_id, user_id, video_id, name),
+    )
+    if existing:
+        return {}
+    preset_id = gen_id("zone_")
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO zone_presets (id, tenant_id, user_id, video_id, name, polygon,"
+            " params, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (preset_id, tenant_id, user_id, video_id, name,
+             json.dumps(polygon, ensure_ascii=False),
+             json.dumps(params or {}, ensure_ascii=False), now_iso()),
+        )
+    row = db.one("SELECT * FROM zone_presets WHERE id = ?", (preset_id,))
+    d = row_to_dict(row) or {}
+    d["polygon"] = json.loads(d.get("polygon") or "[]")
+    return d
+
+
+def delete_zone_preset(db: Database, *, tenant_id: str, user_id: str,
+                       preset_id: str) -> bool:
+    sql = ("UPDATE zone_presets SET deleted_at = ? WHERE id = ? AND tenant_id = ?"
+           " AND user_id = ? AND deleted_at IS NULL")
+    with db.tx() as cur:
+        cur.execute(sql, (now_iso(), preset_id, tenant_id, user_id))
+        return cur.rowcount > 0
 
 
 def get_task(db: Database, tenant_id: str, task_id: str, user_id: str | None = None,
@@ -603,7 +677,16 @@ def soft_delete_task(db: Database, tenant_id: str, task_id: str,
         params += (user_id,)
     with db.tx() as cur:
         cur.execute(sql, params)
-        return cur.rowcount > 0
+        changed = cur.rowcount > 0
+    if changed:
+        try:
+            from ..retrieval import repo as retrieval_repo
+            retrieval_repo.tombstone_task(
+                db, tenant_id=tenant_id, task_id=task_id, user_id=user_id
+            )
+        except Exception:  # noqa: BLE001 - 检索失效是尽力而为，不能回滚删除
+            pass
+    return changed
 
 
 def purge_task_content(db: Database, tenant_id: str, task_id: str) -> None:
@@ -614,6 +697,12 @@ def purge_task_content(db: Database, tenant_id: str, task_id: str) -> None:
                     (tenant_id, task_id))
         cur.execute("DELETE FROM report_appends WHERE tenant_id = ? AND task_id = ?",
                     (tenant_id, task_id))
+    try:
+        from ..evidence import store as evidence_store
+
+        evidence_store.delete_for_task(db, tenant_id, task_id)
+    except Exception:  # noqa: BLE001 - 旧库/依赖损坏不应让删除事务半途抛错
+        pass
 
 
 def update_task(db: Database, task_id: str, **fields) -> None:
@@ -1204,6 +1293,18 @@ def get_message(db: Database, conversation_id: str, message_id: str) -> dict | N
     m = dict(row)
     m["payload"] = loads(m.pop("payload_json", "{}"), {})
     return m
+
+
+def update_message(db: Database, *, conversation_id: str, message_id: str,
+                   tenant_id: str, user_id: str, text: str, payload: dict) -> dict | None:
+    """Update an assistant placeholder after an async run; ownership is mandatory."""
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE messages SET text = ?, payload_json = ? WHERE id = ?"
+            " AND conversation_id = ? AND tenant_id = ? AND user_id = ?",
+            (text, json.dumps(payload, ensure_ascii=False), message_id,
+             conversation_id, tenant_id, user_id))
+    return get_message(db, conversation_id, message_id)
 
 
 # ---------------------------------------------------------------------------

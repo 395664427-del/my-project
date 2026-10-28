@@ -162,7 +162,11 @@ class LLMClient:
         last_err = ""
         t0 = time.time()
         attempt = 0
-        while attempt < self._cfg.max_retries:
+        # max_retries 是“重试次数”，不是“尝试次数”：0 也必须发一次请求。
+        # 否则 executor/intent/A2 里显式配 max_retries=0 的路径会一次都不调用，
+        # 直接把“未调用”伪装成模型失败。
+        max_attempts = max(1, int(self._cfg.max_retries or 0))
+        while attempt < max_attempts:
             attempt += 1
             try:
                 resp = self._session.post(url, json=body, headers=headers, timeout=tmo)
@@ -191,7 +195,7 @@ class LLMClient:
                 return self._parse_response(payload, model, time.time() - t0, attempt, max_tokens)
             except requests.exceptions.RequestException as exc:
                 last_err = redact(str(exc))[:200]
-                if attempt < self._cfg.max_retries:
+                if attempt < max_attempts:
                     time.sleep(5.0 * attempt)
             except (ValueError, KeyError) as exc:
                 # 响应体不可解析：不重试无意义，直接记为失败
@@ -202,8 +206,8 @@ class LLMClient:
 
         return LLMResult(
             text="", latency_s=time.time() - t0, input_tokens=0, output_tokens=0,
-            model=model, attempts=self._cfg.max_retries,
-            error=f"重试 {self._cfg.max_retries} 次仍失败：{last_err}",
+            model=model, attempts=max_attempts,
+            error=f"尝试 {max_attempts} 次仍失败：{last_err}",
         )
 
     def _parse_response(

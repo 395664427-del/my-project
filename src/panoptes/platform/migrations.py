@@ -410,6 +410,496 @@ V4_INDEXES = [
 
 
 
+#: 版本 6：011 的 Agent 核心（计划/证据/路由/包版本/Recipe/运行记录/预警/动作）。
+#: 全部是加法；不修改既有 tasks/videos/conversations 的语义。
+_V6_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS agent_plans (
+  plan_id             TEXT PRIMARY KEY,
+  tenant_id           TEXT NOT NULL,
+  user_id             TEXT NOT NULL,
+  run_id              TEXT NOT NULL DEFAULT '',
+  conversation_id     TEXT NOT NULL DEFAULT '',
+  level               TEXT NOT NULL DEFAULT 'A3',
+  status              TEXT NOT NULL DEFAULT 'draft',
+  version             INTEGER NOT NULL DEFAULT 1,
+  plan_json           TEXT NOT NULL DEFAULT '{}',
+  confirmation_hash   TEXT NOT NULL DEFAULT '',
+  confirmation_expires_at TEXT,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS observations (
+  observation_id   TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  run_id           TEXT NOT NULL DEFAULT '',
+  task_id          TEXT NOT NULL DEFAULT '',
+  video_id         TEXT NOT NULL DEFAULT '',
+  source_type      TEXT NOT NULL DEFAULT '',
+  source_id        TEXT NOT NULL DEFAULT '',
+  t_start          REAL NOT NULL DEFAULT 0,
+  t_end            REAL NOT NULL DEFAULT 0,
+  modality         TEXT NOT NULL DEFAULT 'visual',
+  content_json     TEXT NOT NULL DEFAULT '{}',
+  method_json      TEXT NOT NULL DEFAULT '{}',
+  confidence_json  TEXT NOT NULL DEFAULT '{}',
+  evidence_ref_json TEXT NOT NULL DEFAULT '{}',
+  region_json      TEXT NOT NULL DEFAULT '{}',
+  created_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS claims (
+  claim_id         TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  run_id           TEXT NOT NULL DEFAULT '',
+  task_id          TEXT NOT NULL DEFAULT '',
+  pack_id          TEXT NOT NULL DEFAULT '',
+  statement_zh     TEXT NOT NULL DEFAULT '',
+  statement_en     TEXT NOT NULL DEFAULT '',
+  subject_type     TEXT NOT NULL DEFAULT 'event',
+  subject_id       TEXT NOT NULL DEFAULT '',
+  predicate        TEXT NOT NULL DEFAULT '',
+  value_json       TEXT NOT NULL DEFAULT 'null',
+  state            TEXT NOT NULL DEFAULT 'unverified',
+  confidence_json  TEXT NOT NULL DEFAULT '{}',
+  method_json      TEXT NOT NULL DEFAULT '{}',
+  review_json      TEXT,
+  citations_json   TEXT NOT NULL DEFAULT '[]',
+  high_risk        INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS claim_evidence (
+  claim_id        TEXT NOT NULL,
+  observation_id  TEXT NOT NULL,
+  role            TEXT NOT NULL DEFAULT 'support',
+  weight          REAL NOT NULL DEFAULT 1.0,
+  note            TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (claim_id, observation_id, role)
+)""",
+    """CREATE TABLE IF NOT EXISTS routing_decisions (
+  routing_id      TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  run_id          TEXT NOT NULL DEFAULT '',
+  step_run_id     TEXT NOT NULL DEFAULT '',
+  request_json    TEXT NOT NULL DEFAULT '{}',
+  candidates_json TEXT NOT NULL DEFAULT '[]',
+  selected        TEXT NOT NULL DEFAULT '',
+  fallback_json   TEXT NOT NULL DEFAULT '[]',
+  failure_reason  TEXT NOT NULL DEFAULT '',
+  versions_json   TEXT NOT NULL DEFAULT '{}',
+  created_at      TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS pack_versions (
+  pack_id        TEXT NOT NULL,
+  version        TEXT NOT NULL,
+  tenant_id      TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT 'published',
+  maturity       TEXT NOT NULL DEFAULT 'draft',
+  manifest_json  TEXT NOT NULL DEFAULT '{}',
+  created_by     TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL,
+  PRIMARY KEY (pack_id, version, tenant_id)
+)""",
+    """CREATE TABLE IF NOT EXISTS recipe_runs (
+  run_id           TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  task_id          TEXT NOT NULL DEFAULT '',
+  conversation_id  TEXT NOT NULL DEFAULT '',
+  recipe_id        TEXT NOT NULL,
+  recipe_version   TEXT NOT NULL,
+  pack_id          TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'running',
+  failure_reason   TEXT NOT NULL DEFAULT '',
+  budget_json      TEXT NOT NULL DEFAULT '{}',
+  degradations_json TEXT NOT NULL DEFAULT '[]',
+  versions_json    TEXT NOT NULL DEFAULT '{}',
+  started_at       TEXT NOT NULL,
+  ended_at         TEXT
+)""",
+    """CREATE TABLE IF NOT EXISTS recipe_steps (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id               TEXT NOT NULL,
+  seq                  INTEGER NOT NULL,
+  step_id              TEXT NOT NULL,
+  use_id               TEXT NOT NULL DEFAULT '',
+  status               TEXT NOT NULL DEFAULT 'pending',
+  latency_ms           REAL NOT NULL DEFAULT 0,
+  observation_ids_json TEXT NOT NULL DEFAULT '[]',
+  error_code           TEXT NOT NULL DEFAULT '',
+  degraded             INTEGER NOT NULL DEFAULT 0,
+  attempt              INTEGER NOT NULL DEFAULT 1,
+  output_summary       TEXT NOT NULL DEFAULT '',
+  UNIQUE (run_id, seq)
+)""",
+    """CREATE TABLE IF NOT EXISTS benchmark_cards (
+  card_id                 TEXT PRIMARY KEY,
+  pack_id                 TEXT NOT NULL,
+  version                 TEXT NOT NULL,
+  dataset                 TEXT NOT NULL DEFAULT '',
+  sample_size             INTEGER NOT NULL DEFAULT 0,
+  metrics_json            TEXT NOT NULL DEFAULT '{}',
+  known_limitations_json  TEXT NOT NULL DEFAULT '[]',
+  maturity                TEXT NOT NULL DEFAULT 'draft',
+  published_at            TEXT,
+  created_at              TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS agent_run_records (
+  run_id           TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  conversation_id  TEXT NOT NULL DEFAULT '',
+  task_id          TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'completed',
+  record_json      TEXT NOT NULL DEFAULT '{}',
+  created_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS alerts (
+  alert_id           TEXT PRIMARY KEY,
+  tenant_id          TEXT NOT NULL,
+  user_id            TEXT NOT NULL,
+  pack_id            TEXT NOT NULL DEFAULT '',
+  task_id            TEXT NOT NULL DEFAULT '',
+  event_id           TEXT NOT NULL DEFAULT '',
+  risk_type          TEXT NOT NULL DEFAULT '',
+  severity           TEXT NOT NULL DEFAULT 'medium',
+  claim_ids_json     TEXT NOT NULL DEFAULT '[]',
+  citation_ids_json  TEXT NOT NULL DEFAULT '[]',
+  recommendation_zh  TEXT NOT NULL DEFAULT '',
+  recommendation_en  TEXT NOT NULL DEFAULT '',
+  assignee           TEXT NOT NULL DEFAULT '',
+  queue              TEXT NOT NULL DEFAULT '',
+  status             TEXT NOT NULL DEFAULT 'open',
+  review_json        TEXT NOT NULL DEFAULT '{}',
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS alert_transitions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id     TEXT NOT NULL,
+  tenant_id    TEXT NOT NULL,
+  from_status  TEXT NOT NULL DEFAULT '',
+  to_status    TEXT NOT NULL,
+  actor        TEXT NOT NULL DEFAULT '',
+  user_id      TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS action_requests (
+  request_id       TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  action           TEXT NOT NULL,
+  payload_json     TEXT NOT NULL DEFAULT '{}',
+  status           TEXT NOT NULL DEFAULT 'proposed',
+  confirmation_hash TEXT NOT NULL DEFAULT '',
+  expires_at       TEXT,
+  result_json      TEXT NOT NULL DEFAULT '{}',
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+)""",
+]
+
+_V6_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_agent_plans_owner ON agent_plans(tenant_id, user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_plans_run ON agent_plans(run_id)",
+    "CREATE INDEX IF NOT EXISTS idx_observations_owner ON observations(tenant_id, user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_observations_video ON observations(tenant_id, video_id, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_observations_task ON observations(tenant_id, task_id)",
+    "CREATE INDEX IF NOT EXISTS idx_claims_owner ON claims(tenant_id, user_id, state, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_claims_task ON claims(tenant_id, task_id)",
+    "CREATE INDEX IF NOT EXISTS idx_claim_evidence_obs ON claim_evidence(observation_id)",
+    "CREATE INDEX IF NOT EXISTS idx_routing_owner ON routing_decisions(tenant_id, user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_routing_run ON routing_decisions(run_id)",
+    "CREATE INDEX IF NOT EXISTS idx_recipe_runs_owner ON recipe_runs(tenant_id, user_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_recipe_steps_run ON recipe_steps(run_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_benchmark_pack ON benchmark_cards(pack_id, version)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_run_records_owner ON agent_run_records(tenant_id, user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_alerts_owner ON alerts(tenant_id, user_id, status, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_alerts_task ON alerts(tenant_id, task_id)",
+    "CREATE INDEX IF NOT EXISTS idx_alert_transitions_alert ON alert_transitions(alert_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_action_requests_owner ON action_requests(tenant_id, user_id, created_at DESC)",
+]
+
+V6_TABLES = {
+    "sqlite": _V6_SQLITE,
+    "postgresql": [
+        stmt.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+        for stmt in _V6_SQLITE
+    ],
+}
+
+#: 版本 7：预警反馈（US4）。独立成版，保证已经升到 v6 的库也能补表。
+_V7_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS alert_feedback (
+  feedback_id  TEXT PRIMARY KEY,
+  tenant_id    TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  alert_id     TEXT NOT NULL,
+  verdict      TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  eval_hint    TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL
+)""",
+]
+V7_TABLES = {
+    "sqlite": _V7_SQLITE,
+    "postgresql": [stmt for stmt in _V7_SQLITE],
+}
+V7_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_alert_feedback_owner"
+    " ON alert_feedback(tenant_id, user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_alert_feedback_alert"
+    " ON alert_feedback(alert_id, created_at)",
+]
+
+
+#: 版本 12：领域包灰度发布（canary 百分比，按租户稳定分桶）。
+V12_COLUMNS = [
+    ("pack_versions", "channel", "TEXT NOT NULL DEFAULT 'stable'"),
+    ("pack_versions", "rollout_percent", "INTEGER NOT NULL DEFAULT 100"),
+]
+
+
+#: 版本 13：012 深推理的分层时间索引与证据记忆（全部加法，不改既有表语义）。
+#: 约束只做数据库能可靠保证的部分（时间有序）；“同层不重叠”“window 覆盖 100%”
+#: 这类跨行不变量由 `retrieval/segments.py` 与 `segment_repo.py` 写入前后校验。
+_V13_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS temporal_segments (
+  segment_id      TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  video_id        TEXT NOT NULL,
+  task_id         TEXT NOT NULL DEFAULT '',
+  parent_id       TEXT NOT NULL DEFAULT '',
+  level           TEXT NOT NULL,
+  t_start         REAL NOT NULL,
+  t_end           REAL NOT NULL,
+  method          TEXT NOT NULL,
+  version         TEXT NOT NULL,
+  change_score    REAL NOT NULL DEFAULT 0,
+  keyframe_count  INTEGER NOT NULL DEFAULT 0,
+  attributes_json TEXT NOT NULL DEFAULT '{}',
+  created_at      TEXT NOT NULL,
+  CHECK (t_end > t_start)
+)""",
+    """CREATE TABLE IF NOT EXISTS memory_summaries (
+  summary_id       TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  video_id         TEXT NOT NULL DEFAULT '',
+  task_id          TEXT NOT NULL DEFAULT '',
+  kind             TEXT NOT NULL,
+  t_start          REAL NOT NULL DEFAULT 0,
+  t_end            REAL NOT NULL DEFAULT 0,
+  content_zh       TEXT NOT NULL DEFAULT '',
+  content_en       TEXT NOT NULL DEFAULT '',
+  evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+  method_json      TEXT NOT NULL DEFAULT '{}',
+  version          TEXT NOT NULL,
+  created_at       TEXT NOT NULL,
+  CHECK (t_end >= t_start),
+  CHECK (length(content_zh) > 0 AND length(content_en) > 0)
+)""",
+    """CREATE TABLE IF NOT EXISTS negative_findings (
+  finding_id      TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  video_id        TEXT NOT NULL DEFAULT '',
+  task_id         TEXT NOT NULL DEFAULT '',
+  subject         TEXT NOT NULL,
+  t_start         REAL NOT NULL DEFAULT 0,
+  t_end           REAL NOT NULL DEFAULT 0,
+  method          TEXT NOT NULL,
+  coverage_json   TEXT NOT NULL DEFAULT '{}',
+  index_version   TEXT NOT NULL DEFAULT '',
+  reason          TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  CHECK (t_end >= t_start)
+)""",
+]
+V13_TABLES = {"sqlite": _V13_SQLITE, "postgresql": [stmt for stmt in _V13_SQLITE]}
+V13_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_segments_owner_video"
+    " ON temporal_segments(tenant_id, user_id, video_id, level, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_segments_version"
+    " ON temporal_segments(tenant_id, user_id, video_id, version)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_summaries_owner"
+    " ON memory_summaries(tenant_id, user_id, video_id, kind, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_negative_findings_owner"
+    " ON negative_findings(tenant_id, user_id, video_id, t_start)",
+]
+#: `index_records.segment_id`：旧记录保持 ''，深推理走固定窗回退并声明 `index_stale`。
+V13_COLUMNS = [
+    ("index_records", "segment_id", "TEXT NOT NULL DEFAULT ''"),
+]
+
+
+#: 版本 14：012 可恢复运行事件与不可变回答/报告/反馈事实源。
+_V14_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS agent_run_events (
+  event_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL,
+  round_index INTEGER, payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL,
+  UNIQUE (run_id, seq)
+)""",
+    """CREATE TABLE IF NOT EXISTS reasoning_answer_snapshots (
+  snapshot_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, answer_version INTEGER NOT NULL, answer_json TEXT NOT NULL,
+  trace_json TEXT NOT NULL, source_snapshot_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+  UNIQUE (run_id, answer_version)
+)""",
+    """CREATE TABLE IF NOT EXISTS reasoning_corrections (
+  correction_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, source_answer_version INTEGER NOT NULL, target_run_id TEXT NOT NULL DEFAULT '',
+  target_answer_version INTEGER, expected_plan_version TEXT NOT NULL DEFAULT '',
+  correction_json TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS evidence_artifacts (
+  artifact_id TEXT NOT NULL, artifact_version INTEGER NOT NULL,
+  run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, answer_version INTEGER NOT NULL, observation_id TEXT NOT NULL,
+  kind TEXT NOT NULL, source_hash TEXT NOT NULL, overlay_json TEXT NOT NULL DEFAULT '{}',
+  object_key TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (artifact_id, artifact_version)
+)""",
+    """CREATE TABLE IF NOT EXISTS reasoning_reports (
+  report_id TEXT NOT NULL, report_version INTEGER NOT NULL, report_run_id TEXT NOT NULL,
+  run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, answer_version INTEGER NOT NULL, snapshot_id TEXT NOT NULL,
+  template_id TEXT NOT NULL, report_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ready',
+  created_at TEXT NOT NULL, PRIMARY KEY (report_id, report_version)
+)""",
+    """CREATE TABLE IF NOT EXISTS reasoning_feedback (
+  feedback_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, answer_version INTEGER NOT NULL, claim_id TEXT NOT NULL DEFAULT '',
+  rating TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', feedback_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'recorded', created_at TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS improvement_releases (
+  release_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  kind TEXT NOT NULL, version TEXT NOT NULL, status TEXT NOT NULL, rollout_percent INTEGER NOT NULL DEFAULT 0,
+  evaluation_json TEXT NOT NULL DEFAULT '{}', asset_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+)""",
+]
+V14_TABLES = {"sqlite": _V14_SQLITE, "postgresql": [stmt for stmt in _V14_SQLITE]}
+V14_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_run_events_owner ON agent_run_events(tenant_id, user_id, run_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_answer_snapshots_owner ON reasoning_answer_snapshots(tenant_id, user_id, run_id, answer_version)",
+    "CREATE INDEX IF NOT EXISTS idx_artifacts_owner ON evidence_artifacts(tenant_id, user_id, run_id, answer_version)",
+    "CREATE INDEX IF NOT EXISTS idx_feedback_owner ON reasoning_feedback(tenant_id, user_id, run_id, created_at)",
+]
+
+
+#: 版本 15：区域闯入监测（014）——区域预设表 + 任务参数列。
+_V15_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS zone_presets (
+  id         TEXT PRIMARY KEY,
+  tenant_id  TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  video_id   TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  polygon    TEXT NOT NULL,
+  params     TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  deleted_at TEXT
+)""",
+]
+V15_TABLES = {"sqlite": _V15_SQLITE, "postgresql": [stmt for stmt in _V15_SQLITE]}
+V15_COLUMNS = [
+    ("tasks", "params", "TEXT NOT NULL DEFAULT ''"),
+]
+V15_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_zone_presets_owner"
+    " ON zone_presets(tenant_id, user_id, video_id, name)",
+]
+
+
+#: 版本 11：边缘离线缓存（断网时先入 outbox，恢复后显式同步）。
+_V11_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS edge_sync_outbox (
+  id           TEXT PRIMARY KEY,
+  tenant_id    TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '[]',
+  status       TEXT NOT NULL DEFAULT 'pending',
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  last_error   TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+)""",
+]
+V11_TABLES = {"sqlite": _V11_SQLITE, "postgresql": [stmt for stmt in _V11_SQLITE]}
+V11_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_edge_outbox_owner"
+    " ON edge_sync_outbox(tenant_id, user_id, status, created_at)",
+]
+
+
+#: 版本 10：扩展注册（算法/规则/报告片段/UI 组件），只做元数据登记，不动态执行。
+_V10_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS extension_registrations (
+  extension_id     TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL DEFAULT '',
+  kind             TEXT NOT NULL,
+  name_zh          TEXT NOT NULL,
+  name_en          TEXT NOT NULL,
+  version          TEXT NOT NULL,
+  entrypoint       TEXT NOT NULL,
+  enabled          INTEGER NOT NULL DEFAULT 1,
+  maturity         TEXT NOT NULL DEFAULT 'draft',
+  evaluation_json  TEXT NOT NULL DEFAULT '{}',
+  created_at       TEXT NOT NULL
+)""",
+]
+V10_TABLES = {
+    "sqlite": _V10_SQLITE,
+    "postgresql": [stmt for stmt in _V10_SQLITE],
+}
+V10_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_extension_owner"
+    " ON extension_registrations(tenant_id, kind, enabled)",
+]
+
+
+#: 版本 9：边缘同步冲突（保留双方证据，不静默覆盖）。
+_V9_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS edge_sync_conflicts (
+  id              TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  observation_id  TEXT NOT NULL,
+  reason          TEXT NOT NULL DEFAULT '',
+  local_json      TEXT NOT NULL DEFAULT '{}',
+  remote_json     TEXT NOT NULL DEFAULT '{}',
+  resolved        INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT NOT NULL
+)""",
+]
+V9_TABLES = {
+    "sqlite": _V9_SQLITE,
+    "postgresql": [stmt for stmt in _V9_SQLITE],
+}
+V9_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_edge_conflicts_owner"
+    " ON edge_sync_conflicts(tenant_id, user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_edge_conflicts_obs"
+    " ON edge_sync_conflicts(tenant_id, observation_id)",
+]
+
+
+#: 版本 8：视频点位/拍摄时间元数据（US5 多视频时间线）；加法列。
+V8_COLUMNS = [
+    ("videos", "camera_id", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "site_id", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "capture_time", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "timezone", "TEXT NOT NULL DEFAULT ''"),
+]
+
+
 def _pg_schema() -> str:
     """由 SQLite 基线 DDL 派生 PostgreSQL 基线。
 
@@ -535,6 +1025,110 @@ def apply(db: "Database") -> dict:
                 cur.execute(stmt)
         _record(db, 5, "retrieval space projections")
         applied.append(5)
+
+    if _version(db) < 6:
+        for stmt in V6_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in _V6_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 6, "agent core: plans/evidence/claims/routing/packs/recipes/runs/alerts")
+        applied.append(6)
+
+    if _version(db) < 7:
+        for stmt in V7_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V7_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 7, "alert feedback (eval loop, no historical rewrite)")
+        applied.append(7)
+
+    if _version(db) < 8:
+        for table, column, ddl in V8_COLUMNS:
+            if column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _record(db, 8, "video camera/site/capture-time metadata")
+        applied.append(8)
+
+    if _version(db) < 9:
+        for stmt in V9_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V9_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 9, "edge sync conflicts (preserve both observations)")
+        applied.append(9)
+
+    if _version(db) < 10:
+        for stmt in V10_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V10_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 10, "extension registrations (metadata only)")
+        applied.append(10)
+
+    if _version(db) < 11:
+        for stmt in V11_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V11_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 11, "edge offline sync outbox")
+        applied.append(11)
+
+    if _version(db) < 12:
+        for table, column, ddl in V12_COLUMNS:
+            if column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _record(db, 12, "pack canary channel and rollout percent")
+        applied.append(12)
+
+    if _version(db) < 13:
+        for stmt in V13_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V13_COLUMNS:
+            if column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V13_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 13, "deep reasoning: temporal segments / memory summaries / negative findings")
+        applied.append(13)
+
+    if _version(db) < 14:
+        for stmt in V14_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V14_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 14, "recoverable reasoning events, answer snapshots, artifacts and feedback")
+        applied.append(14)
+
+    if _version(db) < 15:
+        for stmt in V15_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V15_COLUMNS:
+            if column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V15_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 15, "zone intrusion monitoring: zone presets + task params")
+        applied.append(15)
 
     return {
         "from": started or 1,

@@ -30,6 +30,7 @@ from ..models.player_package import (
     PackageBudget,
     PackageKeptFrames,
     PackageMeasurement,
+    PackagePerception,
     PackageVideo,
     PlayerPackage,
 )
@@ -100,6 +101,7 @@ def build(
     sweep=None,
     focus=None,
     measure=None,
+    perception_run=None,
     events: list[Event] | None = None,
     ledger=None,
     report=None,
@@ -113,7 +115,8 @@ def build(
     与"跑了但一起也没检出"（`events=[]`）是**两种不同的诚实状态**。
     """
     layers = _default_layers(
-        sweep=sweep, focus=focus, measure=measure, events=events, ledger=ledger, cfg=cfg
+        sweep=sweep, focus=focus, measure=measure, events=events, ledger=ledger, cfg=cfg,
+        perception_run=perception_run,
     )
     if layer_overrides:
         layers.update(layer_overrides)
@@ -138,6 +141,7 @@ def build(
     return PlayerPackage(
         scenario_pack=scenario_pack or (report.scenario_pack if report else ""),
         lang=lang,
+        annotation_space="source",
         video=PackageVideo.from_profile(profile, uri=video_uri),
         plan=plan,
         layers=layers,
@@ -147,6 +151,7 @@ def build(
         windows=list(sweep.windows) if sweep is not None else [],
         candidates=list(focus.candidates) if focus is not None else [],
         measurements=_measurements(measure, events or []),
+        perception=_perception_layer(perception_run),
         events=list(events or []),
         reportable_event_ids=[e.event_id for e in (events or []) if e.reportable],
         non_reportable_event_ids=[e.event_id for e in (events or []) if not e.reportable],
@@ -163,7 +168,7 @@ def write(out_dir: str | Path, package: PlayerPackage) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "player_package.json"
     path.write_text(
-        json.dumps(package.model_dump(mode="json"), ensure_ascii=False, indent=2),
+        json.dumps(package.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     return path
@@ -172,6 +177,64 @@ def write(out_dir: str | Path, package: PlayerPackage) -> Path:
 # ---------------------------------------------------------------------------
 # 内部
 # ---------------------------------------------------------------------------
+def _perception_layer(run) -> PackagePerception | None:
+    """把感知运行压成播放器需要的层；无感知运行返回 None（旧包兼容）。"""
+    if run is None:
+        return None
+    scene = getattr(run, "scene", None)
+    calibration = getattr(run, "calibration", None)
+    tracks = []
+    for trk in getattr(run, "tracks", []) or []:
+        tracks.append(
+            {
+                "track_id": trk.track_id,
+                "class": trk.class_name,
+                "t_start": trk.t_start,
+                "t_end": trk.t_end,
+                "state": trk.state.value,
+                "quality": trk.quality.model_dump(mode="json"),
+                "reid_count": trk.reid_count,
+                "previous_track_id": trk.previous_track_id,
+                "boxes": [
+                    {"t_s": f.t_s, "bbox": f.bbox, "score": f.score}
+                    for f in trk.frames
+                ],
+            }
+        )
+    measurements = []
+    for outcome in getattr(run, "outcomes", []) or []:
+        ev = outcome.decision.measurement
+        measurements.append(
+            {
+                "pair_track_ids": ev.pair_track_ids,
+                "method": ev.method,
+                "validity": ev.validity.value,
+                "invalid_reason": ev.invalid_reason.value if ev.invalid_reason else None,
+                "gap_min_px": ev.gap_min_px,
+                "gap_min_m": ev.gap_min_m,
+                "ttc_min_s": ev.ttc_min_s,
+                "post_impact_cue": [c.value for c in ev.post_impact_cue],
+                "impact_kind": getattr(ev, "impact_kind", ""),
+                "identity_distinct": ev.identity_distinct,
+                "track_coverage": ev.track_coverage,
+                "confidence": ev.confidence,
+                "decision": outcome.decision.state.value,
+                "t_start": outcome.t0,
+                "candidate_t_end": float(getattr(outcome.candidate, "t_end", 0.0)),
+            }
+        )
+    return PackagePerception(
+        scene=scene.model_dump(mode="json") if scene is not None else {},
+        calibration=(
+            calibration.model_dump(mode="json") if calibration is not None else {}
+        ),
+        tracks=tracks,
+        measurements=measurements,
+        model_refs=list(getattr(run, "model_refs", []) or []),
+        notes=list(getattr(run, "notes", []) or []),
+    )
+
+
 def _resample(series: SignalSeries, *, max_points: int) -> SignalSeries:
     """原始逐点序列 → 按显示上限重新采样（已经是包络的保持原样）。"""
     if series.downsampled or not series.values:
@@ -198,7 +261,9 @@ def _model_sweep_ran(sweep) -> bool:
     return bool(sweep.windows) or sweep.calls_made > 0 or sweep.cache_hits > 0
 
 
-def _default_layers(*, sweep, focus, measure, events, ledger, cfg) -> dict[str, LayerStatus]:
+def _default_layers(
+    *, sweep, focus, measure, events, ledger, cfg, perception_run=None
+) -> dict[str, LayerStatus]:
     """按"跑没跑 / 跑成什么样"推导七层状态——状态必须来自事实，不来自期望。"""
     layers: dict[str, LayerStatus] = {}
 
@@ -265,6 +330,25 @@ def _default_layers(*, sweep, focus, measure, events, ledger, cfg) -> dict[str, 
             note=(
                 f"{len(measure.decided)}/{len(measure.outcomes)} 个候选取得测量结论"
                 f"（本地计算，零 token，{measure.elapsed_s:.2f}s）"
+            ),
+        )
+
+    if perception_run is None:
+        layers["perception"] = LayerStatus(
+            state=LayerState.PENDING, note="感知层未执行（旧版测量框仍可显示）"
+        )
+    elif not getattr(perception_run, "available", False):
+        layers["perception"] = LayerStatus(
+            state=LayerState.FAILED,
+            note="感知模型不可用：" + "；".join(getattr(perception_run, "notes", []) or ["未知原因"]),
+        )
+    else:
+        layers["perception"] = LayerStatus(
+            state=LayerState.MEASURED,
+            note=(
+                f"{len(perception_run.tracks)} 条轨迹 / "
+                f"{len(perception_run.outcomes)} 组测量；"
+                f"场景 {getattr(getattr(perception_run, 'scene', None), 'route_id', 'unknown')}"
             ),
         )
 
@@ -346,8 +430,14 @@ def _measurements(measure, events: list[Event]) -> list[PackageMeasurement]:
                         [round(float(v), 1) for v in box]
                         for box in (getattr(bt, "boxes", []) or [])
                     ],
+                    space="source",
+                    track_id=getattr(bt, "track_id", None),
+                    class_name=getattr(bt, "class_name", "") or "",
+                    source=getattr(bt, "source", "") or "template",
+                    quality=getattr(bt, "quality", None),
                 )
             )
+        t_meas = float(getattr(o, "t0", cand.t_start) or cand.t_start)
         gap = dx = None
         if m is not None and fps > 0:
             if m.gap_series:
@@ -355,7 +445,7 @@ def _measurements(measure, events: list[Event]) -> list[PackageMeasurement]:
                     m.gap_series,
                     name="gap_px",
                     unit="px",
-                    t_start_s=cand.t_start,
+                    t_start_s=t_meas,
                     t_step_s=1.0 / fps,
                 )
             if m.dx_series:
@@ -363,7 +453,7 @@ def _measurements(measure, events: list[Event]) -> list[PackageMeasurement]:
                     m.dx_series,
                     name="dx_px",
                     unit="px",
-                    t_start_s=cand.t_start,
+                    t_start_s=t_meas,
                     t_step_s=1.0 / fps,
                 )
         out.append(
@@ -374,6 +464,7 @@ def _measurements(measure, events: list[Event]) -> list[PackageMeasurement]:
                 verdict=(m.verdict if m is not None else None),
                 impact_detected=bool(m.impact_detected) if m is not None else False,
                 gap_px_end=(m.gap_px_end if m is not None else None),
+                gap_px_min=(m.gap_px_min if m is not None else None),
                 confidence=(m.confidence if m is not None else 0.0),
                 available=m is not None,
                 measurement_fps=round(fps, 4),

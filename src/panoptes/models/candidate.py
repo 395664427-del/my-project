@@ -25,6 +25,7 @@ class CandidateSource(str, Enum):
 
     FREE_SIGNAL = "free_signal"
     MODEL_SWEEP = "model_sweep"
+    SECOND_PASS = "second_pass"
 
 
 class LadderLevel(str, Enum):
@@ -82,6 +83,14 @@ class GapTrigger(str, Enum):
     GAP_APPROACHING_ZERO = "gap_approaching_zero"
     """间隙趋零但未判定 → L3a + L4。"""
 
+    MOTION_SPIKE = "motion_spike"
+    """L0 强突变与模型窗口分歧（模型判无异常、帧差却有显著变化）→ L3a + L4。
+
+    小目标/背景里的事故在低分辨率滑窗里经常被前景人物吸走注意力，模型判"无异常"；
+    但零 token 的帧差已经标出了真实运动突变。此时不能由模型单方面否决，必须让
+    确定性测量对候选窗做收口（宪法 Principle I：测量优先于口供）。
+    """
+
     OVERLAP_AMBIGUITY = "overlap_ambiguity"
     """画面重叠歧义（教训 11）→ L3a → L3c + L4。"""
 
@@ -102,6 +111,7 @@ TRIGGER_TARGET: dict[GapTrigger, LadderLevel] = {
     GapTrigger.PARSE_FAILED: LadderLevel.L2,
     GapTrigger.ENTITY_UNCLEAR: LadderLevel.L2,
     GapTrigger.GAP_APPROACHING_ZERO: LadderLevel.L3A,
+    GapTrigger.MOTION_SPIKE: LadderLevel.L3A,
     GapTrigger.OVERLAP_AMBIGUITY: LadderLevel.L3C,
     GapTrigger.SMALL_TARGET_CROWDED: LadderLevel.L3C,
     GapTrigger.ARTIFACT_SUSPECTED: LadderLevel.L0,
@@ -175,6 +185,12 @@ class Candidate(BaseModel):
     target_level: LadderLevel | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     artifact_suspected: bool = False
+    motion_strength: float = Field(default=0.0, ge=0.0)
+    """候选窗内 L0 突变峰值（免费信号原始强度）。仅免费信号候选会填。
+
+    用途：P2 在模型判"无异常"时判断是否存在足以要求测量收口的运动证据，
+    避免背景/小目标事故被低分辨率滑窗单方面否决。
+    """
 
     @property
     def center_s(self) -> float:

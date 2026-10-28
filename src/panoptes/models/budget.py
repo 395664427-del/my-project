@@ -126,6 +126,19 @@ class BudgetLedger(BaseModel):
         )
 
     @property
+    def floor_note_en(self) -> str:
+        if not self.floor_applied:
+            return ""
+        return (
+            f"Short-clip budget floor applied: call budget {self.call_budget} "
+            f"(the per-minute rule would allow only "
+            f"{int(round(self.max_calls_per_minute * self.duration_minutes))}), "
+            f"token budget {self.token_budget}. Reason: the per-minute cap in design "
+            f"§4 and the reference run in §8 contradict each other for short clips; "
+            f"this floor is an explicit, configurable calibration."
+        )
+
+    @property
     def calls_left(self) -> int:
         return max(0, self.call_budget - self.calls)
 

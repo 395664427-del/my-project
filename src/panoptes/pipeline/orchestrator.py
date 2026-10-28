@@ -26,15 +26,16 @@ from ..llm.client import LLMClient
 from ..llm.credentials import CredentialError, get_gateway
 from ..media.probe import VideoProbeError
 from ..models.budget import DEGRADE_ORDER, BudgetLedger, DegradeStep
-from ..models.event import Event
+from ..models.event import Event, PerceptionSummary
 from ..models.evidence import MeasurementVerdict
 from ..models.profile import AnalysisPlan, VideoProfile
-from ..models.report import Report, RunStats
+from ..models.report import Report, ReportEventType, RunStats
 from ..prompts.registry import PromptRegistry, build_default_registry
 from ..scenario import loader as scenario_loader
 from ..scenario.schema import ScenarioPack
 from . import (
     agent_stage,
+    collision_evidence,
     p0_profile,
     p1_sweep,
     p2_focus,
@@ -42,6 +43,8 @@ from . import (
     p4_measure,
     p5_annotate,
     p6_report,
+    perception_artifact,
+    adjudicate,
 )
 from . import player_package, progress
 
@@ -68,6 +71,7 @@ class RunResult:
     exit_code: int = EXIT_OK
     error: str = ""
     agent: dict = field(default_factory=dict)
+    adjudications: list = field(default_factory=list)
 
 
 def _progress(cfg: RunConfig, stage: str, state: str, note: str = "", **extra) -> None:
@@ -88,7 +92,7 @@ def run_analysis(
     # 注入 client 的调用方（测试/自定义网关）自己控制模型行为；此时不额外发起
     # P2 agent 调用，避免测试或离线脚本意外打到真实网关。
     client_injected = client is not None
-    t_all = time.time()
+    t_all = time.perf_counter()
     notes: list[str] = []
     warnings: list[str] = []
     _progress(cfg, "start", "running")
@@ -100,6 +104,20 @@ def run_analysis(
     except Exception as exc:
         _progress(cfg, "end", "failed", str(exc))
         return RunResult(out_dir=Path(cfg.out_dir), exit_code=EXIT_USAGE, error=str(exc))
+
+    # hazard 场景（抛洒物/逆行）走小模型候选 + VLM 复核的快速链路，
+    # 不套用碰撞的 Gap/L4 语义。凭证不可用时仍然产出小模型候选报告，并如实标错。
+    if pack.analysis_mode == "hazard":
+        from .hazard_pipeline import run_hazard_analysis
+
+        if client is None:
+            try:
+                client = LLMClient(get_gateway(), cfg)
+            except CredentialError:
+                client = None
+        return run_hazard_analysis(
+            video_path, cfg, pack, client, count_frames=count_frames
+        )
 
     if client is None:
         try:
@@ -168,10 +186,10 @@ def run_analysis(
     _preflight_budget(plan, ledger, cfg, notes=notes, warnings=warnings)
 
     # ---- P1 ----
-    t0 = time.time()
+    t0 = time.perf_counter()
     _progress(cfg, "P1", "running")
     sweep = p1_sweep.run(video_path, profile, plan, cfg, pack, registry, client, cache, ledger)
-    stats.register_stage("P1", time.time() - t0)
+    stats.register_stage("P1", time.perf_counter() - t0)
     _progress(cfg, "P1", "done", f"{len(sweep.windows)} 个窗口",
               facts={
                   "windows": len(sweep.windows),
@@ -204,7 +222,7 @@ def run_analysis(
     _budget_checkpoint(ledger, cfg, at_stage="before_P2", notes=notes, warnings=warnings)
 
     # ---- P2 ----
-    t0 = time.time()
+    t0 = time.perf_counter()
     _progress(cfg, "P2", "running")
     decision_hook = None
     if (not client_injected
@@ -234,7 +252,7 @@ def run_analysis(
         "p2_run_id": focus.agent_run_id,
         "p2_error": focus.agent_error,
     }
-    stats.register_stage("P2", time.time() - t0)
+    stats.register_stage("P2", time.perf_counter() - t0)
     _progress(cfg, "P2", "done", f"升档 {len(focus.escalate)} 个",
               facts={
                   "candidates": len(focus.candidates),
@@ -258,7 +276,7 @@ def run_analysis(
 
     # ---- P3 ∥ P4 ----
     targets = focus.escalate
-    t0 = time.time()
+    t0 = time.perf_counter()
     _progress(cfg, "P3P4", "running", "连续校验与定量验证并行")
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_cont = pool.submit(
@@ -270,7 +288,7 @@ def run_analysis(
         )
         continuity = f_cont.result()
         measure = f_meas.result()
-    stats.register_stage("P3P4_parallel", time.time() - t0)
+    stats.register_stage("P3P4_parallel", time.perf_counter() - t0)
     _progress(cfg, "P3P4", "done", "",
               facts={
                   "escalated": len(targets),
@@ -285,40 +303,76 @@ def run_analysis(
         warnings.extend(measure.notes)
 
     # ---- P5 事件定型 ----
-    t0 = time.time()
+    t0 = time.perf_counter()
     _progress(cfg, "P5", "running")
     out_dir = Path(cfg.out_dir) / f"{profile.video_id}_{profile.n_frames}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     solid_inputs = _assemble_solid_inputs(focus, continuity, measure, sweep, plan, pack)
-    # 证据帧落盘：三元组的第一元必须是**可打开的文件**，否则人工复核者看不到判定依据
+    # 证据帧落盘：三元组的第一元必须是**可打开的文件**，否则人工复核者看不到判定依据。
+    # 有可靠接触时刻时用「起点 / 接触 / 终点」三帧：候选窗前补后区间变长，
+    # 中点可能落在碰撞后的静止画面；接触帧才是人工复核真正要看的那一帧。
     for item in solid_inputs:
         item.frames_for_evidence = p5_annotate.evidence_frames(
             video_path, out_dir, item.candidate.t_start, item.candidate.t_end,
             fps=profile.fps, duration_s=profile.duration_s,
+            focus_t=item.t_contact_est,
         )
     solidified = p5_annotate.solidify(solid_inputs, profile, pack, lang=cfg.lang)
     notes.extend(solidified.notes)
-    stats.register_stage("P5", time.time() - t0)
+    perception_path = perception_artifact.write(out_dir, profile, plan, measure)
+    if perception_path is not None:
+        notes.append(f"感知证据落盘：{perception_path.name}（完整轨迹/测量序列）")
+    elif getattr(measure, "perception", None) is not None:
+        notes.append("感知运行未产生可落盘场景（scene 缺失）——报告写“感知证据未提供”")
+
+    # ---- US5：top-K ROI 语义裁决（只补语义，不覆盖测量）----
+    adjudications = adjudicate.run(
+        video_path, out_dir, solidified.events, measure,
+        cfg=cfg, pack=pack, registry=registry, client=client, ledger=ledger,
+        profile=profile,
+    )
+    for item in adjudications:
+        if item.error:
+            warnings.append(f"{item.event_id} ROI 裁决降级：{item.error}")
+        else:
+            notes.append(
+                f"{item.event_id} ROI 裁决：{item.verdict or '—'}"
+                f"（置信度 {item.confidence:.2f}，{len(item.crops)} 张裁片）"
+            )
+    stats.register_stage("P5", time.perf_counter() - t0)
     _progress(cfg, "P5", "done", f"{len(solidified.events)} 起事件",
               facts={"events": len(solidified.events),
                      "reportable": len([e for e in solidified.events if e.reportable])})
 
     # ---- P5 渲染（标记为独立阶段，便于时延归因）----
-    t0 = time.time()
+    t0 = time.perf_counter()
     _progress(cfg, "P5_render", "running", "标注视频与 contact sheet")
     box_tracks = {}
     for o in measure.outcomes:
         for bt in o.boxes:
             box_tracks.setdefault(bt.role, []).append(bt)
+    # 实体描述与 L4 轨迹的 role 不同名时，框不能丢：按候选窗把轨迹挂到事件上，
+    # 标注视频用「测量目标 A/B」标注——只表示测间隙的对象，不猜哪个描述对应哪个目标。
+    tracks_by_window = {
+        (round(item.candidate.t_start, 2), round(item.candidate.t_end, 2)): list(item.boxes)
+        for item in solid_inputs
+    }
+    unbound_tracks = {}
+    for ev in solidified.events:
+        if any(getattr(en, "bbox_track", []) for en in ev.entities):
+            continue
+        tracks = tracks_by_window.get((round(ev.t_start, 2), round(ev.t_end, 2))) or []
+        if tracks:
+            unbound_tracks[ev.event_id] = tracks
     ann_ok, ann_notes = p5_annotate.render_annotated_video(
         video_path, out_dir / "video_annotated.mp4", solidified.events,
-        profile=profile, box_tracks=box_tracks,
+        profile=profile, box_tracks=box_tracks, unbound_tracks=unbound_tracks,
     )
     sheet_ok, sheet_notes = p5_annotate.render_contact_sheet(
         video_path, out_dir / "contact_sheet.jpg", solidified.events, profile=profile
     )
-    stats.register_stage("P5_render", time.time() - t0)
+    stats.register_stage("P5_render", time.perf_counter() - t0)
     _progress(cfg, "P5_render", "done" if (ann_ok and sheet_ok) else "failed",
               "" if (ann_ok and sheet_ok) else "；".join(ann_notes + sheet_notes),
               facts={"annotated": ann_ok, "contact_sheet": sheet_ok})
@@ -331,7 +385,7 @@ def run_analysis(
     warnings.extend(render_failures)
 
     # ---- P6 报告 ----
-    t0 = time.time()
+    t0 = time.perf_counter()
     _progress(cfg, "P6", "running", "报告与产物落盘")
     report = _build_report(
         profile, plan, solidified.events, ledger, sweep, measure, stats,
@@ -349,7 +403,6 @@ def run_analysis(
             events=solidified.events, notes=notes, warnings=warnings,
             exit_code=EXIT_REDLINE, error=str(exc),
         )
-    stats.register_stage("P6", time.time() - t0)
 
     # 重新渲一次（stats 已更新，报告里的耗时/成本才准确）
     report.stats = stats
@@ -360,6 +413,7 @@ def run_analysis(
     _write_outputs(
         out_dir, report, solidified.events, profile, plan, sweep, measure, ledger, cfg,
         focus=focus, video_path=video_path, agent=agent_info,
+        adjudications=adjudications,
     )
     (out_dir / "report.md").write_text(md, encoding="utf-8")
     (out_dir / "report.html").write_text(html, encoding="utf-8")
@@ -377,12 +431,36 @@ def run_analysis(
         except Exception as exc:  # noqa: BLE001 - 附加语言失败不应让主报告失败
             warnings.append(f"report.{alt_lang} 渲染失败：{type(exc).__name__}")
 
+    # P6 现在覆盖报告生成与全部产物落盘；端到端墙钟单独记录。
+    stats.register_stage("P6", time.perf_counter() - t0)
+    stats.end_to_end_s = round(time.perf_counter() - t_all, 3)
+    report.stats = stats
+    md = p6_report.render_markdown(report, lang=cfg.lang)
+    html = p6_report.render_html(md, lang=cfg.lang)
+    (out_dir / "report.md").write_text(md, encoding="utf-8")
+    (out_dir / "report.html").write_text(html, encoding="utf-8")
+    for alt_lang in ("zh", "en"):
+        try:
+            alt_md = p6_report.render_markdown(report, lang=alt_lang)
+            (out_dir / f"report.{alt_lang}.md").write_text(alt_md, encoding="utf-8")
+            (out_dir / f"report.{alt_lang}.html").write_text(
+                p6_report.render_html(alt_md, lang=alt_lang), encoding="utf-8")
+        except p6_report.RedlineViolation as exc:
+            warnings.append(f"report.{alt_lang} 未生成（措辞红线）：{exc}")
+        except Exception as exc:  # noqa: BLE001 - 附加语言失败不应让主报告失败
+            warnings.append(f"report.{alt_lang} 渲染失败：{type(exc).__name__}")
+    _write_outputs(
+        out_dir, report, solidified.events, profile, plan, sweep, measure, ledger, cfg,
+        focus=focus, video_path=video_path, agent=agent_info,
+        adjudications=adjudications,
+    )
+
     exit_code = EXIT_OK
     if render_failures:
         exit_code = EXIT_RENDER_PARTIAL
     if ledger.exhausted:
         exit_code = EXIT_BUDGET_EXHAUSTED
-    notes.append(f"总耗时 {time.time() - t_all:.1f}s")
+    notes.append(f"总耗时 {stats.end_to_end_s:.1f}s")
     _progress(cfg, "P6", "done", "报告与产物落盘",
               facts={
                   "report": True,
@@ -395,7 +473,7 @@ def run_analysis(
               facts={
                   "exit_code": exit_code,
                   "events": len(solidified.events),
-                  "elapsed_s": round(time.time() - t_all, 1),
+                  "elapsed_s": stats.end_to_end_s,
                   "calls": ledger.calls,
                   "cached": ledger.cached_windows,
                   "input_tokens": ledger.input_tokens,
@@ -405,7 +483,7 @@ def run_analysis(
     return RunResult(
         out_dir=out_dir, profile=profile, plan=plan, report=report,
         events=solidified.events, notes=notes, warnings=warnings, exit_code=exit_code,
-        agent=agent_info,
+        agent=agent_info, adjudications=adjudications,
     )
 
 
@@ -527,26 +605,80 @@ def _assemble_solid_inputs(
     for cand in focus.escalate:
         cont = continuity.case_for(cand)
         meas = measure.for_candidate(cand)
+        m = meas.measurement if meas is not None else None
         limitations: list[str] = []
+        contradictions = list(cont.contradictions) if cont else []
         if cont is not None and cont.parse_failed:
             limitations.append("P3 连续校验解析失败，未能取得全过程描述")
         if meas is not None and meas.measurement is None and measure.available:
             limitations.append("P4 定量测量未取得结论")
+
+        # 碰撞证据归集：窗口原话/连续描述/后果线索都算，不能只看 P4 跟踪的那两个目标。
+        collision = collision_evidence.assess_collision(
+            [
+                cand.dynamics or "",
+                (cont.biography if cont else ""),
+                (cont.model_quote if cont else ""),
+                *_overlapping_window_texts(sweep, cand),
+            ]
+        )
+        type_id = _infer_type_id(
+            cand, meas, cont, collision, gap_zero_tol=pack.measure_criteria.gap_zero_tol
+        )
+
         if (
-            meas is not None and meas.measurement is not None
-            and meas.measurement.verdict is MeasurementVerdict.NORMAL
+            m is not None and m.verdict is MeasurementVerdict.NORMAL
             and cont is not None and cont.verdict in ("contact", "near_miss")
         ):
-            limitations.append(
-                "P4 测量判为正常，但 P3 连续描述判定接触/险情——两者矛盾；"
-                "按测量优先，最高只以「险情（疑似）」登记，不升级为碰撞"
+            if type_id == "collision":
+                limitations.append(
+                    "P4 测量判为正常，但模型/窗口出现碰撞证据——"
+                    "已提升为「疑似碰撞」；被跟踪目标的间隙未归零，不能证明画面里没有碰撞"
+                )
+            else:
+                limitations.append(
+                    "P4 测量判为正常，但 P3 连续描述判定接触/险情——两者矛盾；"
+                    "按测量优先，最高只以「险情（疑似）」登记，不升级为碰撞"
+                )
+
+        if type_id == "collision" and (m is None or m.verdict is not MeasurementVerdict.COLLISION):
+            reasons = "；".join(collision.reasons[:3])[:240] or "模型/窗口出现碰撞线索"
+            l4 = (
+                "P4 没有可用测量"
+                if m is None
+                else (
+                    f"P4 verdict={m.verdict.value}，"
+                    f"冲击转折={'是' if m.impact_detected else '否'}，"
+                    f"终点间隙={'—' if m.gap_px_end is None else f'{m.gap_px_end:.1f}px'}"
+                )
             )
+            limitations.append(
+                f"碰撞类型由模型/窗口证据提升（{reasons}）；{l4}，"
+                f"未达到 collision 的「冲击+间隙归零」判据——按「疑似碰撞」登记，"
+                f"需人工复核接触部位"
+            )
+            if collision.contact and cont is not None and cont.verdict not in ("contact",):
+                contradictions.append(
+                    "窗口/后果描述出现碰撞线索，但连续描述未明确接触；两者并列，"
+                    "按碰撞线索优先登记为「疑似碰撞」，最终以人工复核为准"
+                )
+        elif type_id == "near_miss" and collision.contact:
+            limitations.append(
+                "模型/窗口出现接触表述，但未达到碰撞提升门槛（需强后果，或接触+冲击/骤停，"
+                "或至少两段独立接触原话）；按险情登记"
+            )
+
         inputs.append(
             p5_annotate.SolidifyInput(
                 candidate=cand,
-                measurement=(meas.measurement if meas else None),
+                measurement=m,
+                perception=_perception_summary(m, measure),
                 boxes=(meas.boxes if meas else []),
-                measurement_fps=float(plan.fps),
+                measurement_fps=float(
+                    (meas.measurement_fps if meas is not None else 0.0) or plan.fps
+                ),
+                measurement_t0=(meas.t0 if meas is not None else cand.t_start),
+                t_contact_est=(meas.t_contact_est if meas is not None else None),
                 gap_zero_tol=pack.measure_criteria.gap_zero_tol,
                 biography=(cont.biography if cont else ""),
                 model_quote=(cont.model_quote if cont else ""),
@@ -554,35 +686,99 @@ def _assemble_solid_inputs(
                     [cont.prompt_version] if cont and cont.prompt_version else []
                 ),
                 frames_for_evidence=[],
-                contradictions=(list(cont.contradictions) if cont else []),
+                contradictions=contradictions,
                 limitations=limitations,
                 entities_raw=(list(cont.entities) if cont else []),
-                source_type_id=_infer_type_id(cand, meas, cont),
+                source_type_id=type_id,
                 confidence=(cont.confidence if cont and cont.confidence is not None else cand.confidence),
             )
         )
     return inputs
 
 
-def _infer_type_id(cand, meas: p4_measure.MeasureOutcome | None,
-                   cont: p3_continuity.ContinuityCase | None = None) -> str:
-    """按测量结论决定事件类型（测量优先于模型口供，宪法 Principle I）。
+def _perception_summary(m, measure: p4_measure.MeasureResult) -> PerceptionSummary | None:
+    """事件摘要：只放路由/标定/有效性/track 引用，完整序列在 perception.json。"""
+    run = getattr(measure, "perception", None)
+    if m is None or run is None:
+        return None
+    # 旧模板链路的 Measurement.validity=unknown：它不能证明身份/覆盖，
+    # 不能伪装成“感知测量未完成”的摘要；报告改用 plan.scene_profile 展示场景。
+    if m.validity.value == "unknown":
+        return None
+    scene = getattr(run, "scene", None)
+    if scene is None:
+        return None
+    return PerceptionSummary(
+        scene_route_id=scene.route_id,
+        camera_mode=scene.camera_mode,
+        scene_type=scene.scene_type,
+        calibration_status=scene.calibration_status,
+        measurement_validity=m.validity,
+        invalid_reason=m.invalid_reason,
+        track_ids=list(m.track_ids),
+        gap_min_px=m.gap_px_min,
+        gap_min_m=m.metric_gap_min_m,
+        ttc_min_s=m.ttc_min_s,
+        post_impact_cue=list(m.post_impact_cue),
+        perception_ref="perception.json",
+    )
 
-    关键门禁：测量判为 `normal` 时**不构造事件**。以前把它映射成 `abnormal_stop`，
-    导致"P3 解析失败 + 间隙 202px + 无冲击"的 9s 片段仍被报成异常停车，
-    事件时间也只能退化成整个候选窗——这正是用户看到的"险情标错位置"。
-    模型单方面说有接触但测量说正常时，以测量为准；反过来，没有测量时只有 P3
-    明确给出 contact/near_miss 才允许以"险情"疑似登记，解析失败不得冒充事件。
+
+def _overlapping_window_texts(sweep: p1_sweep.SweepResult, cand) -> list[str]:
+    """取与候选区间重叠 ≥0.5s 的窗口原话（命中和未命中都取）。"""
+    out: list[str] = []
+    for win in sweep.windows:
+        overlap = min(float(win.t_end), float(cand.t_end)) - max(
+            float(win.t_start), float(cand.t_start)
+        )
+        if overlap >= 0.5 and win.text:
+            out.append(win.text)
+    return out
+
+
+def _infer_type_id(
+    cand,
+    meas: p4_measure.MeasureOutcome | None,
+    cont: p3_continuity.ContinuityCase | None = None,
+    collision: collision_evidence.CollisionEvidence | None = None,
+    *,
+    gap_zero_tol: float = 2.0,
+) -> str:
+    """按测量 + 碰撞证据决定事件类型（测量优先，但不把“没测到”说成“没发生”）。
+
+    - P4 判 collision → collision（唯一 confirmed 路径由 P5 测量门禁保证）；
+    - 模型/窗口出现强碰撞后果（气囊/引擎盖遮挡/侧翻）或“接触+冲击/骤停/多源接触”
+      → collision（P4 未收口时状态仍是 suspected，报告写“疑似碰撞”）；
+    - P4 判 near_miss 且无更强碰撞证据 → near_miss；
+    - P4 判 normal 时仍保留原门禁：只有 P3 明确 contact/near_miss 才出险情事件，
+      但若碰撞证据达到提升门槛，允许以“疑似碰撞”登记——L4 只测到两个目标，
+      不能代表整幅画面。
     """
-    if meas is not None and meas.measurement is not None:
-        v = meas.measurement.verdict
+    m = meas.measurement if meas is not None else None
+    impact = bool(getattr(m, "impact_detected", False))
+    gap_end = getattr(m, "gap_px_end", None)
+    gap_zero = bool(gap_end is not None and gap_end <= gap_zero_tol)
+    promote, _ = collision_evidence.supports_collision(
+        collision, impact=impact, gap_zero=gap_zero
+    )
+
+    if m is not None:
+        v = m.verdict
         if v is MeasurementVerdict.COLLISION:
             return "collision"
+        if promote:
+            return "collision"
+        if v is MeasurementVerdict.INVALID:
+            # 测量无效不是“没发生”，但也不能反过来把“没测到”写成“碰撞”。
+            # 只有碰撞证据达到提升门槛，或模型/连续描述明确 contact/suspected 时，
+            # 才按疑似碰撞登记；其余按险情/待复核登记。
+            verdict = getattr(cont, "verdict", None) if cont is not None else None
+            if promote or verdict in ("contact", "suspected"):
+                return "collision"
+            return "near_miss"
         if v is MeasurementVerdict.NEAR_MISS:
             return "near_miss"
         if v is MeasurementVerdict.NORMAL:
-            # 测量说正常：只有 P3 成功解析并明确说接触/险情时，才降级为"险情疑似"；
-            # P3 解析失败/判正常则不出事件（不再把整段候选窗冒充异常停车）。
             verdict = getattr(cont, "verdict", None) if cont is not None else None
             if (
                 cont is not None and not getattr(cont, "parse_failed", False)
@@ -592,9 +788,12 @@ def _infer_type_id(cand, meas: p4_measure.MeasureOutcome | None,
             return ""
         return ""
 
+    # 没有可用测量：强后果可以登记为“疑似碰撞”；仅 contact 仍按险情疑似，
+    # 避免把“模型单方面说接触”直接写成碰撞。
+    if promote and collision is not None and collision.strong:
+        return "collision"
     verdict = getattr(cont, "verdict", None) if cont is not None else None
     if verdict in ("contact", "near_miss"):
-        # 没有可用的定量测量：只能按险情疑似登记，绝不冒充碰撞
         return "near_miss"
     return ""
 
@@ -653,9 +852,63 @@ def _build_report(
         human_review_suggestions=p5_annotate.review_suggestions(events, lang=cfg.lang),
         stats=stats,
         scenario_pack=f"{pack.id}@{pack.version}",
+        checked_event_types=[
+            ReportEventType(id=e.id, name_zh=e.name_zh, name_en=e.name_en, label=e.label)
+            for e in pack.event_types
+        ],
         generated_at=datetime.now().isoformat(timespec="seconds"),
     )
     return report
+
+
+def _quality_gates(events: list[Event]) -> dict:
+    """可回归的质量门禁计数（US2/T046）。通过运行的 invalid/缺证据 confirmed 必须为 0。"""
+    confirmed = [e for e in events if e.state.value == "confirmed"]
+    invalid = [
+        e for e in confirmed
+        if e.evidence.measurement is not None
+        and e.evidence.measurement.validity.value == "invalid"
+    ]
+    no_cue = [
+        e for e in confirmed
+        if e.type.value in ("collision", "scratch")
+        and e.evidence.measurement is not None
+        and not e.evidence.measurement.post_impact_cue
+    ]
+    return {
+        "confirmed": len(confirmed),
+        "confirmed_with_invalid_measurement": len(invalid),
+        "confirmed_collision_without_post_cue": len(no_cue),
+        "measurement_invalid_events": sum(
+            1 for e in events
+            if e.evidence.measurement is not None
+            and e.evidence.measurement.validity.value == "invalid"
+        ),
+    }
+
+
+def _perception_runlog(measure: p4_measure.MeasureResult) -> dict:
+    """run_log 的感知块：路由/设备/模型/降级/二遍事实，旧运行没有该键。"""
+    run = getattr(measure, "perception", None)
+    if run is None:
+        return {"available": False, "note": "感知链路未运行（旧模板链路）"}
+    scene = getattr(run, "scene", None)
+    status = getattr(run, "status", None)
+    return {
+        "available": bool(getattr(run, "available", False)),
+        "elapsed_s": round(float(getattr(run, "elapsed_s", 0.0)), 3),
+        "device": getattr(status, "device", "unknown") if status else "unknown",
+        "engine": getattr(status, "engine", "none") if status else "none",
+        "model_id": getattr(status, "model_id", "") if status else "",
+        "model_version": getattr(status, "version", "") if status else "",
+        "scene": scene.model_dump(mode="json") if scene is not None else None,
+        "degraded": bool(getattr(scene, "degraded", True)) if scene is not None else True,
+        "model_refs": list(getattr(run, "model_refs", []) or []),
+        "tracks": len(getattr(run, "tracks", []) or []),
+        "measurements": len(getattr(run, "outcomes", []) or []),
+        "scene_cuts": int(getattr(run, "scene_cuts", 0) or 0),
+        "notes": list(getattr(run, "notes", []) or []),
+    }
 
 
 def _write_outputs(
@@ -672,13 +925,19 @@ def _write_outputs(
     focus: p2_focus.FocusResult | None = None,
     video_path: str = "",
     agent: dict | None = None,
+    adjudications: list | None = None,
 ) -> None:
     """落盘事件 JSON、运行记录与观影包。"""
+    from datetime import datetime
+
     events_payload = {
+        "schema_version": "3.0",
         "video_id": profile.video_id,
+        "run_id": f"{profile.video_id}_{profile.n_frames}",
+        "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "scenario_pack": report.scenario_pack,
         "lang": cfg.lang,
-        "events": [e.model_dump(mode="json") for e in events],
+        "events": [e.model_dump(mode="json", by_alias=True) for e in events],
     }
     (out_dir / "events.json").write_text(
         json.dumps(events_payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -705,8 +964,14 @@ def _write_outputs(
                 {"t_s": s.t_s, "frame_index": s.frame_index, "strength": s.strength}
                 for s in sorted(sweep.l0.spikes, key=lambda x: -x.strength)
             ],
+            "spike_audit": sweep.spike_audit,
         },
         "first_model_call_offset_s": sweep.first_call_offset_s,
+        "second_pass": {
+            "used": sweep.second_pass_used,
+            "windows": sweep.second_pass_windows,
+            "skipped": sweep.second_pass_skipped,
+        },
         "windows": [
             {
                 "t_start": w.t_start, "t_end": w.t_end, "kind": w.kind.value,
@@ -726,6 +991,15 @@ def _write_outputs(
                     "verdict": o.measurement.verdict.value if o.measurement else None,
                     "impact": o.measurement.impact_detected if o.measurement else None,
                     "gap_px_end": o.measurement.gap_px_end if o.measurement else None,
+                    "validity": (
+                        o.measurement.validity.value if o.measurement else "unknown"
+                    ),
+                    "invalid_reason": (
+                        o.measurement.invalid_reason.value
+                        if o.measurement and o.measurement.invalid_reason
+                        else None
+                    ),
+                    "track_ids": list(o.measurement.track_ids) if o.measurement else [],
                     "notes": o.notes,
                 }
                 for o in measure.outcomes
@@ -734,6 +1008,9 @@ def _write_outputs(
         "budget": ledger.summary(),
         "stats": report.stats.model_dump(mode="json"),
         "agent": agent or {},
+        "perception": _perception_runlog(measure),
+        "quality_gates": _quality_gates(events),
+        "adjudication": [item.payload() for item in (adjudications or [])],
     }
     (out_dir / "run_log.json").write_text(
         json.dumps(run_log, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -748,6 +1025,7 @@ def _write_outputs(
         sweep=sweep,
         focus=focus,
         measure=measure,
+        perception_run=getattr(measure, "perception", None),
         events=events,
         ledger=ledger,
         report=report,

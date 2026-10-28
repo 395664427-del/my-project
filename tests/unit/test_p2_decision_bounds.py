@@ -42,3 +42,74 @@ def test_near_miss_with_gap_trigger_must_escalate():
     assert allowed_decisions(
         parsed, [GapTrigger.GAP_APPROACHING_ZERO], LadderLevel.L3A) == ("escalate",)
     assert "near_miss" in allowed_decisions(parsed, [], None)
+
+
+def _normal_parsed():
+    return SimpleNamespace(
+        parse_failed=False, verdict="normal", confidence=0.9,
+        entities=[], artifact_suspected=False,
+    )
+
+
+def _spike_pack():
+    return SimpleNamespace(thresholds={"motion_escalate_min": 2.0, "low_confidence": 0.5})
+
+
+def _cfg():
+    return SimpleNamespace(strictness="standard")
+
+
+def test_motion_spike_blocks_model_veto():
+    """L0 标出显著运动、模型却判正常：必须升档测量，不能直接否决。"""
+    from panoptes.models.candidate import Candidate, CandidateSource
+    from panoptes.pipeline.p2_focus import _decide, evaluate_triggers
+
+    cand = Candidate(
+        t_start=2.5, t_end=7.5,
+        source=CandidateSource.FREE_SIGNAL,
+        motion_strength=2.56,
+    )
+    triggers = evaluate_triggers(
+        _normal_parsed(), pack=_spike_pack(), cfg=_cfg(), candidate=cand,
+    )
+    assert GapTrigger.MOTION_SPIKE in triggers
+    assert allowed_decisions(_normal_parsed(), triggers, LadderLevel.L3A) == ("escalate",)
+    assert _decide(_normal_parsed(), triggers) == "escalate"
+    assert decisive_trigger(triggers, LadderLevel.L3A) is GapTrigger.MOTION_SPIKE
+
+
+def test_weak_motion_or_model_candidate_does_not_block_rejection():
+    from panoptes.models.candidate import Candidate, CandidateSource
+    from panoptes.pipeline.p2_focus import evaluate_triggers
+
+    weak = Candidate(
+        t_start=2.5, t_end=7.5,
+        source=CandidateSource.FREE_SIGNAL,
+        motion_strength=1.2,
+    )
+    model = Candidate(
+        t_start=2.5, t_end=7.5,
+        source=CandidateSource.MODEL_SWEEP,
+        motion_strength=0.0,
+    )
+    for cand in (weak, model):
+        triggers = evaluate_triggers(
+            _normal_parsed(), pack=_spike_pack(), cfg=_cfg(), candidate=cand,
+        )
+        assert GapTrigger.MOTION_SPIKE not in triggers
+
+
+def test_second_pass_candidate_keeps_motion_evidence():
+    """长视频二遍回扫会把 source 改成 second_pass，但 L0 突变证据不能丢。"""
+    from panoptes.models.candidate import Candidate, CandidateSource
+    from panoptes.pipeline.p2_focus import evaluate_triggers
+
+    refined = Candidate(
+        t_start=2.5, t_end=7.5,
+        source=CandidateSource.SECOND_PASS,
+        motion_strength=2.56,
+    )
+    triggers = evaluate_triggers(
+        _normal_parsed(), pack=_spike_pack(), cfg=_cfg(), candidate=refined,
+    )
+    assert GapTrigger.MOTION_SPIKE in triggers

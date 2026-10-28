@@ -9,6 +9,10 @@ from .schema import ScenarioPack
 # 内置包注册表（extend, never rename：新包只增不改）
 _BUILTIN: dict[str, str] = {
     "traffic": "panoptes.scenario.packs.traffic:PACK",
+    "road_debris": "panoptes.scenario.packs.road_debris:PACK",
+    "wrong_way": "panoptes.scenario.packs.wrong_way:PACK",
+    "flow_stats": "panoptes.scenario.packs.flow_stats:PACK",
+    "zone_intrusion": "panoptes.scenario.packs.zone_intrusion:PACK",
 }
 
 
@@ -62,8 +66,13 @@ def register_builtin(name: str, target: str) -> None:
     _BUILTIN[name.strip().lower()] = target
 
 
+#: 展示顺序：碰撞包保持默认首位，新增 hazard 包排在其后（按字母序会改变默认包）。
+_ORDER = ("traffic", "road_debris", "wrong_way", "flow_stats", "zone_intrusion")
+
+
 def available() -> list[str]:
-    return sorted(_BUILTIN)
+    ordered = [name for name in _ORDER if name in _BUILTIN]
+    return ordered + sorted(set(_BUILTIN) - set(ordered))
 
 
 def apply_overrides(pack: ScenarioPack, overrides: dict | None) -> ScenarioPack:

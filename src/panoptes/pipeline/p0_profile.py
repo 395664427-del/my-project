@@ -26,6 +26,16 @@ def build(
     profile = probe(video_path, count_frames=count_frames)
     plan = make_plan(profile, cfg, pack)
 
+    # 008 场景路由：判定相机模式/场景类型，并加载标定（不调用模型）。
+    # 感知关闭时仍生成路由档案（报告需要如实写“场景/标定”），但不改后续链路。
+    plan.scene_profile = _route_scene(video_path, profile, cfg, pack)
+    if plan.scene_profile is not None:
+        plan.rationale += (
+            f"；场景路由 {plan.scene_profile.route_id}"
+            f"（{plan.scene_profile.camera_mode.value} / {plan.scene_profile.scene_type.value}，"
+            f"置信度 {plan.scene_profile.confidence:.2f}）"
+        )
+
     # 分辨率不足时提高放大倍数（设计文档 §4 P0）
     if profile.is_below_720p:
         plan.upscale_factor = min(3.0, 1280.0 / max(1, profile.width))
@@ -34,6 +44,61 @@ def build(
             f"聚焦阶段放大倍数提高到 {plan.upscale_factor:.1f}x"
         )
     return profile, plan
+
+
+def _route_scene(video_path: str, profile: VideoProfile, cfg: RunConfig, pack: ScenarioPack):
+    """场景路由 + 标定状态。
+
+    路由只做低分辨率运动统计（零 token）。任何失败都回退到场景包默认路由并写原因；
+    不得因为路由失败而中断分析（FR-003：明确降级，不是拒绝服务）。
+    """
+    try:
+        from ..perception import geometry, scene as scene_mod
+        from ..models.scene import CalibrationStatus
+
+        scene = scene_mod.route(
+            video_path, profile, pack,
+            camera_mode_override=getattr(cfg, "scene_route", None),
+        )
+        calibration = geometry.load_calibration(
+            getattr(cfg, "calibration_path", None), mode=scene.camera_mode
+        )
+        status = (
+            CalibrationStatus.VALID
+            if calibration.metric_valid
+            else (
+                CalibrationStatus.INVALID
+                if calibration.method == "ground_homography"
+                else CalibrationStatus.UNCALIBRATED
+            )
+        )
+        data = scene.model_dump()
+        data["calibration_status"] = status
+        if calibration.notes:
+            data["notes"] = list(data.get("notes") or []) + list(calibration.notes)
+        return type(scene).model_validate(data)
+    except Exception as exc:  # noqa: BLE001 - 路由失败必须降级，不阻断分析
+        from ..models.scene import CameraMode, SceneProfile, SceneSource, SceneType
+        from ..i18n import strings as i18n
+
+        default_route = pack.default_route() if pack.scene_routes else None
+        route_id = default_route.id if default_route else "pack_default"
+        camera = default_route.camera_mode if default_route else "unknown"
+        scene_type = default_route.scene_type if default_route else "unknown"
+        return SceneProfile(
+            route_id=route_id,
+            camera_mode=CameraMode(camera),
+            scene_type=SceneType(scene_type),
+            width=profile.width,
+            height=profile.height,
+            confidence=0.0,
+            degraded=True,
+            source=SceneSource.PACK_DEFAULT,
+            notes=[
+                i18n.t("perception.route_failed", "zh", err=f"{type(exc).__name__}: {exc}"),
+                f"回退到场景包默认路由 {route_id}（未独立核验）",
+            ],
+        )
 
 
 def make_plan(profile: VideoProfile, cfg: RunConfig, pack: ScenarioPack) -> AnalysisPlan:

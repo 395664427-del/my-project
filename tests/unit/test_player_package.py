@@ -452,13 +452,14 @@ def test_built_package_passes_schema_validation():
     assert m.gap_series.t_step_s == pytest.approx(1 / 25.0)
     assert m.box_tracks[0].box_at(4.0) == [10.0, 20.0, 30.0, 40.0]
     assert m.box_tracks[0].box_at(99.0) is None
+    assert m.box_tracks[0].space == "source", "播放器包必须声明源视频像素坐标"
     assert m.event_id == "evt_001"
 
     # 全黄信号层与对照层都被标为实测
     assert pkg.layer("l0").state is LayerState.MEASURED
     assert pkg.layer("control").state is LayerState.MEASURED
 
-    payload = json.loads(json.dumps(pkg.model_dump(mode="json"), ensure_ascii=False))
+    payload = json.loads(json.dumps(pkg.model_dump(mode="json", by_alias=True), ensure_ascii=False))
     jsonschema.validate(payload, contracts.player_package_schema())
 
     # 往返可重建（契约可被消费方独立实现）

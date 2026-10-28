@@ -8,8 +8,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
-from panoptes.platform.harness import REGISTRY, ROLE_TOOLS, TOOL_SPECS  # noqa: E402
-from panoptes.platform.harness.toolkit import build_skopos_tools  # noqa: E402
+from panoptes.agent.harness import REGISTRY, ROLE_TOOLS, TOOL_SPECS  # noqa: E402
+from panoptes.agent.harness.toolkit import build_skopos_tools  # noqa: E402
 
 
 def test_every_role_tool_is_declared_and_has_a_boundary():

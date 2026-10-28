@@ -68,6 +68,7 @@ def evaluate_triggers(
     pack: ScenarioPack,
     cfg: RunConfig,
     already_at: LadderLevel = LadderLevel.L2,
+    candidate: Candidate | None = None,
 ) -> list[GapTrigger]:
     """Gap 触发器判据（唯一来源）。
 
@@ -107,6 +108,15 @@ def evaluate_triggers(
     elif verdict == "near_miss":
         # 光凭模型无法区分"险情"与"轻微接触"，同样需要测量
         triggers.append(GapTrigger.GAP_APPROACHING_ZERO)
+
+    # 快慢信号分歧：L0 已标出显著运动突变，模型却判"无异常"。
+    # 背景目标/小目标在低分辨率滑窗里很容易被前景吸走注意力；这类否决必须由 L4 测量复核，
+    # 不能让模型单方面把真实碰撞丢进 reject（jilin 固定机位视频的实际漏检形态）。
+    # 只认 motion_strength（免费信号/二遍回扫来源才填）；模型滑窗候选恒为 0。
+    if candidate is not None and verdict in (None, "normal"):
+        min_motion = float(pack.thresholds.get("motion_escalate_min", 2.0))
+        if candidate.motion_strength >= min_motion:
+            triggers.append(GapTrigger.MOTION_SPIKE)
 
     # 用户声明高严格度：全线阈值收紧一档
     if cfg.strictness == "strict":
@@ -166,6 +176,9 @@ def allowed_decisions(parsed, triggers: list[GapTrigger],
     没有可用升档目标时凭空升级。集合之外的选择会被逐项回退并留痕。
     """
     if parsed is None or getattr(parsed, "parse_failed", False):
+        return ("escalate",)
+    # L0 与模型分歧：模型判"无异常"不能直接否决，必须先做 L4 测量。
+    if GapTrigger.MOTION_SPIKE in triggers:
         return ("escalate",)
     verdict = getattr(parsed, "verdict", None)
     if verdict in ("contact", "suspected"):
@@ -239,7 +252,7 @@ def run(
         if parsed is None or parsed.parse_failed:
             result.parse_failures += 1
 
-        triggers = evaluate_triggers(parsed, pack=pack, cfg=cfg)
+        triggers = evaluate_triggers(parsed, pack=pack, cfg=cfg, candidate=cand)
         target = _target_level(triggers, already_at=LadderLevel.L2)
         default = _decide(parsed, triggers)
         allowed = allowed_decisions(parsed, triggers, target)
@@ -354,6 +367,9 @@ def _decide(parsed, triggers: list[GapTrigger]) -> str:
     if parsed is None:
         return "escalate"  # 解析失败 → 不能当"无异常"，必须继续查
     if getattr(parsed, "parse_failed", False):
+        return "escalate"
+    # L0 强突变 + 模型判正常：这是信号分歧，不是"无异常"；交由测量收口。
+    if GapTrigger.MOTION_SPIKE in triggers:
         return "escalate"
     verdict = getattr(parsed, "verdict", None)
     if verdict == "contact":

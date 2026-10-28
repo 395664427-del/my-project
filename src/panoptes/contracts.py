@@ -52,6 +52,74 @@ def export_schemas(out_dir: str | Path = DEFAULT_OUT) -> dict[str, Path]:
     return {"player-package": path}
 
 
+# ---------------------------------------------------------------------------
+# 011 契约加载/校验（contracts/*.schema.json）
+# ---------------------------------------------------------------------------
+AGENT_CONTRACTS_DIR = Path("specs/011-agentic-video-platform/contracts")
+
+
+class ContractError(ValueError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(detail or code)
+
+
+def load_agent_schema(name: str, *, root: str | Path | None = None) -> dict:
+    """加载 011 契约 schema；`name` 可带或不带 `.schema.json`。"""
+    base = Path(root) if root else Path(__file__).resolve().parents[2] / AGENT_CONTRACTS_DIR
+    filename = name if name.endswith(".json") else f"{name}.schema.json"
+    path = base / filename
+    if not path.is_file():
+        raise ContractError("contract_not_found", str(path))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def validate_agent_contract(name: str, payload: dict, *,
+                            root: str | Path | None = None) -> dict:
+    import jsonschema
+
+    schema = load_agent_schema(name, root=root)
+    try:
+        jsonschema.Draft202012Validator.check_schema(schema)
+    except jsonschema.SchemaError as exc:
+        raise ContractError("contract_schema_invalid", str(exc)[:400]) from exc
+    validator = jsonschema.Draft202012Validator(schema)
+    errors = sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path))
+    if errors:
+        first = errors[0]
+        where = "/".join(str(p) for p in first.absolute_path) or "<root>"
+        raise ContractError(
+            "contract_invalid",
+            f"{name} at {where}: {first.message}",
+        )
+    return payload
+
+
+def localized_text_pairs(payload: object, *, path: str = "") -> list[tuple[str, dict]]:
+    """递归找出所有 `{zh,en}` 形状的字段；用于双语契约测试。"""
+    found: list[tuple[str, dict]] = []
+    if isinstance(payload, dict):
+        if set(payload) == {"zh", "en"}:
+            found.append((path, payload))
+            return found
+        for key, value in payload.items():
+            found.extend(localized_text_pairs(value, path=f"{path}/{key}" if path else str(key)))
+    elif isinstance(payload, list):
+        for index, value in enumerate(payload):
+            found.extend(localized_text_pairs(value, path=f"{path}[{index}]"))
+    return found
+
+
+def assert_bilingual(payload: object) -> None:
+    bad = [
+        path for path, pair in localized_text_pairs(payload)
+        if not str(pair.get("zh") or "").strip() or not str(pair.get("en") or "").strip()
+    ]
+    if bad:
+        raise ContractError("bilingual_missing", "缺翻字段：" + ", ".join(bad[:10]))
+
+
 def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m panoptes.contracts")
     ap.add_argument("--out", default=str(DEFAULT_OUT), help="输出目录")

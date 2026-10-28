@@ -163,7 +163,7 @@ def test_negated_contact_does_not_become_an_accident():
 
     assert "疑似交通事故" not in scene["overall"]
     assert "疑似碰撞" not in narr["qualitative"]
-    assert "疑似险情" in narr["qualitative"]
+    assert "险情" in narr["qualitative"] and "待复核" in narr["qualitative"]
 
 
 def test_markdown_report_contains_complete_narrative_sections():
@@ -182,7 +182,7 @@ def test_markdown_report_contains_complete_narrative_sections():
     for section in (
         "报告基本信息", "拍摄时间", "地点", "场景类型", "摄像头视角",
         "场景概述", "综合判断", "时间与地点", "场景描述",
-        "连续观察（P3）", "窗口观察（P2）", "周边情况",
+        "连续观察（全片时序复核）", "窗口观察（候选窗复核）", "周边情况",
         "定性分析", "定量分析", "原始判定理由",
     ):
         assert section in md, f"报告缺少叙述段落：{section}"

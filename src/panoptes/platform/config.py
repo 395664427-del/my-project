@@ -29,6 +29,13 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
 def repo_root() -> Path:
     """仓库根（`src/panoptes/platform/config.py` 往上四级）。"""
     return Path(__file__).resolve().parents[3]
@@ -68,6 +75,46 @@ class PlatformSettings:
     #: 0 = 不自动清理（保持现有行为）；正数 = 终态任务保留天数
     retention_days: int = field(default_factory=lambda: max(0, _env_int("PANOPTES_RETENTION_DAYS", 0)))
     video_retention_days: int = field(default_factory=lambda: max(0, _env_int("PANOPTES_VIDEO_RETENTION_DAYS", 0)))
+
+    # -- 检索（004）--
+    #: 默认开启；关闭时 /api/search 返回 503 search_unavailable，入口显示禁用原因。
+    retrieval_enabled: bool = field(default_factory=lambda: _env_bool("PANOPTES_RETRIEVAL_ENABLED", True))
+    #: auto = 配置了模型目录就用 SigLIP 2，否则如实降级到 stub；
+    #: stub = 确定性词法向量（P0/P1，非语义）；
+    #: siglip2 = SigLIP 2 ONNX（legacy 代际）；embeddinggemma2 = EmbeddingGemma 2。
+    #: 换型必须显式指定，不随配置推断——避免静默换模型后新旧向量混用。
+    retrieval_embedder: str = field(default_factory=lambda: os.environ.get("PANOPTES_RETRIEVAL_EMBEDDER", "auto").strip().lower())
+    #: 权重目录；可以指向外置盘（如 /Volumes/HIKSEMI/...）。不可用时构造失败并如实降级。
+    retrieval_model_dir: str = field(default_factory=lambda: os.environ.get("PANOPTES_RETRIEVAL_MODEL_DIR", "").strip())
+    #: auto = mps > cuda > cpu；显式指定用于复现与排障。
+    retrieval_model_device: str = field(default_factory=lambda: os.environ.get("PANOPTES_RETRIEVAL_MODEL_DEVICE", "auto").strip().lower())
+    #: 只允许 float32 / bfloat16：官方明确 fp16 会 NaN 或静默劣化（spec FR-037）。
+    retrieval_model_dtype: str = field(default_factory=lambda: os.environ.get("PANOPTES_RETRIEVAL_MODEL_DTYPE", "float32").strip().lower())
+    #: MRL 截断维度；768 主用，512/256 只用于粗召回，截断后由编码器重新归一化。
+    retrieval_mrl_dim: int = field(default_factory=lambda: _env_int("PANOPTES_RETRIEVAL_MRL_DIM", 768))
+    retrieval_top_k_max: int = field(default_factory=lambda: max(1, min(100, _env_int("PANOPTES_RETRIEVAL_TOP_K_MAX", 100))))
+    retrieval_strong_threshold: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float("PANOPTES_RETRIEVAL_STRONG_THRESHOLD", 0.62))))
+    retrieval_weak_threshold: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float("PANOPTES_RETRIEVAL_WEAK_THRESHOLD", 0.30))))
+    #: 视觉阈值 0 = 自动：用编码器 profile 里的校准值（没配就退回 SigLIP 的 legacy 值）。
+    #: 不同模型余弦分布差一个量级——SigLIP 文本→帧 0.08–0.20，EmbeddingGemma 2 在 0.5 上下；
+    #: 写死一个数必然在换型后要么全命中、要么全不命中。显式设 >0 才覆盖。
+    retrieval_visual_text_strong: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float("PANOPTES_RETRIEVAL_VISUAL_TEXT_STRONG", 0.0))))
+    retrieval_visual_text_weak: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float("PANOPTES_RETRIEVAL_VISUAL_TEXT_WEAK", 0.0))))
+    retrieval_visual_query_strong: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float("PANOPTES_RETRIEVAL_VISUAL_QUERY_STRONG", 0.0))))
+    retrieval_visual_query_weak: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float("PANOPTES_RETRIEVAL_VISUAL_QUERY_WEAK", 0.0))))
+    retrieval_freshness_s: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_RETRIEVAL_FRESHNESS_S", 60)))
+    #: 每次检索前最多补多少个历史任务（一次性；补过的任务有 outbox 行，不会重复补）。
+    retrieval_backfill_limit: int = field(default_factory=lambda: max(0, _env_int("PANOPTES_RETRIEVAL_BACKFILL_LIMIT", 100)))
+    #: 每次检索**同步处理**多少个 outbox 条目；剩余留给后续请求/后台，避免首搜被回填拖住。
+    retrieval_backfill_process_limit: int = field(default_factory=lambda: max(1, min(100, _env_int("PANOPTES_RETRIEVAL_BACKFILL_PROCESS_LIMIT", 8))))
+    #: 任意视频入库：抽样帧上限与每次查询视频的抽样帧上限。超过上限按时长均匀降采样。
+    retrieval_index_max_frames: int = field(default_factory=lambda: max(1, min(2000, _env_int("PANOPTES_RETRIEVAL_INDEX_MAX_FRAMES", 300))))
+    #: 单个分析任务最多索引多少张证据帧；防止事件很多的长视频把一次回填拖成几分钟。
+    retrieval_task_frame_max: int = field(default_factory=lambda: max(1, min(300, _env_int("PANOPTES_RETRIEVAL_TASK_FRAME_MAX", 60))))
+    retrieval_query_frames: int = field(default_factory=lambda: max(1, min(64, _env_int("PANOPTES_RETRIEVAL_QUERY_FRAMES", 16))))
+    retrieval_query_image_max_mb: int = field(default_factory=lambda: max(1, min(50, _env_int("PANOPTES_RETRIEVAL_QUERY_IMAGE_MAX_MB", 10))))
+    #: 一次视觉检索最多扫描的帧记录数；超过时按 video/time 过滤后截断，并在响应里说明。
+    retrieval_visual_scan_limit: int = field(default_factory=lambda: max(100, _env_int("PANOPTES_RETRIEVAL_VISUAL_SCAN_LIMIT", 20000)))
 
     # -- 执行模式：1 = 进程内 worker（开发）；0 = 独立 worker 进程（compose）--
     embedded_worker: bool = field(default_factory=lambda: _env_bool("PANOPTES_EMBEDDED_WORKER", True))
@@ -139,9 +186,105 @@ class PlatformSettings:
         "PANOPTES_AGENT_TIMEOUT_S", 40)))
     agent_concurrency: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_CONCURRENCY", 2)))
+    # -- 011 统一 Agent 核心 --
+    #: 单次 ReAct/Recipe 的工具调用上限（与墙钟共同构成预算）。
+    agent_max_tool_calls: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_MAX_TOOL_CALLS", 12)))
+    #: 计划确认令牌有效期；计划范围/成本哈希变化即失效。
+    agent_plan_ttl_s: int = field(default_factory=lambda: max(60, _env_int(
+        "PANOPTES_AGENT_PLAN_TTL_S", 900)))
+    #: 计划预览里“预计成本超过此值必须确认”的阈值（USD）。
+    agent_plan_confirm_over_usd: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_AGENT_PLAN_CONFIRM_OVER_USD", 0.0)))
+    #: A0/A1/A2 的时延目标只用于展示与基准，不改变执行逻辑。
+    agent_a0_p95_s: float = field(default_factory=lambda: max(0.1, _env_float(
+        "PANOPTES_AGENT_A0_P95_S", 10.0)))
+    agent_a1_p95_s: float = field(default_factory=lambda: max(0.1, _env_float(
+        "PANOPTES_AGENT_A1_P95_S", 10.0)))
+    agent_a2_p95_s: float = field(default_factory=lambda: max(0.1, _env_float(
+        "PANOPTES_AGENT_A2_P95_S", 30.0)))
+    agent_plan_preview_p95_s: float = field(default_factory=lambda: max(0.1, _env_float(
+        "PANOPTES_AGENT_PLAN_PREVIEW_P95_S", 5.0)))
+    #: balanced | cost | quality；路由必须记录候选与实际选择。
+    agent_routing_policy: str = field(default_factory=lambda: (
+        os.environ.get("PANOPTES_AGENT_ROUTING_POLICY", "balanced").strip().lower()
+        or "balanced"))
+    #: 部署形态：cloud | on_prem | hybrid | edge | air_gapped。
+    deployment_profile: str = field(default_factory=lambda: (
+        os.environ.get("PANOPTES_DEPLOYMENT_PROFILE", "on_prem").strip().lower()
+        or "on_prem"))
+    #: confirmed Claim 的最少独立证据数；领域包可声明单证据例外。
+    agent_evidence_min: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_EVIDENCE_MIN", 2)))
+    #: 注入意图/合成提示的历史消息条数上限（防止上下文无限增长）。
+    agent_context_messages: int = field(default_factory=lambda: max(1, min(64, _env_int(
+        "PANOPTES_AGENT_CONTEXT_MESSAGES", 16))))
+    # -- 011 开放接口（默认关闭；安装 interop extra 后由部署方显式开启）--
+    mcp_enabled: bool = field(default_factory=lambda: _env_bool("PANOPTES_MCP_ENABLED", False))
+    #: 逗号分隔的 MCP 工具 allowlist；空 = 只允许内置只读 + 已确认写工具。
+    mcp_tool_allowlist: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_MCP_TOOL_ALLOWLIST", "").strip())
+    a2a_enabled: bool = field(default_factory=lambda: _env_bool("PANOPTES_A2A_ENABLED", False))
+    #: A2A Agent Card 的公开基址；空 = 按请求 host 推导。
+    a2a_base_url: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_A2A_BASE_URL", "").strip())
     #: 默认校验模型网关 TLS 证书；仅在明确的自签名内网网关场景下才允许关闭。
     agent_verify_ssl: bool = field(default_factory=lambda: _env_bool(
         "PANOPTES_AGENT_VERIFY_SSL", True))
+    # -- 通用工具插件（时间/计算/搜索/抓取）--
+    #: 总开关；关闭后 agent 只剩平台只读工具（仍可用）。
+    agent_general_tools: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_GENERAL_TOOLS", True))
+    #: 联网搜索与抓取分开开关：离线/内网部署可以只留时间与计算。
+    agent_web_search: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_WEB_SEARCH", True))
+    agent_web_fetch: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_WEB_FETCH", True))
+    #: 单次搜索/抓取的网络超时与抓取上限；仍受 harness 总超时约束。
+    agent_web_timeout_s: int = field(default_factory=lambda: max(5, _env_int(
+        "PANOPTES_AGENT_WEB_TIMEOUT_S", 15)))
+    agent_web_max_chars: int = field(default_factory=lambda: max(500, _env_int(
+        "PANOPTES_AGENT_WEB_MAX_CHARS", 6000)))
+    #: 可选：只允许抓取这些域名后缀（逗号分隔）；空 = 任意公网域名（仍做私网检查）。
+    agent_web_allowed_hosts: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_AGENT_WEB_ALLOWED_HOSTS", "").strip())
+
+    # -- 012 深推理：预算上界（全部环境变量可调；默认值与 research.md D10 一致）--
+    #: 深推理总开关；关闭时显式降级为单轮观察，不静默假装“已推理”。
+    agent_deep_reasoning: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_DEEP_REASONING", True))
+    #: 取证轮数上限；每轮含 locate/observe/link/assess。
+    agent_reasoning_rounds: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_REASONING_ROUNDS", 3)))
+    #: 每轮最多细看几个候选窗口；超过时按打分截断，并在覆盖里声明未看。
+    agent_reasoning_windows_per_round: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_REASONING_WINDOWS_PER_ROUND", 3)))
+    #: 整次推理进入证据的帧数上限（标准档口径）。
+    agent_reasoning_max_frames: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_REASONING_MAX_FRAMES", 45)))
+    #: 视觉模型调用次数上限（一次调用可带多帧）。
+    agent_reasoning_max_vision_calls: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_REASONING_MAX_VISION_CALLS", 12)))
+    #: 输入 token 上限；SDK 不返回用量时保持“未知”，不把 0 当真实用量。
+    agent_reasoning_max_input_tokens: int = field(default_factory=lambda: max(1000, _env_int(
+        "PANOPTES_AGENT_REASONING_MAX_INPUT_TOKENS", 80000)))
+    #: 墙钟上限（秒）；到点后不再开始新一轮。
+    agent_reasoning_wall_s: float = field(default_factory=lambda: max(1.0, _env_float(
+        "PANOPTES_AGENT_REASONING_WALL_S", 300.0)))
+    #: 15–60 分钟视频允许的轮数；帧/调用上限不放大。
+    agent_reasoning_long_video_rounds: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_REASONING_LONG_VIDEO_ROUNDS", 4)))
+    #: 分段索引：扫描帧率、双阈值、段长边界（免费信号参数，改这些要重记版本）。
+    agent_segment_scan_fps: float = field(default_factory=lambda: max(0.1, _env_float(
+        "PANOPTES_AGENT_SEGMENT_SCAN_FPS", 2.0)))
+    agent_segment_threshold_high: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_AGENT_SEGMENT_THRESHOLD_HIGH", 0.18)))
+    agent_segment_threshold_low: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_AGENT_SEGMENT_THRESHOLD_LOW", 0.06)))
+    agent_segment_min_s: float = field(default_factory=lambda: max(0.5, _env_float(
+        "PANOPTES_AGENT_SEGMENT_MIN_S", 2.0)))
+    agent_segment_max_s: float = field(default_factory=lambda: max(5.0, _env_float(
+        "PANOPTES_AGENT_SEGMENT_MAX_S", 120.0)))
 
     # -- 引导管理员 --
     #: 用户名/口令默认值**仅用于本机首次引导**；生产部署必须用环境变量覆盖。

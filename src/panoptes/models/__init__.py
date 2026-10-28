@@ -21,26 +21,41 @@ from .candidate import (
     Window,
     WindowKind,
 )
-from .event import ConfirmationState, Event, EventLabel, EventType, Severity
+from .event import ConfirmationState, Event, EventLabel, EventType, PerceptionSummary, Severity
 from .evidence import (
     Entity,
     Evidence,
+    InvalidReason,
     Measurement,
+    MeasurementValidity,
     MeasurementVerdict,
+    PostImpactCue,
     anchor_deficiencies,
     is_anchored,
     register_anchor_terms,
 )
 from .profile import AnalysisPlan, VideoProfile
+from .scene import (
+    CalibrationStatus,
+    CameraMode,
+    DayNight,
+    LensType,
+    SceneProfile,
+    SceneSource,
+    SceneType,
+)
 from .report import REPORT_SECTIONS, Report, RunStats
 from .signal import FreeSignalResult, SpikeMoment
 
 __all__ = [
     "AnalysisPlan",
     "BudgetLedger",
+    "CalibrationStatus",
+    "CameraMode",
     "Candidate",
     "CandidateSource",
     "ConfirmationState",
+    "DayNight",
     "ControlWindowResult",
     "DEGRADE_ORDER",
     "DegradeEvent",
@@ -52,13 +67,21 @@ __all__ = [
     "Evidence",
     "FreeSignalResult",
     "GapTrigger",
+    "InvalidReason",
     "LADDER_ORDER",
     "LadderLevel",
+    "LensType",
     "Measurement",
+    "MeasurementValidity",
     "MeasurementVerdict",
+    "PerceptionSummary",
+    "PostImpactCue",
     "REPORT_SECTIONS",
     "Report",
     "RunStats",
+    "SceneProfile",
+    "SceneSource",
+    "SceneType",
     "Severity",
     "SpikeMoment",
     "TRIGGER_TARGET",

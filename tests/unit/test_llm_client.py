@@ -119,6 +119,20 @@ def test_thinking_probe_does_not_consume_retry_budget():
     assert "thinking" not in session.bodies[1]
 
 
+def test_zero_max_retries_still_makes_one_attempt():
+    """0 是“不重试”，不是“不调用”；否则 A2/intent 会被误报为模型失败。"""
+    client = LLMClient(Gateway(base_url="https://gw.invalid/v1", api_key="sk-test"),
+                       RunConfig(max_retries=0))
+    session = FakeSession([OK_REPLY])
+    client._session = session
+
+    result = client.call_text([{"role": "user", "content": "你好"}], model="deepseek-v4.1-flash")
+
+    assert result.ok and result.text == "红色"
+    assert len(session.bodies) == 1
+    assert result.attempts == 1
+
+
 def test_other_models_still_send_the_thinking_switch():
     client, session = make_client([OK_REPLY])
     client.call_vision(["AAAA"], "描述", model="deepseek-v4.1-flash")

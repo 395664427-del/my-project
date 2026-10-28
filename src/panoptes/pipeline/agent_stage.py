@@ -21,15 +21,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..agent.harness import (HarnessBudget, HarnessRequest, HarnessRuntime,
+                             JsonlRunLog, PolicyContext, RunRecord,
+                             new_run_id, now_iso)
+from ..agent.harness.specs import TOOL_SPECS
 from ..config import RunConfig
 from ..llm.calllog import log_call
 from ..llm.credentials import CredentialError, get_gateway, redact
 from ..models.budget import BudgetLedger
 from ..scenario.schema import ScenarioPack
-from ..platform.harness import (HarnessBudget, HarnessRequest, HarnessRuntime,
-                                JsonlRunLog, PolicyContext, RunRecord,
-                                new_run_id, now_iso)
-from ..platform.harness.specs import TOOL_SPECS
 
 
 @dataclass

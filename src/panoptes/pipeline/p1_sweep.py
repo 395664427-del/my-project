@@ -54,6 +54,11 @@ class SweepResult:
     calls_made: int = 0
     cache_hits: int = 0
     parse_failures: int = 0
+    second_pass_used: bool = False
+    second_pass_windows: int = 0
+    second_pass_skipped: str = ""
+    spike_audit: dict = field(default_factory=dict)
+    """L0 强突变覆盖率审计（覆盖前/修复后），写进 run_log 供回溯。"""
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -185,12 +190,39 @@ def run(
         result.first_call_offset_s = round(l0_ready_at - first_call_counter["at"], 3)
 
     # ---- ③ 两路信号合并成候选 ----
-    result.candidates = _build_candidates(l0, windows, plan.window_s)
+    result.candidates = _build_candidates(
+        l0, windows, plan.window_s,
+        max_localized=int(pack.thresholds.get("max_localized_candidates", 4)),
+        context_min_strength=float(pack.thresholds.get("motion_escalate_min", 2.0)),
+    )
+
+    # ---- 008 二遍回扫：长视频围绕候选提高采样率，局部重算突变峰 ----
+    if plan.two_pass and str(getattr(cfg, "second_pass", "auto") or "auto") != "off":
+        _second_pass(
+            video_path, profile, plan, result, cfg, pack,
+            max_windows=int(
+                getattr(getattr(pack, "perception", None), "second_pass_max_windows", 6)
+            ),
+        )
 
     # ---- ④ 强制对照窗 ----
     result.control = _calibrate_controls(
         video_path, profile, plan, cfg, pack, registry, client, cache, ledger, windows
     )
+
+    # ---- ⑤ 强突变覆盖不变量：修复后每个强 L0 突变都有候选 ----
+    result.candidates, result.spike_audit = _ensure_spike_coverage(
+        l0.spikes,
+        result.candidates,
+        window_s=plan.window_s,
+        min_strength=float(pack.thresholds.get("motion_escalate_min", 2.0)),
+    )
+    if result.spike_audit.get("repaired"):
+        result.notes.append(
+            "⚠️ L0 强突变覆盖补窗："
+            f"{result.spike_audit['uncovered_before_repair']} 个强突变未被候选覆盖，"
+            f"已补 {result.spike_audit['repaired']} 个 free 候选"
+        )
 
     result.notes.append(
         f"L0 免费信号耗时 {l0_seconds:.2f}s，覆盖 {l0.coverage_s:.1f}s"
@@ -209,12 +241,74 @@ def run(
     return result
 
 
+def _second_pass(
+    video_path: str,
+    profile: VideoProfile,
+    plan: AnalysisPlan,
+    result: SweepResult,
+    cfg: RunConfig,
+    pack: ScenarioPack,
+    *,
+    max_windows: int,
+) -> None:
+    """长视频二遍回扫：只对候选附近提高采样率，重新定位突变峰（零 token）。"""
+    if not result.candidates:
+        result.second_pass_skipped = "无候选可回扫"
+        return
+    if max_windows <= 0:
+        result.second_pass_skipped = "场景包关闭二遍回扫（max_windows=0）"
+        return
+    from ..media.frames import decode_frames
+    from ..signals import frame_diff
+
+    fps = min(30.0, max(plan.fps * 2.0, 15.0))
+    width = 480
+    used = 0
+    try:
+        for cand in sorted(result.candidates, key=lambda c: c.t_start)[:max_windows]:
+            span = max(1.0, cand.t_end - cand.t_start)
+            frames = decode_frames(
+                video_path, cand.t_start, span, fps=fps, width=width, gray=True
+            )
+            if len(frames) < 3:
+                continue
+            sig = frame_diff.analyze(
+                np.stack(frames), fps=fps, duration_s=span, top_n=1, nms_window_s=0.5
+            )
+            if not sig.spikes:
+                continue
+            peak = max(sig.spikes, key=lambda s: float(s.strength))
+            pad = plan.window_s / 2.0
+            lo = max(cand.t_start, round(peak.t_s + cand.t_start - pad, 3))
+            hi = min(cand.t_end, round(peak.t_s + cand.t_start + pad, 3))
+            if hi > lo + 0.5:
+                cand.t_start, cand.t_end = lo, hi
+                cand.source = CandidateSource.SECOND_PASS
+                used += 1
+        result.second_pass_used = used > 0
+        result.second_pass_windows = used
+        if used:
+            result.notes.append(
+                f"二遍回扫：{used} 个候选在 {fps:g}fps/{width}px 下重新定位突变峰（零 token）"
+            )
+        else:
+            result.second_pass_skipped = "候选窗内未找到更清晰的突变峰"
+    except Exception as exc:  # noqa: BLE001 - 二遍失败必须如实登记，不阻断主链路
+        result.second_pass_skipped = f"二遍回扫失败：{type(exc).__name__}"
+        result.notes.append(result.second_pass_skipped)
+
+
 #: 用 L0 突变收窄长候选所需的最小强度；低于它的突变可能只是噪声/光照变化。
 LOCALIZE_MIN_STRENGTH = 5.0
 
 
 def _build_candidates(
-    l0: FreeSignalResult, windows: list[Window], window_s: float
+    l0: FreeSignalResult,
+    windows: list[Window],
+    window_s: float,
+    *,
+    max_localized: int = 4,
+    context_min_strength: float = 2.0,
 ) -> list[Candidate]:
     """两路信号合并成候选，并按时间区间**去重合并**（FR-011）。
 
@@ -243,6 +337,7 @@ def _build_candidates(
                 t_end=round(s.t_s + window_s / 2, 3),
                 source=CandidateSource.FREE_SIGNAL,
                 dynamics="",  # 免费信号不做事件定性
+                motion_strength=float(getattr(s, "strength", 0.0) or 0.0),
             )
         )
     for w in windows:
@@ -264,27 +359,159 @@ def _build_candidates(
         return []
 
     # 免费信号只在模型没有覆盖的时段独立成候选；与模型候选重叠的直接丢弃，
-    # 避免它把两段模型命中连成一大段。
+    # 避免它把两段模型命中连成一大段。但 L0 突变强度必须转移给被保留的模型候选：
+    # 否则 P2 在模型改口"正常"时会丢失"L0 曾标出强突变"这条召回证据。
+    #
+    # 同时向前/向后补接近上下文：模型命中窗常从"模型看见异常"的那一秒开始，
+    # 撞击可能就在窗口起点之前（jilin：模型窗 5.0–12.0s，真实撞击 ~4.9s；窗口内
+    # 只剩两车停着，P4 看不到从分离到贴合的接近过程，真实碰撞被判成无效测量）。
+    # 只补与模型窗重叠的 L0 窗、每侧最多半个窗，避免把相隔较远的突变桥接成超长候选。
+    for mc in model_merged:
+        # 只吸收**附近**的 L0 强度。free_merged 可能把相距很远（>2.5s）的突变
+        # 合并成一个长窗；若直接取 fc.motion_strength，21s 的强突变会污染 8–13s
+        # 的模型候选，让 P2 用错误的时间点升级。上下文扩展同理，只认模型窗
+        # 前后各一个窗以内的强突变。
+        pad = window_s / 2.0
+        local_strength = max(
+            (
+                float(getattr(s, "strength", 0.0) or 0.0)
+                for s in l0.spikes
+                if mc.t_start - pad <= float(s.t_s) <= mc.t_end + pad
+            ),
+            default=0.0,
+        )
+        mc.motion_strength = max(mc.motion_strength, local_strength)
+        for fc in free_merged:
+            if not (fc.t_start <= mc.t_end and fc.t_end >= mc.t_start):
+                continue
+            # 只有"强"L0 突变才值得扩大上下文；弱突变（光照/树叶）扩窗
+            # 只会把相邻事件桥接在一起。且必须确实有强突变落在模型窗之外：
+            # 强突变全在窗内时，模型窗本身已经覆盖它，不需要外扩。
+            strong_context = [
+                s for s in l0.spikes
+                if float(getattr(s, "strength", 0.0) or 0.0)
+                >= context_min_strength
+                and mc.t_start - window_s <= float(s.t_s) <= mc.t_end + window_s
+            ]
+            if fc.t_start < mc.t_start and any(
+                float(s.t_s) <= mc.t_start + 1e-6 for s in strong_context
+            ):
+                lead = min(window_s / 2.0, mc.t_start - fc.t_start)
+                mc.t_start = round(max(0.0, mc.t_start - lead), 3)
+            if fc.t_end > mc.t_end and any(
+                float(s.t_s) >= mc.t_end - 1e-6 for s in strong_context
+            ):
+                tail = min(window_s / 2.0, fc.t_end - mc.t_end)
+                mc.t_end = round(mc.t_end + tail, 3)
     free_kept = [
         fc for fc in free_merged
         if not any(fc.t_start <= mc.t_end and fc.t_end >= mc.t_start for mc in model_merged)
     ]
     merged = sorted(model_merged + free_kept, key=lambda c: c.t_start)
 
-    # 长候选收窄：只在存在**强**突变时做，且只取最强的一个；弱突变不配当锚点。
+    # 长候选收窄：围绕**多个**强突变生成独立候选，而不是只留最强的一个。
+    # 只留最强会把同一段视频里的第二起事件丢掉（实测：摩托车碰撞在 1.7s，
+    # 后段另一起事件在 23s，旧逻辑只保留 23s，早期真实碰撞直接消失）。
+    out: list[Candidate] = []
     for cand in merged:
         span = cand.t_end - cand.t_start
         if span <= window_s * 2:
+            out.append(cand)
             continue
-        inside = [s for s in l0.spikes if cand.t_start <= s.t_s <= cand.t_end]
-        if not inside:
+        inside = sorted(
+            [s for s in l0.spikes if cand.t_start <= s.t_s <= cand.t_end],
+            key=lambda s: float(getattr(s, "strength", 0.0)),
+            reverse=True,
+        )
+        selected: list = []
+        for spike in inside:
+            if float(getattr(spike, "strength", 0.0)) < LOCALIZE_MIN_STRENGTH:
+                continue
+            if len(selected) >= max(1, max_localized):
+                break
+            if any(abs(spike.t_s - s.t_s) < window_s for s in selected):
+                continue
+            selected.append(spike)
+        if not selected:
+            out.append(cand)
             continue
-        anchor = max(inside, key=lambda s: float(getattr(s, "strength", 0.0)))
-        if float(getattr(anchor, "strength", 0.0)) < LOCALIZE_MIN_STRENGTH:
+        for spike in sorted(selected, key=lambda s: s.t_s):
+            out.append(
+                Candidate(
+                    t_start=max(cand.t_start, round(spike.t_s - window_s / 2, 3)),
+                    t_end=min(cand.t_end, round(spike.t_s + window_s / 2, 3)),
+                    source=cand.source,
+                    dynamics=cand.dynamics,
+                    confidence=cand.confidence,
+                    motion_strength=float(getattr(spike, "strength", 0.0) or 0.0),
+                )
+            )
+    # 收窄后可能产生时间相邻的候选：保留，但去掉完全重复的区间
+    seen: set[tuple[float, float]] = set()
+    unique: list[Candidate] = []
+    for cand in sorted(out, key=lambda c: c.t_start):
+        key = (round(cand.t_start, 2), round(cand.t_end, 2))
+        if key in seen:
             continue
-        cand.t_start = max(cand.t_start, round(anchor.t_s - window_s / 2, 3))
-        cand.t_end = min(cand.t_end, round(anchor.t_s + window_s / 2, 3))
-    return merged
+        seen.add(key)
+        unique.append(cand)
+    return unique
+
+
+def _ensure_spike_coverage(
+    spikes,
+    candidates: list[Candidate],
+    *,
+    window_s: float,
+    min_strength: float,
+) -> tuple[list[Candidate], dict]:
+    """不变量：每个**强** L0 突变都必须被至少一个候选窗覆盖。
+
+    P1 的候选合并/收窄逻辑再稳，也不能把"模型窗截掉了撞击前/后"这种漏检
+    留给运行时碰运气。合并后逐条检查；未被覆盖的强突变直接补一个以它居中的
+    free 候选，并把修复前后的覆盖率写进 run_log——这样下次漏检能从事后审计
+    直接看出"是 L0 没标出"还是"候选没覆盖"。
+    """
+    strong = [
+        s for s in spikes
+        if float(getattr(s, "strength", 0.0) or 0.0) >= float(min_strength)
+    ]
+    uncovered = [
+        s for s in strong
+        if not any(c.t_start <= float(s.t_s) <= c.t_end for c in candidates)
+    ]
+    out = list(candidates)
+    seen = {(round(c.t_start, 2), round(c.t_end, 2)) for c in out}
+    repaired = 0
+    for spike in uncovered:
+        t_s = float(spike.t_s)
+        lo = max(0.0, round(t_s - window_s / 2.0, 3))
+        hi = round(t_s + window_s / 2.0, 3)
+        key = (round(lo, 2), round(hi, 2))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(
+            Candidate(
+                t_start=lo,
+                t_end=hi,
+                source=CandidateSource.FREE_SIGNAL,
+                motion_strength=float(getattr(spike, "strength", 0.0) or 0.0),
+            )
+        )
+        repaired += 1
+    out.sort(key=lambda c: c.t_start)
+    audit = {
+        "strong_spikes": len(strong),
+        "uncovered_before_repair": len(uncovered),
+        "uncovered_times": [round(float(s.t_s), 3) for s in uncovered],
+        "repaired": repaired,
+        "coverage_before_repair": (
+            round(1.0 - len(uncovered) / len(strong), 3) if strong else 1.0
+        ),
+        "coverage_after_repair": 1.0,
+    }
+    return out, audit
 
 
 def _merge_group(raw: list[Candidate], gap_tol: float) -> list[Candidate]:
@@ -297,6 +524,7 @@ def _merge_group(raw: list[Candidate], gap_tol: float) -> list[Candidate]:
         last = merged[-1]
         if cand.t_start <= last.t_end + gap_tol:
             last.t_end = max(last.t_end, cand.t_end)
+            last.motion_strength = max(last.motion_strength, cand.motion_strength)
             if cand.source is CandidateSource.MODEL_SWEEP and not last.dynamics:
                 last.source = CandidateSource.MODEL_SWEEP
                 last.dynamics = cand.dynamics
@@ -388,7 +616,7 @@ def _calibrate_controls(
             # 星号在前两者里是语法、在界面里是原样可见的字符（实测在原型上就是这么露出来的）。
             control.positive_control_note = (
                 f"以初筛命中窗（{target.t_start:.1f}-{target.t_end:.1f}s）作为「代理阳性对照」"
-                f"（无外部真值时的替代，非真值对照），用 P2 审问配置复跑："
+                f"（无外部真值时的替代，非真值对照），用聚焦审问配置复跑："
                 + (
                     "复现命中 → 该档配置在本视频上有效"
                     if pc.window.verdict is True

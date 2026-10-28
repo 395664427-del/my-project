@@ -38,6 +38,7 @@ def measure_verdict(
     impact: bool,
     gap_px_end: float | None,
     gap_series=None,
+    gap_px_min: float | None = None,
     gap_zero_tol: float = 2.0,
     shrink_ratio: float = 0.5,
 ) -> MeasurementVerdict:
@@ -48,6 +49,8 @@ def measure_verdict(
         gap_px_end: 终点间隙（像素）；`None` 表示间隙未测到（退化）。
             传 `nan` 与 `None` 同义（防御性处理：nan 不参与比较）。
         gap_series: 间隙-时间曲线（像素），用于"急剧缩小"判定；可为 `None`。
+        gap_px_min: 全程最小间隙；碰撞后两车分开时，终点间隙会重新变大，
+            必须用最小间隙收口。未提供时回退到 `gap_px_end`（旧行为）。
         gap_zero_tol: 归零容差（像素）。1-2px 是"亚像素抖动 + 抗锯齿边缘"的量级：
             比它更小会把真实接触判成未接触，更大则会把"贴到只剩一条缝"写成碰撞。
         shrink_ratio: "急剧缩小"的相对幅度门槛（默认 0.5，即缩掉一半以上）。
@@ -77,7 +80,18 @@ def measure_verdict(
         if arr.size:
             gap = arr
 
-    gap_zeroed = end is not None and end <= gap_zero_tol
+    min_gap: float | None = None
+    if gap_px_min is not None:
+        try:
+            value = float(gap_px_min)
+        except (TypeError, ValueError):
+            value = float("nan")
+        if math.isfinite(value):
+            min_gap = value
+    if min_gap is not None:
+        gap_zeroed = min_gap <= gap_zero_tol
+    else:
+        gap_zeroed = end is not None and end <= gap_zero_tol
 
     if impact:
         return (

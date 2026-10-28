@@ -71,3 +71,39 @@ class SearchRequest(BaseModel):
     @classmethod
     def _text(cls, value: str) -> str:
         return str(value or "").strip()
+
+
+#: 时间范围在本仓库里出现过两种键名：意图槽位用 `start_s/end_s`（与 Observation
+#: 契约一致），检索过滤用 `start/end`（004 契约）。两边直接互传时，**同名键缺失
+#: 会被当成“没有过滤条件”静默放过**——查询看起来成功，实际扫了全库。
+#: 这里做一次显式归一；两种都缺时抛错，让调用方返回 `invalid_input`。
+TIME_RANGE_KEYS = ("start_s", "end_s", "start", "end")
+
+
+def normalize_time_range(value: Any) -> dict | None:
+    """把 `start_s/end_s` 或 `start/end` 归一成两者齐全的字典。
+
+    Raises:
+        ValueError: 不是字典，或四个键一个都没有（不能静默不过滤）。
+    """
+    if value is None or value == {}:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("time_range must be an object")
+    start = value.get("start_s", value.get("start"))
+    end = value.get("end_s", value.get("end"))
+    if start is None and end is None:
+        if any(key in value for key in TIME_RANGE_KEYS):
+            # 出现键但值为 null：理解为“不设边界”，而不是脏数据。
+            return None
+        raise ValueError("time_range requires start_s/end_s or start/end")
+    try:
+        start_f = float(start) if start is not None else None
+        end_f = float(end) if end is not None else None
+    except (TypeError, ValueError):
+        raise ValueError("time_range expects numeric seconds") from None
+    if start_f is not None and start_f < 0:
+        raise ValueError("time_range start must be >= 0")
+    if end_f is not None and start_f is not None and end_f < start_f:
+        raise ValueError("time_range end must be >= start")
+    return {"start_s": start_f, "end_s": end_f, "start": start_f, "end": end_f}

@@ -34,10 +34,12 @@ from .report import RunStats
 from .signal import SignalSeries, SpikeMoment
 
 #: 观影包契约版本（字段增删改必须同步 bump，并更新 contracts/player-package.schema.json）
-PACKAGE_VERSION = "1.0"
+PACKAGE_VERSION = "1.1"
 
 #: 层键的固定顺序（界面按此顺序显示状态徽章；缺键＝该层未参与本次运行）
-LAYER_KEYS: list[str] = ["l0", "sweep", "focus", "measure", "events", "control", "budget"]
+LAYER_KEYS: list[str] = [
+    "l0", "sweep", "focus", "measure", "perception", "events", "control", "budget",
+]
 
 
 class LayerState(str, Enum):
@@ -135,13 +137,28 @@ class PackageBoxTrack(BaseModel):
     （FR-024：帧上叠加信息与播放器一致）。
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     role: str
     t0_s: float = Field(ge=0.0, description="第 0 个框的绝对时刻")
     fps: float = Field(gt=0.0)
     boxes: list[list[float]] = Field(default_factory=list)
     """`[[x, y, w, h], ...]` 逐帧，单位为源视频像素。"""
+
+    # ---- 008 感知轨迹字段（加法；旧测量框缺省为空）----
+    track_id: int | None = Field(default=None, ge=1)
+    class_name: str = Field(default="", alias="class")
+    source: str = ""
+    """detector | template | fallback；界面据此标注“检测框/旧版测量框”。"""
+    quality: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    space: str = Field(
+        default="measurement",
+        description=(
+            "坐标空间：source = 源视频像素（可直接绘制）；"
+            "measurement/缺省 = 测量工作帧坐标，不得直接叠加到原视频"
+        ),
+    )
 
     @property
     def t_end_s(self) -> float:
@@ -172,6 +189,7 @@ class PackageMeasurement(BaseModel):
 
     impact_detected: bool = False
     gap_px_end: float | None = None
+    gap_px_min: float | None = None
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     available: bool = True
     """False = 本次测量失败/模块不可用（事件因此保持"疑似"），不是"测量结论为正常"。"""
@@ -220,6 +238,24 @@ class PackageBudget(BaseModel):
         return max(0, self.calls_budget - self.calls)
 
 
+class PackagePerception(BaseModel):
+    """感知层（v1.1 加法）：场景/标定/轨迹/测量/模型引用。
+
+    字段形状与 `perception.json` 对齐；播放器只需要每轨的框与质量，完整序列仍在
+    `perception.json`。用 dict 承载是为了让旧前端忽略未知字段、新前端按需读取，
+    避免每加一个感知字段就触发一次观影包契约破坏性变更。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    scene: dict = Field(default_factory=dict)
+    calibration: dict = Field(default_factory=dict)
+    tracks: list[dict] = Field(default_factory=list)
+    measurements: list[dict] = Field(default_factory=list)
+    model_refs: list[dict] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 class PlayerPackage(BaseModel):
     """观影包根对象（契约见 specs/001-pipeline-engine/contracts/player-package.schema.json）。
 
@@ -236,6 +272,13 @@ class PlayerPackage(BaseModel):
     )
     scenario_pack: str = ""
     lang: str = "zh"
+    annotation_space: str = Field(
+        default="measurement",
+        description=(
+            "事件实体框的坐标空间：source = 源视频像素；"
+            "measurement/缺省 = 旧产物的 640px 小模型工作帧坐标（前端需换算）"
+        ),
+    )
 
     video: PackageVideo
     plan: AnalysisPlan
@@ -248,6 +291,8 @@ class PlayerPackage(BaseModel):
     windows: list[Window] = Field(default_factory=list)
     candidates: list[Candidate] = Field(default_factory=list)
     measurements: list[PackageMeasurement] = Field(default_factory=list)
+    perception: PackagePerception | None = None
+    """008 感知层；旧包/未跑感知时为 None，界面显示“待执行/旧版测量”。"""
     events: list[Event] = Field(default_factory=list)
 
     reportable_event_ids: list[str] = Field(default_factory=list)
