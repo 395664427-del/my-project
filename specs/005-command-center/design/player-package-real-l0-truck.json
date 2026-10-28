@@ -1,5 +1,5 @@
 {
-  "package_version": "1.0",
+  "package_version": "1.1",
   "generated_at": "2026-10-20T01:13:43",
   "scenario_pack": "traffic@1.0",
   "lang": "zh",
@@ -53,6 +53,10 @@
     "measure": {
       "state": "pending",
       "note": "定量测量未执行"
+    },
+    "perception": {
+      "state": "pending",
+      "note": "感知层未执行（设计留痕为旧版测量）"
     },
     "events": {
       "state": "pending",
