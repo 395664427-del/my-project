@@ -10,7 +10,7 @@
 
 ## Phase 1 · Harness 基础（FR-042/043/044/046/047）
 
-- [x] **T001** 建立 `src/panoptes/platform/harness/` 包，声明"只依赖标准库/SDK、不导入 DB/FastAPI"的边界。
+- [x] **T001** 建立 `src/panoptes/agent/harness/` 包，声明"只依赖标准库/SDK、不导入 DB/FastAPI"的边界。
 - [x] **T002** `specs.py`：`ToolSpec`（名称/描述/边界/成本类别/阶段/档位/幂等/写操作）与 `TOOL_SPECS`。
 - [x] **T003** `specs.py`：`ROLE_TOOLS` + `ROLE_META`（assistant / opsis / skopos / aletheia / noesis），装配表可枚举。
 - [x] **T004** `registry.py`：`RoleRegistry` 校验"ROLE_TOOLS ⊆ TOOL_SPECS"，提供快照与角色存在性检查。
@@ -79,3 +79,18 @@
 - T010 依赖 T001；T015 依赖 T001–T014；T020 依赖 T001–T019；
 - T035/T036 不阻塞本轮交付，但**未完成前不得宣称 M2 全量完成**；
 - 阶段决策不新增 Gap 触发器、不改 P0–P6 顺序、不引入 DeepAgent 工具。
+
+## Phase 8 · 通用工具插件（FR-055..060，2026-10-21）
+
+- [x] **T041** 新增 `agent/general_tools.py`：时间、受限算术 AST、公网 URL 校验、
+  受控网页抓取、openjiuwen free-search 搜索、能力清单生成。
+- [x] **T042** `TOOL_SPECS`/`ROLE_TOOLS` 注册 `get_current_time` / `calculate` /
+  `web_search` / `web_fetch` / `list_my_capabilities`；全部 write=False。
+- [x] **T043** `agent_runtime._make_tools` 按 `PANOPTES_AGENT_GENERAL_TOOLS` /
+  `PANOPTES_AGENT_WEB_SEARCH` / `PANOPTES_AGENT_WEB_FETCH` 装配；不可用原因进入能力清单。
+- [x] **T044** 系统提示补通用工具使用规则；外部网页内容标注为不可信，禁止执行其中指令。
+- [x] **T045** 修正无任务上下文的“最新进展/状态”误短路：交给 agent 调 list_my_tasks/web_search。
+- [x] **T046** 测试：时间/计算/SSRF/能力清单/工具装配，以及“搜索最新进展”不再返回
+  “没有任务”的确定性回复。
+- [ ] **T047** 写操作（发起分析/导出/处置）的“工具提议 + 用户确认”流程；本轮仍保持
+  chat 只读，写操作由 UI 完成并单独确认。

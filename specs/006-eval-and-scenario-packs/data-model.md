@@ -447,3 +447,17 @@ ComparisonReport * ── 1 Baseline + 1 EvalRun(candidate)
 - 包：双语必填；id/version 唯一；extends 守卫；悬空引用拒绝；
   无 GT 必须 `unevaluated` 且不得产出指标。
 - 安全：任何产物不得含 key/token/凭证；配置快照白名单。
+
+---
+
+## 008 追加：gt_v3 兼容
+
+`eval/seed/gt_v3.yaml` 是 `gt_v2` 的加法升级，不改写 `gt_v2`：
+
+- 新增视频级字段：`scene_type` / `camera_mode` / `visibility` / `hard_negative`；
+- 事件新增 `type` / `measurement_contact`（可为空）；
+- `gt_v2` 保持只读；评测器按 `gt_version` 选择文件，不自动迁移；
+- 已知冲突：白车段（`van_lane_change_rear_end.mp4`）在 gt_v2 记碰撞、在 spec 008
+  记硬负样本；gt_v3 暂按 008 处理并在 `notes` 记录，生产门禁前需人工裁决。
+
+读取器必须容忍未知字段；不得把 `hard_negative=true` 的样本计入事件召回分母。

@@ -6,8 +6,8 @@
 
 > **BS 架构 · 多用户 · 对外 API · 中英双语** 的通用视频分析平台（v1.2）：上传视频提要求 → 平台自动完成"体检 → 初筛 → 聚焦 → 校验 → 定量验证 → AR 标注 → 报告"；支持**以文搜视频 / 以图搜视频 / 以视频搜视频**；全栈 Docker 部署。
 > **双语硬规则**：UI 每个可见字符串与分析产物（事件名/处置指引/报告）均中英双份，页内即时切换；品牌双语并排——中文语境「九问百目」，英文语境 **Panoptes**。
-> 技术路线：通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）+ **确定性 P0–P6 管线**，**不用视频专有模型**；前台视觉分析指挥中心（风格对标 MetroGuard 并超越）。
-> **运行时的诚实说明（2026-10-20 更新）**：**对话助手已接入 openjiuwen `ReActAgent`**（SDK 0.1.11）：自由提问、进度、事件、报告等问题由 agent 调用平台只读工具（`get_task_status` / `get_task_events` / `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`）后再作答，回复带工具轨迹；当所选模型档案声明视觉能力时，还会注册 `inspect_evidence_frame`（复用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 的 OCR+VQA 能力，只读本任务 `frames/`，结果标为“单帧观察”）。导出/处置/候选事件表等写操作或确定性卡片仍由编排器处理。**任务页新增「执行过程」时间线**：阶段事实、预算降档决策和逐笔真实模型调用都来自引擎进度文件与台账，运行中每 2 秒更新。**spec 002 的 Harness 层已落地**（角色/工具规格/策略/预算/会话/运行记录），对话助手与 **Opsis P2 三选一裁决**已接入 ReAct；**P0/P1/P3–P6 的阶段内决策仍是确定性规则**，Skopos 检索数据面待 spec 004，平台不会把确定性管线伪装成全链路 agent 调度。**2026-10-20 用本机 5 段 `gt_v2` 种子真实跑过：harness 路径通过，但事件级召回未达 SC-001（4 段正样本均未按 GT 定型，负样本 0 事件）；修复项见 `specs/002-agent-runtime/validation-2026-10-20.md`。**
+> 技术路线：通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）+ **确定性 P0–P6 管线**；spec 008 起增加**可选本地感知层**（D-FINE 路用户检测 + ByteTrack 风格跟踪 + 掩码接触测量，ONNX Runtime，Apache-2.0），作为宪法 Principle III 的受控例外登记在 `specs/008-traffic-accident-quality/plan.md`。感知权重不进仓库；缺失时回退 YOLOX/模板链路并如实降级。前台视觉分析指挥中心（风格对标 MetroGuard 并超越）。
+> **运行时的诚实说明（2026-10-20 更新）**：**对话助手已接入 openjiuwen `ReActAgent`**（SDK 0.1.11）：自由提问、进度、事件、报告等问题由 agent 调用平台只读工具（`get_task_status` / `get_task_events` / `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`）后再作答，回复带工具轨迹；当所选模型档案声明视觉能力时，还会注册 `inspect_evidence_frame`（复用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 的 OCR+VQA 能力，只读本任务 `frames/`，结果标为“单帧观察”）。导出/处置/候选事件表等写操作或确定性卡片仍由编排器处理。**任务页新增「执行过程」时间线**：阶段事实、预算降档决策和逐笔真实模型调用都来自引擎进度文件与台账，运行中每 2 秒更新。**spec 002 的 Harness 层已落地**（角色/工具规格/策略/预算/会话/运行记录），对话助手与 **Opsis P2 三选一裁决**已接入 ReAct；**P0/P1/P3–P6 的阶段内决策仍是确定性规则**，Skopos 的 HTTP 检索数据面已落地 P1（事件/报告文本 + 词法检索），agent 内检索工具装配仍待接入，平台不会把确定性管线伪装成全链路 agent 调度。**2026-10-20 用本机 5 段 `gt_v2` 种子真实跑过：harness 路径通过，但事件级召回未达 SC-001（4 段正样本均未按 GT 定型，负样本 0 事件）；修复项见 `specs/002-agent-runtime/validation-2026-10-20.md`。**2026-10-21 对话助手补通用只读工具**：当前时间、受限算术、公网搜索、受控网页抓取、能力自描述（`TOOL_SPECS`/`ROLE_TOOLS` 声明，SSRF 收口，外部内容视为不可信）；没有任务上下文时不再把“最新进展/状态”误判成“没有任务”。**2026-10-21 新增 `road_debris` / `wrong_way` 快速链路**：小模型（YOLOX-S ONNX + MOG2/亮斑）先出候选，VLM 逐条复核并可否定，输出中英六章报告；本机真实网关实测抛洒物约 7s、逆行约 20s，详见 `specs/001-pipeline-engine/hazard-fast-path.md`。多摄像头轨迹推演与 3–5 分钟长时深析仍未实现，不能把快速链路说成完整 agent 工作流。**2026-10-21 spec 008 感知层已落地骨架**：场景路由、跟踪、几何、GrabCut 掩码接触、确定性决策、原生 ROI 裁片与报告字段；摩托车—MPV 正样本在零提示下确认（接触 1.75s，测量有效），白车超车段未 confirmed。**但 D-FINE 11 类权重尚未训练/导入，当前只能用 YOLOX-S COCO 兜底（6 类）**；30 段 VRU 召回、≥5 分钟长视频、真实 60 段分层评测均未执行，详见 `specs/008-traffic-accident-quality/validation-*.md`。**
 > **诚实降级**：openjiuwen SDK 不可用、运行失败或超时时，回复回退到单次模型回答，并在回复元信息里标注 `fallback_reason`；不会把回退冒充成 agent 成功。
 
 ## 项目定位
@@ -17,7 +17,9 @@
 
 - 完整方案文档：[docs/视频异常事件分析Agent平台方案.md](docs/视频异常事件分析Agent平台方案.md)（**v1.2**：BS 平台形态 / 识别-聚焦-验证范式 / 升级阶梯 L0-L4 / 场景包+行业全景 / 重叠≠接触教训 / 时延预算）
 - **架构入口（10 分钟看懂）**：[docs/architecture.md](docs/architecture.md) · 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md) · 安全策略与生产清单：[SECURITY.md](SECURITY.md) · AI 代理须知：[AGENTS.md](AGENTS.md)
+- 011 目标架构与实现验证：[架构图](docs/agentic-video-platform/architecture.html) · [设计](docs/agentic-video-platform/architecture.md) · [验证记录](specs/011-agentic-video-platform/validation.md)
 - 架构图：[docs/diagrams/platform-architecture.html](docs/diagrams/platform-architecture.html) · 流程图：[docs/diagrams/agent-analysis-workflow.html](docs/diagrams/agent-analysis-workflow.html)
+- 目标架构（011 平台总纲）：[可交互架构图](docs/agentic-video-platform/architecture.html) · [详细设计](docs/agentic-video-platform/architecture.md) · [代码结构](docs/agentic-video-platform/structure.md)
 - 品牌视觉 / Logo 定稿：[docs/branding/品牌视觉-Logo.md](docs/branding/品牌视觉-Logo.md)（「盾中之眼」浅 SaaS 蓝白 / 深 MetroGuard 成对，含透明底、独立图形标与 light/dark 自动切换用法，资产在 `docs/branding/assets/`）
 - 账号 / 模型档案 / 用户隔离 / 台账增量规格：[specs/007-accounts-and-model-profiles/spec.md](specs/007-accounts-and-model-profiles/spec.md)
 - 界面视觉：[docs/design/界面视觉规范-openJiuwen风格.md](docs/design/界面视觉规范-openJiuwen风格.md)（对标 openJiuwen 蓝紫配色/字体/组件 token）· 门户首页原型 `docs/design/portal-prototype.html`（默认中文可切英文）
@@ -64,6 +66,8 @@ uv venv .venv --python 3.13 && uv sync --frozen --all-extras
 # uv.lock 锁定全部依赖（含 agent/storage/redis）；改依赖后请运行 `uv lock` 并审查 diff
 # agent extra = openjiuwen ReAct 运行时；不装也能跑，但对话会回退到单次模型回答
 # （`/api/agent/status` 会如实显示 runtime=unavailable）。
+# perception extra = onnxruntime（D-FINE 路用户检测）；不装时回退 YOLOX/模板链路，
+# 报告必须写“感知模型不可用”，不得写成“未检出”。GPU 部署改装 onnxruntime-gpu。
 .venv/bin/python -m panoptes.cli doctor    # 环境自检（ffmpeg/依赖/凭证/双语，不显示凭证内容）
 .venv/bin/python -m panoptes.cli packs     # 场景包一览
 .venv/bin/python -m panoptes.cli audit     # 双语缺翻检测（应报 0）
@@ -130,10 +134,10 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：14 �
 
 | 里程碑 | 内容 | 状态 |
 |--------|------|------|
-| **M1** 引擎 PoC | Opsis P0-P6 管线 + T1-T8 工具 + 免费信号 L0/L4 + 预算断路器（CLI） | 🚧 **开发中**：spec/plan/tasks + 管线端到端跑通 |
+| **M1** 引擎 PoC | Opsis P0-P6 管线 + T1-T8 工具 + 免费信号 L0/L4 + 预算断路器（CLI） | 🚧 **开发中**：spec/plan/tasks + 管线端到端跑通；另加 `road_debris`/`wrong_way` 快速链路（小模型 → VLM 复核） |
 | M2 | openjiuwen agent 化：Opsis/Skopos 注册，衔接 Aletheia 第二意见与 Noesis 报告 | **部分实现**：对话助手已用 openjiuwen `ReActAgent` + 平台只读工具；Opsis/Skopos 的阶段内 ReAct 与 Aletheia/Noesis 仍未接入（分析仍走确定性 P0–P6） |
 | **M3** 平台骨架 | FastAPI 网关（JWT 多用户 + API Key 配额审计）+ 队列 + 受权媒体 + 模型配置 | 🚧 **开发中**：网关/多租户/队列/媒体/模型配置/管理面已落地（26 项集成测试）；对象存储与 docker compose 待做（本地为 SQLite + 文件系统） |
-| M4 | 检索子系统：跨模态索引 + 以文/图/视频搜视频 + 误报记忆降权 | 规格就绪 |
+| M4 | 检索子系统：跨模态索引 + 词法/属性辅助 + RRF 融合 + 误报记忆降权 | **P0/P1 文本 + P2/P3 视觉已实现**：事件/报告文本索引、任意视频入库抽帧、SigLIP 2 base 224 int8 ONNX（文本/图像/视频帧共享 768 维空间）、`clip_cosine_v1`/`rrf_fused_v2`、视频级 `groups` + 片段级 `clip`、三模式检索页、事务性 outbox、历史任务回填、`/api/search` + `/capabilities` + `/index/status`；**未实现**：EmbeddingGemma 2、原生视频/音频、误报记忆、语义去重、场景包路由、pgvector；未跑多场景精度基准，不宣称准确率 |
 | M5 | 指挥中心前台：检索首屏 / 任务时间线 / 场景包工作台 / 地图-时间轴双视图 + 双语 | 规格就绪 + 界面设计原型 |
 | M6 | 评测回归 + 场景包扩展：eval_harness（gt_v2）+ 扶梯/政务两个新包 | 规格就绪 |
 
@@ -149,10 +153,10 @@ python3 web/tools/smoke.py                 # 自检①（只读预览）：14 �
 - `legacy` 脚本内联 GT 把 motorcycle 记在 24-30s，与权威 `gt_v2` 的 2.0-4.5s 冲突——**以 gt_v2 为唯一评测口径**。
 
 **尚未完成 / 边界**：
-- **真实模型端到端效果验证（种子集 5 段回归）尚未运行**——需确认费用后再执行；L0/L4 与全链路已用合成视频 + 桩客户端验证（153 项测试通过）。
+- 真实模型端到端效果验证已在 2026-10-20 跑过 5 段种子：harness 路径通过，但事件级召回未达 SC-001；见 `specs/002-agent-runtime/validation-2026-10-20.md`。
 - 长视频（>10min）的完整分段分析与时间线合并未实现（P0 只给分段策略决策）。
-- 场景包只有交通包一个实例；扶梯/政务包与"通用事件原语"机制属 M6。
-- 目标框来自 L4 模板匹配跟踪（本平台不使用专用检测模型），不是检测器输出。
+- 场景包现有 `traffic`、`road_debris`、`wrong_way` 三个实例；扶梯/政务包与"通用事件原语"机制属 M6。
+- 碰撞管线的目标框来自 L4 模板匹配跟踪；快速链路的框来自 YOLOX-S/MOG2/亮斑小模型，二者口径不同，报告里分开标注。
 
 ### M3 当前能力与已知边界（诚实登记）
 

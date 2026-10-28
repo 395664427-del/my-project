@@ -5,7 +5,7 @@
 **Spec**: [spec.md](./spec.md)
 
 **Status**: Implementation plan（2026-10-20）。H.1 对话助手 ReAct 已存在；本计划把
-`platform/harness/` 落为统一装配层，并把 Opsis 的 P2 阶段内决策接到该层。
+`agent/harness/` 落为统一装配层，并把 Opsis 的 P2 阶段内决策接到该层。
 
 ## Summary
 
@@ -54,7 +54,7 @@
 ```
 API/CLI
   ├─ 对话：PanoptesAgentRuntime ─┐
-  └─ 引擎子进程：agent_stage     ├─→ platform/harness/
+  └─ 引擎子进程：agent_stage     ├─→ agent/harness/
                                  │     ├─ specs.py      ToolSpec + TOOL_SPECS + ROLE_TOOLS
                                  │     ├─ registry.py   RoleRegistry（可枚举、可审计）
                                  │     ├─ policy.py     角色×工具×租户/用户校验
@@ -67,7 +67,7 @@ API/CLI
 
 ### 模块边界
 
-- `platform/harness/specs.py`、`registry.py`、`budget.py`、`policy.py`、`context.py`
+- `agent/harness/specs.py`、`registry.py`、`budget.py`、`policy.py`、`context.py`
   **不导入 DB / FastAPI**，引擎子进程可安全使用；
 - `runlog.py` 的 DB 实现只在 API 进程使用；JSONL 实现给引擎；
 - `agent_runtime.py` 保留平台工具实现（它们依赖 `repo`/`conversations`），只把

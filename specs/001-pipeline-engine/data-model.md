@@ -430,10 +430,10 @@
 | `anchor_consistent` | bool | 是 | bbox 轨迹与锚定描述交叉校验结果（FR-032） |
 | `first_seen_t` / `last_seen_t` | float | 是 | 出现区间 |
 
-**关系**：`Event.entities` 1—N；`Measurement.entity_refs` 引用 `entity_id`；`p5_annotate.py` 依此绘制半透明框、实体 ID、角色标签与 2-3s 渐隐尾迹。
+**关系**：`Event.entities` 1—N；`Measurement.entity_refs` 引用 `entity_id`；`p5_annotate.py` 依此绘制半透明框、实体 ID 与角色标签；实体未绑定轨迹时退回「测量目标 A/B」，且不绘制无身份含义的运动尾迹。
 
 **不变量**
-1. `desc` 必须匹配"方位 + 颜色 + 车型/类别"形式；裸指代（"出租车"、"一辆车"）必须被拒绝（SC-014、T072 单测）。
+1. `desc` 必须匹配"方位 + 颜色/外观特征 + 车型/类别"形式；裸指代（"出租车"、"一辆车"）必须被拒绝（SC-014、T072 单测）。
 2. `anchor` 三要素与 `desc` 必须一致（`desc` 由 `anchor` 按词表组装，可双向校验）。
 3. `anchor_consistent == false` ⇒ 以锚定描述为准，标记进 `Event.limitations`（Edge Case「实体归属错误」）。
 4. **禁止责任认定类角色词**（"责任方"/"被撞方"/"违规方"/"全责"）——产品红线（FR-040）。

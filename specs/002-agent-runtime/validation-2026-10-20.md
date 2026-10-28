@@ -5,7 +5,7 @@
 
 ## 环境
 
-- openjiuwen `0.1.11`，平台 `platform/harness` + `pipeline/agent_stage`
+- openjiuwen `0.1.11`，平台 `agent/harness` + `pipeline/agent_stage`
 - 网关：火山方舟 OpenAI 兼容端点（`...volceapi.com/v1`），凭证仅运行时读取
 - 模型：`deepseek-v4.1-flash`（快档与强档；平台系统档案同配置）
 - 数据：`eval/videos/*.mp4`（`gt_v2.yaml` 的 5 段种子）

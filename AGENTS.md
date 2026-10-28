@@ -78,6 +78,74 @@ python web/tools/smoke.py
   不得宣称语义检索准确率。
   语料只登记不下载（媒体不入 Git/LFS）；本地演示语料放 `var/demo_corpus/`（当前 254 个片段 + 44 张查询图，已被忽略；抓取/入库/打标脚本在 `scripts/`）。
 - 006 评测：规格阶段。
+- 011 统一 Agent 入口：**实现任务全部完成（137/137）**；真实质量与网关验证仍有缺口。`/api/agent/chat`（A0–A4 意图/档位/计划确认）、
+  Observation/Claim/Citation、Pack/Recipe（traffic + water_level draft）、能力清单/路由、
+  Event v4、预警状态机、多视频 dossier、部署 profile/edge 冲突、MCP/A2A 最小适配器、CLI `agent`。
+  首屏/对话/全局指令已统一走 `/api/agent/chat`；UI 只有 **Agent 一种模式**，删除档位切换，
+  用户只选模型档案。**宪法 IX**：A0–A4/P0–P6/L0–L4 是内部成本/证据策略，不是拒绝用户的闸门；
+  显式档位直接执行，缺对应 Recipe 时返回具体 `capability_gap` 并用 A2 抽样帧替代，不再拿默认
+  事件检测顶替。A3 确认后 RunRecord 关联 `task_id`，报告页显示 Agent 轨迹。`LLMClient` 的
+  `max_retries=0` 现在仍会发出一次请求（此前 A2/意图模型因此被误报 `model_error`）。
+  **A3 仍提交既有 P0–P6**（Recipe 不驱动引擎内部阶段）；A2 只观察抽样帧，不是全视频人数统计；
+  MCP/A2A 无官方 SDK 互通；`gt_v2` 5 段不足以证明 SC-005/015/016；未跑真实网关 A3 回归。详见
+  `specs/011-agentic-video-platform/validation.md` 与 `tasks.md`（137/137 勾选；未验证项见 validation §5）。
+- 012 视频深度推理：**代码与 fixture 级验证完成，真实评测未跑**。落地的是“可寻址 + 可审计 + 有界”：
+  V13 `temporal_segments` / `memory_summaries` / `negative_findings`、`free_segment_v1` 免费信号分段
+  （2 fps、块扫描与断点续建）、`/api/videos/{id}/segments|memory|segment-index`、`/api/agent/runs/{id}/trace`、
+  CLI `index segments` / `agent trace` / `eval deep`、`agent ask --deep`；控制器（`agent/reasoning/`）
+  三轮上限 + 每轮 locate/observe/link/assess，槽位充分性、覆盖声明（细看/仅索引/未查看）、
+  假前提覆盖门禁、事件链 observed/inferred、计数遮挡保护、追问增量覆盖与 Claim 版本都已有单测/集成测试。
+  聊天框默认 **auto（自动判档）**：不预设快/深，由 `agent/routing.py` 按提示词/题型/索引状态/视觉可用性
+  判定并逐条给出理由码（A0 直接答、A1 检索、A2 单轮或深推理、A3 计划+管线、A4 多视频），
+  判定结果随回答的 `routing` 字段返回并显示为协同链第一步；显式 **视频分析** / **深度推理** /
+  **交通流统计** / **区域监测** 仍可直接选择（宪法 IX）。首页单按钮循环 自动→视频分析→深度推理，
+  同一会话追问沿用最近视频附件（`context_video_id`），聊天页可下拉切换会话内视频，不必重复上传；
+  **路由事实可审计但未评测**：`routing.signals` 只记录本轮真正读过的信号（没查的留 null），
+  auto 判档的准确率没有标注集，不要把它说成"已验证的智能路由"；
+  顶层 `mode=deep` 对单视频 observe/analyze 强制 A2，报告/全流程/多视频仍走 A3/A4；`mode=analysis`
+  关闭自动深推理。**未做**：索引预检/自动建索引、异步进度（前端超时已放到 330s）、按次成本预览。
+  **未验证**：真实网关下的准确率/时序误差/成本、45–60 分钟真实长视频、`dr_v1` 仅 60 题草稿（只有 T2
+  有 gt_v3 时刻，无 10 段 5–15 分钟视频）、消融未跑、`gt_v2` 回归未跑。T3 未接 ROI 自动探测，T7 多视频未接，
+  `unsupported_presupposition` 未自动判定。详见 `specs/012-video-deep-reasoning/validation.md`。
+  **不得**把 fixture 结果说成 MINERVA 类准确率或“看完一小时视频”。
+- 013 交通流统计（flow_stats）：**产品链路已落地，GT 评测待人工标注**。`analysis_mode="statistics"`
+  第四场景包（`scenario/packs/flow_stats.py`）：确定性管线 `pipeline/stats_pipeline.py`
+  （2fps 采样 + 3×3 切片检测 + 车辆/行人双跟踪 + 停车段状态机）→ `perception/stats.py`
+  纯函数台账 → 双语报告（截图画廊）+ `pipeline/render_stats_video.py` 统计 HUD 标注视频
+  （zh 字体内置 Noto Sans SC OFL）。入口：CLI `panoptes stats` / 平台 mode="statistics" /
+  聊天 Recipe `flow_stats.ledger.v1`（统计类意图自动路由，宪法 IX）。US4 裁决
+  （`agent/stats_adjudication.py`）有界可留痕，网关缺失如实"未复核"。实测：184s 道口片段
+  371/132 与原型一致、重跑 diff 为空（SC-005）、端到端 ≈4.7min。平台前置已落地：
+  已鉴权媒体/产物只读 GET 豁免会话限流、任务页标注/原始视频切换。
+  **未完成**：GT v1 人工标注（T033，阻塞 SC-001/002/003）、eval 基线未出、聊天执行桥
+  （Recipe 已声明可路由，runtime handler 桥接待接）、密集队漏检/大车多 ID 未收敛。
+  **不得**把台账数说成精确车辆数（是轨迹数），不得把"未复核"说成"已复核"。
+- 014 区域闯入监测（zone_intrusion）：**产品链路已落地，GT 评测待人工标注**。
+  `analysis_mode="monitoring"` 第五场景包（`scenario/packs/zone_intrusion.py`）：确定性管线
+  `pipeline/zone_pipeline.py`（2fps + 6×6 切片人员检测 + 低分建轨跟踪 + 区域脚点包含状态机
+  `perception/zone.py`）→ 闯入事件时间线 + 逐事件截图对（裁剪+全景）+ 双语巡检记录 +
+  `pipeline/render_zone_video.py` 区域 HUD（多边形/红灰框/列车横幅三态）。列车在场两级判定：
+  `signals/train_presence.py` 免费信号提议 → `agent/zone_adjudication.py` 大模型逐区间三态裁决
+  （confirmed/rejected/unreviewed，**视觉调用必须走 fast 模型**——strong 收图 400）。
+  入口：CLI `panoptes zone` / 平台 mode="monitoring"（zones 必填 422）/ 聊天 Recipe
+  `zone_intrusion.watch.v1` + mode="monitoring" 桥（缺区域明示默认示例区域）/
+  区域预设 API `/api/videos/{id}/zones`（V15 迁移）。评测 `panoptes eval zone-intrusion`。
+  **已验证**（真实网关回归，SC-008 初值集 3/3）：v1 真列车区间被确认（附原话）、v2/v3 手持
+  晃动误报被否决；区域内行人滞留 13.0–14.5s 事件稳定检出（conf 0.56–0.83）。
+  **未完成/未验证**：GT 标注（SC-001 事件级 P/R 未验证）、≥3 分钟视频 SC-003 实测（短片段
+  4.6–7.4× 为固定成本主导，检测部分 3.2×）、web 首帧绘制区域 canvas UI（预设可经 API/聊天
+  创建，绘制前端待补）、主体合并（ID 碎片化夸大事件数，如实声明）、夜间/雨雾未验证。
+  **不得**把裁决三态说成列车检测精度，不得把固定成本外推说成实测性能，手持机位不保证
+  列车判据可靠（免费信号误报靠大模型否决兜底）。
+
+- 任务执行可见性（013/014 + 平台）：两条台账管线**逐阶段发终态**（`scan/ledger/crops/report/hud`
+  的 done/failed + `facts` 计数），旧进度文件在解析侧按阶段顺序归一（后续阶段已开始 ⇒ 先前阶段已完成），
+  所以跑完的任务不会再显示"进行中"；平台阶段集合按 mode 路由（`derive.FLOW_STAGE_ORDER`），
+  统计/监测任务不再画 P0–P6。对话入口（`/api/agent/chat` 的 statistics/monitoring 分支）
+  会先写 RunRecord（Recipe 步骤 + `task_id`）再提交队列，任务终态由 `tasks._finish` →
+  `run_record.sync_task_status` 同步；启动恢复只重放带 `async_context` 且无 `task_id`
+  的异步深推理记录（此前后者会把 A3 计划记录误改成 failed）。
+  报告页对**提交页直提**（没有 Agent 轨迹）如实说明，不再暗示"改版不兼容"。
 
 ## 提交前
 

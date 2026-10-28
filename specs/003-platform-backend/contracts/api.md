@@ -62,7 +62,7 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/tasks` | `{video_id, concern?, pack?, strictness?, mode?, lang?}` → 202 `{task:{id, status, …}}` |
+| POST | `/api/tasks` | `{video_id, concern?, pack?, strictness?, mode?, lang?}` → 202 `{task:{id, status, …}}`。**报告语言跟指令走**：`concern` 可判定为中/英文时以指令为准；无指令或无法判定才回退到 `lang`/界面语言。 |
 | GET | `/api/tasks` | `{tasks:[摘要…], notes, generated_at}` —— **与预览数据面同形状** |
 | GET | `/api/tasks/{id}` | 任务详情 —— **与预览数据面同形状**，另加 `platform:{…}` 块 |
 | DELETE | `/api/tasks/{id}` | → `{ok, task_id, artifacts_removed, note_zh, note_en}`；删除历史记录与产物（见 §3.1） |
@@ -331,7 +331,7 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
 |---|---|
 | `attachment` / `text` | 用户消息；`payload.attachments[]` 含视频名/时长/大小 |
 | `turn-ack` | 一次分析回合的确认语 + `payload.cards[]` 中的 `pipeline` 卡 |
-| `turn-result` | 完成/失败结果语 + `event` 卡（每事件一张）+ `table` 卡（候选事件对比） |
+| `turn-result` | 完成/失败结果语 + `report` 卡（报告产物真实存在时，每个回合一张）+ `event` 卡（每事件一张）+ `table` 卡（候选事件对比） |
 | `reply` | 无任务的回复：确定性动作（ask / export / 摘要）或模型自由回答（`payload.chat` 标注模型与用量） |
 
 消息文本同时给出 `payload.i18n = {zh,en}`（读取时按请求语言生成 `text`，但界面切语言仍能取到另一版）。
@@ -344,7 +344,14 @@ US6 一键起栈（FR-044/045）。**模型配置**（本仓新增能力，见 �
  "stages":[{"key":"P0","state":"done","duration_s":0.9,"parallel":false,"note":""}, …7 项],
  "percent":42,"stage":"P3","queue_position":0,
  "cost":{"calls":12,"input_tokens":34000,"output_tokens":2100,"calls_budget":30},
- "model":{"source":"system","label":"系统默认"},"text_lang":"zh","href":"analysis.html?id=…"}
+ "model":{"source":"system","label":"系统默认"},"text_lang":"zh","href":"analysis.html?id=…",
+ "report_ready":true,"report_langs":["zh","en"],"report_lang":"zh",
+ "report_href":"report.html?id=…","workbench_href":"analysis.html?id=…"}
+
+// report（分析完成后直接打开报告；扫描/运行中/报告缺失时不发）
+{"type":"report","task_id":"…","mode":"analyze","report_langs":["zh","en"],"report_lang":"zh",
+ "href":"report.html?id=…","workbench_href":"analysis.html?id=…",
+ "export_href":"/api/tasks/…/export/evidence"}
 
 // event
 {"type":"event","task_id":"…","event_id":"evt_001","name_zh":"碰撞","name_en":"Collision",

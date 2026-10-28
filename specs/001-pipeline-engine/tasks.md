@@ -167,8 +167,8 @@ description: "Task list for 001-pipeline-engine (Opsis P0-P6 深析引擎)"
 
 **Goal**: 实体锚定规范化 + 标注视频/contact sheet 渲染。
 
-- [ ] T068 [US6] `src/panoptes/pipeline/p5_annotate.py` —— 事件定型：类型/严重度/时间区间/t_contact_est/置信度/rationale；实体描述强制"方位 + 颜色 + 车型/类别"，与 bbox 轨迹交叉校验（FR-031/032）
-- [ ] T069 [US6] `src/panoptes/pipeline/p5_annotate.py` —— AR 渲染：半透明框 + 实体 ID + 角色标签 + 最近 2-3s 质心轨迹（渐隐尾迹）+ 接触时刻高亮圈/闪光/时刻角标 + 每帧左上角绝对时间戳烧录；输出 H.264（FR-033）
+- [ ] T068 [US6] `src/panoptes/pipeline/p5_annotate.py` —— 事件定型：类型/严重度/时间区间/t_contact_est/置信度/rationale；实体描述强制"方位 + 颜色/外观特征 + 车型/类别"，与 bbox 轨迹交叉校验（FR-031/032）
+- [ ] T069 [US6] `src/panoptes/pipeline/p5_annotate.py` —— AR 渲染：半透明框 + 实体 ID + 角色标签；未绑定实体时用「测量目标 A/B」；不画无身份含义的尾迹；接触时刻高亮圈/闪光/时刻角标 + 每帧左上角绝对时间戳烧录；输出 H.264（FR-033）
 - [ ] T070 [US6] `src/panoptes/pipeline/p5_annotate.py` —— 关键帧 contact sheet 大图输出（FR-034）
 - [ ] T071 [US6] `src/panoptes/pipeline/p5_annotate.py` —— 险情类事件使用不同标记与文案（不做接触高亮）（FR-035）
 - [ ] T072 [US6] `tests/unit/test_entity_anchor.py` —— 实体描述校验单测：裸指代（"出租车"）必须被拒绝，合法形式（"画面左上的白色 MPV"）通过（SC-014）

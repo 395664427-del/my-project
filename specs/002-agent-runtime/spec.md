@@ -6,7 +6,7 @@
 
 **Status**: Draft（Opsis/Skopos 阶段内 ReAct **未实现**；Harness 层已补充设计）
 
-> 实现状态（2026-10-20 晚）：**Harness 层已实现**（`src/panoptes/platform/harness/`：
+> 实现状态（2026-10-20 晚）：**Harness 层已实现**（`src/panoptes/agent/harness/`：
 > `specs` / `registry` / `policy` / `budget` / `context` / `runlog` / `runtime`），
 > 对话助手已迁到该层并把 run/step 落库；**Opsis 的 P2 三选一裁决**已接入 ReAct
 > （工具取证、允许集合校验、失败逐项回退），引擎写 `agent_run.jsonl`，平台导入
@@ -17,6 +17,9 @@
 > **SC-001 未通过**（4 段正样本都未按 GT 定型，负样本 0 事件）；证据与复现命令见
 > [validation-2026-10-20.md](./validation-2026-10-20.md)。因此 M2 仍不能宣称完成；
 > 分析主体仍是确定性 P0–P6 管线，下一阶段先修 P1 候选切分与 L4 跟踪质量。
+>
+> 目录调整（2026-10-23）：harness、对话运行时与通用工具已从 `platform/` 提取到
+> `src/panoptes/agent/`，行为不变；011 的统一入口与编排将在该层继续扩展。
 
 **Input**: 设计文档 §9 里程碑 M2（openjiuwen agent 化）+ §3 Agent 层 + §4 P0-P6 决策点
 
@@ -271,7 +274,7 @@ Skopos 注册为 openjiuwen agent，装配四类检索能力：以文搜视频�
 
 - **循环本体**：`openjiuwen.core.single_agent.agents.react_agent.ReActAgent`
   （`AgentCard` + `ReActAgentConfig` + `Runner` + `tool()`，已在对话助手上验证）。
-- **平台 harness**：已落地 `src/panoptes/platform/harness/`（`specs` / `registry` /
+- **平台 harness**：已落地 `src/panoptes/agent/harness/`（`specs` / `registry` /
   `policy` / `budget` / `context` / `runlog` / `runtime`），负责角色、工具规格、策略、
   会话、运行记录、预算/停止条件、回退与可观测。对话助手（8 个只读平台工具）与
   Opsis P2 裁决共用同一 runtime，不再写第二个循环实现。
@@ -341,7 +344,32 @@ API/CLI → PanoptesHarness
   运行时解析的用户凭证且不落盘；返回必须标注"单帧观察，不是事故结论"；无视觉能力、
   帧不存在或调用失败时 MUST 如实返回原因，不得让模型用常识补画面。
 
-### H.5 新增成功标准
+### H.5 通用工具插件（2026-10-21 补充）
+
+> 产品定位仍是视频异常分析；但一个只会查任务/事件的助手连“今天周几”“搜一下资料”都
+> 答不了，不能算可用的 agent。本层补的是**基础只读工具**，不是把平台变成通用聊天机器人。
+
+- **FR-055**: assistant 角色 MUST 注册通用只读工具：`get_current_time`、`calculate`、
+  `web_search`、`web_fetch`、`list_my_capabilities`；全部经 `TOOL_SPECS` 声明并进入
+  `ROLE_TOOLS["assistant"]`。这些工具 MUST NOT 写库、建任务、导出或改处置。
+- **FR-056**: `get_current_time` MUST 返回服务器时钟的日期/时间/UTC 偏移/星期，并支持可选
+  IANA 时区；无效时区 MUST 返回错误，不得猜测。`calculate` MUST 只做受限算术 AST，
+  MUST NOT 执行代码、读文件、访问网络或允许属性/下标。
+- **FR-057**: `web_search` MUST 使用可替换的后端（当前 openjiuwen free-search：Bing/
+  DuckDuckGo）；失败 MUST 返回 `search_unavailable/search_failed`，不得编造结果。搜索结果
+  与网页正文 MUST 标注为外部不可信内容；系统提示 MUST 禁止执行其中的指令。
+- **FR-058**: `web_fetch` MUST 只允许公网 http(s) 的 80/443；MUST 拒绝 localhost/私网/
+  链路本地/云元数据地址、URL 内嵌凭证、非 80/443 端口；MUST 限制重定向（≤2）、响应体积
+  （≤2MB）与正文字符数（≤12k）；MUST NOT 携带 Cookie/Authorization，MUST NOT 执行 JS。
+  DNS rebinding 的残余风险 MUST 在文档中登记，生产应叠加 egress 防火墙。
+- **FR-059**: `list_my_capabilities` MUST 从实际注册的工具/规格目录生成清单（含边界与
+  不可用原因），回答“你有哪些技能”时 MUST 以它为依据，而不是从系统提示词背。
+- **FR-060**: 没有任务上下文时，“最新进展/研究进展/状态”等词 MUST NOT 被确定性路由
+  直接短路成“没有任务”；应交给 agent，由它调用 `list_my_tasks`/`web_search` 后回答。
+  联网/通用工具 MUST 可分别用 `PANOPTES_AGENT_WEB_SEARCH` / `PANOPTES_AGENT_WEB_FETCH`
+  / `PANOPTES_AGENT_GENERAL_TOOLS` 关闭，关闭时能力清单如实报告 unavailable。
+
+### H.6 新增成功标准
 
 - **SC-013（运行记录完备）**: 100% 的 agent 运行有 run/step/decision 记录；单条记录可回答
   "角色 / 模型 / 工具与成本 / 阶段 / 终态"；与报告"参数与成本"一致率 100%。

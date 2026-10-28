@@ -2,6 +2,11 @@
 
 > 10 分钟看懂系统：组件、数据流、边界、安全与当前完成度。
 > 不可协商条款见 [项目宪法](../.specify/memory/constitution.md)；逐项需求见 `specs/`。
+> 目标架构（011）见 [可交互架构图](agentic-video-platform/architecture.html) 与
+> [详细设计](agentic-video-platform/architecture.md)；本文描述当前已实现形态。
+> 011 统一 Agent 入口已落地（A0–A4、证据链、Pack/Recipe、预警、多视频、部署 profile、MCP/A2A 最小适配器）；
+> A3 仍提交既有 P0–P6，真实网关/100 查询集/边缘节点未验证。见
+> [validation.md](../specs/011-agentic-video-platform/validation.md)。
 
 ## 1. 一张图
 
@@ -14,7 +19,7 @@ FastAPI 网关（platform/app.py）
   ├─ 模型档案（platform/modelconfig.py）── SSRF 校验 ──> OpenAI 兼容网关
   ├─ 任务队列（platform/tasks.py / worker.py）── 子进程 ──> P0–P6 引擎（pipeline/）
   ├─ 对象存储（platform/storage.py）── Local / S3(MinIO)
-  └─ 对话 ReAct（platform/agent_runtime.py）── 只读平台工具
+  └─ 对话 ReAct（agent/agent_runtime.py）── 只读平台工具
         │
         ├── PostgreSQL（生产）/ SQLite（开发测试）
         └── Redis（可选，多副本共享限流）
@@ -29,7 +34,7 @@ FastAPI 网关（platform/app.py）
 | 仓储 | `platform/repo.py` | 所有 SQL；租户/用户过滤；审计、任务、用量、模型档案 |
 | 任务执行 | `platform/tasks.py`、`worker.py` | DB 租约队列、子进程执行、取消/超时/恢复、租约 fencing |
 | 模型配置 | `platform/modelconfig.py` | 预设、解析优先级、连通性/多模态测试、SSRF 防护 |
-| 对话 Agent | `platform/agent_runtime.py` | openjiuwen `ReActAgent`；只读工具；证据帧 OCR/VQA；诚实回退 |
+| 对话 Agent | `agent/agent_runtime.py` | openjiuwen `ReActAgent`；平台只读工具 + 通用只读工具（时间/计算/搜索/受控抓取/能力清单，`agent/general_tools.py`）；证据帧 OCR/VQA；诚实回退 |
 | 引擎 | `pipeline/` | P0 素材体检 → P1 广域初筛 → P2 聚焦 → P3/P4 → P5 定型/渲染 → P6 报告 |
 | 场景包 | `scenario/` | 事件类型、严重度、阈值、提示词、双语字段；`extend, never rename` |
 | 存储 | `platform/storage.py` | Local/S3 双后端；对象键带租户/用户前缀；Range |
@@ -56,7 +61,7 @@ POST /api/v1/tasks
 
 已实现：
 
-- **Harness 层** `src/panoptes/platform/harness/`：`ToolSpec` 目录、`ROLE_TOOLS`、`RoleRegistry`、
+- **Harness 层** `src/panoptes/agent/harness/`：`ToolSpec` 目录、`ROLE_TOOLS`、`RoleRegistry`、
   `ToolPolicy`（角色×租户/用户、写操作拒绝）、`HarnessBudget`（迭代/工具/墙钟/token）、
   `SessionKey/ContextWindow`、`DbRunLog`/`JsonlRunLog`、通用 `HarnessRuntime`。
 - 对话助手：8 个只读平台工具（含证据帧 OCR/VQA）；工具 vs 写操作边界由策略层执行，
@@ -73,7 +78,11 @@ POST /api/v1/tasks
 **未实现（仍属 M2 主体）**：
 
 - P0/P1/P3/P4/P5 的阶段内 agent 裁决（当前仍为确定性规则）。
-- Skopos 检索数据面（spec 004）；当前只装配工具契约，统一返回 `service_unavailable`。
+- Skopos 检索数据面（spec 004）：HTTP `/api/search` 已落地 P0/P1 文本与 P2/P3 视觉
+  （默认 EmbeddingGemma 2：文本/图像/视频帧共享 768 维空间，文本走 query/document 非对称 prompt；
+  任意视频入库抽帧、视频级 `groups` + 片段级 `clip`、`clip_cosine_v1`/`rrf_fused_v2`；
+  SigLIP 2 int8 ONNX 保留为 legacy 代际可回滚）。原生视频整段向量、音频塔、误报记忆与
+  语义去重仍未实现。agent 内的检索工具装配仍未接入，当前工具契约返回 `service_unavailable`。
 - Aletheia/Noesis 的复核执行（只装配只读证据/报告工具）。
 - 跨轮上下文引擎、任务规划（`TaskPlanningRail` / 长任务 loop）、场景包作为 agent 技能包动态加载。
 
@@ -102,6 +111,9 @@ Caddy（TLS/安全头）── api ── db(PostgreSQL)
 - `api` 默认只绑 `127.0.0.1:8080`；对外一律经 Caddy。
 - `minio` 的 S3 API 不发布到宿主机；应用使用 `minio-init` 创建的桶级用户，不用 root 凭证。
 - 容器：非 root、`no-new-privileges`、`cap_drop: ALL`、只读根文件系统（API/worker/migrate/gc）。
+- 小模型权重不进镜像也不进仓库：`scripts/fetch_smallmodel.sh` 按固定 SHA256 拉取到宿主 `var/models/`；
+  compose 把 `var` 挂载为 `/data`，引擎把默认的 `var/models/...` 解析为 `/data/models/...`（`PANOPTES_VAR_DIR`）。
+  权重缺失时 hazard 包如实降级为 `available=False`，不会把"没跑模型"写成"没检出"。
 - 备份：生产要求 `PANOPTES_BACKUP_PASSPHRASE`，密钥文件加密为 `*.key.enc`。
 
 ## 7. 扩展指南
@@ -112,13 +124,38 @@ Caddy（TLS/安全头）── api ── db(PostgreSQL)
 2. 在 `scenario/loader.py` 的 `_BUILTIN` 注册（只增不改名）。
 3. 补 L0/L4 判据的确定性单测；用 `gt_v2` 跑回归对比表。
 4. 平台层不新增领域词汇；如需新 UI 字段，走结构化 facts。
+5. 报告结论分类放在包的 `taxonomy`（事故形态 + 当事方 + 关键词），由
+   `scenario/taxonomy.py` 统一生成；不要把交通词汇写进 P6。后果等级
+   （财产损失/伤人/死亡）视频无法判定，报告固定写“待现场核实”，且不做责任认定。
+
+### 统计型场景包（013 flow_stats，analysis_mode="statistics"）
+
+与事件检测包并列的统计型档位：无事件清单/P1P2 提示词/taxonomy，改声明
+`stats: StatisticsSpec`（采样率、切片网格、停走阈值、确认门槛、计数口径）。
+编排走 `pipeline/stats_pipeline.py`（确定性台账 + 双语报告 + 截图 + HUD 标注视频），
+平台 `mode="statistics"` 分发；聊天经 `flow_stats.ledger.v1` Recipe 路由（宪法 IX）。
+台账数字只来自确定性计算；大模型仅做有界轨迹裁决并留痕（`agent/stats_adjudication.py`）。
+
+### 监测型场景包（014 zone_intrusion，analysis_mode="monitoring"）
+
+与统计型并列的监测型档位：声明 `zone: ZoneIntrusionSpec`（切片网格/建轨门槛/滞留
+阈值/列车信号判据/裁决上限），任务参数携带区域多边形（1280×720 标准系，预设存
+`zone_presets` 表）。编排走 `pipeline/zone_pipeline.py`（区域脚点包含状态机
+`perception/zone.py` + 滞留事件化 + 逐事件截图对 + 双语巡检记录 + 区域 HUD）。
+列车在场两级判定：`signals/train_presence.py` 免费信号提议 →
+`agent/zone_adjudication.py` 大模型逐区间三态裁决（confirmed/rejected/unreviewed，
+事件风险按时间区间相交、遮挡不丢标记）。平台 `mode="monitoring"` 分发（zones 必填）；
+聊天经 `zone_intrusion.watch.v1` Recipe + mode="monitoring" 桥路由（缺区域明示默认
+示例区域，宪法 IX）。事件数字只来自确定性管线；大模型不生成事件、不计数。
 
 ### 新增平台工具（对话 Agent）
 
 1. 在 `TOOL_SPECS` 声明名称、面向模型的描述、边界、是否只读。
 2. 在 `_make_tools` 中实现，并强制 tenant/user 收窄与输入白名单。
 3. 仅加入 `ROLE_TOOLS["assistant"]`；写操作必须返回待确认卡片，不得直接执行。
-4. 补“无工具调用却引用事实”的反例测试。
+4. 通用只读工具（时间/计算/搜索/抓取）也走同一 `TOOL_SPECS`；联网工具必须在实现层做
+   SSRF/端口/重定向/体积收口，外部内容标注为不可信，不能只靠提示词约束。
+5. 补“无工具调用却引用事实”的反例测试。
 
 ### 新增 API 端点
 
@@ -133,3 +170,34 @@ Caddy（TLS/安全头）── api ── db(PostgreSQL)
 - 前端零构建、无 ESLint/Prettier 门禁；CSP 已兜底但未做完整 DOM XSS 审计。
 - 无 MFA/SSO/密码找回；JWT 72h 无刷新。
 - 多副本限流依赖 Redis；未配置时退回进程内。
+
+---
+
+## 008 感知层（P0/P4/P5 的加法）
+
+```
+P0 场景路由（零 token）
+  └─ perception/scene.py：中位光流 + 单应内点率 + 抖动 → 相机模式/场景类型
+       └─ models/scene.py::SceneProfile → AnalysisPlan.scene_profile
+
+P4 感知测量（零 token，优先于旧模板链路）
+  ├─ perception/detector.py：D-FINE ONNX（11 类）→ 不可用回退 YOLOX COCO（6 类）
+  ├─ perception/mot.py：两阶段关联 + 丢失缓冲 + 重识别 + 场景切换重置 + TrackStore
+  ├─ perception/geometry.py：地平面单应 / 尺度-TTC / 速度/TTC/PET
+  ├─ perception/contact.py：逐 track GrabCut → 掩码间隙 + 身份可分 + 覆盖 + 碰撞后证据
+  ├─ perception/features.py → perception/decision.py：逐对特征 → invalid/collision/near-miss/normal
+  └─ pipeline/perception_artifact.py：perception.json（场景/标定/轨迹/测量）
+
+P5 定型与裁决
+  ├─ p5_annotate.py：v3 confirmed 门禁（有效测量 + 冲击 + 碰撞后证据 + 身份可分 + 证据三元组）
+  └─ pipeline/adjudicate.py：top-K 候选的原生像素 ROI 三连帧 + 测量表 → VLM 语义裁决
+       └─ 只补模型原话/实体/冲突，不覆盖测量
+```
+
+边界：
+
+- 感知权重是运行时资产，清单 `var/models/manifest.yaml` 进仓库，`*.onnx` 不进；
+- 许可白名单在 `perception/manifest.py`；AGPL/CC-BY-NC 直接 `license_blocked`；
+- 模型缺失/标定失败/掩码退化 → `validity=invalid + invalid_reason`，报告写“无法判定”，
+  绝不写“未接触/无事故”；
+- 事件 JSON v3 与观影包 1.1 全部为加法字段；旧消费者按“未知枚举→疑似”降级。

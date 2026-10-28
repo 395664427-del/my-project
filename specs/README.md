@@ -20,7 +20,8 @@
 | 008 | [traffic-accident-quality](008-traffic-accident-quality/spec.md) | M1 质量 | 交通事故端到端识别质量：场景路由、路用户感知、几何/掩码接触、确定性决策、ROI 裁决、分层评测 | spec ✅ / plan ✅ / tasks ✅ · **骨架已实现，真实语料回归待跑** |
 | 009 | [recall-analysis](009-recall-analysis/spec.md) | M4/M5 增量 | 召回式识别与自主检索分析：物品/片段召回比对、agent 自主召回与决策痕迹、召回分析工作台、gallery 反馈闭环、召回质量分析 | spec ✅ / **未实现** |
 | 010 | [retrieval-space-view](010-retrieval-space-view/spec.md) | M4 增量 | 检索空间视图：768 维向量空间的离线二维投影、模态同图、查询点亮、缺口可见 | spec ✅ / plan ✅ / tasks ✅ · **已实现**，见 [验证记录](010-retrieval-space-view/validation-2026-10-23-space.md) |
-| 011 | [agentic-video-platform](011-agentic-video-platform/spec.md) | M7 / 平台总纲 | Agentic Video Platform：统一入口、意图/计划/恢复、检索/分析/预警建议、中心/边缘部署、Web/CLI/API/MCP/A2A、领域包与算法扩展 | spec ✅ / 架构设计 ✅（[图](../docs/agentic-video-platform/architecture.html) / [文](../docs/agentic-video-platform/architecture.md) / [结构](../docs/agentic-video-platform/structure.md)） / plan 待生成 |
+| 011 | [agentic-video-platform](011-agentic-video-platform/spec.md) | M7 / 平台总纲 | Agentic Video Platform：统一入口、意图/计划/恢复、检索/分析/预警建议、中心/边缘部署、Web/CLI/API/MCP/A2A、领域包与算法扩展 | spec ✅ / 架构设计 ✅（[图](../docs/agentic-video-platform/architecture.html) / [文](../docs/agentic-video-platform/architecture.md) / [结构](../docs/agentic-video-platform/structure.md)） / plan ✅（[plan](011-agentic-video-platform/plan.md)、[research](011-agentic-video-platform/research.md)、[data-model](011-agentic-video-platform/data-model.md)、[contracts](011-agentic-video-platform/contracts/)、[quickstart](011-agentic-video-platform/quickstart.md)） / tasks ✅（[137 项](011-agentic-video-platform/tasks.md)，137 项已勾选） · **任务完成；真实质量/网关未验证**，见 [验证记录](011-agentic-video-platform/validation.md) |
+| 012 | [video-deep-reasoning](012-video-deep-reasoning/spec.md) | M7 增量 | 视频深度推理：不自研长视频模型，用分层时间索引 + 证据记忆 + 有界取证循环 + 确定性测量，实现时序定位、因果链、状态变化、计数、假前提纠错与长视频定向取证 | spec ✅ / plan ✅ / tasks ✅ · **已实现，fixture 级验证；真实评测未跑**（见 [验证记录](012-video-deep-reasoning/validation.md)） |
 
 > 「plan 待生成」不是遗漏，而是 spec-kit 的**纪律**：`plan.md` 必须在动手前基于当时的代码现状生成（`$speckit-plan`），过早写会因为代码演进失真。只有即将开发的规格才需要 plan/tasks。
 
@@ -35,6 +36,8 @@
  └── 006 评测与场景包 (M6)  ← 贯穿依赖 001（管线参数）、002（agent 决策）、003（产物）
 
 011 Agentic Video Platform（统一入口与编排）← 依赖 002 harness、003 平台、004 检索、005 前台、006 packs/eval；消费 001/007/008/009/010
+
+012 视频深度推理（不训练长视频模型）← 依赖 011 证据契约、008 感知测量、004 检索/索引、002 harness；评测由 006 承接
 ```
 
 004/005 可并行推进，两者共用 003 的契约。006 是回归闸门，任一 spec 变更后都要过它的对比表。011 是产品级总纲，优先冻结契约与领域包边界，再进入实现。

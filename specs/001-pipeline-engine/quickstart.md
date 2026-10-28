@@ -102,7 +102,7 @@ panoptes analyze eval/videos/motorcycle_into_van.mp4 --out outputs/m1 --concurre
 ```
 runs/<video_hash>/
 ├── events.json          # 事件 JSON（契约：contracts/event.schema.json）
-├── video_annotated.mp4  # H.264 AR 标注视频（实体框/角色标签/2-3s 渐隐尾迹/接触高亮/帧内时间戳）
+├── video_annotated.mp4  # H.264 AR 标注视频（实体框/角色标签或测量目标 A/B/接触高亮/帧内时间戳；不画尾迹）
 ├── contact_sheet.jpg    # 关键帧 contact sheet 大图
 ├── report.md            # 六章证据链报告（Markdown）
 ├── report.html          # 同源 HTML

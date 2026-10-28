@@ -38,7 +38,7 @@ python web/tools/smoke.py          # 前端 14 页冒烟（零控制台错误 + 
 | `platform/repo.py` | 所有 SQL 与租户/用户过滤 | HTTP 概念（Request/Response） |
 | `platform/tasks.py` / `worker.py` | 队列、租约、子进程执行 | 模型/提示词细节 |
 | `platform/modelconfig.py` | 模型档案、解析、连通性测试、端点安全 | 领域事件词汇 |
-| `platform/agent_runtime.py` | openjiuwen 对话 ReAct、只读工具、回退 | 写操作、任意文件/命令执行 |
+| `agent/agent_runtime.py` | openjiuwen 对话 ReAct、只读工具、回退 | 写操作、任意文件/命令执行 |
 | `pipeline/` | P0–P6 确定性管线 | 多租户/HTTP/存储逻辑 |
 | `scenario/packs/` | 领域事件、阈值、提示词、双语字段 | 平台级安全策略 |
 

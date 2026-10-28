@@ -137,8 +137,8 @@
 |---|---|---|
 | 会话/消息 | `db.py` 新表 `conversations / messages`；`repo.py` 增删查 | 会话按 `tenant_id + user_id` 收窄：个人工作台，同租户同事之间不可见 |
 | 对话编排 | `platform/conversations.py` | **导出/处置/候选事件表等写操作或确定性卡片不经过模型**；`turn` 消息只存 `task_id`，读取时按任务当前产物展开为管线/事件/表格卡 |
-| 自由对话 | `platform/agent_runtime.py` | **openjiuwen `ReActAgent`（Reason→Act→Observe）**：模型自行调用 `get_task_status / get_task_events / get_task_report / list_my_videos / list_my_tasks / list_scenario_packs`；工具按 tenant+user 收窄、只读；回复 `payload.chat` 带 `engine / tool_trace / latency_ms` |
-| 诚实降级 | `platform/assistant.py` | SDK 不可用/运行失败/超时 → 回退单次模型回答，`fallback_reason` 如实标注；无模型 → `chat_no_model`；绝不冒充 agent 成功 |
+| 自由对话 | `agent/agent_runtime.py` | **openjiuwen `ReActAgent`（Reason→Act→Observe）**：模型自行调用 `get_task_status / get_task_events / get_task_report / list_my_videos / list_my_tasks / list_scenario_packs`；工具按 tenant+user 收窄、只读；回复 `payload.chat` 带 `engine / tool_trace / latency_ms` |
+| 诚实降级 | `agent/assistant.py` | SDK 不可用/运行失败/超时 → 回退单次模型回答，`fallback_reason` 如实标注；无模型 → `chat_no_model`；绝不冒充 agent 成功 |
 | 多轮追问 | 同上 | 缺视频 → 上传引导；带任务上下文 → 摘要 / 导出 / 处置选项；其余问题由 ReAct 助手结合工具事实回答 |
 | 事件处置 | `event_dispositions` 表 + 路由 | 每任务每事件一条当前结论；每次变更写审计；不覆盖原始分析 |
 | 跨任务事件 | `GET /api/events` | 最多 80 个任务，逐任务读观影包；带处置状态 |
