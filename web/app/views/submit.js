@@ -12,11 +12,11 @@
      · 进行中任务卡只解决"提交后不迷路"：阶段进度取 platform.progress；权威视图是
        task.html（任务事实由服务端推导，前台只显示）。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
+import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
 import {
   ApiError, Store, canWrite, cancelTask, deleteVideo, getModelConfig, lifecycleLabel,
   listPacks, listTasks, listVideos, listModelProfiles, submitTask, uploadVideo,
-} from "../api.js?v=20261020j";
+} from "../api.js?v=20261027a";
 import { fmtDuration, fmtInt, fmtRelative } from "../format.js";
 import { bar, card, empty, esc, icon, kv, notice, pageHead, pill } from "../ui.js";
 
@@ -130,7 +130,7 @@ registerDict({
     "submit.params.strict.strict": "严格",
     "submit.params.strict.strictNote": "全线阈值收紧一档（不改档位），可能带来更多「疑似」与更多模型调用。",
     "submit.params.lang": "报告语言",
-    "submit.params.langNote": "报告语言与界面语言分开：服务端用同一份结构化数据渲染中/英版，事实一致（FR-030）。",
+    "submit.params.langNote": "报告语言优先跟随「关切」文本：中文指令出中文报告，英文指令出英文报告；关切留空时使用这里的选择。",
     "submit.params.langZh": "中文",
     "submit.params.langEn": "English",
     "submit.params.mode": "模式（二选一）",
@@ -301,7 +301,7 @@ registerDict({
     "submit.params.strict.strict": "Strict",
     "submit.params.strict.strictNote": "Tightens every threshold by one notch (no rung change); may produce more \"suspected\" items and more model calls.",
     "submit.params.lang": "Report language",
-    "submit.params.langNote": "Independent of the UI language: the server renders zh/en from one structured payload, so facts match (FR-030).",
+    "submit.params.langNote": "The report language follows the concern text when present: Chinese instruction → Chinese report, English → English. This choice is used when the concern is empty.",
     "submit.params.langZh": "中文",
     "submit.params.langEn": "English",
     "submit.params.mode": "Mode (pick one)",
@@ -479,8 +479,8 @@ function renderUnavailable(ctx) {
           <div class="hint" style="margin-top:10px;">${esc(t("submit.na.howto"))}</div>`)}
         ${card(esc(t("submit.na.readonlyTitle")), `
           <div class="row wrap" style="gap:8px;">
-            <a class="btn sm" href="index.html">${esc(t("nav.overview"))}</a>
-            <a class="btn sm" href="tasks.html">${esc(t("nav.tasks"))}</a>
+            <a class="btn sm" href="index.html">${esc(t("nav.chatHome"))}</a>
+            <a class="btn sm" href="history.html">${esc(t("nav.tasks"))}</a>
             <a class="btn sm" href="settings.html">${esc(t("nav.settings"))}</a>
           </div>
           <div class="hint" style="margin-top:10px;">${esc(t("submit.na.readonlyNote"))}</div>`)}
@@ -500,14 +500,25 @@ export async function view(ctx) {
 
   const $ = (sel) => ctx.main.querySelector(sel);
 
+  // 004：从检索命中带入视频与时段；只做表单预填，不把检索相似度当证据。
+  const prefill = new URLSearchParams(location.search);
+  const preVideo = prefill.get("video_id") || "";
+  const preStart = prefill.get("t_start");
+  const preEnd = prefill.get("t_end");
+  const prefillConcern = (prefill.get("from_search") === "1" && preVideo && preStart !== null && preEnd !== null)
+    ? (LANG === "en"
+      ? `Re-analysis of the retrieved clip (${preStart}s–${preEnd}s); run the full verification ladder again.`
+      : `复检检索命中片段（${preStart}s–${preEnd}s），请重新走完整判读与验证阶梯。`)
+    : "";
+
   const state = {
     model: null, modelErr: null, profiles: [], profileId: "",
     videos: [], videosErr: null,
     packs: [], packId: "",
-    selected: "",                                // 本次分析的输入（视频资产 id）
+    selected: preVideo,                          // 本次分析的输入（视频资产 id）
     uploading: false, upPct: 0, upResult: null, upErr: null, dropHint: false,
     confirmDelete: "", delBusy: false, delErr: null,
-    concern: "", strictness: "normal", reportLang: LANG,
+    concern: prefillConcern, strictness: "normal", reportLang: LANG,
     mode: Store.session?.capabilities?.can_submit_analyze ? "analyze" : "scan",
     submitting: false, submitErr: null,
     active: [], activeLoaded: false, activeFails: 0, activeErr: null,
@@ -985,7 +996,7 @@ export async function view(ctx) {
     if (state.profileId) payload.model_profile_id = state.profileId;
     try {
       const task = await submitTask(payload);
-      location.href = `task.html?id=${encodeURIComponent(task.id)}`;   // 成功 → 权威视图（任务详情）
+      location.href = `analysis.html?id=${encodeURIComponent(task.id)}`;   // 成功 → 权威视图（证据工作台）
     } catch (e) {
       state.submitting = false;
       state.submitErr = e;
@@ -1043,7 +1054,7 @@ export async function view(ctx) {
           <span class="mono">${esc(prog.stage || t("common.none"))}</span>${prog.note ? ` · ${esc(prog.note)}` : ""}</div>
         ${chips ? `<div class="sub-stages">${chips}</div>` : ""}
         <div class="acts">
-          <a class="btn sm" href="task.html?id=${encodeURIComponent(task.id)}">${esc(t("submit.active.open"))}</a>
+          <a class="btn sm" href="analysis.html?id=${encodeURIComponent(task.id)}">${esc(t("submit.active.open"))}</a>
           <button class="btn sm ghost" data-cancel="${esc(task.id)}" ${busy ? "disabled" : ""}>${esc(t("submit.active.cancel"))}</button>
         </div>
         ${state.confirmCancel === task.id ? `<div class="sub-confirm">

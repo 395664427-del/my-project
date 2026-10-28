@@ -1,11 +1,12 @@
 /* ============================================================================
    S2 欢迎首页（空对话态）· 原型 prototypes/welcome.html
    - 吉祥物问候、分类 tab、推荐能力、推荐提问、大输入框（视频附件 + 场景包 + 模式）
-   - 发送后：建会话 → 建任务 → 跳转对话主控台（S3），由 agent 在对话里推进
+   - 发送后：交给统一 Agent（/api/agent/chat）→ 跳转对话主控台（S3）
+   - 不能再直接建任务：否则“有多少行人”会被当成默认事件检测，绕过意图/计划/证据链
    - 未连平台后端（dev/demo）时**不假装能提交**：发送按钮禁用并说明原因
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js";
-import { Store, listPacks, uploadVideo, createConversation, postMessage, canWrite } from "../api.js?v=20261020j";
+import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
+import { Store, listPacks, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261027a";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({
@@ -17,23 +18,31 @@ registerDict({
     "welcome.cat.fire": "消防通道",
     "welcome.cat.perimeter": "周界防范",
     "welcome.cap.find": "上传视频找异常",
-    "welcome.cap.crowd": "人流密度分析",
+    "welcome.cap.crowd": "画面人数观察（抽样帧）",
     "welcome.cap.wrongway": "逆行检测",
     "welcome.cap.block": "通道占用",
     "welcome.cap.perimeter": "周界越界扫描",
-    "welcome.cap.search": "事件检索",
     "welcome.ph": "描述要检查的视频，可拖入视频，或直接提问…",
+    "welcome.mode.auto": "自动判档",
+    "welcome.mode.analysis": "视频分析",
+    "welcome.mode.deep": "深度推理",
+    "welcome.mode.title": "点击切换：自动判档（默认）/ 视频分析 / 深度推理",
+    "welcome.mode.analysisTitle": "视频分析：单轮抽帧或事件管线，不自动升级深推理",
+    "welcome.mode.deepTitle": "深度推理：多轮取证，较慢；不替代事件分析/报告",
     "welcome.pack": "场景包",
     "welcome.pack.auto": "自动推荐",
-    "welcome.mode.scan": "扫描分析（零 token）",
-    "welcome.mode.analyze": "全流程分析（调用模型）",
-    "welcome.mode.title": "扫描分析先跑免费信号；全流程分析会调用你配置的模型并产生费用",
+    "welcome.pack.title": "场景包决定事件类型、阈值与提示词",
+    "welcome.model": "模型",
+    "welcome.model.default": "默认模型",
+    "welcome.model.title": "选择本次对话使用的模型档案；只有已验证多模态的档案会出现在这里",
+    "welcome.model.none": "没有已验证多模态的模型档案；将使用服务端默认，画面观察可能降级。",
+    "welcome.model.system": "系统",
     "welcome.upload": "上传视频",
     "welcome.mic": "语音输入",
     "welcome.mic.off": "语音输入尚未接入（不在本版本承诺内）",
     "welcome.suggest.title": "可以这样问",
     "welcome.q1": "检查这段视频有没有车辆碰撞或刮蹭",
-    "welcome.q2": "统计通道的人流密度并标出拥堵时段",
+    "welcome.q2": "看一下画面里有多少行人",
     "welcome.q3": "找出逆行或异常停车的片段",
     "welcome.disclaimer": "内容由 AI 生成，关键事件请结合人工复核",
     "welcome.offline": "当前未连接平台后端（{mode}），可以浏览界面，但发送不会创建任务。",
@@ -55,23 +64,31 @@ registerDict({
     "welcome.cat.fire": "Fire lane",
     "welcome.cat.perimeter": "Perimeter",
     "welcome.cap.find": "Find anomalies in video",
-    "welcome.cap.crowd": "Crowd density",
+    "welcome.cap.crowd": "Pedestrian count (sampled frames)",
     "welcome.cap.wrongway": "Wrong-way detection",
     "welcome.cap.block": "Lane blockage",
     "welcome.cap.perimeter": "Perimeter breach scan",
-    "welcome.cap.search": "Event search",
     "welcome.ph": "Describe the video to check, drag in a video, or just ask…",
+    "welcome.mode.auto": "Auto",
+    "welcome.mode.analysis": "Video analysis",
+    "welcome.mode.deep": "Deep reasoning",
+    "welcome.mode.title": "Click to switch: auto (default) / video analysis / deep reasoning",
+    "welcome.mode.analysisTitle": "Video analysis: single observation pass or the event pipeline; no automatic deep reasoning",
+    "welcome.mode.deepTitle": "Deep reasoning: multi-round evidence, slower; not a substitute for event analysis/reports",
     "welcome.pack": "Pack",
     "welcome.pack.auto": "auto-recommended",
-    "welcome.mode.scan": "Scan (zero token)",
-    "welcome.mode.analyze": "Full analysis (model calls)",
-    "welcome.mode.title": "Scan runs free signals first; full analysis calls your configured model and incurs cost",
+    "welcome.pack.title": "The pack defines event types, thresholds and prompts",
+    "welcome.model": "Model",
+    "welcome.model.default": "Default model",
+    "welcome.model.title": "Choose the model profile for this conversation; only profiles with a passing multimodal test are listed",
+    "welcome.model.none": "No model profile has passed the multimodal test; the server default is used and frame observation may degrade.",
+    "welcome.model.system": "System",
     "welcome.upload": "Upload video",
     "welcome.mic": "Voice input",
     "welcome.mic.off": "Voice input is not integrated in this version",
     "welcome.suggest.title": "Try asking",
     "welcome.q1": "Check this video for vehicle collisions or scratches",
-    "welcome.q2": "Measure crowd density in the passage and mark peak periods",
+    "welcome.q2": "Look at how many pedestrians are visible in the frame",
     "welcome.q3": "Find wrong-way driving or abnormal stops",
     "welcome.disclaimer": "AI-generated; critical events require human review",
     "welcome.offline": "The platform backend is not connected ({mode}). You can browse, but sending will not create a task.",
@@ -100,11 +117,10 @@ const CAPS = [
   { key: "welcome.cap.wrongway", fill: "welcome.q3" },
   { key: "welcome.cap.block", fill: "welcome.q1" },
   { key: "welcome.cap.perimeter", fill: "welcome.q3" },
-  { key: "welcome.cap.search", fill: "welcome.q2" },
 ];
 
 export async function view(ctx) {
-  ctx.setTitle(t("brand.name"), t("brand.slogan"));
+  ctx.setTitle(t("nav.chatHome"), t("brand.slogan"));
   const mode = Store.mode;
   const live = canWrite();
 
@@ -115,8 +131,11 @@ export async function view(ctx) {
 
   let cat = "security";
   let attach = null;
-  // 默认走全流程分析；只有当前账号还没有“已配置且通过多模态测试”的模型时才回落扫描
-  let analyze = !!ctx.session?.capabilities?.can_submit_analyze;
+  // 首页单按钮切换：默认视频分析，点击一次进入深度推理，再点回视频分析。
+  // 默认 auto：让 Agent 按提示词与视频状态判档（首页只保留这一个开关）
+  let reasoningMode = "auto";
+  let profileId = localStorage.getItem("panoptes.modelProfile") || "";
+  let profiles = [];
 
   ctx.main.innerHTML = `
   <div class="welcome-wrap">
@@ -141,12 +160,19 @@ export async function view(ctx) {
         <button class="icon-btn" id="pickVideo" title="${esc(t("welcome.upload"))}">${icon("plus", { size: 17 })}</button>
         <input type="file" id="fileInput" accept="video/*" class="sr-only">
         <div style="flex:1;"></div>
-        <button class="pack-chip" id="packChip" title="${esc(t("welcome.mode.title"))}">
+        <button class="pack-chip" id="modeChip" type="button" aria-pressed="false"
+          title="${esc(t("welcome.mode.title"))}">
+          ${icon("eye", { size: 13 })}<span id="modeText">${esc(t("welcome.mode.analysis"))}</span>
+        </button>
+        <button class="pack-chip" id="packChip" title="${esc(t("welcome.pack.title"))}">
           ${icon("pack", { size: 13 })}${esc(t("welcome.pack"))}：${esc(pack ? `${packName} v${pack.version}` : t("welcome.pack.auto"))}
         </button>
-        <button class="pack-chip" id="modeChip" title="${esc(t("welcome.mode.title"))}">
-          ${icon("gauge", { size: 13 })}<span id="modeText">${esc(t(analyze ? "welcome.mode.analyze" : "welcome.mode.scan"))}</span>
-        </button>
+        <label class="pack-chip" title="${esc(t("welcome.model.title"))}">
+          ${icon("cpu", { size: 13 })}
+          <select id="modelSelect" class="model-select" disabled aria-label="${esc(t("welcome.model.title"))}">
+            <option value="">${esc(t("welcome.model.default"))}</option>
+          </select>
+        </label>
         <button class="icon-btn" id="micBtn" title="${esc(t("welcome.mic.off"))}" aria-disabled="true">${icon("mic", { size: 16 })}</button>
         <button class="send-btn round" id="sendBtn" title="${esc(t("common.send"))}">${icon("send", { size: 17 })}</button>
       </div>
@@ -166,6 +192,24 @@ export async function view(ctx) {
   const up = ctx.main.querySelector("#up");
   const upBar = up.querySelector("i");
   const fileInput = ctx.main.querySelector("#fileInput");
+  const modeChip = ctx.main.querySelector("#modeChip");
+
+  const MODE_CYCLE = ["auto", "analysis", "deep"];
+  function renderMode() {
+    const deep = reasoningMode === "deep";
+    modeChip.innerHTML = `${icon(deep ? "sparkle" : reasoningMode === "auto" ? "cpu" : "eye", { size: 13 })}
+      <span id="modeText">${esc(t(`welcome.mode.${reasoningMode}`))}</span>`;
+    modeChip.style.background = deep || reasoningMode === "auto" ? "rgba(10,89,247,.10)" : "";
+    modeChip.style.color = deep || reasoningMode === "auto" ? "var(--brand)" : "";
+    modeChip.title = t(reasoningMode === "auto" ? "welcome.mode.title"
+      : reasoningMode === "deep" ? "welcome.mode.deepTitle" : "welcome.mode.analysisTitle");
+    modeChip.setAttribute("aria-pressed", deep ? "true" : "false");
+  }
+  modeChip.onclick = () => {
+    reasoningMode = MODE_CYCLE[(MODE_CYCLE.indexOf(reasoningMode) + 1) % MODE_CYCLE.length];
+    renderMode();
+  };
+  renderMode();
 
   function renderSuggests() {
     const c = CATS.find((x) => x.id === cat) || CATS[0];
@@ -226,10 +270,42 @@ export async function view(ctx) {
   drop.addEventListener("drop", (e) => pickFile(e.dataTransfer?.files?.[0]));
   ctx.main.querySelector("#micBtn").onclick = () => ctx.notice(esc(t("welcome.mic.off")), "warn");
 
-  const modeChip = ctx.main.querySelector("#modeChip");
-  modeChip.onclick = () => {
-    analyze = !analyze;
-    ctx.main.querySelector("#modeText").textContent = t(analyze ? "welcome.mode.analyze" : "welcome.mode.scan");
+  const modelSelect = ctx.main.querySelector("#modelSelect");
+  function renderModelOptions() {
+    if (!profiles.length) {
+      modelSelect.innerHTML = `<option value="">${esc(t("welcome.model.default"))}</option>`;
+      modelSelect.disabled = true;
+      modelSelect.title = t("welcome.model.none");
+      return;
+    }
+    modelSelect.innerHTML = `<option value="">${esc(t("welcome.model.default"))}</option>` +
+      profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === profileId ? "selected" : ""}>
+        ${esc(p.name || p.label || p.preset || p.id)}</option>`).join("");
+    modelSelect.disabled = false;
+  }
+  if (Store.mode === "api") {
+    listModelProfiles().then((d) => {
+      profiles = ((d && d.profiles) || []).filter((p) => p.vision_ok);
+      const system = d && d.system_profile;
+      if (system && system.id && system.vision_ok && !profiles.some((p) => p.id === system.id)) {
+        profiles = [...profiles, {
+          ...system,
+          name: `${t("welcome.model.system")} · ${system.name || system.label || system.preset || system.id}`,
+        }];
+      }
+      if (profileId && !profiles.some((p) => p.id === profileId)) {
+        profileId = "";
+        localStorage.removeItem("panoptes.modelProfile");
+      }
+      renderModelOptions();
+    }).catch(() => { profiles = []; renderModelOptions(); });
+  } else {
+    renderModelOptions();  // dev/demo：没有真实模型档案，保持默认并禁用选择
+  }
+  modelSelect.onchange = () => {
+    profileId = modelSelect.value;
+    if (profileId) localStorage.setItem("panoptes.modelProfile", profileId);
+    else localStorage.removeItem("panoptes.modelProfile");
   };
 
   const send = ctx.main.querySelector("#sendBtn");
@@ -260,19 +336,23 @@ export async function view(ctx) {
         });
         videoId = v.id;
       }
-      const created = await createConversation("");
-      const convId = created.conversation.id;
-      await postMessage(convId, {
+      // 统一入口：意图、档位、计划、证据覆盖都由 Agent 核心决定。
+      // A3 只返回待确认计划，不会在这里直接创建任务。
+      const res = await agentChat({
         text,
-        video_id: videoId,
-        mode: analyze ? "analyze" : "scan",
-        pack: pack?.id || "traffic",
+        video_ids: videoId ? [videoId] : [],
+        mode: reasoningMode,
+        model_profile_id: profileId || undefined,
+        context: pack ? { pack: pack.id } : {},
       });
-      location.href = `chat.html?id=${encodeURIComponent(convId)}`;
+      const convId = res.conversation?.id || res.messages?.[0]?.conversation_id || "";
+      if (!convId) throw new Error("agent returned no conversation");
+      location.href = `chat.html?id=${encodeURIComponent(convId)}&mode=${encodeURIComponent(reasoningMode)}`;
     } catch (err) {
       setBusy(false);
       up.style.display = "none";
-      ctx.notice(`${esc(err && err.message ? err.message : String(err))}
+      const where = err && err.path ? `（${err.path}）` : "";
+      ctx.notice(`${esc(t("welcome.sendFailed"))}：${esc(err && err.message ? err.message : String(err))}${where}
         ${err && err.requestId ? `<span class="mono"> · ${esc(err.requestId)}</span>` : ""}`, "bad");
     }
   }

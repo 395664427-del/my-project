@@ -4,17 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>九问百目 · 场景包工作台</title>
-<link rel="stylesheet" href="app/tokens.css">
-<link rel="stylesheet" href="app/app.css">
-<link rel="stylesheet" href="app/proto.css?v=20261020k">
+<link rel="stylesheet" href="app/tokens.css?v=20261027a">
+<link rel="stylesheet" href="app/app.css?v=20261027a">
+<link rel="stylesheet" href="app/proto.css?v=20261027a">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
   /* 原型 S7：场景包列表 + 事件类型启停 + 参数只读 + 变更审计。 */
-  import { mount } from "./app/shell.js?v=20261020k";
+  import { mount } from "./app/shell.js?v=20261027a";
   import { view } from "./app/views/packs.js";
-  mount({ view, active: "packs.html", layout: "bare" });
+  mount({ view, active: "packs.html" });
 </script>
 </body>
 </html>

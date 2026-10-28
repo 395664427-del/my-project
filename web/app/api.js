@@ -7,19 +7,20 @@
    纪律（FR-058）：视图只消费本层给的对象，不自己读文件、不自己算判定/测量结论。
    ========================================================================== */
 import { videoName } from "./format.js";
-import { LANG } from "./i18n.js?v=20261022j";
+import { LANG } from "./i18n.js?v=20261027a";
 
 const HEALTH = "/api/health";   // 站点根绝对路径（页面在 /web/ 下，相对路径会解析成 /web/api/...）
 const DEMO = new URL("../demo/", import.meta.url);
 
 /** 后端错误：code 与 message 都由服务端按语言协商给出，页面直接展示 message */
 export class ApiError extends Error {
-  constructor({ code, message, status, requestId }) {
+  constructor({ code, message, status, requestId, path }) {
     super(message || code || "request failed");
     this.name = "ApiError";
     this.code = code || "unknown";
     this.status = status || 0;
     this.requestId = requestId || "";
+    this.path = path || "";
   }
 }
 
@@ -41,11 +42,11 @@ export const Store = {
 // 若交给浏览器默认，切到 EN 后仍会收到中文报错（FR-032/034）。
 const HEADERS = () => ({ "X-Panoptes-Client": "web", "Accept-Language": LANG });
 
-async function req(path, { method = "GET", body, form, timeout = 20000, raw = false } = {}) {
+async function req(path, { method = "GET", body, form, timeout = 20000, raw = false, headers = {} } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const init = { method, signal: ctrl.signal, cache: "no-store", credentials: "same-origin", headers: HEADERS() };
+    const init = { method, signal: ctrl.signal, cache: "no-store", credentials: "same-origin", headers: { ...HEADERS(), ...headers } };
     if (form) init.body = form;                       // FormData：浏览器自带 boundary，不能手写 Content-Type
     else if (body !== undefined) {
       init.headers["Content-Type"] = "application/json";
@@ -56,7 +57,7 @@ async function req(path, { method = "GET", body, form, timeout = 20000, raw = fa
       r = await fetch(path, init);
     } catch (e) {
       throw new ApiError({
-        code: "unreachable", status: 0,
+        code: "unreachable", status: 0, path,
         message: LANG === "en"
           ? `Cannot reach the data plane (${e && e.message ? e.message : e})`
           : `无法连接数据面（${e && e.message ? e.message : e}）`,
@@ -64,7 +65,7 @@ async function req(path, { method = "GET", body, form, timeout = 20000, raw = fa
     }
     const rid = r.headers.get("X-Request-Id") || "";
     if (raw) {
-      if (!r.ok) throw new ApiError({ code: "http_" + r.status, message: `HTTP ${r.status}`, status: r.status, requestId: rid });
+      if (!r.ok) throw new ApiError({ code: "http_" + r.status, message: `HTTP ${r.status}`, status: r.status, requestId: rid, path });
       return r;
     }
     let data = null;
@@ -76,6 +77,7 @@ async function req(path, { method = "GET", body, form, timeout = 20000, raw = fa
         message: err.message || `HTTP ${r.status}`,
         status: r.status,
         requestId: err.request_id || rid,
+        path,
       });
     }
     return data;
@@ -493,6 +495,111 @@ export async function postMessage(convId, payload) {
 export async function answerMessage(convId, messageId, payload) {
   return req(`/api/conversations/${encodeURIComponent(convId)}/messages/${encodeURIComponent(messageId)}/answer`, {
     method: "POST", body: payload,
+  });
+}
+
+/** 011/012 统一 Agent：深推理异步受理，其他模式保持同步兼容。 */
+export async function agentChat(payload, { asyncDeep = false } = {}) {
+  const deep = asyncDeep && payload.mode === "deep";
+  return req("/api/agent/chat", {
+    method: "POST", body: payload, timeout: deep ? 30000 : 330000,
+    headers: deep ? { Prefer: "respond-async", "Idempotency-Key": crypto.randomUUID() } : {},
+  });
+}
+
+const runPath = (runId, suffix = "") => `/api/agent/runs/${encodeURIComponent(runId)}${suffix}`;
+export const getReasoningPlan = (runId) => req(runPath(runId, "/plan"));
+export const getReasoningTrace = (runId) => req(runPath(runId, "/trace?include_rounds=true"));
+export const getReasoningEvents = (runId, after = 0) => req(runPath(runId, `/events?after_seq=${after}`));
+export const getReasoningAnswer = (runId, version) => req(runPath(runId, `/answers/${version}`));
+export const listReasoningArtifacts = (runId) => req(runPath(runId, "/artifacts"));
+export const getReasoningArtifactContent = (artifactId, version = "") =>
+  req(`/api/agent/artifacts/${encodeURIComponent(artifactId)}/content${version ? `?artifact_version=${encodeURIComponent(version)}` : ""}`);
+export const cancelReasoningRun = (runId) => req(runPath(runId, "/cancel"), {
+  method: "POST", body: {}, headers: { "Idempotency-Key": crypto.randomUUID() },
+});
+export const correctReasoningRun = (runId, payload) => req(runPath(runId, "/corrections"), {
+  method: "POST", body: payload, headers: { "Idempotency-Key": crypto.randomUUID() }, timeout: 30000,
+});
+export const createReasoningReport = (runId, payload) => req(runPath(runId, "/reports"), {
+  method: "POST", body: payload, headers: { "Idempotency-Key": crypto.randomUUID() }, timeout: 30000,
+});
+export const sendReasoningFeedback = (runId, payload) => req(runPath(runId, "/feedback"), {
+  method: "POST", body: payload, headers: { "Idempotency-Key": crypto.randomUUID() },
+});
+
+export async function confirmAgentPlan(planId, token, modelProfileId = "") {
+  return req(`/api/agent/plans/${encodeURIComponent(planId)}/confirm`, {
+    method: "POST", body: { token, model_profile_id: modelProfileId }, timeout: 60000,
+  });
+}
+
+export async function getTaskAgentRun(taskId) {
+  if (Store.mode !== "api") return { run: null };
+  return req(`/api/agent/tasks/${encodeURIComponent(taskId)}/run`, { timeout: 8000 });
+}
+
+export async function getAgentRun(runId) {
+  return req(`/api/agent/runs/${encodeURIComponent(runId)}`);
+}
+
+export async function getDeploymentProfile() {
+  return req("/api/agent/deployment", { timeout: 8000 });
+}
+
+export async function listAgentCapabilities() {
+  return req("/api/agent/capabilities", { timeout: 8000 });
+}
+
+export async function listAgentParity() {
+  return req("/api/agent/parity", { timeout: 8000 });
+}
+
+/** 011 预警队列：高风险/低置信度必须进入人工复核。 */
+export async function listAlerts({ review = false, status = "", queue = "" } = {}) {
+  if (Store.mode !== "api") return { alerts: [] };
+  const q = new URLSearchParams();
+  if (review) q.set("review", "1");
+  if (status) q.set("status", status);
+  if (queue) q.set("queue", queue);
+  return req(`/api/alerts${q.toString() ? `?${q}` : ""}`, { timeout: 8000 });
+}
+
+export async function transitionAlert(alertId, status, note = "") {
+  return req(`/api/alerts/${encodeURIComponent(alertId)}/transition`, {
+    method: "POST", body: { status, note },
+  });
+}
+
+export async function alertFeedback(alertId, verdict, note = "") {
+  return req(`/api/alerts/${encodeURIComponent(alertId)}/feedback`, {
+    method: "POST", body: { verdict, note },
+  });
+}
+
+/** 011 证据/Claim 读取（报告/工作台抽屉）。 */
+export async function listEvidence(taskId) {
+  if (Store.mode !== "api") return { observations: [] };
+  return req(`/api/evidence?task_id=${encodeURIComponent(taskId)}`, { timeout: 8000 });
+}
+
+export async function listClaims(taskId) {
+  if (Store.mode !== "api") return { claims: [] };
+  return req(`/api/claims?task_id=${encodeURIComponent(taskId)}`, { timeout: 8000 });
+}
+
+export async function investigate(payload) {
+  if (Store.mode !== "api") return { status: "unavailable", reason: "dev_mode" };
+  return req("/api/agent/investigate", { method: "POST", body: payload, timeout: 120000 });
+}
+
+export async function proposeAgentAction(action, payload) {
+  return req("/api/agent/actions", { method: "POST", body: { action, payload }, timeout: 20000 });
+}
+
+export async function confirmAgentAction(requestId, token) {
+  return req(`/api/agent/actions/${encodeURIComponent(requestId)}/confirm`, {
+    method: "POST", body: { token }, timeout: 60000,
   });
 }
 

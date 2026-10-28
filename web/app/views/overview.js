@@ -3,8 +3,8 @@
    对应规格：US3 / FR-001·002（入口与约束）、FR-006（空态）、FR-008（状态保持）
    设计基准：design.md §4 需求映射（分区 C 四张平级入口卡）
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, Store, statusLabel } from "../api.js?v=20261020j";
+import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { listTasks, Store, statusLabel } from "../api.js?v=20261027a";
 import { fmtDuration, fmtInt, fmtRelative } from "../format.js";
 import { esc, icon, pill, stat, card, notice, pageHead, dotPill } from "../ui.js";
 

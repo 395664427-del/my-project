@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>九问百目 · 真实项目报告实录大片 · 影视级全屏播放厅</title>
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #020617;
+      color: #F8FAFC;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px 60px 16px;
+      overflow-x: hidden;
+    }
+    .cinema-header {
+      text-align: center;
+      margin-bottom: 20px;
+      max-width: 960px;
+    }
+    .badge-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(0, 242, 254, 0.12);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      padding: 6px 20px;
+      border-radius: 999px;
+      font-size: 13px;
+      color: #00F2FE;
+      font-weight: 800;
+      letter-spacing: 1px;
+      margin-bottom: 12px;
+      box-shadow: 0 0 20px rgba(0, 242, 254, 0.25);
+    }
+    h1 {
+      font-size: 34px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      background: linear-gradient(135deg, #FFF 0%, #E2E8F0 50%, #00F2FE 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 10px;
+    }
+    p.sub {
+      color: #94A3B8;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    .highlight-brand {
+      color: #FFE600;
+      font-weight: 800;
+    }
+    .mode-switcher {
+      display: flex;
+      gap: 12px;
+      margin: 18px 0;
+      background: rgba(15, 23, 42, 0.85);
+      padding: 6px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .mode-btn {
+      background: transparent;
+      border: none;
+      color: #94A3B8;
+      padding: 10px 24px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mode-btn:hover {
+      color: #FFF;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, #00F2FE, #4FACFE);
+      color: #020617;
+      box-shadow: 0 0 25px rgba(0, 242, 254, 0.45);
+    }
+
+    /* CASE NAVIGATOR PILLS */
+    .case-nav {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: 1080px;
+      margin-bottom: 16px;
+    }
+    .case-pill {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #CBD5E1;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .case-pill:hover {
+      background: rgba(0, 242, 254, 0.15);
+      border-color: #00F2FE;
+      color: #00F2FE;
+      transform: translateY(-2px);
+    }
+    .case-pill.active {
+      background: #00F2FE;
+      color: #020617;
+      border-color: #00F2FE;
+      box-shadow: 0 0 15px rgba(0, 242, 254, 0.4);
+    }
+
+    .video-viewport {
+      position: relative;
+      background: #000;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.95), 0 0 50px rgba(0, 242, 254, 0.25);
+      border: 2px solid rgba(0, 242, 254, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.35s ease;
+    }
+    .video-viewport.widescreen {
+      width: min(1080px, 94vw);
+      aspect-ratio: 16 / 9;
+    }
+    .video-viewport.vertical {
+      width: min(430px, 92vw);
+      aspect-ratio: 9 / 16;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.95), 0 0 50px rgba(255, 230, 0, 0.3);
+      border: 2px solid rgba(255, 230, 0, 0.45);
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      outline: none;
+    }
+    .footer-actions {
+      margin-top: 24px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .action-link {
+      color: #00F2FE;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 700;
+      background: rgba(0, 242, 254, 0.08);
+      border: 1px solid rgba(0, 242, 254, 0.3);
+      padding: 10px 20px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+    .action-link:hover {
+      background: rgba(0, 242, 254, 0.2);
+      transform: translateY(-2px);
+    }
+
+    /* 8 CASES GRID */
+    .cases-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      max-width: 1080px;
+      width: 100%;
+      margin-top: 32px;
+    }
+    .case-card {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 14px 16px;
+      transition: all 0.2s;
+      cursor: pointer;
+    }
+    .case-card:hover {
+      border-color: #00F2FE;
+      background: rgba(15, 23, 42, 0.95);
+      transform: translateY(-2px);
+    }
+    .case-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .case-tag {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(0, 242, 254, 0.15);
+      color: #00F2FE;
+      font-family: monospace;
+    }
+    .case-time {
+      font-size: 11px;
+      color: #94A3B8;
+      font-family: monospace;
+    }
+    .case-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #F8FAFC;
+      margin-bottom: 6px;
+    }
+    .case-desc {
+      font-size: 12px;
+      color: #94A3B8;
+      line-height: 1.5;
+    }
+
+    /* ARCHITECTURE CALLOUT */
+    .meta-card {
+      margin-top: 24px;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 18px 26px;
+      font-size: 13px;
+      color: #94A3B8;
+      max-width: 1080px;
+      width: 100%;
+      line-height: 1.7;
+    }
+    .meta-card strong {
+      color: #F8FAFC;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cinema-header">
+    <div class="badge-bar">
+      <span>● 100% 真实项目报告实录视频直出</span>
+      <span>|</span>
+      <span>底座 OPENJIUWEN · 大小模型协同 · 84秒高能实况</span>
+    </div>
+    <h1>九问百目 · 智能视觉中枢实况大片</h1>
+    <p class="sub">
+      摄像头智能应用平台到底是什么？面对复杂险情到底能解决什么？<br>
+      全片由本项目真实分析任务、报告标注视频与评测集直出，展现
+      <span class="highlight-brand">OpenJiuWen</span> 开源 Agentic 视觉推理与对外开放 API 核心实力。
+    </p>
+  </div>
+
+  <div class="mode-switcher">
+    <button class="mode-btn active" id="btn-widescreen" onclick="switchMode('widescreen')">
+      🎬 16:9 影院级宽屏大片 (1920×1080)
+    </button>
+    <button class="mode-btn" id="btn-vertical" onclick="switchMode('vertical')">
+      📱 9:16 抖音竖屏爆款 (1080×1920)
+    </button>
+  </div>
+
+  <!-- Quick Case Navigation -->
+  <div class="case-nav">
+    <div class="case-pill active" onclick="seekTo(0)">01 追尾溃缩 (0s)</div>
+    <div class="case-pill" onclick="seekTo(10.5)">02 骑手客车真实碰撞 (10.5s)</div>
+    <div class="case-pill" onclick="seekTo(23.5)">03 白车超车硬负样本 (23.5s)</div>
+    <div class="case-pill" onclick="seekTo(35)">04 恶性变道与连环撞 (35s)</div>
+    <div class="case-pill" onclick="seekTo(44.5)">05 7s抛洒物/20s逆行 (44.5s)</div>
+    <div class="case-pill" onclick="seekTo(53)">06 371条道口台账 (53s)</div>
+    <div class="case-pill" onclick="seekTo(64)">07 铁路禁区人员闯入 (64s)</div>
+    <div class="case-pill" onclick="seekTo(75)">08 开放API与底座 (75s)</div>
+  </div>
+
+  <div class="video-viewport widescreen" id="video-container">
+    <video id="player" controls autoplay playsinline preload="auto" src="panoptes_cinema_trailer_1080p.mp4"></video>
+  </div>
+
+  <div class="footer-actions">
+    <a class="action-link" id="download-current" href="panoptes_cinema_trailer_1080p.mp4" download>
+      ⬇️ 下载当前成片 (MP4)
+    </a>
+    <a class="action-link" href="panoptes_cinema_trailer_1080p.mp4" target="_blank">
+      🖥️ 浏览器纯净原生全屏播放
+    </a>
+    <a class="action-link" href="panoptes_douyin_vertical_60s.mp4" target="_blank">
+      📱 独立查看竖屏版 (9:16)
+    </a>
+    <a class="action-link" href="../../docs/architecture.md" target="_blank">
+      📐 查看平台系统架构文档
+    </a>
+  </div>
+
+  <!-- 8 REAL CASE GRID CARDS -->
+  <div class="cases-grid">
+    <div class="case-card" onclick="seekTo(0)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 01</span>
+        <span class="case-time">00:00 - 00:10</span>
+      </div>
+      <div class="case-title">109 km/h 真实追尾大货车</div>
+      <div class="case-desc">轿车高速追尾重型半挂，引擎盖瞬间溃缩，0.1秒光流骤变与能量骤减捕获并确认撞击。</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(10.5)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 02</span>
+        <span class="case-time">00:10 - 00:23</span>
+      </div>
+      <div class="case-title">骑手客车碰撞 · 真实报告视频</div>
+      <div class="case-desc">真实系统报告 motorcycle_into_van_1133 直出；GrabCut 像素掩码测得 GAP = 0.0 px，持续接触 1.75s 零提示定案。</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(23.5)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 03</span>
+        <span class="case-time">00:23 - 00:35</span>
+      </div>
+      <div class="case-title">极限超车硬负样本零误报</div>
+      <div class="case-desc">真实测试 car_into_truck_hood；白车极限切入产生 38% 阴影重叠，空间几何约束裁定净距充足，拒绝误报！</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(35)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 04</span>
+        <span class="case-time">00:35 - 00:44</span>
+      </div>
+      <div class="case-title">突发恶性变道与多车连环撞</div>
+      <div class="case-desc">真实系统报告 van_lane_change 与 highway_pileup；恶性变道追尾、多车连环剧烈撞击，多目标时空轨迹秒级关联。</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(44.5)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 05</span>
+        <span class="case-time">00:44 - 00:53</span>
+      </div>
+      <div class="case-title">公路风险快速链路 (7s / 20s)</div>
+      <div class="case-desc">真实管线产物 debris_fast 与 wrongway_fast；路中抛洒物 7 秒锁定；暗夜远光灯逆行 20 秒动态追踪闭环。</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(53)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 06</span>
+        <span class="case-time">00:53 - 00:64</span>
+      </div>
+      <div class="case-title">道口 371 条工业级台账视频直出</div>
+      <div class="case-desc">184秒道口标注视频直出，同时解析 371 条轨迹、132 次停车，密集遮挡抗 ID 漂移，纯函数台账 100% 幂等。</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(64)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 07</span>
+        <span class="case-time">00:64 - 00:75</span>
+      </div>
+      <div class="case-title">火车线路儿童/人员禁区闯入监测</div>
+      <div class="case-desc">真实 014 监测管线直出；铁轨走廊多边形包含判定，人员滞留 11.0 秒高风险留痕，列车在场智能裁决。</div>
+    </div>
+
+    <div class="case-card" onclick="seekTo(75)">
+      <div class="case-card-header">
+        <span class="case-tag">CASE 08</span>
+        <span class="case-time">00:75 - 00:84</span>
+      </div>
+      <div class="case-title">对外开放 API 与 OpenJiuWen 底座</div>
+      <div class="case-desc">RESTful、WebSocket、MCP 原生兼容，基于开源九问核心底座，大小模型协同赋能千行百业。</div>
+    </div>
+  </div>
+
+  <div class="meta-card">
+    <p>
+      <strong>核心技术底座</strong>：九问百目基于 <strong>OpenJiuWen (开源九问 Agentic Core)</strong> 打造，突破传统 CV 只能画框却不懂物理逻辑的瓶颈。<br>
+      <strong>大小模型精妙协同</strong>：由 L0/L1 轻量毫秒级感知（YOLOX/ByteTrack/MOG2）捕获时空候选，驱动 P2/A2 深度多模态大模型进行物理因果复核与证据链锁定，兼顾<strong>速度、吞吐与深度推理</strong>。<br>
+      <strong>对外开放服务</strong>：系统原生提供 <code>/api/agent/chat</code>、<code>/api/search</code>、<code>/api/videos/{id}/index</code> 等标准 REST/WebSocket 接口及 MCP Agent 适配器，支持任意第三方平台低成本快速接入。
+    </p>
+  </div>
+
+  <script>
+    const player = document.getElementById('player');
+    const container = document.getElementById('video-container');
+    const btnWide = document.getElementById('btn-widescreen');
+    const btnVert = document.getElementById('btn-vertical');
+    const downloadCurrent = document.getElementById('download-current');
+    const pills = document.querySelectorAll('.case-pill');
+
+    function seekTo(seconds) {
+      player.currentTime = seconds;
+      player.play().catch(() => {});
+    }
+
+    function switchMode(mode) {
+      const currentTime = player.currentTime;
+      const isPaused = player.paused;
+
+      if (mode === 'widescreen') {
+        container.className = 'video-viewport widescreen';
+        btnWide.classList.add('active');
+        btnVert.classList.remove('active');
+        player.src = 'panoptes_cinema_trailer_1080p.mp4';
+        downloadCurrent.href = 'panoptes_cinema_trailer_1080p.mp4';
+        downloadCurrent.setAttribute('download', 'panoptes_cinema_trailer_1080p.mp4');
+      } else {
+        container.className = 'video-viewport vertical';
+        btnVert.classList.add('active');
+        btnWide.classList.remove('active');
+        player.src = 'panoptes_douyin_vertical_60s.mp4';
+        downloadCurrent.href = 'panoptes_douyin_vertical_60s.mp4';
+        downloadCurrent.setAttribute('download', 'panoptes_douyin_vertical_60s.mp4');
+      }
+
+      player.currentTime = currentTime;
+      if (!isPaused) {
+        player.play().catch(() => {});
+      }
+    }
+
+    player.addEventListener('timeupdate', () => {
+      const t = player.currentTime;
+      const times = [0, 10.5, 23.5, 35, 44.5, 53, 64, 75];
+      let activeIndex = 0;
+      for (let i = times.length - 1; i >= 0; i--) {
+        if (t >= times[i]) {
+          activeIndex = i;
+          break;
+        }
+      }
+      pills.forEach((p, idx) => {
+        if (idx === activeIndex) p.classList.add('active');
+        else p.classList.remove('active');
+      });
+    });
+  </script>
+</body>
+</html>

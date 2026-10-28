@@ -339,3 +339,23 @@ table.kv td.v{color:var(--ink);}
 .space-view #space-tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--ink);
   border:1px solid var(--line-2);border-radius:6px;padding:3px 7px;font-size:11px;line-height:1.5;
   white-space:nowrap;z-index:2;box-shadow:0 6px 18px rgba(16,24,40,.12);}
+
+/* ===== Agent 协同链步骤条与三色覆盖条（形态借鉴 prototypes/duty；数值仍来自后端结构化字段） ===== */
+.chain-strip{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px;}
+.chain-step{flex:1 1 150px;min-width:140px;border:1px solid var(--line-2);border-radius:10px;
+  background:var(--bg-top);padding:8px 10px;}
+.chain-tag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.02em;color:var(--ink-3);
+  background:var(--grid);border-radius:4px;padding:2px 6px;}
+.chain-val{font-size:12px;color:var(--ink);margin-top:6px;line-height:1.55;word-break:break-word;}
+.cov-bar{margin-top:8px;}
+.cov-track{position:relative;height:8px;border-radius:4px;background:#CBD5E1;overflow:hidden;}
+.cov-track>span{position:absolute;top:0;bottom:0;}
+.cov-track .cov-index{background:#7DD3FC;}
+.cov-track .cov-fine{background:var(--brand);}
+.cov-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:11px;color:var(--ink-3);}
+.cov-item{white-space:nowrap;}
+.cov-dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;}
+.cov-dot.fine{background:var(--brand);} .cov-dot.index{background:#7DD3FC;} .cov-dot.unseen{background:#CBD5E1;}
+.reason-obs-list{margin:6px 0 2px;padding-left:14px;}
+.reason-obs{margin-top:4px;}
+.reason-obs .hint{margin-top:2px;}

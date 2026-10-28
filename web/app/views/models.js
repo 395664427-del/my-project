@@ -7,14 +7,15 @@
        反过来，预览模式（mode ≠ api）下本页不渲染表单、不发任何写请求——不伪造成功。
      · 四来源只显示不重算：source 的解析优先级由后端唯一实现（§7.2），本页只把用户看的信息说清。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
+import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
 import { icon, pill, dotPill, card, notice, empty, kv, pageHead, esc } from "../ui.js";
 import {
   Store, canWrite, getModelPresets, getModelConfig, saveModelConfig, clearModelConfig, restoreModelConfig,
+  getDeploymentProfile,
   testModel, listAvailableModels, listKeys, createKey, revokeKey,
   listModelProfiles, createModelProfile, updateModelProfile, deleteModelProfile,
   testModelProfile, activateModelProfile,
-} from "../api.js?v=20261020j";
+} from "../api.js?v=20261027a";
 
 registerDict({
   zh: {
@@ -25,6 +26,14 @@ registerDict({
     "models.mode.demo": "静态样例（demo）",
     "models.secA": "A · 模型配置",
     "models.secA.lead": "先管理模型档案（可多份、多厂家），再点「测试」验证多模态；只有验证通过的档案能用于全流程分析",
+    "models.deploy.title": "部署形态与能力边界",
+    "models.deploy.kind": "形态",
+    "models.deploy.residency": "数据驻留",
+    "models.deploy.offline": "离线",
+    "models.deploy.sync": "同步策略",
+    "models.deploy.central": "需要中心/联网的能力",
+    "models.deploy.yes": "是",
+    "models.deploy.no": "否",
     "models.pf.title": "模型档案",
     "models.pf.lead": "一个账号可以保存多份档案（不同厂家/网关/模型）；任务与对话可以选择本次使用哪一份。",
     "models.pf.add": "新增档案",
@@ -258,6 +267,14 @@ registerDict({
     "models.mode.dev": "Local preview data plane (dev)",
     "models.mode.demo": "Static samples (demo)",
     "models.secA": "A · Model configuration",
+    "models.deploy.title": "Deployment profile & capability limits",
+    "models.deploy.kind": "Profile",
+    "models.deploy.residency": "Data residency",
+    "models.deploy.offline": "Offline",
+    "models.deploy.sync": "Sync policy",
+    "models.deploy.central": "Requires central/network",
+    "models.deploy.yes": "Yes",
+    "models.deploy.no": "No",
     "models.secA.lead": "Manage model profiles first (multiple providers allowed), then run “Test” to prove multimodal support; only verified profiles can be used for full analysis",
     "models.pf.title": "Model profiles",
     "models.pf.lead": "One account can keep several profiles (different providers, gateways, models); tasks and chat can choose which one to use.",
@@ -1224,6 +1241,21 @@ function historyTable(v) {
 }
 
 /* ---------- 整体渲染 ---------- */
+function deploymentCard() {
+  const profile = S.deployment?.profile;
+  if (!profile) return "";
+  const required = (profile.capabilities?.requires_central_for || []);
+  return card(esc(t("models.deploy.title")), `
+    <div class="row wrap" style="gap:14px;">
+      <span class="hint">${esc(t("models.deploy.kind"))}：<b class="mono">${esc(profile.kind || "—")}</b></span>
+      <span class="hint">${esc(t("models.deploy.residency"))}：${esc(profile.data_residency || "—")}</span>
+      <span class="hint">${esc(t("models.deploy.offline"))}：${esc(profile.offline ? t("models.deploy.yes") : t("models.deploy.no"))}</span>
+      <span class="hint">${esc(t("models.deploy.sync"))}：<span class="mono">${esc(profile.sync_policy || "—")}</span></span>
+    </div>
+    ${required.length ? `<div class="hint" style="margin-top:8px;">${esc(t("models.deploy.central"))}：<span class="mono">${esc(required.join(", "))}</span></div>` : ""}
+    <div class="hint" style="margin-top:8px;">${esc((profile.limits || {})[LANG] || (profile.limits || {}).zh || "")}</div>`);
+}
+
 function draw() {
   const g = gate();
   const modeKey = Store.mode === "api" ? "models.mode.api" : Store.mode === "dev" ? "models.mode.dev" : "models.mode.demo";
@@ -1233,6 +1265,7 @@ function draw() {
       `<div class="row row-gap">${dotPill(esc(t(modeKey)), modeTone)}
         <button class="btn sm" data-act="reload">${icon("refresh", { size: 14 })}${esc(t("common.refresh"))}</button></div>`)}
     ${S.msg && !S.msg.inline ? notice(S.msg.html, S.msg.tone) : ""}
+    ${deploymentCard()}
     ${g.ok ? sectionHead("models.secA", "models.secA.lead") : ""}
     ${g.ok
       ? `<div class="stack cfg-stack">${profilesCard()}${effectiveCard()}${systemCard()}${formCard()}${vaultCard()}</div>`
@@ -1549,6 +1582,7 @@ export async function view(ctx) {
     keyLabel: "", form: DRAFT ? { ...DRAFT } : { preset: "", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" },
     test: null, avail: null, clearConfirm: false, revokeConfirm: null, restoreConfirm: null, restoring: null,
     saving: false, issuePending: false, revokePending: false, copyMsg: "",
+    deployment: null,
   };
   // 事件用属性赋值：view() 可能被"刷新"按钮重复调用，addEventListener 会叠加出双触发
   ctx.main.onclick = onClick;
@@ -1559,6 +1593,7 @@ export async function view(ctx) {
   // 切语言后 shell 会重挂本视图 → 这里强制重取三块数据：hints / effective.note / label
   // 都是服务端按 Accept-Language 现算的，不重取就会停留在上一次语言的说明上（见 load()）。
   await load({ force: true });
+  getDeploymentProfile().then((d) => { S.deployment = d; draw(); }).catch(() => {});
   seedForm();
   draw();
 }

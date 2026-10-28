@@ -2,8 +2,8 @@
    分析任务列表（历史记录）：US1 / FR-010·011·012·019
    状态、成本、事件数都来自任务摘要（服务端推导）；不显示任何"权限"暗示（预览模式无鉴权）
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, Store, statusLabel, banner } from "../api.js?v=20261020j";
+import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { listTasks, Store, statusLabel, banner } from "../api.js?v=20261027a";
 import { fmtClock, fmtDuration, fmtInt, fmtPct, fmtRelative } from "../format.js";
 import { esc, icon, pill, stat, card, empty, notice, pageHead } from "../ui.js";
 

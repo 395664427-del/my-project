@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>九问百目 · 60s 颠覆级 Free-Motion 全息项目演示</title>
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="showcase.css">
+</head>
+<body>
+
+<div id="viewport-container">
+  <!-- 3D 粒子星海、雷达光锥与 768D 向量连线底层 -->
+  <canvas id="motion-canvas"></canvas>
+
+  <!-- 顶部沉浸式全息控制坞 -->
+  <header class="showcase-topbar">
+    <div class="brand-badge">
+      <div class="brand-icon-shield">
+        <img src="assets/img/mark-dark.png" alt="Panoptes Crest">
+      </div>
+      <div class="brand-name-group">
+        <span class="brand-title">九问百目 · Jiuwen Panoptes</span>
+        <span class="brand-slogan">AGENTIC VISION PLATFORM // 96S FORENSIC SHOWCASE · POWERED BY OPENJIUWEN</span>
+      </div>
+    </div>
+
+    <!-- 5 幕高密度章节导航 -->
+    <nav class="chapter-stepper" aria-label="展示章节">
+      <div class="step-chip active" data-act="1"><span class="num">01</span><span>档位悖论</span></div>
+      <div class="step-chip" data-act="2"><span class="num">02</span><span>降维破局</span></div>
+      <div class="step-chip" data-act="3"><span class="num">03</span><span>物理铁证</span></div>
+      <div class="step-chip" data-act="4"><span class="num">04</span><span>全域实战</span></div>
+      <div class="step-chip" data-act="5"><span class="num">05</span><span>百目终章</span></div>
+    </nav>
+
+    <!-- 顶部快捷操作坞 -->
+    <div class="top-actions">
+      <a class="btn-pill btn-theater" href="player.html" target="_blank" style="background: linear-gradient(135deg, #00F2FE, #4FACFE); color: #020617; font-weight: 800;" title="打开沉浸式影院播放厅">
+        🍿 影院全屏成片
+      </a>
+      <a class="btn-pill btn-douyin" href="panoptes_douyin_vertical_60s.mp4" target="_blank" title="下载/观看 9:16 抖音爆款竖屏成片 (60FPS)">
+        📱 抖音竖屏成片 (9:16)
+      </a>
+      <a class="btn-pill btn-cinema" href="panoptes_cinema_trailer_1080p.mp4" target="_blank" title="下载/观看 16:9 电影级横屏成片 (60FPS)">
+        🎬 横屏大片 (16:9)
+      </a>
+      <button class="btn-pill" id="btn-fish-config" title="切换/配置 Fish TTS & 神经甜美女声">
+        🎙️ 甜美女声配置
+      </button>
+      <button class="btn-pill active" id="btn-toggle-bgm" title="开启/关闭 赛博空间音效">
+        🔊 音效开
+      </button>
+      <button class="btn-pill active" id="btn-toggle-voice" title="开启/关闭 甜美女声配音">
+        🌸 配音开
+      </button>
+      <button class="btn-pill primary" id="btn-record-export" title="实时录制浏览器 60FPS 动态舞台">
+        ⏺ 录制舞台
+      </button>
+      <button class="btn-pill" id="btn-fullscreen" title="全屏演示 (快捷键: F)">
+        ⛶
+      </button>
+    </div>
+  </header>
+
+  <!-- 核心 3D 自由运镜舞台 (Camera Rig) -->
+  <main id="main-stage">
+    <div id="camera-rig">
+
+      <!-- ==================================================================
+           ACT 1: 档位悖论 (00:00.0 - 00:13.5)
+           灵感致敬：Claude Opus xhigh vs high 思考档位悖论 + 视觉大模型幻觉翻车
+           ================================================================== -->
+      <section class="scene-container active" id="scene-act1" aria-label="第1幕 档位悖论">
+        <div class="act1-split">
+          <!-- 左翼：抖音级反常识动力学大字报 + 档位溢价曲线 -->
+          <div class="act1-left-col">
+            <div class="kinetic-badge-row">
+              <span class="tag-pill danger-pulse">⚠️ COUNTER-INTUITIVE // 思考档位悖论</span>
+              <span class="tag-pill mono-tag">BENCHMARK 2026</span>
+            </div>
+            <h1 class="kinetic-title">
+              思考档位开最高<br>
+              <span class="highlight-yellow">AI 反而“想太多”？</span>
+            </h1>
+            <p class="kinetic-lead">
+              就像顶级模型开 <code class="inline-code">xhigh</code> 比 <code class="inline-code">high</code> 仅多 <strong style="color:#FFE600;">+1.4分</strong> 成本却暴涨 <strong style="color:#FF3366;">2.5倍</strong>——直接拿昂贵大模型硬看全量监控，不仅顺手编造假细节，更会陷入<strong>“影子重叠即车祸”</strong>的致命幻觉！
+            </p>
+
+            <!-- 思考档位投入产出比动态仪表板 -->
+            <div class="paradox-chart-card">
+              <div class="chart-header">
+                <span>🧠 盲目堆砌思考档位 vs 实际工程收益</span>
+                <span class="chart-tag">OVERTHINKING PENALTY</span>
+              </div>
+              <div class="bar-compare-group">
+                <div class="bar-row">
+                  <div class="bar-label">
+                    <span class="m-name">纯大模型全量硬扫 (xhigh)</span>
+                    <span class="m-stat danger-text">成本 <strong id="act1-cost-val">2.5x</strong> · 收益仅 +1.4pt · 误报频发</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill fill-danger" style="width: 96%;"></div>
+                  </div>
+                </div>
+                <div class="bar-row">
+                  <div class="bar-label">
+                    <span class="m-name">九问百目 (L0免费信号 + P4像素铁证)</span>
+                    <span class="m-stat cyan-text">零Token巡航 · <strong>0.0px</strong> 物理确权</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill fill-cyan" style="width: 88%;"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右翼：真实误报翻车现场 vs 烧钱计算器 -->
+          <div class="act1-right-col">
+            <div class="hallucination-monitor-card">
+              <div class="monitor-topbar">
+                <span class="rec-dot"></span>
+                <span class="mono-sm">RAW VLM HALLUCINATION // 传统纯大模型误报实录</span>
+                <span class="token-burn-pill">💸 TOKEN BURN: <strong id="token-counter">$148.50</strong>/hr</span>
+              </div>
+              <div class="monitor-viewport">
+                <img src="assets/img/scene_jilin_rear_end.jpg" alt="Shadow Overlap False Alarm">
+                <!-- 错误的传统 IoU 大框重叠 -->
+                <div class="fake-iou-box box-1"><span>IoU Overlap: 0.42</span></div>
+                <div class="fake-iou-box box-2"><span>Shadow Merged</span></div>
+                <div class="false-alarm-stamp">❌ 幻觉误报：把并排跟车脑补成连环追尾</div>
+              </div>
+              <!-- AI 过度思考的碎碎念终端 -->
+              <div class="overthink-terminal">
+                <div class="term-line"><span class="t-prefix">[xhigh Thinking 14.2s]</span> 检测到两车边界框存在交集，地面阴影相连...</div>
+                <div class="term-line"><span class="t-prefix">[Self-Doubt Loop #4]</span> 也许发生了擦碰？顺手把路面水渍修正为碎片吧...</div>
+                <div class="term-line danger"><span class="t-prefix">[Hallucinated Verdict]</span> 🚨 判定：严重追尾事故 (实际相距 134.5 px，零接触！)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           ACT 2: 降维破局 · A0–A4 自适应路由与 P0–P6 引擎 (00:13.5 - 00:26.8)
+           ================================================================== -->
+      <section class="scene-container" id="scene-act2" aria-label="第2幕 降维破局">
+        <div class="act2-architecture-stage">
+          <div class="act2-header-row">
+            <div>
+              <span class="tag-pill cyan-glow">SPEC 011 & 001 // ADAPTIVE COGNITIVE ARCHITECTURE</span>
+              <h2 class="section-hero-title">九问百目：零 Token 广角巡航 × 毫秒级按需审问</h2>
+            </div>
+            <div class="crest-mini-badge">
+              <img src="assets/img/mark-dark.png" alt="Crest">
+              <div>
+                <div class="c-title">宪法级诚实降级</div>
+                <div class="c-sub">不跳过证据链 · 绝不拿文字编故事</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 上层：A0 - A4 意图与成本档位矩阵 + P0 - P6 六阶流水线动态信号流 -->
+          <div class="pipeline-circuit-board">
+            <div class="tier-pills-strip">
+              <div class="tier-node"><span class="t-code">A0</span><span>极速问答</span></div>
+              <div class="tier-arrow">→</div>
+              <div class="tier-node"><span class="t-code">A1</span><span>单帧精看</span></div>
+              <div class="tier-arrow">→</div>
+              <div class="tier-node active"><span class="t-code">A2</span><span>有界深推理 (Locate/Observe/Link)</span></div>
+              <div class="tier-arrow">→</div>
+              <div class="tier-node highlight"><span class="t-code">A3</span><span>P0–P6 全链路法医级取证</span></div>
+              <div class="tier-arrow">→</div>
+              <div class="tier-node"><span class="t-code">A4</span><span>多视频卷宗研判</span></div>
+            </div>
+
+            <div class="p-stages-grid">
+              <div class="p-stage-card done">
+                <div class="p-head"><span class="p-badge">P0</span><span class="p-cost">0 Token</span></div>
+                <div class="p-name">容器体检 & 免费信号</div>
+                <div class="p-desc">全片 100% 扫描运动突变与光流梯度</div>
+              </div>
+              <div class="p-stage-card done">
+                <div class="p-head"><span class="p-badge">P1</span><span class="p-cost">ONNX 极速</span></div>
+                <div class="p-name">滑窗初筛 & 小模型</div>
+                <div class="p-desc">YOLOX / D-FINE + MOG2 锁定异常候选窗</div>
+              </div>
+              <div class="p-stage-card active">
+                <div class="p-head"><span class="p-badge">P2</span><span class="p-cost">Opsis 裁决</span></div>
+                <div class="p-name">聚焦审问 & 证据对齐</div>
+                <div class="p-desc">仅对 3% 突变窗口唤醒多模态大模型</div>
+              </div>
+              <div class="p-stage-card active">
+                <div class="p-head"><span class="p-badge">P3 + P4</span><span class="p-cost">像素级几何</span></div>
+                <div class="p-name">连续校验 & 掩码定量</div>
+                <div class="p-desc">ByteTrack 轨迹 + GrabCut 零间隙接触测量</div>
+              </div>
+              <div class="p-stage-card highlight">
+                <div class="p-head"><span class="p-badge">P5 + P6</span><span class="p-cost">可审计交付</span></div>
+                <div class="p-name">AR 标注 & 六章报告</div>
+                <div class="p-desc">生成左下角 HUD 视频与含阴性对照的司法报告</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 下层：真实平台 UI 截图《扫描总览·广角雷达》展示 -->
+          <div class="act2-showcase-bottom">
+            <div class="real-ui-preview-frame">
+              <div class="window-chrome">
+                <span class="win-dot r"></span><span class="win-dot y"></span><span class="win-dot g"></span>
+                <span class="win-title">panoptes://workbench/l0-free-signal-radar — 真实平台《广角雷达》零Token全片扫描</span>
+              </div>
+              <div class="ui-img-crop">
+                <img src="assets/real/ui_l0_radar.png" alt="Real L0 Radar Workbench">
+                <div class="laser-scan-beam"></div>
+              </div>
+            </div>
+            <div class="act2-metric-stack">
+              <div class="metric-glass-box">
+                <div class="m-num">100<span class="unit">%</span></div>
+                <div class="m-lbl">L0 免费信号全片覆盖 (0 Token)</div>
+              </div>
+              <div class="metric-glass-box">
+                <div class="m-num">-92<span class="unit">%</span></div>
+                <div class="m-lbl">无效大模型 Token 浪费削减</div>
+              </div>
+              <div class="metric-glass-box">
+                <div class="m-num">3<span class="unit">轮上限</span></div>
+                <div class="m-lbl">012 深度推理有界收敛保护</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           ACT 3: 物理铁证 · 重叠 ≠ 接触 (00:26.8 - 00:38.9)
+           ================================================================== -->
+      <section class="scene-container" id="scene-act3" aria-label="第3幕 物理铁证">
+        <div class="act3-forensic-grid">
+          <!-- 左侧：真实《摩托车—MPV 碰撞》AR 标注视频 + 实时 Gap 曲线动态仪表 -->
+          <div class="forensic-video-panel">
+            <div class="window-chrome">
+              <span class="win-dot r"></span><span class="win-dot y"></span><span class="win-dot g"></span>
+              <span class="win-title">SPEC 008 // 真实正样本零提示确认：motorcycle_into_van_1133.mp4</span>
+              <span class="status-pill-confirmed">IMPACT: CONFIRMED</span>
+            </div>
+            <div class="video-stage-wrap">
+              <video id="vid-act3-moto" src="assets/real/clip_moto.mp4" poster="assets/real/moto_contact_hud.jpg" muted loop playsinline preload="auto"></video>
+              <!-- 动态高精度 HUD 叠层 -->
+              <div class="ar-hud-corner">
+                <div class="hud-row"><span class="k">SCENE PACK</span><span class="v">traffic@1.0 · VRU Collision</span></div>
+                <div class="hud-row"><span class="k">PIXEL GAP</span><span class="v cyan" id="live-gap-readout">0.0 px (GrabCut Mask)</span></div>
+                <div class="hud-row"><span class="k">SUSTAINED</span><span class="v amber">1.75 s (Frames 42–84)</span></div>
+                <div class="hud-row"><span class="k">VERDICT</span><span class="v red">CONFIRMED // 物理接触成立</span></div>
+              </div>
+            </div>
+            <!-- 动态 Gap 像素距离随时间收敛至 0.0px 的示波器 -->
+            <div class="gap-oscilloscope-box">
+              <div class="osc-header">
+                <span>📐 P4 定量测量曲线：GrabCut 掩码边缘最小像素间隙 (Gap Scan)</span>
+                <span class="osc-val">t=2.40s → <strong>Gap = 0.0 px</strong></span>
+              </div>
+              <svg class="gap-svg-chart" viewBox="0 0 600 75" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="gapGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.45"/>
+                    <stop offset="100%" stop-color="#00F0FF" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <line x1="0" y1="62" x2="600" y2="62" stroke="rgba(255,51,102,0.5)" stroke-dasharray="4 4" stroke-width="1.5"/>
+                <path d="M0,12 L80,18 L150,32 L210,52 L250,62 L390,62 L450,40 L530,22 L600,15 L600,75 L0,75 Z" fill="url(#gapGrad)"/>
+                <path class="gap-curve-line" d="M0,12 L80,18 L150,32 L210,52 L250,62 L390,62 L450,40 L530,22 L600,15" fill="none" stroke="#00F0FF" stroke-width="3"/>
+                <circle cx="250" cy="62" r="5" fill="#FF3366"/>
+                <circle cx="390" cy="62" r="5" fill="#FF3366"/>
+                <text x="262" y="54" fill="#FF3366" font-size="11" font-family="monospace" font-weight="bold">CONTACT WINDOW (1.75s, GAP=0.0px)</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 右侧：真假碰撞硬核对比 + 真实 AR 证据工作台截图 -->
+          <div class="forensic-proof-column">
+            <div class="proof-headline-card">
+              <span class="tag-pill red-glow">DETERMINISTIC GEOMETRY // 拒绝幻觉</span>
+              <h3>为什么说“框的重叠 ≠ 物理接触”？</h3>
+              <p>透视角度下两车 2D 矩形框极易大面积交叠。九问百目在候选框内运行 <strong>GrabCut 前景掩码分割 + 相位相关亚像素跟踪</strong>，只有真实轮廓像素间隙归零且伴随速度矢量突变，才给定 <code>confirmed</code>！</p>
+              <div class="proof-versus-row">
+                <div class="vs-box pos">
+                  <div class="vs-tag">✅ 摩托车—MPV 正样本</div>
+                  <div class="vs-metric">Gap <strong>0.0 px</strong> · 接触 <strong>1.75s</strong></div>
+                  <div class="vs-sub">零提示自动确认 · 导出六章司法报告</div>
+                </div>
+                <div class="vs-box neg">
+                  <div class="vs-tag">🛡️ 白车超车硬负样本</div>
+                  <div class="vs-metric">框重叠 38% · Gap <strong>18.4 px</strong></div>
+                  <div class="vs-sub">精准排除透视假碰撞 · 保持 0 误报</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 真实平台 AR 证据工作台全貌 -->
+            <div class="real-workbench-card">
+              <div class="window-chrome">
+                <span class="win-dot r"></span><span class="win-dot y"></span><span class="win-dot g"></span>
+                <span class="win-title">真实产物：AR 证据工作台 & 六章审计报告</span>
+              </div>
+              <div class="workbench-dual-imgs">
+                <img src="assets/real/ui_analysis.png" alt="AR Evidence Workbench">
+                <img src="assets/real/ui_report.png" alt="Six Chapter Audit Report">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           ACT 4: 全域实战 · 四维产品矩阵同屏爆发 (00:38.9 - 00:53.3)
+           主要是后半段 Showcase 的核心高潮！4个真实视频与真实功能全开！
+           ================================================================== -->
+      <section class="scene-container" id="scene-act4" aria-label="第4幕 全域实战">
+        <div class="act4-showcase-matrix">
+          <div class="act4-top-banner">
+            <div class="banner-left">
+              <span class="tag-pill gold-glow">FULL-STACK PRODUCT SHOWCASE // 四大核心能力实测同屏</span>
+              <h2>不止于看懂事故：全场景主动巡检 · 车流台账 · 768维时空检索</h2>
+            </div>
+            <div class="live-search-pill">
+              <span class="s-icon">🔍</span>
+              <span class="s-text" id="typewriter-query">以文/以图搜视频：高速抛洒物 · 夜间逆行 · 路口车流台账</span>
+              <span class="cursor-blink"></span>
+              <span class="s-model-tag">google/embeddinggemma-2 · 768D</span>
+            </div>
+          </div>
+
+          <!-- 2x2 真实产品实跑矩阵 (每一格都是真实可验证产物) -->
+          <div class="quad-bento-grid">
+            <!-- Bento 1: 001 高速抛洒物 7s 快速链路 -->
+            <div class="bento-cell">
+              <div class="bento-header">
+                <span class="b-tag">001 快速链路 · ROAD DEBRIS</span>
+                <span class="b-speed">⚡ 7.0s 极速闭环</span>
+              </div>
+              <div class="bento-media">
+                <video id="vid-act4-debris" src="assets/real/clip_debris.mp4" poster="assets/real/debris_sheet.jpg" muted loop playsinline preload="auto"></video>
+                <div class="bento-overlay-badge">YOLOX-S + MOG2 初筛 → P2 大模型复核</div>
+              </div>
+              <div class="bento-footer">
+                <strong>固定机位路面抛洒物主动报警</strong>
+                <span>毫秒捕捉掉落瞬间，自动生成 4 联证据裁片与六章报告</span>
+              </div>
+            </div>
+
+            <!-- Bento 2: 001 夜间逆行 20s 轨迹与诚实降级 -->
+            <div class="bento-cell">
+              <div class="bento-header">
+                <span class="b-tag">001 快速链路 · WRONG WAY</span>
+                <span class="b-speed">⚡ 20.0s 严谨闭环</span>
+              </div>
+              <div class="bento-media">
+                <video id="vid-act4-wrongway" src="assets/real/clip_wrongway.mp4" poster="assets/real/wrongway_sheet.jpg" muted loop playsinline preload="auto"></video>
+                <div class="bento-overlay-badge warn">夜间强炫光仅见车灯 → 诚实保持“疑似”</div>
+              </div>
+              <div class="bento-footer">
+                <strong>暗夜高速逆行闯入监测</strong>
+                <span>流向矢量逆反检测；遵守宪法级诚实边界，绝不夸大证据</span>
+              </div>
+            </div>
+
+            <!-- Bento 3: 013 交通流统计 (371轨迹 / 132驻车) -->
+            <div class="bento-cell">
+              <div class="bento-header">
+                <span class="b-tag">013 交通流台账 · FLOW STATS</span>
+                <span class="b-speed">📊 371 轨迹 / 132 驻车</span>
+              </div>
+              <div class="bento-media">
+                <video id="vid-act4-stats" src="assets/real/clip_stats.mp4" poster="assets/real/stats_hud.jpg" muted loop playsinline preload="auto"></video>
+                <div class="bento-overlay-badge cyan">2fps × 3×3 切片检测 + 驻车状态机 (SC-005 零误差复现)</div>
+              </div>
+              <div class="bento-footer">
+                <strong>道口全量车流与 ≥3s 停车时长台账</strong>
+                <span>自动输出 TOP20 驻车明细、分类汇总、双语画廊与实时 HUD 视频</span>
+              </div>
+            </div>
+
+            <!-- Bento 4: 004 & 010 跨模态检索与 2D 语义星云 -->
+            <div class="bento-cell">
+              <div class="bento-header">
+                <span class="b-tag">004 & 010 检索空间 · OMNIMODAL SPACE</span>
+                <span class="b-speed">🌌 RRF 词法+视觉融合</span>
+              </div>
+              <div class="bento-media split-media">
+                <img src="assets/real/ui_search.png" alt="Omnimodal Search UI">
+                <img src="assets/real/rollover_sheet.jpg" alt="Single Party Rollover">
+                <div class="bento-overlay-badge violet">以文/图/视频秒级召回 + 单方事故翻车轨迹检出</div>
+              </div>
+              <div class="bento-footer">
+                <strong>统一 768 维语义空间 & 离线二维投影</strong>
+                <span>支持跨视频卷宗比对、时间轴片段直达与原始余弦透明度读数</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           ACT 5: 百目终章 · 赋予每一路摄像头看懂世界的心智 (00:53.3 - 01:01.3)
+           ================================================================== -->
+      <section class="scene-container" id="scene-act5" aria-label="第5幕 百目终章">
+        <div class="act5-finale-stage">
+          <div class="finale-halo-ring ring-1"></div>
+          <div class="finale-halo-ring ring-2"></div>
+          <div class="finale-halo-ring ring-3"></div>
+
+          <div class="finale-crest-box">
+            <img src="assets/img/mark-dark.png" alt="Jiuwen Panoptes">
+          </div>
+
+          <div class="finale-pill-tag">A HUNDRED EYES ON EVERY FRAME // 全链路可寻 · 可审 · 可信</div>
+          <h1 class="finale-giant-title">百目所视 · 纤毫毕现</h1>
+          <p class="finale-lead-text">
+            不烧冤枉钱，不编假故事。从毫秒级免费信号到像素级物理铁证，<br>
+            <strong>九问百目 · Jiuwen Panoptes</strong> —— 赋予每一路摄像头看懂世界的心智！
+          </p>
+
+          <div class="finale-capabilities-pill-grid">
+            <div class="cap-pill"><span>⚡</span><strong>001 公路险情快速链路</strong><small>抛洒物 7s / 逆行 20s</small></div>
+            <div class="cap-pill"><span>📐</span><strong>008 像素掩码碰撞确权</strong><small>Gap=0.0px 零幻觉</small></div>
+            <div class="cap-pill"><span>🌌</span><strong>004/010 768维时空检索</strong><small>EmbeddingGemma-2</small></div>
+            <div class="cap-pill"><span>🧠</span><strong>011/012 有界深度推理</strong><small>A0–A4 统一 Agent</small></div>
+            <div class="cap-pill"><span>📊</span><strong>013 交通流统计台账</strong><small>3×3切片 + 驻车状态机</small></div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 底部双语律动字幕与专业非线性时间轴控制坞 -->
+  <footer class="showcase-bottom-hud">
+    <div class="subtitle-banner">
+      <div class="sub-zh" id="sub-zh">给AI开最高思考档位，就能看懂监控里的突发事故吗？恰恰相反！</div>
+      <div class="sub-en" id="sub-en">Does cranking AI thinking to xhigh catch real crashes? The opposite!</div>
+    </div>
+
+    <div class="timeline-scrubber-row">
+      <button class="btn-play-trigger" id="play-trigger-btn" aria-label="播放/暂停">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;">
+          <path d="M8 5v14l11-7z"/>
+        </svg>
+      </button>
+
+      <div class="progress-track-wrapper" id="progress-track">
+        <div class="progress-fill-bar" id="progress-fill"></div>
+        <!-- 5 幕精确时间锚点 (13.50 / 26.80 / 38.87 / 53.32 / 61.29) -->
+        <div class="chapter-marker-pip" style="left: 22.0%;" title="02 降维破局 (13.5s)"></div>
+        <div class="chapter-marker-pip" style="left: 43.7%;" title="03 物理铁证 (26.8s)"></div>
+        <div class="chapter-marker-pip" style="left: 63.4%;" title="04 全域实战 (38.9s)"></div>
+        <div class="chapter-marker-pip" style="left: 87.0%;" title="05 百目终章 (53.3s)"></div>
+      </div>
+
+      <div class="audio-wave-visualizer" aria-hidden="true">
+        <div class="wave-bar"></div>
+        <div class="wave-bar"></div>
+        <div class="wave-bar"></div>
+        <div class="wave-bar"></div>
+        <div class="wave-bar"></div>
+        <div class="wave-bar"></div>
+      </div>
+
+      <div class="time-readout" id="time-readout">00:00 / 01:01</div>
+    </div>
+  </footer>
+
+  <!-- Fish TTS & 神经甜美女声配置弹窗 -->
+  <div class="modal-overlay" id="fish-settings-modal" role="dialog" aria-modal="true">
+    <div class="settings-dialog-card">
+      <div class="dialog-header">
+        <h2>🎙️ 甜美女声引擎切换 & Fish TTS 配置</h2>
+        <button class="btn-close-modal" id="btn-close-modal">&times;</button>
+      </div>
+
+      <div class="form-group">
+        <label>本地已内置两套零机械感神经网络甜美女声（无需联网即点即播）：</label>
+        <div class="voice-select-grid">
+          <div class="voice-option-btn selected" data-track="assets/audio/master_audio.mp3" data-id="7f92f8afb8ec43bf81429cc1c9199cb1">
+            <strong>🌸 灵动甜美女声 (61s 紧凑卡点版 · 默认)</strong>
+            <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Neural Sweet Female + 赛博空间母带混音</div>
+          </div>
+          <div class="voice-option-btn" data-track="assets/audio/voiceover_vivian_full.mp3" data-id="e58df1f7e3da43c483a90be88bcf0e1e">
+            <strong>🎀 Vivian 温柔甜美女声 (Qwen3-TTS 深度版)</strong>
+            <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">呼吸感拉满，温柔亲切讲述</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>或者填入 Fish Audio 官方 API Key 实时在线合成 (s2.1-pro)：</label>
+        <input type="password" class="input-text" id="fish-api-key-input" placeholder="选填：输入 fish.audio API Key 实时试听">
+        <span style="font-size: 11px; color: var(--text-muted);">凭证纪律：Key 仅驻留当前浏览器内存，绝不落盘或外发至第三方。</span>
+      </div>
+
+      <div id="fish-test-status" style="font-size: 13px; font-family: var(--font-mono); min-height: 20px;"></div>
+
+      <div style="display: flex; gap: 12px; justify-content: flex-end; margin-top: 8px;">
+        <button class="btn-pill primary" id="btn-save-fish-key">应用音色并试听</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="showcase.js"></script>
+</body>
+</html>

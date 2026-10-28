@@ -6,10 +6,10 @@
    - 数据源模式（api / dev / demo 三模式如实说明，部署决定，成员不可切换）
    - 通知偏好：本版本未接入（原型留了入口，这里不画假开关）
    ========================================================================== */
-import { t, LANG, setLang, registerDict } from "../i18n.js";
-import { Store, logout, updatePrefs } from "../api.js?v=20261020j";
+import { t, LANG, setLang, registerDict } from "../i18n.js?v=20261027a";
+import { Store, logout, updatePrefs } from "../api.js?v=20261027a";
 import { esc } from "../ui.js";
-import { motionPref, setMotionPref } from "../shell.js?v=20261020k";
+import { motionPref, setMotionPref } from "../shell.js?v=20261027a";
 
 registerDict({
   zh: {

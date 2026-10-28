@@ -1,0 +1,52 @@
+[
+  {
+    "act": 1,
+    "title": "档位悖论 · 思考越深，幻觉越贵？",
+    "title_en": "The Overthinking Paradox: 2.5x Cost for +1.4 Pts",
+    "start_time": 0.0,
+    "end_time": 13.5,
+    "text": "思考档位开得越高，AI就越聪明吗？恰恰相反！算力飙升两倍半，得分只涨一点四！全量视频如果硬喂给顶配大模型，车影一叠就乱报车祸，真正的抛洒物却视而不见！",
+    "text_en": "Does higher thinking tier mean smarter AI? On the contrary: 2.5x cost for just +1.4 points! Feeding raw video to heavy LLMs triggers false alarms on overlapping shadows while missing real highway debris.",
+    "pacing": "crisp, viral hook, sweet & energetic"
+  },
+  {
+    "act": 2,
+    "title": "降维破局 · A0–A4 意图路由与 L0 零成本初筛",
+    "title_en": "Intent Routing (A0-A4) & Zero-Token L0 Filtering",
+    "start_time": 13.5,
+    "end_time": 26.8,
+    "text": "破局之道，从来不是盲目堆算力，而是精准分流！九问百目·Panoptes，独创A0到A4五档意图路由，用零Token的免费运动信号毫秒级滤除九成空镜头，只在刀刃上唤醒视觉中枢！",
+    "text_en": "The breakthrough isn't brute-force compute—it's precision routing! Jiuwen Panoptes routes A0-A4 intents and filters 90% of empty frames with 0-token motion signals in milliseconds.",
+    "pacing": "confident, fast-paced, sweet"
+  },
+  {
+    "act": 3,
+    "title": "物理铁证 · 框的重叠 ≠ 接触，像素掩码死磕到底",
+    "title_en": "Deterministic Proof: Overlap ≠ Contact (Gap = 0.0px)",
+    "start_time": 26.8,
+    "end_time": 38.87,
+    "text": "框的重叠，绝不等于物理接触！多目标时空轨迹追踪配合像素级掩码，死磕真实间隙：看，摩托车与MPV碰撞实测，间隙零点零像素，接触一秒七五，铁证如山，零幻觉确认！",
+    "text_en": "Bounding box overlap is NOT physical contact! Multi-object tracking plus GrabCut pixel-masks prove true impact: Motorcycle-MPV collision confirmed with Gap=0.0px and 1.75s contact.",
+    "pacing": "authoritative, crystal clear, punchy"
+  },
+  {
+    "act": 4,
+    "title": "全域实战 · 7s 抛洒物 · 20s 逆行 · 371 车流台账 · 768 维检索",
+    "title_en": "Full-Stack Showcase: 7s Debris · 371 Trajectories · 768D Search",
+    "start_time": 38.87,
+    "end_time": 53.32,
+    "text": "再看硬核实战：高速抛洒物七秒极速锁定；暗夜逆行二十秒轨迹闭环；三百七十一条车流轨迹、一百三十二次驻车毫秒入账；更有七百六十八维统一语义空间，文、图、视频秒级召回！",
+    "text_en": "Real-world power: 7s highway debris lock; 20s night wrong-way closure; 371 vehicle trajectories and 132 stops ledgered; plus 768-D EmbeddingGemma-2 omnimodal search in seconds!",
+    "pacing": "rapid-fire showcase, dazzling, energetic"
+  },
+  {
+    "act": 5,
+    "title": "百目终章 · 赋予每一路摄像头看懂世界的心智",
+    "title_en": "Jiuwen Panoptes: Giving Every Lens a Mind",
+    "start_time": 53.32,
+    "end_time": 61.29,
+    "text": "不烧冤枉算力，不编半句幻觉。九问百目，赋予每一路摄像头看懂世界的心智！",
+    "text_en": "Zero wasted compute. Zero fabricated hallucinations. Jiuwen Panoptes: giving every lens the intelligence to understand our world!",
+    "pacing": "inspiring, sweet, grand finale"
+  }
+]

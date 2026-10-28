@@ -40,12 +40,22 @@ val_cache/
 logs/
 *.log
 
+# ---- 本地语料（不入库；正式评测集见 eval/ 与 git-lfs）----
+H3_corpus/
+
 # ---- 媒体：种子评测视频走 git-lfs（见 .gitattributes）----
 *.webm
 
 # ---- 平台数据目录（003）：SQLite、上传视频、任务产物 ----
 # `var/secret.key` 是用户/系统自配模型密钥的加密密钥：泄露它等于泄露全部已存密钥。
-var/
+var/*
+# 模型清单要进仓库（权重不进）；只放行清单本身，其余 var/ 仍整体忽略。
+!var/models/
+!var/models/manifest.yaml
+# 模型目录整体忽略：onnx / safetensors / tokenizer / 配置都可能上 GB，
+# 且权重可来自外置盘或 HF 缓存，不能靠 `git add -A` 带进来。
+var/models/*
+!var/models/manifest.yaml
 var/objects/
 var/backups/
 deploy/.env
@@ -56,3 +66,21 @@ tests/.tmp/
 
 # 前端联调用桩运行的缓存目录（可重建）
 .eval-cache-demo/
+
+# ---- 本地工作区（个人笔记/临时附件/收发文件，不入库）----
+working files/
+.kimi-work/
+video-deep-analysis-request.txt
+test_xiaoxiao.mp3
+test_xiaoxiao_sweet.mp3
+
+# ---- showcase 成片与制作工作区：源码入 Git，媒体只留本地 ----
+# web/showcase 只提交 HTML/CSS/JS 与截图；成片 mp4 体积大且可由
+# scripts/render_showcase_video.py 重新渲染，不入库。
+web/showcase/**/*.mp4
+web/showcase/assets/audio/*.mp3
+web/showcase/assets/audio_douyin/*.mp3
+remotion_showcase/
+# showcase 制作脚本的本地产物
+scripts/**/*.mp3
+scripts/**/*.wav

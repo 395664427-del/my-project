@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +37,12 @@ PAGES_APP = [
 #: 那是**预期内的**：登录/注册页本来就没有会话。浏览器仍会把它记成一条 console 记录，
 #: 所以这里显式列出来（并且只在这一种情况下豁免），而不是把整类错误放过去。
 EXPECTED_ANON_401 = "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+
+#: 扫描/管线任务没有关联 agent run；分析页与报告页会探一次
+#: `/api/agent/tasks/{id}/run`，服务端按语义回 404，前端 catch 后隐藏轨迹区。
+#: 与上面的 401 同理：契约内 404，浏览器网络层必然记一条 console，显式豁免这一种。
+EXPECTED_NO_RUN_404 = ("Failed to load resource: the server responded with a status of 404 (Not Found)")
+TASK_RUN_PROBE_RE = re.compile(r"/api/agent/tasks/[^/]+/run$")
 
 RAW_KEY_RE = (r"\b(?:tasks|eps|rp|sr|ov|ev|player|common|task|layer|lstate|stage|nav|cost|read"
               r"|submit|models|admin|shell|model|analysis|chat|history|packs|settings|welcome|drawer|disp)"
@@ -67,12 +74,17 @@ def main() -> int:
         page = ctx.new_page()
         errs: list[str] = []
         expected: list[str] = []
+        #: 本页生命周期内 404 过的 URL（console 文本不带 URL，只能从 response 侧配对）
+        not_found_urls: set[str] = set()
 
         def hook():
             errs.clear()
+            not_found_urls.clear()
             page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
             page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}")
                     if m.type in ("error", "warning") else None)
+            page.on("response", lambda r: not_found_urls.add(r.url)
+                    if r.status == 404 else None)
 
         # 每次导航前重建页面，避免监听器叠加（叠加会把同一条错误重复计数）
         def fresh():
@@ -113,6 +125,12 @@ def main() -> int:
             for e in dict.fromkeys(errs):
                 if anonymous and EXPECTED_ANON_401 in e:
                     expected.append(f"[{label}] 匿名访问鉴权页时的 session 探测 401（预期内）")
+                    errs[:] = [x for x in errs if x != e]
+                    continue
+                if (EXPECTED_NO_RUN_404 in e
+                        and any(TASK_RUN_PROBE_RE.search(u) for u in not_found_urls)):
+                    expected.append(f"[{label}] 扫描/管线任务无 agent run，探测 404（预期内）")
+                    errs[:] = [x for x in errs if x != e]
                     continue
                 problems.append(f"[{label}] {e}")
             return len(text)

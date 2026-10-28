@@ -6,28 +6,41 @@
    - 纪律：闲聊/平台问答由后端调用**用户选定的模型档案**回答；进度/事件/导出/处置
      仍是确定性事实，所有数字来自任务产物，前端不计算
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js";
+import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
 import {
-  Store, getConversation, postMessage, answerMessage, uploadVideo, appendReport,
-  listPacks, listModelProfiles, canWrite, CHAT_POLL_MS,
-} from "../api.js?v=20261020j";
+  Store, getConversation, agentChat, confirmAgentPlan, confirmAgentAction, answerMessage, uploadVideo,
+  appendReport, listPacks, listModelProfiles, listVideos, canWrite, CHAT_POLL_MS,
+} from "../api.js?v=20261027a";
 import { icon, esc, notice } from "../ui.js";
-import { cardHtml, pickI18n, sortTable, tableToCsv, downloadCsv } from "../cards.js?v=20261020j";
+import { cardHtml, answerCard, pickI18n, sortTable, tableToCsv, downloadCsv } from "../cards.js?v=20261027a";
+import { renderUISpec } from "../a2ui.js";
+import { reasoningTraceHtml, normalizeCoverage } from "../reasoning.js?v=20261027a";
+import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261027a";
 
 registerDict({
   zh: {
     "chat.newTitle": "新对话",
     "chat.sub": "上传视频分析，或直接提问",
     "chat.ph": "描述分析需求，可拖入视频，或直接提问…",
+    "chat.mode.auto": "自动判档",
+    "chat.mode.autoHint": "默认：Agent 按提示词、题型与视频索引状态决定快答还是多轮取证",
+    "chat.mode.analysis": "视频分析",
+    "chat.mode.deep": "深度推理",
+    "chat.mode.analysisHint": "默认：抽帧观察，或按需走事件分析管线",
+    "chat.mode.deepHint": "多轮取证，较慢；不替代事件分析/报告",
+    "chat.mode.statistics": "交通流统计",
+    "chat.mode.statisticsHint": "逐车台账+HUD 标注视频；确定性管线，零大模型调用",
+    "chat.mode.monitoring": "区域监测",
+    "chat.mode.monitoringHint": "敏感区域闯入事件时间线+列车裁决；固定机位，需区域定义",
+    "chat.mode.mismatch": "请求深度推理，本轮实际走 {mode}",
+    "chat.mode.pipeline": "事件分析管线",
     "chat.upload": "上传视频",
     "chat.pack": "场景包",
     "chat.model": "模型档案",
     "chat.model.default": "默认模型",
-    "chat.model.hint": "点击切换本次对话使用的模型档案；只有已验证多模态的档案能跑全流程分析",
-    "chat.model.unverified": "当前默认模型档案还没有通过多模态测试：先到「模型与接入」测试通过，或改用扫描分析。",
-    "chat.mode.scan": "扫描（零 token）",
-    "chat.mode.analyze": "全流程（调用模型）",
-    "chat.mode.title": "扫描先跑免费信号；全流程会调用你配置的模型并产生费用",
+    "chat.model.hint": "选择本次对话使用的模型档案；只有已验证多模态的档案会出现在这里",
+    "chat.model.none": "没有已验证多模态的模型档案；将使用服务端默认，画面观察可能降级。",
+    "chat.model.system": "系统",
     "chat.sendHint": "Enter 发送 · Shift+Enter 换行",
     "chat.loadFailed": "会话加载失败",
     "chat.notFound": "会话不存在，或不属于当前账号。",
@@ -38,6 +51,11 @@ registerDict({
     "chat.exportFailed": "导出失败",
     "chat.polling": "任务进行中：阶段条会自动更新，不需要刷新页面。",
     "chat.attach": "已附加视频",
+    "chat.video.current": "当前视频",
+    "chat.video.play": "点击播放视频",
+    "chat.video.close": "关闭视频",
+    "chat.video.hint": "沿用本会话已发送的视频；可切换，不必重复上传",
+    "chat.video.unknown": "视频 {id}",
     "chat.uploading": "上传中 {pct}%",
     "chat.dispDone": "已登记",
     "chat.askNoEvent": "该任务还没有可处置的事件（或事件不唯一）。打开 AR 工作台选择具体事件。",
@@ -49,21 +67,56 @@ registerDict({
     "chat.generatedBy": "由 {model} 生成 · {s}s · {tokensIn}/{tokensOut} tokens",
     "chat.reactMeta": "ReAct · {model} · {s}s · {n} 次工具调用",
     "chat.trace": "Agent 轨迹 · {n} 步",
+    "chat.chain.route": "路由判定",
+    "chat.chain.ladder": "意图与判档",
+    "chat.chain.budget": "取证预算",
+    "chat.chain.evidence": "实际取证",
+    "chat.chain.answer": "回答",
+    "chat.chain.estCalls": "≈{n} 次调用（预估）",
+    "chat.chain.frames": "{n} 帧",
+    "chat.chain.citeCount": "引用 {n} 条",
     "chat.fallback": "ReAct 不可用，已回退单次回答：{reason}",
+    "chat.taskbar.label": "当前任务",
+    "chat.taskbar.reasoning": "深度推理",
+    "chat.taskbar.workbench": "打开工作台",
+    "chat.taskbar.report": "查看报告",
+    "chat.taskbar.running": "分析中",
+    "chat.taskbar.queued": "排队中",
+    "chat.taskbar.cancelling": "取消中",
+    "chat.taskbar.degraded": "降级完成",
+    "chat.taskbar.cancelled": "已取消",
+    "chat.taskbar.done": "已完成",
+    "chat.taskbar.failed": "失败",
+    "chat.openReasoning": "推理工作台",
+    "chat.arHud": "AR HUD",
+    "chat.arHudNoRun": "还没有可显示 AR HUD 的深度推理运行。",
+    "chat.planConfirmed": "计划已确认，任务 {task} 已提交。",
+    "chat.planUnavailable": "计划已确认，但当前没有可执行的任务：{reason}",
+    "chat.planConfirmFailed": "确认失败：{reason}",
   },
   en: {
     "chat.newTitle": "New conversation",
     "chat.sub": "Upload a video to analyze, or just ask",
     "chat.ph": "Describe the request, drag in a video, or just ask…",
+    "chat.mode.auto": "Auto",
+    "chat.mode.autoHint": "Default: the agent decides between a fast answer and multi-round evidence from your prompt, question type and the video's index status",
+    "chat.mode.analysis": "Video analysis",
+    "chat.mode.deep": "Deep reasoning",
+    "chat.mode.analysisHint": "Default: frame sampling, or the event analysis pipeline",
+    "chat.mode.deepHint": "Multi-round evidence, slower; not a substitute for event analysis/reports",
+    "chat.mode.statistics": "Traffic flow stats",
+    "chat.mode.statisticsHint": "Per-vehicle ledger + HUD video; deterministic, zero LLM calls",
+    "chat.mode.monitoring": "Zone monitoring",
+    "chat.mode.monitoringHint": "Intrusion timeline + train adjudication; fixed camera, zone required",
+    "chat.mode.mismatch": "Deep reasoning requested; this turn ran {mode}",
+    "chat.mode.pipeline": "Event analysis pipeline",
     "chat.upload": "Upload video",
     "chat.pack": "Pack",
     "chat.model": "Model profile",
     "chat.model.default": "Default model",
-    "chat.model.hint": "Click to switch the model profile for this conversation; only verified multimodal profiles can run full analysis",
-    "chat.model.unverified": "The current default model profile has not passed the multimodal test. Test it in “Models & Access” first, or switch to scan analysis.",
-    "chat.mode.scan": "Scan (zero token)",
-    "chat.mode.analyze": "Full (model calls)",
-    "chat.mode.title": "Scan runs free signals; full analysis calls your model and incurs cost",
+    "chat.model.hint": "Choose the model profile for this conversation; only profiles with a passing multimodal test are listed",
+    "chat.model.none": "No model profile has passed the multimodal test; the server default is used and frame observation may degrade.",
+    "chat.model.system": "System",
     "chat.sendHint": "Enter to send · Shift+Enter for a new line",
     "chat.loadFailed": "Failed to load the conversation",
     "chat.notFound": "The conversation does not exist or belongs to another account.",
@@ -74,6 +127,11 @@ registerDict({
     "chat.exportFailed": "Export failed",
     "chat.polling": "Task running: the stage bar updates automatically; no refresh needed.",
     "chat.attach": "Video attached",
+    "chat.video.current": "Current video",
+    "chat.video.play": "Play video",
+    "chat.video.close": "Close video",
+    "chat.video.hint": "Reuse a video already sent in this conversation; switch without re-uploading",
+    "chat.video.unknown": "Video {id}",
     "chat.uploading": "Uploading {pct}%",
     "chat.dispDone": "Recorded",
     "chat.askNoEvent": "No single event to dispose. Open the AR workbench and pick one.",
@@ -85,7 +143,32 @@ registerDict({
     "chat.generatedBy": "Generated by {model} · {s}s · {tokensIn}/{tokensOut} tokens",
     "chat.reactMeta": "ReAct · {model} · {s}s · {n} tool calls",
     "chat.trace": "Agent trace · {n} steps",
+    "chat.chain.route": "Routing",
+    "chat.chain.ladder": "Intent & ladder",
+    "chat.chain.budget": "Evidence budget",
+    "chat.chain.evidence": "Evidence taken",
+    "chat.chain.answer": "Answer",
+    "chat.chain.estCalls": "≈{n} calls (est.)",
+    "chat.chain.frames": "{n} frames",
+    "chat.chain.citeCount": "{n} citations",
     "chat.fallback": "ReAct unavailable; fell back to a single completion: {reason}",
+    "chat.taskbar.label": "Current task",
+    "chat.taskbar.reasoning": "Deep reasoning",
+    "chat.taskbar.workbench": "Open workbench",
+    "chat.taskbar.report": "View report",
+    "chat.taskbar.running": "Analyzing",
+    "chat.taskbar.queued": "Queued",
+    "chat.taskbar.cancelling": "Cancelling",
+    "chat.taskbar.degraded": "Degraded",
+    "chat.taskbar.cancelled": "Cancelled",
+    "chat.taskbar.done": "Completed",
+    "chat.taskbar.failed": "Failed",
+    "chat.openReasoning": "Reasoning workbench",
+    "chat.arHud": "AR HUD",
+    "chat.arHudNoRun": "No deep-reasoning run is available for the AR HUD yet.",
+    "chat.planConfirmed": "Plan confirmed; task {task} submitted.",
+    "chat.planUnavailable": "Plan confirmed, but no task was created: {reason}",
+    "chat.planConfirmFailed": "Confirmation failed: {reason}",
   },
 });
 
@@ -109,9 +192,19 @@ export async function view(ctx) {
   let conv = null;
   let messages = [];
   let attach = null;
-  // 默认走全流程分析；只有当前账号还没有“已配置且通过多模态测试”的模型时才回落扫描
-  let analyze = !!ctx.session?.capabilities?.can_submit_analyze;
-  let profileId = "";
+  // 默认 auto：不预设快/深，由服务端按提示词+题型+索引判定（`agent.routing`），
+  // 判定理由显示在协同链第一步。显式的视频分析 / 深度推理仍然尊重。
+  const MODES = ["auto", "analysis", "deep", "statistics", "monitoring"];
+  const initialMode = new URLSearchParams(location.search).get("mode");
+  let reasoningMode = MODES.includes(initialMode) ? initialMode : "auto";
+  let modeInitialized = false;
+  // 会话内已出现的视频：追问默认沿用，用户可在下拉里切换，不必重复上传。
+  let conversationVideos = [];
+  let activeVideoId = "";
+  let lastVideoSig = "";
+  const videoMeta = new Map();
+  // 只有 Agent 一种入口：档位由服务端判，用户只选模型档案与取证模式。
+  let profileId = localStorage.getItem("panoptes.modelProfile") || "";
   let profiles = [];
   let busy = false;
   let thinking = false;
@@ -124,8 +217,14 @@ export async function view(ctx) {
   const asks = new Map();
   const merged = new Set();
   let seq = 0;
+  let reasoningWorkbench = null;
+  let activeReasoningRunId = "";
+  let reasoningRestoreClosed = false;
 
+  ctx.main.classList.add("chat-main");
   ctx.main.innerHTML = `
+    <div class="chat-taskbar" id="taskbar" hidden></div>
+    <aside id="reasoningWorkbench" aria-label="${esc(t("rw.title"))}" hidden></aside>
     <div class="chat-flow" id="flow">
       <div class="chat-flow-inner" id="flowInner">
         <div class="empty-state"><div class="big-ic">${icon("chat", { size: 24 })}</div>
@@ -136,18 +235,37 @@ export async function view(ctx) {
       <div class="chat-foot-inner">
         <div class="composer-box" id="composer">
           <div class="composer-chips" id="chips" style="display:none;"></div>
+          <div id="videoContext" style="display:none;align-items:center;gap:8px;margin:0 0 8px;">
+            <span class="hint">${esc(t("chat.video.current"))}</span>
+            <label class="chip" title="${esc(t("chat.video.hint"))}">
+              ${icon("video", { size: 12 })}
+              <select id="videoSelect" class="model-select" aria-label="${esc(t("chat.video.current"))}"></select>
+            </label>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;">
+            <div class="seg" id="modeSeg" role="group" aria-label="${esc(t("chat.mode.auto"))}">
+              <button type="button" data-mode="auto" class="on">${esc(t("chat.mode.auto"))}</button>
+              <button type="button" data-mode="analysis">${esc(t("chat.mode.analysis"))}</button>
+              <button type="button" data-mode="deep">${esc(t("chat.mode.deep"))}</button>
+              <button type="button" data-mode="statistics">${esc(t("chat.mode.statistics"))}</button>
+              <button type="button" data-mode="monitoring">${esc(t("chat.mode.monitoring"))}</button>
+            </div>
+            <span class="hint" id="modeHint">${esc(t("chat.mode.autoHint"))}</span>
+          </div>
           <textarea class="composer-input" id="input" rows="1" placeholder="${esc(t("chat.ph"))}"></textarea>
           <div class="composer-row">
             <button class="icon-btn" id="pickVideo" title="${esc(t("chat.upload"))}" style="width:36px;height:36px;">${icon("plus", { size: 17 })}</button>
             <button class="side" id="uploadText">${esc(t("chat.upload"))}</button>
             <input type="file" id="fileInput" accept="video/*" class="sr-only">
             <div class="spacer"></div>
-            <button class="chip" id="modelChip" title="${esc(t("chat.model.hint"))}">
-              ${icon("cpu", { size: 12 })}<span id="modelText">${esc(t("chat.model.default"))}</span></button>
+            <label class="chip" title="${esc(t("chat.model.hint"))}">
+              ${icon("cpu", { size: 12 })}
+              <select id="modelSelect" class="model-select" disabled aria-label="${esc(t("chat.model.hint"))}">
+                <option value="">${esc(t("chat.model.default"))}</option>
+              </select>
+            </label>
             <button class="chip" id="packChip" title="${esc(t("chat.pack"))}">
               ${icon("clip", { size: 12 })}<span id="packText">${esc(t("chat.pack"))}</span></button>
-            <button class="chip brand" id="modeChip" title="${esc(t("chat.mode.title"))}">
-              ${icon("gauge", { size: 12 })}<span id="modeText">${esc(t(analyze ? "chat.mode.analyze" : "chat.mode.scan"))}</span></button>
             <button class="send-btn round" id="send" title="${esc(t("common.send"))}">${icon("send", { size: 17 })}</button>
           </div>
           <div class="upload-progress" id="up" style="display:none;"><i style="width:0%"></i></div>
@@ -164,7 +282,129 @@ export async function view(ctx) {
   const upBar = up.querySelector("i");
   const fileInput = ctx.main.querySelector("#fileInput");
   const sendBtn = ctx.main.querySelector("#send");
-  const modeText = ctx.main.querySelector("#modeText");
+  const modelSelect = ctx.main.querySelector("#modelSelect");
+  const modeSeg = ctx.main.querySelector("#modeSeg");
+  const modeHint = ctx.main.querySelector("#modeHint");
+  const videoContext = ctx.main.querySelector("#videoContext");
+  const videoSelect = ctx.main.querySelector("#videoSelect");
+  const reasoningHost = ctx.main.querySelector("#reasoningWorkbench");
+
+  function closeReasoning() {
+    reasoningRestoreClosed = true;
+    reasoningWorkbench?.destroy();
+    reasoningWorkbench = null;
+    activeReasoningRunId = "";
+    reasoningHost.hidden = true;
+    ctx.main.classList.remove("reason-open");
+  }
+
+  function openReasoning(runId, opts = {}) {
+    if (!runId) return;
+    const seekTime = Math.max(0, Number(opts.seekTime) || 0);
+    const assistantIndex = messages.findIndex((m) =>
+      m.role === "assistant" && (m.payload?.run_id === runId
+        || m.payload?.answer?.reasoning_trace?.run_id === runId));
+    const fallback = assistantIndex >= 0 ? messages[assistantIndex].payload : null;
+    const priorUser = assistantIndex > 0
+      ? [...messages.slice(0, assistantIndex)].reverse().find((m) =>
+        m.role === "user" && (m.payload?.attachments || []).some((a) => a.kind === "video"))
+      : null;
+    const runVideoId = opts.videoId
+      || priorUser?.payload?.attachments?.find((a) => a.kind === "video")?.video_id
+      || activeVideoId || "";
+    reasoningRestoreClosed = false;
+    if (activeReasoningRunId === runId && reasoningWorkbench) {
+      reasoningWorkbench.refresh();
+      return;
+    }
+    reasoningWorkbench?.destroy();
+    activeReasoningRunId = runId;
+    reasoningHost.hidden = false;
+    ctx.main.classList.add("reason-open");
+    reasoningWorkbench = createReasoningWorkbench(reasoningHost, {
+      runId,
+      fallback,
+      videoId: runVideoId,
+      focusHud: !!opts.focusHud,
+      onClose: closeReasoning,
+      onOpenRun: openReasoning,
+      onUpdate: () => { load({ silent: true }).catch(() => {}); },
+      initialSeek: seekTime,
+    });
+  }
+
+  function latestReasoningRunId() {
+    for (const m of [...messages].reverse()) {
+      const runId = m.payload?.run_id || m.payload?.answer?.reasoning_trace?.run_id
+        || m.payload?.answer?.reasoning?.run_id;
+      if (runId) return runId;
+    }
+    return "";
+  }
+
+  function videoLabel(videoId) {
+    const meta = videoMeta.get(videoId);
+    return meta?.name || t("chat.video.unknown", { id: videoId.slice(0, 8) });
+  }
+
+  function renderVideoContext() {
+    if (!conversationVideos.length) {
+      videoContext.style.display = "none";
+      return;
+    }
+    videoContext.style.display = "flex";
+    videoSelect.innerHTML = conversationVideos.map((video) =>
+      `<option value="${esc(video.id)}">${esc(videoLabel(video.id))}</option>`).join("");
+    if (!activeVideoId || !conversationVideos.some((video) => video.id === activeVideoId)) {
+      activeVideoId = conversationVideos[0].id;
+    }
+    videoSelect.value = activeVideoId;
+  }
+  videoSelect.onchange = () => { activeVideoId = videoSelect.value; };
+
+  async function refreshVideoContext(msgs) {
+    const ids = [];
+    for (const m of [...msgs].reverse()) {
+      if (m.role !== "user") continue;
+      for (const a of m.payload?.attachments || []) {
+        if (a.kind === "video" && a.video_id && !ids.includes(a.video_id)) {
+          ids.push(a.video_id);
+        }
+      }
+    }
+    if (ids.some((id) => !videoMeta.has(id))) {
+      try {
+        const all = await listVideos();
+        for (const video of all) videoMeta.set(video.id, video);
+      } catch {
+        // 名称拿不到时用短 id 兜底；不影响选择与发送。
+      }
+    }
+    const sig = ids.join("|");
+    if (sig === lastVideoSig && conversationVideos.length === ids.length) return;
+    lastVideoSig = sig;
+    conversationVideos = ids.map((id) => ({ id, name: videoMeta.get(id)?.name || "" }));
+    renderVideoContext();
+  }
+
+  function setReasoningMode(next) {
+    const mode = MODES.includes(next) ? next : "auto";
+    reasoningMode = mode;
+    modeSeg.querySelectorAll("button[data-mode]").forEach((btn) => {
+      btn.classList.toggle("on", btn.dataset.mode === mode);
+      btn.setAttribute("aria-pressed", btn.dataset.mode === mode ? "true" : "false");
+    });
+    const hintKey = `chat.mode.${mode}Hint`;
+    modeHint.textContent = t(hintKey) === hintKey ? t("chat.mode.autoHint") : t(hintKey);
+  }
+  modeSeg.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-mode]");
+    if (btn) {
+      modeInitialized = true;
+      setReasoningMode(btn.dataset.mode);
+    }
+  });
+  setReasoningMode(reasoningMode);
 
   flow.addEventListener("scroll", () => {
     stick = flow.scrollHeight - flow.scrollTop - flow.clientHeight < 90;
@@ -206,25 +446,44 @@ export async function view(ctx) {
   }));
   composer.addEventListener("drop", (e) => pickFile(e.dataTransfer?.files?.[0]));
 
-  ctx.main.querySelector("#modeChip").onclick = () => {
-    analyze = !analyze;
-    modeText.textContent = t(analyze ? "chat.mode.analyze" : "chat.mode.scan");
-  };
   ctx.main.querySelector("#packChip").onclick = () => { location.href = "packs.html"; };
 
-  const modelText = ctx.main.querySelector("#modelText");
-  ctx.main.querySelector("#modelChip").onclick = () => {
-    const options = [null, ...profiles.filter((p) => p.vision_ok)];
-    const idx = options.findIndex((p) => (p?.id || "") === profileId);
-    const next = options[(idx + 1) % options.length];
-    profileId = next?.id || "";
-    modelText.textContent = next ? (next.name || next.label || next.preset) : t("chat.model.default");
+  function renderModelOptions() {
+    if (!profiles.length) {
+      modelSelect.innerHTML = `<option value="">${esc(t("chat.model.default"))}</option>`;
+      modelSelect.disabled = true;
+      modelSelect.title = t("chat.model.none");
+      return;
+    }
+    modelSelect.innerHTML = `<option value="">${esc(t("chat.model.default"))}</option>` +
+      profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === profileId ? "selected" : ""}>
+        ${esc(p.name || p.label || p.preset || p.id)}</option>`).join("");
+    modelSelect.disabled = false;
+  }
+  if (Store.mode === "api") {
+    listModelProfiles().then((d) => {
+      profiles = ((d && d.profiles) || []).filter((p) => p.vision_ok);
+      const system = d && d.system_profile;
+      if (system && system.id && system.vision_ok && !profiles.some((p) => p.id === system.id)) {
+        profiles = [...profiles, {
+          ...system,
+          name: `${t("chat.model.system")} · ${system.name || system.label || system.preset || system.id}`,
+        }];
+      }
+      if (profileId && !profiles.some((p) => p.id === profileId)) {
+        profileId = "";
+        localStorage.removeItem("panoptes.modelProfile");
+      }
+      renderModelOptions();
+    }).catch(() => { profiles = []; renderModelOptions(); });
+  } else {
+    renderModelOptions();
+  }
+  modelSelect.onchange = () => {
+    profileId = modelSelect.value;
+    if (profileId) localStorage.setItem("panoptes.modelProfile", profileId);
+    else localStorage.removeItem("panoptes.modelProfile");
   };
-  listModelProfiles().then((d) => {
-    profiles = (d && d.profiles) || [];
-    const active = profiles.find((p) => p.is_default && p.vision_ok);
-    if (active) { profileId = active.id; modelText.textContent = active.name || active.label || active.preset; }
-  }).catch(() => {});
 
   // 场景包名来自后端（真值），不在前端写死
   listPacks().then((packs) => {
@@ -237,7 +496,10 @@ export async function view(ctx) {
   /* ------------------------------------------------------------ 渲染消息 */
   function attachmentHtml(a) {
     const meta = [fmtDur(a.duration_s), fmtBytes(a.size_bytes)].filter(Boolean).join(" · ");
-    return `<div class="attach-card">
+    const playable = a.video_id
+      ? ` data-play-video="${esc(a.video_id)}" role="button" tabindex="0" title="${esc(t("chat.video.play"))}" style="cursor:pointer;"`
+      : "";
+    return `<div class="attach-card"${playable}>
       <div class="thumb">${icon("play", { size: 15 })}</div>
       <div style="flex:1;min-width:0;">
         <div class="name">${esc(a.name || "video")}</div>
@@ -245,17 +507,106 @@ export async function view(ctx) {
       </div></div>`;
   }
 
+  function openVideo(videoId) {
+    if (!videoId) return;
+    const overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(8,12,18,.72);display:flex;align-items:center;justify-content:center;padding:24px;";
+    overlay.innerHTML = `<div style="position:relative;width:min(1100px,100%);">
+      <button type="button" class="icon-btn" aria-label="${esc(t("chat.video.close"))}" style="position:absolute;top:-18px;right:-18px;z-index:1;">${icon("x", { size: 16 })}</button>
+      <video controls autoplay playsinline style="display:block;width:100%;max-height:86vh;background:#000;border-radius:10px;" src="/api/videos/${encodeURIComponent(videoId)}/stream"></video>
+    </div>`;
+    document.body.appendChild(overlay);
+    const close = () => {
+      overlay.querySelector("video")?.pause();
+      overlay.remove();
+      document.removeEventListener("keydown", onKey);
+    };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector("button").onclick = close;
+    document.addEventListener("keydown", onKey);
+  }
+
+  /* Agent 协同链步骤条（形态借鉴 duty 原型 model-flow）：一次回答的取证路径概览。
+     只显示后端下发的结构化字段——判档/预算来自 ladder，实测帧数与区间来自覆盖报告
+     （v1 reasoning.coverage 或 v2 coverage_v2，经 normalizeCoverage 归一），
+     预估项带“≈（预估）”标注；字段缺失的步骤整步省略，不足两步时不渲染。 */
+  function agentChainHtml(payload) {
+    const ladder = payload?.ladder || {};
+    const intent = payload?.intent || {};
+    const reasoning = payload?.answer?.reasoning || {};
+    const coverage = normalizeCoverage(payload?.answer) || {};
+    const steps = [];
+    // 第一步是**路由判定**：谁决定的（auto/显式）、实际走了什么、为什么。
+    // 这段文字来自服务端 `routing.reason`，前端不自己编理由。
+    const routing = payload?.routing || {};
+    if (routing.reason_code) {
+      const policy = routing.policy === "auto"
+        ? `${t("chat.mode.auto")} → ${routing.executed || routing.level || ""}`
+        : `${t(`chat.mode.${routing.requested}`) === `chat.mode.${routing.requested}`
+          ? routing.requested : t(`chat.mode.${routing.requested}`)} → ${routing.executed || ""}`;
+      const why = (routing.reason && (routing.reason[LANG] || routing.reason.zh)) || "";
+      steps.push([t("chat.chain.route"), [policy, why].filter(Boolean).join(" · ")]);
+    }
+    if (ladder.level) {
+      const bits = [String(ladder.level)];
+      if (intent.intent) bits.push(String(intent.intent));
+      if (reasoning.question_type) bits.push(String(reasoning.question_type));
+      steps.push([t("chat.chain.ladder"), bits.join(" · ")]);
+    }
+    const budget = [];
+    if (ladder.watched_frames) {
+      budget.push(t("chat.chain.frames", { n: ladder.watched_frames }));
+    }
+    if (ladder.estimated_calls) {
+      budget.push(t("chat.chain.estCalls", { n: ladder.estimated_calls }));
+    }
+    if (budget.length) steps.push([t("chat.chain.budget"), budget.join(" · ")]);
+    const scanned = coverage.scanned_ranges || [];
+    if (coverage.level) {
+      const fine = scanned.filter((r) => r.mode === "fine");
+      const index = scanned.filter((r) => r.mode === "index_only");
+      const secs = (rows) => Math.round(rows.reduce((sum, r) =>
+        sum + Math.max(0, (Number(r.end_s) || 0) - (Number(r.start_s) || 0)), 0) * 10) / 10;
+      const taken = [];
+      if (coverage.watched_frames) {
+        taken.push(t("chat.chain.frames", { n: coverage.watched_frames }));
+      }
+      if (fine.length) taken.push(`${t("reason.coverage.fine")} ${secs(fine)}s/${fine.length}`);
+      if (index.length) taken.push(`${t("reason.coverage.index")} ${secs(index)}s/${index.length}`);
+      if (taken.length) steps.push([t("chat.chain.evidence"), taken.join(" · ")]);
+    }
+    const cites = (payload?.answer?.citations || []).length;
+    if (cites || coverage.level) {
+      const answerBits = [];
+      if (cites) answerBits.push(t("chat.chain.citeCount", { n: cites }));
+      if (coverage.level) {
+        answerBits.push(coverage.sufficient
+          ? t("reason.coverage.sufficient") : t("reason.coverage.insufficient"));
+      }
+      if (answerBits.length) steps.push([t("chat.chain.answer"), answerBits.join(" · ")]);
+    }
+    if (steps.length < 2) return "";
+    return `<div class="chain-strip">${steps.map(([label, value]) =>
+      `<div class="chain-step"><span class="chain-tag">${esc(label)}</span><div class="chain-val">${esc(value)}</div></div>`).join("")}</div>`;
+  }
+
   function messageHtml(m) {
     if (m.role === "user") {
       const atts = m.payload?.attachments || [];
+      const mode = m.payload?.mode;
       return `<div class="msg-user"><div class="bubble ${atts.length ? "" : "plain"}">
         ${atts.map(attachmentHtml).join("")}
+        ${mode && mode !== "auto"
+          ? `<div class="chat-gen">${esc(t(`chat.mode.${mode}`) === `chat.mode.${mode}` ? mode : t(`chat.mode.${mode}`))}</div>` : ""}
         ${m.text ? `<div class="text">${esc(m.text)}</div>` : ""}
       </div></div>`;
     }
     // 服务端历史上曾把 table_card() 的 null 直接拼进 cards；这里过滤掉，
     // 避免一条坏卡片让整次渲染抛 "Cannot read properties of null (reading 'type')"。
     const cards = (m.payload?.cards || []).filter(Boolean);
+    // agent 回答同时有 message.text 和 answer 卡；两者都渲染会把同一段回答显示两遍。
+    const hasAnswerCard = !!m.payload?.answer || cards.some((c) => c.type === "answer");
     const text = pickI18n(m.payload, m.text);
     const chatMeta = m.payload?.chat;
     let metaHtml = "";
@@ -284,24 +635,64 @@ export async function view(ctx) {
         }))}</summary><ul>${rows}</ul></details>`;
       }
     }
-    const cardHtmls = cards.map((c) => {
-      if (c.type === "table") {
-        const key = `t${++seq}`;
-        tables.set(key, c);
-        return cardHtml(c).replace('data-card="table"', `data-card="table" data-key="${key}"`);
-      }
-      if (c.type === "ask") {
-        const key = `a${++seq}`;
-        asks.set(key, c);
-        return cardHtml(c).replace('data-card="ask"', `data-card="ask" data-key="${key}" data-message-id="${esc(m.id)}"`);
-      }
-      return cardHtml(c);
-    }).join("");
-    return `<div class="msg-agent">
+    const chainHtml = agentChainHtml(m.payload);
+    const answerObj = m.payload?.answer || {};
+    // reasoning 是兼容摘要；reasoning_trace 才有完整轮次/引用/覆盖。
+    const reasoning = answerObj.reasoning_trace || answerObj.reasoning;
+    const covNorm = normalizeCoverage(answerObj);
+    const traceReasoning = (reasoning && covNorm
+      && (covNorm.scanned_ranges?.length || covNorm.level))
+      ? { ...reasoning, coverage: covNorm } : reasoning;
+    if (chainHtml) metaHtml += chainHtml;
+    if (reasoning) metaHtml += reasoningTraceHtml(traceReasoning);
+    const runId = m.payload?.run_id || reasoning?.run_id || "";
+    if (runId) {
+      const execStatus = m.payload?.execution_status || "";
+      const statusPill = execStatus
+        ? `<span class="pill ${["failed", "cancelled"].includes(execStatus) ? "red" : ["completed"].includes(execStatus) ? "green" : "amber"}">${esc(t(`rw.status.${execStatus}`) === `rw.status.${execStatus}` ? execStatus : t(`rw.status.${execStatus}`))}</span>`
+        : "";
+      metaHtml += `<div class="chat-reason-bar">${statusPill}<span class="mono hint">${esc(runId)}</span><button type="button" class="btn sm" data-open-run="${esc(runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openReasoning"))}</button><button type="button" class="btn sm" data-open-hud="${esc(runId)}">${icon("video", { size: 13 })}${esc(t("chat.arHud"))}</button></div>`;
+    }
+    const requestedMode = m.payload?.requested_mode;
+    const executedMode = m.payload?.executed_mode;
+    if (requestedMode === "deep" && executedMode && executedMode !== "deep") {
+      const modeLabel = executedMode === "pipeline"
+        ? t("chat.mode.pipeline") : t("chat.mode.analysis");
+      metaHtml += `<div class="chat-gen fallback">${esc(t("chat.mode.mismatch", {
+        mode: modeLabel,
+      }))}</div>`;
+    }
+    const citeSeek = { citeSeek: !!runId };
+    const answerPayload = m.payload?.answer;
+    const structuredAnswer = !m.payload?.ui_spec && answerPayload
+      && (answerPayload.reasoning_trace || answerPayload.level === "A2")
+      ? answerCard({
+        ...answerPayload,
+        type: "answer",
+        level: answerPayload.level || m.payload?.ladder?.level || "A2",
+      }, citeSeek)
+      : "";
+    const cardHtmls = m.payload?.ui_spec ? renderUISpec(m.payload.ui_spec, citeSeek) : cards
+      .filter((c) => c && !(structuredAnswer && c.type === "answer"))
+      .map((c) => {
+        if (c.type === "table") {
+          const key = `t${++seq}`;
+          tables.set(key, c);
+          return cardHtml(c).replace('data-card="table"', `data-card="table" data-key="${key}"`);
+        }
+        if (c.type === "ask") {
+          const key = `a${++seq}`;
+          asks.set(key, c);
+          return cardHtml(c).replace('data-card="ask"', `data-card="ask" data-key="${key}" data-message-id="${esc(m.id)}"`);
+        }
+        return cardHtml(c, citeSeek);
+      }).join("");
+    return `<div class="msg-agent" data-run="${esc(runId)}">
       <div class="agent-avatar">${icon("eye", { size: 15 })}</div>
       <div class="agent-body">
-        ${text ? `<div class="agent-text">${esc(text)}</div>` : ""}
+        ${text && !hasAnswerCard ? `<div class="agent-text">${esc(text)}</div>` : ""}
         ${metaHtml}
+        ${structuredAnswer}
         ${cardHtmls}
       </div></div>`;
   }
@@ -311,6 +702,7 @@ export async function view(ctx) {
     if (!messages.length && !thinking) {
       inner.innerHTML = `<div class="empty-state"><div class="big-ic">${icon("chat", { size: 24 })}</div>
         <h3>${esc(t("chat.noMessages"))}</h3></div>`;
+      renderTaskbar();
       return;
     }
     const pending = thinking ? `<div class="msg-agent">
@@ -320,22 +712,87 @@ export async function view(ctx) {
         <span>${esc(t("chat.thinking"))}</span>
       </div></div></div>` : "";
     inner.innerHTML = messages.map(messageHtml).join("") + pending;
+    renderTaskbar();
     if (stick) requestAnimationFrame(() => { flow.scrollTop = flow.scrollHeight; });
   }
 
-  function lastTaskContext() {
+  function latestTaskEntry({ onlyTask = false } = {}) {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const cards = (messages[i].payload?.cards || []).filter(Boolean);
+      const msg = messages[i];
+      if (!onlyTask && msg.role === "assistant") {
+        const runId = msg.payload?.run_id || msg.payload?.answer?.reasoning?.run_id || "";
+        if (runId) {
+          return {
+            kind: "reasoning",
+            runId,
+            status: msg.payload?.execution_status || "completed",
+            answerVersion: msg.payload?.answer_version || 0,
+          };
+        }
+      }
+      const cards = (msg.payload?.cards || []).filter(Boolean);
+      const report = cards.find((c) => c.type === "report");
       const ev = cards.find((c) => c.type === "event");
       const tb = cards.find((c) => c.type === "table");
       const pipeline = cards.find((c) => c.type === "pipeline");
-      // 对话里不猜"用户指哪个事件"：只带任务；后端仅在任务只有一个事件时才用它，
-      // 多事件时追问卡会明确要求去工作台选择（而不是静默处置第一个）。
-      if (ev) return { task_id: ev.task_id };
-      if (tb) return { task_id: tb.task_id };
-      if (pipeline) return { task_id: pipeline.task_id };
+      const first = report || ev || tb || pipeline;
+      if (first?.task_id) return { kind: "task", taskId: first.task_id, report, pipeline, event: ev };
     }
-    return {};
+    return null;
+  }
+
+  function lastTaskContext() {
+    // 对话里不猜"用户指哪个事件"：只带任务；后端仅在任务只有一个事件时才用它，
+    // 多事件时追问卡会明确要求去工作台选择（而不是静默处置第一个）。
+    const entry = latestTaskEntry({ onlyTask: true });
+    return entry ? { task_id: entry.taskId } : {};
+  }
+
+  /** 对话顶部的任务条：长对话里始终能看到这次分析的工作台/报告入口。 */
+  function renderTaskbar() {
+    const host = document.getElementById("taskbar");
+    if (!host) return;
+    const entry = latestTaskEntry();
+    if (!entry) {
+      host.hidden = true;
+      host.innerHTML = "";
+      return;
+    }
+    if (entry.kind === "reasoning") {
+      const st = entry.status || "completed";
+      const statusKey = st === "running" || st === "awaiting_confirmation" || st === "waiting_index" ? "running"
+        : st === "queued" ? "queued"
+          : st === "cancelling" ? "cancelling"
+            : st === "degraded" ? "degraded"
+              : st === "cancelled" ? "cancelled"
+                : st === "failed" ? "failed" : "done";
+      const dot = ["running", "queued", "cancelling", "degraded"].includes(statusKey) ? "warn"
+        : ["failed", "cancelled"].includes(statusKey) ? "bad" : "ok";
+      host.hidden = false;
+      host.innerHTML = `
+        <span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(`chat.taskbar.${statusKey}`))}</span>
+        <span class="hint">${esc(t("chat.taskbar.reasoning"))}</span>
+        <span class="mono hint">${esc(entry.runId)}</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn sm primary" data-open-run="${esc(entry.runId)}">${icon("eye", { size: 14 })}${esc(t("chat.openReasoning"))}</button>`;
+      return;
+    }
+    const { taskId, report, pipeline } = entry;
+    const ready = !!report || !!pipeline?.report_ready;
+    const status = pipeline?.status || (ready ? "succeeded" : "");
+    const statusKey = status === "running" ? "running"
+      : status === "queued" ? "queued"
+        : status === "failed" ? "failed" : "done";
+    const dot = statusKey === "running" || statusKey === "queued" ? "warn"
+      : statusKey === "failed" ? "bad" : "ok";
+    host.hidden = false;
+    host.innerHTML = `
+      <span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(`chat.taskbar.${statusKey}`))}</span>
+      <span class="hint">${esc(t("chat.taskbar.label"))}</span>
+      <span class="mono hint">${esc(taskId)}</span>
+      <span class="spacer"></span>
+      <a class="btn sm" href="analysis.html?id=${encodeURIComponent(taskId)}">${esc(t("chat.taskbar.workbench"))}</a>
+      ${ready ? `<a class="btn sm primary" href="report.html?id=${encodeURIComponent(taskId)}">${icon("report", { size: 14 })}${esc(t("chat.taskbar.report"))}</a>` : ""}`;
   }
 
   /* ------------------------------------------------------------ 加载 / 轮询 */
@@ -344,6 +801,9 @@ export async function view(ctx) {
     // 阶段变化——这正是"跑了几十秒界面一动不动"的原因。这里把会变的进度字段纳入签名。
     return JSON.stringify((list || []).map((m) => ({
       id: m.id, text: m.text,
+      run_id: m.payload?.run_id || "",
+      execution_status: m.payload?.execution_status || "",
+      answer_version: m.payload?.answer_version || 0,
       cards: (m.payload?.cards || []).filter(Boolean).map((c) => ({
         type: c.type, status: c.status, stage: c.stage, percent: c.percent,
         elapsed_s: c.elapsed_s, cost: c.cost,
@@ -358,15 +818,34 @@ export async function view(ctx) {
       conv = d.conversation;
       const prevSig = lastSig;
       messages = d.messages || [];
+      if (!modeInitialized && messages.length) {
+        modeInitialized = true;
+        const lastMode = [...messages].reverse()
+          .find((m) => m.role === "user" && m.payload?.mode)?.payload?.mode;
+        if (["deep", "analysis", "statistics", "monitoring"].includes(lastMode)) setReasoningMode(lastMode);
+      }
+      await refreshVideoContext(messages);
       lastSig = messageSignature(messages);
       // 用户正在上翻阅读时不抢滚动：renderFlow 内部按 stick 判断
       if (!silent || lastSig !== prevSig) renderFlow();
       ctx.setTitle(conv.title || t("chat.newTitle"), t("chat.sub"));
-      if (lastRunning !== d.running) {
-        lastRunning = d.running;
+      const hasActiveReasoning = messages.some((m) =>
+        ["queued", "running", "cancelling", "awaiting_confirmation", "waiting_index"]
+          .includes(m.payload?.execution_status));
+      const isRunning = Boolean(d.running || hasActiveReasoning);
+      const latestEntry = latestTaskEntry();
+      if (latestEntry?.kind === "reasoning" && !reasoningRestoreClosed) {
+        if (!activeReasoningRunId && (reasoningMode === "deep" || hasActiveReasoning)) {
+          openReasoning(latestEntry.runId);
+        } else if (activeReasoningRunId && lastSig !== prevSig) {
+          reasoningWorkbench?.refresh();
+        }
+      }
+      if (lastRunning !== isRunning) {
+        lastRunning = isRunning;
         ctx.refreshRail(convId);   // 左栏的"进行中/已完成"跟着任务状态走
       }
-      schedule(d.running);
+      schedule(isRunning);
       return d;
     } catch (err) {
       if (!silent) {
@@ -392,14 +871,17 @@ export async function view(ctx) {
     const text = input.value.trim();
     if (!text && !attach) { input.focus(); ctx.notice(esc(t("chat.needText")), "warn"); return; }
     if (!live) { ctx.notice(esc(t("chat.offline", { mode: Store.mode })), "warn"); return; }
-    if (analyze && !profileId) {
-      const d = await listModelProfiles().catch(() => null);
-      const active = d && ((d.profiles || []).find((p) => p.is_default)
-        || (d.system_profile && d.system_profile));
-      if (!active || !active.vision_ok) {
-        ctx.notice(esc(t("chat.model.unverified")), "warn");
+    // “打开/显示 AR HUD”是 UI 指令，不是视频内容问题；不要把 HUD 当成画面里要找的物体。
+    if (/AR\s*HUD/i.test(text) && /(打开|显示|切到|切换|看看|标识|工作台|你还是)/i.test(text)) {
+      const runId = latestReasoningRunId();
+      if (runId) {
+        openReasoning(runId, { focusHud: true });
+        input.value = "";
+        autosize();
         return;
       }
+      ctx.notice(esc(t("chat.arHudNoRun")), "warn");
+      return;
     }
     if (busy) return;
     busy = true;
@@ -417,15 +899,27 @@ export async function view(ctx) {
           onProgress: (pct) => { upBar.style.width = pct + "%"; up.title = t("chat.uploading", { pct }); },
         });
         videoId = v.id;
+        videoMeta.set(v.id, v);
+        conversationVideos = [
+          { id: v.id, name: v.name || "" },
+          ...conversationVideos.filter((item) => item.id !== v.id),
+        ];
+        activeVideoId = v.id;
+        renderVideoContext();
       }
-      const res = await postMessage(convId, {
+      const res = await agentChat({
         text,
-        video_id: videoId,
-        mode: analyze ? "analyze" : "scan",
-        pack: packId,
+        // 新上传一定显式发送；沿用最新视频时交给服务端按会话回退，避免每条
+        // 追问都重复挂一张附件卡；只有用户切到较旧视频时才显式指定。
+        video_ids: videoId
+          ? [videoId]
+          : (activeVideoId && conversationVideos[0]?.id !== activeVideoId
+            ? [activeVideoId] : []),
+        conversation_id: convId,
+        mode: reasoningMode,
         model_profile_id: profileId || undefined,
         context: lastTaskContext(),
-      });
+      }, { asyncDeep: reasoningMode === "deep" });
       messages = [...messages, ...(res.messages || [])];
       input.value = "";
       autosize();
@@ -435,6 +929,11 @@ export async function view(ctx) {
       renderFlow();
       up.style.display = "none";
       upBar.style.width = "0%";
+      const runId = res.run_id || res.run?.run_id || res.reasoning?.run_id || res.result?.run?.run_id || "";
+      if (runId && (reasoningMode === "deep" || res.executed_mode === "deep")) {
+        openReasoning(runId);
+        schedule(true);
+      }
       await load({ silent: true });
       ctx.refreshRail(convId);
     } catch (err) {
@@ -451,9 +950,46 @@ export async function view(ctx) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSend(); }
   });
+  flow.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const playBtn = e.target.closest("[data-play-video]");
+    if (playBtn) {
+      e.preventDefault();
+      openVideo(playBtn.dataset.playVideo);
+    }
+  });
 
   /* ------------------------------------------------------------ 卡片交互 */
+  ctx.main.querySelector("#taskbar")?.addEventListener("click", (e) => {
+    const hudBtn = e.target.closest("[data-open-hud]");
+    if (hudBtn) { openReasoning(hudBtn.dataset.openHud, { focusHud: true }); return; }
+    const runBtn = e.target.closest("[data-open-run]");
+    if (runBtn) openReasoning(runBtn.dataset.openRun);
+  });
+
   flow.addEventListener("click", async (e) => {
+    const playBtn = e.target.closest("[data-play-video]");
+    if (playBtn) {
+      openVideo(playBtn.dataset.playVideo);
+      return;
+    }
+    const hudBtn = e.target.closest("[data-open-hud]");
+    if (hudBtn) {
+      openReasoning(hudBtn.dataset.openHud, { focusHud: true });
+      return;
+    }
+    const runBtn = e.target.closest("[data-open-run]");
+    if (runBtn) {
+      openReasoning(runBtn.dataset.openRun);
+      return;
+    }
+    // 引用“定位”：跳到该消息对应运行的工作台，并把播放器定位到引用时刻
+    const citeBtn = e.target.closest("[data-seek-cite]");
+    if (citeBtn) {
+      const runId = citeBtn.closest(".msg-agent")?.dataset.run || "";
+      if (runId) openReasoning(runId, { seekTime: citeBtn.dataset.seekCite });
+      return;
+    }
     // 表头排序
     const th = e.target.closest("th[data-sort-key]");
     if (th) {
@@ -490,6 +1026,40 @@ export async function view(ctx) {
         mergeBtn.disabled = false;
         ctx.notice(`${esc(t("chat.mergeFailed"))}：${esc(err && err.message ? err.message : String(err))}`, "bad");
       }
+      return;
+    }
+    // 011 计划确认：确认前不创建任务；确认后才走平台提交
+    const confirmBtn = e.target.closest('[data-act="confirm-plan"]');
+    if (confirmBtn) {
+      const planId = confirmBtn.dataset.planId || "";
+      const token = confirmBtn.dataset.token || "";
+      if (!planId || !token) return;
+      confirmBtn.disabled = true;
+      try {
+        const r = await confirmAgentPlan(planId, token, profileId || "");
+        const cardEl = confirmBtn.closest('[data-card="confirmation"]');
+        if (cardEl) cardEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        confirmBtn.textContent = t("card.confirmed");
+        if (r.task && r.task.id) {
+          ctx.notice(esc(t("chat.planConfirmed", { task: r.task.id })), "ok");
+        } else if (r.execution) {
+          ctx.notice(esc(t("chat.planUnavailable", {
+            reason: r.execution.message || r.execution.reason || "",
+          })), "warn");
+        }
+        await load({ silent: true });
+      } catch (err) {
+        confirmBtn.disabled = false;
+        ctx.notice(esc(t("chat.planConfirmFailed", {
+          reason: err && err.message ? err.message : String(err),
+        })), "bad");
+      }
+      return;
+    }
+    const cancelBtn = e.target.closest('[data-act="cancel-plan"]');
+    if (cancelBtn) {
+      const cardEl = cancelBtn.closest('[data-card="confirmation"]');
+      if (cardEl) cardEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       return;
     }
     // 追问选项

@@ -39,6 +39,7 @@ PAGES = [
     ("events.html", "事件", "#view", False),
     ("report.html?id=jilin_tonghua_rear_end_1022", "报告详情", "#view", False),
     ("search.html?q=车辆", "检索结果", "#view", False),
+    ("dossier.html", "多视频调查", "#view", False),
     ("space.html", "检索空间", "#view", False),
     ("submit.html", "提交分析", "#view", False),
     ("models.html", "模型与接入", "#view", False),

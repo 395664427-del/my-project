@@ -7,20 +7,25 @@
    单一时间基准：S.t 是唯一时钟，其它视图（HUD/时间轴/读数/证据）都由它派生。
 
    与设计稿的对齐（design.md §8.1/§8.2）在此处落地为可运行实现；
-   与设计稿的**两处刻意偏离**已在 design-web.md 记录并给出理由：
+   与设计稿的**三处刻意偏离**已在 design-web.md 记录并给出理由：
      ① 框的标签写「目标N · 方位+颜色+类别」而不是「P1 · …」（P1 是事件优先级，不是框的属性；平台无检测模型）
      ② 测量值一律像素（平台无单应/尺度标定，写 m/m·s⁻¹ 属于编造物理量）
+     ③ 不画无身份含义的运动尾迹；L4 测量目标写「测量目标 A/B」并注明不代表事故当事人
    ========================================================================== */
-import { t, registerDict } from "./i18n.js";
+import { t, registerDict } from "./i18n.js?v=20261027a";
 import { fmtClock, fmtClockMs } from "./format.js";
 import { esc, icon, notice, kv } from "./ui.js";
 
 registerDict({
   zh: {
-    "player.hero.hint": "AR HUD 只画契约里有的东西：框来自 L4 跟踪、间隙线来自测量曲线、接触高亮来自接触时刻估计",
+    "player.hero.hint": "AR HUD 只画契约里有的东西：实体框（已绑定描述）或 L4 测量目标、间隙线来自测量曲线、接触高亮来自接触时刻估计",
     "player.plate": "胶片条",
     "player.frame.stepKeys": "← / → 逐帧，Shift 加速十倍",
     "player.hud.toggle": "HUD",
+    "player.track.measureTarget": "测量目标",
+    "player.hud.measureLegend": "A/B = L4 用于测间隙的两个目标（自动选取，不代表事故当事人）；连线 = 两目标间隙",
+    "player.hud.noBoxes": "本任务没有可绘制的目标框（L4 未产出轨迹）",
+    "player.hud.legacyBoxes": "旧版 L4 轨迹未校准到原视频，重新分析后可显示目标框",
     "player.noEventShort": "无事件",
     "player.scan.noWindow": "本任务没有扫描窗（模型层未执行）",
     "player.scan.controlRow": "对照窗",
@@ -30,10 +35,14 @@ registerDict({
     "player.stage.playError": "浏览器无法播放该媒体（编码或网络问题）",
   },
   en: {
-    "player.hero.hint": "The AR HUD draws only what the contract provides: boxes from L4 tracking, the gap line from the measured curve, contact from the estimated contact moment",
+    "player.hero.hint": "The AR HUD draws only what the contract provides: entity boxes (when bound to a description) or L4 measurement targets, the gap line from the measured curve, contact from the estimated contact moment",
     "player.plate": "Filmstrip",
     "player.frame.stepKeys": "← / → step one frame, Shift for ten",
     "player.hud.toggle": "HUD",
+    "player.track.measureTarget": "Measurement target",
+    "player.hud.measureLegend": "A/B = the two targets L4 used to measure the gap (auto-selected; not an identification of the parties); line = their gap",
+    "player.hud.noBoxes": "No drawable target boxes (L4 produced no tracks)",
+    "player.hud.legacyBoxes": "Legacy L4 tracks are not aligned to the source video; re-run analysis to show boxes",
     "player.noEventShort": "No event",
     "player.scan.noWindow": "No scan windows in this artifact (model layers not executed)",
     "player.scan.controlRow": "Control windows",
@@ -59,22 +68,86 @@ function medMad(values) {
   return { med, mad: Math.max(1e-6, 1.4826 * dev[Math.floor(dev.length / 2)]) };
 }
 
-/** 某个事件在 t 时刻的实体框（box_track 行是 [t,x,y,w,h] 绝对时刻） */
-function boxesAt(pkg, tt) {
+/** 可绘制的框轨迹：事件实体框优先；实体没绑定框时，用同事件的 L4 测量轨迹补位。
+ *
+ * L4 轨迹的 role 是「目标1 / 目标2」这类中性标签，模型给出的实体描述通常不会同名。
+ * 这里**不猜**谁是谁：框照画，但标签只写 T1/T2 + 「L4 轨迹」，实体归属仍以文字证据为准。
+ */
+function annotationTracks(pkg) {
   const out = [];
+  const measurements = pkg.measurements || [];
+  // 旧产物没有 annotation_space：事件实体框是 640px 小模型工作帧坐标，需换算回源视频
+  const legacyEntityScale = pkg.annotation_space === "source"
+    ? 1 : (Number(pkg.video?.width) || 640) / 640;
   for (const e of pkg.events || []) {
-    if (tt < e.t_start - 0.05 || tt > e.t_end + 0.05) continue;
+    const bound = [];
     for (const ent of e.entities || []) {
-      const rows = ent.bbox_track || [];
-      if (!rows.length) continue;
-      const spacing = rows.length > 1 ? (rows[rows.length - 1][0] - rows[0][0]) / (rows.length - 1) : 0.04;
-      let best = null, bd = 1e9;
-      for (const r of rows) { const d = Math.abs(r[0] - tt); if (d < bd) { bd = d; best = r; } }
-      if (!best || bd > Math.max(0.05, spacing * 0.75)) continue;
-      out.push({ ev: e, ent, box: best, rows });
+      const raw = ent.bbox_track || [];
+      const rows = legacyEntityScale === 1 ? raw : raw.map(([t, x, y, w, h]) => [
+        t, x * legacyEntityScale, y * legacyEntityScale,
+        w * legacyEntityScale, h * legacyEntityScale,
+      ]);
+      if (rows.length) {
+        bound.push({ ev: e, role: ent.role, desc: ent.desc || "", rows, source: "entity" });
+      }
+    }
+    if (bound.length) { out.push(...bound); continue; }
+    for (const m of measurements) {
+      const linked = m.event_id
+        ? m.event_id === e.event_id
+        : Math.abs(Number(m.t_start) - e.t_start) <= 0.2 && Math.abs(Number(m.t_end) - e.t_end) <= 0.2;
+      if (!linked) continue;
+      for (const bt of m.box_tracks || []) {
+        // 旧产物的框轨迹是测量工作帧坐标，直接叠加会画到错误位置；宁可不出框
+        if (bt.space !== "source") continue;
+        const fps = Number(bt.fps) > 0 ? Number(bt.fps) : 1;
+        const t0 = Number(bt.t0_s) || 0;
+        const rows = (bt.boxes || []).map((box, i) => [t0 + i / fps, ...box]);
+        if (rows.length) {
+          out.push({
+            ev: e, role: bt.role || "", desc: "", rows, source: "measurement",
+            track_id: bt.track_id ?? null,
+            class_name: bt.class || bt.class_name || "",
+            detector: bt.source === "detector",
+          });
+        }
+      }
     }
   }
   return out;
+}
+
+/** 某条轨迹在 t 时刻的最近一行；轨道之外不画（不插值、不外推） */
+function boxesAt(tracks, tt) {
+  const out = [];
+  for (const tr of tracks) {
+    const rows = tr.rows;
+    if (!rows.length) continue;
+    const spacing = rows.length > 1 ? (rows[rows.length - 1][0] - rows[0][0]) / (rows.length - 1) : 0.04;
+    let best = null, bd = 1e9;
+    for (const r of rows) { const d = Math.abs(r[0] - tt); if (d < bd) { bd = d; best = r; } }
+    if (!best || bd > Math.max(0.06, spacing * 1.5)) continue;
+    out.push({ ...tr, box: best });
+  }
+  return out;
+}
+
+function targetLetter(index) {
+  return index >= 0 && index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+function boxLabel(tr, lang) {
+  if (tr.source === "measurement") {
+    // 008 感知轨迹：显示类别与 track ID；旧模板轨迹仍只显示 A/B。
+    if (tr.detector && (tr.class_name || tr.track_id)) {
+      const cls = tr.class_name ? String(tr.class_name).replace(/_/g, " ") : t("player.track.measureTarget", lang);
+      return `${cls}${tr.track_id ? ` #${tr.track_id}` : ""}`;
+    }
+    const m = /(\d+)/.exec(tr.role || "");
+    const letter = m ? targetLetter(Number(m[1]) - 1) : "";
+    return `${t("player.track.measureTarget", lang)}${letter ? ` ${letter}` : ""}`;
+  }
+  return tr.desc ? `${tr.role} · ${tr.desc}` : tr.role;
 }
 
 /** 间隙值：优先取测量的间隙曲线（idx 由测量帧率换算） */
@@ -94,13 +167,16 @@ function gapAt(pkg, eventId, tt) {
 }
 
 /* ============================================================== 组件入口 */
-export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang = "zh", onTime = null }) {
-  const S = { t: 0, lens: "play", hud: true, selCand: null, playing: false, seekTarget: null, videoOk: !!videoUrl, ready: false };
+export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang = "zh", onTime = null, initialTime = 0 }) {
+  const S = { t: clamp(initialTime, 0, DUR(pkg)), lens: "play", hud: true, selCand: null, playing: false, seekTarget: null, videoOk: !!videoUrl, ready: false };
   const hasVideo = !!videoUrl;
   const spikes = pkg.spikes || [];
   const events = pkg.events || [];
   const windows = pkg.windows || [];
   const candidates = pkg.candidates || [];
+  const tracks = annotationTracks(pkg);
+  const hasLegacyTracks = (pkg.measurements || []).some((m) =>
+    (m.box_tracks || []).some((bt) => bt.space !== "source"));
 
   host.innerHTML = `
     <div class="card hero" id="ply-hero">
@@ -197,25 +273,18 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
     const dw = vw * scale, dh = vh * scale;
     const ox = (stage.width - dw) / 2, oy = (stage.height - dh) / 2;
     const P = (x, y) => [ox + x * scale, oy + y * scale];
-    const items = boxesAt(pkg, S.t);
+    const items = boxesAt(tracks, S.t);
     let html = "";
     items.forEach((it, i) => {
       const [x, y, w, h] = it.box.slice(1);
       const [X, Y] = P(x, y), [X2, Y2] = P(x + w, y + h);
       const cls = i % 2 === 0 ? "a" : "b";
       html += `<div class="box ${cls}" style="left:${X}px;top:${Y}px;width:${X2 - X}px;height:${Y2 - Y}px;"></div>`;
-      html += `<div class="tag" style="left:${X}px;top:${Y}px;">${esc(it.ent.role)} · ${esc(it.ent.desc)}</div>`;
-      const nTrail = Math.min(26, it.rows.length);
-      const idx = Math.max(0, it.rows.findIndex((r) => r[0] >= S.t));
-      for (let k = 1; k <= nTrail; k++) {
-        const j = idx - k;
-        if (j < 0) break;
-        const r = it.rows[j];
-        const [cx, cy] = P(r[1] + r[3] / 2, r[2] + r[4] / 2);
-        const color = cls === "a" ? "var(--hud-box-a)" : "var(--hud-box-b)";
-        html += `<div class="trail" style="left:${cx - 2.5}px;top:${cy - 2.5}px;background:${color};opacity:${((1 - k / nTrail) * 0.5).toFixed(2)};"></div>`;
-      }
+      html += `<div class="tag" style="left:${X}px;top:${Y}px;">${esc(boxLabel(it, lang))}</div>`;
     });
+    // 测量目标没有绑定到事件当事人时，把“这些框是什么”写在面板里，
+    // 避免 T1/T2 之类的编号被误读成事件或责任方。
+    const hasMeasurement = items.some((it) => it.source === "measurement");
     // 间隙线（同一事件的两个目标之间）
     const byEv = {};
     items.forEach((it) => { (byEv[it.ev.event_id] = byEv[it.ev.event_id] || []).push(it); });
@@ -235,20 +304,39 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
         html += `<div class="contact" style="left:${cx - 45}px;top:${cy - 45}px;width:90px;height:90px;"></div>`;
       }
     }
+
+    // HUD 全部收进左下角一块窄面板：只保留时刻/帧、场景、事件与状态。
+    // 之前 time/entities/measurement legend 分散在四角，长文本会把画面左下半遮住。
     const cur = items[0];
-    html += `<div class="corner tl">t=${fmtClockMs(S.t)}  frame ${frameNo(pkg, S.t)} / ${pkg.video.n_frames}  @${FPS(pkg)}fps</div>`;
-    html += `<div class="corner tr">${esc(pkg.scenario_pack || "")} · ${pkg.video.width}×${pkg.video.height}
-      ${pkg.video.below_720p ? " · <span style='color:#FFC86B'>低于 720p</span>" : ""}</div>`;
+    const scene = `${pkg.scenario_pack || ""} · ${pkg.video.width}×${pkg.video.height}`
+      + (pkg.video.below_720p ? " · 低于 720p" : "");
+    const meta = `t=${fmtClockMs(S.t)}  frame ${frameNo(pkg, S.t)} / ${pkg.video.n_frames}`;
+    let panel = `<div class="hud-panel">
+      <div class="hud-row"><span class="hud-meta">${esc(meta)}</span><span class="hud-meta">@${esc(String(FPS(pkg)))}fps</span></div>
+      <div class="hud-row"><span class="hud-meta hud-scene">${esc(scene)}</span></div>`;
     if (cur) {
-      html += `<div class="corner bl">${esc((cur.ev.entities || []).map((e) => `${e.role} ${e.desc}`).join("   |   "))}</div>`;
-      html += `<div class="obadge">
-        <span>${esc(lang === "zh" ? cur.ev.name_zh : cur.ev.name_en)}</span>
-        <span>${esc(cur.ev.reached_level || "")}</span>
-        <span class="${cur.ev.state === "suspected" ? "susp" : "conf"}">${esc(cur.ev.state === "suspected" ? t("ev.state.suspected", lang) : t("ev.state.confirmed", lang))}</span>
+      const name = lang === "zh" ? cur.ev.name_zh : cur.ev.name_en;
+      const state = cur.ev.state === "suspected" ? t("ev.state.suspected", lang) : t("ev.state.confirmed", lang);
+      const entities = (cur.ev.entities || []).map((e) => `${e.role} ${e.desc}`).join(" · ");
+      panel += `<div class="hud-row">
+        <span class="hud-event">${esc(name)}</span>
+        ${cur.ev.reached_level ? `<span class="hud-meta">${esc(cur.ev.reached_level)}</span>` : ""}
+        <span class="hud-state ${cur.ev.state === "suspected" ? "susp" : "conf"}">${esc(state)}</span>
       </div>`;
+      if (entities) {
+        panel += `<div class="hud-entities" title="${esc(entities)}">${esc(entities)}</div>`;
+      }
     } else {
-      html += `<div class="obadge"><span>${esc(t("player.noEvent", lang))}</span></div>`;
+      panel += `<div class="hud-row"><span class="hud-event">${esc(t("player.noEvent", lang))}</span></div>`;
     }
+    if (hasMeasurement) {
+      panel += `<div class="hud-entities" title="${esc(t("player.hud.measureLegend", lang))}">${esc(t("player.hud.measureLegend", lang))}</div>`;
+    }
+    if (!tracks.length) {
+      panel += `<div class="hud-entities">${esc(t(hasLegacyTracks ? "player.hud.legacyBoxes" : "player.hud.noBoxes", lang))}</div>`;
+    }
+    panel += `</div>`;
+    html += panel;
     el.innerHTML = html;
   }
 
@@ -352,7 +440,7 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
       if (S.selCand === c) { g.strokeStyle = "#0A59F7"; g.lineWidth = 2; g.strokeRect(x1 - 1.5, b2.y + .5, Math.max(1, x2 - x1 + 2), b2.h - 5); }
     });
 
-    // ④ 事件（实线=已定型 / 虚线=疑似；红=事件级 / 橙=险情级）
+    // ④ 事件（实线=已确认 / 虚线=待测量；红=事件级 / 橙=险情级）
     const b3 = band("ev");
     events.forEach((e) => {
       const x1 = X(e.t_start), x2 = X(e.t_end);
@@ -441,7 +529,7 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
     const win = windows.find((w) => !w.control_role && S.t >= w.t_start && S.t < w.t_end);
     const cand = candidates.find((c) => S.t >= c.t_start && S.t < c.t_end);
     const kept = (pkg.kept_frames?.indices || []).includes(f);
-    const items = boxesAt(pkg, S.t);
+    const items = boxesAt(tracks, S.t);
     const rows = [
       [t("player.frame.index", lang), `${f} / ${pkg.video.n_frames}`],
       [t("player.frame.absT", lang), `<span class="mono">${fmtClockMs(S.t)}</span>（= ${f} / ${FPS(pkg)} fps）`],
@@ -463,7 +551,7 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
       ? `${fmtClock(cand.t_start)}–${fmtClock(cand.t_end)} · ${esc(cand.decision || "")} · ${esc(cand.target_level || "")}`
       : esc(t("player.frame.noCand", lang))]);
     rows.push([t("player.frame.boxes", lang), items.length
-      ? items.map((it) => `<span class="mono">${esc(it.ent.role)} [${it.box.slice(1).map((x) => x.toFixed(0)).join(",")}]</span>`).join("<br>")
+      ? items.map((it) => `<span class="mono">${esc(boxLabel(it, lang))} [${it.box.slice(1).map((x) => x.toFixed(0)).join(",")}]</span>`).join("<br>")
       : esc(t("player.frame.noBoxes", lang))]);
     $("#ply-readout").innerHTML = kv(rows);
     drawZoom(sig);
@@ -736,7 +824,11 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
     else if (ev.key === "ArrowLeft") stepFrames(ev.shiftKey ? -10 : -1);
     else if (ev.key === "ArrowRight") stepFrames(ev.shiftKey ? 10 : 1);
     else if (ev.key === "1") setLens("play"); else if (ev.key === "2") setLens("frame"); else if (ev.key === "3") setLens("scan");
-    else if (ev.key === "h" || ev.key === "H") { S.hud = !S.hud; renderHud(); }
+    else if (ev.key === "h" || ev.key === "H") {
+      S.hud = !S.hud;
+      $("#ply-hudbtn").textContent = S.hud ? t("player.transport.hudOn", lang) : t("player.transport.hudOff", lang);
+      renderHud();
+    }
   };
   window.addEventListener("keydown", onKey);
   window.addEventListener("resize", () => { drawTimeline(); renderHud(); });
@@ -744,7 +836,14 @@ export function createPlayer(host, { pkg, videoUrl = "", framesBase = "", lang =
   if (v) {
     v.src = videoUrl;
     if (grab) grab.src = videoUrl;
-    v.addEventListener("loadedmetadata", () => { S.videoOk = true; paint(); });
+    v.addEventListener("loadedmetadata", () => {
+      S.videoOk = true;
+      if (S.t > 0 && Math.abs(v.currentTime - S.t) > 0.05) {
+        S.seekTarget = S.t;
+        try { v.currentTime = S.t; } catch { S.seekTarget = null; }
+      }
+      paint();
+    });
     v.addEventListener("error", () => { S.videoOk = false; refreshNotice(); });
     v.addEventListener("timeupdate", () => {
       if (S.seekTarget !== null) return;

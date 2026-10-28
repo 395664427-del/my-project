@@ -3,8 +3,9 @@
    对应规格：US2 / FR-020·021（结构）·FR-022（三元组分区的硬要求）·FR-023（疑似不定型）
             ·FR-026（低置信度/伪影/跳过必须可见）·FR-028（时间口径一致）
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js";
-import { listTasks, getTask } from "../api.js?v=20261020j";
+import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { listTasks, getTask, listAlerts, transitionAlert, alertFeedback, proposeAgentAction, confirmAgentAction } from "../api.js?v=20261027a";
+import { actionCard } from "../cards.js?v=20261027a";
 import { fmtClock, fmtClockMs, fmtNum } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead } from "../ui.js";
 
@@ -33,6 +34,19 @@ registerDict({
     "eps.frameCount": "{n} 帧证据",
     "eps.quotesMissing": "无模型原话",
     "eps.measureMissing": "无测量",
+    "eps.alerts": "人工复核队列",
+    "eps.alertsSub": "高风险 / 低置信度预警必须人工复核；系统不以自动结论替代。",
+    "eps.noAlerts": "当前没有待复核预警。",
+    "eps.ack": "确认收到",
+    "eps.falsePositive": "标记误报",
+    "eps.resolve": "标记解决",
+    "eps.alertUpdated": "预警状态已更新：{status}",
+    "eps.alertFailed": "预警更新失败：{reason}",
+    "eps.exportEvidence": "导出证据",
+    "eps.disposition": "登记处置",
+    "eps.actionProposed": "已生成写操作确认卡；确认后才会执行。",
+    "eps.actionFailed": "写操作失败：{reason}",
+    "eps.actionDone": "写操作已执行。",
   },
   en: {
     "eps.title": "Events",
@@ -58,6 +72,19 @@ registerDict({
     "eps.frameCount": "{n} evidence frames",
     "eps.quotesMissing": "no model quotes",
     "eps.measureMissing": "no measurement",
+    "eps.alerts": "Human review queue",
+    "eps.alertsSub": "High-risk / low-confidence alerts require human review; automated conclusions are not a substitute.",
+    "eps.noAlerts": "No alerts awaiting review.",
+    "eps.ack": "Acknowledge",
+    "eps.falsePositive": "Mark false positive",
+    "eps.resolve": "Resolve",
+    "eps.alertUpdated": "Alert updated: {status}",
+    "eps.alertFailed": "Alert update failed: {reason}",
+    "eps.exportEvidence": "Export evidence",
+    "eps.disposition": "Record disposition",
+    "eps.actionProposed": "A confirmation card was created; nothing runs until you confirm.",
+    "eps.actionFailed": "Write action failed: {reason}",
+    "eps.actionDone": "Write action executed.",
   },
 });
 
@@ -71,6 +98,11 @@ export async function view(ctx) {
     ctx.main.innerHTML = empty(t("eps.noTasks"), t("common.banner.noData"), "alert");
     return;
   }
+  let reviewAlerts = [];
+  try {
+    reviewAlerts = (await listAlerts({ review: true })).alerts || [];
+  } catch { /* 预警数据面不可用时不影响事件列表 */ }
+
   const rows = [];
   for (const task of tasks) {
     try {
@@ -94,6 +126,44 @@ export async function view(ctx) {
     incomplete: (r) => !r.reportable,
     limited: limitedExtra,
   };
+
+  function alertCard(a) {
+    const rec = LANG === "en" ? a.recommendation?.en : a.recommendation?.zh;
+    return `<div class="card pad" style="margin-bottom:10px;" data-alert-id="${esc(a.alert_id)}">
+      <div class="row wrap" style="gap:8px;">
+        ${pill(esc(a.severity), a.severity === "high" ? "red" : "amber")}
+        ${pill(esc(a.status), "grey")}
+        <span class="mono hint">${esc(a.risk_type || a.alert_id)}</span>
+        <span class="hint">${esc(a.assignee || "")}</span>
+      </div>
+      <div class="hint" style="margin-top:8px;">${esc(rec || "")}</div>
+      <div class="row wrap" style="gap:8px;margin-top:10px;">
+        <button class="btn sm" data-alert="${esc(a.alert_id)}" data-target="acknowledged">${esc(t("eps.ack"))}</button>
+        <button class="btn sm" data-alert="${esc(a.alert_id)}" data-target="false_positive">${esc(t("eps.falsePositive"))}</button>
+        <button class="btn sm primary" data-alert="${esc(a.alert_id)}" data-target="resolved">${esc(t("eps.resolve"))}</button>
+      </div>
+    </div>`;
+  }
+
+  function bindActionCard(cardEl) {
+    const confirm = cardEl.querySelector('[data-act="confirm-action"]');
+    const cancel = cardEl.querySelector('[data-act="cancel-action"]');
+    if (confirm) confirm.onclick = async () => {
+      confirm.disabled = true;
+      try {
+        const r = await confirmAgentAction(cardEl.dataset.requestId, cardEl.dataset.token);
+        cardEl.innerHTML = `<div class="hint">${esc(t("eps.actionDone"))}</div>`;
+        if (r.result?.href) location.href = r.result.href;
+        else if (r.result?.task?.id) location.href = `analysis.html?id=${encodeURIComponent(r.result.task.id)}`;
+      } catch (err) {
+        confirm.disabled = false;
+        ctx.notice(esc(t("eps.actionFailed", {
+          reason: err && err.message ? err.message : String(err),
+        })), "bad");
+      }
+    };
+    if (cancel) cancel.onclick = () => cardEl.remove();
+  }
 
   function render() {
     const list = rows.filter(FILTERS[filter]);
@@ -123,7 +193,9 @@ export async function view(ctx) {
         <div class="hint" style="margin-top:8px;">${esc(contacts)}</div>
         ${flags.length ? `<div class="row wrap" style="gap:6px;margin-top:8px;">${flags.join("")}</div>` : ""}
         <div class="row wrap" style="gap:8px;margin-top:10px;">
-          <a class="btn sm" href="task.html?id=${encodeURIComponent(r.task.id)}">${esc(t("eps.openTask"))}</a>
+          <a class="btn sm" href="analysis.html?id=${encodeURIComponent(r.task.id)}">${esc(t("eps.openTask"))}</a>
+          <button class="btn sm" data-propose="export_evidence" data-task-id="${esc(r.task.id)}">${esc(t("eps.exportEvidence"))}</button>
+          <button class="btn sm" data-propose="disposition" data-task-id="${esc(r.task.id)}" data-event-id="${esc(ev.event_id)}">${esc(t("eps.disposition"))}</button>
           <span class="hint">${esc(r.task.video.name)} · ${esc((ev.evidence?.frames || []).length
         ? t("eps.frameCount", { n: (ev.evidence?.frames || []).length }) : t("ev.framesMissing"))}</span>
         </div>
@@ -139,6 +211,9 @@ export async function view(ctx) {
           <div class="spacer"></div>
           <span class="hint">${list.length} / ${rows.length}</span>
         </div>`)}
+      ${reviewAlerts.length ? card(t("eps.alerts"), `
+        <div class="hint" style="margin-bottom:8px;">${esc(t("eps.alertsSub"))}</div>
+        ${reviewAlerts.map(alertCard).join("")}`) : ""}
       ${list.length ? `
         ${main.length ? card(t("eps.group.main"), main.map(cardOf).join(""), { right: pill(String(main.length), "green") }) : ""}
         ${incomplete.length ? card(t("eps.group.incomplete"), incomplete.map(cardOf).join(""), { right: pill(String(incomplete.length), "amber") }) : ""}
@@ -148,6 +223,58 @@ export async function view(ctx) {
 
     ctx.main.querySelectorAll("[data-f]").forEach((b) => {
       b.onclick = () => { filter = b.dataset.f; render(); };
+    });
+    ctx.main.querySelectorAll("[data-propose]").forEach((b) => {
+      b.onclick = async () => {
+        const action = b.dataset.propose;
+        const payload = { task_id: b.dataset.taskId };
+        if (action === "disposition") {
+          payload.event_id = b.dataset.eventId;
+          payload.disposition = "review";
+        }
+        b.disabled = true;
+        try {
+          const r = await proposeAgentAction(action, payload);
+          const proposal = r.action_request;
+          const host = b.closest(".card");
+          const wrap = document.createElement("div");
+          wrap.innerHTML = actionCard({
+            request_id: proposal.request_id,
+            token: proposal.confirmation_token,
+            action: proposal.action,
+            summary: action === "export_evidence"
+              ? t("eps.exportEvidence") : t("eps.disposition"),
+          });
+          host.appendChild(wrap);
+          bindActionCard(wrap.querySelector('[data-card="action-confirm"]'));
+          ctx.notice(esc(t("eps.actionProposed")), "warn");
+        } catch (err) {
+          b.disabled = false;
+          ctx.notice(esc(t("eps.actionFailed", {
+            reason: err && err.message ? err.message : String(err),
+          })), "bad");
+        }
+      };
+    });
+    ctx.main.querySelectorAll('[data-card="action-confirm"]').forEach(bindActionCard);
+    ctx.main.querySelectorAll("[data-alert]").forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.alert;
+        const target = b.dataset.target;
+        b.disabled = true;
+        try {
+          if (target === "false_positive") await alertFeedback(id, "false_positive", "");
+          const r = await transitionAlert(id, target, "");
+          reviewAlerts = reviewAlerts.filter((x) => x.alert_id !== id);
+          ctx.notice(esc(t("eps.alertUpdated", { status: r.alert?.status || target })), "ok");
+          render();
+        } catch (err) {
+          b.disabled = false;
+          ctx.notice(esc(t("eps.alertFailed", {
+            reason: err && err.message ? err.message : String(err),
+          })), "bad");
+        }
+      };
     });
   }
   render();

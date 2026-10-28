@@ -3,12 +3,12 @@
    业务视图（历史 / AR 工作台 / 报告 / 场景包 / 设置）右侧可折叠抽屉：
    - 默认收为窄把手，展开 380px，主视图不被挤占
    - 会话与上下文跟随：发指令时自动携带 {task_id, event_id, page}，用户不用重复 @
-   - 与对话主控台共用同一套会话/消息/产出卡；聊天本身不调用模型
+   - 与对话主控台共用同一套 Agent 入口/会话/消息/产出卡；不绕过意图与档位
    ========================================================================== */
-import { t, LANG, registerDict } from "./i18n.js";
-import { Store, listConversations, createConversation, getConversation, postMessage } from "./api.js?v=20261020j";
+import { t, LANG, registerDict } from "./i18n.js?v=20261027a";
+import { Store, listConversations, createConversation, getConversation, agentChat } from "./api.js?v=20261027a";
 import { icon, esc } from "./ui.js";
-import { cardHtml, pickI18n } from "./cards.js?v=20261020j";
+import { cardHtml, pickI18n } from "./cards.js?v=20261027a";
 
 registerDict({
   zh: {
@@ -25,6 +25,8 @@ registerDict({
     "drawer.fail": "发送失败",
     "drawer.loadFail": "指令会话加载失败",
     "drawer.uploadHint": "需要上传视频请到对话主控台。",
+    "drawer.planPending": "已生成待确认计划，确认前不会创建任务。",
+    "drawer.openChat": "到对话页确认",
   },
   en: {
     "drawer.handle": "Ask",
@@ -40,6 +42,8 @@ registerDict({
     "drawer.fail": "Send failed",
     "drawer.loadFail": "Failed to load the command conversation",
     "drawer.uploadHint": "Use the chat console to upload a video.",
+    "drawer.planPending": "A plan is awaiting confirmation; no task runs before you confirm.",
+    "drawer.openChat": "Confirm in chat",
   },
 });
 
@@ -141,10 +145,14 @@ export function mountDrawer(ctx, { context = {} } = {}) {
     busy = true;
     try {
       if (!convId) convId = await ensureConversation();
-      const res = await postMessage(convId, { text, context });
+      const res = await agentChat({ text, conversation_id: convId, context });
       const d = await getConversation(convId);
       render(d.messages || []);
       input.value = "";
+      if (res.result?.requires_confirmation) {
+        ctx.notice(`${esc(t("drawer.planPending"))}
+          <a href="chat.html?id=${encodeURIComponent(convId)}">${esc(t("drawer.openChat"))}</a>`, "warn");
+      }
     } catch (err) {
       ctx.notice(`${esc(t("drawer.fail"))}：${esc(err && err.message ? err.message : String(err))}`, "bad");
     } finally {

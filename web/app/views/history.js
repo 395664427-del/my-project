@@ -5,15 +5,17 @@
    - 任务表格（状态/任务·视频/场景包/事件/成本/耗时/提交时间/操作）+ 分页
    - "重新分析/重试"调用后端 rerun（原任务不变，产物各自独立）
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js";
-import { Store, listTasks, listPacks, rerunTask, deleteTask, canWrite } from "../api.js?v=20261020j";
+import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
+import { Store, listTasks, listPacks, rerunTask, deleteTask, canWrite } from "../api.js?v=20261027a";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({
   zh: {
-    "history.title": "历史记录",
-    "history.sub": "查看全部已提交任务的状态、成本与报告，支持筛选与检索",
-    "history.newTask": "提交新任务",
+    "history.title": "分析任务",
+    "history.sub": "每次分析的状态、结论与产物；完成后可直接打开报告",
+    "history.newTask": "新建分析",
+    "history.reports": "报告库",
+    "history.viewWorkbench": "证据工作台",
     "history.stat.all": "全部任务",
     "history.stat.done": "已完成",
     "history.stat.run": "分析中",
@@ -49,7 +51,7 @@ registerDict({
     "history.retry": "重试",
     "history.page": "显示 {a}–{b} 条，共 {n} 条",
     "history.empty": "还没有任务",
-    "history.emptyHint": "回到欢迎页，上传一段视频并用一句话描述要检查什么。",
+    "history.emptyHint": "回到主控台，上传一段视频并用一句话描述要检查什么。",
     "history.noMatch": "没有符合筛选条件的任务",
     "history.offline": "当前未连接平台后端（{mode}），历史记录可能来自预览数据。",
     "history.rerunFailed": "重新提交失败",
@@ -64,9 +66,11 @@ registerDict({
     "history.deleteRunning": "任务仍在运行，请先取消，到达终态后再删除。",
   },
   en: {
-    "history.title": "History",
-    "history.sub": "Review status, cost and reports of all submitted tasks; filter and search",
-    "history.newTask": "New task",
+    "history.title": "Tasks",
+    "history.sub": "Status, conclusion and artifacts of every analysis; open the report when it is ready",
+    "history.newTask": "New analysis",
+    "history.reports": "Reports",
+    "history.viewWorkbench": "Evidence workbench",
     "history.stat.all": "All tasks",
     "history.stat.done": "Completed",
     "history.stat.run": "Analyzing",
@@ -102,7 +106,7 @@ registerDict({
     "history.retry": "Retry",
     "history.page": "Showing {a}–{b} of {n}",
     "history.empty": "No tasks yet",
-    "history.emptyHint": "Go back to Welcome, upload a video and describe what to check.",
+    "history.emptyHint": "Go back to Console, upload a video and describe what to check.",
     "history.noMatch": "No task matches the filters",
     "history.offline": "The platform backend is not connected ({mode}); this may be preview data.",
     "history.rerunFailed": "Failed to resubmit",
@@ -175,7 +179,10 @@ export async function view(ctx) {
   ctx.main.innerHTML = `
   <div class="page-head-v3">
     <div><h1>${esc(t("history.title"))}</h1><div class="sub">${esc(t("history.sub"))}</div></div>
-    <a class="btn primary" href="index.html">${icon("plus", { size: 15 })}${esc(t("history.newTask"))}</a>
+    <div class="row" style="gap:8px;">
+      <a class="btn" href="reports.html">${icon("report", { size: 15 })}${esc(t("history.reports"))}</a>
+      <a class="btn primary" href="index.html">${icon("plus", { size: 15 })}${esc(t("history.newTask"))}</a>
+    </div>
   </div>
   <div class="stat-grid" id="stats"></div>
   <div class="filter-bar">
@@ -252,12 +259,18 @@ export async function view(ctx) {
       || (task.platform?.mode === "analyze" && ["partial", "l0_only"].includes(task.status));
     const name = task.video?.name || task.scenario_pack || task.id;
     const high = task.events?.severity?.high || 0;
-    const primary = st === "fail" ? t("history.viewFail") : st === "run" ? t("history.viewProgress") : t("history.viewReport");
+    const hasReport = st === "done" && !!(task.has?.report || (task.report_langs || []).length);
+    const primary = st === "fail" ? t("history.viewFail")
+      : st === "run" ? t("history.viewProgress")
+        : hasReport ? t("history.viewReport") : t("history.viewWorkbench");
+    const primaryHref = hasReport
+      ? `report.html?id=${encodeURIComponent(task.id)}`
+      : `analysis.html?id=${encodeURIComponent(task.id)}`;
     const second = st === "fail" ? t("history.retry") : t("history.reanalyze");
     return `<tr>
       <td><span class="status-pill ${cls}"><span class="d"></span>${esc(label)}</span></td>
-      <td class="tname">${esc(name)} <span class="vid">· ${esc(task.id)}</span>
-        ${high ? `<span class="sev high" style="margin-left:6px;height:18px;padding:0 6px;">P1</span>` : ""}
+      <td class="tname"><a href="analysis.html?id=${encodeURIComponent(task.id)}">${esc(name)}</a> <span class="vid">· ${esc(task.id)}</span>
+        ${high ? `<span class="sev high" style="margin-left:6px;height:18px;padding:0 6px;">${esc(t("sev.high"))}</span>` : ""}
         ${degraded ? `<span class="badge idle" style="margin-left:6px;">${esc(t("history.degraded"))}</span>` : ""}</td>
       <td>${esc(packName(task.scenario_pack))}</td>
       <td>${evTxt}</td>
@@ -273,8 +286,9 @@ export async function view(ctx) {
               <button class="link muted" data-del-no="${esc(task.id)}">${esc(t("history.deleteNo"))}</button>
             </div>
           </div>` : `
-          <button class="link" data-open="${esc(task.id)}">${esc(primary)}</button>
-          <button class="link muted" data-rerun="${esc(task.id)}">${esc(second)}</button>
+          <a class="link" href="${primaryHref}">${esc(primary)}</a>
+          ${hasReport ? `<a class="link muted" href="analysis.html?id=${encodeURIComponent(task.id)}">${esc(t("history.viewWorkbench"))}</a>` : ""}
+          ${st !== "run" ? `<button class="link muted" data-rerun="${esc(task.id)}">${esc(second)}</button>` : ""}
           ${st !== "run" ? `<button class="link muted danger-hover" data-del="${esc(task.id)}">${esc(t("history.delete"))}</button>` : ""}`}
       </td>
     </tr>`;
@@ -312,8 +326,6 @@ export async function view(ctx) {
     }
     const pg = e.target.closest("[data-page]");
     if (pg) { page = Number(pg.dataset.page); render(); return; }
-    const open = e.target.closest("[data-open]");
-    if (open) { location.href = `analysis.html?id=${encodeURIComponent(open.dataset.open)}`; return; }
 
     const del = e.target.closest("[data-del]");
     if (del) { confirmDelete = del.dataset.del; render(); return; }

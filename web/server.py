@@ -408,7 +408,14 @@ class Handler(RangeHandler):
         if path == "/api/observability":
             return self._json(observability())
         if path.startswith("/api/tasks/"):
-            tid = path[len("/api/tasks/"):]
+            rest = path[len("/api/tasks/"):]
+            if "/artifact/" in rest:
+                tid, name = rest.split("/artifact/", 1)
+                f = (RUNS / tid / name).resolve()
+                if f.is_relative_to((RUNS / tid).resolve()) and f.is_file():
+                    return self._send_file_with_range(f)
+                return self._json({"error": "artifact_not_found", "id": tid, "name": name}, 404)
+            tid = rest
             run_dir = RUNS / tid
             if not (run_dir / "player_package.json").exists():
                 return self._json({"error": "not_found", "id": tid}, 404)
