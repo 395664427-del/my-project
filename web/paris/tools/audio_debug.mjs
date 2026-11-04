@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const reqs=[], logs=[];
+page.on('response',r=>{if(/\/audio\/.*\.(mp3|mp4)(\?|$)/.test(r.url())) reqs.push([r.status(),r.url().split('/').slice(-2).join('/')]);});
+page.on('console',m=>{if(/\[sfx\]|\[ambience\]|Failed|error/i.test(m.text())) logs.push(m.text().slice(0,220));});
+await page.addInitScript(()=>{window.__plays=[];const o=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){const p=o.call(this);const rec={src:(this.currentSrc||this.src||'').split('/').slice(-1)[0],ok:null};window.__plays.push(rec);if(p)p.then(()=>rec.ok=true).catch(e=>{rec.ok=false;rec.err=e.name});return p;};});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(6000);
+await page.mouse.click(700,500);
+const before=await page.evaluate(()=>window.__PARIS__.runtime.audio.state());
+await page.evaluate(()=>{const a=window.__PARIS__.runtime.audio;a.setAmbience('riot');a.playSfx('radio',{volume:0.6});setTimeout(()=>a.playSfx('glass',{volume:0.7}),500);setTimeout(()=>a.speak('ack_dispatch'),1200);setTimeout(()=>a.speak('fr_warn_disperse'),2500);});
+await page.waitForTimeout(4500);
+const after=await page.evaluate(()=>({state:window.__PARIS__.runtime.audio.state(),plays:window.__plays.slice(-12)}));
+console.log('BEFORE',JSON.stringify(before)); console.log('AFTER',JSON.stringify(after)); console.log('REQS',reqs.slice(-10)); console.log('LOGS',logs.slice(-10));
+await browser.close();

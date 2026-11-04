@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1920,height:1080}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error'))errs.push(m.text().slice(0,120));});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(9000);
+const before=await page.evaluate(()=>({cam:window.__PARIS__.scene.camera.position.toArray(),n:[...document.querySelectorAll('.cam-ov')].filter(n=>!n.classList.contains('is-hidden')).length,all:document.querySelectorAll('.cam-ov').length}));
+await page.keyboard.down('w'); await page.waitForTimeout(900); await page.keyboard.up('w');
+await page.waitForTimeout(300);
+const after=await page.evaluate(()=>({cam:window.__PARIS__.scene.camera.position.toArray(),n:[...document.querySelectorAll('.cam-ov')].filter(n=>!n.classList.contains('is-hidden')).length}));
+console.log(JSON.stringify({before,after,errs:errs.slice(0,3)},null,1));
+await page.screenshot({path:'/tmp/all8_walk.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

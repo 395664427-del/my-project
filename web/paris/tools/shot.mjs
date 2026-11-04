@@ -1,0 +1,12 @@
+import { chromium } from 'playwright-core';
+const url = process.argv[2] || 'http://127.0.0.1:8902/paris/dev-glb.html';
+const out = process.argv[3] || '/tmp/shot.png';
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 });
+page.on('console', m => console.log('console:', m.text().slice(0,300)));
+page.on('pageerror', e => console.log('pageerror:', e.message.slice(0,300)));
+await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+await page.waitForTimeout(5000);
+await page.screenshot({ path: out });
+console.log('shot', out);
+await browser.close();

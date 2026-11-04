@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('pageerror',e=>errs.push(e.message.slice(0,120)));
+await page.goto('http://127.0.0.1:8899/index.html',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(3500);
+const r=await page.evaluate(()=>({url:location.href,title:document.title,navDemo:document.querySelectorAll('a[href="paris/index.html"]').length, groups:Array.from(document.querySelectorAll('.nav .group,.side-nav .group')).map(e=>e.textContent.trim()).slice(0,10), navText:(document.querySelector('.nav,.side-nav')?.innerText||'').slice(0,500), body:document.body.className}));
+console.log(JSON.stringify(r,null,1));console.log('ERR',errs.slice(0,3));
+await page.screenshot({path:'/tmp/nav_main.png',timeout:8000}).catch(e=>console.log('SHOTERR',String(e).slice(0,60)));
+await browser.close();

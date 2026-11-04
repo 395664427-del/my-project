@@ -107,4 +107,5 @@ web/paris/docs/
 web/paris/data/
 web/paris/vendor/
 web/paris/node_modules/
-web/paris/tools/
+web/paris/tools/tts/
+web/paris/tools/__pycache__/

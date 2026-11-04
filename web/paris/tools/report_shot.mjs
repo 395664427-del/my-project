@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&speed=8', { waitUntil:'load', timeout:30000 });
+await page.waitForTimeout(4000);
+await page.evaluate(()=>window.__PARIS__.runtime.audio?.setMuted?.(true));
+await page.waitForTimeout(22000);
+const rep=await page.evaluate(async()=>{const a=window.__PARIS__.runtime.agent;const r=await a.generateReport(); window.__PARIS__.ui.openReport(); return {html:!!r?.html,ev:r?.evidenceCount,report:!!window.__PARIS__.ui};});
+console.log('REP',JSON.stringify(rep));
+await page.waitForTimeout(1500);
+await page.screenshot({path:'/tmp/report_shot.png',timeout:8000});
+console.log('VIS',await page.evaluate(()=>{const d=document.querySelector('#reportDrawer');return d?{hidden:d.hidden,cls:d.className,h:d.getBoundingClientRect().height,w:d.getBoundingClientRect().width}:null;}));
+await browser.close();

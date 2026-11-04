@@ -1,0 +1,14 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--ignore-gpu-blocklist']});
+const ctx=await browser.newContext({viewport:{width:1600,height:950}});
+const page=await ctx.newPage();
+await page.goto('http://127.0.0.1:8899/index.html',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(2500);
+const link=page.locator('a[href="paris/index.html"]').first();
+console.log('link count',await page.locator('a[href="paris/index.html"]').count());
+const [popup]=await Promise.all([ctx.waitForEvent('page',{timeout:8000}), link.click()]);
+await popup.waitForLoadState('load').catch(()=>{});
+await popup.waitForTimeout(5000);
+console.log(JSON.stringify(await popup.evaluate(()=>({url:location.pathname,title:document.title,badge:document.querySelector('.sim-badge')?.textContent?.trim(),back:!!document.querySelector('.back-home'),state:window.__PARIS__?.getState?.()})).catch(e=>({err:String(e)}))));
+await popup.screenshot({path:'/tmp/nav_paris.png',timeout:10000}).catch(e=>console.log('SHOT',String(e).slice(0,60)));
+await browser.close();

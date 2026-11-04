@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(4000);
+console.log('BEFORE',JSON.stringify(await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth,body:document.body.className,rail:document.getElementById('rail')?.getBoundingClientRect().toJSON(),app:getComputedStyle(document.querySelector('.app')).gridTemplateColumns}))));
+await page.fill('#cmdInput','现在广场什么情况？哪一路最值得关注？');
+await page.press('#cmdInput','Enter');
+await page.waitForTimeout(9000);
+console.log('AFTER',JSON.stringify(await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth,body:document.body.className,rail:document.getElementById('rail')?.getBoundingClientRect().toJSON(),app:getComputedStyle(document.querySelector('.app')).gridTemplateColumns,busy:document.getElementById('cmdInput')?.disabled,msgs:document.querySelectorAll('#agentList .msg').length}))));
+await browser.close();

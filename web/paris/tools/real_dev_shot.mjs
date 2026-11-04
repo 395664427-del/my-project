@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error')||m.text().includes('失败'))errs.push(m.text().slice(0,160));});page.on('pageerror',e=>errs.push('E '+e.message.slice(0,160)));
+await page.goto('http://127.0.0.1:8899/paris/dev-real.html',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(6000);
+await page.screenshot({path:'/tmp/real_dev_tension.png',timeout:10000});
+console.log('STAT',await page.evaluate(()=>document.getElementById('stat')?.textContent));
+console.log('ERRS',errs.slice(0,5));
+await browser.close();

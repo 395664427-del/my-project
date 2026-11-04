@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1200,height:800}});
+const reqs=[];page.on('response',r=>{if(r.url().includes('/audio/'))reqs.push([r.status(),r.url().split('/').pop()]);});
+const errs=[];page.on('console',m=>{if(m.text().includes('audio')||m.text().includes('error'))errs.push(m.text().slice(0,160));});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(5000);
+await page.mouse.click(600,500);
+const events=await page.evaluate(()=>{const a=window.__PARIS__.runtime.audio;const ev=[];a.on?.('error',e=>ev.push(['err',e]));a.on?.('speak',e=>ev.push(['speak',e]));window.__ae=ev;return {state:a.state(),manifest:a.ids?.()?.slice(0,3)};});
+console.log('PRE',JSON.stringify(events));
+await page.evaluate(()=>window.__PARIS__.runtime.audio.speak('clash',{interrupt:true}));
+await page.waitForTimeout(2000);
+console.log('EV',JSON.stringify(await page.evaluate(()=>window.__ae)));
+console.log('STATE',JSON.stringify(await page.evaluate(()=>window.__PARIS__.runtime.audio.state())));
+console.log('REQS',reqs.slice(-10));
+console.log('ERR',errs.slice(-5));
+await browser.close();
