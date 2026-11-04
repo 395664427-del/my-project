@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/superpod-run.schema.json",
+  "title": "SuperpodRun（并行分析运行）",
+  "description": "运行索引与 summary.json 的同一形状。事实源是产物；DB 行是本对象的投影。禁止出现本地路径、永久签名 URL 或密钥。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "tenant_id",
+    "user_id",
+    "media_kind",
+    "media_id",
+    "mode",
+    "question",
+    "plan_hash",
+    "granularity",
+    "budget",
+    "status",
+    "cost_total",
+    "cost_status",
+    "coverage_summary",
+    "degradations",
+    "versions",
+    "pack",
+    "index_reuse",
+    "estimated",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "pattern": "^spr_[A-Za-z0-9_-]{6,}$" },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "user_id": { "type": "string", "minLength": 1 },
+    "task_id": { "type": ["string", "null"] },
+    "media_kind": { "enum": ["video", "image"] },
+    "media_id": { "type": "string", "minLength": 1 },
+    "media_path_digest": { "type": "string", "minLength": 8 },
+    "mode": { "enum": ["scan", "focus", "satellite"] },
+    "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "plan_hash": { "type": "string", "pattern": "^[0-9a-f]{16,64}$" },
+    "granularity": { "enum": ["segment", "3s", "1s", "frame"] },
+    "frame_justification": {
+      "type": ["object", "null"],
+      "description": "granularity=frame 时必填：子问题、ROI、gap 触发器、消融引用（FR-065）。",
+      "required": ["sub_question", "roi", "trigger", "budget_override"],
+      "additionalProperties": false,
+      "properties": {
+        "sub_question": { "type": "string", "minLength": 1 },
+        "roi": { "type": "object" },
+        "trigger": { "type": "string", "minLength": 1 },
+        "budget_override": { "type": "object" },
+        "ablation_ref": { "type": ["string", "null"] }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["max_calls", "deadline_s"],
+      "additionalProperties": false,
+      "properties": {
+        "max_calls": { "type": "integer", "minimum": 1 },
+        "max_input_tokens": { "type": ["integer", "null"], "minimum": 1 },
+        "max_usd": { "type": ["number", "null"], "minimum": 0 },
+        "deadline_s": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "status": { "enum": ["queued", "planning", "running", "merging", "succeeded", "partial", "failed", "cancelled"] },
+    "started_at": { "type": ["string", "null"], "format": "date-time" },
+    "finished_at": { "type": ["string", "null"], "format": "date-time" },
+    "first_evidence_at": { "type": ["string", "null"], "format": "date-time" },
+    "cost_total": { "type": ["number", "null"] },
+    "cost_status": { "enum": ["exact", "estimated", "unavailable"] },
+    "coverage_summary": {
+      "type": "object",
+      "description": "按 scope_kind 与 camera_id/tile_id 分开；不得只给一个总百分比。",
+      "required": ["by_scope", "by_camera", "unscanned"],
+      "additionalProperties": false,
+      "properties": {
+        "by_scope": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["fine_pct", "index_only_pct", "unscanned_pct"],
+            "additionalProperties": false,
+            "properties": {
+              "fine_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+              "index_only_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+              "unscanned_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+            }
+          }
+        },
+        "by_camera": { "type": "object", "additionalProperties": { "type": "object" } },
+        "unscanned": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "degradations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "detail_zh", "detail_en", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "enum": ["rate_limited", "timeout", "unavailable", "budget_exceeded", "parse_error", "downgraded_fps", "skipped_l2", "skipped_l3", "index_missing", "detector_unverified"] },
+          "detail_zh": { "type": "string", "minLength": 1 },
+          "detail_en": { "type": "string", "minLength": 1 },
+          "at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "error": {
+      "type": ["object", "null"],
+      "required": ["code", "message_zh", "message_en"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string" },
+        "message_zh": { "type": "string" },
+        "message_en": { "type": "string" }
+      }
+    },
+    "index_stale": { "type": "boolean" },
+    "versions": {
+      "type": "object",
+      "description": "可复现所必需的版本三元组（FR-013/FR-059）。模型只记名称与版本，不记密钥。",
+      "required": ["workers", "models", "prompts", "seed"],
+      "additionalProperties": false,
+      "properties": {
+        "workers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "models": { "type": "object", "additionalProperties": { "type": "string" } },
+        "prompts": { "type": "object", "additionalProperties": { "type": "string" } },
+        "seed": { "type": ["integer", "null"] }
+      }
+    },
+    "pack": {
+      "type": "object",
+      "description": "领域词汇/阈值/提示词的来源场景包（宪法 VII / FR-063）。",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "index_reuse": {
+      "enum": ["reuse", "partial", "off"],
+      "description": "本次运行实际采用的索引复用等级（FR-064/SC-017）；off 时必须给出理由。"
+    },
+    "index_reuse_reason": { "type": ["string", "null"] },
+    "estimated": {
+      "type": "object",
+      "description": "受理时给出的预估（FR-032）；实测差异在 summary.json 里并列，不覆盖预估。",
+      "required": ["calls", "input_tokens", "usd", "wall_s", "coverage_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "usd": { "type": ["number", "null"], "minimum": 0 },
+        "wall_s": { "type": "number", "minimum": 0 },
+        "coverage_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "actual": {
+      "type": ["object", "null"],
+      "description": "收尾时回填的实测值；与 estimated 并列，不覆盖预估。",
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "input_tokens": { "type": ["integer", "null"] },
+        "usd": { "type": ["number", "null"] },
+        "wall_s": { "type": "number", "minimum": 0 }
+      }
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "granularity": { "const": "frame" } }, "required": ["granularity"] },
+      "then": { "required": ["frame_justification"], "properties": { "frame_justification": { "type": "object" } } }
+    },
+    {
+      "if": { "properties": { "status": { "enum": ["succeeded", "partial", "failed", "cancelled"] } }, "required": ["status"] },
+      "then": { "required": ["finished_at"], "properties": { "finished_at": { "type": "string" } } }
+    },
+    {
+      "if": { "properties": { "index_reuse": { "const": "off" } }, "required": ["index_reuse"] },
+      "then": {
+        "required": ["index_reuse_reason"],
+        "properties": { "index_reuse_reason": { "type": "string", "minLength": 1 } }
+      }
+    }
+  ]
+}

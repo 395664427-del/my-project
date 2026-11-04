@@ -1,0 +1,44 @@
+---
+title: "06 · agent 绑定：IR → 计划骨架 → plan_recorded → 白名单/预算 → 执行 → deviation → 有界重规划 → 覆盖"
+---
+flowchart TB
+  IR["<span style='color:#4FAE96 !important'>●</span> <b>Playbook IR</b><br/><span class='nl-meta'>场景 / 步骤 / 预算 / 工具白名单 / claim_ceiling</span>"]
+  PLAN["<span style='color:#8B7BD8 !important'>●</span> <b>计划骨架</b><br/><span class='nl-meta'>看哪几段、用什么工具、几次调用</span>"]
+  PR["<span style='color:#8B7BD8 !important'>●</span> <b>plan_recorded</b><br/><span class='nl-meta'>事件：计划入 trace，可回放</span>"]
+  WL["<span style='color:#C9A23A !important'>●</span> <b>白名单 / 窗口 / 预算</b><br/><span class='nl-meta'>工具·窗口上限·调用次数；超出即拒绝/降级</span>"]
+  NODE["<span style='color:#5B9BD5 !important'>●</span> <b>node 执行</b><br/><span class='nl-meta'>node.started / node.finished / node.degraded</span>"]
+  DEV["<span style='color:#C9A23A !important'>●</span> <b>deviation 偏离</b><br/><span class='nl-meta'>只允许窗口/工具/顺序；新增节点或工具 → 拒绝</span>"]
+  RE["<span style='color:#8B7BD8 !important'>●</span> <b>有界重规划</b><br/><span class='nl-meta'>覆盖不足 / 冲突 / 失败 / 预算；次数 ≤ 声明上限</span>"]
+  PRV["<span style='color:#8B7BD8 !important'>●</span> <b>plan_revised</b><br/><span class='nl-meta'>每次重规划一条事件，含 planned vs actual</span>"]
+  COV["<span style='color:#4FAE96 !important'>●</span> <b>coverage 覆盖声明</b><br/><span class='nl-meta'>看了哪些区间 / 未看哪些 / 是否仅索引</span>"]
+  ANS["<span style='color:#E892B0 !important'>●</span> <b>回答</b><br/><span class='nl-meta'>结论 + 未看区间；不得把单窗口说成全片</span>"]
+  REJ["<span style='color:#C9A23A !important'>●</span> <b>越级/越权拒绝</b><br/><span class='nl-meta'>claim 越级、新增节点工具 → 拒绝并记事件</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>入口/回答　<span style='color:#4FAE96 !important'>●</span>数据/覆盖　<span style='color:#8B7BD8 !important'>●</span>模型/计划<br/><span style='color:#5B9BD5 !important'>●</span>执行　<span style='color:#C9A23A !important'>●</span>边界/拒绝　实线 主路径　虚线 失败/重规划"]
+
+  IR -->|"生成计划"| PLAN
+  PLAN -->|"计划合法"| PR
+  PR -->|"按计划执行"| WL
+  WL -->|"窗口内"| NODE
+  NODE -->|"覆盖汇总"| COV
+  COV -->|"证据充分"| ANS
+  NODE -->|"窗口/顺序偏移"| DEV
+  DEV -->|"触发原因"| RE
+  RE -->|"重规划"| PRV
+  PRV -.->|"回到执行"| NODE
+  NODE -.->|"claim 越级"| REJ
+  WL -.->|"新增节点 / 工具"| REJ
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class ANS entry
+  class IR,COV measure
+  class PLAN,PR,RE,PRV semantic
+  class NODE async
+  class WL,DEV,REJ boundary
+  class LEG neutral

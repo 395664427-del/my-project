@@ -1,0 +1,45 @@
+---
+title: "02 · IR 生命周期：草稿 → 校验 → lint → dry-run → 评测 → shadow → 发布 → pin → 回滚"
+---
+flowchart TB
+  DRAFT["<span style='color:#E892B0 !important'>●</span> <b>草稿 IR</b><br/><span class='nl-meta'>门禁：无　产物：packflow.yaml</span>"]
+  VALIDATE["<span style='color:#5B9BD5 !important'>●</span> <b>schema 校验</b><br/><span class='nl-meta'>门禁：0 项错误　产物：Issue 列表（定位到节点/字段）</span>"]
+  LINT["<span style='color:#5B9BD5 !important'>●</span> <b>SOP 五问 lint</b><br/><span class='nl-meta'>门禁：rationale / acceptance / on_failure / monitoring 全覆盖</span>"]
+  DRYRUN["<span style='color:#5B9BD5 !important'>●</span> <b>dry-run</b><br/><span class='nl-meta'>门禁：零 token　产物：ExecutionPlan（拓扑/预算/缓存键）</span>"]
+  EVAL["<span style='color:#4FAE96 !important'>●</span> <b>数据集评测</b><br/><span class='nl-meta'>门禁：与基线对比　产物：指标 + 逐样本 trace</span>"]
+  SHADOW["<span style='color:#5B9BD5 !important'>●</span> <b>shadow 影子</b><br/><span class='nl-meta'>门禁：只记差异、不改生产　产物：差异清单</span>"]
+  PUB["<span style='color:#E892B0 !important'>●</span> <b>published 发布</b><br/><span class='nl-meta'>门禁：人审 + 评测绑定 + 双语完备（FR-034）</span>"]
+  PIN["<span style='color:#4FAE96 !important'>●</span> <b>运行 pin</b><br/><span class='nl-meta'>任务提交时钉 (flow_id, version, semantic_hash)</span>"]
+  ROLL["<span style='color:#C9A23A !important'>●</span> <b>rollback 回滚</b><br/><span class='nl-meta'>只影响新任务；运行中任务保持原 pin</span>"]
+  ARCH["<span style='color:#C9A23A !important'>●</span> <b>archived 归档</b><br/><span class='nl-meta'>只读；仍可被历史 run 引用</span>"]
+  FIX["<span style='color:#C9A23A !important'>●</span> <b>门禁失败 → 回草稿</b><br/><span class='nl-meta'>不产生新版本，不改运行中任务</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>入口/产物　<span style='color:#4FAE96 !important'>●</span>数据/运行　<span style='color:#5B9BD5 !important'>●</span>校验/异步<br/><span style='color:#C9A23A !important'>●</span>边界态　实线 顺序推进　虚线 失败回路"]
+
+  DRAFT -->|"提交草稿"| VALIDATE
+  VALIDATE -->|"issues 为空"| LINT
+  LINT -->|"五问齐备"| DRYRUN
+  DRYRUN -->|"计划可执行"| EVAL
+  EVAL -->|"达到基线"| SHADOW
+  SHADOW -->|"差异可解释"| PUB
+  PUB -->|"任务提交"| PIN
+  PIN -->|"新任务走旧版"| ROLL
+  PIN -->|"停用"| ARCH
+
+  VALIDATE -.->|"schema 失败"| FIX
+  LINT -.->|"缺字段 / 缺覆盖"| FIX
+  DRYRUN -.->|"节点不可用"| FIX
+  EVAL -.->|"能力缺口"| FIX
+  FIX -.->|"修复后重新提交"| DRAFT
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class DRAFT,PUB entry
+  class EVAL,PIN measure
+  class VALIDATE,LINT,DRYRUN,SHADOW async
+  class ROLL,ARCH,FIX boundary
+  class LEG neutral

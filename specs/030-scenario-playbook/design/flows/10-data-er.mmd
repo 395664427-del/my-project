@@ -1,0 +1,140 @@
+---
+title: "10 · 数据表 ER：V21 目标 DDL（data-model §4.1）· 实体名括号标注 已落地 / V21 计划"
+---
+erDiagram
+  pack_versions["pack_versions (已落地 · legacy)"] {
+    string pack_id PK
+    string version PK
+    string tenant_id PK
+    string status "published / deprecated"
+    string maturity "draft / shadow / assisted / auto"
+    text manifest_json "PackManifestV2"
+  }
+  pack_installations["pack_installations (已落地 V20)"] {
+    string id PK
+    string tenant_id
+    string pack_id
+    string version
+    string content_hash
+    string kind "pipeline / workflow / hybrid"
+  }
+  playbook_versions["playbook_versions (V21 计划)"] {
+    string id PK
+    string tenant_id "'' = 内置只读"
+    string flow_id
+    string version "UNIQUE(tenant_id, flow_id, version)"
+    string pack_id
+    string semantic_hash "乐观锁 / 缓存键"
+    string status "draft / shadow / published / rolled_back / archived"
+    string maturity "draft / shadow / assisted / auto"
+    string claim_ceiling "冗余列，列表页不解析 ir_json"
+    text ir_json "PackFlow@1 全文，永久保留"
+  }
+  playbook_live["playbook_live (V21 计划 · 发布指针)"] {
+    string tenant_id PK
+    string flow_id PK
+    string published_version "空 = 未发布"
+    string published_hash "须等于该版本 semantic_hash"
+    string previous_version "回滚目标（一层）"
+    string shadow_version "影子版本，并行只记差异"
+  }
+  playbook_harness_jobs["playbook_harness_jobs (V21 计划)"] {
+    string job_id PK
+    string flow_id
+    string base_version "应用时 CAS 基准"
+    string status "queued / running / succeeded / failed / canceled / expired / applied"
+    string stage "queued / read_ir / generate_patch / validate / dry_run / diff / done / failed"
+    text patch_json "rename / set / add / remove / reorder"
+    string proposed_version
+  }
+  playbook_datasets["playbook_datasets (V21 计划)"] {
+    string dataset_id PK
+    string flow_id
+    string name "UNIQUE(tenant_id, name)"
+    string gt_ref "空 = 未标注"
+    string gt_status "missing / partial / complete"
+    int holdout "留出集标记"
+  }
+  playbook_dataset_samples["playbook_dataset_samples (V21 计划)"] {
+    string sample_id PK
+    string dataset_id
+    string video_id
+    string group_kind "positive / hard_negative / boundary"
+    text expected_json "期望结论（GT）"
+    string label_source "manual / report / pack_baseline"
+  }
+  playbook_eval_runs["playbook_eval_runs (V21 计划)"] {
+    string eval_id PK
+    string dataset_id
+    string version "绑定 flow 版本"
+    string gt_status "missing / partial / complete"
+    text metrics_json "准确率 / 召回 / 覆盖 / 成本 / 时延"
+    int unverified "1 = 未验证，不得当通过"
+  }
+  playbook_eval_samples["playbook_eval_samples (V21 计划)"] {
+    string result_id PK
+    string eval_id
+    string sample_id
+    string run_id "对应 recipe_runs.run_id"
+    text metrics_json "逐样本指标"
+    int degraded "降级标记"
+  }
+  playbook_audit["playbook_audit (V21 计划 · 域内审计)"] {
+    string audit_id PK
+    string tenant_id
+    string flow_id
+    string version
+    string action "publish / rollback / apply_patch / purge_version"
+    string before_hash
+    string after_hash
+  }
+  recipe_runs["recipe_runs (已落地 + V21 增列)"] {
+    string run_id PK
+    string tenant_id
+    string task_id
+    string recipe_id
+    string recipe_version
+    string status
+    string flow_id "V21 增列"
+    string ir_hash "V21 增列"
+    string claim_ceiling "V21 增列"
+  }
+  recipe_steps["recipe_steps (已落地)"] {
+    int id PK
+    string run_id
+    int seq
+    string step_id
+    string status
+    int degraded
+  }
+  tasks["tasks (已落地)"] {
+    string task_id PK
+    string status
+    string mode
+    string pack_id
+  }
+  audit["audit (平台既有)"] {
+    string id PK
+    string ts
+    string tenant_id
+    string actor
+    string action
+    string target
+    string result
+  }
+
+  pack_versions ||--o{ pack_installations : "按包版本安装"
+  pack_versions ||--o{ playbook_versions : "声明来源"
+  pack_installations ||--o{ playbook_versions : "已装包提供 IR"
+  playbook_versions ||--o| playbook_live : "发布指针"
+  playbook_versions ||--o{ playbook_harness_jobs : "基于版本迭代"
+  playbook_versions ||--o{ playbook_audit : "变更审计"
+  playbook_datasets ||--o{ playbook_dataset_samples : "包含样本"
+  playbook_datasets ||--o{ playbook_eval_runs : "批量评测"
+  playbook_eval_runs ||--o{ playbook_eval_samples : "逐样本结果"
+  playbook_dataset_samples ||--o{ playbook_eval_samples : "样本结果"
+  playbook_versions ||--o{ recipe_runs : "任务 pin 版本"
+  recipe_runs ||--o{ recipe_steps : "逐节点"
+  recipe_runs }o--|| tasks : "关联任务"
+  recipe_runs ||--o{ playbook_eval_samples : "样本级 run"
+  audit ||..o{ recipe_runs : "平台审计"

@@ -1,0 +1,48 @@
+---
+title: "05 · 执行引擎：加载 → 校验 → 拓扑分层 → 调度 → 三类 handler → 失败三态 → trace → run 记录"
+---
+flowchart TB
+  LOAD["<span style='color:#5B9BD5 !important'>●</span> <b>load · execute_flow()</b><br/><span class='nl-meta'>输入：PackFlow + handlers；产出：RunTrace 骨架</span>"]
+  VAL["<span style='color:#5B9BD5 !important'>●</span> <b>validate_flow / sop_lint</b><br/><span class='nl-meta'>门禁：issues 为空才允许执行</span>"]
+  CMP["<span style='color:#5B9BD5 !important'>●</span> <b>topological_order()</b><br/><span class='nl-meta'>拓扑分层；环 → validate_dag 报错</span>"]
+  SCHED["<span style='color:#5B9BD5 !important'>●</span> <b>逐节点调度</b><br/><span class='nl-meta'>解析 inputs 绑定；when 为假 → skipped</span>"]
+
+  H1["<span style='color:#4FAE96 !important'>●</span> <b>确定性 handler</b><br/><span class='nl-meta'>tool 层：测量/检测；输出可复现</span>"]
+  H2["<span style='color:#8B7BD8 !important'>●</span> <b>模型 handler</b><br/><span class='nl-meta'>model 层：非确定性，须标模型/提示词/seed</span>"]
+  H3["<span style='color:#C9A23A !important'>●</span> <b>human / checkpoint</b><br/><span class='nl-meta'>人工确认点；等待或超时降级</span>"]
+
+  CACHE["<span style='color:#4FAE96 !important'>●</span> <b>内容寻址缓存</b><br/><span class='nl-meta'>同输入 + 同版本 + 同参数 → 直接复用（计划）</span>"]
+  CTRL["<span style='color:#5B9BD5 !important'>●</span> <b>分支 / 有界循环 / 汇合</b><br/><span class='nl-meta'>MUST NOT 无界循环、递归、任意代码（FR-017，计划）</span>"]
+  FAIL["<span style='color:#C9A23A !important'>●</span> <b>失败三态</b><br/><span class='nl-meta'>ok / degraded / failed；skipped 记原因，不写“未检出”</span>"]
+  TRACE["<span style='color:#8B7BD8 !important'>●</span> <b>trace 事件</b><br/><span class='nl-meta'>node.started / finished / degraded / flow.finished（计划）</span>"]
+  RUN["<span style='color:#4FAE96 !important'>●</span> <b>RunTrace 落库</b><br/><span class='nl-meta'>flow_id / version / ir_hash / claim_ceiling / 逐节点结果</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>入口/服务　<span style='color:#4FAE96 !important'>●</span>确定性/数据　<span style='color:#8B7BD8 !important'>●</span>模型/事件<br/><span style='color:#5B9BD5 !important'>●</span>调度/异步　<span style='color:#C9A23A !important'>●</span>人工/边界　实线 已落地　虚线 计划"]
+
+  LOAD -->|"前置门禁"| VAL
+  VAL -->|"无阻断级 issue"| CMP
+  CMP -->|"分层结果"| SCHED
+  SCHED -->|"tool 节点"| H1
+  SCHED -->|"model 节点"| H2
+  SCHED -->|"human 节点"| H3
+  H1 -->|"输出 dict"| CTRL
+  H2 -->|"输出 dict"| CTRL
+  H3 -->|"确认/拒绝"| CTRL
+  CTRL -->|"逐节点状态"| FAIL
+  FAIL -->|"事件"| TRACE
+  TRACE -->|"汇总"| RUN
+  CACHE -.->|"命中复用"| H1
+  SCHED -.->|"预算超限"| FAIL
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class H1,CACHE,RUN measure
+  class H2,TRACE semantic
+  class LOAD,VAL,CMP,SCHED,CTRL async
+  class H3,FAIL boundary
+  class LEG neutral

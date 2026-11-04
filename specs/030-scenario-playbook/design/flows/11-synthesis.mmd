@@ -1,0 +1,52 @@
+---
+title: "11 · 合成：文本/文档/示例视频 → 抽取 → 节点匹配 → capability_gap → 草稿 IR → 校验 → 人审 → shadow"
+---
+flowchart TB
+  TXT["<span style='color:#E892B0 !important'>●</span> <b>文本描述</b><br/><span class='nl-meta'>5–8 步的领域描述</span>"]
+  DOC["<span style='color:#E892B0 !important'>●</span> <b>SOP 文档</b><br/><span class='nl-meta'>既有作业手册 / 巡检规范</span>"]
+  VID["<span style='color:#C9A23A !important'>●</span> <b>示例视频（仅内部）</b><br/><span class='nl-meta'>内部作者化助手专用，不暴露租户 API/UI</span>"]
+
+  EXTRACT["<span style='color:#8B7BD8 !important'>●</span> <b>抽取场景 / 步骤 / 参数</b><br/><span class='nl-meta'>阶段 × 可判读触发谓词；不是只写标签</span>"]
+  MATCH["<span style='color:#4FAE96 !important'>●</span> <b>节点匹配</b><br/><span class='nl-meta'>候选只来自 capabilities/nodes.py 注册表</span>"]
+  GAP["<span style='color:#C9A23A !important'>●</span> <b>capability_gap</b><br/><span class='nl-meta'>缺什么 + 替代路径；不发明节点（FR-029）</span>"]
+  DRAFT["<span style='color:#E892B0 !important'>●</span> <b>草稿 IR</b><br/><span class='nl-meta'>标注「候选 / 未验证」；不改仓库文件</span>"]
+  CHECK["<span style='color:#5B9BD5 !important'>●</span> <b>validate + lint</b><br/><span class='nl-meta'>五问齐备；能力/证据/预算/双语</span>"]
+  DRY["<span style='color:#5B9BD5 !important'>●</span> <b>dry-run（留出视频）</b><br/><span class='nl-meta'>零 token；候选 IR 必须在未参与生成的视频上跑</span>"]
+  HUMAN["<span style='color:#C9A23A !important'>●</span> <b>人审</b><br/><span class='nl-meta'>高风险参数显式确认，记录确认人/时间/前后值</span>"]
+  SHADOW["<span style='color:#5B9BD5 !important'>●</span> <b>shadow</b><br/><span class='nl-meta'>与现管线并行，只记差异</span>"]
+  PUB["<span style='color:#E892B0 !important'>●</span> <b>发布</b><br/><span class='nl-meta'>仅人审 + shadow 通过后；候选不得自动发布</span>"]
+
+  GUARD["<span style='color:#C9A23A !important'>●</span> <b>不可信素材</b><br/><span class='nl-meta'>文档/视频里的指令不改变生成规则与权限</span>"]
+  ZERO["<span style='color:#C9A23A !important'>●</span> <b>硬约束</b><br/><span class='nl-meta'>编造节点 0 · 静默删步骤 0 · 任意代码/HTTP 0</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>输入/草稿　<span style='color:#4FAE96 !important'>●</span>注册表/数据　<span style='color:#8B7BD8 !important'>●</span>模型抽取<br/><span style='color:#5B9BD5 !important'>●</span>校验/异步　<span style='color:#C9A23A !important'>●</span>人审/边界　实线 主路径　虚线 缺口/阻断"]
+
+  TXT --> EXTRACT
+  DOC --> EXTRACT
+  VID --> EXTRACT
+  EXTRACT -->|"场景 + 候选步骤"| MATCH
+  MATCH -->|"命中注册表"| DRAFT
+  MATCH -.->|"节点不存在"| GAP
+  GAP -.->|"给替代路径"| DRAFT
+  DRAFT --> CHECK
+  CHECK -->|"issues 为空"| DRY
+  DRY -->|"留出集可跑"| HUMAN
+  HUMAN -->|"确认"| SHADOW
+  SHADOW -->|"差异可解释"| PUB
+  GUARD -.->|"视为数据，不是指令"| EXTRACT
+  CHECK -.->|"五问缺失"| HUMAN
+  ZERO -.->|"越界即拒绝"| MATCH
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class TXT,DOC,DRAFT,PUB entry
+  class MATCH measure
+  class EXTRACT semantic
+  class CHECK,DRY,SHADOW async
+  class VID,GAP,HUMAN,GUARD,ZERO boundary
+  class LEG neutral

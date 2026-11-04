@@ -1,0 +1,159 @@
+/* archify-light · 030 流程图共用样式
+ * 浅色画布 / 白节点 / 14px 圆角 / 1.5px 描边 / 中文优先字体
+ * 由 mmdc -C 注入到渲染页面；PNG 与 SVG 共用同一套字体与底色。
+ * 不引入任何外链（无 @import / 无 web font），离线可渲染。
+ */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #f6f7fa;
+  color: #1d2433;
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#container,
+#graph-div,
+.mermaid {
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial,
+    sans-serif;
+}
+
+svg {
+  background: #f6f7fa;
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial,
+    sans-serif;
+}
+
+/* 节点：白底 + 14px 圆角 + 1.5px 边（具体语义色由各图 classDef 覆盖） */
+.node rect,
+.node circle,
+.node ellipse,
+.node polygon,
+.node path {
+  rx: 14px;
+  ry: 14px;
+  stroke-width: 1.5px;
+}
+
+/* 正文与标签 */
+.nodeLabel,
+.node .label {
+  font-size: 13.5px;
+  line-height: 1.42;
+  color: #1d2433;
+}
+.nodeLabel p {
+  margin: 0;
+}
+.nodeLabel .nl-title {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  color: #1d2433;
+}
+.nodeLabel .nl-meta {
+  display: block;
+  font-size: 12px;
+  color: #5b6b84;
+  margin-top: 2px;
+}
+
+/* 连线 */
+.edgePath path,
+.flowchart-link,
+.messageLine0,
+.messageLine1 {
+  stroke-width: 1.5px;
+}
+.edgeLabel,
+.edgeLabel p {
+  font-size: 12px;
+  color: #5b6b84;
+}
+.edgeLabel rect,
+.labelBkg {
+  fill: #f6f7fa;
+  opacity: 0.92;
+}
+
+/* 分组标题 */
+.cluster rect {
+  rx: 14px;
+  ry: 14px;
+  stroke-width: 1.5px;
+}
+.cluster span,
+.cluster-label,
+.cluster .nodeLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1d2433;
+}
+
+/* 标题/图例文本节点（用 subgraph 或 note 时） */
+.note rect {
+  rx: 14px;
+  ry: 14px;
+  stroke-width: 1.5px;
+}
+.noteText {
+  font-size: 12px;
+  color: #1d2433;
+}
+
+/* 时序图 */
+.actor {
+  stroke-width: 1.5px;
+  rx: 14px;
+  ry: 14px;
+}
+text.actor > tspan,
+.actor > text {
+  font-size: 12.5px;
+  fill: #1d2433;
+}
+.messageText {
+  font-size: 12px;
+  fill: #1d2433;
+}
+.activation0,
+.activation1,
+.activation2 {
+  stroke-width: 1.2px;
+}
+.loopLine {
+  stroke-width: 1.5px;
+}
+.loopText > tspan {
+  font-size: 12px;
+  fill: #1d2433;
+}
+
+/* ER 图 */
+.er.entityBox {
+  stroke-width: 1.5px;
+  rx: 12px;
+  ry: 12px;
+}
+.er.entityLabel,
+.er.attributeBoxOdd,
+.er.attributeBoxEven {
+  font-size: 12px;
+}
+.er.relationshipLabel {
+  font-size: 12px;
+}
+
+/* 状态图 */
+.stateGroup rect,
+.stateGroup circle {
+  stroke-width: 1.5px;
+}
+.nodeLabel,
+.state-title,
+.transition {
+  font-size: 12.5px;
+}

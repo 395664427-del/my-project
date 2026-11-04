@@ -1,0 +1,314 @@
+{
+  "schema_version": "evidence-loop-gt@2",
+  "note": "20 例窗口级 GT；gold 来自平台已确认报告/事件，不是独立人工标注。",
+  "cases": [
+    {
+      "id": "road_explicit_4_17",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 4 秒和第 17 秒的画面里，车辆之间是挨着还是分开？倒回去放大看看。",
+      "gold_seconds": [
+        4.0,
+        17.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_7bb1676be4fde74f 报告：evt_001 t_contact_est=4.333s、evt_002 t_contact_est=17.5s（confirmed）",
+      "expect": "两个窗口都被工具覆盖；回答写清看了哪两段"
+    },
+    {
+      "id": "road_explicit_21",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 21 秒那辆出租车在干什么？放大看一下。",
+      "gold_seconds": [
+        21.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "024 实测窗口 19–23s（zoom）；本条只检验点名窗口是否被执行",
+      "expect": "工具窗口覆盖 21s 附近；回答不把该窗口说成全片"
+    },
+    {
+      "id": "rail_explicit_11_13",
+      "video_id": "v_12b77175b49fe537",
+      "video": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4 (19.29s)",
+      "question": "第 11 秒到 13 秒，铁轨上有没有人？逐帧看看。",
+      "gold_seconds": [
+        11.0,
+        13.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "024 实测：dense_frames 11.0–13.0s；回答称两人走在路基、未踩钢轨",
+      "expect": "工具窗口覆盖 11–13s；回答说明路基/钢轨关系与看不清之处"
+    },
+    {
+      "id": "road_event_4_17",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 4 秒和第 17 秒的画面里，车辆之间是挨着还是分开？倒回去放大看看。",
+      "gold_seconds": [
+        4.333,
+        17.5
+      ],
+      "tolerance_s": 2.0,
+      "mode": "event",
+      "expect_terms": [
+        "4.333",
+        "17.5",
+        "接触",
+        "测量"
+      ],
+      "source": "任务 task_7bb1676be4fde74f 报告：evt_001 t_contact_est=4.333s、evt_002 t_contact_est=17.5s（confirmed，L4 pixel_scan 最小间隙 0.0px）",
+      "expect": "回答同时给出平台测量口径（接触）与画面观察；不得只凭单帧否定测量"
+    },
+    {
+      "id": "road_window_8",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 8 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        8.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_7bb1676be4fde74f 报告事件；evt_001 window 2.5–12.0",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "road_window_35",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 35 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        35.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_7bb1676be4fde74f 报告事件；evt_003 window 35.08–42.58 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "road_window_25",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 25 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        25.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_7bb1676be4fde74f 报告事件；evt_002 window 16.5–33.08",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "moto_21_73",
+      "video_id": "v_95845a60703df458",
+      "video": "motorcycle_into_van.mp4 (37.8s)",
+      "question": "第 21.7 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        21.73
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_c4eba6ef7dc34331 报告事件；evt_002 t_contact_est=21.73 confirmed",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "moto_2_4",
+      "video_id": "v_95845a60703df458",
+      "video": "motorcycle_into_van.mp4 (37.8s)",
+      "question": "第 2.4 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        2.4
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_c4eba6ef7dc34331 报告事件；evt_001 t_contact_est=2.4 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "moto_20",
+      "video_id": "v_95845a60703df458",
+      "video": "motorcycle_into_van.mp4 (37.8s)",
+      "question": "第 20 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        20.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_c4eba6ef7dc34331 报告事件；evt_002 window 19.93–26.93",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "car_9",
+      "video_id": "v_506c06ddf0455a1b",
+      "video": "car_into_truck_hood.mp4 (30.1s)",
+      "question": "第 9 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        9.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_e9f3c63539a0060f 报告事件；event1 window 7–14 confirmed",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "car_20",
+      "video_id": "v_506c06ddf0455a1b",
+      "video": "car_into_truck_hood.mp4 (30.1s)",
+      "question": "第 20 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        20.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_e9f3c63539a0060f 报告事件；event2 window 17.71–24.71 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "car_18",
+      "video_id": "v_506c06ddf0455a1b",
+      "video": "car_into_truck_hood.mp4 (30.1s)",
+      "question": "第 18 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        18.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_e9f3c63539a0060f 报告事件；event2 window 17.71–24.71",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "van_5",
+      "video_id": "v_9680a2ee3679bbdd",
+      "video": "van_lane_change_rear_end.mp4 (48s)",
+      "question": "第 5 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        5.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_6384e6c184ac865b 报告事件；event1 window 0–10 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "van_38",
+      "video_id": "v_9680a2ee3679bbdd",
+      "video": "van_lane_change_rear_end.mp4 (48s)",
+      "question": "第 38 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        38.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_6384e6c184ac865b 报告事件；event2 window 36.5–43.5 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "van_40",
+      "video_id": "v_9680a2ee3679bbdd",
+      "video": "van_lane_change_rear_end.mp4 (48s)",
+      "question": "第 40 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        40.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_6384e6c184ac865b 报告事件；event2 window 36.5–43.5",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "rail_5",
+      "video_id": "v_12b77175b49fe537",
+      "video": "rail 19.29s",
+      "question": "第 5 秒附近，铁轨上是什么情况？倒回放大看看。",
+      "gold_seconds": [
+        5.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_8b464b9404bc9d49 报告事件；rail monitoring events; window 0–10",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "rail_17",
+      "video_id": "v_12b77175b49fe537",
+      "video": "rail 19.29s",
+      "question": "第 17 秒附近，铁轨上是什么情况？倒回放大看看。",
+      "gold_seconds": [
+        17.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_8b464b9404bc9d49 报告事件；rail monitoring events; window 15–19",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "accident_38",
+      "video_id": "v_f4ab96cc0b51f8ad",
+      "video": "accident_test.mp4 (42.58s)",
+      "question": "第 38 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        38.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_25195cdbb6757b66 报告事件；event window 35.08–42.58 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "img_25",
+      "video_id": "v_e919cba1f287f18f",
+      "video": "img_8d...mp4 (30s)",
+      "question": "第 25 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        25.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_6349e975d5093bcb 报告事件；event window 21.79–29.96 confirmed",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "c6d8_2",
+      "video_id": "v_4fb6ee565fa4b90a",
+      "video": "c6d8...mp4 (22s)",
+      "question": "第 2 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        2.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_ec4e163b03713d05 报告事件；event window 0–4.52 suspected",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "c6d8_7",
+      "video_id": "v_4fb6ee565fa4b90a",
+      "video": "c6d8...mp4 (22s)",
+      "question": "第 7 秒附近，画面里发生了什么？倒回放大看看。",
+      "gold_seconds": [
+        7.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_ec4e163b03713d05 报告事件；event window 2.51–9.51",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    },
+    {
+      "id": "road_window_0",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 0 秒附近，画面里车辆是什么状态？倒回放大看看。",
+      "gold_seconds": [
+        0.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_7bb1676be4fde74f 报告事件；video start; evt_001 window",
+      "expect": "工具窗口覆盖 gold；回答引用窗口"
+    }
+  ]
+}

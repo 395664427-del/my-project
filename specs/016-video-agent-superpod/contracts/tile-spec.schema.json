@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/tile-spec.schema.json",
+  "title": "TileSpec（大图切片）",
+  "description": "父图像素坐标 + 可选仿射/CRS。缺 affine 或 crs 时 geo 必须为 null：不得伪造地理坐标（FR-067）。",
+  "type": "object",
+  "required": ["schema_version", "run_id", "tile_id", "x", "y", "w", "h", "overlap_px", "parent_width", "parent_height", "affine", "crs", "geo", "state"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "pattern": "^spr_" },
+    "tile_id": { "type": "string", "minLength": 1 },
+    "x": { "type": "integer", "minimum": 0 },
+    "y": { "type": "integer", "minimum": 0 },
+    "w": { "type": "integer", "minimum": 1, "maximum": 1024 },
+    "h": { "type": "integer", "minimum": 1, "maximum": 1024 },
+    "overlap_px": { "type": "integer", "minimum": 0 },
+    "parent_width": { "type": "integer", "minimum": 1 },
+    "parent_height": { "type": "integer", "minimum": 1 },
+    "affine": {
+      "type": ["array", "null"],
+      "description": "[a,b,c,d,e,f]：x_geo = a*px + b*py + c；y_geo = d*px + e*py + f。",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": { "type": "number" }
+    },
+    "crs": { "type": ["string", "null"], "minLength": 2 },
+    "geo": {
+      "type": ["object", "null"],
+      "required": ["origin_x", "origin_y", "crs"],
+      "additionalProperties": false,
+      "properties": {
+        "origin_x": { "type": "number" },
+        "origin_y": { "type": "number" },
+        "crs": { "type": "string", "minLength": 2 },
+        "pixel_size_x": { "type": ["number", "null"] },
+        "pixel_size_y": { "type": ["number", "null"] }
+      }
+    },
+    "state": { "enum": ["pending", "done", "failed", "skipped"] },
+    "source_digest": { "type": ["string", "null"] }
+  },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          { "properties": { "affine": { "type": "null" } }, "required": ["affine"] },
+          { "properties": { "crs": { "type": "null" } }, "required": ["crs"] }
+        ]
+      },
+      "then": { "properties": { "geo": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "w": { "type": "integer" } }, "required": ["w"] },
+      "then": { "properties": { "x": { "maximum": 1000000 } } }
+    }
+  ]
+}

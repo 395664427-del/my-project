@@ -1,0 +1,60 @@
+---
+title: "09 · API 时序：打开页 / 发起运行 / harness 迭代（含 SSE 与轮询）"
+---
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant A as /api/playbooks
+  participant S as playbook service
+  participant D as SQLite
+  participant E as executor
+
+  rect rgb(253, 241, 245)
+    Note over B,E: 场景 A · 打开页（只读）
+    B->>A: GET /playbooks/{id}<br/>?version=v1.2
+    A->>D: SELECT playbook_versions
+    D-->>A: ir_json + status + maturity
+    A->>S: validate_flow + sop_lint<br/>（视图投影）
+    S-->>A: 节点/边 + 五问 + 覆盖率
+    A-->>B: IR + 版本列表 + trace 摘要
+    B->>B: 渲染分层图 + 检查器
+  end
+
+  rect rgb(234, 241, 250)
+    Note over B,E: 场景 B · 发起运行（任务提交时 pin 版本）
+    B->>A: POST /playbooks/{id}/runs<br/>（pin version）
+    A->>D: INSERT recipe_runs<br/>flow_id / flow_version / ir_hash
+    D-->>A: run_id
+    A->>E: execute_flow(flow, handlers)
+    A-->>B: 202 + run_id（不阻塞页面）
+    loop 轮询或 SSE
+      B->>A: GET /agent/runs/{id}/events
+      A->>D: SELECT 事件快照
+      D-->>A: plan_recorded / node.finished …
+      A-->>B: 显式 Accept: text/event-stream<br/>才走 SSE，否则 JSON 快照
+    end
+    E-->>A: RunTrace（逐节点结果）
+    A->>D: UPDATE recipe_runs<br/>status / 成本 / 覆盖
+    A-->>B: 终态 + 证据链接 + 未看区间
+  end
+
+  rect rgb(241, 238, 251)
+    Note over B,E: 场景 C · harness 迭代（后台作业）
+    B->>A: POST /playbooks/{id}/harness<br/>（一句话指令）
+    A-->>B: 202 + job_id
+    A->>S: 意图解析 → LLM 产 Patch[]
+    S-->>A: patch：rename / set /<br/>add / remove / reorder
+    A->>S: 白名单 → validate_flow → dry-run
+    S-->>A: issues / ExecutionPlan
+    loop 作业轮询
+      B->>A: GET /playbooks/jobs/{job_id}
+      A-->>B: 阶段 + 进度
+    end
+    A-->>B: 语义 diff（只预览，未落盘）
+    B->>A: POST /playbooks/{id}/apply<br/>（人工确认后）
+    A->>D: INSERT playbook_versions<br/>（新版本，不覆盖旧版）
+    A->>D: INSERT audit<br/>（确认人 / 时间 / 前后值）
+    A-->>B: 新版本 + 复校验结果
+  end
+
+  Note over A,D: 当前边界：/api/playbooks/* 与 playbook_versions 尚未落地（T014 / T051 计划）

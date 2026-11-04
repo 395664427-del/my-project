@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/worker-result.schema.json",
+  "title": "WorkerResult（worker 输出）",
+  "description": "results.jsonl 的一行。模型型 worker 成功时必须保留模型原话（宪法 I / FR-066）；失败态必须带缺口说明且不得携带 Claim。",
+  "type": "object",
+  "required": ["schema_version", "result_id", "run_id", "node_id", "worker_id", "worker_version", "worker_kind", "status", "scope", "cost", "started_at", "finished_at", "deterministic"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "result_id": { "type": "string", "minLength": 3 },
+    "run_id": { "type": "string", "pattern": "^spr_" },
+    "node_id": { "type": "string", "minLength": 3 },
+    "worker_id": { "type": "string", "minLength": 3 },
+    "worker_version": { "type": "string", "minLength": 1 },
+    "worker_kind": { "enum": ["perception", "vision", "measure", "merge", "index"] },
+    "status": {
+      "enum": ["ok", "unavailable", "not_found", "parse_error", "timeout", "budget_exceeded", "cancelled", "rate_limited"]
+    },
+    "scope": {
+      "type": "object",
+      "description": "本结果实际覆盖的范围（不是父/邻居范围）。失败时仍必填，用于覆盖与缺口统计。",
+      "properties": {
+        "t0": { "type": "number", "minimum": 0 },
+        "t1": { "type": "number", "minimum": 0 },
+        "tile_id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "camera_id": { "type": ["string", "null"] },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["track_id", "class"],
+        "additionalProperties": false,
+        "properties": {
+          "track_id": { "type": "string", "minLength": 1 },
+          "class": { "type": "string", "minLength": 1 },
+          "bbox": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+          "first_seen": { "type": ["number", "null"] },
+          "last_seen": { "type": ["number", "null"] }
+        }
+      }
+    },
+    "measurement": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "value": { "type": "number" },
+        "unit": { "type": "string" },
+        "method": { "type": "string" },
+        "uncertainty": { "type": ["number", "null"] }
+      }
+    },
+    "model_quotes": {
+      "type": "array",
+      "description": "模型型 worker 在 status=ok 时必须非空。",
+      "items": {
+        "type": "object",
+        "required": ["text", "lang", "model"],
+        "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "lang": { "enum": ["zh", "en"] },
+          "model": { "type": "string", "minLength": 1 },
+          "version": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "confidence": {
+      "type": ["object", "null"],
+      "required": ["value", "basis", "calibrated"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "number", "minimum": 0, "maximum": 1 },
+        "basis": { "type": "string" },
+        "calibrated": { "type": "boolean" }
+      }
+    },
+    "observations": {
+      "type": "array",
+      "description": "结构化观察（候选/变化点/目标/文本）。`entities` 只放有稳定编号的实体；本字段放不可归入实体的观察。",
+      "items": {
+        "type": "object",
+        "required": ["kind", "score"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["activity", "change_point", "object", "text", "note"] },
+          "t0": { "type": ["number", "null"], "minimum": 0 },
+          "t1": { "type": ["number", "null"], "minimum": 0 },
+          "score": { "type": "number" },
+          "text_zh": { "type": ["string", "null"] },
+          "text_en": { "type": ["string", "null"] },
+          "payload": { "type": ["object", "null"] }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim_id", "statement_zh", "statement_en", "status", "evidence_result_ids"],
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": { "type": "string" },
+          "statement_zh": { "type": "string", "minLength": 1 },
+          "statement_en": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["unverified", "suspected", "confirmed", "refuted"] },
+          "evidence_result_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "coverage_level": { "enum": ["fine", "index_only", "unscanned"] },
+          "conflict_id": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "cache": {
+      "type": ["object", "null"],
+      "required": ["hit", "key"],
+      "additionalProperties": false,
+      "properties": {
+        "hit": { "type": "boolean" },
+        "key": { "type": "string", "minLength": 8 },
+        "source_run_id": { "type": ["string", "null"] }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": ["calls", "amount", "amount_status"],
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "input_tokens": { "type": ["integer", "null"] },
+        "output_tokens": { "type": ["integer", "null"] },
+        "frames": { "type": ["integer", "null"] },
+        "duration_ms": { "type": ["integer", "null"] },
+        "amount": { "type": ["number", "null"] },
+        "amount_status": { "enum": ["exact", "estimated", "unavailable"] }
+      }
+    },
+    "notes_zh": { "type": ["string", "null"] },
+    "notes_en": { "type": ["string", "null"] },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "deterministic": { "type": "boolean", "description": "来自 worker 注册表；确定性 worker 才允许缓存命中不计为新证据（FR-013）。" },
+    "prompt_version": { "type": ["string", "null"], "description": "模型型 worker 必填：提示词版本（FR-013/FR-059）。" },
+    "source_frames": {
+      "type": "array",
+      "description": "本结果实际读取的帧时刻（秒，相对视频起点）。不得用计划帧数顶替（FR-016）。",
+      "items": { "type": "number", "minimum": 0 }
+    },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "worker_kind": { "const": "vision" },
+          "status": { "const": "ok" }
+        },
+        "required": ["worker_kind", "status"]
+      },
+      "then": {
+        "required": ["model_quotes", "prompt_version"],
+        "properties": {
+          "model_quotes": { "minItems": 1 },
+          "prompt_version": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "ok" } }, "required": ["status"] },
+      "else": { "properties": { "claims": { "maxItems": 0 } } }
+    },
+    {
+      "if": { "properties": { "status": { "const": "not_found" } }, "required": ["status"] },
+      "then": { "required": ["notes_zh", "notes_en"] }
+    }
+  ]
+}

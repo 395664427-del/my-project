@@ -1,0 +1,39 @@
+---
+title: "13 · 数据集评测：正/负/边界样本 → 批量 run → 指标 → 逐样本 trace → 版本对比 → 未标注声明"
+---
+flowchart TB
+  DS["<span style='color:#4FAE96 !important'>●</span> <b>数据集</b><br/><span class='nl-meta'>正样本 / 硬负样本 / 边界（夜间·遮挡·手持）</span>"]
+  GT["<span style='color:#C9A23A !important'>●</span> <b>GT 来源</b><br/><span class='nl-meta'>人工标注 或 平台已确认报告；两者不可混称</span>"]
+  SPLIT["<span style='color:#5B9BD5 !important'>●</span> <b>切分与留出</b><br/><span class='nl-meta'>候选 IR 的 dry-run 必须在留出集上（FR-029）</span>"]
+  RUN["<span style='color:#5B9BD5 !important'>●</span> <b>批量 run</b><br/><span class='nl-meta'>每样本 pin 同一版本 + 同一 ir_hash</span>"]
+  METRIC["<span style='color:#4FAE96 !important'>●</span> <b>指标</b><br/><span class='nl-meta'>准确率 / 召回 / 误报 / 覆盖 / 成本 / 时延</span>"]
+  SAMPLE["<span style='color:#8B7BD8 !important'>●</span> <b>逐样本 trace</b><br/><span class='nl-meta'>下钻到节点：窗口、证据、降级、失败原因</span>"]
+  CMP["<span style='color:#5B9BD5 !important'>●</span> <b>版本对比</b><br/><span class='nl-meta'>v1.1 vs v1.2 的指标差 + 逐样本 diff</span>"]
+  NOLABEL["<span style='color:#C9A23A !important'>●</span> <b>未标注 / 未验证</b><br/><span class='nl-meta'>显式声明；不得把“未标注”显示成“通过”</span>"]
+  GATE["<span style='color:#C9A23A !important'>●</span> <b>发布门禁</b><br/><span class='nl-meta'>未达基线 → 只能 draft / shadow，不得 published</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#4FAE96 !important'>●</span>数据/指标　<span style='color:#5B9BD5 !important'>●</span>执行/对比　<span style='color:#8B7BD8 !important'>●</span>逐样本观测<br/><span style='color:#C9A23A !important'>●</span>边界声明　实线 评测主链　虚线 阻断/回退"]
+
+  DS -->|"绑定 GT"| GT
+  GT -->|"划分"| SPLIT
+  SPLIT -->|"留出集"| RUN
+  RUN -->|"聚合"| METRIC
+  RUN -->|"保留逐样本"| SAMPLE
+  METRIC -->|"与基线比"| CMP
+  SAMPLE -->|"解释差异来源"| CMP
+  CMP -->|"达标"| GATE
+  GT -.->|"无 GT"| NOLABEL
+  NOLABEL -.->|"阻断晋升"| GATE
+  CMP -.->|"指标回退"| GATE
+
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class DS,METRIC measure
+  class SAMPLE semantic
+  class SPLIT,RUN,CMP async
+  class GT,NOLABEL,GATE boundary
+  class LEG neutral

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/live-event.schema.json",
+  "title": "LiveEventV5",
+  "description": "在线事件 v5 骨架：开放类型 + 原语引用 + 证据 + 覆盖",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "camera_id", "event_type", "capability_tier", "severity",
+               "t_start", "t_end", "state", "dedup_key", "primitives", "subjects",
+               "evidence", "coverage"],
+  "properties": {
+    "event_id": {"type": "string"},
+    "tenant_id": {"type": "string"},
+    "site_id": {"type": "string"},
+    "camera_id": {"type": "string"},
+    "event_type": {"type": "string", "minLength": 1,
+                   "description": "开放字符串，由包注册表校验（如 person_dwell / wrong_way / zone_intrusion）"},
+    "capability_tier": {"enum": ["auto", "review", "hint"],
+                        "description": "A 可自动判定 / B 需人工确认 / C 仅提示"},
+    "label": {"enum": ["event", "near_miss", "observation"], "default": "event"},
+    "severity": {"enum": ["high", "medium", "low"]},
+    "t_start": {"type": "number", "minimum": 0},
+    "t_end": {"type": "number", "minimum": 0},
+    "state": {"enum": ["suspected", "confirmed", "refuted", "verification-failed"]},
+    "dedup_key": {"type": "string", "minLength": 1},
+    "primitives": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "t_start", "t_end", "confidence"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^P\\d{2}$"},
+          "t_start": {"type": "number"}, "t_end": {"type": "number"},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "params_ref": {"type": "string"},
+          "measurements": {"type": "object"}
+        }
+      }
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["subject_key", "kind"],
+        "properties": {
+          "subject_key": {"type": "string"}, "kind": {"type": "string"},
+          "desc_zh": {"type": "string"}, "desc_en": {"type": "string"},
+          "tracklet_id": {"type": ["string", "null"]},
+          "identity_ref": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "scene": {"type": "object", "properties": {
+      "zone_id": {"type": ["string", "null"]},
+      "camera_state": {"type": "object"}
+    }},
+    "evidence": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "frames": {"type": "array", "items": {"type": "string"}},
+        "clip": {"type": ["string", "null"]},
+        "measurements": {"type": "array", "items": {"type": "object"}},
+        "model_quotes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["observed_s", "sampling"],
+      "properties": {
+        "observed_s": {"type": "number", "minimum": 0},
+        "sampling": {"type": "string"},
+        "gaps": {"type": "array", "items": {"type": "object"}},
+        "unobserved": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "rule_version": {"type": "string"}, "model_version": {"type": "string"},
+    "alert_id": {"type": ["string", "null"]}, "claim_id": {"type": ["string", "null"]},
+    "name_zh": {"type": "string"}, "name_en": {"type": "string"},
+    "guidance_zh": {"type": "string"}, "guidance_en": {"type": "string"},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "allOf": [
+    {
+      "description": "FR-016：必须有证据三元组，或显式 verification-failed 且有原因",
+      "if": {"properties": {"state": {"enum": ["confirmed"]}}},
+      "then": {"properties": {"evidence": {"properties": {"frames": {"minItems": 1}}}}}
+    }
+  ]
+}

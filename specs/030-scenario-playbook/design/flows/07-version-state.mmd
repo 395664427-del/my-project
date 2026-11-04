@@ -1,0 +1,55 @@
+---
+title: "07 · 版本状态机：status × maturity；任务 pin / 影子差异 / 回滚只影响新任务"
+---
+flowchart LR
+  subgraph ST["版本状态 status（不可变版本 + 发布指针）"]
+    direction TB
+    V_DRAFT["<span style='color:#5B9BD5 !important'>●</span> <b>draft 草稿</b><br/><span class='nl-meta'>可编辑；布局变化不产生语义版本</span>"]
+    V_SHADOW["<span style='color:#5B9BD5 !important'>●</span> <b>shadow 影子</b><br/><span class='nl-meta'>与现管线并行，只记差异</span>"]
+    V_PUB["<span style='color:#E892B0 !important'>●</span> <b>published 已发布</b><br/><span class='nl-meta'>新任务默认使用</span>"]
+    V_ROLL["<span style='color:#C9A23A !important'>●</span> <b>rolled_back 已回滚</b><br/><span class='nl-meta'>指针回退，历史 run 不改</span>"]
+    V_ARCH["<span style='color:#C9A23A !important'>●</span> <b>archived 归档</b><br/><span class='nl-meta'>只读，禁止新任务</span>"]
+    V_DRAFT -->|"validate + lint + dry-run 通过"| V_SHADOW
+    V_SHADOW -->|"差异可解释 + 评测绑定"| V_PUB
+    V_SHADOW -.->|"差异不可解释"| V_DRAFT
+    V_PUB -->|"回滚"| V_ROLL
+    V_ROLL -->|"重新发布旧版"| V_PUB
+    V_PUB -->|"下线"| V_ARCH
+    V_ROLL -->|"下线"| V_ARCH
+    V_DRAFT -->|"废弃"| V_ARCH
+  end
+
+  subgraph MT["成熟度 maturity（与 status 正交，各自独立晋升）"]
+    direction TB
+    M_DRAFT["<span style='color:#5B9BD5 !important'>●</span> <b>draft</b><br/><span class='nl-meta'>仅作者可见</span>"]
+    M_SHADOW["<span style='color:#5B9BD5 !important'>●</span> <b>shadow</b><br/><span class='nl-meta'>跑影子、不接生产</span>"]
+    M_ASSIST["<span style='color:#E892B0 !important'>●</span> <b>assisted</b><br/><span class='nl-meta'>生产可用，结论需人审</span>"]
+    M_AUTO["<span style='color:#E892B0 !important'>●</span> <b>auto</b><br/><span class='nl-meta'>生产可用，指标达标</span>"]
+    M_DRAFT -->|"有 GT + 基线"| M_SHADOW
+    M_SHADOW -->|"评测达标 + 评审"| M_ASSIST
+    M_ASSIST -->|"回归稳定"| M_AUTO
+    M_AUTO -.->|"指标回退"| M_ASSIST
+  end
+
+  PIN["<span style='color:#4FAE96 !important'>●</span> <b>任务 pin</b><br/><span class='nl-meta'>提交时钉死版本；运行中不回滚</span>"]
+  GT["<span style='color:#C9A23A !important'>●</span> <b>无真实 GT</b><br/><span class='nl-meta'>只能停在 draft / shadow，不得宣称 assisted / auto</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>生产态　<span style='color:#5B9BD5 !important'>●</span>过渡态　<span style='color:#4FAE96 !important'>●</span>运行绑定<br/><span style='color:#C9A23A !important'>●</span>边界/回退　实线 可逆迁移　虚线 回退或阻断"]
+
+  V_PUB -->|"新任务引用"| PIN
+  V_PUB -->|"发布到 assisted 需全部通过"| M_ASSIST
+  M_SHADOW -.->|"无 GT 不得晋升"| GT
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class V_PUB,M_ASSIST,M_AUTO entry
+  class PIN measure
+  class V_DRAFT,V_SHADOW,M_DRAFT,M_SHADOW async
+  class V_ROLL,V_ARCH,GT boundary
+  class LEG neutral
+  style ST fill:#FFFFFF,stroke:#E2E4E9
+  style MT fill:#FFFFFF,stroke:#E2E4E9

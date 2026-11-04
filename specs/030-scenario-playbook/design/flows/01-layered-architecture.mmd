@@ -1,0 +1,72 @@
+---
+title: "01 · 分层架构：前端 → 平台 API → agent.playbook 运行时 → 能力面 → IR → 存储"
+---
+flowchart TB
+  subgraph L1["前端页面 · web/（零构建）"]
+    FE["<span style='color:#E892B0 !important'>●</span> <b>playbook.html</b><br/><span class='nl-meta'>views/playbook.js · 演示数据，未接后端</span>"]
+  end
+
+  subgraph L2["平台 API · platform/app.py"]
+    API["<span style='color:#E892B0 !important'>●</span> <b>api/playbooks</b><br/><span class='nl-meta'>计划接口：list / get / validate / publish</span>"]
+  end
+
+  subgraph L3["运行时 · agent/playbook/（唯一可 import 下层者）"]
+    RT1["<span style='color:#8B7BD8 !important'>●</span> <b>validate.py · lint.py</b><br/><span class='nl-meta'>validate_flow · sop_lint</span>"]
+    RT2["<span style='color:#8B7BD8 !important'>●</span> <b>compile.py · execute.py</b><br/><span class='nl-meta'>compile_flow · execute_flow</span>"]
+    RT3["<span style='color:#8B8FA3 !important'>○</span> <b>agent_binding · trace · synthesis</b><br/><span class='nl-meta'>绑定 / 事件 / 合成（未落地）</span>"]
+  end
+
+  subgraph L4["能力面 · capabilities/"]
+    CAP1["<span style='color:#4FAE96 !important'>●</span> <b>nodes.py</b><br/><span class='nl-meta'>节点类型唯一来源</span>"]
+    CAP2["<span style='color:#4FAE96 !important'>●</span> <b>node_adapters.py</b><br/><span class='nl-meta'>handler 注册（骨架）</span>"]
+  end
+
+  subgraph L5["领域数据 · scenario/playbooks/"]
+    IR1["<span style='color:#4FAE96 !important'>●</span> <b>schema.py</b><br/><span class='nl-meta'>PackFlow@1 · semantic_hash()</span>"]
+    IR2["<span style='color:#4FAE96 !important'>●</span> <b>builtin/*.yaml</b><br/><span class='nl-meta'>6 个内置 Playbook</span>"]
+  end
+
+  subgraph L6["存储"]
+    ST1["<span style='color:#4FAE96 !important'>●</span> <b>recipe_runs / steps</b><br/><span class='nl-meta'>运行记录（已落地）</span>"]
+    ST2["<span style='color:#8B8FA3 !important'>○</span> <b>playbook_versions</b><br/><span class='nl-meta'>V21 版本表（计划）</span>"]
+    ST3["<span style='color:#4FAE96 !important'>●</span> <b>文件系统</b><br/><span class='nl-meta'>builtin/ · var/packs/</span>"]
+  end
+
+  X["<span style='color:#C9A23A !important'>●</span> <b>禁止反向 import</b>（FR-045）<br/><span class='nl-meta'>领域数据与能力面不得 import agent/，由 import 检查门禁</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>入口/服务　<span style='color:#4FAE96 !important'>●</span>测量/数据　<span style='color:#8B7BD8 !important'>●</span>语义/外部<br/><span style='color:#5B9BD5 !important'>●</span>异步/知识　<span style='color:#C9A23A !important'>●</span>边界/警示　○ 未落地<br/>实线 同步依赖　虚线 计划/禁止"]
+
+  FE -->|"同步 HTTP"| API
+  API -->|"校验 / 发布"| RT1
+  API -->|"发起运行"| RT2
+  RT1 --> CAP1
+  RT1 --> IR1
+  RT2 --> CAP2
+  RT2 --> IR1
+  CAP2 --> CAP1
+  IR1 --> IR2
+  IR2 --> ST3
+  API --> ST1
+  API -.->|"计划"| ST2
+  CAP1 -.->|"✗ 禁止"| X
+  IR1 -.->|"✗ 禁止"| X
+
+  style L1 fill:#FFFFFF,stroke:#E2E4E9
+  style L2 fill:#FFFFFF,stroke:#E2E4E9
+  style L3 fill:#FFFFFF,stroke:#E2E4E9
+  style L4 fill:#FFFFFF,stroke:#E2E4E9
+  style L5 fill:#FFFFFF,stroke:#E2E4E9
+  style L6 fill:#FFFFFF,stroke:#E2E4E9
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class FE,API entry
+  class CAP1,CAP2,IR1,IR2,ST1,ST3 measure
+  class RT1,RT2 semantic
+  class X boundary
+  class RT3,ST2 neutral

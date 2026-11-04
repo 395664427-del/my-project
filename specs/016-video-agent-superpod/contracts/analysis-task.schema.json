@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/analysis-task.schema.json",
+  "title": "AnalysisTask（任务图节点）",
+  "description": "tasks.jsonl 的一行。节点状态来自真实调度，不是展示物；帧级节点必须携带子问题、ROI 与 gap 触发器。",
+  "type": "object",
+  "required": ["schema_version", "run_id", "node_id", "kind", "scope_kind", "scope", "state", "attempts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "pattern": "^spr_" },
+    "node_id": { "type": "string", "minLength": 3 },
+    "parent_id": { "type": ["string", "null"] },
+    "kind": {
+      "enum": ["L0.scan", "index_reuse", "L1.segment", "L2.window", "L3.frame_verify", "measure", "tile.scan", "tile.detect", "merge"]
+    },
+    "scope_kind": { "enum": ["video", "segment", "window", "frame", "tile"] },
+    "scope": {
+      "type": "object",
+      "description": "时间范围或空间范围；按 kind 二选一。不得写父节点/邻居范围。",
+      "properties": {
+        "t0": { "type": "number", "minimum": 0 },
+        "t1": { "type": "number", "minimum": 0 },
+        "tile_id": { "type": "string" },
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "camera_id": { "type": ["string", "null"] },
+    "tile_id": { "type": ["string", "null"] },
+    "state": { "enum": ["pending", "ready", "running", "done", "failed", "skipped", "cancelled"] },
+    "skip_reason": {
+      "type": ["string", "null"],
+      "enum": [null, "budget_exceeded", "upstream_failed", "unavailable", "cancelled_by_user"]
+    },
+    "attempts": { "type": "integer", "minimum": 0, "maximum": 3 },
+    "worker_id": { "type": ["string", "null"] },
+    "worker_version": { "type": ["string", "null"] },
+    "deadline_at": { "type": ["string", "null"], "format": "date-time" },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_calls": { "type": ["integer", "null"], "minimum": 0 },
+        "max_frames": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "input_digest": { "type": ["string", "null"] },
+    "output_ref": { "type": ["string", "null"] },
+    "cost": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "frames": { "type": "integer", "minimum": 0 },
+        "amount": { "type": ["number", "null"] },
+        "amount_status": { "enum": ["exact", "estimated", "unavailable"] }
+      }
+    },
+    "error": {
+      "type": ["object", "null"],
+      "required": ["code", "detail_zh", "detail_en"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "enum": ["unavailable", "not_found", "parse_error", "timeout", "budget_exceeded", "cancelled", "rate_limited"] },
+        "detail_zh": { "type": "string", "minLength": 1 },
+        "detail_en": { "type": "string", "minLength": 1 }
+      }
+    },
+    "started_at": { "type": ["string", "null"], "format": "date-time" },
+    "finished_at": { "type": ["string", "null"], "format": "date-time" },
+    "sub_question": { "type": ["string", "null"], "description": "仅 L3.frame_verify 必填。" },
+    "roi": { "type": ["object", "null"], "description": "仅 L3.frame_verify 必填：{x,y,w,h} 像素坐标。" },
+    "trigger": { "type": ["string", "null"], "description": "仅 L3.frame_verify 必填：命中的 gap 触发器。" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "L3.frame_verify" } }, "required": ["kind"] },
+      "then": {
+        "required": ["sub_question", "roi", "trigger"],
+        "properties": {
+          "sub_question": { "type": "string", "minLength": 1 },
+          "roi": { "type": "object" },
+          "trigger": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "L1.segment" } }, "required": ["kind"] },
+      "then": {
+        "required": ["scope"],
+        "properties": {
+          "scope": { "required": ["t0", "t1"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "state": { "const": "skipped" } }, "required": ["state"] },
+      "then": { "required": ["skip_reason"], "properties": { "skip_reason": { "type": "string" } } }
+    },
+    {
+      "if": { "properties": { "state": { "enum": ["done", "failed", "cancelled"] } }, "required": ["state"] },
+      "then": { "required": ["finished_at"] }
+    }
+  ]
+}

@@ -1,0 +1,683 @@
+{
+  "$defs": {
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "max_cost_usd": {
+          "minimum": 0.0,
+          "title": "Max Cost Usd",
+          "type": "number"
+        },
+        "max_wall_s": {
+          "minimum": 1.0,
+          "title": "Max Wall S",
+          "type": "number"
+        },
+        "max_frames": {
+          "minimum": 1,
+          "title": "Max Frames",
+          "type": "integer"
+        },
+        "max_calls": {
+          "minimum": 1,
+          "title": "Max Calls",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_cost_usd",
+        "max_wall_s",
+        "max_frames",
+        "max_calls"
+      ],
+      "title": "Budget",
+      "type": "object"
+    },
+    "ContextPolicy": {
+      "additionalProperties": false,
+      "description": "每一步允许注入的上下文配额（030 FR-009）。",
+      "properties": {
+        "frames": {
+          "default": 12,
+          "maximum": 64,
+          "minimum": 0,
+          "title": "Frames",
+          "type": "integer"
+        },
+        "metadata": {
+          "default": true,
+          "title": "Metadata",
+          "type": "boolean"
+        },
+        "memory": {
+          "default": false,
+          "title": "Memory",
+          "type": "boolean"
+        },
+        "retrieval_top_k": {
+          "default": 0,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Retrieval Top K",
+          "type": "integer"
+        }
+      },
+      "title": "ContextPolicy",
+      "type": "object"
+    },
+    "EvidenceContract": {
+      "additionalProperties": false,
+      "description": "终端 Claim 的证据契约（030 FR-010）。",
+      "properties": {
+        "claim_kinds": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Claim Kinds",
+          "type": "array"
+        },
+        "required_evidence": {
+          "items": {
+            "enum": [
+              "frame",
+              "measurement",
+              "model_quote",
+              "coverage"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Required Evidence",
+          "type": "array"
+        },
+        "min_coverage": {
+          "default": "index_only",
+          "enum": [
+            "none",
+            "index_only",
+            "fine",
+            "full"
+          ],
+          "title": "Min Coverage",
+          "type": "string"
+        },
+        "fine_coverage_for_confirmed": {
+          "default": true,
+          "title": "Fine Coverage For Confirmed",
+          "type": "boolean"
+        },
+        "negative_findings": {
+          "default": "required",
+          "enum": [
+            "required",
+            "optional",
+            "none"
+          ],
+          "title": "Negative Findings",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim_kinds",
+        "required_evidence"
+      ],
+      "title": "EvidenceContract",
+      "type": "object"
+    },
+    "FailurePolicy": {
+      "additionalProperties": false,
+      "description": "失败处置：condition → action → fallback → report_to（030 FR-007）。",
+      "properties": {
+        "action": {
+          "enum": [
+            "retry",
+            "degrade",
+            "stop",
+            "ask_user",
+            "replan"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "max_retries": {
+          "default": 0,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "fallback": {
+          "default": "",
+          "title": "Fallback",
+          "type": "string"
+        },
+        "report_to": {
+          "default": "",
+          "title": "Report To",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalizedText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "FailurePolicy",
+      "type": "object"
+    },
+    "IOSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "default": {
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "IOSpec",
+      "type": "object"
+    },
+    "LocalizedText": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "ModelPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "tier": {
+          "default": "none",
+          "enum": [
+            "none",
+            "fast",
+            "strong"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "deterministic": {
+          "default": true,
+          "title": "Deterministic",
+          "type": "boolean"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextPolicy"
+        },
+        "tool_allowlist": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tool Allowlist",
+          "type": "array"
+        },
+        "max_calls": {
+          "default": 1,
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Max Calls",
+          "type": "integer"
+        },
+        "max_frames": {
+          "default": 12,
+          "maximum": 64,
+          "minimum": 0,
+          "title": "Max Frames",
+          "type": "integer"
+        }
+      },
+      "title": "ModelPolicy",
+      "type": "object"
+    },
+    "Monitoring": {
+      "additionalProperties": false,
+      "properties": {
+        "progress": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Progress",
+          "type": "array"
+        },
+        "coverage": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Coverage",
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Conflicts",
+          "type": "array"
+        },
+        "stop_conditions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Stop Conditions",
+          "type": "array"
+        }
+      },
+      "title": "Monitoring",
+      "type": "object"
+    },
+    "PlaybookNode": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "title": "Type",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalizedText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "operator": {
+          "default": "tool",
+          "enum": [
+            "tool",
+            "model",
+            "agent",
+            "human"
+          ],
+          "title": "Operator",
+          "type": "string"
+        },
+        "layer": {
+          "default": "measurement",
+          "enum": [
+            "free",
+            "measurement",
+            "semantics"
+          ],
+          "title": "Layer",
+          "type": "string"
+        },
+        "inputs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "needs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Needs",
+          "type": "array"
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalizedText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "order": {
+          "default": "hard",
+          "enum": [
+            "hard",
+            "soft"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "acceptance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalizedText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "on_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FailurePolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "checkpoint": {
+          "default": false,
+          "title": "Checkpoint",
+          "type": "boolean"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelPolicy"
+        },
+        "monitoring": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Monitoring",
+          "type": "array"
+        },
+        "substeps": {
+          "items": {
+            "$ref": "#/$defs/Substep"
+          },
+          "title": "Substeps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "title": "PlaybookNode",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "confidence": {
+          "default": "unknown",
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "unknown"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "gt_ref": {
+          "default": "",
+          "title": "Gt Ref",
+          "type": "string"
+        },
+        "known_limits": {
+          "items": {
+            "$ref": "#/$defs/LocalizedText"
+          },
+          "title": "Known Limits",
+          "type": "array"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SceneSpec": {
+      "additionalProperties": false,
+      "description": "场景 = 阶段 × 可判读触发条件（030 FR-002/FR-003）。",
+      "properties": {
+        "scene_types": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Scene Types",
+          "type": "array"
+        },
+        "camera_modes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Camera Modes",
+          "type": "array"
+        },
+        "day_night": {
+          "items": {
+            "enum": [
+              "day",
+              "night",
+              "any"
+            ],
+            "type": "string"
+          },
+          "title": "Day Night",
+          "type": "array"
+        },
+        "negatives": {
+          "items": {
+            "$ref": "#/$defs/LocalizedText"
+          },
+          "title": "Negatives",
+          "type": "array"
+        },
+        "example_questions": {
+          "items": {
+            "$ref": "#/$defs/LocalizedText"
+          },
+          "title": "Example Questions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scene_types"
+      ],
+      "title": "SceneSpec",
+      "type": "object"
+    },
+    "Substep": {
+      "additionalProperties": false,
+      "description": "Opaque `skill.*` 内部的一步（声明式，不是可执行节点）。\n\n用于把「这个包内部到底怎么处理」显式化：外层 DAG 仍是 input→skill→report，\n但每个包的内部阶段/理由/验收不同，不能只靠一个节点名。",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalizedText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "acceptance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalizedText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Substep",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "一份可发布的场景 SOP。",
+  "properties": {
+    "schema_version": {
+      "const": "packflow@1",
+      "default": "packflow@1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "flow_id": {
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "title": "Flow Id",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    },
+    "pack_id": {
+      "pattern": "^[a-z][a-z0-9_]{2,31}$",
+      "title": "Pack Id",
+      "type": "string"
+    },
+    "display_name": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "description": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "applicable_scenes": {
+      "$ref": "#/$defs/SceneSpec"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/IOSpec"
+      },
+      "minItems": 1,
+      "title": "Inputs",
+      "type": "array"
+    },
+    "outputs": {
+      "items": {
+        "$ref": "#/$defs/IOSpec"
+      },
+      "minItems": 1,
+      "title": "Outputs",
+      "type": "array"
+    },
+    "evidence_contract": {
+      "$ref": "#/$defs/EvidenceContract"
+    },
+    "budgets": {
+      "$ref": "#/$defs/Budget"
+    },
+    "claim_ceiling": {
+      "default": "suspected",
+      "enum": [
+        "confirmed",
+        "suspected",
+        "observation"
+      ],
+      "title": "Claim Ceiling",
+      "type": "string"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/PlaybookNode"
+      },
+      "minItems": 1,
+      "title": "Nodes",
+      "type": "array"
+    },
+    "monitoring": {
+      "$ref": "#/$defs/Monitoring"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    }
+  },
+  "required": [
+    "flow_id",
+    "version",
+    "pack_id",
+    "display_name",
+    "description",
+    "applicable_scenes",
+    "inputs",
+    "outputs",
+    "evidence_contract",
+    "budgets",
+    "nodes"
+  ],
+  "title": "PackFlow",
+  "type": "object"
+}

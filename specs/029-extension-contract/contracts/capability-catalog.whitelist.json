@@ -1,0 +1,18 @@
+{
+  "public_fields": [
+    "capability_id",
+    "display_name",
+    "kind",
+    "modalities",
+    "tasks",
+    "deployment",
+    "cost",
+    "latency",
+    "quality",
+    "constraints",
+    "fallback",
+    "license",
+    "version",
+    "health"
+  ]
+}

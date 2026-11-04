@@ -1,0 +1,48 @@
+---
+title: "03 · 作者化 harness：输入坞指令 → 补丁 → 白名单 → 校验 → dry-run → diff → 确认 → 新版本"
+---
+flowchart TB
+  CMD["<span style='color:#E892B0 !important'>●</span> <b>输入坞指令</b><br/><span class='nl-meta'>一句话改流程；Enter 发送 / Shift+Enter 换行</span>"]
+  PARSE["<span style='color:#5B9BD5 !important'>●</span> <b>意图 / 范围解析</b><br/><span class='nl-meta'>目标节点 + 操作：rename / set / add / remove / reorder</span>"]
+  LLM["<span style='color:#8B7BD8 !important'>●</span> <b>LLM 产补丁</b><br/><span class='nl-meta'>产物：Patch[]（只产 IR 变更，不写代码）</span>"]
+  WHITE["<span style='color:#C9A23A !important'>●</span> <b>白名单 / 权限</b><br/><span class='nl-meta'>节点类型、可改字段、作者/评审者角色</span>"]
+  VALID["<span style='color:#5B9BD5 !important'>●</span> <b>validate_flow</b><br/><span class='nl-meta'>schema / 端口 / 能力 / 证据 / 预算 六段</span>"]
+  DRY["<span style='color:#5B9BD5 !important'>●</span> <b>dry-run</b><br/><span class='nl-meta'>零 token；产物：ExecutionPlan + 预计成本/帧数</span>"]
+  DIFF["<span style='color:#4FAE96 !important'>●</span> <b>语义 diff</b><br/><span class='nl-meta'>字段级前后值；只看语义，不看节点坐标</span>"]
+  CONFIRM["<span style='color:#C9A23A !important'>●</span> <b>人工确认</b><br/><span class='nl-meta'>高风险参数（门槛/区域/模型档位）记录确认人/时间/前后值</span>"]
+  NEWVER["<span style='color:#E892B0 !important'>●</span> <b>新版本</b><br/><span class='nl-meta'>语义变 → semantic_hash 变；只挪位置 → layout_hash 变</span>"]
+  RECHECK["<span style='color:#5B9BD5 !important'>●</span> <b>复校验 + lint</b><br/><span class='nl-meta'>应用后重跑；不过则不发布</span>"]
+  FAIL["<span style='color:#C9A23A !important'>●</span> <b>失败 / 取消</b><br/><span class='nl-meta'>整体校验不过 → 绝不半应用；取消 → 不排新调用、补丁丢弃</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>入口/版本　<span style='color:#4FAE96 !important'>●</span>产物/差异　<span style='color:#8B7BD8 !important'>●</span>模型语义<br/><span style='color:#5B9BD5 !important'>●</span>校验/异步　<span style='color:#C9A23A !important'>●</span>权限/边界　实线 主路径　虚线 失败/取消"]
+
+  CMD -->|"指令入队（不阻塞）"| PARSE
+  PARSE -->|"结构化意图"| LLM
+  LLM -->|"Patch[]"| WHITE
+  WHITE -->|"通过"| VALID
+  VALID -->|"issues 为空"| DRY
+  DRY -->|"计划可执行"| DIFF
+  DIFF -->|"作者看前后值"| CONFIRM
+  CONFIRM -->|"确认"| NEWVER
+  NEWVER -->|"应用补丁"| RECHECK
+  RECHECK -->|"通过 → 可 dry-run / 发布"| NEWVER
+
+  WHITE -.->|"越权字段"| FAIL
+  VALID -.->|"静态校验失败"| FAIL
+  DRY -.->|"节点不可用"| FAIL
+  DIFF -.->|"取消"| FAIL
+  FAIL -.->|"重新描述需求"| CMD
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class CMD,NEWVER entry
+  class DIFF measure
+  class LLM semantic
+  class PARSE,VALID,DRY,RECHECK async
+  class WHITE,CONFIRM,FAIL boundary
+  class LEG neutral
