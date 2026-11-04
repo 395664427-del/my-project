@@ -1,0 +1,115 @@
+/* ============================================================================
+   Panoptes 控制台 · 设计 token
+   来源：specs/005-command-center/design/design.md §3（openJiuwen 实测体系）与 §5（v3 质感锁定）
+         specs/017-live-video-runtime/design/frontend.md §5（v2 · HarmonyOS 对齐层）
+   纪律：页面里不写裸色值，一律走变量；改主题只改本文件。
+   加载顺序：tokens.css → app.css → proto.css → harmony.css
+   ========================================================================== */
+:root{
+  /* 品牌 */
+  --brand:#0A59F7;              /* 品牌主蓝（HarmonyOS 系统高亮 Light 同源） */
+  --brand-hover:#0B4FD6;        /* 主按钮 hover / 按下（同色系压深一档） */
+  --brand-2:#7326FF;            /* 品牌紫 */
+  --grad-brand:linear-gradient(145deg,#0A59F7,#7326FF);
+  /* 深蓝紫：鉴权页品牌氛围面板专用（design.md §8.1「左深蓝紫品牌氛围面板」；应用内仍用上面的亮渐变） */
+  --grad-brand-deep:linear-gradient(160deg,#0E1B3D 0%,#102A63 55%,#2A1E63 100%);
+  --grad-cta:linear-gradient(135deg,#1466FF,#6A3FF0);   /* 主按钮（v3 收敛后；v2 起仅保留给 avatar/品牌块） */
+  --brand-ink:#0E1420;          /* 大标题#0E1420 */
+  --agent:#A98CFF;              /* 智能体紫（慢通道） */
+
+  /* 文本 */
+  --ink:#1D2433;                /* 正文 */
+  --ink-2:#475467;              /* 次级正文/图标 */
+  --ink-3:#667085;              /* 说明 */
+  --faint:#98A2B3;              /* 辅助/占位 */
+
+  /* 面与线 */
+  --bg-top:#FBFCFE;
+  --bg-bottom:#F2F4F9;
+  --surface:#FFFFFF;
+  --surface-2:#F4F6FA;          /* 中性块（图标容器/次级按钮底） */
+  --surface-3:#FAFBFE;          /* 引用块底 */
+  --line:rgba(16,24,40,.06);    /* 发丝描边 */
+  --line-2:rgba(16,24,40,.10);
+  --line-3:rgba(16,24,40,.12);
+  --grid:#EEF1F6;
+
+  /* 滚动条（细、无轨道；只表达"还有内容"，不抢视觉） */
+  --scroll-thumb:rgba(16,24,40,.30);
+  --scroll-thumb-hover:rgba(16,24,40,.44);
+  --scroll-thumb-active:rgba(16,24,40,.56);
+
+  /* 状态：v2 对齐 HarmonyOS 语义色（原来是 #FF6E76/#FF9900/#2ED3A0 的高饱和糖果色） */
+  --danger:#E84026;             /* HarmonyOS 警示红 */
+  --danger-ink:#B8341A;
+  --danger-bg:#FDECE8;
+  --warn:#ED6F21;               /* HarmonyOS 提醒橙 */
+  --warn-ink:#A85517;
+  --warn-bg:#FDF1E6;
+  --ok:#64BB5C;                 /* HarmonyOS 成功绿 */
+  --ok-ink:#2E7D32;
+  --ok-bg:#EDF7EC;
+  --info-bg:#E9F0FE;
+
+  /* 舞台（AR 播放器） */
+  --stage-1:#101828;
+  --stage-2:#1B2740;
+  --stage-3:#141D33;
+  --hud-box-a:#7CC4FF;
+  --hud-box-b:#B99CFF;
+  --hud-gap:#FFD166;
+
+  /* 圆角 */
+  --r-sm:8px; --r-md:10px; --r-lg:14px; --r-xl:18px; --r-pill:999px;
+
+  /* 阴影（分层柔和，v3） */
+  --sh-1:0 1px 2px rgba(16,24,40,.04);
+  --sh-2:0 1px 2px rgba(16,24,40,.04), 0 16px 40px rgba(16,24,40,.05);
+  --sh-cta:0 6px 16px rgba(20,102,255,.28);
+  --sh-stage:0 16px 40px rgba(16,24,40,.18);
+
+  /* 字体 */
+  --font:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei','Segoe UI',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+
+  /* 尺寸 */
+  --topbar-h:62px;
+  --chat-topbar-h:56px;
+  --nav-w:216px;
+  --side-nav-w:212px;           /* proto 外壳左导航：原先引用了未定义变量，宽度随文案跳动 */
+  --rail-w:252px;
+  --drawer-w:380px;
+  --page-max:1440px;
+
+  /* ==========================================================================
+     v2 · HarmonyOS 对齐层
+     只做「质感」：底色、圆角、阴影、动效曲线。页面继续用上面的旧变量不冲突。
+     取色思路取自 HarmonyOS 一多设计语言（系统灰底 + 纯白卡片 + 品牌蓝高亮），
+     为本仓库近似取值，不是官方 token 拷贝。
+     ========================================================================== */
+  --h-bg:#F1F3F5;                       /* 系统背景灰：白卡片靠对比浮起来 */
+  --h-bg-blur:rgba(241,243,245,.72);    /* 顶栏毛玻璃底 */
+  --h-card:#FFFFFF;
+  --h-ink:rgba(0,0,0,.90);              /* 一级文字 */
+  --h-ink-2:rgba(0,0,0,.60);            /* 二级文字 */
+  --h-ink-3:rgba(0,0,0,.40);            /* 三级/占位 */
+  --h-line:rgba(0,0,0,.06);             /* 分割线 */
+  --h-line-2:rgba(0,0,0,.10);
+  --h-brand-soft:rgba(10,89,247,.08);   /* 选中态底 */
+  --h-brand-soft-2:rgba(10,89,247,.16); /* 焦点环 */
+  --h-glass:rgba(255,255,255,.86);      /* 压在视频上的玻璃片 */
+  --h-glass-line:rgba(255,255,255,.55);
+
+  /* 圆角阶（8 的倍数台阶，和 8vp 栅格同源） */
+  --h-r-xs:6px; --h-r-sm:10px; --h-r-md:12px; --h-r-lg:16px; --h-r-xl:20px; --h-r-2xl:24px;
+
+  /* 阴影：更淡、更大扩散，模拟环境光而不是"贴纸边" */
+  --h-sh-1:0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.03);
+  --h-sh-2:0 2px 6px rgba(0,0,0,.05), 0 10px 28px rgba(0,0,0,.06);
+  --h-sh-3:0 8px 24px rgba(0,0,0,.08), 0 28px 64px rgba(0,0,0,.10);
+
+  /* 动效：HarmonyOS 标准曲线 + 收尾带一点点回弹 */
+  --h-ease:cubic-bezier(.2,0,.2,1);
+  --h-spring:cubic-bezier(.34,1.24,.64,1);
+  --h-dur-1:140ms; --h-dur-2:200ms; --h-dur-3:320ms;
+}

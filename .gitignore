@@ -99,5 +99,12 @@ agent-3d-film/
 .workbuddy/
 .specify/integrations/.cache/
 
-# 独立 3D 城市演示（自带视频资产与 node_modules，不入库）
-web/paris/
+# 独立 3D 城市演示：代码入库，资产/工具产物不入库
+web/paris/assets/
+web/paris/video/
+web/paris/blender/
+web/paris/docs/
+web/paris/data/
+web/paris/vendor/
+web/paris/node_modules/
+web/paris/tools/

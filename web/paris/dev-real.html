@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>真实多镜素材 · QA</title>
+<style>
+body{margin:0;background:#eef2f7;font:13px -apple-system,"PingFang SC",sans-serif;color:#1f2937}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border-bottom:1px solid #dde5ef}
+h1{font-size:15px;margin:0}
+button{border:1px solid #cfdae8;background:#fff;border-radius:7px;padding:5px 10px;cursor:pointer}
+button.on{background:#0a59f7;color:#fff;border-color:#0a59f7}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px}
+.cell{background:#0b1520;border-radius:8px;overflow:hidden;position:relative}
+.cell canvas{display:block;width:100%;height:auto}
+.cell b{position:absolute;left:8px;bottom:4px;color:#fff;font-size:10px;background:rgba(0,0,0,.3);padding:1px 4px;border-radius:4px}
+#log{padding:0 12px 12px;font:11px monospace;color:#475569}
+</style></head><body>
+<header><h1>真实巴黎素材 · 8 路多镜</h1><span id="phaseBtns"></span><span id="stat" style="margin-left:auto;font:11px monospace;color:#64748b"></span></header>
+<div id="grid"></div><div id="log"></div>
+<script type="module">
+import { createRealFeeds } from './js/realfeeds.js';
+const layout = await (await fetch('data/layout.json')).json();
+const phases=['baseline','gather','tension','clash','disperse','resolve'];
+let phase='tension';
+const t0={baseline:0,gather:50,tension:140,clash:230,disperse:320,resolve:410};
+let storyT=t0[phase];
+const grid=document.getElementById('grid');
+for(const cam of layout.cameras){const d=document.createElement('div');d.className='cell';d.innerHTML=`<canvas width="640" height="360"></canvas><b>${cam.id}</b>`;grid.appendChild(d);}
+const feeds=await createRealFeeds({layout,manifestUrl:'data/real/cameras.lead.json',getClock:()=>'18:46:00',getT:()=>storyT,getPhase:()=>phase,phaseStart:()=>t0[phase]});
+if(!feeds){document.getElementById('log').textContent='manifest 未加载';throw new Error('no feeds');}
+let i=0; for(const cam of layout.cameras){const cv=feeds.getCanvas(cam.id); if(cv) grid.children[i].replaceChild(cv,grid.children[i].querySelector('canvas')); i++;}
+const btns=document.getElementById('phaseBtns');
+for(const p of phases){const b=document.createElement('button');b.textContent=p;b.className=p===phase?'on':'';b.onclick=async()=>{phase=p;storyT=t0[p];await feeds.setPhase(p,storyT);btns.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.textContent===p));};btns.appendChild(b);}
+let last=performance.now();
+function loop(){const now=performance.now();storyT+= (now-last)/1000;last=now;feeds.update(now-last);document.getElementById('stat').textContent=`t=${storyT.toFixed(0)}s · ${feeds.activePhase} · ${feeds.fps}fps · ${JSON.stringify(feeds.getMetrics().persons)}人估算`;requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+</script></body></html>
