@@ -121,6 +121,21 @@ class PlatformSettings:
     #: 任务结束后是否保留本地 scratch（对象存储成为真值后可由 GC 清理）
     keep_local_artifacts: bool = field(default_factory=lambda: _env_bool("PANOPTES_KEEP_LOCAL_ARTIFACTS", True))
 
+    # -- 016 视频/大图并行分析（superpod）--
+    #: 默认关闭直到 SP1 出口；显式开启才接受 mode=superpod。
+    superpod_enabled: bool = field(default_factory=lambda: _env_bool("PANOPTES_SUPERPOD", False))
+    #: 确定性感知池（线程 + ffmpeg 子进程 + ONNX）；0 = 自动 min(8, cpu)。
+    superpod_perception_workers: int = field(default_factory=lambda: max(
+        0, _env_int("PANOPTES_SUPERPOD_PERCEPTION_WORKERS", 0)))
+    superpod_vision_workers: int = field(default_factory=lambda: max(
+        1, _env_int("PANOPTES_SUPERPOD_VISION_WORKERS", 4)))
+    #: 有界队列；0 = 2× 池大小（背压不做无界堆积）。
+    superpod_queue_limit: int = field(default_factory=lambda: max(
+        0, _env_int("PANOPTES_SUPERPOD_QUEUE_LIMIT", 0)))
+    #: 单幅影像像素上限（超过即显式拒绝，不静默降采样）。
+    superpod_max_media_mp: float = field(default_factory=lambda: max(
+        1.0, _env_float("PANOPTES_SUPERPOD_MAX_MEDIA_MP", 200.0)))
+
     # -- 令牌 / 会话 Cookie --
     token_ttl_hours: int = field(default_factory=lambda: _env_int("PANOPTES_TOKEN_TTL_HOURS", 72))
     cookie_name: str = "panoptes_session"
@@ -186,6 +201,20 @@ class PlatformSettings:
         "PANOPTES_AGENT_TIMEOUT_S", 40)))
     agent_concurrency: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_CONCURRENCY", 2)))
+    #: 028：开放问题（"到底有没有事故"）是否允许 agent 自主粗看→精看。
+    #: 旧 A0–A3 契约测试设为 false 保持确定性；生产默认 true。
+    agent_open_exploration: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_OPEN_EXPLORATION", True))
+    #: 028 补口：ReAct 取证前先出一份工具计划（复杂度 + 顺序），模型可据此调整；
+    #: 规划调用失败一律回退启发式（零 token），不影响本轮取证。
+    agent_react_plan: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_REACT_PLAN", True))
+    #: 深推理前自动补建分段索引（零 token）：没有索引时长视频会退化成 3 个固定窗，
+    #: 2026-11-02 实测 455s 视频因此 29 帧看完整片。索引只建一次，失败如实降级。
+    agent_deep_auto_index: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_DEEP_AUTO_INDEX", True))
+    agent_deep_auto_index_min_s: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_AGENT_DEEP_AUTO_INDEX_MIN_S", 60.0)))
     # -- 011 统一 Agent 核心 --
     #: 单次 ReAct/Recipe 的工具调用上限（与墙钟共同构成预算）。
     agent_max_tool_calls: int = field(default_factory=lambda: max(1, _env_int(
@@ -259,9 +288,11 @@ class PlatformSettings:
     #: 每轮最多细看几个候选窗口；超过时按打分截断，并在覆盖里声明未看。
     agent_reasoning_windows_per_round: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_REASONING_WINDOWS_PER_ROUND", 3)))
-    #: 整次推理进入证据的帧数上限（标准档口径）。
+    #: 整次推理进入证据的帧数上限。长视频按"轮数 × 每轮窗口 × 每窗帧数"取，
+    #: 45 帧只够 1.5 轮（2026-11-02 实测 455s 视频第二轮就见底 → 无法确定）；
+    #: 120 帧刚好覆盖 4 轮 × 3 窗 × 10 帧，且视觉调用仍受 12 次上限约束。
     agent_reasoning_max_frames: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_REASONING_MAX_FRAMES", 45)))
+        "PANOPTES_AGENT_REASONING_MAX_FRAMES", 120)))
     #: 视觉模型调用次数上限（一次调用可带多帧）。
     agent_reasoning_max_vision_calls: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_REASONING_MAX_VISION_CALLS", 12)))

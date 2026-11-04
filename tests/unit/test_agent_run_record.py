@@ -91,6 +91,9 @@ def test_task_terminal_status_syncs_into_the_run_record(tmp_path) -> None:
     row = dict(db.one("SELECT status FROM agent_run_records WHERE run_id = ?",
                       (record["run_id"],)))
     assert row["status"] == "completed", "列也要更新：latest_for_task/list_runs 读列"
+    # record_json 里的顶层 status 同样是给前端读的，不能停在 running
+    # （2026-11-01 实测：列已 completed、JSON 还是 running，页面显示"运行中"）。
+    assert saved["status"] == "completed", "record_json 顶层 status 也要落终态"
 
     # 已到终态的记录不覆盖：A3 计划路径自己写过 completed，不能倒着改回 failed
     assert run_record.sync_task_status(

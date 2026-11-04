@@ -14,6 +14,16 @@ from typing import Any
 from ..platform.db import Database, now_iso
 
 KINDS = ("algorithm", "rule", "report_snippet", "ui_component")
+
+#: 029 research R10：四类 extendion 在统一契约里的归宿。
+#: 前三类属于"工具 / 口径 / 编排"，必须能指到某个 pack 字段；UI 组件不并入 pack。
+KIND_TARGETS = {
+    "algorithm": "pack.tools[]",
+    "rule": "pack.thresholds | pack.measure_criteria",
+    "report_snippet": "workflow_pack.report",
+    "ui_component": "",
+}
+KIND_NEEDS_PACK = ("algorithm", "rule", "report_snippet")
 MATURITY = ("draft", "shadow", "assisted", "auto")
 _ENTRY_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
 
@@ -28,7 +38,7 @@ class ExtensionError(ValueError):
 def register(db: Database, *, tenant_id: str, extension_id: str, kind: str,
              name_zh: str, name_en: str, version: str, entrypoint: str,
              maturity: str = "draft", evaluation: dict | None = None,
-             enabled: bool = True) -> dict:
+             enabled: bool = True, superseded_by: str = "") -> dict:
     if kind not in KINDS:
         raise ExtensionError("invalid_input", f"kind={kind}")
     if maturity not in MATURITY:
@@ -43,13 +53,31 @@ def register(db: Database, *, tenant_id: str, extension_id: str, kind: str,
     with db.tx() as cur:
         cur.execute(
             "INSERT INTO extension_registrations (extension_id, tenant_id, kind, name_zh,"
-            " name_en, version, entrypoint, enabled, maturity, evaluation_json, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " name_en, version, entrypoint, enabled, maturity, evaluation_json, created_at,"
+            " superseded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (extension_id, tenant_id, kind, name_zh, name_en, version, entrypoint,
              1 if enabled else 0, maturity, json.dumps(evaluation or {}, ensure_ascii=False),
-             now_iso()),
+             now_iso(), superseded_by or None),
         )
-    return get(db, tenant_id, extension_id) or {}
+    item = get(db, tenant_id, extension_id) or {}
+    # 029：前三类必须能指到契约字段；缺失只警告不拒绝（保持既有注册行为可用）。
+    if kind in KIND_NEEDS_PACK and not (superseded_by or "").strip():
+        item["warning"] = "pack_link_required"
+        item["pack_field"] = KIND_TARGETS.get(kind, "")
+    return item
+
+
+def deprecated_response() -> dict:
+    """给旧注册入口的结构化迁移说明（FR-006 / research R10）。"""
+    return {
+        "deprecated": True,
+        "entry": "capabilities.extensions.register",
+        "kind_targets": dict(KIND_TARGETS),
+        "migration_zh": "算法迁入 pack.tools[]（须标 layer），规则迁入 thresholds/measure_criteria，"
+                        "报告片段迁入 workflow 包；UI 组件保留在本表",
+        "migration_en": "Move algorithms into pack.tools[] (with layer), rules into thresholds, "
+                        "report snippets into workflow packs; UI components stay in this table",
+    }
 
 
 def get(db: Database, tenant_id: str, extension_id: str) -> dict | None:

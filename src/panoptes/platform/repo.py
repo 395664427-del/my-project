@@ -469,18 +469,21 @@ def delete_model_config(db: Database, scope: str, owner_id: str = "") -> bool:
 # ---------------------------------------------------------------------------
 def create_video(db: Database, *, tenant_id: str, user_id: str, name: str, rel_path: str,
                  size_bytes: int, probe: dict, notes: list[str] | None = None,
-                 video_id: str = "", storage_key: str = "", sha256: str = "") -> dict:
+                 video_id: str = "", storage_key: str = "", sha256: str = "",
+                 media_kind: str = "video", media_meta: dict | None = None) -> dict:
     video_id = video_id or gen_id("v_")
     with db.tx() as cur:
         cur.execute(
             "INSERT INTO videos (id, tenant_id, user_id, name, rel_path, size_bytes, duration_s,"
-            " fps, width, height, n_frames, notes_json, storage_key, sha256, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " fps, width, height, n_frames, notes_json, storage_key, sha256, media_kind,"
+            " media_meta_json, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (video_id, tenant_id, user_id, name, rel_path, int(size_bytes),
              float(probe.get("duration_s") or 0), float(probe.get("fps") or 0),
              int(probe.get("width") or 0), int(probe.get("height") or 0),
              int(probe.get("n_frames") or 0),
-             json.dumps(notes or [], ensure_ascii=False), storage_key, sha256, now_iso()),
+             json.dumps(notes or [], ensure_ascii=False), storage_key, sha256,
+             media_kind, json.dumps(media_meta or {}, ensure_ascii=False), now_iso()),
         )
     return get_video(db, tenant_id, video_id) or {}
 
@@ -495,7 +498,12 @@ def get_video(db: Database, tenant_id: str, video_id: str, user_id: str | None =
     return row_to_dict(db.one(sql, params)) or None
 
 
-def list_videos(db: Database, tenant_id: str, user_id: str | None = None) -> list[dict]:
+def list_videos(db: Database, tenant_id: str, user_id: str | None = None, *,
+                media_kind: str | None = "video") -> list[dict]:
+    """默认只列视频；图像是并行分析的输入，不混进视频选择器。
+
+    `media_kind=None` 表示两种媒体都要（管理/统计用途）。
+    """
     sql = """
         SELECT v.*, (SELECT COUNT(*) FROM tasks k WHERE k.video_id = v.id AND k.deleted_at IS NULL) AS task_count
         FROM videos v WHERE v.tenant_id = ? AND v.deleted_at IS NULL
@@ -504,12 +512,19 @@ def list_videos(db: Database, tenant_id: str, user_id: str | None = None) -> lis
     if user_id is not None:
         sql += " AND v.user_id = ?"
         params += (user_id,)
+    if media_kind is not None:
+        sql += " AND v.media_kind = ?"
+        params += (media_kind,)
     sql += " ORDER BY v.created_at DESC"
     rows = db.query(sql, params)
     out = []
     for r in rows:
         d = dict(r)
         d["notes"] = loads(d.pop("notes_json", "[]"), [])
+        try:
+            d["media_meta"] = loads(d.pop("media_meta_json", "{}"), {})
+        except (TypeError, ValueError):
+            d["media_meta"] = {}
         out.append(d)
     return out
 
@@ -1282,6 +1297,21 @@ def list_messages(db: Database, conversation_id: str, *, limit: int = 500) -> li
         m = dict(r)
         m["payload"] = loads(m.pop("payload_json", "{}"), {})
         out.append(m)
+    return out
+
+
+def list_recent_messages(db: Database, conversation_id: str, *, limit: int = 8) -> list[dict]:
+    """最近 N 条（升序返回）：用于"上一轮说过什么"的判定，不受长对话长度影响。"""
+    rows = db.query(
+        "SELECT * FROM messages WHERE conversation_id = ? "
+        "ORDER BY created_at DESC, id DESC LIMIT ?",
+        (conversation_id, int(limit)))
+    out = []
+    for r in rows:
+        m = dict(r)
+        m["payload"] = loads(m.pop("payload_json", "{}"), {})
+        out.append(m)
+    out.reverse()
     return out
 
 

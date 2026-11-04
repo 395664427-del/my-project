@@ -497,6 +497,74 @@ def _visual_hit(item: dict, *, request: SearchRequest, query_meta: dict,
     )
 
 
+
+_CLIP_MERGE_GAP_S = 1.0
+_CLIP_MIN_DURATION_S = 1.0
+
+
+def _merge_adjacent_clips(hits: list[dict], *, gap_s: float = _CLIP_MERGE_GAP_S) -> list[dict]:
+    """同一视频里相邻/重叠的片段合并成一条（学 VSS 的 clip 合并规则）。
+
+    规则：
+    - 只有 `content_type=clip` 且首尾时间有效的命中参与合并；
+    - 间隔 ≤ `gap_s` 视为同一段动作，合并后取时间并集、分数取最大；
+    - 合并后仍不足 `_CLIP_MIN_DURATION_S` 的补到 1s（不越过 0）；
+    - 合并后的命中带 `merged_count` 与被并入的 `merged_windows`，便于前端展示"这一段包含 N 个命中"。
+    """
+    passthrough: list[dict] = []
+    by_video: dict[str, list[dict]] = defaultdict(list)
+    for hit in hits:
+        start, end = hit.get("t_start"), hit.get("t_end")
+        if hit.get("content_type") != "clip" or not isinstance(start, (int, float)) \
+                or not isinstance(end, (int, float)) or end < start:
+            passthrough.append(hit)
+            continue
+        by_video[str(hit.get("video_id") or "")].append(hit)
+
+    merged: list[dict] = []
+    for items in by_video.values():
+        items.sort(key=lambda h: (float(h["t_start"]), float(h["t_end"])))
+        current = dict(items[0])
+        windows = [[float(current["t_start"]), float(current["t_end"])]]
+        for nxt in items[1:]:
+            start, end = float(nxt["t_start"]), float(nxt["t_end"])
+            if start <= float(current["t_end"]) + gap_s:
+                current["t_end"] = max(float(current["t_end"]), end)
+                windows.append([start, end])
+                if float(nxt.get("score") or 0.0) > float(current.get("score") or 0.0):
+                    current["score"] = nxt["score"]
+                    current["thumb_url"] = nxt.get("thumb_url") or current.get("thumb_url")
+                continue
+            merged.append(current)
+            current = dict(nxt)
+            windows = [[start, end]]
+        merged.append(current)
+        current["_windows"] = windows
+
+    for hit in merged:
+        windows = hit.pop("_windows", [[hit["t_start"], hit["t_end"]]])
+        hit["merged_count"] = len(windows)
+        hit["merged_windows"] = windows
+        start, end = float(hit["t_start"]), float(hit["t_end"])
+        if end - start < _CLIP_MIN_DURATION_S:
+            end = start + _CLIP_MIN_DURATION_S
+        hit["t_start"], hit["t_end"] = start, end
+        minutes_from = int(start // 60)
+        seconds_from = int(start % 60)
+        minutes_to = int(end // 60)
+        seconds_to = int(end % 60)
+        zh = f"命中片段 {minutes_from:02d}:{seconds_from:02d}–{minutes_to:02d}:{seconds_to:02d}"
+        en = f"Matched clip {minutes_from:02d}:{seconds_from:02d}–{minutes_to:02d}:{seconds_to:02d}"
+        if hit["merged_count"] > 1:
+            zh += f"（合并 {hit['merged_count']} 段）"
+            en += f" ({hit['merged_count']} merged)"
+        hit["snippet"] = _bilingual(zh, en)
+
+    out = merged + passthrough
+    out.sort(key=lambda h: (-float(h.get("score") or 0.0), h.get("t_start") or 0.0))
+    return out
+
+
 def _video_groups(hits: list[dict], *, limit: int = 12) -> list[dict]:
     groups: dict[str, dict] = {}
     for hit in hits:
@@ -760,6 +828,10 @@ def search(db: Database, *, settings, tenant_id: str, user_id: str, lang: str,
         hits = visual_hits
     else:
         hits = lexical_hits
+
+    # 相邻片段合并：同一动作在检索里被切成多条时，返回一条带时间窗的结果
+    # （学 VSS：同 object/sensor 相邻结果自动合并、过短片段补齐）。
+    hits = _merge_adjacent_clips(hits)
 
     offset = _decode_cursor(request.cursor, request)
     page = hits[offset:offset + top_k]

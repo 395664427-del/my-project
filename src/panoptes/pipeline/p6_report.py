@@ -38,7 +38,10 @@ _REDLINE_PATTERNS: tuple[str, ...] = (
     r"认定责任(为|是)",
     r"建议(追责|起诉|索赔)",
     r"已(成功)?避免(了)?事故",
-    r"判定.*责任",
+    # 只在"判定…责任(为/是/归属/方/在)"这种定性句式上命中。
+    # 旧版 `判定.*责任` 会把「单方事故由轨迹运动学判定……接触部位与责任仍需人工复核」
+    # 这类局限说明误判成越界（2026-11-02 长视频任务实测：15 起事件因此没有报告）。
+    r"判定[^。；;\n]{0,20}?(责任|归责)(为|是|归属|方|在)",
 )
 _NEGATION_MARKERS = ("不", "无", "未", "非", "免", "勿", "不得", "不构成", "不做")
 
@@ -63,6 +66,27 @@ def _view_labels(event, t) -> tuple[str, str]:
     if method == "smallmodel_track":
         return t("report.smallmodel_view"), t("report.vlm_view")
     return t("report.continuous_view"), t("report.window_view")
+
+
+def _resolution_note(event, continuous: str, window: str, lang: str, t) -> str:
+    """连续观察与精看/测量冲突时，明确写"以谁为准"，而不是让报告自相矛盾。
+
+    2026-11-01 实测：42s 路口视频里 evt_001 标"已确认/0.95"，可它的连续观察原文写
+    "未见接触"，同一份报告的 ROI 精看又说"追尾"，读者只会认为系统在胡说。
+    规则：L4 测量给出零间隙（gap≈0）且精看判定接触时，连续低分辨率观察**不作数**，
+    但必须把冲突写在报告里（诚实优先于好看）。
+    """
+    measurement = getattr(getattr(event, "evidence", None), "measurement", None)
+    gap = getattr(measurement, "gap_px_min", None) if measurement is not None else None
+    if gap is None or float(gap) > 1.0:
+        return ""
+    if not getattr(event, "t_contact_est", None):
+        return ""
+    neg = ("未接触", "无接触", "未见接触", "未发生接触", "未贴合", "间距稳定",
+           "no contact", "did not touch", "no collision")
+    if not any(word in (continuous or "") for word in neg):
+        return ""
+    return t("report.conflict_prefer_close")
 
 
 def _event_name(event, lang: str) -> str:
@@ -760,6 +784,10 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
         lines.append("")
         lines.append(f"- {view_a}: {observation or narr['continuous']}")
         lines.append(f"- {view_b}: {narr['window']}")
+        conflict = _resolution_note(e, observation or narr["continuous"],
+                                    narr["window"], lang, t)
+        if conflict:
+            lines.append(f"- {conflict}")
         lines.append("")
         lines.append(f"**{t('report.surroundings')}**")
         lines.append("")

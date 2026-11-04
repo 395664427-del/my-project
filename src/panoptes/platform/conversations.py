@@ -37,6 +37,10 @@ TEXT = {
         "zh": "已接收视频《{name}》，正在跑零 token 的扫描分析（P0 体检 + L0 免费信号）。注意：扫描不调用模型，只给候选时刻，不判定事故。进度如下：",
         "en": "Video “{name}” received. Running the zero-token scan (P0 check + L0 free signals). Note: a scan calls no model, only flags candidate moments; it does NOT conclude an accident. Progress:",
     },
+    "ack_superpod": {
+        "zh": "已接收视频《{name}》，并行分析已入队：L0 免费信号先覆盖全片，片段级粗扫并行执行，只有高价值窗口才调视觉模型。运行详情在「并行分析」页。进度如下：",
+        "en": "Video “{name}” received. Parallel analysis is queued: L0 free signals cover the whole clip first, segment scans run in parallel, and only high-value windows call the vision model. Run details live on the Parallel analysis page. Progress:",
+    },
     "done_scan": {
         "zh": "扫描完成（零 token，未调用模型）：免费信号只给出候选时刻，不判定事故。要识别碰撞/险情，请把模式切到「全流程（调用模型）」后重新提交——那才会产生事件、证据和报告。",
         "en": "Scan complete (zero token, no model calls): free signals only flag candidate moments and do not conclude an accident. Switch to “Full (model calls)” and submit again to get events, evidence, and a report.",
@@ -653,6 +657,7 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
     zone_note = (turn.get("payload") or {}).get("zone_note") or ""
     ack_key = ("ack_stats" if mode == "statistics"
                else "ack_zone" if mode == "monitoring"
+               else "ack_superpod" if mode == "superpod"
                else "ack_analyze" if mode == "analyze" else "ack_scan")
     if mode == "monitoring":
         ack_text = t("ack_zone", lang, name=video_name, pack=pack, zone_note=zone_note)
@@ -670,6 +675,12 @@ def turn_messages(db: Database, settings: PlatformSettings, turn: dict, lang: st
         "text": ack_text,
         "payload": {"i18n": ack_i18n, "cards": [pipeline]},
     }]
+    turn_payload = turn.get("payload") or {}
+    if mode == "superpod" and turn_payload.get("run_id"):
+        # 016：spr_* 不是深度推理 run；前端据此渲染「打开并行分析」直链，
+        # 不套推理工作台/AR HUD。
+        out[0]["payload"]["mode"] = "superpod"
+        out[0]["payload"]["run_id"] = turn_payload["run_id"]
 
     status = task["status"]
     if status == "failed":

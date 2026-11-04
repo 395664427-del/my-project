@@ -60,4 +60,5 @@ TEMPLATE = PromptTemplate(
     purpose="hazard 场景：小模型候选的大模型复核与双语描述",
     body=_BODY,
     structured=True,
+    tier="verdict",
 )

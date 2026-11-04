@@ -297,6 +297,15 @@ STRINGS: dict[str, tuple[str, str]] = {
     "report.no_entities": ("无可用锚定实体", "No anchored entity available"),
     "report.scene_description": ("场景描述", "Scene description"),
     "report.continuous_view": ("连续观察（全片时序复核）", "Continuous view (full-clip temporal check)"),
+    "report.conflict_prefer_close": (
+        "**口径冲突（以精看为准）**：全片连续观察分辨率低、未判出接触，但 ROI 精看（放大）"
+        "与 L4 测量（最小间隙 0.0px）均判定接触；本报告采用精看 + 测量结论，"
+        "连续观察的原话保留在上面供核对。",
+        "**Method conflict (close look wins)**: the low-resolution full-clip pass did not resolve "
+        "contact, but the zoomed ROI review and the L4 measurement (min gap 0.0px) both did; this "
+        "report adopts the close-look plus measurement result and keeps the raw continuous quote "
+        "above for verification.",
+    ),
     "report.window_view": ("窗口观察（候选窗复核）", "Window view (candidate-window check)"),
     "report.smallmodel_view": ("小模型候选（L1）", "Small-model candidate (L1)"),
     "report.vlm_view": ("大模型复核（VLM）", "Large-model review (VLM)"),
@@ -988,6 +997,19 @@ _STATS_STRINGS: dict[str, tuple[str, str]] = {
 # ---------------------------------------------------------------------------
 _ZONE_STRINGS: dict[str, tuple[str, str]] = {
     "zone.report.title": ("高价值区域巡检记录", "High-value Zone Patrol Record"),
+    "zone.report.title.rail": ("铁路轨道侵入巡检记录", "Rail Track Intrusion Patrol Record"),
+    "zone.report.provenance.rail": (
+        "铁路轨道监测（确定性管线：行人检测跟踪 + 股道区域判定 + 侵入/横穿事件化；"
+        "列车在场由免费信号提议、大模型逐区间裁决；**不做事故定性与责任认定**）。",
+        "Rail track monitoring (deterministic pipeline: person detection/tracking + track-band "
+        "zone test + intrusion/crossing events; train presence proposed by free signals and "
+        "adjudicated per interval; no accident conclusions, no fault determination).",
+    ),
+    "zone.report.default_band": (
+        "区域：{zone}（**默认轨道带**，按画面中部横带自动生成；未绘制实际股道，边界需人工确认）。",
+        "Zone: {zone} (a **default track band** derived from the middle of the frame; the real "
+        "track area was not drawn, so the boundary needs human confirmation).",
+    ),
     "zone.report.provenance": (
         "固定机位区域闯入监测（确定性管线：检测跟踪 + 区域判定 + 滞留事件化；列车在场由免费信号提议、大模型逐区间裁决）。",
         "Fixed-camera zone intrusion monitoring (deterministic pipeline: detection+tracking, zone containment, dwell eventization; train presence proposed by free signals and adjudicated interval-by-interval by the LLM).",
@@ -1002,6 +1024,11 @@ _ZONE_STRINGS: dict[str, tuple[str, str]] = {
     "zone.metric.duration": ("视频时长", "Video duration"),
     "zone.metric.samples": ("采样帧数", "Sampled frames"),
     "zone.metric.tracks": ("确认行人轨迹", "Confirmed person tracks"),
+    "zone.metric.tracks_merged": (
+        "轨迹拼接：原始 {raw} 条 → 合并后 **{kept}** 条（消掉 {away} 段碎片；同一人跨断档已合并）",
+        "Track stitching: {raw} raw -> **{kept}** merged ({away} fragments absorbed; "
+        "same person across short gaps merged)",
+    ),
     "zone.metric.events": ("闯入事件", "Intrusion events"),
     "zone.metric.train_risk": ("与已确认列车同框（高风险）", "Overlapping a confirmed train (high risk)"),
     "zone.metric.train_suspect": ("与未确认信号重叠（疑似）", "Overlapping an unreviewed signal (suspected)"),
@@ -1082,8 +1109,78 @@ _ZONE_STRINGS: dict[str, tuple[str, str]] = {
         "Monitoring done: {events} intrusion event(s) ({train_risk} high risk, {train_suspect} suspected), longest dwell {max_dwell}s. Report: {report_url}; annotated video: {video_url}",
     ),
 }
+# ---------------------------------------------------------------------------
+# 016 视频/大图并行分析（superpod）：状态 / 七类错误 / 降级 / 覆盖三态 / 成本三态
+# ---------------------------------------------------------------------------
+_SUPERPOD_STRINGS: dict[str, tuple[str, str]] = {
+    "superpod.task.concern": ("并行分析：粗扫全片并列出候选时间段", "Parallel analysis: scan the whole video and list candidate intervals"),
+    "superpod.status.queued": ("排队中", "Queued"),
+    "superpod.status.planning": ("生成计划", "Planning"),
+    "superpod.status.running": ("并行执行", "Running"),
+    "superpod.status.merging": ("合并证据", "Merging"),
+    "superpod.status.succeeded": ("成功", "Succeeded"),
+    "superpod.status.partial": ("部分完成", "Partial"),
+    "superpod.status.failed": ("失败", "Failed"),
+    "superpod.status.cancelled": ("已取消", "Cancelled"),
+    "superpod.level.fine": ("已细看", "Fine-viewed"),
+    "superpod.level.index_only": ("仅索引", "Index only"),
+    "superpod.level.unscanned": ("未覆盖", "Not scanned"),
+    "superpod.cost.exact": ("精确", "Exact"),
+    "superpod.cost.estimated": ("估算", "Estimated"),
+    "superpod.cost.unavailable": ("金额未知", "Amount unavailable"),
+    "superpod.error.unavailable": ("能力不可用（权重/模型/网关缺失）", "Capability unavailable (weights/model/gateway missing)"),
+    "superpod.error.not_found": ("范围内未发现（需覆盖证明）", "Not found (coverage proof required)"),
+    "superpod.error.parse_error": ("模型输出不可解析", "Model output could not be parsed"),
+    "superpod.error.timeout": ("执行超时", "Timed out"),
+    "superpod.error.budget_exceeded": ("预算或时限耗尽", "Budget or deadline exhausted"),
+    "superpod.error.cancelled": ("已取消", "Cancelled"),
+    "superpod.error.rate_limited": ("被网关限流", "Rate limited by the gateway"),
+    "superpod.degrade.downgraded_fps": ("抽取帧率已下调", "Sampling FPS was reduced"),
+    "superpod.degrade.skipped_l2": ("部分窗口细看已跳过（预算）", "Some window reviews were skipped (budget)"),
+    "superpod.degrade.skipped_l3": ("帧级验证已跳过（预算/未请求）", "Frame-level verification skipped (budget/not requested)"),
+    "superpod.degrade.rate_limited": ("限流后重排并继续", "Rate limited; requeued and continued"),
+    "superpod.degrade.timeout": ("单点超时后按缺口记录", "A task timed out and was recorded as a gap"),
+    "superpod.degrade.unavailable": ("依赖不可用，已如实降级", "A dependency was unavailable; degraded honestly"),
+    "superpod.degrade.budget_exceeded": ("预算触顶，停止派发新节点", "Budget exhausted; stopped dispatching new tasks"),
+    "superpod.degrade.parse_error": ("输出不可解析，未重试超过一次", "Unparseable output; not retried more than once"),
+    "superpod.degrade.index_missing": ("没有可用索引，本次重新解码", "No usable index; decoded from the source"),
+    "superpod.degrade.detector_unverified": (
+        "批量检测器不是卫星/俯视模型；未命中不代表没有目标，结果仅作链路验证",
+        "Batch detector is not a satellite/overhead model; no hit does not mean no target; results are pipeline validation only",
+    ),
+    "superpod.note.unscanned_not_nothing": ("“未覆盖”不等于“没有事件”", "“Not scanned” does not mean “nothing happened”"),
+    "superpod.note.partial_gap": ("部分节点未完成，缺口见覆盖账本", "Some tasks did not finish; see the coverage ledger"),
+    "superpod.note.no_baseline": ("尚未登记同预算基线，不能宣称加速", "No same-budget baseline is registered; no speed-up may be claimed"),
+    "superpod.boundary.throughput": ("并发受真实网关吞吐与租户配额约束，不是无限并发", "Concurrency is bounded by real gateway throughput and tenant quota; it is not unlimited"),
+    "superpod.boundary.accuracy": ("不承诺全场景准确率；结果按场景包与评测集分层声明", "No all-scenario accuracy is promised; results are declared per pack and evaluation set"),
+    "superpod.boundary.frame": ("帧级 fan-out 默认关闭，只在有子问题/ROI/触发器时启用", "Frame-level fan-out is off by default; it runs only with a sub-question, ROI and trigger"),
+}
+
+_VERDICT_STRINGS: dict[str, tuple[str, str]] = {
+    # 三态结论（031 FR-001/002）
+    "verdict.state.confirmed": ("已确认", "Confirmed"),
+    "verdict.state.rejected": ("已否决", "Rejected"),
+    "verdict.state.unreviewed": ("未复核", "Not reviewed"),
+    # 未复核原因（031 FR-003，封闭集合）
+    "verdict.reason.truncated": ("输出被截断", "Output truncated"),
+    "verdict.reason.timeout": ("网关超时/不可用", "Gateway timeout / unavailable"),
+    "verdict.reason.empty": ("空响应", "Empty response"),
+    "verdict.reason.unparsable": ("无法解析", "Unparseable output"),
+    "verdict.reason.insufficient_evidence": ("模型自判证据不足", "Model reported insufficient evidence"),
+    "verdict.reason.criteria_conflict": ("正例与反例同时命中", "Positive and negative criteria both hit"),
+    "verdict.reason.budget_exhausted": ("预算耗尽", "Budget exhausted"),
+    # 记录与报告（031 FR-004/009/014）
+    "verdict.note.unreviewed_not_nothing": ("“未复核”不等于“没有发生”", "“Not reviewed” does not mean “nothing happened”"),
+    "verdict.note.inconsistent": ("同一候选的两次裁决不一致，已保留全部尝试", "Two verdicts on the same candidate disagree; all attempts kept"),
+    "verdict.note.evidence_missing": ("缺少模型原话，仅进“已知局限”", "No model quote; moved to known limitations"),
+    "verdict.record.criteria": ("判据", "Criteria"),
+    "verdict.record.version": ("版本", "Version"),
+}
+
 STRINGS.update(_STATS_STRINGS)
 STRINGS.update(_ZONE_STRINGS)
+STRINGS.update(_SUPERPOD_STRINGS)
+STRINGS.update(_VERDICT_STRINGS)
 
 
 def t(key: str, lang: str = "zh", **fmt) -> str:

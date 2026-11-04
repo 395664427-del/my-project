@@ -21,6 +21,9 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from ..agent import core, memory, planning, run_record, run_events
+from ..config import RunConfig
+from ..llm.client import LLMClient
+from ..llm.credentials import Gateway
 from ..agent.reasoning import execution, review
 from ..agent import intent as intent_mod
 from ..agent.errors import AgentError
@@ -30,6 +33,7 @@ from ..evidence import store as evidence_store
 from ..evidence.models import EvidenceRuleError
 from ..packs import loader as pack_loader
 from ..platform import idempotency, repo
+from ..platform import superpod as superpod_index
 from ..platform.db import now_iso
 from ..platform.events import sse_format
 from ..platform.security import gen_id
@@ -48,6 +52,12 @@ _FLOW_RUN_SPEC = {
         "intent": "observe",
         "goal": {"zh": "给出区域闯入事件时间线与巡检记录",
                  "en": "Produce a zone-intrusion timeline and patrol record"},
+    },
+    "superpod": {
+        "recipe_id": "superpod.scan.v1", "pack": "generic", "intent": "investigate",
+        "goal": {"zh": "并行粗扫全片，给出候选时间线、覆盖声明与证据化结论",
+                 "en": "Scan the whole video in parallel and return candidates, "
+                        "coverage statements and evidence-backed claims"},
     },
 }
 
@@ -279,9 +289,14 @@ def mount_agent_api(
         for key in ("tenant_id", "user_id"):
             context.pop(key, None)
         mode = str(body.get("mode") or "").strip().lower()
-        if mode and mode not in ("auto", "analysis", "deep", "statistics", "monitoring"):
+        if mode and mode not in ("auto", "analysis", "deep", "statistics", "monitoring",
+                                 "superpod"):
             raise api_error("invalid_input", 422, lang, detail="mode")
-        if mode in ("statistics", "monitoring"):
+        if mode == "superpod":
+            # 016：并行分析是显式执行请求，不走深推理档位；缺能力时返回具体缺口。
+            context["reasoning"] = "off"
+            context["force_deep"] = False
+        elif mode in ("statistics", "monitoring"):
             # 013/014 显式确定性模式不走深推理上下文；分支在 user 消息落库后处理。
             context["reasoning"] = "off"
             context["force_deep"] = False
@@ -317,6 +332,86 @@ def mount_agent_api(
             role="user", kind="attachment" if attachments else "text", text=text,
             payload=user_payload,
         )
+        if mode == "superpod":
+            # 016：显式并行分析入口。宪法 IX：直接建任务并提交，不做档位闸门；
+            # 但"直接执行"不等于"没有运行记录"——先写 RunRecord + 运行索引，再入队，
+            # 否则任务可能在记录落库前跑完，报告页永远停在"执行中"。
+            if not video_ids:
+                raise api_error("invalid_input", 422, lang,
+                                detail="video_ids（并行分析需要视频附件）")
+            if not settings.superpod_enabled:
+                raise api_error("superpod_disabled", 409, lang,
+                                detail="PANOPTES_SUPERPOD 未启用（默认关闭直到 SP1 出口）")
+            video = repo.get_video(db, p.tenant_id, video_ids[0], p.user_id)
+            if not video:
+                raise api_error("not_found", 404, lang)
+            if (video.get("media_kind") or "video") != "video":
+                raise api_error(
+                    "invalid_input", 422, lang,
+                    detail=("图像请在「并行分析」页上传并提交；对话入口只接受视频附件"
+                            if lang == "zh" else
+                            "Upload images on the Parallel analysis page; chat only accepts video attachments"),
+                )
+            from ..i18n import strings as i18n_strings
+            from . import conversations as conversations_mod
+
+            params = {
+                "superpod_mode": "scan",
+                "question": (text or "")[:2000],
+                "granularity": "segment",
+                "budget": {"max_calls": 240, "deadline_s": 600},
+                "media_kind": "video",
+                "vision": True,
+            }
+            task = repo.create_task(
+                db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=video["id"],
+                mode="superpod",
+                concern=text or i18n_strings.t("superpod.task.concern", lang),
+                pack="generic", strictness="normal", lang=lang,
+                model_source="", model_label="", model_profile_id="",
+                model_fast="", model_strong="",
+                params=json.dumps(params, ensure_ascii=False),
+            )
+            run_row = superpod_index.ensure_run(db, settings, task)
+            run_id = _record_flow_run(
+                db, settings, tenant_id=p.tenant_id, user_id=p.user_id,
+                conversation_id=conversation_id, task=task, mode="superpod",
+                video=video, lang=lang)
+            app.state.runner.submit(task["id"])
+            audit(request, "agent_chat_superpod", p=p, target=task["id"],
+                  detail=f"video={video['name']} run={run_row['run_id']} record={run_id}")
+            turn = repo.add_message(
+                db, conversation_id=conversation_id, tenant_id=p.tenant_id,
+                user_id=p.user_id, role="assistant", kind="turn", text="",
+                task_id=task["id"],
+                payload={"video_name": video["name"], "mode": "superpod",
+                         "run_id": run_row["run_id"]},
+            )
+            turn_msgs = conversations_mod.turn_messages(db, settings, turn, lang)
+            for m in turn_msgs:
+                m.setdefault("task_id", task["id"])
+            if not (repo.get_conversation(db, p.tenant_id, p.user_id,
+                                          conversation_id) or {}).get("title"):
+                repo.touch_conversation(db, conversation_id, title=text[:40] or "Agent")
+            else:
+                repo.touch_conversation(db, conversation_id)
+            return lang_response(request, {
+                "conversation": {
+                    "id": conversation_id,
+                    "title": (repo.get_conversation(db, p.tenant_id, p.user_id,
+                                                    conversation_id) or {}).get("title", ""),
+                },
+                "messages": [
+                    {"id": user_msg["id"], "role": "user", "kind": user_msg["kind"],
+                     "created_at": user_msg["created_at"], "text": text,
+                     "payload": user_msg["payload"]},
+                    *turn_msgs,
+                ],
+                "requested_mode": "superpod",
+                "executed_mode": "superpod",
+                "task_id": task["id"],
+                "run_id": run_row["run_id"],
+            }, p, status=201)
         if mode == "statistics":
             # 013：显式统计模式直接建统计任务并返回 turn 消息流——不走 A0–A4
             # 意图/计划/确认（宪法 IX：显式请求直接执行，不做档位闸门）。
@@ -483,6 +578,37 @@ def mount_agent_api(
                 user_id=p.user_id, run_id=run_id)
             audit(request, "agent_chat_async", p=p, target=run_id, detail="deep")
             return response
+        # 025：A2 的"需要看画面"问题交给同一个 ReAct 取证环；失败由 core 回退确定性 A2。
+        # 只有 agent 运行时开启时才提供回调，避免把"单次回答"误当成取证结果。
+        observe_agent = None
+        runtime = getattr(app.state, "agent_runtime", None)
+        if runtime is not None and getattr(runtime, "mode", "off") != "off":
+            react_context = dict(context)
+
+            def observe_agent(*, text: str, video_id: str, lang: str):
+                from ..agent import agent_runtime as agent_runtime_mod
+
+                ctx = {**react_context, "video_ids": [video_id]}
+                # 同一视频已有完成的平台分析时，把 task_id 交给同一个循环：
+                # 模型可以同时"查事件"和"看画面"，而不是只凭窗口猜。
+                if not ctx.get("task_id"):
+                    try:
+                        for task in repo.list_tasks(
+                                db, p.tenant_id, limit=8, user_id=p.user_id):
+                            if (str(task.get("video_id") or "") == video_id
+                                    and str(task.get("status") or "") == "succeeded"):
+                                ctx["task_id"] = task["id"]
+                                break
+                    except Exception:  # noqa: BLE001 - 绑定失败不阻塞取证
+                        pass
+                return agent_runtime_mod.answer_with_fallback(
+                    runtime, db, settings, box,
+                    user_id=p.user_id, tenant_id=p.tenant_id,
+                    profile_id=str(body.get("model_profile_id") or ""),
+                    lang=lang, context=ctx,
+                    conversation_id=conversation_id, text=text,
+                    history=None, task_facts="")
+
         try:
             result = await run_in_threadpool(
                 core.handle_turn, db, settings, box,
@@ -493,6 +619,7 @@ def mount_agent_api(
                 context=context,
                 profile_id=str(body.get("model_profile_id") or ""),
                 requested_ladder=str(body.get("ladder") or ""),
+                observe_agent=observe_agent,
             )
         except Exception as exc:  # noqa: BLE001 - 统一映射为稳定错误码
             _error(api_error, exc, lang)
@@ -520,6 +647,9 @@ def mount_agent_api(
             "executed_mode": executed_mode,
             "routing": routing,
         }
+        # 025：走 ReAct 取证的 A2 把工具轨迹带给 Web，复用既有 agent-trace 折叠块。
+        if result.get("chat"):
+            payload["chat"] = result["chat"]
         stored = repo.add_message(
             db, conversation_id=conversation_id, tenant_id=p.tenant_id, user_id=p.user_id,
             role="assistant", kind="agent", text=_answer_text(answer, lang), payload=payload,
@@ -608,6 +738,56 @@ def mount_agent_api(
             if not bool(getattr(resolved, "vision_ok", False)):
                 raise api_error("model_not_verified", 422, lang,
                                 detail="model profile has not passed the multimodal test")
+            # 场景适配门禁（2026-11-01）：先把场景认清楚，再决定这个场景包能不能用。
+            # 反例：铁路视频走 traffic 包，报告写成"机动车—行人近距冲突"。
+            # 判定失败（没模型/没帧/解析不出）一律放行——"判不出来"不等于"不适用"。
+            try:
+                from ..agent import scene_guard
+
+                guard_video = repo.get_video(db, p.tenant_id, video_ids[0], p.user_id)
+                if guard_video:
+                    probe = scene_guard.cached(settings, db, p.tenant_id, p.user_id, guard_video) \
+                        or scene_guard.probe(settings, resolved, db, tenant_id=p.tenant_id,
+                                             user_id=p.user_id, video=guard_video, lang=lang)
+                    pack_id = str(existing.get("pack_id") or "traffic")
+                    if probe and not scene_guard.fit(pack_id, probe["domain"]) \
+                            and probe["domain"] in ("rail_transit", "indoor_public"):
+                        # 铁路场景有对口包：改走监测口径，而不是拒绝用户。
+                        # 默认轨道带（画面中部横带）——没有绘制区域时的显式兜底，报告会声明。
+                        gw = int((guard_video or {}).get("width") or 1280)
+                        gh = int((guard_video or {}).get("height") or 720)
+                        rail_zone = [{
+                            "name": "track_band_default",
+                            "polygon": [[0, int(gh * 0.42)], [gw, int(gh * 0.42)],
+                                        [gw, int(gh * 0.74)], [0, int(gh * 0.74)]],
+                        }]
+                        indoor = probe["domain"] == "indoor_public"
+                        submit_override = {
+                            "mode": "monitoring",
+                            "pack": "zone_intrusion" if indoor else "rail_intrusion",
+                            # 室内没有"股道"，用全画面作为默认监测区；仍如实声明未绘制。
+                            "zones": ([{"name": "full_frame_default",
+                                        "polygon": [[0, 0], [gw, 0], [gw, gh], [0, gh]]}]
+                                      if indoor else rail_zone),
+                        }
+                        reroute_note = f"scene={probe['domain']} pack=traffic->rail_intrusion evidence={probe['evidence']}"
+                    elif probe and not scene_guard.fit(pack_id, probe["domain"]):
+                        from .app import ApiError as _ApiError
+
+                        raise _ApiError(
+                            "capability_gap", 422, lang,
+                            detail_zh=(f"该视频判定为「{probe['label_zh']}」，而场景包 {pack_id} "
+                                       f"只适用于道路交通；继续执行会给出不适用的结论。"
+                                       f"（依据：{probe['evidence']}）"),
+                            detail_en=(f"This video looks like {probe['label_en']}, but scenario pack "
+                                       f"'{pack_id}' only covers road traffic; running it would produce "
+                                       f"inapplicable conclusions. Evidence: {probe['evidence']}"),
+                            alternatives=[{"pack": "zone_intrusion"}, {"pack": "flow_stats"}],
+                        )
+            except Exception as exc:  # noqa: BLE001
+                # 门禁自身故障不得阻塞确认；只有能力缺口要向上抛。
+                if type(exc).__name__ == "ApiError":
+                    raise
         try:
             plan = planning.confirm_plan(
                 db, tenant_id=p.tenant_id, user_id=p.user_id, plan_id=plan_id,
@@ -653,7 +833,7 @@ def mount_agent_api(
                 "execution": {"status": "completed", "dossier": investigation_result["dossier"],
                               "timeline": investigation_result["timeline"]},
             }, p, status=202)
-        task, _video, meta = submit_task(request, p, {
+        submit_payload = {
             "video_id": video_ids[0],
             "mode": "analyze",
             "concern": str((plan.get("scope") or {}).get("query")
@@ -662,7 +842,9 @@ def mount_agent_api(
             "strictness": "normal",
             "lang": lang,
             "model_profile_id": str(body.get("model_profile_id") or ""),
-        }, lang)
+        }
+        submit_payload.update(locals().get("submit_override") or {})
+        task, _video, meta = submit_task(request, p, submit_payload, lang)
         plan = {**plan, "status": "running", "task_id": task["id"], "updated_at": now_iso()}
         with db.tx() as cur:
             cur.execute(
@@ -676,11 +858,176 @@ def mount_agent_api(
             db, p.tenant_id, p.user_id, str(plan.get("run_id") or ""),
             plan=plan, status="running", task_id=task["id"],
             conversation_id=str(plan.get("conversation_id") or ""))
+        # 复用已完成任务时（同视频同问题命中幂等），任务终态早于本 run 建立，
+        # tasks._finish 的回调不会再触发一次；这里补一次同步，否则 run 永远停在 running。
+        run_record.sync_task_status(
+            db, tenant_id=p.tenant_id, user_id=p.user_id,
+            task_id=str(task.get("id") or ""), status=str(task.get("status") or ""))
         audit(request, "agent_plan_confirm", p=p, target=plan_id,
-              detail=f"task={task['id']}")
+              detail=f"task={task['id']}" + (f" {locals().get('reroute_note')}" if locals().get('reroute_note') else ""))
         app.state.run_events.publish(plan.get("run_id", ""), "run.confirmed",
                                      {"plan_id": plan_id, "task_id": task["id"]})
         return lang_response(request, {"plan": plan, "task": task, "meta": meta}, p, status=202)
+
+    def _json_from_text(raw: str) -> dict:
+        text = str(raw or "").strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.lower().startswith("json"):
+                text = text[4:]
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            return {}
+        try:
+            value = json.loads(text[start:end + 1])
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    # ------------------------------------------------------------------
+    # 技能包流程画布（spec 023）：读图 / 打补丁 / 自然语言改流程
+    # ------------------------------------------------------------------
+    def _recipe_or_404(recipe_id: str, lang: str):
+        from ..agent.recipes import builtin as recipes_builtin
+
+        for recipe in recipes_builtin.all_recipes():
+            if recipe.recipe_id == recipe_id:
+                return recipe
+        raise api_error("not_found", 404, lang, detail="recipe_id")
+
+    def _effective_recipe(recipe, tenant_id: str):
+        from ..agent.recipes import overrides as recipe_overrides
+
+        return recipe_overrides.load(Path(settings.var_dir), tenant_id, recipe)
+
+    @app.get("/api/recipes")
+    async def list_recipes(request: Request):
+        p = principal_of(request)
+        from ..agent.recipes import builtin as recipes_builtin
+        from ..agent.recipes import graph as recipe_graph
+
+        items = []
+        for item in recipe_graph.list_recipes(recipes_builtin.all_recipes()):
+            _effective, status = _effective_recipe(
+                _recipe_or_404(item["recipe_id"], lang_of(request, p)), p.tenant_id)
+            items.append({**item, "override": status})
+        return lang_response(request, {"recipes": items}, p)
+
+    @app.get("/api/recipes/{recipe_id}/graph")
+    async def recipe_graph_view(request: Request, recipe_id: str):
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        from ..agent.recipes import graph as recipe_graph
+
+        base = _recipe_or_404(recipe_id, lang)
+        effective, status = _effective_recipe(base, p.tenant_id)
+        payload = recipe_graph.to_graph(effective, overridden=status == "applied")
+        payload["meta"]["override_status"] = status
+        return lang_response(request, payload, p)
+
+    @app.post("/api/recipes/{recipe_id}/graph/apply")
+    async def recipe_graph_apply(request: Request, recipe_id: str):
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        body = await _body(request)
+        from ..agent.recipes import graph as recipe_graph
+        from ..agent.recipes import overrides as recipe_overrides
+        from ..agent.recipes import patch as recipe_patch
+
+        base = _recipe_or_404(recipe_id, lang)
+        effective, _status = _effective_recipe(base, p.tenant_id)
+        ops = body.get("ops")
+        if not isinstance(ops, list) or not ops:
+            raise api_error("invalid_input", 422, lang, detail="ops")
+        try:
+            patched = recipe_patch.apply_ops(effective, ops)
+        except recipe_patch.PatchError as exc:
+            raise api_error("invalid_patch", 422, lang,
+                            detail_zh=exc.detail_zh, detail_en=exc.detail_en) from exc
+        recipe_overrides.save(Path(settings.var_dir), p.tenant_id, patched)
+        audit(request, "recipe_patch_applied", p=p, target=recipe_id,
+              detail=f"ops={len(ops)}")
+        payload = recipe_graph.to_graph(patched, overridden=True)
+        payload["diff"] = recipe_patch.preview(effective, patched)
+        return lang_response(request, payload, p)
+
+    @app.delete("/api/recipes/{recipe_id}/override")
+    async def recipe_graph_reset(request: Request, recipe_id: str):
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        from ..agent.recipes import overrides as recipe_overrides
+
+        _recipe_or_404(recipe_id, lang)
+        removed = recipe_overrides.clear(Path(settings.var_dir), p.tenant_id, recipe_id)
+        audit(request, "recipe_override_cleared", p=p, target=recipe_id,
+              detail="cleared" if removed else "noop")
+        return lang_response(request, {"cleared": removed}, p)
+
+    @app.post("/api/recipes/{recipe_id}/graph/ask")
+    async def recipe_graph_ask(request: Request, recipe_id: str):
+        """自然语言 → 补丁（**只预览**，不落盘）。"""
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        body = await _body(request)
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise api_error("invalid_input", 422, lang, detail="text")
+        from ..agent.recipes import graph as recipe_graph
+        from ..agent.recipes import patch as recipe_patch
+
+        base = _recipe_or_404(recipe_id, lang)
+        effective, _status = _effective_recipe(base, p.tenant_id)
+        snapshot, resolved = _model_snapshot(p, lang, str(body.get("model_profile_id") or ""))
+        if not snapshot.configured:
+            raise api_error("model_not_configured", 422, lang,
+                            detail="configure a model profile before editing by language")
+        current = recipe_graph.to_graph(effective)
+        brief = "\n".join(
+            f'- id={n["id"]} use={n["use"]} needs={",".join(e["from"] for e in current["edges"] if e["to"] == n["id"]) or "无"}'
+            f' when={n["when"] or "无"} label={n["label"]}'
+            for n in current["nodes"])
+        prompt = (
+            "你在帮用户改一条视频分析流程（DAG）。只能输出 JSON：\n"
+            '{"ops":[...],"summary":"一句话说明改了什么"}\n'
+            "允许的 op：\n"
+            '{"op":"rename","step_id":"...","label":"新的中文标题"}\n'
+            '{"op":"set","step_id":"...","field":"when|checkpoint","value":...}\n'
+            '{"op":"add","step":{"id":"小写字母数字下划线","use":"report.compose","needs":["已存在的id"],"params":{"label_zh":"标题"}}}\n'
+            '{"op":"remove","step_id":"..."}\n'
+            '{"op":"reorder","order":["全部步骤id，不重不漏"]}\n'
+            f"当前步骤：\n{brief}\n"
+            f"用户要求：{text[:800]}\n"
+            "只输出 JSON，不要解释。"
+        )
+        client = LLMClient(
+            Gateway(base_url=resolved.base_url, api_key=resolved.api_key,
+                    source=resolved.source),
+            RunConfig(lang=lang, timeout_s=45.0, max_retries=0,
+                      fast_model=resolved.fast_model, strong_model=resolved.strong_model),
+        )
+        result = client.call_text([{"role": "user", "content": prompt}],
+                                  model=resolved.fast_model, max_tokens=900, timeout=45.0)
+        if not getattr(result, "ok", False):
+            raise api_error("model_error", 503, lang,
+                            detail=str(getattr(result, "error", ""))[:160])
+        data = _json_from_text(str(getattr(result, "text", "") or ""))
+        ops = data.get("ops") if isinstance(data, dict) else None
+        if not isinstance(ops, list) or not ops:
+            raise api_error("invalid_patch", 422, lang,
+                            detail_zh="没听懂要改什么，请说得更具体（例如：把复核拆成两步）",
+                            detail_en="Could not derive a patch from that sentence")
+        try:
+            patched = recipe_patch.apply_ops(effective, ops)
+        except recipe_patch.PatchError as exc:
+            raise api_error("invalid_patch", 422, lang,
+                            detail_zh=f"按你说的改会破坏流程：{exc.detail_zh}",
+                            detail_en=exc.detail_en) from exc
+        return lang_response(request, {
+            "ops": ops,
+            "summary": str(data.get("summary") or "")[:200],
+            "diff": recipe_patch.preview(effective, patched),
+            "applied": False,
+        }, p)
 
     # ------------------------------------------------------------------
     # Runs / SSE
@@ -728,7 +1075,11 @@ def mount_agent_api(
         after = max(0, after)
         persistent = bool(run_events.list_events(db, p.tenant_id, p.user_id, run_id, limit=1))
         accept = str(request.headers.get("Accept") or "")
-        if "text/event-stream" not in accept and (persistent or "application/json" in accept):
+        # 只有客户端**明确要 SSE**时才开流；否则一律回 JSON 快照。
+        # 反例（2026-11-01 修）：浏览器 fetch 默认 Accept: */*，若走到流分支，
+        # 一个没有持久事件的 run 会拿到永不结束的 SSE，前端 Promise.all 永远不 resolve，
+        # 表现就是"推理工作台打不开/空白"。
+        if "text/event-stream" not in accept:
             if not persistent:
                 return lang_response(request, {"run_id": run_id, "items": [], "next_after_seq": after,
                                                "execution_status": "legacy", "terminal": True}, p)
@@ -1298,7 +1649,8 @@ def mount_agent_api(
                 entrypoint=str(body.get("entrypoint") or ""),
                 maturity=str(body.get("maturity") or "draft"),
                 evaluation=body.get("evaluation") if isinstance(body.get("evaluation"), dict) else {},
-                enabled=bool(body.get("enabled", True)))
+                enabled=bool(body.get("enabled", True)),
+                superseded_by=str(body.get("superseded_by") or ""))
         except extensions.ExtensionError as exc:
             raise api_error("invalid_input", 422, lang, detail=exc.detail or exc.code)
         return lang_response(request, {"extension": item}, p, status=201)

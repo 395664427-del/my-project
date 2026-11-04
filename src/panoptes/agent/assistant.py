@@ -40,6 +40,8 @@ class Reply:
     engine: str = "chat.completion"   # openjiuwen.ReActAgent | chat.completion
     tool_trace: list[dict] = field(default_factory=list)
     fallback_reason: str = ""
+    #: 本轮取证计划（028 补口）：{complexity, steps[], source, duration_s}；空表示没规划。
+    plan: dict = field(default_factory=dict)
 
     def meta(self) -> dict:
         return {
@@ -47,6 +49,7 @@ class Reply:
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
             "latency_ms": self.latency_ms, "engine": self.engine,
             "tool_trace": self.tool_trace[:12], "fallback_reason": self.fallback_reason,
+            "plan": self.plan or {},
         }
 
 

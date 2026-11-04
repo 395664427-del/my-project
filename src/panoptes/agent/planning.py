@@ -100,7 +100,15 @@ def select_ladder(intent: IntentRecord, *, settings=None, context: dict | None =
                 "Deep reasoning (explicitly selected): hierarchical temporal index plus "
                 "a bounded evidence loop; still not an event determination"),
             12, 0.08, 180.0, 45)
-    if intent.intent == "clarify" or intent.need_clarification:
+    # 带视频 + 一句说得清的问题，不因为"没填 target 槽"就降成 A0。
+    # 反例（2026-11-01 实测）：「这段视频里有什么异常？」已带视频，仍被判 need_clarification，
+    # ladder 落 A0，回答变成"当前档位不查看视频画面"——用户会认为系统不会看视频。
+    def _substantive(i: IntentRecord) -> bool:
+        q = str(i.slots.query or "").strip()
+        return (bool(i.slots.video_ids) and len(q) >= 8
+                and not i.slots.general_question and not is_metadata_question(i))
+
+    if (intent.intent == "clarify" or intent.need_clarification) and not _substantive(intent):
         return LadderDecision(
             "A0", localized("信息不足，先澄清", "Insufficient information; ask first"),
             0, 0.0, 1.0, 0)

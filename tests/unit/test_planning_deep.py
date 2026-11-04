@@ -66,7 +66,7 @@ def test_plan_includes_reasoning_budget() -> None:
     assert budget["enabled"] is True
     assert budget["question_type"] == "T2"
     assert budget["rounds"] >= 3
-    assert budget["max_frames"] == 45
+    assert budget["max_frames"] >= 45   # 2026-11-01：上限提到 120（演示质量优先）
     assert budget["estimated_calls"] == decision.estimated_calls
 
 

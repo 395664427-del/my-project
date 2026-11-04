@@ -79,8 +79,14 @@ def validate_endpoint(base_url: str, settings: PlatformSettings | None = None) -
     if settings is not None:
         allowed = [h.strip().lower().lstrip(".") for h in
                    str(settings.model_url_allowed_hosts or "").split(",") if h.strip()]
-    if allowed and not any(host == h or host.endswith("." + h) for h in allowed):
+    allowlisted = bool(allowed) and any(host == h or host.endswith("." + h) for h in allowed)
+    if allowed and not allowlisted:
         return "model_url_blocked"
+    if allowlisted:
+        # 运维显式白名单：信任该主机（专属网关/本地代理常把域名解析到保留网段，
+        # 例如 198.18.0.0/15 的代理 fake-IP）。白名单是操作者的明确决定，
+        # 不再被后续的私网/保留地址判断推翻；协议与账号口令检查仍然生效。
+        return ""
 
     # 先按字面量判断（localhost / IP 字面量），再做 DNS 解析；解析失败交给请求层报
     # `model_unreachable`，不把"域名暂时解析不了"误报成安全拦截。

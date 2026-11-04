@@ -60,5 +60,19 @@ def test_segment_ids_are_contract_safe() -> None:
     import re
 
     found = segments.segment_scores([0.0] * 20, fps=2.0, duration_s=10.0)
-    segment_id = found[0].as_dict(index=0)["segment_id"]
+    segment_id = found[0].as_dict(index=0, video_id="v_test0001")["segment_id"]
     assert re.match(r"^seg_[A-Za-z0-9]+$", segment_id)
+
+
+def test_segment_ids_are_scoped_per_video() -> None:
+    """同一库里两段视频的段 id 必须不同（temporal_segments.segment_id 是全局主键）。"""
+    import re
+
+    left = segments.segment_scores([0.0] * 20, fps=2.0, duration_s=10.0)[0]
+    a = left.as_dict(index=0, video_id="v_c4d1eb8301dec7ae")["segment_id"]
+    b = left.as_dict(index=0, video_id="v_e1e5e5eb40c13eca")["segment_id"]
+    assert a != b
+    for value in (a, b):
+        assert re.match(r"^seg_[A-Za-z0-9]+$", value)
+    # 没有视频 id 时也不能凭空撞上真实视频（令牌为 unknown）
+    assert left.as_dict(index=0)["segment_id"].startswith("seg_unknown")

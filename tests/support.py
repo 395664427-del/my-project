@@ -34,6 +34,8 @@ def platform_settings(tmp_path: Path, **overrides) -> PlatformSettings:
         "var_dir": tmp_path / "var",
         "repo_root": REPO,
         "task_concurrency": 1,
+        # 旧 A0–A3 契约测试保持确定性；028 的开放探索有独立 E2E 验证。
+        "agent_open_exploration": False,
     }
     values.update(overrides)
     return PlatformSettings(**values)

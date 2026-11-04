@@ -275,6 +275,98 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="启用大模型对候选列车区间的逐区间裁决（US4；需网关）")
     zn.add_argument("--quiet", action="store_true")
 
+    sp = sub.add_parser(
+        "superpod",
+        help="视频/大图并行分析（016）：片段粗扫 → 窗口细看 → 证据合并",
+    )
+    spsub = sp.add_subparsers(dest="superpod_cmd", required=True)
+    sp_run = spsub.add_parser("run", help="执行一次并行分析")
+    sp_run.add_argument("media", help="视频（或 --image 时的栅格）路径")
+    sp_run.add_argument("--out", default="runs", help="产物目录（默认 runs/）")
+    sp_run.add_argument("--run-id", default="", help="运行 ID（默认按目录名生成 spr_*）")
+    sp_run.add_argument("--mode", choices=["scan", "focus", "satellite"], default="scan")
+    sp_run.add_argument("--question", default="", help="用户问题（进入计划与提示词）")
+    sp_run.add_argument("--granularity", choices=["segment", "3s", "1s", "frame"],
+                        default="segment")
+    sp_run.add_argument("--budget-calls", type=int, default=240)
+    sp_run.add_argument("--budget-tokens", type=int, default=None)
+    sp_run.add_argument("--deadline-s", type=int, default=600)
+    sp_run.add_argument("--pack", default="generic")
+    sp_run.add_argument("--lang", choices=["zh", "en"], default="zh")
+    sp_run.add_argument("--progress-file", default=None)
+    sp_run.add_argument("--call-log", default=None)
+    sp_run.add_argument("--cache-dir", default=None)
+    sp_run.add_argument("--fast-model", default=None)
+    sp_run.add_argument("--tenant-id", default="cli")
+    sp_run.add_argument("--user-id", default="cli")
+    sp_run.add_argument("--media-id", default="")
+    sp_run.add_argument("--task-id", default=None)
+    sp_run.add_argument("--frame-justification", default=None,
+                        help="帧级分析的子问题/ROI/触发器（JSON 文件）")
+    sp_run.add_argument("--index-manifest", default=None, help="索引清单（JSON 文件）")
+    sp_run.add_argument("--pools", default=None,
+                        help="池大小（JSON：perception_workers/vision_workers/queue_limit）")
+    sp_run.add_argument("--cancel-file", default=None, help="出现该文件即停止派发新节点")
+    sp_run.add_argument("--image", action="store_true", help="按栅格（卫星/大图）处理")
+    sp_run.add_argument("--image-max-mp", type=float, default=200.0)
+    sp_run.add_argument("--detector", choices=["none", "yolox"], default="none",
+                        help="tile 批量检测器（yolox 是 COCO 街景兜底，不适合俯视卫星图）")
+    sp_run.add_argument("--detector-model", default="var/models/yolox_s.onnx")
+    sp_run.add_argument("--detector-conf", type=float, default=0.15)
+    sp_run.add_argument("--no-vision", action="store_true",
+                        help="只跑确定性检测，不调用视觉模型（用于扫描基线与离线环境）")
+    sp_run.add_argument("--dry-run", action="store_true", help="只输出计划，不执行")
+    sp_run.add_argument("--json", action="store_true")
+    sp_run.add_argument("--quiet", action="store_true")
+    sp_trace = spsub.add_parser("trace", help="查看一次运行的计划/任务/覆盖/成本")
+    sp_trace.add_argument("out", help="运行目录（含 superpod/）或 superpod/ 目录")
+    sp_trace.add_argument("--json", action="store_true")
+    sp_base = spsub.add_parser("baseline",
+                               help="采集同预算基线（serial_012 / single_pass_12f）")
+    sp_base.add_argument("media")
+    sp_base.add_argument("--out", required=True)
+    sp_base.add_argument("--kind", choices=["serial_012", "single_pass_12f"],
+                         default="serial_012")
+    sp_base.add_argument("--budget-calls", type=int, default=240)
+    sp_base.add_argument("--deadline-s", type=int, default=600)
+    sp_base.add_argument("--json", action="store_true")
+    sp_eval = spsub.add_parser("eval", help="校验 sp_v1 冻结评测集（不产生真实分数）")
+    sp_eval.add_argument("--set", dest="eval_set", default="eval/sp_v1.yaml")
+    sp_eval.add_argument("--json", action="store_true")
+    sp_cancel = spsub.add_parser("cancel", help="向一次 CLI 直跑写出取消标记")
+    sp_cancel.add_argument("out")
+
+    pk = sub.add_parser("pack", help="029 统一扩展契约：安装/列出/加载/软移除/硬清除")
+    pks = pk.add_subparsers(dest="pack_cmd", required=True)
+    pki = pks.add_parser("install", help="安装一份包制品（仓库外目录，不改平台代码）")
+    pki.add_argument("source")
+    pki.add_argument("--builtin", action="store_true", help="按内置包安装（允许 entrypoint）")
+    pki.add_argument("--json", action="store_true")
+    pkl = pks.add_parser("list", help="列出已安装包")
+    pkl.add_argument("--json", action="store_true")
+    pkld = pks.add_parser("load", help="加载一个已安装包并校验内容哈希")
+    pkld.add_argument("pack_id")
+    pkld.add_argument("--json", action="store_true")
+    pkdp = pks.add_parser("deprecate", help="软移除：保留可用，每次加载给警告")
+    pkdp.add_argument("pack_id")
+    pkpr = pks.add_parser("purge", help="硬清除：删记录与制品目录")
+    pkpr.add_argument("pack_id")
+
+    cap = sub.add_parser("capabilities", help="029 客户版能力目录（对外视图）")
+    caps = cap.add_subparsers(dest="cap_cmd", required=True)
+    ccat = caps.add_parser("catalog", help="导出客户版能力目录")
+    ccat.add_argument("--deployment", default="central")
+    ccat.add_argument("--json", action="store_true")
+    ccov = caps.add_parser("coverage", help="覆盖度自检：measured / unknown 与原因分布")
+    ccov.add_argument("--deployment", default="central")
+    ccov.add_argument("--json", action="store_true")
+
+    bd = sub.add_parser("boundary", help="029 能力边界与降级说明")
+    bds = bd.add_subparsers(dest="boundary_cmd", required=True)
+    bgen = bds.add_parser("gen", help="从结构化注记生成（幂等，可进 CI 比对）")
+    bgen.add_argument("--out", default="")
+    bgen.add_argument("--meta", default="")
+
     return p
 
 
@@ -300,6 +392,14 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_zone(args)
     if args.cmd == "agent":
         return _cmd_agent(args)
+    if args.cmd == "superpod":
+        return _cmd_superpod(args)
+    if args.cmd == "pack":
+        return _cmd_pack(args)
+    if args.cmd == "capabilities":
+        return _cmd_capabilities(args)
+    if args.cmd == "boundary":
+        return _cmd_boundary(args)
     return EXIT_USAGE
 
 
@@ -1197,5 +1297,442 @@ def _cmd_agent(args) -> int:
     return EXIT_USAGE
 
 
+# ---------------------------------------------------------------------------
+# 016 视频/大图并行分析
+# ---------------------------------------------------------------------------
+def _load_json_file(raw: str | None) -> dict | None:
+    if not raw:
+        return None
+    path = Path(raw)
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else json.loads(raw)
+    except ValueError as exc:
+        raise SystemExit(f"{raw} 不是合法 JSON：{exc}")
+
+
+def _superpod_vision(model: str | None, call_log: str | None):
+    """真实网关适配器：调用仍走 `llm.client`（同一凭证路径），密钥不落产物。"""
+    try:
+        from .config import RunConfig
+        from .llm.calllog import log_call
+        from .llm.client import LLMClient
+        from .llm.credentials import get_gateway
+
+        cfg = RunConfig(out_dir=Path("."), lang="zh")
+        client = LLMClient(get_gateway(), cfg)
+        active_model = model or cfg.fast_model
+
+        def call(*, prompt: str, frames_b64: list[str], max_tokens: int = 600) -> dict:
+            result = client.call_vision(frames_b64, prompt, model=active_model,
+                                        max_tokens=max_tokens)
+            log_call(call_log, {
+                "purpose": "superpod.vision", "model": result.model,
+                "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
+                "latency_s": result.latency_s, "error": result.error,
+                "frames": len(frames_b64),
+            })
+            if result.error:
+                raise RuntimeError(result.error)
+            return {"text": result.text, "input_tokens": result.input_tokens,
+                    "output_tokens": result.output_tokens, "model": result.model,
+                    "version": active_model, "amount": None,
+                    "latency_ms": int(result.latency_s * 1000)}
+
+        return call
+    except Exception as exc:  # noqa: BLE001 - 无网关时诚实降级（粗扫仍可跑）
+        print(f"  · 视觉网关不可用（{type(exc).__name__}）：本次只跑确定性粗扫",
+              file=sys.stderr)
+        return None
+
+
+def _superpod_tile_detector(model_path: str, conf: float = 0.15):
+    """tile 批量检测适配器：每线程一个 `YoloXDetector`（OpenCV Net 不可跨线程共用）。
+
+    **YOLOX 是 COCO 街景兜底，不是卫星/俯视检测器**：在俯视图上常把屋顶/水面反光
+    认成 sports ball 等类别。它只用于“有检测器可跑”的链路验证；结果必须由视觉
+    复核，不能直接当作目标召回。
+    """
+    import threading
+
+    from .smallmodel.detector import YoloXDetector
+
+    local = threading.local()
+
+    def _det():
+        det = getattr(local, "det", None)
+        if det is None:
+            det = YoloXDetector(model_path, conf_threshold=conf, vehicles_only=False)
+            if not det.available:
+                raise RuntimeError(det.error or "YOLOX 权重不可用")
+            local.det = det
+        return det
+
+    def detect(blocks, tile_ids):
+        det = _det()
+        out: list[dict] = []
+        for block, tile_id in zip(blocks, tile_ids, strict=False):
+            for idx, row in enumerate(det.detect(block, t_s=0.0, frame_index=0)):
+                x, y, w, h = row.bbox
+                out.append({"id": f"{tile_id}-{idx}", "class": row.label,
+                            "bbox": [x, y, x + w, y + h], "score": row.confidence})
+        return out
+
+    return detect
+
+
+def _cmd_superpod(args) -> int:
+    if args.superpod_cmd == "trace":
+        return _superpod_trace(args)
+    if args.superpod_cmd == "baseline":
+        return _superpod_baseline(args)
+    if args.superpod_cmd == "eval":
+        return _superpod_eval(args)
+    if args.superpod_cmd == "cancel":
+        out = Path(args.out)
+        target = out / "superpod" / "cancel.request" if (out / "superpod").is_dir() else out / "cancel.request"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("cancel", encoding="utf-8")
+        print(f"cancel requested: {target}")
+        return 0
+    return _superpod_run(args)
+
+
+def _superpod_run(args) -> int:
+    from .agent.superpod.plan import CapabilityGap, PlanBudget, PlanInputs, build_graph
+    from .agent.superpod.run import RunOptions, run_superpod
+
+    out_dir = Path(args.out)
+    run_id = args.run_id.strip()
+    if not run_id:
+        stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in out_dir.name) or "run"
+        run_id = f"spr_{stem}"
+    if not run_id.startswith("spr_"):
+        run_id = f"spr_{run_id}"
+    if len(run_id) < 10:
+        run_id = f"{run_id}_run"
+    budget = PlanBudget(max_calls=max(1, args.budget_calls),
+                        max_input_tokens=args.budget_tokens,
+                        deadline_s=max(1, args.deadline_s))
+    pools = _load_json_file(args.pools)
+    frame_justification = _load_json_file(args.frame_justification)
+    index_manifest = _load_json_file(args.index_manifest)
+    if args.dry_run:
+        if args.image:
+            from .geo.raster import read_raster
+
+            duration = 0.0
+            try:
+                info = read_raster(args.media, max_mp=args.image_max_mp)
+                duration = float(info.megapixels)
+            except Exception as exc:  # noqa: BLE001
+                print(f"✘ {exc}", file=sys.stderr)
+                return 2
+        else:
+            from .media.probe import probe
+
+            try:
+                duration = float(probe(args.media, count_frames=False).duration_s)
+            except Exception as exc:  # noqa: BLE001
+                print(f"✘ 无法读取媒体：{exc}", file=sys.stderr)
+                return 2
+        try:
+            _graph, plan = build_graph(PlanInputs(
+                run_id=run_id, duration_s=duration,
+                mode="satellite" if args.image else args.mode,
+                granularity=args.granularity,
+                question=args.question or "扫描全片", budget=budget,
+                index_reuse="reuse" if index_manifest else "off",
+                index_reuse_reason=None if index_manifest else "no_index_manifest",
+                frame_justification=frame_justification,
+            ))
+        except CapabilityGap as gap:
+            print(json.dumps({"capability_gap": gap.as_dict()}, ensure_ascii=False))
+            return 0
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return 0
+    vision = None if args.no_vision else _superpod_vision(args.fast_model, args.call_log)
+    detector = (_superpod_tile_detector(args.detector_model, args.detector_conf)
+                if args.image and args.detector == "yolox" else None)
+    detector_meta = ({"model_id": "yolox_s_coco", "domain_match": False,
+                      "source": "cli.yolox"} if detector is not None else None)
+    options = RunOptions(
+        media_path=args.media, out_dir=out_dir, run_id=run_id,
+        tenant_id=args.tenant_id, user_id=args.user_id,
+        media_id=args.media_id or Path(args.media).name,
+        media_kind="image" if args.image else "video",
+        mode=args.mode, granularity=args.granularity,
+        question=args.question or "扫描全片，列出值得进一步细看的候选片段",
+        lang=args.lang, pack_id=args.pack, budget=budget,
+        frame_justification=frame_justification, index_manifest=index_manifest,
+        vision=vision, detector=detector, detector_meta=detector_meta,
+        cache_dir=Path(args.cache_dir) if args.cache_dir else None,
+        progress_path=Path(args.progress_file) if args.progress_file else None,
+        call_log_path=Path(args.call_log) if args.call_log else None,
+        models={"vision": args.fast_model or ""} if args.fast_model else {},
+        task_id=args.task_id,
+        cancel_file=Path(args.cancel_file) if args.cancel_file else None,
+        pool_sizes=pools, max_mp=args.image_max_mp,
+    )
+    summary = run_superpod(options)
+    if not args.quiet:
+        cov = summary.get("coverage_summary") or {}
+        print(f"✔ {summary.get('status')} run={summary['run_id']} "
+              f"cost={summary.get('cost_total')} ({summary.get('cost_status')})")
+        print(f"  覆盖: {json.dumps(cov.get('by_scope') or {}, ensure_ascii=False)}")
+        for row in summary.get("degradations") or []:
+            print(f"  ⚠️ {row.get('code')}: {row.get('detail_zh')}")
+        print(f"  产物: {out_dir / 'superpod'}")
+    print("#PANOPTES_SUMMARY " + json.dumps(
+        {"run_id": summary["run_id"], "status": summary["status"],
+         "cost_total": summary.get("cost_total"), "cost_status": summary.get("cost_status"),
+         "coverage": summary.get("coverage_summary"), "degradations": summary.get("degradations")},
+        ensure_ascii=False))
+    from .agent.superpod.contracts import SuperpodRun
+
+    SuperpodRun.model_validate(summary)  # 退出前再验一次契约
+    return 0 if summary.get("status") in ("succeeded", "partial") else 2
+
+
+def _superpod_trace(args) -> int:
+    from .agent.superpod.artifacts import RunArtifacts
+
+    out = Path(args.out)
+    if out.name == "superpod":
+        artifacts = RunArtifacts(out.parent, out.parent.name)
+        artifacts.root = out
+    else:
+        artifacts = RunArtifacts(out, out.name)
+    data = artifacts.load()
+    replay = artifacts.replay()
+    payload = {
+        "plan": data["plan"], "summary": data["summary"],
+        "tasks": len(data["tasks"]), "results": len(data["results"]),
+        "events": len(data["events"]), "conflicts": len(data["conflicts"]),
+        "claims": (data["claims"] or {}).get("claims") or [],
+        "coverage": data["coverage"], "costs": data["costs"],
+        "deterministic_evidence": replay["evidence_ids"],
+        "nondeterministic_results": replay["nondeterministic_ids"],
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    summary = data["summary"] or {}
+    print(f"run={summary.get('run_id')} status={summary.get('status')} "
+          f"plan_hash={summary.get('plan_hash')}")
+    print(f"tasks={len(data['tasks'])} results={len(data['results'])} "
+          f"conflicts={len(data['conflicts'])} claims={len(payload['claims'])}")
+    print(f"cost={summary.get('cost_total')} ({summary.get('cost_status')})")
+    for row in (data["coverage"] or {}).get("by_scope", {}).items():
+        print(f"  {row[0]}: {json.dumps(row[1], ensure_ascii=False)}")
+    for row in summary.get("degradations") or []:
+        print(f"  ⚠️ {row.get('code')}: {row.get('detail_zh')}")
+    return 0
+
+
+def _superpod_baseline(args) -> int:
+    """同预算基线：serial_012 走同一 L0/L1 代码但并发=1；single_pass 只做一次 12 帧调用。"""
+    import time
+
+    from .agent.superpod.plan import PlanBudget
+    from .agent.superpod.run import RunOptions, run_superpod
+    from .media.frames import extract
+    from .media.probe import probe
+
+    if args.kind == "single_pass_12f":
+        started = time.monotonic()
+        profile = probe(args.media, count_frames=True)
+        vision = _superpod_vision(None, None)
+        calls, tokens = 0, 0
+        text = ""
+        if vision is not None:
+            frames = extract(args.media, 0.0, profile.duration_s, fps=0.2, max_frames=12)
+            try:
+                response = vision(prompt="描述这段影像中值得关注的内容。",
+                                  frames_b64=frames.b64_jpegs, max_tokens=500)
+                calls = 1
+                tokens = int(response.get("input_tokens") or 0)
+                text = str(response.get("text") or "")[:400]
+            except Exception as exc:  # noqa: BLE001
+                print(f"  · 基线视觉调用失败：{exc}", file=sys.stderr)
+        metrics = {"kind": args.kind, "wall_s": round(time.monotonic() - started, 3),
+                   "calls": calls, "input_tokens": tokens,
+                   "coverage_pct": 0.0, "recall_at_k": None, "time_error_s": None,
+                   "first_evidence_s": None, "sample_text": text,
+                   "note_zh": "单次均匀抽帧基线；不覆盖全片，不能当作可否定基线",
+                   "note_en": "Single uniform-sample baseline; not full coverage and not negation-eligible"}
+    else:
+        out = Path(args.out) / args.kind
+        options = RunOptions(
+            media_path=args.media, out_dir=out, run_id=f"spr_base_{args.kind}"[:40],
+            tenant_id="cli", user_id="cli", media_id=Path(args.media).name,
+            mode="scan", granularity="segment", question="基线串行粗扫",
+            lang="zh", pack_id="generic",
+            budget=PlanBudget(max_calls=args.budget_calls, deadline_s=args.deadline_s),
+            pool_sizes={"perception_workers": 1, "vision_workers": 1, "queue_limit": 1},
+        )
+        summary = run_superpod(options)
+        metrics = {"kind": args.kind, "wall_s": (summary.get("actual") or {}).get("wall_s"),
+                   "calls": (summary.get("actual") or {}).get("calls"),
+                   "input_tokens": (summary.get("actual") or {}).get("input_tokens"),
+                   "coverage_pct": ((summary.get("coverage_summary") or {})
+                                    .get("by_scope", {}).get("segment", {}).get("fine_pct")),
+                   "recall_at_k": None, "time_error_s": None,
+                   "first_evidence_s": summary.get("first_evidence_at"),
+                   "note_zh": "同代码串行基线；fixture 数字不代表真实召回",
+                   "note_en": "Serial baseline on the same code path; fixture numbers are not recall claims"}
+    Path(args.out).mkdir(parents=True, exist_ok=True)
+    target = Path(args.out) / "metrics.json"
+    target.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.json:
+        print(json.dumps(metrics, ensure_ascii=False, indent=2))
+    else:
+        print(f"baseline {args.kind}: wall_s={metrics['wall_s']} calls={metrics['calls']} "
+              f"-> {target}")
+    return 0
+
+
+def _superpod_eval(args) -> int:
+    import yaml
+
+    path = Path(args.eval_set)
+    if not path.is_file():
+        print(f"✘ 找不到评测集：{path}", file=sys.stderr)
+        return 2
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    videos = data.get("videos") or []
+    rasters = data.get("rasters") or []
+    problems = []
+    if len(videos) < 6:
+        problems.append(f"videos 需 ≥6 段（当前 {len(videos)}）")
+    if not any(float(v.get("duration_s") or 0) >= 1800 for v in videos):
+        problems.append("缺少 ≥30 分钟的视频")
+    if len(rasters) < 4:
+        problems.append(f"rasters 需 ≥4 幅（当前 {len(rasters)}）")
+    if not any(r.get("crs") is None for r in rasters):
+        problems.append("缺少无 CRS 的栅格")
+    payload = {"set": str(path), "version": data.get("version"),
+               "videos": len(videos), "rasters": len(rasters),
+               "problems": problems, "ok": not problems,
+               "note_zh": "只校验结构与覆盖要求；未执行真实评测，不产生分数",
+               "note_en": "Structure/coverage checks only; no real evaluation or scores"}
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else
+          f"sp_v1: ok={payload['ok']} videos={len(videos)} rasters={len(rasters)} "
+          f"problems={problems or 'none'}")
+    return 0 if payload["ok"] else 2
+
+
+# ---------------------------------------------------------------------------
+# 029 · 统一扩展契约与能力目录
+# ---------------------------------------------------------------------------
+def _cmd_pack(args) -> int:
+    from .packs import loader
+
+    try:
+        _, db, _, _, tenant = _cli_platform()
+    except SystemExit as exc:
+        print(f"无法打开本地平台：{exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+    try:
+        if args.pack_cmd == "install":
+            result = loader.install_pack(
+                args.source, tenant_id=tenant["id"], db=db,
+                source_kind="builtin" if getattr(args, "builtin", False) else "external",
+            )
+            if getattr(args, "json", False):
+                _print_json(result)
+            else:
+                print(f"已安装 {result['pack_id']}@{result['version']}"
+                      f"  hash={result['content_hash'][:12]}…  来源={result['source']}")
+                if result["warnings"]:
+                    print("警告：" + ", ".join(result["warnings"]))
+            return 0
+        if args.pack_cmd == "list":
+            items = loader.list_installed(tenant_id=tenant["id"], db=db)
+            if getattr(args, "json", False):
+                _print_json(items)
+            else:
+                if not items:
+                    print("（该租户还没有安装任何包）")
+                for item in items:
+                    flag = " [deprecated]" if item["deprecated"] else ""
+                    print(f"{item['pack_id']}@{item['version']}  {item['source']}"
+                          f"  {item['maturity']}{flag}")
+            return 0
+        if args.pack_cmd == "load":
+            meta = loader.resolve_pack(args.pack_id, tenant_id=tenant["id"], db=db)
+            manifest = meta["manifest"]
+            if getattr(args, "json", False):
+                _print_json({"pack_id": manifest.pack_id, "version": manifest.version,
+                             "event_types": manifest.event_ids(),
+                             "tools": manifest.declared_layers(),
+                             "warnings": meta["warnings"]})
+            else:
+                print(f"{manifest.pack_id}@{manifest.version}  {manifest.name.zh} / {manifest.name.en}")
+                print(f"  事件类型（{len(manifest.event_types)}）：{', '.join(manifest.event_ids()) or '（无）'}")
+                print(f"  工具层：{manifest.declared_layers()}")
+                if meta["warnings"]:
+                    print("  警告：" + ", ".join(meta["warnings"]))
+            return 0
+        if args.pack_cmd == "deprecate":
+            _print_json(loader.deprecate_pack(args.pack_id, tenant_id=tenant["id"], db=db))
+            return 0
+        if args.pack_cmd == "purge":
+            _print_json(loader.purge_pack(args.pack_id, tenant_id=tenant["id"], db=db))
+            return 0
+    except loader.PackError as exc:
+        print(f"包操作失败：{exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_USAGE
+
+
+def _cmd_capabilities(args) -> int:
+    from .capabilities.catalog import build_catalog
+    from .capabilities.registry import build_registry
+    from .platform.config import get_settings
+
+    catalog = build_catalog(build_registry(get_settings()),
+                            deployment=getattr(args, "deployment", "central"))
+    if args.cap_cmd == "catalog":
+        if getattr(args, "json", False):
+            _print_json(catalog)
+        else:
+            print(f"能力目录（{catalog['deployment']}）共 {len(catalog['items'])} 项")
+            for item in catalog["items"]:
+                status = item["quality"]["status"]
+                extra = "" if status == "measured" else f"/{item.get('unknown_reason', '')}"
+                mark = "" if item.get("applicable", True) else " [不适用]"
+                print(f"  {item['capability_id']:38s} {item['health']:12s} "
+                      f"{status}{extra}{mark}  {item['cost']['estimate']}{item['cost']['currency']}"
+                      f"/{item['cost']['unit']}")
+        return 0
+    if args.cap_cmd == "coverage":
+        coverage = catalog["coverage"]
+        if getattr(args, "json", False):
+            _print_json(coverage)
+        else:
+            print(f"合计 {coverage['total']}：measured {coverage['measured']} / "
+                  f"unknown {coverage['unknown']}")
+            for reason, count in sorted(coverage["unknown_reasons"].items()):
+                print(f"  {reason}: {count}")
+        return 0
+    return EXIT_USAGE
+
+
+def _cmd_boundary(args) -> int:
+    import subprocess
+
+    from .platform.config import get_settings
+
+    repo = Path(get_settings().repo_root)
+    cmd = [sys.executable, str(repo / "scripts/gen_boundary_doc.py")]
+    if getattr(args, "out", ""):
+        cmd += ["--out", args.out]
+    if getattr(args, "meta", ""):
+        cmd += ["--meta", args.meta]
+    return subprocess.call(cmd, cwd=str(repo))
+
+
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+

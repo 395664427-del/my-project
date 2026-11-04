@@ -24,7 +24,7 @@ def test_budget_for_long_video_adds_rounds_but_not_frames() -> None:
     long = budget.for_duration(3600)
     assert short.rounds == budget.rounds == 3
     assert long.rounds == 4
-    assert long.max_frames == budget.max_frames == 45
+    assert long.max_frames == budget.max_frames >= 45   # 上限只增不减
 
 
 def test_ledger_stops_at_first_exhausted_limit() -> None:

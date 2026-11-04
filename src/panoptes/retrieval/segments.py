@@ -36,10 +36,13 @@ class Segment:
     change_score: float
     boundary: bool = True
 
-    def as_dict(self, *, index: int = 0) -> dict:
+    def as_dict(self, *, index: int = 0, video_id: str = "") -> dict:
         return {
-            # 契约要求 `^seg_[A-Za-z0-9]+$`：序号与毫秒都只保留数字。
-            "segment_id": f"seg_{int(index):04d}{int(round(self.t_start * 1000)):010d}",
+            # 契约要求 `^seg_[A-Za-z0-9]+$`：视频令牌、序号、毫秒都只保留字母数字。
+            # 必须带视频令牌——`temporal_segments.segment_id` 是全局主键，
+            # 只按"序号+毫秒"生成会让同一库里第二段视频索引直接撞键（2026-11-02 实测）。
+            "segment_id": (f"seg_{_video_token(video_id)}{int(index):04d}"
+                           f"{int(round(self.t_start * 1000)):010d}"),
             "level": "segment",
             "t_start": round(float(self.t_start), 3),
             "t_end": round(float(self.t_end), 3),
@@ -47,6 +50,12 @@ class Segment:
             "method": VERSION,
             "version": VERSION,
         }
+
+
+def _video_token(video_id: str) -> str:
+    """视频 id → 契约允许的字母数字令牌（用于段 id 去重，不做安全判断）。"""
+    token = "".join(ch for ch in str(video_id or "") if ch.isalnum())
+    return token[:16] or "unknown"
 
 
 def smooth_scores(scores: list[float], window: int = 3) -> list[float]:

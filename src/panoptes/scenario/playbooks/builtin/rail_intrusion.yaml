@@ -1,0 +1,225 @@
+schema_version: packflow@1
+flow_id: rail_intrusion.watch
+version: 1.0.0
+pack_id: rail_intrusion
+display_name:
+  zh: 铁路轨道侵入监测
+  en: Rail intrusion watch
+description:
+  zh: 铁路场景 2fps 人员检测/跟踪/区域停留；默认轨道带是兜底，列车在场三态裁决。
+  en: 2fps person detection/tracking and dwell on rail scenes; the default band is
+    a fallback, train presence is tri-state.
+applicable_scenes:
+  scene_types:
+  - railway
+  camera_modes:
+  - fixed
+  - handheld
+  day_night:
+  - day
+  - night
+  - any
+  negatives:
+  - zh: 未定义轨道带或镜头剧烈移动时不适用
+    en: Not applicable without a rail band or under heavy camera motion
+  example_questions:
+  - zh: 有没有人进入轨道区域？
+    en: Did anyone enter the rail area?
+inputs:
+- name: video
+  type: VideoRef
+  required: true
+outputs:
+- name: events
+  type: EventSet
+  required: true
+- name: claims
+  type: ClaimSet
+  required: true
+- name: report
+  type: Report
+  required: true
+evidence_contract:
+  claim_kinds:
+  - intrusion
+  required_evidence:
+  - frame
+  - measurement
+  - coverage
+  min_coverage: index_only
+  fine_coverage_for_confirmed: false
+  negative_findings: required
+budgets:
+  max_cost_usd: 0.0
+  max_wall_s: 3600
+  max_frames: 40000
+  max_calls: 3
+claim_ceiling: suspected
+nodes:
+- id: input
+  type: video.input
+  operator: tool
+  layer: free
+  rationale:
+    zh: 先确定视频输入与时长，后续步骤才能定窗口
+    en: Resolve the video and duration first so later steps can scope windows
+  acceptance:
+    zh: 视频可解码且时长已知
+    en: Video decodes and duration is known
+- id: scope
+  type: time.scope
+  operator: tool
+  layer: free
+  needs:
+  - input
+  inputs:
+    video: $input.video
+  rationale:
+    zh: 先缩时间范围，避免全片模型调用
+    en: Scope time first to avoid full-video model calls
+  acceptance:
+    zh: 窗口在视频时长内
+    en: Window is within the video duration
+- id: skill
+  type: skill.rail_intrusion
+  operator: tool
+  layer: measurement
+  needs:
+  - scope
+  inputs:
+    video: $scope.video
+  rationale:
+    zh: 用确定性管线做检测/跟踪/测量；测量是 confirmed 的唯一来源
+    en: Run the deterministic pipeline; measurement is the only source of confirmed
+      claims
+  acceptance:
+    zh: 每个事件/台账项有帧区间，并给出覆盖范围
+    en: Every event/ledger item has a frame range and coverage
+  on_failure:
+    action: degrade
+    fallback: mark suspected
+    report_to: report
+  model:
+    tier: none
+    deterministic: true
+  substeps:
+  - id: sample_2fps
+    name:
+      zh: 2fps 全片采样
+      en: 2 fps sampling
+    why:
+      zh: 铁路横穿只有 1–5s，采样不能更低
+      en: Rail crossings last 1–5 s; sampling cannot be lower
+  - id: slice_person
+    name:
+      zh: 6×6 切片人员检测
+      en: 6×6 sliced person detection
+    why:
+      zh: 固定机位远距离人员需要切片检出
+      en: Distant people on fixed cameras need sliced detection
+  - id: tracking
+    name:
+      zh: 低分建轨与轨迹拼接
+      en: Low-score tracking and stitching
+    why:
+      zh: 遮挡/断档会造成同一人多条轨迹
+      en: Occlusion creates duplicate tracks; stitch them
+  - id: zone_state
+    name:
+      zh: 轨道带停留状态（min_dwell=1.0s）
+      en: Rail-band dwell (min_dwell=1.0 s)
+    why:
+      zh: 横穿很短，沿用 3s 会漏
+      en: Crossings are short; a 3 s threshold misses them
+  - id: train_presence
+    name:
+      zh: 列车在场三态裁决
+      en: Tri-state train-presence adjudication
+    why:
+      zh: 列车在场时“侵入”的含义不同
+      en: Train presence changes the meaning of intrusion
+  - id: timeline
+    name:
+      zh: 事件时间线与截图对
+      en: Event timeline with before/after crops
+    why:
+      zh: 每个事件要能回看进入与离开
+      en: Every event needs entry/exit visual evidence
+  - id: report_rail
+    name:
+      zh: 铁路巡检记录
+      en: Rail inspection report
+    why:
+      zh: 默认轨道带是兜底，必须如实声明
+      en: The default band is a fallback and must be declared
+  label:
+    zh: 轨道侵入监测
+    en: Rail intrusion watch
+- id: evidence
+  type: evidence.bind
+  operator: tool
+  layer: free
+  needs:
+  - skill
+  inputs:
+    events: $skill.events
+  rationale:
+    zh: 先绑定证据三元组，避免无证据结论进入报告
+    en: Bind the evidence triple before any claim reaches the report
+  acceptance:
+    zh: 每个终端 Claim 都有帧/测量/原话，或显式标注缺失
+    en: Every terminal claim has frame/measurement/quote, or an explicit gap
+- id: claim
+  type: claim.emit
+  operator: tool
+  layer: free
+  needs:
+  - evidence
+  inputs:
+    events: $skill.events
+    evidence: $evidence.evidence
+  rationale:
+    zh: 证据绑定之后才发 Claim，保证结论可复核
+    en: Emit claims only after evidence binding so conclusions are reviewable
+  acceptance:
+    zh: Claim 带证据引用；confirmed 不越级
+    en: Claims carry evidence refs; confirmed is never exceeded
+  on_failure:
+    action: stop
+    report_to: report
+- id: report
+  type: report.compose
+  operator: tool
+  layer: free
+  needs:
+  - claim
+  inputs:
+    claims: $claim.claims
+    coverage: $skill.coverage
+  rationale:
+    zh: 报告只消费已绑定证据的 Claim，并写出覆盖与局限
+    en: The report consumes only evidence-bound claims and states coverage and limits
+  acceptance:
+    zh: 双语报告含 Claim、覆盖与已知局限
+    en: Bilingual report contains claims, coverage and known limits
+  on_failure:
+    action: degrade
+    report_to: report
+monitoring:
+  progress:
+  - node.started
+  - node.finished
+  coverage:
+  - duration_ratio
+  - fine_ratio
+  conflicts:
+  - measurement_vs_model
+  stop_conditions:
+  - budget_exceeded
+provenance:
+  source: builtin
+  confidence: low
+  gt_ref: ''
+  known_limits:
+  - zh: 默认轨道带是兜底，仍未绘制真实股道；GT 未评测
+    en: Default band is a fallback, real tracks are not drawn; GT unverified

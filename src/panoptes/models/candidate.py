@@ -26,6 +26,12 @@ class CandidateSource(str, Enum):
     FREE_SIGNAL = "free_signal"
     MODEL_SWEEP = "model_sweep"
     SECOND_PASS = "second_pass"
+    TRIAGE = "triage"
+    """初筛"可疑但未定性"：模型判无异常，但动态描述里出现接触/急刹/遮挡等线索。
+
+    人看监控不会把"这一眼没看清"当成"没事"；低帧率初筛的 False 只代表
+    "这一档看不出来"，必须交给更高密度的一档复核（2026-11-02 实测：
+    42.58s 追尾在 2fps 初筛被判无异常，冷跑 17/17 窗全 False）。"""
 
 
 class LadderLevel(str, Enum):

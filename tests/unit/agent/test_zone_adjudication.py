@@ -103,6 +103,40 @@ def test_model_fn_exception_degrades(video):
     assert any("RuntimeError" in n for n in out["notes"])
 
 
+def test_new_schema_with_checks_parses(video):
+    """v-train@2.0 三段式输出：正例/反例/反事实字段不影响三态解析。"""
+    raw = ('{"train_present": true, "checks": {"P1": true, "P2": true, "P3": true}, '
+           '"negative_hit": null, "counterfactual": "不能，车体覆盖轨道带", '
+           '"quote": "灰白色车体横跨轨道", "confidence": "high"}')
+    ivs = [_interval()]
+    out = adjudicate_intervals(ivs, video_path=video, fps=8.0,
+                               model_fn=lambda b64, p: Res(raw))
+    assert ivs[0]["confirmed"] is True and ivs[0]["verdict_how"] == "json"
+    assert out["calls"] == 1
+
+
+def test_explicit_null_is_unreviewed_not_parse_error(video):
+    """模型主动判“证据不足”必须与“解析失败”分开记（宪法 V）。"""
+    ivs = [_interval()]
+    out = adjudicate_intervals(
+        ivs, video_path=video, fps=8.0,
+        model_fn=lambda b64, p: Res('{"train_present": null, "negative_hit": "N4"}'))
+    assert ivs[0]["confirmed"] is None
+    assert ivs[0]["verdict_how"] == "insufficient_evidence"
+    assert any("证据不足" in n for n in out["notes"])
+    assert not any("无法解析" in n for n in out["notes"])
+
+
+def test_bare_token_gate_is_accepted(video):
+    """闸门档回退：模型只回一个 true/false 也算有效裁决。"""
+    seq = [Res("false"), Res(" true ")]
+    ivs = [_interval(), _interval(start=10.0, end=14.0, peak_t=12.0, peak_frame_idx=8)]
+    adjudicate_intervals(ivs, video_path=video, fps=8.0,
+                         model_fn=lambda b64, p: seq.pop(0))
+    assert ivs[0]["confirmed"] is False and ivs[0]["verdict_how"] == "bare"
+    assert ivs[1]["confirmed"] is True
+
+
 def test_summarize_bilingual(video):
     ivs = [_interval(confirmed=True), _interval(start=10.0, end=14.0, confirmed=False)]
     zh = summarize(ivs, "zh")

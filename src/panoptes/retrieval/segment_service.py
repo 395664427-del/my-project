@@ -277,7 +277,7 @@ def build_index(db: Database, settings, *, tenant_id: str, user_id: str,
             if dry_run:
                 return {"video_id": video_id, "status": "dry_run",
                         "segments": len(found), "version": version,
-                        "preview": [segment.as_dict(index=i)
+                        "preview": [segment.as_dict(index=i, video_id=video_id)
                                     for i, segment in enumerate(found[:50])],
                         "duration_s": duration, "scanned": len(scores)}
             if rebuild:
@@ -290,7 +290,7 @@ def build_index(db: Database, settings, *, tenant_id: str, user_id: str,
             _clear_progress(db, tenant_id, user_id, video_id, version)
             payload = []
             for index, segment in enumerate(found):
-                item = segment.as_dict(index=index)
+                item = segment.as_dict(index=index, video_id=video_id)
                 item["keyframe_count"] = 0
                 payload.append(item)
             segment_repo.create_segments(

@@ -167,7 +167,9 @@ def patch(db: Database, tenant_id: str, user_id: str, run_id: str, **fields) -> 
     if not record:
         return None
     updated = {**record, **fields}
-    status = str((updated.get("plan") or {}).get("status") or updated.get("status") or "completed")
+    # 显式传入的 status 优先：否则 plan.status 为 running 时会把终态又写回 running。
+    status = str(fields.get("status") or (updated.get("plan") or {}).get("status")
+                 or updated.get("status") or "completed")
     # task_id 是独立列：`latest_for_task` 按列查询，只写 record_json 会让
     # “报告页按 task 找 Agent 运行”永远 404。
     with db.tx() as cur:
@@ -231,7 +233,10 @@ def sync_task_status(db: Database, *, tenant_id: str, user_id: str, task_id: str
             if str(step.get("status") or "pending") not in _STEP_TERMINAL:
                 step["status"] = step_state
             steps.append(step)
-        patch(db, tenant_id, user_id, str(row["run_id"]), plan=plan, steps=steps)
+        # 顶层 status 也要落到终态：不写的话记录会永远显示 running，
+        # 而 plan.status 已是 completed——前端两个字段各说各话（2026-11-01 实测）。
+        patch(db, tenant_id, user_id, str(row["run_id"]), status=target,
+              plan=plan, steps=steps)
         changed += 1
     return changed
 

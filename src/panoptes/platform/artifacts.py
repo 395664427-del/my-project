@@ -138,7 +138,15 @@ ARTIFACTS = (
 )
 
 #: 任务结束后同步到对象存储的白名单（帧单独按 `frames/` 前缀收集）
-SYNC_ARTIFACTS = ARTIFACTS
+#: 016 并行分析产物在 `superpod/` 子目录；只列白名单文件，不递归整棵树。
+SUPERPOD_ARTIFACTS = (
+    "superpod/plan.json", "superpod/summary.json", "superpod/coverage.json",
+    "superpod/costs.json", "superpod/claims.json", "superpod/detections.json",
+    "superpod/coordinator.json", "superpod/capability_gap.json",
+    "superpod/tasks.jsonl", "superpod/results.jsonl", "superpod/events.jsonl",
+    "superpod/conflicts.jsonl", "superpod/tiles.jsonl",
+)
+SYNC_ARTIFACTS = ARTIFACTS + SUPERPOD_ARTIFACTS
 
 #: 报告语言列表：只认实际存在的文件，不按"应该有什么"编造
 REPORT_LANGS = ("zh", "en")
@@ -182,8 +190,7 @@ def build_manifest(run_dir: Path | None, *, tenant_id: str, user_id: str,
     prefix = task_prefix(tenant_id, user_id, task_id)
     manifest: dict[str, dict] = {}
     for name, path in artifacts_on_disk(run_dir):
-        key = f"{prefix}/{name}" if name.startswith("frames/") else \
-            f"{prefix}/{safe_name(name)}"
+        key = f"{prefix}/{name}" if ("/" in name) else f"{prefix}/{safe_name(name)}"
         try:
             data = path.read_bytes()
         except OSError:

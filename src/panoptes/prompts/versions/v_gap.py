@@ -56,4 +56,5 @@ TEMPLATE = PromptTemplate(
     purpose="P2 聚焦审问：间距变化型判据，检出低速接触/贴靠；含重叠≠接触条款",
     body=_BODY,
     structured=True,
+    tier="verdict",
 )

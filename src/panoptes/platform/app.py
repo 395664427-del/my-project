@@ -42,6 +42,7 @@ from ..retrieval.models import SearchRequest
 from . import (artifacts, conversations, health as health_mod,
                idempotency, modelconfig, repo, security, vault)
 from .agent_api import mount_agent_api
+from .playbooks_api import mount_playbooks_api
 from .config import PlatformSettings, get_settings
 from .db import Database, now_iso
 from .events import RunEventBus
@@ -49,10 +50,19 @@ from .media import range_response, storage_range_response
 from .messages import audit as messages_audit
 from .messages import negotiate_lang, t_error, t_notice
 from .secrets import SecretBox, SecretBoxError, mask
-from .storage import StorageError, make_storage, safe_name, video_key
+from .storage import StorageError, image_key, make_storage, safe_name, video_key
+from . import superpod as superpod_index
 from .tasks import TaskRunner, recover_on_start
 
 VERSION = "1.0.0"
+
+#: 016 平台图像入口允许的栅格格式。只接受 Pillow 能解码、且 `geo/raster.py`
+#: 能读出尺寸的格式；COG/多波段不做重投影，只按原图切片。
+IMAGE_CONTENT_TYPES = {
+    ".tif": "image/tiff", ".tiff": "image/tiff",
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".webp": "image/webp", ".bmp": "image/bmp",
+}
 
 #: 状态变更请求必须带的头（防"简单表单"式 CSRF；同源前端在 api.js 里统一带）
 CSRF_HEADER = "x-panoptes-client"
@@ -179,7 +189,8 @@ class SafeStaticFiles(StaticFiles):
 
     ALLOWED_SUFFIXES = {
         ".html", ".css", ".js", ".map", ".json", ".png", ".jpg", ".jpeg", ".webp",
-        ".gif", ".svg", ".ico", ".mp4", ".webm", ".woff", ".woff2", ".ttf", ".txt",
+        ".gif", ".svg", ".ico", ".mp4", ".webm", ".glb", ".gltf", ".bin",
+        ".mp3", ".wav", ".woff", ".woff2", ".ttf", ".txt",
     }
     DENIED_PARTS = {"tools", "__pycache__", "server.py", "README.md",
                     "package.json", "package-lock.json", "eslint.config.mjs",
@@ -332,7 +343,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 "Content-Security-Policy",
                 "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
                 "style-src 'self' 'unsafe-inline'; "
-                f"script-src 'self' 'nonce-{nonce}'; connect-src 'self'; "
+                f"script-src 'self' 'nonce-{nonce}'; connect-src 'self' blob: http://127.0.0.1:8901 http://localhost:8901; "
                 "font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
                 "form-action 'self'; object-src 'none'")
         return resp
@@ -717,7 +728,13 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     @app.get("/api/videos")
     async def list_videos(request: Request):
         p = principal_of(request)
-        return lang_response(request, {"videos": [_public_video(v) for v in repo.list_videos(db, p.tenant_id, p.user_id)]}, p)
+        lang = _lang(request, p)
+        media_kind = str(request.query_params.get("media_kind") or "video").strip().lower()
+        if media_kind not in ("video", "image"):
+            raise ApiError("validation_failed", 400, lang, detail="media_kind")
+        videos = repo.list_videos(db, p.tenant_id, p.user_id, media_kind=media_kind)
+        return lang_response(request, {"videos": [_public_video(v) for v in videos],
+                                       "media_kind": media_kind}, p)
 
     @app.post("/api/videos")
     async def upload_video(request: Request, file: UploadFile = File(...)):
@@ -1036,13 +1053,23 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
 
         requested_mode = str(body.get("mode") or "").strip()
         if requested_mode and requested_mode not in ("scan", "analyze", "statistics",
-                                                     "monitoring"):
+                                                     "monitoring", "superpod"):
             raise ApiError("validation_failed", 400, lang,
-                           detail="mode 只支持 scan / analyze / statistics / monitoring")
+                           detail="mode 只支持 scan / analyze / statistics / monitoring / superpod")
+        media_kind = str(video.get("media_kind") or "video").strip().lower()
+        if media_kind not in ("video", "image"):
+            media_kind = "video"
+        if media_kind == "image" and requested_mode != "superpod":
+            raise ApiError(
+                "media_kind_mismatch", 422, lang,
+                detail_zh="该媒体是影像，只能提交并行分析（mode=superpod）",
+                detail_en="This media is a raster image; it can only be submitted as a parallel analysis (mode=superpod)",
+            )
 
         # 014：区域闯入监测必须携带区域定义（FR-012 诚实失败——缺区域不静默兜底）。
         zones_body = body.get("zones")
         task_params = ""
+        superpod_vision = True
         if requested_mode == "monitoring":
             if not isinstance(zones_body, list) or not zones_body:
                 raise ApiError("validation_failed", 422, lang,
@@ -1053,6 +1080,35 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                     raise ApiError("validation_failed", 422, lang,
                                    detail="zones.polygon 需要 ≥3 个顶点")
             task_params = json.dumps({"zones": zones_body}, ensure_ascii=False)
+        elif requested_mode == "superpod":
+            # 016：并行分析参数原样交给引擎（产物里也留一份，便于回看）
+            detector = str(body.get("detector") or "none").strip().lower()
+            if detector not in ("none", "yolox"):
+                raise ApiError("validation_failed", 422, lang, detail="detector")
+            try:
+                detector_conf = float(body.get("detector_conf") or 0.15)
+            except (TypeError, ValueError):
+                raise ApiError("validation_failed", 422, lang, detail="detector_conf")
+            detector_conf = min(1.0, max(0.01, detector_conf))
+            vision = body.get("vision")
+            vision = True if vision is None else bool(vision)
+            superpod_vision = vision
+            task_params = json.dumps({
+                "superpod_mode": ("satellite" if media_kind == "image"
+                                  else str(body.get("superpod_mode") or "scan")),
+                "question": str(body.get("question") or body.get("concern") or "")[:2000],
+                "granularity": ("tile" if media_kind == "image"
+                                else str(body.get("granularity") or "segment")),
+                "budget": body.get("budget") if isinstance(body.get("budget"), dict) else {},
+                "frame_justification": body.get("frame_justification"),
+                "index_manifest": body.get("index_manifest"),
+                "pool_sizes": body.get("pool_sizes"),
+                "media_kind": media_kind,
+                "detector": detector,
+                "detector_conf": detector_conf,
+                "detector_model": str(body.get("detector_model") or ""),
+                "vision": vision,
+            }, ensure_ascii=False)
 
         profile_id = str(body.get("model_profile_id") or "").strip()
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang,
@@ -1078,19 +1134,24 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         # 报告语言跟用户指令走：中文指令 → 中文报告，英文指令 → 英文报告；
         # 没有指令或无法判定时才回退到请求/界面语言。
         task_lang = report_language(concern, str(body.get("lang") or lang))
+        # superpod 与 analyze 共用模型档案；模型缺失时 superpod 仍可跑粗扫（诚实降级），
+        # analyze 必须配置齐全（007 的既有闸门）。图像纯确定性扫描（vision=false）不挂模型档案。
+        models_ready = (mode == "analyze" and resolved.configured) or (
+            mode == "superpod" and resolved.configured and superpod_vision)
         task = repo.create_task(
             db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=video["id"], mode=mode,
             concern=concern, pack=str(body.get("pack")
                                       or ("flow_stats" if mode == "statistics"
                                           else "zone_intrusion" if mode == "monitoring"
+                                          else "generic" if mode == "superpod"
                                           else "traffic")),
             strictness=str(body.get("strictness") or "normal"),
             lang=task_lang,
-            model_source=resolved.source if mode == "analyze" else "none",
-            model_label=resolved.label if mode == "analyze" else "",
-            model_profile_id=(resolved.profile_id if mode == "analyze" else ""),
-            model_fast=(resolved.fast_model if mode == "analyze" else ""),
-            model_strong=(resolved.strong_model if mode == "analyze" else ""),
+            model_source=resolved.source if models_ready else "none",
+            model_label=resolved.label if models_ready else "",
+            model_profile_id=(resolved.profile_id if models_ready else ""),
+            model_fast=(resolved.fast_model if models_ready else ""),
+            model_strong=(resolved.strong_model if models_ready else ""),
             idempotency_key=idem_key, dedupe_hash=(req_hash if idempotent else ""),
             params=task_params,
         )
@@ -1265,6 +1326,430 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         }
         headers = {"Retry-After": "2"} if status in ("queued", "running") else None
         return lang_response(request, payload, p, headers=headers)
+
+    @app.get("/api/superpod/runs")
+    async def superpod_list_runs(request: Request):
+        p = principal_of(request)
+        rows = superpod_index.list_runs(db, p.tenant_id, p.user_id,
+                                        limit=int(request.query_params.get("limit") or 50))
+        return lang_response(request, {"runs": rows}, p)
+
+    @app.post("/api/superpod/images")
+    async def superpod_upload_image(request: Request, file: UploadFile = File(...)):
+        """上传卫星/航拍栅格（016 平台图像入口）。
+
+        与视频上传分开：图像只读尺寸/CRS/仿射元数据，不经过 ffprobe；对象键走
+        `images/` 前缀，`/api/videos` 默认不返回图像，避免被当成视频播放。
+        """
+        p = principal_of(request)
+        lang = _lang(request, p)
+        if not settings.superpod_enabled:
+            raise ApiError("superpod_disabled", 409, lang,
+                           detail="PANOPTES_SUPERPOD 未启用（默认关闭直到 SP1 出口）")
+        name = Path(file.filename or "").name
+        if not name:
+            raise ApiError("upload_missing", 400, lang)
+        suffix = Path(name).suffix.lower()
+        content_type = IMAGE_CONTENT_TYPES.get(suffix)
+        if not content_type:
+            raise ApiError(
+                "unsupported_image", 422, lang,
+                allowed=sorted(IMAGE_CONTENT_TYPES),
+                detail_zh="只接受 GeoTIFF/TIFF/PNG/JPEG/WebP/BMP 栅格",
+                detail_en="Only GeoTIFF/TIFF/PNG/JPEG/WebP/BMP rasters are accepted",
+            )
+        pol_now = modelconfig.policy(db, settings)
+        limit_mb = int(pol_now.get("max_upload_mb", 512))
+
+        tmp_dir = settings.var_dir / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"image_{os.urandom(8).hex()}_{name}"
+        size = 0
+        try:
+            with open(tmp, "wb") as f:
+                while True:
+                    chunk = await file.read(1 << 20)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > limit_mb * 1024 * 1024:
+                        raise ApiError("upload_too_large", 413, lang, limit_mb=limit_mb)
+                    f.write(chunk)
+            if size == 0:
+                raise ApiError("upload_missing", 400, lang)
+
+            from ..geo.raster import RasterError, read_raster
+
+            try:
+                info = await run_in_threadpool(
+                    read_raster, tmp, max_mp=settings.superpod_max_media_mp)
+            except RasterError as exc:
+                code = "upload_too_large" if exc.code == "media_too_large" else "image_unreadable"
+                status = 413 if code == "upload_too_large" else 422
+                raise ApiError(code, status, lang,
+                               detail_zh=exc.detail_zh, detail_en=exc.detail_en) from exc
+            except Exception as exc:  # noqa: BLE001 - 解码库异常不能当“空图”
+                raise ApiError("image_unreadable", 422, lang,
+                               detail=f"{type(exc).__name__}: {exc}"[:200]) from exc
+
+            media_id = security.gen_id("img_")
+            key = image_key(p.tenant_id, p.user_id, media_id, name)
+            try:
+                stored = await run_in_threadpool(
+                    storage.put, key, tmp, content_type=content_type,
+                    scope=(p.tenant_id, p.user_id))
+            except StorageError as exc:
+                raise ApiError("storage_unavailable", 503, lang, detail=exc.code) from exc
+
+            media_meta = {
+                "width": info.width, "height": info.height, "bands": info.bands,
+                "mode": info.mode, "affine": info.affine, "crs": info.crs,
+                "megapixels": info.megapixels,
+                "geo_reference": bool(info.affine and info.crs),
+            }
+            notes = ([
+                f"栅格尺寸 {info.width}×{info.height}px、{info.bands} 波段（{info.megapixels}MP）。",
+                ("已读取仿射与 CRS，目标坐标会换算为地理坐标。"
+                 if media_meta["geo_reference"]
+                 else "未读到完整仿射/CRS：结果只输出父图像素坐标，不可与其它影像比较。"),
+            ] if lang == "zh" else [
+                f"Raster {info.width}×{info.height}px, {info.bands} bands ({info.megapixels}MP).",
+                ("Affine and CRS were read; target coordinates are converted to geographic coordinates."
+                 if media_meta["geo_reference"]
+                 else "Affine/CRS is incomplete: results use parent-pixel coordinates only and are not comparable across images."),
+            ])
+            try:
+                media = repo.create_video(
+                    db, tenant_id=p.tenant_id, user_id=p.user_id, name=name,
+                    rel_path="", video_id=media_id, storage_key=key,
+                    sha256=str(stored.get("sha256") or ""), size_bytes=size,
+                    probe={"duration_s": 0, "fps": 0, "width": info.width,
+                           "height": info.height, "n_frames": 1},
+                    notes=notes, media_kind="image", media_meta=media_meta,
+                )
+            except Exception:
+                try:
+                    storage.delete(key, scope=(p.tenant_id, p.user_id))
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            repo.upsert_storage_object(
+                db, tenant_id=p.tenant_id, user_id=p.user_id, kind="original_image",
+                object_key=key, size_bytes=size, sha256=str(stored.get("sha256") or ""),
+                content_type=content_type, video_id=media_id,
+            )
+            rel = Path("uploads") / p.tenant_id / p.user_id / media_id / safe_name(name)
+            dest = settings.var_dir / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(tmp), str(dest))
+            repo.set_video_path(db, media_id, str(rel))
+            media = repo.get_video(db, p.tenant_id, media_id, p.user_id) or media
+            audit(request, "image_upload", p=p, target=media_id,
+                  detail=f"{name} {size} bytes {info.width}x{info.height} key={key}")
+            return lang_response(request, {"media": _public_video(media), "notes": notes},
+                                 p, status=201)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+
+    @app.post("/api/superpod/runs")
+    async def superpod_create_run(request: Request):
+        """受理并行分析：202 + 计划摘要；引擎在 S2 写精确 plan.json。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        if not settings.superpod_enabled:
+            raise ApiError("superpod_disabled", 409, lang,
+                           detail="PANOPTES_SUPERPOD 未启用（默认关闭直到 SP1 出口）")
+        body = await _json_body(request)
+        media_kind = str(body.get("media_kind") or "video").strip().lower()
+        if media_kind not in ("video", "image"):
+            raise ApiError("validation_failed", 422, lang, detail="media_kind")
+        media_id = str(body.get("video_id") or body.get("media_id") or "").strip()
+        if not media_id:
+            raise ApiError("validation_failed", 422, lang, detail="media_id")
+        media = repo.get_video(db, p.tenant_id, media_id, p.user_id)
+        if not media:
+            raise ApiError("not_found", 404, lang)
+        actual_kind = str(media.get("media_kind") or "video").strip().lower()
+        if actual_kind != media_kind:
+            raise ApiError(
+                "media_kind_mismatch", 422, lang,
+                detail_zh=f"媒体 {media_id} 是 {actual_kind}，与 media_kind={media_kind} 不一致",
+                detail_en=f"Media {media_id} is {actual_kind}, not {media_kind}",
+            )
+
+        detector = str(body.get("detector") or "none").strip().lower()
+        if detector not in ("none", "yolox"):
+            raise ApiError("validation_failed", 422, lang, detail="detector")
+        try:
+            detector_conf = float(body.get("detector_conf") or 0.15)
+        except (TypeError, ValueError):
+            raise ApiError("validation_failed", 422, lang, detail="detector_conf")
+        detector_conf = min(1.0, max(0.01, detector_conf))
+        vision = body.get("vision")
+        vision = True if vision is None else bool(vision)
+        if media_kind == "image" and detector == "none" and not vision:
+            raise ApiError(
+                "capability_gap", 422, lang,
+                detail_zh="影像分析至少需要批量检测器或视觉模型之一；两者都关等于不扫描",
+                detail_en=("Image analysis needs at least a batch detector or the vision model; "
+                           "turning both off would not scan anything"),
+                alternatives=[{"detector": "yolox"}, {"vision": True}],
+            )
+        detector_model = ""
+        if media_kind == "image" and detector == "yolox":
+            detector_model = _yolox_model_path(settings) or ""
+            if not detector_model:
+                raise ApiError(
+                    "capability_gap", 422, lang,
+                    detail_zh="YOLOX 权重不在本机（var/models/yolox_s.onnx）；请先 fetch 权重，或改用视觉模型扫描",
+                    detail_en=("YOLOX weights are missing (var/models/yolox_s.onnx); fetch them first "
+                               "or switch to vision-only scanning"),
+                    alternatives=[{"detector": "none", "vision": True},
+                                  {"command": "scripts/fetch_smallmodel.sh"}],
+                )
+        if media_kind == "image" and vision:
+            resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang,
+                                           fast_default="deepseek-v4.1-flash",
+                                           strong_default="glm-5.3-flash",
+                                           profile_id=str(body.get("model_profile_id") or ""))
+            if not resolved.configured or not resolved.vision_ok:
+                raise ApiError(
+                    "capability_gap", 422, lang,
+                    detail_zh=("视觉复核需要已配置且通过多模态测试的模型档案；"
+                               "也可以关闭视觉、只用批量检测跑确定性扫描"),
+                    detail_en=("Visual review needs a configured model profile that passed the "
+                               "multimodal test; alternatively turn vision off and run a "
+                               "deterministic detector-only scan"),
+                    alternatives=[{"vision": False}, {"configure_model": True}],
+                )
+
+        if media_kind == "image":
+            granularity = "tile"
+            superpod_mode = "satellite"
+            frame_justification = None
+        else:
+            granularity = str(body.get("granularity") or "segment")
+            if granularity not in ("segment", "3s", "1s", "frame"):
+                raise ApiError("validation_failed", 422, lang, detail="granularity")
+            if granularity == "frame" and not isinstance(body.get("frame_justification"), dict):
+                raise ApiError(
+                    "capability_gap", 422, lang,
+                    detail_zh=("帧级分析需要子问题、ROI 与 gap 触发器；缺少时可按 segment 粒度执行，"
+                               "不会拒绝请求"),
+                    detail_en=("Frame-level analysis requires a sub-question, ROI and gap trigger. "
+                               "Without them the run can proceed at segment granularity."),
+                    alternatives=[{"granularity": "segment"}],
+                )
+            superpod_mode = str(body.get("mode") or "scan")
+            frame_justification = body.get("frame_justification")
+        budget_in = body.get("budget") if isinstance(body.get("budget"), dict) else {}
+        budget = {
+            "max_calls": max(1, int(budget_in.get("max_calls") or 240)),
+            "max_input_tokens": (int(budget_in["max_input_tokens"])
+                                 if budget_in.get("max_input_tokens") else None),
+            "max_usd": (float(budget_in["max_usd"]) if budget_in.get("max_usd") is not None else None),
+            "deadline_s": max(1, int(budget_in.get("deadline_s") or 600)),
+        }
+        image_tiles = 0
+        if media_kind == "image":
+            image_tiles = _image_tile_count(media)
+        payload = {
+            "video_id": media_id,
+            "mode": "superpod",
+            "lang": body.get("lang") or "",
+            "concern": str(body.get("question") or "")[:2000],
+            "pack": body.get("pack") or "generic",
+            "model_profile_id": body.get("model_profile_id") or "",
+            "question": str(body.get("question") or "")[:2000],
+            "granularity": granularity,
+            "budget": budget,
+            "superpod_mode": superpod_mode,
+            "frame_justification": frame_justification,
+            "index_manifest": body.get("index_manifest"),
+            "pool_sizes": body.get("pool_sizes"),
+            "detector": detector,
+            "detector_conf": detector_conf,
+            "detector_model": detector_model,
+            "vision": vision,
+        }
+        task, video, meta = _submit_task_core(request, p, payload, lang)
+        run = superpod_index.ensure_run(db, settings, task)
+        run_id = run["run_id"]
+        summary = superpod_index.read_artifact(settings, task["id"], "summary.json") or {}
+        if media_kind == "image":
+            estimate_calls = (min(image_tiles, budget["max_calls"])
+                              if vision and detector == "none" else 0)
+        else:
+            estimate_calls = 0 if payload["superpod_mode"] == "scan" else min(
+                3, budget["max_calls"])
+        possible = (["detector_unverified", "unavailable"] if media_kind == "image"
+                    else ["downgraded_fps", "skipped_l2", "skipped_l3"])
+        payload_out = {
+            "run_id": run_id, "task_id": task["id"], "status": run.get("status") or "queued",
+            "mode": payload["superpod_mode"], "granularity": granularity,
+            "media_kind": media_kind, "media_id": media_id,
+            "detector": detector, "vision": vision,
+            "pools": {
+                "perception_workers": settings.superpod_perception_workers or None,
+                "vision_workers": settings.superpod_vision_workers,
+                "detail_zh": "0/缺省 = min(8, cpu)；队列 2× 池大小",
+                "detail_en": "0/default = min(8, cpu); queue is 2× pool size",
+            },
+            "estimated": {
+                "calls": estimate_calls,
+                "input_tokens": estimate_calls * 12 * 250,
+                "usd": None,
+                "wall_s": None,
+                "tiles": image_tiles or None,
+                "coverage_pct": (100.0 if media_kind == "image"
+                                 else 100.0 if payload["superpod_mode"] == "scan" else None),
+                "note_zh": ("受理预估；tile 数与精确成本在引擎 S2 写入 plan.json"
+                            if media_kind == "image" else
+                            "受理预估；精确计划与成本在引擎 S2 写入 plan.json"),
+                "note_en": ("Admission estimate only; the tile count and exact cost are written "
+                            "to plan.json at S2" if media_kind == "image" else
+                            "Admission estimate only; the exact plan/cost is written to plan.json at S2"),
+            },
+            "possible_degradations": possible,
+            "replayed": bool(meta.get("replayed")),
+            "plan": summary.get("plan_hash"),
+        }
+        audit(request, "superpod_run_create", p=p, target=run_id,
+              detail=(f"task={task['id']} media={media_kind} mode={payload['superpod_mode']} "
+                      f"granularity={granularity} detector={detector} vision={vision}"))
+        return lang_response(request, payload_out, p, status=202)
+
+    def _superpod_run_or_404(p, run_id: str, lang: str) -> dict:
+        run = superpod_index.get_run(db, p.tenant_id, p.user_id, run_id)
+        if not run:
+            raise ApiError("not_found", 404, lang)
+        return run
+
+    @app.get("/api/superpod/runs/{run_id}")
+    async def superpod_run_detail(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        run = _superpod_run_or_404(p, run_id, lang)
+        task = repo.get_task(db, p.tenant_id, superpod_index.task_id_for_run(run_id), p.user_id)
+        summary = superpod_index.read_artifact(settings, superpod_index.task_id_for_run(run_id), "summary.json")
+        task_id = superpod_index.task_id_for_run(run_id)
+        claims = superpod_index.read_artifact(settings, task_id, "claims.json") or {}
+        payload = {
+            "run": run, "summary": summary,
+            "task": {"id": task["id"], "status": task["status"]} if task else None,
+            "claims": claims.get("claims") or [],
+            "conflicts": superpod_index.read_artifact(settings, task_id, "conflicts.jsonl") or [],
+            "detections": superpod_index.read_artifact(settings, task_id, "detections.json"),
+            "tiles": superpod_index.read_artifact(settings, task_id, "tiles.jsonl") or [],
+            "index_stale": superpod_index.index_stale(settings, run),
+        }
+        return lang_response(request, payload, p)
+
+    @app.get("/api/superpod/runs/{run_id}/tasks")
+    async def superpod_run_tasks(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        run = _superpod_run_or_404(p, run_id, lang)
+        rows = superpod_index.read_artifact(settings, superpod_index.task_id_for_run(run_id), "tasks.jsonl") or []
+        limit = max(1, min(200, int(request.query_params.get("limit") or 100)))
+        offset = max(0, int(request.query_params.get("offset") or 0))
+        pool = (superpod_index.read_artifact(settings, superpod_index.task_id_for_run(run_id), "costs.json")
+                or {}).get("pool_metrics") or {}
+        return lang_response(request, {
+            "run_id": run["run_id"], "total": len(rows), "offset": offset,
+            "tasks": rows[offset:offset + limit], "pool": pool,
+        }, p)
+
+    @app.get("/api/superpod/runs/{run_id}/coverage")
+    async def superpod_run_coverage(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        run = _superpod_run_or_404(p, run_id, lang)
+        coverage = superpod_index.read_artifact(settings, superpod_index.task_id_for_run(run_id),
+                                                "coverage.json") or {}
+        group_by = str(request.query_params.get("group_by") or "")
+        if group_by in ("camera", "scope"):
+            key = f"by_{group_by}"
+            return lang_response(request, {"run_id": run["run_id"], key:
+                                           coverage.get(key) or {}}, p)
+        return lang_response(request, {"run_id": run["run_id"], "coverage": coverage}, p)
+
+    @app.get("/api/superpod/runs/{run_id}/baseline")
+    async def superpod_run_baseline(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        run = _superpod_run_or_404(p, run_id, lang)
+        rows = superpod_index.list_baselines(db, run["run_id"])
+        if not rows:
+            raise ApiError(
+                "baseline_missing", 404, lang,
+                detail_zh="尚未登记同预算基线：不能据此宣称加速；请先跑 `panoptes superpod baseline`",
+                detail_en=("No same-budget baseline is registered, so no speed-up may be claimed; "
+                           "run `panoptes superpod baseline` first"),
+                gap_kind="baseline_not_registered",
+            )
+        return lang_response(request, {"run_id": run["run_id"], "baselines": rows}, p)
+
+    @app.post("/api/superpod/runs/{run_id}/cancel")
+    async def superpod_cancel(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        run = _superpod_run_or_404(p, run_id, lang)
+        task_id = superpod_index.task_id_for_run(run_id)
+        task = repo.get_task(db, p.tenant_id, task_id, p.user_id)
+        if not task:
+            raise ApiError("not_found", 404, lang)
+        if task["status"] in ("succeeded", "failed", "canceled"):
+            return lang_response(request, {"ok": True, "status": run.get("status"),
+                                           "note_zh": "运行已结束", "note_en": "Run already finished"},
+                                 p)
+        app.state.runner.request_cancel(task_id)
+        superpod_index.request_cancel(settings, task_id)
+        if task["status"] == "queued":
+            repo.update_task(db, task_id, status="canceled", ended_at=now_iso(),
+                             error="在开始执行前被取消")
+        audit(request, "superpod_cancel", p=p, target=run_id, detail=f"原状态 {task['status']}")
+        return lang_response(request, {"ok": True, "status": "cancelling",
+                                       "note_zh": "已请求取消：停止派发新节点，在飞调用保留并计费",
+                                       "note_en": ("Cancellation requested: no new tasks are dispatched; "
+                                                   "in-flight calls finish and are billed")},
+                             p, status=202)
+
+    @app.get("/api/superpod/capabilities")
+    async def superpod_capabilities(request: Request):
+        p = principal_of(request)
+        from ..agent.superpod.workers.registry import default_registry
+
+        registry = default_registry()
+        model = modelconfig.resolve(db, settings, box, user_id=p.user_id,
+                                    lang=_lang(request, p),
+                                    fast_default="deepseek-v4.1-flash",
+                                    strong_default="glm-5.3-flash")
+        return lang_response(request, superpod_index.capabilities_payload(
+            workers=registry.describe(vision_available=bool(model.configured and model.vision_ok)),
+            batching_supported=False,
+            max_media_mp=settings.superpod_max_media_mp,
+            media={
+                "video": True, "image": True,
+                "formats": sorted(IMAGE_CONTENT_TYPES),
+                "max_media_mp": settings.superpod_max_media_mp,
+                "upload": "/api/superpod/images",
+                "detail_zh": "图像入口已开放：上传栅格后按 tile 扫描；不做重投影",
+                "detail_en": ("Image input is open: upload a raster and scan it tile by tile; "
+                              "no reprojection"),
+            },
+            detectors=[
+                {"id": "none", "available": True,
+                 "detail_zh": "不跑批量检测；开启视觉时由视觉模型抽样扫描 tile",
+                 "detail_en": "No batch detector; with vision on, the vision model samples tiles"},
+                {"id": "yolox", "available": bool(_yolox_model_path(settings)),
+                 "model_id": "yolox_s_coco", "domain_match": False,
+                 "detail_zh": ("COCO 街景模型；只用于链路验证，命中不等于卫星目标，"
+                               "结果会标 detector_unverified"),
+                 "detail_en": ("COCO street-scene model; pipeline validation only. Hits are not "
+                               "satellite targets and runs are marked detector_unverified")},
+            ]), p)
 
     @app.get("/api/usage")
     async def usage(request: Request):
@@ -1751,6 +2236,35 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         except RetrievalError as exc:
             raise ApiError(exc.code, exc.status, lang, detail=exc.detail) from exc
         return lang_response(request, result, p)
+
+    # =======================================================================
+    # 029 客户版能力目录（只读、按部署形态过滤）
+    # =======================================================================
+    @app.get("/api/capabilities/catalog")
+    async def capabilities_catalog(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        deployment = str(request.query_params.get("deployment") or "central").strip().lower()
+        if deployment not in ("central", "edge"):
+            raise ApiError("validation_failed", 400, lang, detail="deployment")
+        from ..capabilities.catalog import build_catalog
+        from ..capabilities.registry import build_registry
+
+        catalog = build_catalog(build_registry(settings), deployment=deployment)
+        return lang_response(request, catalog, p)
+
+    @app.get("/api/capabilities/coverage")
+    async def capabilities_coverage(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        deployment = str(request.query_params.get("deployment") or "central").strip().lower()
+        if deployment not in ("central", "edge"):
+            raise ApiError("validation_failed", 400, lang, detail="deployment")
+        from ..capabilities.catalog import coverage
+        from ..capabilities.registry import build_registry
+
+        return lang_response(request, coverage(build_registry(settings),
+                                              deployment=deployment), p)
 
     @app.get("/api/index/status")
     async def index_status(request: Request):
@@ -2697,6 +3211,12 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         submit_task=_submit_task_core, run_in_threadpool=run_in_threadpool,
     )
 
+    # 030 场景 Playbook（读接口 / validate / dry-run；写接口未实现）
+    mount_playbooks_api(
+        app, settings=settings, db=db, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
+    )
+
     # =======================================================================
     # 静态站点（前台）
     # =======================================================================
@@ -2750,6 +3270,15 @@ def _error_response(exc: ApiError, request_id: str, detail: str = "") -> JSONRes
     }
     if detail:
         payload["error"]["detail"] = redact(detail)[:400]
+    public = {key: value for key, value in exc.details.items()
+              if key not in ("retry_after", "detail", "detail_zh", "detail_en")}
+    if public:
+        # 结构化缺口（capability_gap 的 alternatives 等）必须可读，不能只剩一句文案。
+        payload["error"]["details"] = public
+    if exc.details.get("detail_zh"):
+        payload["error"]["detail_zh"] = redact(str(exc.details["detail_zh"]))[:600]
+    if exc.details.get("detail_en"):
+        payload["error"]["detail_en"] = redact(str(exc.details["detail_en"]))[:600]
     headers = {"X-Request-Id": request_id}
     if exc.details.get("retry_after"):
         headers["Retry-After"] = str(int(exc.details["retry_after"]))
@@ -2863,7 +3392,43 @@ def _public_key(row: dict) -> dict:
              "rate_limit_per_min")}
 
 
+def _yolox_model_path(settings: PlatformSettings) -> str:
+    """可用的 YOLOX 权重（绝对路径）；没有就返回空串，让受理端给出具体缺口。
+
+    只检查平台可见的 `var/models` 与仓库内路径；实际推理在引擎子进程，路径以绝对
+    路径传入，避免 `PANOPTES_VAR_DIR` 未透传时引擎找不到权重。
+    """
+    for candidate in (settings.var_dir / "models" / "yolox_s.onnx",
+                      settings.repo_root / "var" / "models" / "yolox_s.onnx"):
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
+def _image_tile_count(media: dict) -> int:
+    """按引擎同一套 tile 参数估算切片数（不读文件，只用已登记的尺寸）。"""
+    try:
+        width = int(media.get("width") or 0)
+        height = int(media.get("height") or 0)
+        if width <= 0 or height <= 0:
+            return 0
+        from ..agent.superpod.sat import SAT_OVERLAP_RATIO, SAT_TILE
+        from ..geo.tiling import tile_grid
+
+        return len(tile_grid(width, height, tile_size=SAT_TILE,
+                             overlap_ratio=SAT_OVERLAP_RATIO))
+    except Exception:  # noqa: BLE001 - 估算失败不能阻断受理
+        return 0
+
+
 def _public_video(video: dict) -> dict:
+    media_meta = video.get("media_meta")
+    if media_meta is None:
+        raw = video.get("media_meta_json") or "{}"
+        try:
+            media_meta = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        except ValueError:
+            media_meta = {}
     return {
         "id": video.get("id"), "name": video.get("name"), "size_bytes": video.get("size_bytes"),
         "duration_s": video.get("duration_s"), "fps": video.get("fps"),
@@ -2872,6 +3437,8 @@ def _public_video(video: dict) -> dict:
         "task_count": video.get("task_count", 0), "notes": video.get("notes", []),
         "camera_id": video.get("camera_id", ""), "site_id": video.get("site_id", ""),
         "capture_time": video.get("capture_time", ""), "timezone": video.get("timezone", ""),
+        "media_kind": video.get("media_kind") or "video",
+        "media_meta": media_meta if isinstance(media_meta, dict) else {},
         "deleted": bool(video.get("deleted_at")),
     }
 

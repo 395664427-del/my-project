@@ -189,6 +189,101 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         tier="L2",
         idempotent=False,
     ),
+    "detect_window": ToolSpec(
+        name="detect_window",
+        description=(
+            "Run the local YOLOX detector on up to 6 frames of ONE time window of the attached "
+            "video and return labels, counts, confidence and pixel boxes per frame. Deterministic "
+            "and zero-token. Use before zoom/measure when the user asks what objects are in a "
+            "window or how many. Args: start_s, end_s, video_id (optional)."
+        ),
+        boundary=(
+            "COCO 6-class fallback detector only (person, bicycle, car, motorcycle, bus, truck); "
+            "vans/e-bikes/riders/fallen people are not distinguishable. Pixel boxes are not "
+            "calibrated measurements and are not an event conclusion. Read-only and scoped to "
+            "the current user's video."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P2",
+        tier="L1",
+        idempotent=True,
+    ),
+    "measure_gap_window": ToolSpec(
+        name="measure_gap_window",
+        description=(
+            "Compute the minimum pixel bounding-box gap between detected objects in ONE time "
+            "window (up to 8 frames). Returns min gap in pixels, time, pair labels and method. "
+            "Use for 'how close are they' questions; it is a geometry heuristic, not a calibrated "
+            "L4 measurement."
+        ),
+        boundary=(
+            "Pixel gap only; no calibration, no identity, no fault. Occlusion/overlapping boxes "
+            "can produce a zero gap without physical contact. Never present it as a confirmed "
+            "collision. Read-only, current user's video only."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P2",
+        tier="L1",
+        idempotent=True,
+    ),
+    "read_frame_text": ToolSpec(
+        name="read_frame_text",
+        description=(
+            "Read visible text (OCR) from ONE frame of the attached video at a given second. "
+            "Args: t_s, video_id (optional). Use for signs, plates, timestamps or labels."
+        ),
+        boundary=(
+            "One frame only; returns what the model can see, not a guarantee of all text. "
+            "If vision is unavailable, returns an explicit unavailable error. Read-only."
+        ),
+        cost=MODEL,
+        stage="P2",
+        tier="L2",
+        idempotent=False,
+    ),
+    "probe_scene": ToolSpec(
+        name="probe_scene",
+        description=(
+            "Detect the scene type of the video attached to this conversation (road traffic / "
+            "rail transit / indoor public / other) and return which scenario packs fit it. "
+            "Use before choosing an analysis pack or when the user asks what kind of place this is. "
+            "Returns the detector evidence and a fit list; it is read-only and does not start a task."
+        ),
+        boundary=(
+            "Read-only. Uses 2-3 frames and caches the result in videos.media_meta_json. "
+            "A failed/unknown probe is reported as unknown and must not be treated as "
+            "'pack does not fit'. It never starts or confirms a task."
+        ),
+        cost=MODEL,
+        stage="P0",
+        tier="L2",
+        idempotent=True,
+    ),
+    "inspect_video_window": ToolSpec(
+        name="inspect_video_window",
+        description=(
+            "Look at ONE time window of the video attached to this conversation with a "
+            "deterministic evidence tool and return a visual observation of that window. "
+            "Tools: scan (coarse uniform pass; use when you do not know where/when), dense_frames "
+            "(fast action / contact; 4-12 fps), zoom (small detail; cropped and upscaled), "
+            "motion_map (where motion happens; zero model calls), posture (bbox-geometry "
+            "fall heuristic; NOT keypoints). Use it when the question is about what happened at a "
+            "specific second, a fast action, a small detail, or 'look closer'. Call it again "
+            "with another tool only if the first look was inconclusive (max 3 calls per turn). "
+            "Args: tool, start_s, end_s, question."
+        ),
+        boundary=(
+            "Read-only and scoped to tenant_id + user_id; the model cannot pass a path or "
+            "another user's video. Observes only the requested window (coverage=window_only) "
+            "and never turns one window into a whole-video conclusion. Not available without "
+            "an attached owned video or a vision-capable model profile. At most 3 calls per "
+            "turn and 12 frames per call; further calls return budget_exceeded."
+        ),
+        cost=MODEL,
+        stage="P5",
+        tier="L2",
+        idempotent=False,
+    ),
     # -- 011 统一 Agent 核心（意图/计划/证据/能力/Recipe）------------------
     "classify_intent": ToolSpec(
         name="classify_intent",
@@ -455,6 +550,11 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "web_fetch",
         "list_my_capabilities",
         "inspect_evidence_frame",
+        "inspect_video_window",
+        "probe_scene",
+        "detect_window",
+        "measure_gap_window",
+        "read_frame_text",
     ),
     "opsis": ("get_pack_policy", "get_budget_state", "get_l0_signals",
               "get_p2_evidence"),

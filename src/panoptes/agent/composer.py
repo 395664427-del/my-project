@@ -17,29 +17,50 @@ from ..platform.security import gen_id
 
 def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
              observed_frames: list[str] | None = None,
+             observed_windows: list[dict] | None = None,
              searched_scope: dict | None = None,
              not_analyzed: list[str] | None = None,
              recipe: str = "") -> dict:
-    """证据覆盖声明；A0 必须 0 帧且明确“未查看视频”。"""
+    """证据覆盖声明；A0 必须 0 帧且明确“未查看视频”。
+
+    `observed_windows`（025）：ReAct 取证环按"秒"看窗口，没有逐帧文件名；
+    仍必须声明看的是哪几段，不能因为拿不到文件名就退回"看了 0 帧"。
+    """
+    windows = list(observed_windows or [])
     return {
         "level": level,
         "scope": scope or {},
         "watched_frames": 0 if level == "A0" else max(0, int(watched_frames or 0)),
         "observed_frames": list(observed_frames or []),
+        "observed_windows": windows,
         "searched_scope": searched_scope if level in ("A1", "A4") else None,
         "recipe": recipe,
         "not_analyzed": list(not_analyzed or []),
-        "statement": _coverage_statement(level, watched_frames, observed_frames or [], not_analyzed or []),
+        "statement": _coverage_statement(level, watched_frames, observed_frames or [],
+                                         not_analyzed or [], windows),
     }
 
 
-def _coverage_statement(level: str, watched: int, frames: list[str], missing: list[str]) -> dict:
+def _coverage_statement(level: str, watched: int, frames: list[str], missing: list[str],
+                        windows: list[dict] | None = None) -> dict:
     if level == "A0":
         return {"zh": "本次没有查看视频画面。", "en": "No video frames were viewed for this answer."}
     if level == "A1":
         return {"zh": "本次只检索已有视频/产物，没有重新分析视频。",
                 "en": "This answer retrieved existing videos/artifacts; no new video analysis was run."}
     if level == "A2":
+        if windows:
+            spans = "、".join(
+                f"{float(w.get('start_s') or 0):.1f}–{float(w.get('end_s') or 0):.1f}s"
+                for w in windows[:6])
+            spans_en = ", ".join(
+                f"{float(w.get('start_s') or 0):.1f}-{float(w.get('end_s') or 0):.1f}s"
+                for w in windows[:6])
+            return {
+                "zh": f"本次只观察了 {len(windows)} 个窗口（{spans}），未看完整视频。",
+                "en": f"Only {len(windows)} window(s) were observed ({spans_en}); "
+                      "the full video was not watched.",
+            }
         # 只显示文件名，不把服务器绝对路径带进回答/审计界面。
         names = "、".join(Path(f).name for f in frames[:6] if f) or "—"
         names_en = ", ".join(Path(f).name for f in frames[:6] if f) or "—"
@@ -95,9 +116,9 @@ def answer_from_observations(observations: list[Observation], *, level: str,
         o.content.summary.zh for o in observations if o.content.summary.zh))
     texts_en = list(dict.fromkeys(
         o.content.summary.en for o in observations if o.content.summary.en))
-    zh = notes_zh or ("观察到：" + "；".join(texts_zh) if texts_zh else "没有可引用的画面观察。")
-    en = notes_en or ("Observed: " + "; ".join(texts_en) if texts_en else
-                      "No citable frame observation.")
+    # 模型现在按「结论 → 时间线 → 风险」自己成文，再加"观察到："前缀会变成"观察到：1) 结论…"这种病句。
+    zh = notes_zh or ("\n".join(texts_zh) if texts_zh else "没有可引用的画面观察。")
+    en = notes_en or ("\n".join(texts_en) if texts_en else "No citable frame observation.")
     return compose_answer(
         level=level, zh=zh, en=en,
         evidence_coverage=coverage(level=level, scope=scope, watched_frames=len(frames),

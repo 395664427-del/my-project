@@ -44,6 +44,9 @@ SCAN_STAGE_KEYS = {"P0", "L0"}
 FLOW_STAGE_ORDER: dict[str, tuple[str, ...]] = {
     "statistics": ("scan", "ledger", "crops", "report", "hud"),
     "monitoring": ("scan", "ledger", "crops", "report", "hud"),
+    # 016 并行分析：L0 免费信号 → 片段粗扫 → 窗口细看 → 帧级验证 → 合并 → 报告。
+    # 前端只读这张表，不复制一份（FR-059）。
+    "superpod": ("l0", "scan", "focus", "verify", "merge", "report"),
 }
 
 

@@ -127,6 +127,83 @@ class LLMVisionAdapter:
             error=str(result.error or ""))
 
 
+    def plan_tools(self, *, question: str, scene: str, duration: float,
+                   detail_wanted: bool, evidence: str = "",
+                   memory_note: str = "") -> dict | None:
+        """TAO 的 Think：让模型按提示词/场景/复杂度选工具；失败返回 None（上层回退启发式）。"""
+        from .. import plan_tools
+
+        try:
+            result = self._client().call_text(
+                [{"role": "system", "content": plan_tools._SYSTEM},
+                 {"role": "user", "content": plan_tools.build_prompt(
+                     question, scene=scene, duration=duration,
+                     detail_wanted=detail_wanted,
+                     evidence=evidence, memory_note=memory_note)}],
+                model=self.model, max_tokens=400, timeout=30.0)
+        except Exception:  # noqa: BLE001 - 规划失败不是错误，回退即可
+            return None
+        if not getattr(result, "ok", False):
+            return None
+        plan = plan_tools.parse_plan(str(getattr(result, "text", "") or ""), duration)
+        return plan.as_dict() if plan else None
+
+    def tool_evidence(self, *, video_id: str, t_start: float, t_end: float,
+                      kind: str = "zoom", max_frames: int = 10,
+                      scene: str = "", honor_window: bool = False):
+        """取证工具（022/026）：场景过滤 + 窗口钳制 + 计划窗口优先。
+
+        - `honor_window=True` 且计划给了明确窗口时，先看计划区间，不再擅自回到运动峰值；
+        - 计划没给窗口（0..duration）时，沿用"先找峰值再回去看"；
+        - `scan` 永远是均匀粗看，不定位峰值。
+        """
+        from .. import eyes, eyes_tools
+
+        if self.video_path is None or not Path(self.video_path).is_file():
+            return eyes.Evidence(tool=kind, unavailable="media_missing")
+        duration = float((self.video or {}).get("duration_s") or 0.0)
+        policy = eyes_tools.scene_policy(scene or "unknown")
+        if kind not in policy.tools:
+            # 场景不允许这个工具：退到场景优先工具，而不是硬跑。
+            kind = policy.prefer if policy.prefer in policy.tools else "scan"
+        start, end, _note = eyes_tools.clamp_window(
+            duration or max(float(t_end), 1.0), t_start, t_end, policy)
+        planned = honor_window and (end - start) > 0.0 and (
+            duration <= 0 or (end - start) < duration * 0.9)
+        if kind == "scan":
+            return eyes.run(self.video_path, eyes.Doubt(
+                kind="scan", t_start=start, t_end=end or duration))
+        if planned:
+            kind_map = {"zoom": "small_object", "dense_frames": "fast",
+                        "motion_map": "motion", "posture": "posture"}
+            ev = eyes.run(self.video_path, eyes.Doubt(
+                kind=kind_map.get(kind, "small_object"),
+                t_start=start, t_end=end or duration,
+                note=f"计划窗口 {start:.1f}-{end:.1f}s"))
+            ev.meta = {**(ev.meta or {}), "window_mode": "planned",
+                       "planned": [round(start, 2), round(end, 2)]}
+            return ev
+        probe = eyes.run(self.video_path, eyes.Doubt(
+            kind="motion", t_start=start, t_end=end or duration))
+        peak = None
+        if probe.meta and probe.meta.get("peak_t") is not None:
+            peak = float(probe.meta["peak_t"])
+        if kind == "motion_map" or peak is None:
+            probe.meta = {**(probe.meta or {}), "window_mode": "peak"}
+            return probe
+        if kind == "dense_frames":
+            lo = max(0.0, peak - 1.5)
+            hi = min(float(end) or peak + 1.5, peak + 1.5)
+            return eyes.run(self.video_path,
+                            eyes.Doubt(kind="fast", t_start=lo, t_end=hi,
+                                       note=f"峰值 {peak:.2f}s 逐帧"))
+        lo = max(0.0, peak - 2.0)
+        hi = min(float(end) or peak + 2.0, peak + 2.0)
+        return eyes.run(self.video_path,
+                        eyes.Doubt(kind="small_object", t_start=lo, t_end=hi,
+                                   bbox=None, note=f"回归运动峰值 {peak:.2f}s"))
+
+
 class EvidenceMemoryAdapter:
     """记忆读写；所有查询带 tenant+user。"""
 

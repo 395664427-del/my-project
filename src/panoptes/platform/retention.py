@@ -115,3 +115,36 @@ def apply(db: Database, storage, *, tenant_id: str | None = None, now: str | Non
         repo.soft_delete_video(db, video["tenant_id"], video["id"])
     result.update({"dry_run": False, "removed_objects": removed_objects, "errors": errors})
     return result
+
+
+def purge_superpod_crops(settings, task_id: str, *, dry_run: bool = True) -> dict:
+    """清理并行分析的裁片/tile 图片，保留 JSON/JSONL 事实源（FR-058）。
+
+    `superpod/artifacts/` 只放派生产物（概览图、裁片、tile），删掉不影响回放；
+    `summary.json`/`results.jsonl` 等仍在，引用会变成失效地址并如实报错（不静默）。
+    """
+    root = settings.runs_dir / task_id / "superpod" / "artifacts"
+    removed, kept, total_bytes = 0, 0, 0
+    if root.is_dir():
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            if dry_run:
+                removed += 1
+                total_bytes += size
+                continue
+            try:
+                path.unlink()
+                removed += 1
+                total_bytes += size
+            except OSError:
+                kept += 1
+    return {"task_id": task_id, "dry_run": dry_run, "removed_files": removed,
+            "failed_files": kept, "bytes": total_bytes,
+            "kept": "summary.json/results.jsonl 等事实源不在此目录"} if dry_run else {
+        "task_id": task_id, "dry_run": False, "removed_files": removed,
+        "failed_files": kept, "bytes": total_bytes}

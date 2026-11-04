@@ -44,4 +44,5 @@ TEMPLATE = PromptTemplate(
     purpose="P4 后复核：对测量曲线做独立性定性，显式回答是否与测量一致",
     body=_BODY,
     structured=True,
+    tier="verdict",
 )

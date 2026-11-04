@@ -59,6 +59,8 @@ class SweepResult:
     second_pass_skipped: str = ""
     spike_audit: dict = field(default_factory=dict)
     """L0 强突变覆盖率审计（覆盖前/修复后），写进 run_log 供回溯。"""
+    cut_points: list[float] = field(default_factory=list)
+    """疑似转场/拼接点（秒）：只用于切窗与排除候选，不当成事件证据。"""
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -115,6 +117,83 @@ def run_l0(
     return result, time.time() - t0
 
 
+#: 初筛"可疑"线索词：模型判无异常、但动态描述里出现这些词，说明它其实看见了
+#: 接触/逼近/急停/遮挡——人看监控会"拿不准就停一下再看"，而不是当成没事。
+SUSPICION_TERMS: tuple[str, ...] = (
+    "接触", "相撞", "碰撞", "撞", "贴近", "逼近", "间隙", "贴合", "咬合",
+    "急刹", "紧急制动", "突然减速", "骤然", "异常停", "停住", "横穿", "侵入",
+    "遮挡", "覆盖", "花屏", "飞脱", "脱落", "侧翻", "翻车", "倒地", "摔倒",
+    "贴身", "擦碰", "刮蹭", "剐蹭", "失控", "偏移", "压线", "逆行",
+)
+
+#: 转场/拼接判定：帧差绝对下限（0–255 灰度差）。正常运动通常 < 15。
+CUT_MIN_STRENGTH = 20.0
+#: 转场判定：全片逐帧帧差 p99 的倍数（本片内自适应，避免不同素材阈值漂移）。
+CUT_P99_FACTOR = 1.1
+
+
+def _signal_values(l0: FreeSignalResult) -> list[float]:
+    """逐帧值；长视频会被降采样成包络，此时用包络的 max 近似分位数。"""
+    values: list[float] = []
+    for series in getattr(l0, "series", None) or []:
+        raw = list(getattr(series, "values", None) or [])
+        if raw:
+            values.extend(float(v) for v in raw if v is not None)
+            continue
+        envelope = getattr(series, "envelope", None)
+        maxima = (envelope.get("max") if isinstance(envelope, dict)
+                  else getattr(envelope, "max", None)) if envelope else None
+        values.extend(float(v) for v in (maxima or []) if v is not None)
+    return values
+
+
+def detect_cut_points(l0: FreeSignalResult, *, floor: float = CUT_MIN_STRENGTH,
+                      factor: float = CUT_P99_FACTOR) -> list[float]:
+    """从 L0 突变里判"疑似转场/拼接点"：强度远超本片 99 分位的孤立巨变。
+
+    为什么需要：剪辑/拼接过的视频里，切镜的帧差远大于任何真实运动
+    （2026-11-02 实测 455s 拼接片：转场 z=30–43，正常运动 z=2–11）。
+    不处理时 P1 会把切镜当强突变补候选，P2 看到两个场景就报"接触"。
+    输出只是**疑似**，报告里必须写明依据，不得当成事实。
+    """
+    spikes = list(getattr(l0, "spikes", None) or [])
+    if not spikes:
+        return []
+    values = sorted(_signal_values(l0))
+    p99 = values[min(len(values) - 1, int(len(values) * 0.99))] if values else 0.0
+    threshold = max(float(floor), float(p99) * float(factor))
+    return sorted(float(s.t_s) for s in spikes
+                  if float(getattr(s, "strength", 0.0) or 0.0) >= threshold)
+
+
+def _split_at_cuts(start: float, duration: float, cut_ts: list[float], *,
+                   margin: float = 0.3,
+                   min_part: float = 0.8) -> list[tuple[float, float]]:
+    """把跨转场的窗口在转场处切开：一次模型调用只看一个场景。
+
+    切不开（转场贴着窗口边）时返回原窗口——宁可看一次混合画面，也不能漏窗。
+    """
+    inside = [c for c in cut_ts
+              if start + margin < c < start + duration - margin]
+    if not inside:
+        return [(max(0.0, float(start)), max(0.1, float(duration)))]
+    parts: list[tuple[float, float]] = []
+    cursor = float(start)
+    for cut in inside:
+        part_end = float(cut) - margin
+        if part_end - cursor >= min_part:
+            parts.append((cursor, part_end - cursor))
+        cursor = float(cut) + margin
+    tail = float(start) + float(duration) - cursor
+    if tail >= min_part:
+        parts.append((cursor, tail))
+    return parts or [(max(0.0, float(start)), max(0.1, float(duration)))]
+
+
+def _near_cut(t_s: float, cut_ts: list[float], *, margin: float = 0.3) -> bool:
+    return any(abs(float(t_s) - float(cut)) <= float(margin) for cut in cut_ts)
+
+
 # ---------------------------------------------------------------------------
 # P1 主流程
 # ---------------------------------------------------------------------------
@@ -143,8 +222,19 @@ def run(
     duration = profile.duration_s
     starts = window_starts(duration, plan.window_s, plan.stride_s)
 
+    # 疑似转场/拼接点：切窗 + 排除候选，避免"切镜即事故"的假阳性。
+    cut_ts = detect_cut_points(l0)
+    result.cut_points = cut_ts
+    if cut_ts:
+        result.notes.append(
+            f"检出 {len(cut_ts)} 个疑似转场/拼接点（"
+            + "、".join(f"{t:.1f}s" for t in cut_ts[:8])
+            + ("…" if len(cut_ts) > 8 else "")
+            + "）；窗口已在转场处切开，转场本身不作为候选或事件证据"
+        )
+
     # 用户关切作为**加权因子**：含 L0 突变的窗口优先处理（不替换系统提示词，FR-010）
-    spike_ts = [s.t_s for s in l0.spikes]
+    spike_ts = [s.t_s for s in l0.spikes if not _near_cut(s.t_s, cut_ts)]
 
     def priority(start: float) -> tuple[int, float]:
         on_spike = any(start <= ts <= start + plan.window_s for ts in spike_ts)
@@ -152,8 +242,8 @@ def run(
 
     specs = [
         WindowSpec(
-            t_start=a,
-            duration=min(plan.window_s, duration - a),
+            t_start=part_start,
+            duration=part_duration,
             stage=Stage.P1_SWEEP,
             prompt_name="v-sweep",
             fps=plan.fps,
@@ -163,6 +253,8 @@ def run(
             kind=WindowKind.MISS,
         )
         for a in sorted(starts, key=priority)
+        for part_start, part_duration in _split_at_cuts(
+            a, min(plan.window_s, duration - a), cut_ts)
     ]
 
     first_call_counter = {"at": None}
@@ -190,11 +282,19 @@ def run(
         result.first_call_offset_s = round(l0_ready_at - first_call_counter["at"], 3)
 
     # ---- ③ 两路信号合并成候选 ----
+    cand_stats: dict = {}
     result.candidates = _build_candidates(
         l0, windows, plan.window_s,
         max_localized=int(pack.thresholds.get("max_localized_candidates", 4)),
         context_min_strength=float(pack.thresholds.get("motion_escalate_min", 2.0)),
+        cut_ts=cut_ts,
+        stats=cand_stats,
     )
+    if cand_stats.get("triage"):
+        result.notes.append(
+            f"三态初筛：{cand_stats['triage']} 个窗口判“无异常”但动态描述可疑，"
+            "已作为 triage 候选送入 P2 复核（不直接定性）"
+        )
 
     # ---- 008 二遍回扫：长视频围绕候选提高采样率，局部重算突变峰 ----
     if plan.two_pass and str(getattr(cfg, "second_pass", "auto") or "auto") != "off":
@@ -212,7 +312,7 @@ def run(
 
     # ---- ⑤ 强突变覆盖不变量：修复后每个强 L0 突变都有候选 ----
     result.candidates, result.spike_audit = _ensure_spike_coverage(
-        l0.spikes,
+        [s for s in l0.spikes if not _near_cut(s.t_s, cut_ts)],
         result.candidates,
         window_s=plan.window_s,
         min_strength=float(pack.thresholds.get("motion_escalate_min", 2.0)),
@@ -309,6 +409,8 @@ def _build_candidates(
     *,
     max_localized: int = 4,
     context_min_strength: float = 2.0,
+    cut_ts: list[float] | None = None,
+    stats: dict | None = None,
 ) -> list[Candidate]:
     """两路信号合并成候选，并按时间区间**去重合并**（FR-011）。
 
@@ -330,7 +432,11 @@ def _build_candidates(
     """
     model_raw: list[Candidate] = []
     free_raw: list[Candidate] = []
+    cuts = list(cut_ts or [])
     for s in l0.spikes:
+        if _near_cut(s.t_s, cuts):
+            # 转场/拼接的巨变不是运动事件：不能拿它补候选（否则 P2 会报"接触"）。
+            continue
         free_raw.append(
             Candidate(
                 t_start=max(0.0, round(s.t_s - window_s / 2, 3)),
@@ -340,18 +446,34 @@ def _build_candidates(
                 motion_strength=float(getattr(s, "strength", 0.0) or 0.0),
             )
         )
+    triage_count = 0
     for w in windows:
+        first_line = (w.text or "").strip().splitlines()
+        dynamics = first_line[0][:80] if first_line else ""
         if w.verdict is True:
-            first_line = (w.text or "").strip().splitlines()
             model_raw.append(
                 Candidate(
                     t_start=w.t_start,
                     t_end=w.t_end,
                     source=CandidateSource.MODEL_SWEEP,
-                    dynamics=(first_line[0][:80] if first_line else ""),
+                    dynamics=dynamics,
+                )
+            )
+        elif w.verdict is False and any(term in dynamics for term in SUSPICION_TERMS):
+            # 三态初筛：判"无异常"但描述里有关键动态 → 可疑，交给 P2 复核。
+            # 这不是把 False 改写成 True（定性仍在 P2/P4），只是不丢掉线索。
+            triage_count += 1
+            model_raw.append(
+                Candidate(
+                    t_start=w.t_start,
+                    t_end=w.t_end,
+                    source=CandidateSource.TRIAGE,
+                    dynamics=dynamics,
                 )
             )
 
+    if stats is not None:
+        stats["triage"] = triage_count
     gap_tol = window_s / 2.0
     model_merged = _merge_group(model_raw, gap_tol)
     free_merged = _merge_group(free_raw, gap_tol)

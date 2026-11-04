@@ -33,6 +33,21 @@ REASONS: dict[str, tuple[str, str]] = {
         "问题明确要求深入查看，自动进入多轮取证。",
         "The question explicitly asks for a closer look; running the multi-round evidence loop.",
     ),
+    "agent_explore": (
+        "开放问题：agent 自主先粗看全片，再对可疑段精看；回答只做观察，不直接定性。",
+        "Open question: the agent scans the video, then looks closer at suspicious windows; "
+        "the answer is observational, not a determination.",
+    ),
+    "look_requested": (
+        "问题要求看画面细节：对相关窗口取证（不一定跑全片轮次）。",
+        "The question asks to look at visual detail: inspect the relevant window(s) "
+        "(not necessarily whole-video rounds).",
+    ),
+    "explicit_window": (
+        "问题点名了具体秒数：直接对该窗口取证，不跑全片轮次。",
+        "The question names explicit seconds: inspect that window directly instead of running "
+        "whole-video rounds.",
+    ),
     "prompt_requests_depth": (
         "提示词要求逐帧/细致核查，自动进入多轮取证。",
         "The prompt asks for frame-by-frame or detailed checking; running the multi-round evidence loop.",

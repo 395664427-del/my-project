@@ -62,6 +62,22 @@ def _summary(payload: Any, name: str) -> str:
         return str(data)[:200]
     if data.get("error"):
         return f"{data['error']}: {str(data.get('hint') or data.get('detail') or '')[:120]}"
+    # P2 工具（spec 027）：摘要要能看出检测/测量/OCR 到底给了什么。
+    if isinstance(data.get("counts"), dict) and data.get("method"):
+        return f"{sum(int(v) for v in data['counts'].values())} objects"
+    if data.get("gap_px") is not None:
+        return f"gap {data['gap_px']}px @ {data.get('t')}s"
+    if data.get("ocr_text") or data.get("method") == "vision_ocr_vqa":
+        return "ocr text"
+    # 取证工具（spec 024）：摘要里带"看了哪一段"，运行记录与界面才可核对。
+    window = data.get("window")
+    if (isinstance(window, list) and len(window) == 2
+            and data.get("tool") and data.get("frames") is not None):
+        try:
+            return (f"{data['tool']} {float(window[0]):.1f}-{float(window[1]):.1f}s "
+                    f"{int(data['frames'])} frames")
+        except (TypeError, ValueError):
+            pass
     for key in ("events", "videos", "tasks", "packs", "decisions", "candidates",
                 "hits", "measurements"):
         if key in data and isinstance(data[key], list):

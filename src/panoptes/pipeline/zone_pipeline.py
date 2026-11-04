@@ -122,10 +122,41 @@ def _crop_and_context(tmp_dir: Path, out_dir: Path, t_s: float, fps: float,
 
 
 def _fmt_interval(r: dict, lang: str) -> str:
+    """区间标签 + 未复核原因 + 模型原话（031 FR-004：无原话只能进已知局限）。"""
     key = {True: "zone.train.confirmed", False: "zone.train.rejected",
            None: "zone.train.unreviewed"}[r["confirmed"]]
-    return f"{r['start']}–{r['end']}s（{i18n.t(key, lang)}）" if lang == "zh" else \
-        f"{r['start']}-{r['end']}s ({i18n.t(key, lang)})"
+    label = i18n.t(key, lang)
+    reason = r.get("verdict_how") if r.get("confirmed") is None else None
+    detail = ""
+    if reason:
+        rkey = f"verdict.reason.{reason}"
+        try:
+            detail = "，" + i18n.t(rkey, lang)
+        except KeyError:
+            detail = f"，{reason}"
+    span = f"{r['start']}–{r['end']}s（{label}{detail}）" if lang == "zh" else \
+        f"{r['start']}-{r['end']}s ({label}{detail})"
+    quote = str(r.get("model_quote") or "").strip().replace("\n", " ")
+    if quote:
+        tag = "原话" if lang == "zh" else "quote"
+        span += f"｜{tag}：{quote[:48]}" if lang == "zh" else f" | {tag}: {quote[:48]}"
+    return span
+
+
+class _StitchedView:
+    """把拼接结果适配成原 Track 接口（points/class_name/hits/track_id）。"""
+
+    __slots__ = ("points", "class_name", "track_id", "_hits")
+
+    def __init__(self, group) -> None:
+        self.points = group.points
+        self.class_name = "person"
+        self.track_id = group.track_id
+        self._hits = group.hits
+
+    @property
+    def hits(self) -> int:
+        return self._hits
 
 
 def render_zone_report(
@@ -144,14 +175,21 @@ def render_zone_report(
     zones: list[dict],
     extra_notes: list[str] | None = None,
     llm: dict | None = None,
+    merge_info: dict | None = None,
 ) -> str:
     """渲染巡检记录（Markdown）。数字全部来自 events/tracks，不含任何模型生成内容。"""
     spec = pack.zone
     zh = lang == "zh"
     L: list[str] = []
-    L.append(f"# {i18n.t('zone.report.title', lang)}")
+    rail = getattr(pack, "id", "") == "rail_intrusion"
+    L.append(f"# {i18n.t('zone.report.title.rail' if rail else 'zone.report.title', lang)}")
     L.append("")
-    L.append(f"> {i18n.t('zone.report.provenance', lang)}")
+    L.append(f"> {i18n.t('zone.report.provenance.rail' if rail else 'zone.report.provenance', lang)}")
+    zone_names = [str(z.get("name") or "") for z in (zones or []) if isinstance(z, dict)]
+    if rail and any(name.startswith("track_band_default") for name in zone_names):
+        L.append("")
+        L.append("> " + i18n.t("zone.report.default_band", lang,
+                               zone=", ".join(n for n in zone_names if n)))
     L.append("")
     if llm and llm.get("available"):
         L.append(i18n.t("zone.report.reviewed", lang, model=llm.get("model") or "—"))
@@ -162,6 +200,10 @@ def render_zone_report(
     L.append("")
     n_conf = sum(1 for e in events if e["train_state"] == "confirmed")
     n_susp = sum(1 for e in events if e["train_state"] == "suspected")
+    # 031 FR-002：未复核与已否决必须分开统计，绝不把"没看完"算成"已排除"
+    n_iv_conf = sum(1 for r in train_intervals if r.get("confirmed") is True)
+    n_iv_rej = sum(1 for r in train_intervals if r.get("confirmed") is False)
+    n_iv_unrev = sum(1 for r in train_intervals if r.get("confirmed") is None)
     max_dwell = max((e["dwell_s"] for e in events), default=0.0)
     L.append(f"- {i18n.t('zone.metric.duration', lang)}：**{duration_s:.1f}s**"
              if zh else f"- {i18n.t('zone.metric.duration', lang)}: **{duration_s:.1f}s**")
@@ -169,6 +211,11 @@ def render_zone_report(
              if zh else f"- {i18n.t('zone.metric.samples', lang)}: {samples}")
     L.append(f"- {i18n.t('zone.metric.tracks', lang)}：**{len(tracks)}**"
              if zh else f"- {i18n.t('zone.metric.tracks', lang)}: **{len(tracks)}**")
+    if merge_info and merge_info.get("merged_away"):
+        L.append("- " + i18n.t("zone.metric.tracks_merged", lang,
+                               raw=merge_info.get("tracks_raw", 0),
+                               kept=merge_info.get("tracks_merged", 0),
+                               away=merge_info.get("merged_away", 0)))
     L.append(f"- {i18n.t('zone.metric.events', lang)}：**{len(events)}**"
              if zh else f"- {i18n.t('zone.metric.events', lang)}: **{len(events)}**")
     L.append(f"- {i18n.t('zone.metric.train_risk', lang)}：**{n_conf}**"
@@ -180,6 +227,13 @@ def render_zone_report(
     iv_txt = "；".join(_fmt_interval(r, lang) for r in train_intervals) if train_intervals \
         else i18n.t("zone.train.note_none", lang)
     L.append(f"- {i18n.t('zone.report.section.train', lang)}：{iv_txt}")
+    L.append(
+        f"- 区间复核：确认 **{n_iv_conf}** / 否决 **{n_iv_rej}** / 未复核 **{n_iv_unrev}**"
+        if zh else
+        f"- Interval review: confirmed **{n_iv_conf}** / rejected **{n_iv_rej}** / "
+        f"not reviewed **{n_iv_unrev}**")
+    if n_iv_unrev:
+        L.append(f"  > {i18n.t('verdict.note.unreviewed_not_nothing', lang)}")
     L.append("")
     L.append(f"## {i18n.t('zone.report.section.timeline', lang)}")
     L.append("")
@@ -210,6 +264,11 @@ def render_zone_report(
     for key in ("zone.limit.fixed_camera", "zone.limit.min_height",
                 "zone.limit.id_fragmentation", "zone.limit.train_initial"):
         L.append(f"- {i18n.t(key, lang)}")
+    # 031 FR-004：有结论但缺原话 → 只能进"已知局限"
+    for r in train_intervals:
+        if r.get("confirmed") is not None and not str(r.get("model_quote") or "").strip():
+            span = f"{r['start']}–{r['end']}s" if zh else f"{r['start']}-{r['end']}s"
+            L.append(f"- {span} " + i18n.t("verdict.note.evidence_missing", lang))
     for note in extra_notes or []:
         L.append(f"- {note}")
     L.append("")
@@ -310,10 +369,19 @@ def run_zone_monitoring(
                         c = max(cnts, key=cv2.contourArea)
                         blob_w = cv2.boundingRect(c)[2] / 640.0
                 signal_curve.append([round(t_s, 2), round(frac, 3), round(blob_w, 2)])
+                def _keep_person(d) -> bool:
+                    # 尺寸条件置信：近场大框本应看得清，低分多半是绿植/背景杂物；
+                    # 远场小框保留低阈值（几十像素的人本来就只能检出 0.15–0.3）。
+                    need = spec.conf_threshold
+                    if spec.large_box_conf_boost > 0 and d.bbox[3] >= spec.large_box_h_px:
+                        need = min(0.9, need + spec.large_box_conf_boost)
+                    return d.label in spec.person_classes and d.bbox[3] >= spec.min_bbox_h \
+                        and float(d.confidence) >= need
+
                 dets = [d for d in detector.detect_tiled(
                             frame, t_s=t_s, frame_index=frame_idx,
                             grid=spec.tile_grid, overlap=spec.tile_overlap)
-                        if d.label in spec.person_classes and d.bbox[3] >= spec.min_bbox_h]
+                        if _keep_person(d)]
                 tracker.step(frame, dets, t_s=t_s, frame_index=frame_idx)
                 samples += 1
             frame_idx += 1
@@ -352,9 +420,23 @@ def run_zone_monitoring(
         tracks_out: list[dict] = []
         events: list[dict] = []
         points_by_id: dict[int, list] = {}
-        all_tracks = tracker.finish()
-        for tr in all_tracks:
-            if tr.class_name not in spec.person_classes or tr.hits < spec.min_hits:
+        from ..perception.stitch import merge_concurrent, merge_stats, stitch_tracks
+
+        all_tracks = [t for t in tracker.finish()
+                      if t.class_name in spec.person_classes and t.hits >= spec.min_hits]
+        raw_count = len(all_tracks)
+        # 2fps 远场小目标会把一个人拆成多条轨迹（实测 19s 视频 20 条 ≈ 少量真人）。
+        # 事后拼接：时间/位置/尺度连续的两段判为同一主体，报告同时给原始与合并后计数。
+        stitched = stitch_tracks(all_tracks,
+                                 max_gap_s=spec.stitch_max_gap_s,
+                                 max_dist_ratio=spec.stitch_max_dist_ratio,
+                                 size_ratio=spec.stitch_size_ratio)
+        # 第二遍：合并**同时存在且位置重合**的重复轨（切片检测容易出现整体框+局部框）
+        stitched = merge_concurrent(stitched, min_overlap_s=0.5,
+                                    dist_ratio=spec.stitch_concurrent_dist_ratio)
+        for group in stitched:
+            tr = _StitchedView(group)
+            if tr.hits < spec.min_hits:
                 continue
             in_zone = [
                 any(point_in_zone((p.bbox[0] + p.bbox[2] / 2, p.bbox[1] + p.bbox[3]),
@@ -439,7 +521,8 @@ def run_zone_monitoring(
         report_kwargs = dict(pack=pack, lang=lang, duration_s=duration_s, fps=fps,
                              width=width, height=height, samples=samples,
                              elapsed_s=elapsed, zones=zones, extra_notes=notes,
-                             llm=llm_info)
+                             llm=llm_info,
+                             merge_info=merge_stats(raw_count, len(tracks_out)))
         zh_md = render_zone_report(events, tracks_out, train_intervals, **report_kwargs)
         (out / "report.zh.md").write_text(zh_md, encoding="utf-8")
         (out / "report.en.md").write_text(

@@ -339,6 +339,54 @@ def build_registry(settings: PlatformSettings, *, model: ModelSnapshot | None = 
         fallback=[],
         license="internal",
     ))
+    # 016：执行面能力（片段粗扫 / 高价值窗口细看）。它们是"编排能力"，
+    # 不新增模型；帧级 fan-out 默认关闭，只能在有子问题/ROI/触发器时启用。
+    descriptors.append(CapabilityDescriptor(
+        capability_id="superpod.scan.segment",
+        kind="cv",
+        display_name=_localized("并行片段粗扫", "Parallel segment scan"),
+        modalities=CapabilityModalities(input=["video"], output=["coverage", "candidates"]),
+        tasks=["coarse_scan", "candidate_timeline"],
+        deployment=["central"],
+        resources={"gpu": False, "cpu_cores": 8},
+        cost=_zero_cost(),
+        latency=CapabilityLatency(p50_ms=600.0, p95_ms=2500.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "并发受网关吞吐与租户配额约束；覆盖按真实读取帧计算，未覆盖区间不等于“没有事件”",
+                "Concurrency is bounded by gateway throughput and tenant quota; coverage uses "
+                "actually read frames, and unscanned intervals do not mean “nothing happened”",
+            ),
+        ),
+        version="superpod.scan@1.0.0",
+        health="ready",
+        fallback=["detector.yolox.small"],
+        license="internal",
+    ))
+    descriptors.append(CapabilityDescriptor(
+        capability_id="superpod.focus.window",
+        kind="cv",
+        display_name=_localized("高价值窗口细看 + 帧级验证", "Window focus and frame verification"),
+        modalities=CapabilityModalities(input=["video", "frames", "text"], output=["claims", "quotes"]),
+        tasks=["window_review", "frame_verification", "evidence_merge"],
+        deployment=["central"],
+        resources={"gpu": False},
+        cost=CapabilityCost(kind="token", unit="1k_tokens", estimate=0.0),
+        latency=CapabilityLatency(p50_ms=2500.0, p95_ms=9000.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "帧级 fan-out 默认关闭；必须有子问题、ROI 与 gap 触发器，且记录预算与消融",
+                "Frame-level fan-out is off by default; a sub-question, ROI and gap trigger are "
+                "required, and budget plus ablation must be recorded",
+            ),
+        ),
+        version="superpod.focus@1.0.0",
+        health="ready" if (model.configured and model.vision and model.vision_ok) else "unavailable",
+        fallback=["superpod.scan.segment"],
+        license="internal",
+    ))
     return CapabilityRegistry(descriptors, model=model)
 
 
@@ -499,3 +547,6 @@ def list_routing(db: Database, tenant_id: str, user_id: str, *, run_id: str = ""
             "created_at": data.get("created_at", ""),
         })
     return out
+
+# boundary: bc_measured_needs_baseline | evidence | 声明为实测的能力必须同时带基准集、指标、数值、样本量与版本；否则一律标为未实测 | Capabilities declared as measured must carry benchmark, metric, value, sample size and version; otherwise they are marked unknown | validator:src/panoptes/capabilities/registry.py
+# boundary: bc_occlusion_gap_zero | occlusion | 目标重叠或遮挡导致的零间隙不能判为接触；模型口供与测量冲突时必须并列展示 | Zero gap caused by overlap or occlusion is not contact; when model reading conflicts with measurement both must be shown side by side | constitution:I

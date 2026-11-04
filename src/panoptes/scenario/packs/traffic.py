@@ -402,7 +402,7 @@ PACK = ScenarioPack(
     prompts={
         "P1": "v-sweep@1.0",
         "P2": "v-gap@1.1",
-        "P3": "v-track@1.0",
+        "P3": "v-track@1.1",
         "P4": "v-verify@1.0",
     },
     measure_criteria=MeasureCriteria(
@@ -416,9 +416,13 @@ PACK = ScenarioPack(
         "window_s_short": 5.0,
         "stride_s_short": 2.0,
         "fps_short": 10.0,
-        "window_s_long": 10.0,
-        "stride_s_long": 4.0,
-        "fps_long": 8.0,
+        # 长档不再降采样：2026-11-02 实测同一段 42.58s 追尾视频，
+        # 单独跑（5s 窗/2s 步长/10fps）检出 2 起 confirmed；放进 468s 长视频后
+        # 用 10s/4s/8fps 全漏。窗口数翻倍仍在宪法预算内（30 窗/分钟 < 40 调用/分钟），
+        # 因此长档与短档取同一时间密度，把"长视频"和"粗采样"两个变量分开。
+        "window_s_long": 5.0,
+        "stride_s_long": 2.0,
+        "fps_long": 10.0,
         "long_video_threshold_s": 60.0,
         # 长候选内最多保留几个不相交的强突变候选（多事件不互相吞并）
         "max_localized_candidates": 4,

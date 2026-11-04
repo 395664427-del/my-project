@@ -18,7 +18,7 @@ def _candidate(window: dict, *, video_id: str, index_version: str, round_index: 
         "start_s": start, "end_s": end, "source": window.get("source") or "index",
         "score": float(window.get("score") or 0.0),
         "score_parts": window.get("score_parts") or {},
-        "selection_reason": str(window.get("selection_reason") or "fixed_window_fallback"),
+        "selection_reason": str(window.get("selection_reason") or "unlabeled"),
         "dedup_key": str(window.get("dedup_key") or f"{video_id}:{candidate_id}"),
         "index_version": str(window.get("index_version") or index_version),
         "revisit_reason": window.get("revisit_reason"),

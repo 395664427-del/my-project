@@ -145,7 +145,9 @@ def test_sse_replays_finished_event(client: TestClient) -> None:
     login_admin(client)
     data = client.post("/api/agent/chat", headers=H, json={"text": "你好"}).json()
     run_id = data["result"]["run"]["run_id"]
-    with client.stream("GET", f"/api/agent/runs/{run_id}/events", headers=H) as response:
+    # EventSource 一定会带 Accept: text/event-stream；不带则按 JSON 快照返回（2026-11-01 起）。
+    sse_headers = {**H, "Accept": "text/event-stream"}
+    with client.stream("GET", f"/api/agent/runs/{run_id}/events", headers=sse_headers) as response:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
         for line in response.iter_lines():

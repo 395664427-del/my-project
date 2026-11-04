@@ -1,0 +1,225 @@
+schema_version: packflow@1
+flow_id: traffic.collision
+version: 1.0.0
+pack_id: traffic
+display_name:
+  zh: 交通事故分析
+  en: Traffic collision analysis
+description:
+  zh: 对道路视频做碰撞候选、测量收口与双语报告；confirmed 必须有测量与精看覆盖。
+  en: Collision candidates, measurement closure and a bilingual report; confirmed
+    requires measurement and fine coverage.
+applicable_scenes:
+  scene_types:
+  - road_traffic
+  camera_modes:
+  - fixed
+  - handheld
+  day_night:
+  - day
+  - night
+  - any
+  negatives:
+  - zh: 非道路场景或无法建立轨迹时不适用
+    en: Not applicable off-road or when tracks cannot be built
+  example_questions:
+  - zh: 有没有发生碰撞？
+    en: Did a collision occur?
+inputs:
+- name: video
+  type: VideoRef
+  required: true
+outputs:
+- name: events
+  type: EventSet
+  required: true
+- name: claims
+  type: ClaimSet
+  required: true
+- name: report
+  type: Report
+  required: true
+evidence_contract:
+  claim_kinds:
+  - collision
+  required_evidence:
+  - frame
+  - measurement
+  - model_quote
+  min_coverage: fine
+  fine_coverage_for_confirmed: true
+  negative_findings: required
+budgets:
+  max_cost_usd: 1.0
+  max_wall_s: 600
+  max_frames: 200
+  max_calls: 40
+claim_ceiling: confirmed
+nodes:
+- id: input
+  type: video.input
+  operator: tool
+  layer: free
+  rationale:
+    zh: 先确定视频输入与时长，后续步骤才能定窗口
+    en: Resolve the video and duration first so later steps can scope windows
+  acceptance:
+    zh: 视频可解码且时长已知
+    en: Video decodes and duration is known
+- id: scope
+  type: time.scope
+  operator: tool
+  layer: free
+  needs:
+  - input
+  inputs:
+    video: $input.video
+  rationale:
+    zh: 先缩时间范围，避免全片模型调用
+    en: Scope time first to avoid full-video model calls
+  acceptance:
+    zh: 窗口在视频时长内
+    en: Window is within the video duration
+- id: skill
+  type: skill.traffic
+  operator: tool
+  layer: measurement
+  needs:
+  - scope
+  inputs:
+    video: $scope.video
+  rationale:
+    zh: 用确定性管线做检测/跟踪/测量；测量是 confirmed 的唯一来源
+    en: Run the deterministic pipeline; measurement is the only source of confirmed
+      claims
+  acceptance:
+    zh: 每个事件/台账项有帧区间，并给出覆盖范围
+    en: Every event/ledger item has a frame range and coverage
+  on_failure:
+    action: degrade
+    fallback: mark suspected
+    report_to: report
+  model:
+    tier: none
+    deterministic: true
+  substeps:
+  - id: l0_scan
+    name:
+      zh: 全片运动/曝光扫描
+      en: Full-clip motion / exposure scan
+    why:
+      zh: 免费信号先覆盖全片，避免模型先入为主
+      en: Cover the whole clip with free signals before any model runs
+  - id: l1_candidates
+    name:
+      zh: 小模型候选生成
+      en: Small-model candidate generation
+    why:
+      zh: 先用小模型圈出可疑窗口，控制大模型调用
+      en: Use a small model to shortlist suspicious windows and bound model calls
+  - id: p2_focus
+    name:
+      zh: 大模型窗口复核
+      en: Large-model window review
+    why:
+      zh: 只对候选窗口调用大模型，保留原话
+      en: Call the large model only on candidates and keep its quotes
+  - id: p3_continuity
+    name:
+      zh: 连续观察与跟踪
+      en: Continuity observation and tracking
+    why:
+      zh: 单帧看不清接触过程，需要连续帧
+      en: Contact is not decidable from a single frame; observe continuously
+  - id: p4_measure
+    name:
+      zh: 确定性测量
+      en: Deterministic measurement
+    why:
+      zh: confirmed 只能来自测量，不能来自“看起来像”
+      en: Confirmed claims may only come from measurement, never from resemblance
+  - id: p5_evidence
+    name:
+      zh: 证据帧与标注
+      en: Evidence frames and annotation
+    why:
+      zh: 结论必须能回到帧区间和测量值
+      en: Every claim must resolve to frames and measurements
+  - id: p6_report
+    name:
+      zh: 六章报告
+      en: Six-section report
+    why:
+      zh: 结论、覆盖、局限一次讲清
+      en: State conclusions, coverage and limits together
+  label:
+    zh: 碰撞检测与测量
+    en: Collision detection & measurement
+- id: evidence
+  type: evidence.bind
+  operator: tool
+  layer: free
+  needs:
+  - skill
+  inputs:
+    events: $skill.events
+  rationale:
+    zh: 先绑定证据三元组，避免无证据结论进入报告
+    en: Bind the evidence triple before any claim reaches the report
+  acceptance:
+    zh: 每个终端 Claim 都有帧/测量/原话，或显式标注缺失
+    en: Every terminal claim has frame/measurement/quote, or an explicit gap
+- id: claim
+  type: claim.emit
+  operator: tool
+  layer: free
+  needs:
+  - evidence
+  inputs:
+    events: $skill.events
+    evidence: $evidence.evidence
+  rationale:
+    zh: 证据绑定之后才发 Claim，保证结论可复核
+    en: Emit claims only after evidence binding so conclusions are reviewable
+  acceptance:
+    zh: Claim 带证据引用；confirmed 不越级
+    en: Claims carry evidence refs; confirmed is never exceeded
+  on_failure:
+    action: stop
+    report_to: report
+- id: report
+  type: report.compose
+  operator: tool
+  layer: free
+  needs:
+  - claim
+  inputs:
+    claims: $claim.claims
+    coverage: $skill.coverage
+  rationale:
+    zh: 报告只消费已绑定证据的 Claim，并写出覆盖与局限
+    en: The report consumes only evidence-bound claims and states coverage and limits
+  acceptance:
+    zh: 双语报告含 Claim、覆盖与已知局限
+    en: Bilingual report contains claims, coverage and known limits
+  on_failure:
+    action: degrade
+    report_to: report
+monitoring:
+  progress:
+  - node.started
+  - node.finished
+  coverage:
+  - duration_ratio
+  - fine_ratio
+  conflicts:
+  - measurement_vs_model
+  stop_conditions:
+  - budget_exceeded
+provenance:
+  source: builtin
+  confidence: medium
+  gt_ref: ''
+  known_limits:
+  - zh: 单段视频定性结果，不构成召回率/准确率结论
+    en: Single-clip qualitative result, not a recall/accuracy claim

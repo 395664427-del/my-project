@@ -21,7 +21,8 @@ class ReasoningBudget:
 
     rounds: int = 3
     windows_per_round: int = 3
-    max_frames: int = 45
+    max_frames: int = 120
+    frames_per_window: int = 10
     max_vision_calls: int = 12
     max_input_tokens: int = 80_000
     wall_s: float = 300.0
@@ -37,7 +38,9 @@ class ReasoningBudget:
             rounds=max(1, int(getattr(settings, "agent_reasoning_rounds", 3) or 3)),
             windows_per_round=max(1, int(
                 getattr(settings, "agent_reasoning_windows_per_round", 3) or 3)),
-            max_frames=max(1, int(getattr(settings, "agent_reasoning_max_frames", 45) or 45)),
+            max_frames=max(1, int(getattr(settings, "agent_reasoning_max_frames", 120) or 120)),
+            frames_per_window=max(1, int(
+                getattr(settings, "agent_reasoning_frames_per_window", 10) or 10)),
             max_vision_calls=max(1, int(
                 getattr(settings, "agent_reasoning_max_vision_calls", 12) or 12)),
             max_input_tokens=max(1_000, int(

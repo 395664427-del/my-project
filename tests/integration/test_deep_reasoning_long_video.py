@@ -78,6 +78,11 @@ def test_long_video_is_targeted_not_fully_watched(tmp_path: Path) -> None:
 
 
 def test_long_video_budget_uses_extra_round_cap() -> None:
+    """长视频只放宽轮数，帧/调用上界不变（默认 120 帧 / 12 次视觉调用）。"""
     budget = ReasoningBudget().for_duration(DURATION)
     assert budget.rounds == 4
-    assert budget.max_frames == 45
+    assert budget.max_frames == 120
+    assert budget.frames_per_window == 10
+    assert budget.max_vision_calls == 12
+    # 45 分钟视频不会被"多花 token"冒充看全：帧数仍然封顶
+    assert 4 * budget.windows_per_round <= budget.max_vision_calls

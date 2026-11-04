@@ -178,6 +178,53 @@ FLOW_STATS_LEDGER = register(RecipeSpec(
     maturity="draft",
 ))
 
+SUPERPOD_SCAN = register(RecipeSpec(
+    recipe_id="superpod.scan.v1",
+    version="1.0.0",
+    pack_id="generic",
+    display_name=LocalizedText(
+        zh="视频/大图并行分析 v1", en="Video/raster parallel analysis v1"),
+    inputs=[
+        IOSpec(name="video_id", type="string", required=True),
+        IOSpec(name="question", type="string", required=False, default=""),
+        IOSpec(name="granularity", type="string", required=False, default="segment"),
+        IOSpec(name="lang", type="string", required=False, default="zh"),
+    ],
+    outputs=[
+        IOSpec(name="coverage", type="object", required=True),
+        IOSpec(name="claims", type="array", required=True),
+        IOSpec(name="summary", type="object", required=True),
+    ],
+    steps=[
+        RecipeStep(id="submit", use="superpod.submit", checkpoint=True,
+                   on_failure=FailurePolicy(action="stop", label=LocalizedText(
+                       zh="并行分析无法提交：缺视频或 superpod 未启用",
+                       en="Cannot submit superpod run: missing video or superpod disabled")),
+        ),
+        RecipeStep(id="l0", use="superpod.l0_scan", needs=["submit"],
+                   params={"full_coverage": True},
+                   on_failure=FailurePolicy(action="stop", label=LocalizedText(
+                       zh="L0 覆盖失败，不得跳到模型结论",
+                       en="L0 coverage failed; do not jump to model conclusions"))),
+        RecipeStep(id="scan", use="superpod.segment_scan", needs=["l0"],
+                   params={"fps": 1, "max_frames": 30}, on_failure=_retry(1)),
+        RecipeStep(id="focus", use="superpod.window_focus", needs=["scan"],
+                   when="has_candidates", params={"frames_per_call": 12},
+                   on_failure=FailurePolicy(action="degrade")),
+        RecipeStep(id="verify", use="superpod.frame_verify", needs=["focus"],
+                   when="frame_requested", params={"require_roi": True},
+                   on_failure=FailurePolicy(action="degrade")),
+        RecipeStep(id="merge", use="superpod.merge", needs=["scan", "focus"],
+                   checkpoint=True, on_failure=FailurePolicy(action="stop")),
+        RecipeStep(id="report", use="superpod.summary", needs=["merge"],
+                   on_failure=FailurePolicy(action="degrade")),
+    ],
+    budgets=RecipeBudgets(max_cost_usd=2.0, max_wall_s=1800.0, max_frames=600, max_calls=240),
+    checkpoints=["after:submit", "after:merge"],
+    on_failure={"focus": FailurePolicy(action="degrade")},
+    maturity="draft",
+))
+
 ZONE_WATCH = register(RecipeSpec(
     recipe_id="zone_intrusion.watch.v1",
     version="1.0.0",

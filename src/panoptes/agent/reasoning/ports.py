@@ -125,6 +125,9 @@ class VisionPort(Protocol):
     def observe(self, *, frames: list[FramePayload], question: str,
                 system_note: str = "") -> VisionResult: ...
 
+    def tool_evidence(self, *, video_id: str, t_start: float, t_end: float,
+                      kind: str = "zoom", max_frames: int = 10): ...
+
 
 @runtime_checkable
 class MemoryPort(Protocol):

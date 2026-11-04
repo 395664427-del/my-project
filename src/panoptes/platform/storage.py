@@ -47,6 +47,11 @@ def video_key(tenant_id: str, user_id: str, video_id: str, name: str) -> str:
     return f"videos/{tenant_id}/{user_id}/{video_id}/{safe_name(name)}"
 
 
+def image_key(tenant_id: str, user_id: str, media_id: str, name: str) -> str:
+    """栅格/卫星影像的对象键；与视频分开，避免媒体列表把图像当视频播放。"""
+    return f"images/{tenant_id}/{user_id}/{media_id}/{safe_name(name)}"
+
+
 def task_prefix(tenant_id: str, user_id: str, task_id: str) -> str:
     return f"tasks/{tenant_id}/{user_id}/{task_id}"
 
@@ -56,10 +61,11 @@ def task_key(tenant_id: str, user_id: str, task_id: str, name: str) -> str:
 
 
 def key_scoped(key: str, tenant_id: str, user_id: str) -> bool:
-    """对象键是否属于该租户+用户（只认两种前缀，不做模糊匹配）。"""
+    """对象键是否属于该租户+用户（只认三种前缀，不做模糊匹配）。"""
     if not key or key.startswith("/") or ".." in Path(key).parts:
         return False
     return key.startswith(f"videos/{tenant_id}/{user_id}/") or \
+        key.startswith(f"images/{tenant_id}/{user_id}/") or \
         key.startswith(f"tasks/{tenant_id}/{user_id}/")
 
 

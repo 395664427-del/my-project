@@ -15,6 +15,11 @@ EVENT_TYPES = {
     "observation_recorded", "link_completed", "assess_completed", "model_call_completed",
     "cost_updated", "cancellation_requested", "run_cancelled", "answer_ready",
     "run_completed", "run_degraded", "run_failed",
+    "plan_recorded", "plan_revised", "plan_executed", "memory_reuse",
+    # 030 Playbook：逐节点执行 / 偏离 / 流终态 / Claim 越级 / 评测
+    "node.started", "node.finished", "node.degraded", "node.skipped",
+    "deviation", "flow.finished", "claim.ceiling_rejected",
+    "eval.started", "eval.sample.finished", "eval.finished",
 }
 NULL_ROUND_TYPES = {
     "run_accepted", "waiting_index", "confirmation_required", "run_confirmed",
@@ -22,6 +27,9 @@ NULL_ROUND_TYPES = {
     "artifact_ready", "report_ready", "user_correction_recorded", "feedback_recorded",
     "cancellation_requested", "run_cancelled", "answer_ready", "run_completed",
     "run_degraded", "run_failed",
+    "node.started", "node.finished", "node.degraded", "node.skipped",
+    "deviation", "flow.finished", "claim.ceiling_rejected",
+    "eval.started", "eval.sample.finished", "eval.finished",
 }
 REQUIRED_ROUND_TYPES = {"round_started", "locate_completed", "link_completed", "assess_completed"}
 SAFE_PAYLOAD_KEYS = {
@@ -33,6 +41,15 @@ SAFE_PAYLOAD_KEYS = {
     "source_answer_version", "target_answer_version", "action", "progress", "message",
     "artifact_version", "report_version", "kind", "template_version", "verification_status",
     "review_status", "corroboration_group", "affected_node_ids", "links",
+    "scene", "steps", "planned", "actual", "tool", "summaries", "negative_windows",
+    "index_version", "dropped_windows", "kept_windows", "source", "honored",
+    # 030 Playbook 逐节点 / 偏离 / 覆盖 / 评测载荷
+    "flow_id", "flow_version", "ir_hash", "node_type", "node_status", "claim_ceiling",
+    "requested_ceiling", "deviation_kind", "deviations", "coverage", "unwatched_ranges",
+    "cost_usd", "frames", "latency_ms", "duration_ms", "error", "error_code",
+    "degraded", "degradations", "eval_id", "sample_id", "metrics", "unverified",
+    "gt_status", "patch", "ops", "version", "proposed_version", "stage",
+    "result", "severity", "issues", "count", "total", "passed",
 }
 
 

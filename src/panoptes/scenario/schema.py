@@ -402,6 +402,24 @@ class ZoneIntrusionSpec(BaseModel):
     min_hits: int = Field(default=2, ge=2)
     """确认轨迹门槛：≥min_hits 次命中（滤瞬时误检）。"""
 
+    large_box_h_px: float = Field(default=60.0, gt=0.0)
+    """框高超过该值的检测视为"近场目标"：本应看得更清楚，低置信度多半是背景杂物。"""
+
+    large_box_conf_boost: float = Field(default=0.0, ge=0.0, le=0.6)
+    """近场目标额外的置信度门槛（0 = 关闭）。实测铁路镜头前景绿植被检成 person，靠它压掉。"""
+
+    stitch_max_gap_s: float = Field(default=2.0, ge=0.0, le=10.0)
+    """事后轨迹拼接：允许的最大时间断档（秒）。跟踪器 max_lost 4s，但断 2s 以上多半真走了。"""
+
+    stitch_max_dist_ratio: float = Field(default=3.0, gt=0.0, le=10.0)
+    """事后轨迹拼接：允许的最大位移（按人高归一）。2fps 快步走约 1–2 个人高。"""
+
+    stitch_concurrent_dist_ratio: float = Field(default=1.0, gt=0.0, le=3.0)
+    """同时存在的两条轨，脚点平均距离 ≤ 该倍数×人高 时判为重复检测并合并。"""
+
+    stitch_size_ratio: float = Field(default=1.8, gt=1.0, le=4.0)
+    """事后轨迹拼接：两段轨迹的框高比值上限（同一人靠近镜头会变大，但不会翻倍）。"""
+
     min_dwell_s: float = Field(default=3.0, gt=0.0)
     """滞留时长 ≥ 该值记为闯入事件（与 013 的 min_stop_s 口径对齐）。"""
 

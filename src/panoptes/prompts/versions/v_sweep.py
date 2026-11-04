@@ -30,4 +30,5 @@ TEMPLATE = PromptTemplate(
     purpose="P1 广域初筛：滑窗逐窗判定，召回优先、控成本",
     body=_BODY,
     structured=False,  # 两行文本格式（快、省 token），解析走宽词表否定优先
+    tier="gate",
 )

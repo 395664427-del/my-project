@@ -102,6 +102,11 @@ def run(
     pad = float(pack.thresholds.get("continuity_pad_s", 12.0))
     target_fps = float(pack.thresholds.get("continuity_fps", 8.0))
     max_frames = int(pack.thresholds.get("continuity_max_frames", 90))
+    # 短片段（≤60s）加密度：碰撞只有一两帧，8fps/90 帧在宽幅俯拍上仍会漏。
+    # 上限放宽到 160 帧、12fps（只影响 ≤60s 的片段，成本可控）。
+    if profile.duration_s <= 60.0:
+        target_fps = max(target_fps, 12.0)
+        max_frames = max(max_frames, 160)
     duration = profile.duration_s
 
     def work(cand: Candidate):

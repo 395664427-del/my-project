@@ -7,7 +7,7 @@ from panoptes.platform.db import Database
 
 def test_v15_zone_tables_exist(tmp_path: Path) -> None:
     db = Database(tmp_path / "t.db")
-    assert db.one("SELECT MAX(version) AS v FROM schema_meta")["v"] == 15
+    assert db.one("SELECT MAX(version) AS v FROM schema_meta")["v"] >= 15
     assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name=?",
                   ("zone_presets",))
     cols = {r["name"] for r in db.query("PRAGMA table_info(tasks)")}

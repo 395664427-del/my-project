@@ -818,6 +818,72 @@ V15_INDEXES = [
 ]
 
 
+#: 版本 16：视频/大图并行分析（016）——只加运行索引与基线对比，不存任务明细。
+#: 明细的事实源是产物目录（引擎子进程没有 DB 凭证）；这里只是可重建的投影。
+_V16_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS superpod_runs (
+  run_id            TEXT PRIMARY KEY,
+  tenant_id         TEXT NOT NULL,
+  user_id           TEXT NOT NULL,
+  task_id           TEXT,
+  media_kind        TEXT NOT NULL,
+  media_id          TEXT NOT NULL,
+  mode              TEXT NOT NULL,
+  status            TEXT NOT NULL,
+  plan_hash         TEXT NOT NULL,
+  budget_json       TEXT NOT NULL DEFAULT '{}',
+  started_at        TEXT,
+  finished_at       TEXT,
+  cost_total        REAL,
+  cost_status       TEXT NOT NULL DEFAULT 'unavailable',
+  coverage_json     TEXT NOT NULL DEFAULT '{}',
+  degradations_json TEXT NOT NULL DEFAULT '[]',
+  first_evidence_at TEXT,
+  error_json        TEXT,
+  created_at        TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS superpod_workers (
+  worker_id     TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  deterministic INTEGER NOT NULL,
+  cost_tier     TEXT NOT NULL,
+  p50_ms        INTEGER,
+  p95_ms        INTEGER,
+  health        TEXT NOT NULL,
+  enabled       INTEGER NOT NULL,
+  updated_at    TEXT NOT NULL,
+  PRIMARY KEY (worker_id, version)
+)""",
+    """CREATE TABLE IF NOT EXISTS superpod_baselines (
+  comparison_id TEXT PRIMARY KEY,
+  run_id        TEXT NOT NULL,
+  baseline_kind TEXT NOT NULL,
+  metrics_json  TEXT NOT NULL,
+  created_at    TEXT NOT NULL
+)""",
+]
+V16_TABLES = {"sqlite": _V16_SQLITE, "postgresql": [stmt for stmt in _V16_SQLITE]}
+V16_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_superpod_runs_owner"
+    " ON superpod_runs(tenant_id, user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_superpod_baselines_run ON superpod_baselines(run_id)",
+]
+
+
+#: 版本 17：媒体类型与栅格元数据（016 平台图像入口）。
+#: `videos` 表继续承载"一次分析对应的一份媒体"；`media_kind` 区分视频与栅格，
+#: `media_meta_json` 只存可公开的尺寸/CRS/仿射，不存绝对路径与凭证。
+V17_COLUMNS = [
+    ("videos", "media_kind", "TEXT NOT NULL DEFAULT 'video'"),
+    ("videos", "media_meta_json", "TEXT NOT NULL DEFAULT '{}'"),
+]
+V17_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_videos_kind"
+    " ON videos(tenant_id, user_id, media_kind, created_at DESC)",
+]
+
+
 #: 版本 11：边缘离线缓存（断网时先入 outbox，恢复后显式同步）。
 _V11_SQLITE = [
     """CREATE TABLE IF NOT EXISTS edge_sync_outbox (
@@ -1130,6 +1196,61 @@ def apply(db: "Database") -> dict:
         _record(db, 15, "zone intrusion monitoring: zone presets + task params")
         applied.append(15)
 
+    if _version(db) < 16:
+        for stmt in V16_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V16_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 16, "video agent superpod: run index, worker registry, baselines")
+        applied.append(16)
+
+    if _version(db) < 17:
+        for table, column, ddl in V17_COLUMNS:
+            if column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V17_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 17, "media kind and raster metadata for image analysis")
+        applied.append(17)
+
+    if _version(db) < 20:
+        for stmt in V20_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V20_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        if _table_exists(db, "extension_registrations") and \
+                "superseded_by" not in _columns(db, "extension_registrations"):
+            with db.tx() as cur:
+                cur.execute("ALTER TABLE extension_registrations ADD COLUMN superseded_by TEXT")
+        _record(db, 20, "unified pack contract: pack_installations, extension superseded_by")
+        applied.append(20)
+
+    if _version(db) < 21:
+        # 030：Playbook 版本 / 发布指针 / harness 作业 / 数据集 / 评测 / 域内审计，
+        # 以及 recipe_runs 的 7 个 pin 列。只做加法，不迁移旧数据（data-model §4.1/§4.3/§4.5）。
+        for stmt in V21_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V21_COLUMNS:
+            if column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V21_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(
+            db,
+            21,
+            "playbook: versions/live/harness/datasets/evals/audit + recipe_runs pin columns",
+        )
+        applied.append(21)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -1150,3 +1271,288 @@ def _table_exists(db: "Database", table: str) -> bool:
         return bool(row)
     except Exception:
         return False
+
+
+# ---------------------------------------------------------------------------
+# V20（029）：统一扩展契约的安装登记表
+# ---------------------------------------------------------------------------
+
+V20_TABLES = {
+    "sqlite": [
+        """CREATE TABLE IF NOT EXISTS pack_installations (
+  id                TEXT PRIMARY KEY,
+  tenant_id         TEXT NOT NULL,
+  pack_id           TEXT NOT NULL,
+  version           TEXT NOT NULL,
+  content_hash      TEXT NOT NULL,
+  source            TEXT NOT NULL,
+  maturity          TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  requires_platform TEXT NOT NULL DEFAULT '',
+  deprecated        INTEGER NOT NULL DEFAULT 0,
+  warnings_json     TEXT NOT NULL DEFAULT '[]',
+  installed_at      TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (tenant_id, pack_id)
+)"""
+    ],
+    "postgresql": [
+        """CREATE TABLE IF NOT EXISTS pack_installations (
+  id                TEXT PRIMARY KEY,
+  tenant_id         TEXT NOT NULL,
+  pack_id           TEXT NOT NULL,
+  version           TEXT NOT NULL,
+  content_hash      TEXT NOT NULL,
+  source            TEXT NOT NULL,
+  maturity          TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  requires_platform TEXT NOT NULL DEFAULT '',
+  deprecated        INTEGER NOT NULL DEFAULT 0,
+  warnings_json     TEXT NOT NULL DEFAULT '[]',
+  installed_at      TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (tenant_id, pack_id)
+)"""
+    ],
+}
+
+V20_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_pack_installations_tenant"
+    " ON pack_installations(tenant_id, kind, deprecated)",
+]
+
+
+# ---------------------------------------------------------------------------
+# V21（030）：场景 Playbook 的版本 / 发布指针 / harness / 数据集 / 评测 / 审计
+#
+# 与 data-model.md §4.1 逐字对齐。全部主键是 TEXT（ID 由调用方生成），
+# 不使用 AUTOINCREMENT，因此 SQLite 与 PostgreSQL 是同构 DDL（§4.1 说明）。
+# 只做加法：不改既有列语义、不迁移旧数据、不写 down 迁移（§4.5）。
+# ---------------------------------------------------------------------------
+
+_V21_SQLITE = [
+    # 1) 版本（不可变内容 + 可变生命周期元数据）
+    """CREATE TABLE IF NOT EXISTS playbook_versions (
+  id                TEXT PRIMARY KEY,
+  tenant_id         TEXT NOT NULL DEFAULT '',
+  flow_id           TEXT NOT NULL,
+  version           TEXT NOT NULL,
+  pack_id           TEXT NOT NULL,
+  pack_version      TEXT NOT NULL DEFAULT '',
+  semantic_hash     TEXT NOT NULL,
+  layout_hash       TEXT NOT NULL DEFAULT '',
+  status            TEXT NOT NULL DEFAULT 'draft',
+  maturity          TEXT NOT NULL DEFAULT 'draft',
+  claim_ceiling     TEXT NOT NULL DEFAULT 'suspected',
+  ir_json           TEXT NOT NULL,
+  ui_json           TEXT NOT NULL DEFAULT '{}',
+  changelog_json    TEXT NOT NULL DEFAULT '{}',
+  review_json       TEXT NOT NULL DEFAULT '{}',
+  based_on_version  TEXT NOT NULL DEFAULT '',
+  created_by        TEXT NOT NULL DEFAULT '',
+  created_at        TEXT NOT NULL,
+  published_at      TEXT,
+  archived_at       TEXT,
+  UNIQUE (tenant_id, flow_id, version),
+  CHECK (status   IN ('draft','shadow','published','rolled_back','archived')),
+  CHECK (maturity IN ('draft','shadow','assisted','auto')),
+  CHECK (claim_ceiling IN ('confirmed','suspected','observation'))
+)""",
+    # 2) 发布指针（每个 flow 一行；影子版本同时挂在这里）
+    """CREATE TABLE IF NOT EXISTS playbook_live (
+  tenant_id         TEXT NOT NULL DEFAULT '',
+  flow_id           TEXT NOT NULL,
+  published_version TEXT NOT NULL DEFAULT '',
+  published_hash    TEXT NOT NULL DEFAULT '',
+  published_at      TEXT,
+  published_by      TEXT NOT NULL DEFAULT '',
+  previous_version  TEXT NOT NULL DEFAULT '',
+  shadow_version    TEXT NOT NULL DEFAULT '',
+  shadow_started_at TEXT,
+  updated_at        TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, flow_id)
+)""",
+    # 3) harness 后台作业（一句话改 IR）
+    """CREATE TABLE IF NOT EXISTS playbook_harness_jobs (
+  job_id             TEXT PRIMARY KEY,
+  tenant_id          TEXT NOT NULL,
+  user_id            TEXT NOT NULL,
+  flow_id            TEXT NOT NULL,
+  base_version       TEXT NOT NULL,
+  base_semantic_hash TEXT NOT NULL,
+  instruction        TEXT NOT NULL,
+  scope              TEXT NOT NULL DEFAULT 'flow',
+  status             TEXT NOT NULL DEFAULT 'queued',
+  stage              TEXT NOT NULL DEFAULT 'queued',
+  steps_json         TEXT NOT NULL DEFAULT '[]',
+  patch_json         TEXT NOT NULL DEFAULT '{"ops":[]}',
+  diff_json          TEXT NOT NULL DEFAULT '{}',
+  issues_json        TEXT NOT NULL DEFAULT '[]',
+  summary_zh         TEXT NOT NULL DEFAULT '',
+  summary_en         TEXT NOT NULL DEFAULT '',
+  proposed_version   TEXT NOT NULL DEFAULT '',
+  applied_version    TEXT NOT NULL DEFAULT '',
+  model_profile_id   TEXT NOT NULL DEFAULT '',
+  model_name         TEXT NOT NULL DEFAULT '',
+  prompt_version     TEXT NOT NULL DEFAULT '',
+  tokens_in          INTEGER NOT NULL DEFAULT 0,
+  tokens_out         INTEGER NOT NULL DEFAULT 0,
+  cost_usd           REAL NOT NULL DEFAULT 0,
+  error_code         TEXT NOT NULL DEFAULT '',
+  error_detail_zh    TEXT NOT NULL DEFAULT '',
+  error_detail_en    TEXT NOT NULL DEFAULT '',
+  cancel_reason      TEXT NOT NULL DEFAULT '',
+  applied_at         TEXT,
+  created_at         TEXT NOT NULL,
+  started_at         TEXT,
+  ended_at           TEXT,
+  expires_at         TEXT NOT NULL,
+  CHECK (status IN ('queued','running','succeeded','failed','canceled','expired','applied')),
+  CHECK (stage  IN ('queued','read_ir','generate_patch','validate','dry_run','diff','done','failed'))
+)""",
+    # 4) 数据集（样本集 = 正 / 硬负 / 边界）
+    """CREATE TABLE IF NOT EXISTS playbook_datasets (
+  dataset_id     TEXT PRIMARY KEY,
+  tenant_id      TEXT NOT NULL,
+  pack_id        TEXT NOT NULL DEFAULT '',
+  flow_id        TEXT NOT NULL DEFAULT '',
+  name           TEXT NOT NULL,
+  description_zh TEXT NOT NULL DEFAULT '',
+  description_en TEXT NOT NULL DEFAULT '',
+  gt_ref         TEXT NOT NULL DEFAULT '',
+  gt_status      TEXT NOT NULL DEFAULT 'missing',
+  holdout        INTEGER NOT NULL DEFAULT 0,
+  status         TEXT NOT NULL DEFAULT 'draft',
+  sample_count   INTEGER NOT NULL DEFAULT 0,
+  created_by     TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+  archived_at    TEXT,
+  UNIQUE (tenant_id, name),
+  CHECK (status IN ('draft','ready','archived')),
+  CHECK (gt_status IN ('missing','partial','complete'))
+)""",
+    # 5) 数据集样本
+    """CREATE TABLE IF NOT EXISTS playbook_dataset_samples (
+  sample_id       TEXT PRIMARY KEY,
+  dataset_id      TEXT NOT NULL,
+  tenant_id       TEXT NOT NULL,
+  video_id        TEXT NOT NULL,
+  time_range_json TEXT NOT NULL DEFAULT '{}',
+  group_kind      TEXT NOT NULL DEFAULT 'positive',
+  expected_json   TEXT NOT NULL DEFAULT '{}',
+  label_source    TEXT NOT NULL DEFAULT 'manual',
+  content_hash    TEXT NOT NULL DEFAULT '',
+  notes           TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL,
+  UNIQUE (dataset_id, video_id, content_hash),
+  CHECK (group_kind IN ('positive','hard_negative','boundary')),
+  CHECK (label_source IN ('manual','report','pack_baseline'))
+)""",
+    # 6) 评测运行
+    """CREATE TABLE IF NOT EXISTS playbook_eval_runs (
+  eval_id       TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  dataset_id    TEXT NOT NULL,
+  flow_id       TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  ir_hash       TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'queued',
+  gt_status     TEXT NOT NULL DEFAULT 'missing',
+  metrics_json  TEXT NOT NULL DEFAULT '{}',
+  unverified    INTEGER NOT NULL DEFAULT 0,
+  sample_total  INTEGER NOT NULL DEFAULT 0,
+  sample_done   INTEGER NOT NULL DEFAULT 0,
+  error_code    TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL,
+  started_at    TEXT,
+  ended_at      TEXT,
+  CHECK (status IN ('queued','running','succeeded','failed','canceled')),
+  CHECK (gt_status IN ('missing','partial','complete'))
+)""",
+    # 7) 评测逐样本结果
+    """CREATE TABLE IF NOT EXISTS playbook_eval_samples (
+  result_id    TEXT PRIMARY KEY,
+  eval_id      TEXT NOT NULL,
+  tenant_id    TEXT NOT NULL,
+  sample_id    TEXT NOT NULL,
+  run_id       TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL DEFAULT 'pending',
+  claim_level  TEXT NOT NULL DEFAULT '',
+  metrics_json TEXT NOT NULL DEFAULT '{}',
+  error_code   TEXT NOT NULL DEFAULT '',
+  degraded     INTEGER NOT NULL DEFAULT 0,
+  latency_ms   REAL NOT NULL DEFAULT 0,
+  cost_usd     REAL NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL,
+  UNIQUE (eval_id, sample_id),
+  CHECK (status IN ('pending','running','ok','degraded','failed','skipped')),
+  CHECK (claim_level IN ('','confirmed','suspected','observation'))
+)""",
+    # 8) Playbook 域内审计（before/after 哈希 + 高风险确认）
+    """CREATE TABLE IF NOT EXISTS playbook_audit (
+  audit_id    TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL DEFAULT '',
+  flow_id     TEXT NOT NULL,
+  version     TEXT NOT NULL DEFAULT '',
+  action      TEXT NOT NULL,
+  actor_id    TEXT NOT NULL DEFAULT '',
+  actor       TEXT NOT NULL DEFAULT '',
+  before_hash TEXT NOT NULL DEFAULT '',
+  after_hash  TEXT NOT NULL DEFAULT '',
+  before_json TEXT NOT NULL DEFAULT '{}',
+  after_json  TEXT NOT NULL DEFAULT '{}',
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  request_id  TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+)""",
+]
+
+#: SQLite 与 PG 同构（data-model §4.1：全部 TEXT 主键，无 AUTOINCREMENT）。
+#: 键名必须是 `Database.dialect` 的真实取值 `"postgresql"`（T103）。
+V21_TABLES = {"sqlite": _V21_SQLITE, "postgresql": [stmt for stmt in _V21_SQLITE]}
+
+#: `recipe_runs` 7 个 pin 列（data-model §4.3）。
+V21_COLUMNS = [
+    ("recipe_runs", "flow_id", "TEXT NOT NULL DEFAULT ''"),
+    ("recipe_runs", "flow_version", "TEXT NOT NULL DEFAULT ''"),
+    ("recipe_runs", "ir_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("recipe_runs", "claim_ceiling", "TEXT NOT NULL DEFAULT ''"),
+    ("recipe_runs", "deviations_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("recipe_runs", "face", "TEXT NOT NULL DEFAULT ''"),
+    ("recipe_runs", "eval_run_id", "TEXT NOT NULL DEFAULT ''"),
+]
+
+V21_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_playbook_versions_flow"
+    " ON playbook_versions(tenant_id, flow_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_versions_hash"
+    " ON playbook_versions(tenant_id, flow_id, semantic_hash)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_versions_created"
+    " ON playbook_versions(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_harness_jobs_owner"
+    " ON playbook_harness_jobs(tenant_id, user_id, flow_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_harness_jobs_status"
+    " ON playbook_harness_jobs(status, expires_at)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_datasets_tenant"
+    " ON playbook_datasets(tenant_id, pack_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_dataset_samples_set"
+    " ON playbook_dataset_samples(dataset_id, group_kind)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_dataset_samples_hash"
+    " ON playbook_dataset_samples(tenant_id, content_hash)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_eval_runs_flow"
+    " ON playbook_eval_runs(tenant_id, flow_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_eval_runs_status"
+    " ON playbook_eval_runs(status)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_eval_samples_eval"
+    " ON playbook_eval_samples(eval_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_audit_flow"
+    " ON playbook_audit(tenant_id, flow_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_playbook_audit_action"
+    " ON playbook_audit(action, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_recipe_runs_flow"
+    " ON recipe_runs(tenant_id, flow_id, started_at)",
+    "CREATE INDEX IF NOT EXISTS idx_recipe_runs_eval"
+    " ON recipe_runs(eval_run_id)",
+]

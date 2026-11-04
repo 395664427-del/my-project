@@ -95,6 +95,7 @@ class ReasoningController:
                  prior_refuted: list[dict] | None = None,
                  max_cost_usd: float | None = None,
                  pack_events: list[str] | None = None,
+                 scene: str = "",
                  should_cancel=None) -> None:
         self.db = db
         self.tenant_id = tenant_id
@@ -114,6 +115,10 @@ class ReasoningController:
         self.conversation_id = conversation_id
         self.task_id = task_id
         self.should_cancel = should_cancel or (lambda: False)
+        self.scene = str(scene or "")
+        self.memory_records: list[dict] = []
+        self._negatives: list[dict] = []
+        self.plan_history: list[dict] = []
         self.prior_scanned = list(prior_scanned or [])
         self.prior_claim_id = str(prior_claim_id or "")
         self.prior_refuted = list(prior_refuted or [])
@@ -126,6 +131,10 @@ class ReasoningController:
         self._index_segments: list[dict] = []
         self._interpretation: Interpretation | None = None
         self._last_windows: list[dict] = []
+        #: 已经观察过的窗口（跨轮去重）：长视频多轮不能重复扫同一段。
+        self._seen_ranges: list[dict] = []
+        self.tool_notes: list[dict] = []
+        self.tool_plan: dict | None = None
         self._last_filled = 0
         self._last_assessment: assess_mod.AssessResult | None = None
         self.cost_ledger = CostLedger()
@@ -152,6 +161,7 @@ class ReasoningController:
         self.ledger.start(started)
         status = self.index.index_status(video_id=self.video_id) or {}
         self._index_version = str(status.get("version") or "none")
+        self._load_memory()
         if status.get("status") in ("missing", "failed", None):
             self.degradations.append({
                 "code": "index_stale", "reason": "index_missing",
@@ -177,8 +187,20 @@ class ReasoningController:
             located = locate_mod.locate(
                 self.index, video_id=self.video_id, duration_s=self.duration,
                 question=self.question, hint=hint,
-                top_k=self.budget.windows_per_round)
+                top_k=self._candidate_pool_size())
             windows = self._windows_for_round(located.windows, round_index)
+            windows = self._drop_negative_windows(windows)
+            # 开放式叙述（"这段视频里发生了什么"）首轮必须覆盖全片：
+            # 只按免费信号定位会漏掉"没有明显前景变化"的关键瞬间（2026-11-01 实测：
+            # 42s 追尾视频只看了 16s/21s 两窗，碰撞发生在 4s 完全没看到）。
+            # 只有在"没有可用索引、locate 退回固定窗"时才补全片均匀覆盖。
+            # 有索引时按分段候选看即可——否则长视频会把预算摊在粗看窗上，
+            # 既看不到事故又提前耗尽（2026-11-02 455s 实测：2 轮就 budget）。
+            if (round_index == 0 and not self.prior_scanned
+                    and str(self.plan.question_type or "") in ("", "T8")
+                    and bool(located.degraded)
+                    and 0 < self.duration <= 600.0):
+                windows = self._uniform_windows(windows)
             self._event("locate_completed", {
                 "candidate_id": str((windows[0] if windows else {}).get("candidate_id") or "fixed_window"),
                 "current_round": round_index + 1}, round_index + 1)
@@ -193,12 +215,13 @@ class ReasoningController:
             budget_calls = max(0, self.budget.max_vision_calls - self.ledger.vision_calls)
             windows, frames_per_call, budget_degs = plan_budget_degradation(
                 windows, remaining_frames=budget_frames, remaining_calls=budget_calls,
-                default_frames_per_call=6)
+                default_frames_per_call=int(self.budget.frames_per_window))
             for deg in budget_degs:
                 self._degrade(str(deg["code"]), str(deg["reason"]), str(deg["step"]),
                               capability=str(deg.get("capability") or ""),
                               action=str(deg.get("action") or ""),
                               reason_text=deg.get("reason_text"))
+            self._remember_windows(windows)
             batch = observe_mod.observe_windows(
                 self.vision, tenant_id=self.tenant_id, user_id=self.user_id,
                 video_id=self.video_id, windows=windows, question=self.question,
@@ -225,6 +248,95 @@ class ReasoningController:
                 "new_evidence_groups": len({item.corroboration_group for item in batch.provenance})},
                 round_index + 1)
             self._event("cost_updated", {"cost": self.cost_ledger.summary()}, round_index + 1)
+            # ---- 取证工具（spec 022）：首轮扫完，回到"动得最厉害"的那一刻放大看 ----
+            # 首轮之前先做一次"想一想"：这视频该用什么工具看（失败就回退启发式）
+            if self.tool_plan is None:
+                self.tool_plan = self._call_plan_tools()
+                self.plan_history.append({"round": round_index + 1,
+                                          "plan": self.tool_plan,
+                                          "executed": []})
+                self._event("plan_recorded", {
+                    "scene": self.scene or "unknown",
+                    "steps": self.tool_plan.get("steps") or [],
+                    "source": self.tool_plan.get("source", "")}, round_index + 1)
+            policy = self._scene_policy()
+            allowed = set(policy.tools) if policy is not None else None
+            _plan_steps = [
+                item for item in (self.tool_plan.get("steps") or [])
+                if item.get("tool") in ("scan", "zoom", "dense_frames")
+                and (allowed is None or item.get("tool") in allowed)]
+            _want_tool = bool(_plan_steps) and len(self.tool_notes) < 3
+            if _want_tool and hasattr(self.vision, "tool_evidence"):
+                try:
+                    _step = _plan_steps[len(self.tool_notes) % len(_plan_steps)]
+                    _kind = str(_step.get("tool") or "scan")
+                    _t0 = float(_step.get("t0") or 0.0)
+                    _t1 = float(_step.get("t1") or self.duration)
+                    ev = self.vision.tool_evidence(
+                        video_id=self.video_id, t_start=_t0, t_end=_t1,
+                        kind=_kind, max_frames=int(self.budget.frames_per_window),
+                        scene=self.scene, honor_window=True)
+                except Exception as exc:  # noqa: BLE001 - 工具失败不得打断推理
+                    ev = None
+                    self._degrade("tool_failed", type(exc).__name__, "tool")
+                if ev is not None and getattr(ev, "ok", False):
+                    from .. import eyes as eyes_mod
+
+                    res = self.vision.observe(
+                        frames=[type("F", (), {"t_s": t, "path": "", "data_b64": b})()
+                                for t, b in zip(ev.timestamps, ev.frames_b64, strict=False)],
+                        question=self.question,
+                        system_note=eyes_mod.describe(ev, self.lang))
+                    if getattr(res, "ok", False):
+                        self.tool_notes.append({
+                            "tool": ev.tool, "meta": ev.meta,
+                            "span": [ev.timestamps[0], ev.timestamps[-1]] if ev.timestamps else [0, 0],
+                            "frames": len(ev.frames_b64), "text": str(res.text or "")[:1500],
+                            "line": eyes_mod.meta_line(ev, self.lang)})
+                        # 事件类型必须在 run_events.EVENT_TYPES 里；取证属于一次观察。
+                        _span = self.tool_notes[-1]["span"]
+                        note_span = f"{_span[0]:.2f}-{_span[1]:.2f}s"
+                        self._event("observation_recorded", {
+                            "kind": ev.tool, "frames_observed": len(ev.frames_b64),
+                            "message": note_span}, round_index + 1)
+                        self.ledger.record_observe(
+                            frames=len(ev.frames_b64), calls=1,
+                            input_tokens=int(getattr(res, "input_tokens", 0) or 0),
+                            output_tokens=int(getattr(res, "output_tokens", 0) or 0),
+                            observations=0)
+                        executed = {
+                            "tool": ev.tool,
+                            "window": [round(float(_span[0]), 2), round(float(_span[1]), 2)],
+                            "planned": [round(float(_t0), 2), round(float(_t1), 2)],
+                            "honored": bool(float(_t1) > float(_t0))}
+                        if self.plan_history:
+                            self.plan_history[-1].setdefault("executed", []).append(executed)
+                        self._event("plan_executed", {
+                            "planned": executed["planned"],
+                            "actual": executed["window"],
+                            "tool": executed["tool"]}, round_index + 1)
+                        # 每轮后按证据重算剩余计划；模型不可用就保留当前计划。
+                        if len(self.tool_notes) < 3:
+                            evidence = "；".join(
+                                f"{note['tool']} {note['span'][0]:.1f}-{note['span'][1]:.1f}s: "
+                                f"{str(note.get('text') or '')[:120]}"
+                                for note in self.tool_notes)
+                            revised = self._call_plan_tools(evidence=evidence)
+                            if revised and revised.get("steps"):
+                                self.tool_plan = revised
+                                self.plan_history.append({"round": round_index + 1,
+                                                          "plan": revised,
+                                                          "executed": []})
+                                self._event("plan_revised", {
+                                    "steps": revised.get("steps") or [],
+                                    "source": revised.get("source", "")}, round_index + 1)
+                    else:
+                        # 工具拿到了帧但"看图说话"失败：必须留痕，不能静默跳过取证。
+                        self._degrade("tool_observe_failed",
+                                      str(getattr(res, "error", "") or "unknown")[:120], "tool")
+                elif ev is not None and getattr(ev, "unavailable", ""):
+                    self._degrade("tool_unavailable", str(ev.unavailable)[:120], "tool")
+
             if batch.vision_calls:
                 self.ledger.record_observe(
                     frames=batch.frames_observed, calls=batch.vision_calls,
@@ -232,9 +344,11 @@ class ReasoningController:
                     observations=len(fresh))
 
             fine_ranges = self._fine_ranges(windows if fresh else [])
+            coarse_ranges = self._coarse_ranges(windows if fresh else [])
             self._index_segments = self.index.segments(
                 video_id=self.video_id, level="segment", limit=2000)
-            report = self._coverage(fine_ranges, sufficient=False)
+            report = self._coverage(fine_ranges, coarse_ranges=coarse_ranges,
+                                    sufficient=False)
             fully_watched = not report.unscanned_ranges and not [
                 item for item in report.scanned_ranges
                 if str(item.get("mode")) == "index_only"]
@@ -264,6 +378,15 @@ class ReasoningController:
                 seconds_precision=(self.plan.question_type == "T2"),
                 fully_watched=fully_watched,
             )
+            # 计划里的取证步骤没走完时，不因为"槽位够了"就提前收工：
+            # 开放式/时序问题至少走 2 次工具轮（最多仍受 3 轮上限约束）。
+            min_tool_rounds = 2 if str(self.plan.question_type or "") in ("", "T2", "T5", "T8") else 1
+            if (assessment.sufficient and self.tool_notes
+                    and len(self.tool_notes) < min_tool_rounds):
+                assessment.sufficient = False
+                assessment.reason = "tool_gap"
+                assessment.note = localized(
+                    "计划中的取证步骤还没走完", "Planned evidence steps are not finished")
             self._chains_by_round[round_index + 1] = chain.as_dict()
             self._assessments_by_round[round_index + 1] = {
                 "slot_filled": state.slot_progress()[0], "slot_total": state.slot_progress()[1],
@@ -295,7 +418,8 @@ class ReasoningController:
                     f"看 {batch.frames_observed} 帧，填 {filled}/{total} 槽位",
                     f"Observed {batch.frames_observed} frames; {filled}/{total} slots filled"),
             ))
-            report = self._coverage(fine_ranges, sufficient=assessment.sufficient)
+            report = self._coverage(fine_ranges, coarse_ranges=coarse_ranges,
+                                    sufficient=assessment.sufficient)
             state.coverage = report
             self._last_assessment = assessment
 
@@ -342,6 +466,40 @@ class ReasoningController:
         assessment = self._last_assessment or assess_mod.AssessResult(
             sufficient=False, reason="not_assessed",
             note=localized("没有完成评估", "Assessment did not run"))
+        # 第二轮取证：开放式叙述下"看完还差点感觉"，再逐帧摊开看一次峰值附近。
+        if (len(self.tool_notes) == 1 and str(self.plan.question_type or "") in ("", "T8")
+                and hasattr(self.vision, "tool_evidence")):
+            try:
+                from .. import eyes as _eyes
+
+                _steps = [x for x in ((self.tool_plan or {}).get("steps") or [])
+                          if x.get("tool") in ("scan", "zoom", "dense_frames")]
+                _kind2 = (_steps[1]["tool"] if len(_steps) > 1 else "dense_frames")
+                ev2 = self.vision.tool_evidence(
+                    video_id=self.video_id, t_start=0.0, t_end=self.duration,
+                    kind=_kind2, max_frames=int(self.budget.frames_per_window))
+                if ev2 is not None and getattr(ev2, "ok", False):
+                    res2 = self.vision.observe(
+                        frames=[type("F", (), {"t_s": t, "path": "", "data_b64": b})()
+                                for t, b in zip(ev2.timestamps, ev2.frames_b64, strict=False)],
+                        question=self.question,
+                        system_note=_eyes.describe(ev2, self.lang))
+                    if getattr(res2, "ok", False):
+                        self.tool_notes.append({
+                            "tool": ev2.tool, "meta": ev2.meta,
+                            "span": ([ev2.timestamps[0], ev2.timestamps[-1]]
+                                     if ev2.timestamps else [0, 0]),
+                            "frames": len(ev2.frames_b64),
+                            "text": str(res2.text or "")[:1500],
+                            "line": _eyes.meta_line(ev2, self.lang)})
+                        self.ledger.record_observe(
+                            frames=len(ev2.frames_b64), calls=1,
+                            input_tokens=int(getattr(res2, "input_tokens", 0) or 0),
+                            output_tokens=int(getattr(res2, "output_tokens", 0) or 0),
+                            observations=0)
+            except Exception as exc:  # noqa: BLE001 - 第二轮取证失败不得影响回答
+                self._degrade("tool_round2_failed", type(exc).__name__, "tool")
+
         answer = compose_mod.compose(
             level="A2", question=self.question, question_type=self.plan.question_type,
             interpretation=self._interpretation, assessment=assessment,
@@ -353,6 +511,21 @@ class ReasoningController:
             repeat_correction=bool(self.prior_refuted
                                    and self.plan.question_type == "T6"),
         )
+        if self.tool_notes:
+            # 取证段并入回答（FR-004：必须能说出"用了什么工具、看了哪一段"）
+            extra = []
+            for note in self.tool_notes:
+                tag = "【取证】" if self.lang == "zh" else "[Evidence] "
+                extra.append(tag + note["line"] + "\n" + note["text"])
+            joined = "\n\n".join(extra)
+            text = answer.get("text")
+            if isinstance(text, dict):
+                key = "zh" if self.lang == "zh" else "en"
+                text = dict(text)
+                text[key] = (text.get(key) or "") + "\n\n" + joined
+                answer["text"] = text
+            else:
+                answer["text"] = {"zh": joined, "en": joined}
         if self._count_result is not None:
             answer["count"] = self._count_result.as_dict()
         claim_id = self._write_claim(answer, final_report, assessment)
@@ -405,6 +578,121 @@ class ReasoningController:
                           run_id=self.run_id, event_type=event_type,
                           payload=payload or {}, round_index=round_index)
 
+    def _load_memory(self) -> None:
+        """读同视频摘要与负记忆；负记忆必须过索引版本校验。"""
+        try:
+            self.memory_records = list(self.memory.recall(
+                video_id=self.video_id, question=self.question, limit=8))
+        except Exception:  # noqa: BLE001 - 记忆不可用不得阻断分析
+            self.memory_records = []
+        try:
+            negatives = list(self.memory.negative_findings(
+                video_id=self.video_id, limit=20))
+        except Exception:  # noqa: BLE001
+            negatives = []
+        current = str(self._index_version or "")
+        kept: list[dict] = []
+        for record in negatives:
+            coverage = record.get("coverage") or {}
+            version = str(coverage.get("index_version") or "")
+            if current and version and version != current:
+                continue
+            kept.append(record)
+        self._negatives = kept
+        if self.memory_records or kept:
+            self._event("memory_reuse", {
+                "summaries": len(self.memory_records),
+                "negative_windows": len(kept),
+                "index_version": current})
+
+    def _memory_note(self) -> str:
+        """给计划提示词的"别重复看"上下文；摘要不得作为证据。"""
+        spans: list[str] = []
+        for record in self.memory_records[:4]:
+            scope = record.get("scope") or {}
+            time_range = scope.get("time") or {}
+            start = float(time_range.get("start_s") or 0.0)
+            end = float(time_range.get("end_s") or 0.0)
+            if end > start:
+                spans.append(f"{start:.1f}-{end:.1f}s")
+        for note in self.tool_notes:
+            span = note.get("span") or []
+            if len(span) == 2:
+                spans.append(f"{float(span[0]):.1f}-{float(span[1]):.1f}s")
+        if not spans:
+            return ""
+        return "已经看过/有记忆的窗口：" + "、".join(dict.fromkeys(spans)) + "（避免重复看）"
+
+    def _scene_policy(self):
+        try:
+            from .. import eyes_tools
+
+            return eyes_tools.scene_policy(self.scene or "unknown")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _drop_negative_windows(self, windows: list[dict]) -> list[dict]:
+        """负记忆覆盖的窗口不再重复看；全部被覆盖时保留原窗口（不能空转）。"""
+        if not windows or not self._negatives:
+            return windows
+        kept: list[dict] = []
+        dropped = 0
+        for window in windows:
+            start = float(window.get("start_s") or 0.0)
+            end = float(window.get("end_s") or 0.0)
+            hit = False
+            for record in self._negatives:
+                scope = record.get("scope") or {}
+                span = scope.get("time") or {}
+                n_start = float(span.get("start_s") or 0.0)
+                n_end = float(span.get("end_s") or 0.0)
+                if end >= n_start and start <= n_end:
+                    hit = True
+                    break
+            if hit:
+                dropped += 1
+            else:
+                kept.append(window)
+        if dropped:
+            self._event("memory_reuse", {
+                "dropped_windows": dropped, "kept_windows": len(kept),
+                "reason": "negative_finding_current_index"})
+        if not kept:
+            return windows
+        return kept
+
+    def _call_plan_tools(self, evidence: str = "") -> dict | None:
+        from .. import plan_tools as _plan_tools
+
+        detail = any(term in str(self.question or "")
+                     for term in ("细节", "放大", "看清", "detail", "zoom"))
+        try:
+            if hasattr(self.vision, "plan_tools"):
+                raw = self.vision.plan_tools(
+                    question=self.question, scene=self.scene,
+                    duration=self.duration, detail_wanted=detail,
+                    evidence=evidence, memory_note=self._memory_note())
+                if raw and raw.get("steps"):
+                    return raw
+        except Exception:  # noqa: BLE001 - 规划失败回退启发式
+            pass
+        return _plan_tools.heuristic_plan(
+            self.duration, wants_detail=detail).as_dict()
+
+    def _uniform_windows(self, existing: list[dict]) -> list[dict]:
+        """把首轮窗口换成"覆盖全片"的均匀切片（保留原有窗口数上限）。"""
+        count = max(2, min(int(self.budget.windows_per_round or 4), 8))
+        step = self.duration / count
+        out = [
+            {"start_s": round(i * step, 3), "end_s": round(min(self.duration, (i + 1) * step), 3),
+             "mode": "coarse", "candidate_id": f"uniform_{i}"}
+            for i in range(count)
+        ]
+        # 定位窗里已明确的时间点仍然保留（例如用户问了"第几秒"），只补首轮全片覆盖。
+        for window in existing or []:
+            out.append({**dict(window), "candidate_id": str(window.get("candidate_id") or "located")})
+        return out
+
     def _windows_for_round(self, windows: list[dict], round_index: int) -> list[dict]:
         """首轮尊重定位；追问时只补未看区间（US6 增量覆盖）。"""
         if round_index == 0 and self.prior_scanned:
@@ -427,10 +715,49 @@ class ReasoningController:
             windows = [{"start_s": 0.0, "end_s": self.duration, "mode": "fine"}]
         # Keep adjacent candidate windows separate for independent model calls;
         # coverage normalization happens only when calculating viewed ranges.
-        return sorted((dict(window) for window in windows
-                       if 0 <= float(window["start_s"]) < float(window["end_s"])
-                       and float(window["start_s"]) < self.duration),
-                      key=lambda item: float(item["start_s"]))
+        valid = [dict(window) for window in windows
+                 if 0 <= float(window["start_s"]) < float(window["end_s"])
+                 and float(window["start_s"]) < self.duration]
+        # 选窗口按"定位打分顺序"（locate 已排序），执行顺序再按时间排；
+        # 否则有了候选池也只会永远看最早的那几段。
+        selected = self._novel_windows(valid)
+        return sorted(selected, key=lambda item: float(item["start_s"]))
+
+    def _candidate_pool_size(self) -> int:
+        """一次定位拿多少个候选：够所有轮次各取 windows_per_round，且不超过调用上限。
+
+        旧实现每轮只取 3 个候选、且 locate 是确定性的——第 2/3 轮会把同一段再看一遍，
+        长视频里等于花 3 倍预算看同一个窗口。池子按 `轮数 × 每轮窗口` 取，
+        由 `_novel_windows` 保证每轮看的是新窗口。
+        """
+        per_round = max(1, int(self.budget.windows_per_round))
+        rounds = max(1, int(self.budget.rounds))
+        cap = max(per_round, int(self.budget.max_vision_calls))
+        return max(per_round, min(cap, per_round * rounds))
+
+    def _remember_windows(self, windows: list[dict]) -> None:
+        for window in windows or []:
+            self._seen_ranges.append({
+                "start_s": float(window.get("start_s") or 0.0),
+                "end_s": float(window.get("end_s") or 0.0)})
+
+    def _novel_windows(self, windows: list[dict]) -> list[dict]:
+        """本轮只看没看过的窗口；全都看过才退回原窗口（不能空转）。"""
+        limit = max(1, int(self.budget.windows_per_round))
+        if not self._seen_ranges:
+            return windows[:limit]
+        fresh = [window for window in windows if not self._window_seen(window)]
+        return (fresh or windows)[:limit]
+
+    def _window_seen(self, window: dict) -> bool:
+        start = float(window.get("start_s") or 0.0)
+        end = float(window.get("end_s") or 0.0)
+        for seen in self._seen_ranges:
+            overlap = (min(end, float(seen["end_s"]))
+                       - max(start, float(seen["start_s"])))
+            if overlap > 0.5:
+                return True
+        return False
 
     def _budget_allows_full_short(self) -> bool:
         remaining_frames = self.budget.max_frames - self.ledger.frames
@@ -457,11 +784,23 @@ class ReasoningController:
         return stored
 
     def _fine_ranges(self, windows: list[dict]) -> list[dict]:
+        # 只有 `fine` 窗口算细看；`coarse`（均匀粗看）单独记为"看过但不够细"。
+        # 旧实现把 coarse 也改写成 fine，导致 300s 视频 3 个粗看窗被当成
+        # "全片细看"，进而写负记忆（宪法 V：覆盖声明必须如实）。
         ranges = list(self.prior_scanned)
-        ranges.extend(dict(window, mode="fine") for window in windows)
+        ranges.extend({**dict(window), "mode": "fine"} for window in windows
+                      if str(window.get("mode") or "fine") == "fine")
         return coverage_mod.normalize_ranges(ranges, duration_s=self.duration)
 
-    def _coverage(self, fine_ranges: list[dict], *, sufficient: bool):
+    def _coarse_ranges(self, windows: list[dict]) -> list[dict]:
+        rows = [{**dict(window), "mode": "index_only"} for window in windows
+                if str(window.get("mode")) == "coarse"]
+        if not rows:
+            return []
+        return coverage_mod.normalize_ranges(rows, duration_s=self.duration)
+
+    def _coverage(self, fine_ranges: list[dict], *, sufficient: bool,
+                  coarse_ranges: list[dict] | None = None):
         index_ranges = []
         for segment in self._index_segments:
             time = segment.get("time") or {}
@@ -470,21 +809,24 @@ class ReasoningController:
                 "end_s": float(time.get("end_s") or 0.0),
                 "mode": "index_only",
             })
-        frame_times = sorted({item.time_s for item in self.frame_refs
-                              if any(float(row["start_s"]) <= item.time_s <= float(row["end_s"])
-                                     for row in fine_ranges)})
+        # `watched_frames` 是"实际看过多少帧"，必须包含粗看窗；否则 90 帧粗看
+        # 会被报成 0 帧（2026-11-02 实测），审计会误判成"什么都没看"。
+        frame_times = sorted({item.time_s for item in self.frame_refs})
+        viewed_ranges = list(fine_ranges) + list(coarse_ranges or [])
         # Precision is local to each viewed window, never averaged across a long
         # unviewed gap between two candidates.
         fps_by_range = []
-        for row in fine_ranges:
+        for row in viewed_ranges:
             local = [value for value in frame_times
                      if float(row["start_s"]) <= value <= float(row["end_s"])]
             span = local[-1] - local[0] if len(local) > 1 else 0.0
             fps_by_range.append((len(local) - 1) / span if span > 0 else (1.0 if local else 0.0))
         effective_fps = max(fps_by_range, default=0.0)
+        # 粗看窗只记为"看过但不够细"（index_only 粒度），不得支持否定结论。
         return coverage_mod.build_coverage(
             level="A2", video_ids=[self.video_id], duration_s=self.duration,
-            fine_ranges=fine_ranges, index_ranges=index_ranges,
+            fine_ranges=fine_ranges,
+            index_ranges=list(index_ranges) + list(coarse_ranges or []),
             watched_frames=len(frame_times),
             sampling={"method": "decoded_frames",
                       "fps": round(effective_fps, 6), "max_frames": self.budget.max_frames},
@@ -933,7 +1275,8 @@ def run_reasoning(*, db: Database | None, tenant_id: str, user_id: str,
                   prior_refuted: list[dict] | None = None,
                   max_cost_usd: float | None = None,
                   budget: ReasoningBudget | None = None,
-                  pack_events: list[str] | None = None) -> ReasoningOutcome:
+                  pack_events: list[str] | None = None,
+                  scene: str = "") -> ReasoningOutcome:
     """便捷入口：构造问题计划并执行一次深推理。"""
     from .question import build_question_plan
 
@@ -944,5 +1287,5 @@ def run_reasoning(*, db: Database | None, tenant_id: str, user_id: str,
         interpreter=interpreter, lang=lang, conversation_id=conversation_id,
         task_id=task_id, prior_scanned=prior_scanned, prior_claim_id=prior_claim_id,
         prior_refuted=prior_refuted, max_cost_usd=max_cost_usd, budget=budget,
-        pack_events=pack_events)
+        pack_events=pack_events, scene=scene)
     return controller.run()

@@ -1,10 +1,31 @@
-"""PackManifest 契约模型（011 data-model §5；contracts/pack-manifest.schema.json）。"""
+"""PackManifest（011 领域包契约，**已弃用**）。
+
+.. deprecated:: 029
+   本模型是 011 的流程层契约。统一契约见 `panoptes.packs.contract.PackManifestV2`；
+   本模块只保留读取旧 manifest 的能力，不再新增字段。迁移说明见
+   `panoptes.packs.loader.deprecated_response("packs.loader.load")`。
+"""
+
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+LEGACY_REPLACEMENT = "panoptes.packs.contract.PackManifestV2"
+
+
+def deprecation_notice() -> dict:
+    """结构化弃用说明（029 FR-006 / T028）。"""
+    return {
+        "deprecated": True,
+        "entry": "packs.schema.PackManifest",
+        "replacement": LEGACY_REPLACEMENT,
+        "migration_zh": "新包一律使用统一契约 PackManifestV2（manifest_version=2）",
+        "migration_en": "New packs must use the unified contract PackManifestV2 (manifest_version=2)",
+    }
+
 
 Maturity = Literal["draft", "shadow", "assisted", "auto"]
 EventLevel = Literal["event", "hazard"]

@@ -1,19 +1,18 @@
-"""场景包加载与校验。"""
+"""场景包加载与校验。
+
+.. deprecated:: 029
+   这是**内置包实现**的解析器（`_BUILTIN` 只读别名表）。已安装包（制品）的声明与加载
+   一律走 `panoptes.packs.loader`（`install_pack` / `load_pack` / `list_installed`）。
+   本模块不再新增入口，只维护"名字 → 内置实现"的映射（research R9）。
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from ..packs.builtin.registry import BUILTIN_MODULES as _BUILTIN
+from ..packs.builtin.registry import ORDER as _ORDER
 from .schema import ScenarioPack
-
-# 内置包注册表（extend, never rename：新包只增不改）
-_BUILTIN: dict[str, str] = {
-    "traffic": "panoptes.scenario.packs.traffic:PACK",
-    "road_debris": "panoptes.scenario.packs.road_debris:PACK",
-    "wrong_way": "panoptes.scenario.packs.wrong_way:PACK",
-    "flow_stats": "panoptes.scenario.packs.flow_stats:PACK",
-    "zone_intrusion": "panoptes.scenario.packs.zone_intrusion:PACK",
-}
 
 
 class ScenarioPackError(RuntimeError):
@@ -31,17 +30,17 @@ def load(name: str = "traffic", path: str | Path | None = None) -> ScenarioPack:
     key = (name or "traffic").strip().lower()
     if key not in _BUILTIN:
         raise ScenarioPackError(
-            f"未知场景包 {name!r}；内置可用：{sorted(_BUILTIN)}"
-            f"（自定义包请用 --pack-path 指定文件）"
+            f"未知场景包 {name!r}；内置可用：{sorted(_BUILTIN)}。"
+            f"已安装包请走统一入口 panoptes.packs.loader.load_pack()；"
+            f"自定义文件请用 --pack-path 指定（029 FR-002/FR-006）。"
         )
-    module_path, attr = _BUILTIN[key].split(":")
-    import importlib
+    # 唯一解析入口在 packs.loader；本模块只保留"名字 → 实现"的映射。
+    from ..packs.loader import load_execution
 
-    mod = importlib.import_module(module_path)
-    pack = getattr(mod, attr)
-    if not isinstance(pack, ScenarioPack):
-        raise ScenarioPackError(f"内置场景包 {key} 的定义不是 ScenarioPack：{type(pack)}")
-    return pack
+    try:
+        return load_execution(key)
+    except Exception as exc:  # PackError → 本模块的历史异常类型
+        raise ScenarioPackError(str(exc)) from exc
 
 
 def _load_from_file(path: Path) -> ScenarioPack:
@@ -64,10 +63,6 @@ def _load_from_file(path: Path) -> ScenarioPack:
 def register_builtin(name: str, target: str) -> None:
     """注册自定义包（供后续 spec 006 的多包扩展使用）。"""
     _BUILTIN[name.strip().lower()] = target
-
-
-#: 展示顺序：碰撞包保持默认首位，新增 hazard 包排在其后（按字母序会改变默认包）。
-_ORDER = ("traffic", "road_debris", "wrong_way", "flow_stats", "zone_intrusion")
 
 
 def available() -> list[str]:

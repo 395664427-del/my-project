@@ -24,6 +24,18 @@ class PromptTemplate:
     structured: bool = True
     """是否要求结构化 JSON 输出（FR-042）。"""
 
+    tier: str = "verdict"
+    """输出分档（VSS 的 OSL 分档思想，2026-11-04）。
+
+    - `gate`：闸门/初筛，只给一个判定（尽量一个 token），不写解释。成本与延迟最优，
+      但结论不可直接引用。
+    - `verdict`：结构化裁决，带判据/证据字段，可进报告与审计。
+    - `narrative`：叙事档，要求把一段过程读完整（如 P3 连续性校验），输出较长。
+
+    分档决定成本结构：**不要把闸门和复核写成同一种输出形态**，否则每窗都要付
+    解释性 token 的钱，而且慢。分档由 `tests/unit/prompts/test_tiers.py` 检查。
+    """
+
     @property
     def qualified(self) -> str:
         """带版本的引用名，如 `v-gap@1.0`。"""

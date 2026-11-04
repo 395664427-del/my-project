@@ -423,14 +423,27 @@ def _build_event(
         # 95% 的疑似碰撞。
         confidence = min(confidence, 0.5)
 
+    # 接触时刻可能落在候选窗之外（P4 的接触点来自独立采样/单方事故回填）。
+    # 不裁剪测量值，而是把事件窗扩展到覆盖接触时刻，并在 limitations 里说明；
+    # 事件模型要求 confirmed collision 的 t_contact_est ∈ [t_start, t_end]。
+    event_start = float(cand.t_start)
+    event_end = float(cand.t_end)
+    if t_contact is not None and not (event_start <= t_contact <= event_end):
+        limitations.append(
+            f"接触时刻 {t_contact:.2f}s 在候选窗 {event_start:.2f}-{event_end:.2f}s 之外："
+            "事件窗按接触时刻扩展，不裁剪测量"
+        )
+        event_start = min(event_start, t_contact - 0.01)
+        event_end = max(event_end, t_contact + 0.01)
+
     event = Event(
         event_id=f"evt_{idx:03d}",
         video_id=profile.video_id,
         type=EventType(core),
         severity=severity,
         label=label,
-        t_start=round(cand.t_start, 2),
-        t_end=round(cand.t_end, 2),
+        t_start=round(event_start, 2),
+        t_end=round(event_end, 2),
         t_contact_est=t_contact,
         entities=entities,
         evidence=evidence,

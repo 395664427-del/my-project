@@ -50,4 +50,5 @@ TEMPLATE = PromptTemplate(
     purpose="top-K 候选 ROI 语义裁决：接触/类型/实体，显式回答是否与测量一致",
     body=_BODY,
     structured=True,
+    tier="verdict",
 )

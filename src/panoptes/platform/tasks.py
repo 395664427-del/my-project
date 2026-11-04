@@ -25,6 +25,7 @@ from pathlib import Path
 from ..agent.harness.runlog import read_agent_run
 from ..llm.calllog import read_calls
 from . import artifacts, health, modelconfig, repo
+from . import superpod as superpod_index
 from .config import PlatformSettings
 from .db import Database, now_iso
 from .messages import t_error
@@ -146,6 +147,9 @@ class TaskRunner:
             self._finish(task, "failed", t_error("task_video_missing", task["lang"]))
             return
         video = dict(video)
+        media_missing = t_error(
+            "task_media_missing" if video.get("media_kind") == "image" else "task_video_missing",
+            task["lang"])
         if video.get("deleted_at"):
             self._finish(task, "failed", t_error("video_deleted", task["lang"]))
             return
@@ -153,10 +157,10 @@ class TaskRunner:
             video_path = self._materialize_video(task, video)
         except (StorageError, OSError) as exc:
             self._finish(task, "failed",
-                         f"{t_error('task_video_missing', task['lang'])}（{type(exc).__name__}）")
+                         f"{media_missing}（{type(exc).__name__}）")
             return
         if not video_path:
-            self._finish(task, "failed", t_error("task_video_missing", task["lang"]))
+            self._finish(task, "failed", media_missing)
             return
 
         progress_path = self.settings.progress_dir / f"{task_id}.jsonl"
@@ -201,6 +205,74 @@ class TaskRunner:
             ]
             if task["concern"]:
                 cmd += ["--concern", task["concern"]]
+        elif task["mode"] == "superpod":
+            # 016 视频/大图并行分析：执行面在引擎子进程内并行（不新增平台级子任务）
+            try:
+                sp_params = json.loads(task.get("params") or "{}")
+            except ValueError:
+                sp_params = {}
+            budget = sp_params.get("budget") or {}
+            run_id = superpod_index.run_id_for_task(task_id)
+            media_kind = str(sp_params.get("media_kind") or video.get("media_kind") or "video")
+            media_kind = "image" if media_kind == "image" else "video"
+            run_mode = ("satellite" if media_kind == "image"
+                        else str(sp_params.get("superpod_mode") or "scan"))
+            args = [
+                "superpod", "run", str(video_path),
+                "--out", str(run_root),
+                "--run-id", run_id,
+                "--mode", run_mode,
+                "--question", str(sp_params.get("question") or task["concern"] or ""),
+                "--deadline-s", str(int(budget.get("deadline_s") or 600)),
+                "--budget-calls", str(int(budget.get("max_calls") or 240)),
+                "--pack", task["pack"],
+                "--lang", task["lang"],
+                "--progress-file", str(progress_path),
+                "--call-log", str(call_log_path),
+                "--cache-dir", str(self.settings.var_dir / "engine-cache" / task["tenant_id"]),
+                "--tenant-id", task["tenant_id"],
+                "--user-id", task["user_id"],
+                "--media-id", task["video_id"],
+                "--task-id", task_id,
+                "--cancel-file", str(run_root / "superpod" / "cancel.request"),
+            ]
+            if media_kind == "image":
+                args += ["--image", "--image-max-mp",
+                         str(float(self.settings.superpod_max_media_mp))]
+                detector = str(sp_params.get("detector") or "none")
+                if detector not in ("none", "yolox"):
+                    detector = "none"
+                args += ["--detector", detector]
+                if detector == "yolox":
+                    model_path = str(sp_params.get("detector_model") or "")
+                    if model_path:
+                        args += ["--detector-model", model_path]
+                    try:
+                        detector_conf = float(sp_params.get("detector_conf") or 0.15)
+                    except (TypeError, ValueError):
+                        detector_conf = 0.15
+                    args += ["--detector-conf", str(min(1.0, max(0.01, detector_conf)))]
+            else:
+                args += ["--granularity", str(sp_params.get("granularity") or "segment")]
+            if sp_params.get("vision") is False:
+                args += ["--no-vision"]
+            if budget.get("max_input_tokens"):
+                args += ["--budget-tokens", str(int(budget["max_input_tokens"]))]
+            if sp_params.get("frame_justification"):
+                fj_path = run_root / "frame_justification.json"
+                fj_path.write_text(json.dumps(sp_params["frame_justification"], ensure_ascii=False),
+                                   encoding="utf-8")
+                args += ["--frame-justification", str(fj_path)]
+            if sp_params.get("index_manifest"):
+                im_path = run_root / "index_manifest.json"
+                im_path.write_text(json.dumps(sp_params["index_manifest"], ensure_ascii=False),
+                                   encoding="utf-8")
+                args += ["--index-manifest", str(im_path)]
+            if sp_params.get("pool_sizes"):
+                args += ["--pools", json.dumps(sp_params["pool_sizes"], ensure_ascii=False)]
+            if task["model_fast"]:
+                args += ["--fast-model", task["model_fast"]]
+            cmd += args
         elif task["mode"] == "statistics":
             # 013 交通流统计：确定性管线，零模型调用，不读凭证
             cmd += [
@@ -245,23 +317,40 @@ class TaskRunner:
             ]
 
         env = child_env()
-        if task["mode"] == "analyze":
+        if task["mode"] in ("analyze", "superpod"):
             resolved = self._resolve_for_task(task)
-            if not resolved.configured:
-                self._finish(task, "failed",
-                             f"{resolved.note or ''}（{t_error('model_not_configured', task['lang'])}）")
-                return
-            blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings)
-            if blocked:
-                self._finish(task, "failed",
-                             f"（{t_error(blocked, task['lang'])}）")
-                return
-            env.update(resolved.child_env())
+            need_model = True
+            if task["mode"] == "superpod":
+                try:
+                    sp_env = json.loads(task.get("params") or "{}")
+                except ValueError:
+                    sp_env = {}
+                need_model = sp_env.get("vision") is not False
+            if task["mode"] == "analyze":
+                if not resolved.configured:
+                    self._finish(task, "failed",
+                                 f"{resolved.note or ''}（{t_error('model_not_configured', task['lang'])}）")
+                    return
+                blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings)
+                if blocked:
+                    self._finish(task, "failed",
+                                 f"（{t_error(blocked, task['lang'])}）")
+                    return
+            if resolved.configured and need_model:
+                blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings)
+                if task["mode"] == "analyze" or not blocked:
+                    env.update(resolved.child_env())
             env["PYTHONIOENCODING"] = "utf-8"
             # agent 运行记录的归属（非敏感 id）；导入 DB 时仍以任务行为准。
             env["PANOPTES_TASK_TENANT_ID"] = task["tenant_id"]
             env["PANOPTES_TASK_USER_ID"] = task["user_id"]
             env["PANOPTES_TASK_ID"] = task_id
+        # superpod：受理时写运行索引（幂等）；产物仍是事实源
+        if task["mode"] == "superpod":
+            try:
+                superpod_index.ensure_run(self.db, self.settings, task)
+            except Exception:  # noqa: BLE001 - 索引失败不阻断执行，收尾时会重试
+                pass
         # 引擎源码路径：平台与引擎可能不在同一个已安装环境里
         src = str(self.settings.repo_root / "src")
         env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
@@ -506,6 +595,13 @@ class TaskRunner:
                            target=str(task.get("id") or ""), result="failed",
                            detail=f"{type(exc).__name__}: {exc}"[:200])
             except Exception:  # noqa: BLE001 - 审计也不得挡住收尾
+                pass
+        if task.get("mode") == "superpod":
+            # 产物是事实源：收尾时读 summary.json 回填索引；读不到就保留原状态，
+            # API 会带 index_stale=true（以产物为准，不静默修补）。
+            try:
+                superpod_index.sync_from_artifacts(self.db, self.settings, task)
+            except Exception:  # noqa: BLE001 - 索引同步失败不改变任务终态
                 pass
 
     def _resolve_for_task(self, task: dict):
