@@ -1,0 +1,31 @@
+flowchart TB
+  classDef mvp fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  classDef scale fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef infra fill:#f1f5f9,stroke:#475569,color:#0f172a
+
+  subgraph M["MVP：单机验证"]
+    direction LR
+    API1["API + 控制面"]:::mvp --> SCH1["调度器"]:::mvp
+    SCH1 --> CPU1["4-8 CPU workers<br/>L0/检测/跟踪/测量"]:::mvp
+    SCH1 --> VLM1["2-4 VLM 并发<br/>外部模型 API"]:::mvp
+    CPU1 --> DB1["SQLite / Postgres"]:::infra
+    VLM1 --> DB1
+    CPU1 --> OBJ1["本地对象存储"]:::infra
+    VLM1 --> OBJ1
+  end
+
+  subgraph S["规模化：worker 池 + 批处理"]
+    direction LR
+    API2["API"]:::scale --> SCH2["Scheduler"]:::scale
+    SCH2 --> Q["Task Queue"]:::infra
+    Q --> CPU2["CPU worker pool"]:::scale
+    Q --> GPU2["GPU worker pool"]:::scale
+    GPU2 --> VLLM["vLLM<br/>continuous batching"]:::infra
+    CPU2 --> PG["Postgres"]:::infra
+    GPU2 --> PG
+    CPU2 --> OBJ2["Object Storage"]:::infra
+    GPU2 --> OBJ2
+    SCH2 --> OBS["Observability"]:::infra
+  end
+
+  M -. "验证后演进" .-> S

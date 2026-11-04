@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1600px;height:700px;background:#F7F5F1;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+.canvas{position:relative;width:1600px;height:700px;background:#F7F5F1}
+svg.edges{position:absolute;inset:0;width:1600px;height:700px;pointer-events:none}
+.zone{position:absolute;border:1px dashed #D9DEE7;border-radius:14px;background:rgba(255,255,255,.35)}
+.zone .zt{position:absolute;left:14px;top:10px;font-size:11px;color:#9B958A;letter-spacing:1px}
+.node{position:absolute;background:#FFFFFF;border:1px solid #D9DEE7;border-radius:10px;padding:12px 14px;box-shadow:0 6px 18px rgba(16,24,40,.05);cursor:pointer;transition:.15s}
+.node:hover{border-color:#B8C0CD;transform:translateY(-1px)}
+.node[data-tone="accent"]{border-top:3px solid #B5451F}
+.node[data-tone="teal"]{border-top:3px solid #1F4E5F}
+.node[data-tone="soft"]{background:#F4EFE6;border-color:#E2DCD2}
+.node .label{font-size:16px;font-weight:700;color:#1D2430;line-height:1.25;margin:0}
+.node .sub{font-size:11.5px;color:#5F6877;line-height:1.4;margin:5px 0 0}
+.node .tag{position:absolute;right:10px;top:10px;font-size:9px;color:#B5451F;font-weight:700;letter-spacing:.6px}
+.repair{position:absolute;left:20px;top:20px;background:#2a1418;color:#ffd7de;border:1px solid #7a3340;border-radius:8px;padding:10px 14px;font-size:13px;display:none;z-index:9}
+.hint{position:absolute;right:14px;bottom:10px;color:#9B958A;font-size:10px}
+</style></head><body><div class="canvas" id="canvas">
+<div class="repair" id="repair"></div>
+<svg class="edges" id="edges"></svg>
+<div id="nodes"></div>
+</div>
+<script>
+const IR = {"nodes": [{"id": "c1", "label": "查询 / 触发", "sub": "告警 / 用户问题 / 巡检", "x": 25, "y": 60, "w": 290, "h": 80, "tone": "soft", "tag": "CONTEXT"}, {"id": "c2", "label": "场景 / 任务", "sub": "站台 / 扶梯 / 轨行区", "x": 25, "y": 165, "w": 290, "h": 80, "tone": "soft", "tag": ""}, {"id": "c3", "label": "记忆 / 案例", "sub": "工作 / 情景 / 负记忆", "x": 25, "y": 270, "w": 290, "h": 80, "tone": "soft", "tag": ""}, {"id": "c4", "label": "知识 / 规范", "sub": "条款 / 案例 / 引用", "x": 25, "y": 375, "w": 290, "h": 80, "tone": "soft", "tag": ""}, {"id": "c5", "label": "预算 / 覆盖", "sub": "算子 / 帧 / 墙钟 / 未看", "x": 25, "y": 480, "w": 290, "h": 80, "tone": "soft", "tag": ""}, {"id": "ctl", "label": "Agent 控制器", "sub": "策略 / 预算 / 终止", "x": 370, "y": 265, "w": 260, "h": 100, "tone": "accent", "tag": "LOOP"}, {"id": "th", "label": "思考", "sub": "假设 / 下一步计划", "x": 370, "y": 60, "w": 260, "h": 90, "tone": "accent", "tag": "1"}, {"id": "ac", "label": "行动", "sub": "选工具 / 选窗口 / MCP 调用", "x": 710, "y": 60, "w": 260, "h": 90, "tone": "accent", "tag": "2"}, {"id": "tl", "label": "工具 / MCP", "sub": "scan/zoom/dense/detect/measure/OCR", "x": 1050, "y": 60, "w": 320, "h": 90, "tone": "teal", "tag": "3"}, {"id": "ob", "label": "观察", "sub": "测量 / 语义 / 覆盖", "x": 710, "y": 250, "w": 260, "h": 90, "tone": "teal", "tag": "4"}, {"id": "ev", "label": "证据", "sub": "窗口 / 测量 / 原话 / 覆盖", "x": 710, "y": 420, "w": 260, "h": 90, "tone": "teal", "tag": "5"}, {"id": "as", "label": "评估", "sub": "充分？继续 / 停止", "x": 370, "y": 420, "w": 260, "h": 90, "tone": "accent", "tag": "6"}, {"id": "rp", "label": "报告 / 动作", "sub": "建议 / 审批 / 审计", "x": 370, "y": 570, "w": 260, "h": 80, "tone": "accent", "tag": ""}, {"id": "mm", "label": "边缘轻量模型", "sub": "检测 / 跟踪 / 姿态 / OCR", "x": 1050, "y": 215, "w": 320, "h": 80, "tone": "teal", "tag": "EDGE"}, {"id": "cm", "label": "中心算子 / MCP servers", "sub": "测量 / 检索 / 报告", "x": 1050, "y": 330, "w": 320, "h": 80, "tone": "teal", "tag": "CENTER"}, {"id": "kn", "label": "记忆 / 知识 / 规范", "sub": "检索 / 引用 / 版本", "x": 1050, "y": 445, "w": 320, "h": 80, "tone": "teal", "tag": ""}], "edges": [{"from": "th", "to": "ac"}, {"from": "ac", "to": "tl"}, {"from": "tl", "to": "ob"}, {"from": "ob", "to": "ev"}, {"from": "ev", "to": "as"}, {"from": "as", "to": "th", "dashed": true, "d": "M 370 465 C 300 465, 300 105, 370 105", "label": "loop", "lx": 295, "ly": 290}, {"from": "as", "to": "rp"}, {"from": "c3", "to": "ctl", "dashed": true, "d": "M 315 310 C 345 310, 345 315, 370 315"}, {"from": "ctl", "to": "th"}, {"from": "ev", "to": "kn", "dashed": true, "d": "M 970 465 C 1005 465, 1005 485, 1050 485", "label": "write", "lx": 1008, "ly": 455}]};
+const byId = new Map(IR.nodes.map(n=>[n.id,n]));
+for(const z of (IR.zones||[])){const d=document.createElement('div');d.className='zone';d.style.left=z.x+'px';d.style.top=z.y+'px';d.style.width=z.w+'px';d.style.height=z.h+'px';d.innerHTML=`<span class="zt">${z.label||''}</span>`;document.getElementById('canvas').appendChild(d);}
+const problems=[];
+for(const n of IR.nodes){ if(!n.id||!n.label||!/[\u4e00-\u9fa5]/.test(n.label)) problems.push('LABEL '+n.id); }
+for(const e of IR.edges){ if(!byId.has(e.from)||!byId.has(e.to)) problems.push('EDGE '+e.from+'->'+e.to); }
+if(problems.length){const r=document.getElementById('repair');r.style.display='block';r.textContent='IR 校验失败：'+problems.join('；');}
+const NS='http://www.w3.org/2000/svg';
+const svg=document.getElementById('edges');
+const defs=document.createElementNS(NS,'defs');
+defs.innerHTML='<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#98A2B3"/></marker><marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1F4E5F"/></marker>';
+svg.appendChild(defs);
+function center(n,side){ if(side==='l')return[n.x,n.y+n.h/2]; if(side==='r')return[n.x+n.w,n.y+n.h/2]; if(side==='t')return[n.x+n.w/2,n.y]; return[n.x+n.w/2,n.y+n.h]; }
+for(const e of IR.edges){
+ const a=byId.get(e.from), b=byId.get(e.to); if(!a||!b) continue;
+ let d=e.d;
+ if(!d){
+  const [ax,ay]=center(a); const [bx,by]=center(b);
+  if(Math.abs(bx-ax)>Math.abs(by-ay)){
+   const sx=a.x<b.x?a.x+a.w:a.x, sy=a.y+a.h/2;
+   const tx=a.x<b.x?b.x:b.x+b.w, ty=b.y+b.h/2;
+   const mx=(sx+tx)/2; d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`;
+  } else {
+   const sx=a.x+a.w/2, sy=a.y<b.y?a.y+a.h:a.y;
+   const tx=b.x+b.w/2, ty=a.y<b.y?b.y:b.y+b.h;
+   const my=(sy+ty)/2; d=`M ${sx} ${sy} C ${sx} ${my}, ${tx} ${my}, ${tx} ${ty}`;
+  }
+ }
+ const p=document.createElementNS(NS,'path'); p.setAttribute('d',d); p.setAttribute('fill','none');
+ const col=e.dashed?'#1F4E5F':'#98A2B3'; p.setAttribute('stroke',col); p.setAttribute('stroke-width',e.dashed?'1.4':'1.6');
+ if(e.dashed)p.setAttribute('stroke-dasharray','6 6');
+ p.setAttribute('marker-end',e.dashed?'url(#arrowTeal)':'url(#arrow)'); svg.appendChild(p);
+ if(e.label){ const t=document.createElementNS(NS,'text'); t.setAttribute('x',e.lx||0); t.setAttribute('y',e.ly||0); t.setAttribute('fill','#5F6877'); t.setAttribute('font-size','11'); t.setAttribute('text-anchor','middle'); t.textContent=e.label; svg.appendChild(t); }
+}
+for(const n of IR.nodes){
+ const d=document.createElement('div'); d.className='node'; d.dataset.id=n.id; d.dataset.tone=n.tone||'';
+ d.style.left=n.x+'px'; d.style.top=n.y+'px'; d.style.width=n.w+'px'; d.style.height=n.h+'px';
+ d.innerHTML=`${n.tag?`<span class="tag">${n.tag}</span>`:''}<p class="label">${n.label}</p><p class="sub">${n.sub||''}</p>`;
+ d.onclick=()=>document.querySelectorAll('.node').forEach(x=>x.style.outline=x===d?'2px solid #B5451F':'none');
+ document.getElementById('nodes').appendChild(d);
+}
+</script></body></html>

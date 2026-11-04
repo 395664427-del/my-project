@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1600px;height:700px;background:#F7F5F1;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+.canvas{position:relative;width:1600px;height:700px;background:#F7F5F1}
+svg.edges{position:absolute;inset:0;width:1600px;height:700px;pointer-events:none}
+.zone{position:absolute;border:1px dashed #D9DEE7;border-radius:14px;background:rgba(255,255,255,.35)}
+.zone .zt{position:absolute;left:14px;top:10px;font-size:11px;color:#9B958A;letter-spacing:1px}
+.node{position:absolute;background:#FFFFFF;border:1px solid #D9DEE7;border-radius:10px;padding:12px 14px;box-shadow:0 6px 18px rgba(16,24,40,.05);cursor:pointer;transition:.15s}
+.node:hover{border-color:#B8C0CD;transform:translateY(-1px)}
+.node[data-tone="accent"]{border-top:3px solid #B5451F}
+.node[data-tone="teal"]{border-top:3px solid #1F4E5F}
+.node[data-tone="soft"]{background:#F4EFE6;border-color:#E2DCD2}
+.node .label{font-size:16px;font-weight:700;color:#1D2430;line-height:1.25;margin:0}
+.node .sub{font-size:11.5px;color:#5F6877;line-height:1.4;margin:5px 0 0}
+.node .tag{position:absolute;right:10px;top:10px;font-size:9px;color:#B5451F;font-weight:700;letter-spacing:.6px}
+.repair{position:absolute;left:20px;top:20px;background:#2a1418;color:#ffd7de;border:1px solid #7a3340;border-radius:8px;padding:10px 14px;font-size:13px;display:none;z-index:9}
+.hint{position:absolute;right:14px;bottom:10px;color:#9B958A;font-size:10px}
+</style></head><body><div class="canvas" id="canvas">
+<div class="repair" id="repair"></div>
+<svg class="edges" id="edges"></svg>
+<div id="nodes"></div>
+</div>
+<script>
+const IR = {"nodes": [{"id": "obs", "label": "观察回调", "sub": "A2“看画面 / 开放问题”", "x": 30, "y": 60, "w": 240, "h": 75, "tone": "soft", "tag": "ENTRY"}, {"id": "rt", "label": "运行时", "sub": "PanoptesAgentRuntime.run", "x": 300, "y": 60, "w": 240, "h": 75, "tone": "accent", "tag": "ACTUAL"}, {"id": "hr", "label": "Harness 执行", "sub": "build / run / usage", "x": 570, "y": 60, "w": 240, "h": 75, "tone": "accent", "tag": ""}, {"id": "model", "label": "模型调用", "sub": "Thought / Action", "x": 300, "y": 210, "w": 240, "h": 80, "tone": "accent", "tag": "1"}, {"id": "policy", "label": "策略与预算", "sub": "角色 / 租户 / 预算 / 超时", "x": 570, "y": 210, "w": 240, "h": 80, "tone": "accent", "tag": "2"}, {"id": "tool", "label": "工具执行", "sub": "JSON observation / 降级", "x": 840, "y": 210, "w": 260, "h": 80, "tone": "teal", "tag": "3"}, {"id": "obs2", "label": "观察返回", "sub": "测量 / 语义 / 覆盖", "x": 570, "y": 340, "w": 240, "h": 80, "tone": "teal", "tag": "4"}, {"id": "res", "label": "运行结果", "sub": "text / tool_trace / usage", "x": 300, "y": 470, "w": 240, "h": 75, "tone": "soft", "tag": ""}, {"id": "pay", "label": "A2 载荷", "sub": "payload.chat.tool_trace", "x": 570, "y": 470, "w": 240, "h": 75, "tone": "soft", "tag": ""}, {"id": "fb", "label": "回退回答", "sub": "失败→单次回答，带原因", "x": 840, "y": 470, "w": 260, "h": 75, "tone": "soft", "tag": ""}, {"id": "lim", "label": "硬上界", "sub": "≤6 轮 / 12 工具 / 130s", "x": 1120, "y": 60, "w": 300, "h": 150, "tone": "soft", "tag": "LIMIT"}], "edges": [{"from": "obs", "to": "rt"}, {"from": "rt", "to": "hr"}, {"from": "hr", "to": "model"}, {"from": "model", "to": "policy"}, {"from": "policy", "to": "tool"}, {"from": "tool", "to": "obs2"}, {"from": "obs2", "to": "model", "dashed": true, "label": "下一轮", "lx": 430, "ly": 330}, {"from": "tool", "to": "res"}, {"from": "res", "to": "pay"}, {"from": "res", "to": "fb", "dashed": true}, {"from": "lim", "to": "policy", "dashed": true}]};
+const byId = new Map(IR.nodes.map(n=>[n.id,n]));
+for(const z of (IR.zones||[])){const d=document.createElement('div');d.className='zone';d.style.left=z.x+'px';d.style.top=z.y+'px';d.style.width=z.w+'px';d.style.height=z.h+'px';d.innerHTML=`<span class="zt">${z.label||''}</span>`;document.getElementById('canvas').appendChild(d);}
+const problems=[];
+for(const n of IR.nodes){ if(!n.id||!n.label||!/[\u4e00-\u9fa5]/.test(n.label)) problems.push('LABEL '+n.id); }
+for(const e of IR.edges){ if(!byId.has(e.from)||!byId.has(e.to)) problems.push('EDGE '+e.from+'->'+e.to); }
+if(problems.length){const r=document.getElementById('repair');r.style.display='block';r.textContent='IR 校验失败：'+problems.join('；');}
+const NS='http://www.w3.org/2000/svg';
+const svg=document.getElementById('edges');
+const defs=document.createElementNS(NS,'defs');
+defs.innerHTML='<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#98A2B3"/></marker><marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1F4E5F"/></marker>';
+svg.appendChild(defs);
+function center(n,side){ if(side==='l')return[n.x,n.y+n.h/2]; if(side==='r')return[n.x+n.w,n.y+n.h/2]; if(side==='t')return[n.x+n.w/2,n.y]; return[n.x+n.w/2,n.y+n.h]; }
+for(const e of IR.edges){
+ const a=byId.get(e.from), b=byId.get(e.to); if(!a||!b) continue;
+ let d=e.d;
+ if(!d){
+  const [ax,ay]=center(a); const [bx,by]=center(b);
+  if(Math.abs(bx-ax)>Math.abs(by-ay)){
+   const sx=a.x<b.x?a.x+a.w:a.x, sy=a.y+a.h/2;
+   const tx=a.x<b.x?b.x:b.x+b.w, ty=b.y+b.h/2;
+   const mx=(sx+tx)/2; d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`;
+  } else {
+   const sx=a.x+a.w/2, sy=a.y<b.y?a.y+a.h:a.y;
+   const tx=b.x+b.w/2, ty=a.y<b.y?b.y:b.y+b.h;
+   const my=(sy+ty)/2; d=`M ${sx} ${sy} C ${sx} ${my}, ${tx} ${my}, ${tx} ${ty}`;
+  }
+ }
+ const p=document.createElementNS(NS,'path'); p.setAttribute('d',d); p.setAttribute('fill','none');
+ const col=e.dashed?'#1F4E5F':'#98A2B3'; p.setAttribute('stroke',col); p.setAttribute('stroke-width',e.dashed?'1.4':'1.6');
+ if(e.dashed)p.setAttribute('stroke-dasharray','6 6');
+ p.setAttribute('marker-end',e.dashed?'url(#arrowTeal)':'url(#arrow)'); svg.appendChild(p);
+ if(e.label){ const t=document.createElementNS(NS,'text'); t.setAttribute('x',e.lx||0); t.setAttribute('y',e.ly||0); t.setAttribute('fill','#5F6877'); t.setAttribute('font-size','11'); t.setAttribute('text-anchor','middle'); t.textContent=e.label; svg.appendChild(t); }
+}
+for(const n of IR.nodes){
+ const d=document.createElement('div'); d.className='node'; d.dataset.id=n.id; d.dataset.tone=n.tone||'';
+ d.style.left=n.x+'px'; d.style.top=n.y+'px'; d.style.width=n.w+'px'; d.style.height=n.h+'px';
+ d.innerHTML=`${n.tag?`<span class="tag">${n.tag}</span>`:''}<p class="label">${n.label}</p><p class="sub">${n.sub||''}</p>`;
+ d.onclick=()=>document.querySelectorAll('.node').forEach(x=>x.style.outline=x===d?'2px solid #B5451F':'none');
+ document.getElementById('nodes').appendChild(d);
+}
+</script></body></html>

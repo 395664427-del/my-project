@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panoptes · 开放问题自主探索流程（2026-11-02）</title>
+<style>
+:root{--bg:#0e0f13;--line:#2a2e38;--text:#e8e6e1;--muted:#9aa0ab;--pink:#f7a8c4;--mint:#8fd9c0;--sand:#f5e6a8;--sky:#a8d8f0;--lav:#c4b5f0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.wrap{max-width:1680px;margin:0 auto;padding:26px 30px 34px}
+h1{font-size:26px;margin:0 0 6px;font-weight:650}.sub{color:var(--muted);font-size:13.5px;line-height:1.65;max-width:1100px}
+.chips{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:#12141a;border-radius:999px;padding:5px 10px;font-size:12px;color:var(--muted)}
+.chip b{color:var(--text)}
+.canvas{position:relative;width:1600px;height:660px;margin-top:16px;border:1px solid #1d2028;border-radius:16px;background:radial-gradient(1000px 500px at 20% -10%,#1a1d25 0%,#0e0f13 62%);overflow:hidden}
+svg{position:absolute;inset:0;width:100%;height:100%}
+.card{position:absolute;border:1px solid var(--line);border-radius:12px;background:#171a21;padding:10px 12px;width:190px;box-shadow:0 10px 22px rgba(0,0,0,.2)}
+.card .n{font-size:13px;font-weight:600}.card .d{font-size:11px;color:var(--muted);line-height:1.45;margin-top:3px}
+.card .k{position:absolute;right:8px;top:8px;font-size:10px;color:#0e0f13;background:var(--mint);padding:2px 6px;border-radius:999px;font-weight:700}
+.card.branch{border-color:rgba(247,168,196,.45)}.card.branch .k{background:var(--pink)}
+.card.warn{border-color:rgba(245,230,168,.45)}.card.warn .k{background:var(--sand)}
+.lane{position:absolute;border:1px dashed #2a2e38;border-radius:14px;background:rgba(21,23,29,.28)}
+.lane b{position:absolute;left:12px;top:8px;color:#6b7280;font-size:11px;font-weight:500;letter-spacing:.5px}
+.label{position:absolute;font-size:11px;color:#8b93a3;background:#0e0f13;padding:2px 5px;border-radius:5px}
+.foot{color:var(--muted);font-size:12px;line-height:1.7;margin-top:10px}
+.bad{position:absolute;left:14px;top:14px;background:#2a1418;border:1px solid #7a3340;color:#ffd7de;padding:8px 10px;border-radius:8px;font-size:12px;display:none}
+</style></head>
+<body><div class="wrap">
+<h1>开放问题 → 自主粗看 → 精看 → 分级结论</h1>
+<div class="sub">用户只说“到底有没有交通事故”。Agent 不索要秒数、不要求截图，自己完成场景判定、粗看、疑点判断、精看与证据组织；<br>
+结论只到“有 / 没有 / 疑似 + 时间 + 未看”，事件定性仍需全流程与人工确认。</div>
+<div class="chips"><span class="chip"><b>46–52s</b> 开放问题实测</span><span class="chip"><b>≤3</b> 次取证工具</span><span class="chip"><b>≤12</b> 帧/次</span><span class="chip"><b>window_only</b> 覆盖声明</span></div>
+<div class="canvas" id="c">
+  <div class="bad" id="bad"></div>
+  <div class="lane" style="left:20px;top:52px;width:1540px;height:120px"><b>入口与粗看（一次有界探索）</b></div>
+  <div class="lane" style="left:20px;top:222px;width:1540px;height:150px"><b>精看 / 证据 / 分级 / 边界（沿箭头从右向左）</b></div>
+  <div class="lane" style="left:20px;top:422px;width:1540px;height:150px"><b>旁路 / 边界 / 验证（不强制顺序）</b></div>
+  <svg id="svg"></svg>
+</div>
+<div class="foot">绿色/粉色标签是“判定点”与“分支”；黄色是诚实降级路径。图中时间来自 2026-11-01 真实网关实测，不是目标值。</div>
+</div>
+<script>
+const steps=[
+ {id:"q", n:"1. 开放问题", d:"“到底有没有发生交通事故？” 不带秒数/工具指令", x:70,y:82,k:"输入",cls:""},
+ {id:"intent", n:"2. 意图 / 档位", d:"单视频 + 事件词 + 开放问法 → A2 + agent_explore（不弹 A3 计划）", x:330,y:82,k:"判定",cls:""},
+ {id:"scene", n:"3. 场景探测", d:"probe_scene：道路 / 铁路 / 室内 / 其他；决定口径与包适配", x:620,y:82,k:"判定",cls:""},
+ {id:"scan", n:"4. 粗看", d:"scan：全片或大窗口，最多 12 帧；先找“哪里不对”", x:930,y:82,k:"工具",cls:""},
+ {id:"assess", n:"5. 疑点判断", d:"模型看粗看帧：可疑→精看；无异常/预算尽→直接到 8", x:1240,y:82,k:"判定",cls:"branch"},
+
+ {id:"fine", n:"6. 精看", d:"dense/zoom：可疑段 ≤3 次、≤12 帧；失败/超时 → 降级", x:1240,y:262,k:"工具",cls:""},
+ {id:"evidence", n:"7. 证据组织", d:"窗口、帧、时间戳、测量、OCR；覆盖声明 window_only", x:930,y:262,k:"证据",cls:""},
+ {id:"answer", n:"8. 结论分级", d:"有 / 没有 / 疑似 + 时间 + 看到什么 + 还看不清什么", x:620,y:262,k:"回答",cls:"branch"},
+ {id:"human", n:"9. 人工 / 全流程", d:"要“正式定性”时建议 A3 全流程 + 人工复核；不在对话里定性", x:330,y:262,k:"边界",cls:"warn"},
+ {id:"fallback", n:"10. 降级（任何一步）", d:"工具失败、视觉超时、预算耗尽 → 如实写“没看到/未复核”，不补画面", x:70,y:262,k:"降级",cls:"warn"},
+
+ {id:"task", n:"已有分析任务（可选）", d:"同视频有已完成任务：先查事件/报告，再决定看哪几段", x:70,y:462,k:"旁路",cls:""},
+ {id:"task2", n:"事件 + 画面并列", d:"测量说接触、画面看不出时并列保留；不拿单帧否定测量", x:330,y:462,k:"证据",cls:""},
+ {id:"cov", n:"未看时段", d:"必须列出 12–84s、96–168s 等未看区间；不把“没看”说成“没有”", x:620,y:462,k:"诚实",cls:"warn"},
+ {id:"a3", n:"A3 计划", d:"报告/全流程/多视频仍走计划 + 确认；不自动跑 8 分钟管线", x:930,y:462,k:"边界",cls:"warn"},
+ {id:"eval", n:"评测", d:"23 例窗口 GT：首轮 22/23；网络失败重跑 100%", x:1240,y:462,k:"验证",cls:""}
+];
+const edges=[
+ {f:"q",t:"intent",l:""},{f:"intent",t:"scene",l:""},{f:"scene",t:"scan",l:""},{f:"scan",t:"assess",l:""},
+ {f:"assess",t:"fine",l:"可疑/需确认",d:true},
+ {f:"fine",t:"evidence",l:""},{f:"evidence",t:"answer",l:""},{f:"answer",t:"human",l:"要定性",d:true},
+ {f:"task",t:"task2",l:""}
+];
+const byId=new Map(steps.map(s=>[s.id,s]));
+const svg=document.getElementById('svg'), NS='http://www.w3.org/2000/svg';
+const bad=[];
+for(const s of steps){if(!s.n||!/[\u4e00-\u9fa5]/.test(s.n))bad.push(s.id);}
+for(const e of edges){if(!byId.has(e.f)||!byId.has(e.t))bad.push(e.f+'->'+e.t);}
+if(bad.length){const d=document.getElementById('bad');d.style.display='block';d.textContent='IR 校验失败：'+bad.join(', ');}
+function cx(s,side){if(side==='r')return[s.x+190,s.y+60];if(side==='l')return[s.x,s.y+60];if(side==='b')return[s.x+95,s.y+120];return[s.x+95,s.y];}
+const defs=document.createElementNS(NS,'defs');defs.innerHTML=`<marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4f5565"/></marker>`;svg.appendChild(defs);
+for(const e of edges){
+ const a=byId.get(e.f),b=byId.get(e.t); if(!a||!b)continue;
+ let sx,sy,tx,ty;
+ if(Math.abs(a.x-b.x)<220){ // vertical-ish
+   sx=a.x+95; sy=a.y+120; tx=b.x+95; ty=b.y;
+   if(b.y<a.y){sx=a.x+95;sy=a.y;tx=b.x+95;ty=b.y+120;}
+ } else { sx=a.x+190; sy=a.y+60; tx=b.x; ty=b.y+60; }
+ let d;
+ if(e.curve){ const mx=(sx+tx)/2, my=e.f==='assess'?280:390; d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${my}, ${tx} ${ty}`; }
+ else if(Math.abs(sx-tx)<5){ d=`M ${sx} ${sy} L ${tx} ${ty}`; }
+ else { const mx=(sx+tx)/2; d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`; }
+ const p=document.createElementNS(NS,'path');p.setAttribute('d',d);p.setAttribute('fill','none');
+ p.setAttribute('stroke',e.d?'#3f4553':'#4f5565');p.setAttribute('stroke-width','1.4');
+ if(e.d)p.setAttribute('stroke-dasharray','5 5');p.setAttribute('marker-end','url(#a)');svg.appendChild(p);
+ if(e.l){const [lx,ly]=[(sx+tx)/2,(sy+ty)/2];const t=document.createElementNS(NS,'text');t.setAttribute('x',lx);t.setAttribute('y',ly-4);t.setAttribute('fill','#8b93a3');t.setAttribute('font-size','10');t.setAttribute('text-anchor','middle');t.textContent=e.l;svg.appendChild(t);}
+}
+for(const s of steps){
+ const d=document.createElement('div');d.className='card '+s.cls;d.style.left=s.x+'px';d.style.top=s.y+'px';
+ d.innerHTML=`<span class="k">${s.k}</span><div class="n">${s.n}</div><div class="d">${s.d}</div>`;document.getElementById('c').appendChild(d);
+}
+</script></body></html>

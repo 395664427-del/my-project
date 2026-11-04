@@ -1,0 +1,74 @@
+flowchart TB
+  classDef control fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  classDef perception fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef agent fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+  classDef evidence fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95
+  classDef infra fill:#f1f5f9,stroke:#475569,color:#0f172a
+
+  subgraph CP["控制面"]
+    direction LR
+    API["API / Intake"]:::control
+    PLAN["Planner"]:::control
+    SCH["Scheduler"]:::control
+    QUOTA["Quota / Admission"]:::control
+    ROUTE["Model Router"]:::control
+    COST["Cost / Budget"]:::control
+    EVT["Event Bus"]:::control
+  end
+
+  subgraph PP["感知面"]
+    direction LR
+    L0["L0"]:::perception
+    DET["Detect"]:::perception
+    TRK["Track"]:::perception
+    MEAS["Measure"]:::perception
+    TILE["Tiler"]:::perception
+    SAMPLE["Frame Sampler"]:::perception
+  end
+
+  subgraph AP["Agent 面"]
+    direction LR
+    CO["Coordinator"]:::agent
+    SEG["Segment Agent"]:::agent
+    VER["Frame Verifier"]:::agent
+    MERGE["Merger / Claim Gate"]:::agent
+    REP["Reporter"]:::agent
+  end
+
+  subgraph EP["证据面"]
+    direction LR
+    BB["Blackboard"]:::evidence
+    EG["Evidence Graph"]:::evidence
+    COV["Coverage"]:::evidence
+    LEDGER["Cost Ledger"]:::evidence
+    RUN["Run Record"]:::evidence
+  end
+
+  subgraph INFRA["基础设施"]
+    direction LR
+    QUEUE["Task Queue / Leases"]:::infra
+    DB["Relational DB"]:::infra
+    OBJ["Object Storage"]:::infra
+    MODEL["Model Gateway<br/>API / vLLM"]:::infra
+    OBS["Observability"]:::infra
+  end
+
+  API --> PLAN --> SCH
+  SCH --> QUOTA
+  SCH --> ROUTE
+  SCH --> QUEUE
+  QUEUE --> PP
+  PP --> CO
+  CO --> SEG
+  CO --> VER
+  SEG --> MERGE
+  VER --> MERGE
+  MERGE --> REP
+  PP --> EP
+  AP --> EP
+  EP --> DB
+  EP --> OBJ
+  ROUTE --> MODEL
+  SCH --> OBS
+  COST --> SCH
+  EVT --> OBS

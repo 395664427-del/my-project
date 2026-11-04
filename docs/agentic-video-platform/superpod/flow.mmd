@@ -1,0 +1,34 @@
+flowchart LR
+  classDef user fill:#eef2ff,stroke:#4f46e5,color:#312e81,stroke-width:2px
+  classDef control fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  classDef perception fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef agent fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+  classDef output fill:#f8fafc,stroke:#475569,color:#0f172a
+  classDef warn fill:#fef2f2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray:4 3
+
+  U["用户请求<br/>问题 + 视频/影像 + 预算/时限"]:::user
+  I["受理/校验<br/>元数据·权限·配额"]:::control
+  P["规划<br/>问题契约·粒度·估算"]:::control
+  S["调度<br/>任务图·租约·批处理"]:::control
+  L0["L0 免费信号<br/>活动·帧差·光流"]:::perception
+  L1["L1 片段粗扫<br/>10-30s · 1-2fps"]:::perception
+  C["协调器<br/>看哪·够不够·停止"]:::agent
+  L2["L2 候选窗<br/>3-5s · 8-16 帧/次"]:::agent
+  L3["L3 帧级验证<br/>专门子问题/测量"]:::agent
+  M["合并 / Claim 门<br/>去重·冲突·覆盖"]:::agent
+  R["报告合成<br/>双语·引用·局限"]:::agent
+  O["输出<br/>报告 · 时间线 · 标注视频 · 记忆"]:::output
+  N["无候选<br/>负发现 + 覆盖证明"]:::warn
+  D["预算/时限/失败<br/>降档 · 部分结果 · 缺口"]:::warn
+
+  U --> I --> P --> S
+  S -->|"1 粗扫"| L0 --> L1
+  L1 -->|"2 候选"| C
+  C -->|"3 细看"| L2
+  L2 -->|"观察/证据"| C
+  C -->|"4 验证"| L3
+  L3 --> M
+  C -->|"5 合并"| M
+  M -->|"6 报告"| R --> O
+  L1 -. "无候选" .-> N --> M
+  S -. "预算/时限/失败" .-> D --> M

@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1600px;height:700px;background:#F7F5F1;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+.canvas{position:relative;width:1600px;height:700px;background:#F7F5F1}
+svg.edges{position:absolute;inset:0;width:1600px;height:700px;pointer-events:none}
+.zone{position:absolute;border:1px dashed #D9DEE7;border-radius:14px;background:rgba(255,255,255,.35)}
+.zone .zt{position:absolute;left:14px;top:10px;font-size:11px;color:#9B958A;letter-spacing:1px}
+.node{position:absolute;background:#FFFFFF;border:1px solid #D9DEE7;border-radius:10px;padding:12px 14px;box-shadow:0 6px 18px rgba(16,24,40,.05);cursor:pointer;transition:.15s}
+.node:hover{border-color:#B8C0CD;transform:translateY(-1px)}
+.node[data-tone="accent"]{border-top:3px solid #B5451F}
+.node[data-tone="teal"]{border-top:3px solid #1F4E5F}
+.node[data-tone="soft"]{background:#F4EFE6;border-color:#E2DCD2}
+.node .label{font-size:16px;font-weight:700;color:#1D2430;line-height:1.25;margin:0}
+.node .sub{font-size:11.5px;color:#5F6877;line-height:1.4;margin:5px 0 0}
+.node .tag{position:absolute;right:10px;top:10px;font-size:9px;color:#B5451F;font-weight:700;letter-spacing:.6px}
+.repair{position:absolute;left:20px;top:20px;background:#2a1418;color:#ffd7de;border:1px solid #7a3340;border-radius:8px;padding:10px 14px;font-size:13px;display:none;z-index:9}
+.hint{position:absolute;right:14px;bottom:10px;color:#9B958A;font-size:10px}
+</style></head><body><div class="canvas" id="canvas">
+<div class="repair" id="repair"></div>
+<svg class="edges" id="edges"></svg>
+<div id="nodes"></div>
+</div>
+<script>
+const IR = {"zones": [{"x": 20, "y": 120, "w": 500, "h": 330, "label": "A2 · ReAct 取证"}, {"x": 540, "y": 120, "w": 500, "h": 330, "label": "DEEP · ReasoningController"}, {"x": 1060, "y": 120, "w": 510, "h": 330, "label": "A3 · 计划任务"}, {"x": 20, "y": 500, "w": 1550, "h": 150, "label": "HARNESS 约束层（A2 使用；DEEP 共享 policy/runlog）"}], "nodes": [{"id": "api", "label": "API 入口", "sub": "/api/agent/chat", "x": 40, "y": 30, "w": 260, "h": 70, "tone": "soft", "tag": ""}, {"id": "core", "label": "路由 core.handle_turn", "sub": "意图 / 档位 / 路由", "x": 350, "y": 30, "w": 280, "h": 70, "tone": "accent", "tag": "ACTUAL"}, {"id": "a1", "label": "运行时 PanoptesAgentRuntime", "sub": "resolve model / tools / budget", "x": 40, "y": 165, "w": 220, "h": 75, "tone": "accent", "tag": "A2"}, {"id": "a2", "label": "Harness 执行", "sub": "build agent / run / usage", "x": 280, "y": 165, "w": 220, "h": 75, "tone": "accent", "tag": ""}, {"id": "a3", "label": "ReAct 智能体", "sub": "model ↔ tool，≤6 轮", "x": 40, "y": 270, "w": 220, "h": 75, "tone": "teal", "tag": "LOOP"}, {"id": "a4", "label": "工具 / 观测", "sub": "18 只读；eyes / task / web", "x": 280, "y": 270, "w": 220, "h": 75, "tone": "teal", "tag": ""}, {"id": "d1", "label": "深推理控制器", "sub": "round / locate / observe", "x": 560, "y": 165, "w": 220, "h": 75, "tone": "accent", "tag": "DEEP"}, {"id": "d2", "label": "Round 1..3（长视频 4）", "sub": "每轮上限 3 窗 / 12 调用", "x": 800, "y": 165, "w": 220, "h": 75, "tone": "accent", "tag": "LOOP"}, {"id": "d3", "label": "定位与观察", "sub": "索引 + VLM 窗口", "x": 560, "y": 270, "w": 220, "h": 75, "tone": "teal", "tag": ""}, {"id": "d4", "label": "计划与评估", "sub": "plan_tools / tool_evidence", "x": 800, "y": 270, "w": 220, "h": 75, "tone": "teal", "tag": ""}, {"id": "p1", "label": "计划与确认", "sub": "A3 计划 + 确认令牌", "x": 1100, "y": 165, "w": 200, "h": 75, "tone": "soft", "tag": "A3"}, {"id": "p2", "label": "P0–P6 任务", "sub": "确定性管线 / 报告", "x": 1330, "y": 165, "w": 220, "h": 75, "tone": "soft", "tag": ""}, {"id": "p3", "label": "不是 Agent 循环", "sub": "计划确认后交给任务队列", "x": 1100, "y": 270, "w": 450, "h": 75, "tone": "soft", "tag": ""}, {"id": "h1", "label": "规格 specs.py", "sub": "角色 / 工具规格", "x": 50, "y": 545, "w": 260, "h": 65, "tone": "teal", "tag": ""}, {"id": "h2", "label": "策略 policy.py", "sub": "角色 / 工具 / 租户 / 写拒绝", "x": 340, "y": 545, "w": 260, "h": 65, "tone": "teal", "tag": ""}, {"id": "h3", "label": "预算 budget.py", "sub": "轮次 / 工具 / 超时 / token", "x": 630, "y": 545, "w": 260, "h": 65, "tone": "teal", "tag": ""}, {"id": "h4", "label": "上下文 context.py", "sub": "SessionKey / 历史窗口", "x": 920, "y": 545, "w": 260, "h": 65, "tone": "teal", "tag": ""}, {"id": "h5", "label": "运行记录 runlog.py", "sub": "agent_runs / agent_steps", "x": 1210, "y": 545, "w": 260, "h": 65, "tone": "teal", "tag": ""}], "edges": [{"from": "api", "to": "core"}, {"from": "core", "to": "a1"}, {"from": "core", "to": "d1"}, {"from": "core", "to": "p1"}, {"from": "a1", "to": "a2"}, {"from": "a2", "to": "a3"}, {"from": "a3", "to": "a4"}, {"from": "d1", "to": "d2"}, {"from": "d2", "to": "d3"}, {"from": "d3", "to": "d4"}, {"from": "p1", "to": "p2"}, {"from": "h2", "to": "a2", "dashed": true, "label": "constraints", "lx": 420, "ly": 500}]};
+const byId = new Map(IR.nodes.map(n=>[n.id,n]));
+for(const z of (IR.zones||[])){const d=document.createElement('div');d.className='zone';d.style.left=z.x+'px';d.style.top=z.y+'px';d.style.width=z.w+'px';d.style.height=z.h+'px';d.innerHTML=`<span class="zt">${z.label||''}</span>`;document.getElementById('canvas').appendChild(d);}
+const problems=[];
+for(const n of IR.nodes){ if(!n.id||!n.label||!/[\u4e00-\u9fa5]/.test(n.label)) problems.push('LABEL '+n.id); }
+for(const e of IR.edges){ if(!byId.has(e.from)||!byId.has(e.to)) problems.push('EDGE '+e.from+'->'+e.to); }
+if(problems.length){const r=document.getElementById('repair');r.style.display='block';r.textContent='IR 校验失败：'+problems.join('；');}
+const NS='http://www.w3.org/2000/svg';
+const svg=document.getElementById('edges');
+const defs=document.createElementNS(NS,'defs');
+defs.innerHTML='<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#98A2B3"/></marker><marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1F4E5F"/></marker>';
+svg.appendChild(defs);
+function center(n,side){ if(side==='l')return[n.x,n.y+n.h/2]; if(side==='r')return[n.x+n.w,n.y+n.h/2]; if(side==='t')return[n.x+n.w/2,n.y]; return[n.x+n.w/2,n.y+n.h]; }
+for(const e of IR.edges){
+ const a=byId.get(e.from), b=byId.get(e.to); if(!a||!b) continue;
+ let d=e.d;
+ if(!d){
+  const [ax,ay]=center(a); const [bx,by]=center(b);
+  if(Math.abs(bx-ax)>Math.abs(by-ay)){
+   const sx=a.x<b.x?a.x+a.w:a.x, sy=a.y+a.h/2;
+   const tx=a.x<b.x?b.x:b.x+b.w, ty=b.y+b.h/2;
+   const mx=(sx+tx)/2; d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`;
+  } else {
+   const sx=a.x+a.w/2, sy=a.y<b.y?a.y+a.h:a.y;
+   const tx=b.x+b.w/2, ty=a.y<b.y?b.y:b.y+b.h;
+   const my=(sy+ty)/2; d=`M ${sx} ${sy} C ${sx} ${my}, ${tx} ${my}, ${tx} ${ty}`;
+  }
+ }
+ const p=document.createElementNS(NS,'path'); p.setAttribute('d',d); p.setAttribute('fill','none');
+ const col=e.dashed?'#1F4E5F':'#98A2B3'; p.setAttribute('stroke',col); p.setAttribute('stroke-width',e.dashed?'1.4':'1.6');
+ if(e.dashed)p.setAttribute('stroke-dasharray','6 6');
+ p.setAttribute('marker-end',e.dashed?'url(#arrowTeal)':'url(#arrow)'); svg.appendChild(p);
+ if(e.label){ const t=document.createElementNS(NS,'text'); t.setAttribute('x',e.lx||0); t.setAttribute('y',e.ly||0); t.setAttribute('fill','#5F6877'); t.setAttribute('font-size','11'); t.setAttribute('text-anchor','middle'); t.textContent=e.label; svg.appendChild(t); }
+}
+for(const n of IR.nodes){
+ const d=document.createElement('div'); d.className='node'; d.dataset.id=n.id; d.dataset.tone=n.tone||'';
+ d.style.left=n.x+'px'; d.style.top=n.y+'px'; d.style.width=n.w+'px'; d.style.height=n.h+'px';
+ d.innerHTML=`${n.tag?`<span class="tag">${n.tag}</span>`:''}<p class="label">${n.label}</p><p class="sub">${n.sub||''}</p>`;
+ d.onclick=()=>document.querySelectorAll('.node').forEach(x=>x.style.outline=x===d?'2px solid #B5451F':'none');
+ document.getElementById('nodes').appendChild(d);
+}
+</script></body></html>

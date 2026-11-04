@@ -52,6 +52,12 @@ python web/tools/smoke.py
 - 008 交通事故识别质量：**感知层骨架已落地**（`src/panoptes/perception/`：场景路由、D-FINE/YOLOX 检测适配、ByteTrack 风格跟踪、几何、GrabCut 掩码接触、确定性决策、ROI 裁片；事件 v3/观影包 1.1）。
   **已验证**：摩托车—MPV 正样本零提示确认（接触 1.75s，gap 0，impact true，测量有效）；白车超车硬负样本未 confirmed；
   单元/契约测试与 fixture 评测门禁通过。
+  **2026-11-01 真实网关端到端**（`jilin_tonghua_rear_end.mp4`，42.58s/1280×720/1022 帧，本机平台
+  `mode=analyze` + 真实模型网关）：跑通 P0–P6，总耗时 **8m27s**（P0 3.5s / P1 0.9s / P2 14s /
+  **P3P4 7m17s 本地测量零 token** / P5 44s / 渲染 8.2s），**5 次模型调用、9,758 输入 + 1,246 输出 token**，
+  产出 3 个事件（确认 2 / 疑似 1）、14k 字双语报告 + AR 标注视频 + 关键帧大图 + 证据包；
+  evt_003 主动标「测量无效（两轨迹落在同一物体）」，未硬凑。**这是单段视频的定性结果，没有 GT，
+  不构成召回率/准确率结论**；演示脚本见 `docs/general-video-agent/DEMO-90S.md`。
   **2026-10-22 新增**：单方事故轨迹检测（`perception/single_party.py`，`impact_kind=barrier|rollover`；撞隔离墩样本在真实轨迹上检出）、
   同车道追尾 `sustained_contact` 边界（并排挤压不得 confirmed）、接触时刻回填、P5 奇数高度渲染修复、AR HUD 收拢到左下角。
   **未验证/未落地**：D-FINE 11 类权重（当前 YOLOX 6 类兜底）、30 段 VRU 召回、真实翻车正样本、同车道追尾正样本、
@@ -60,7 +66,8 @@ python web/tools/smoke.py
 - 004 检索：**P0/P1 文本 + P2/P3 视觉已实现，模态仍不全**。`src/panoptes/retrieval/` 已落地事件/报告文本索引、
   词法检索（`lexical_v1`）、任意视频入库抽帧（`source_type=ingest`）、跨模态余弦（`clip_cosine_v1`）、
   词法+视觉 RRF（`rrf_fused_v2`）、库视频场景标签词法命中（`lexical_label_v1`）、视频级 `groups`、
-  片段级 `clip`、事务性 outbox、历史任务回填、`/api/search`、`/api/search/capabilities`、
+  片段级 `clip`、**同视频相邻片段合并 + 过短片段补到 1s（`_merge_adjacent_clips`，学 VSS 的 clip 合并规则）**、
+  事务性 outbox、历史任务回填、`/api/search`、`/api/search/capabilities`、
   `/api/index/status`、`/api/videos/{id}/index` 与受权播放/帧读取；前端检索页支持文/图/视频三模式，
   不再做本地关键词过滤。
   **默认编码器（2026-10-23 起）为 `google/embeddinggemma-2`**（740M，768 维，`omni_v1`；文本走
@@ -138,6 +145,47 @@ python web/tools/smoke.py
   **不得**把裁决三态说成列车检测精度，不得把固定成本外推说成实测性能，手持机位不保证
   列车判据可靠（免费信号误报靠大模型否决兜底）。
 
+- 016 视频/大图并行分析（superpod）：**代码、契约与 fixture 级验证完成；真实评测部分完成**。
+  执行面在引擎子进程内并行（不新增平台级子任务）：`agent/superpod/`（计划/图/调度/池/协调/合并/覆盖/成本/缓存/产物/卫星/编排）
+  + `geo/`（栅格/切片/坐标/合并）+ V16 三表 + `/api/superpod/*` + `web/superpod.html` +
+  CLI `superpod run|trace|baseline|eval|cancel`。默认粒度 15s 片段/1fps（零模型调用），
+  窗口细看 3–5s/8–16 帧/次，帧级只作为 L3 升档且必须带子问题/ROI/触发器；
+  L0 覆盖 100% 时长且预算=1 也不跳过；冲突双方保留、`confirmed` 需细看覆盖 +（测量或 ≥2 独立证据）+ 原话；
+  卫星 512–1024px/20% 重叠 + 父图坐标并集融合，无 CRS 只出像素坐标，>200MP 显式拒绝。
+  **2026-10-30 真实卫星实测**（Maxar Open Data，两幅 GeoTIFF，112.9MP/11.5MP；本机 14 CPU）：
+  `RasterReader` 修复后 320 tiles 读取 267s→0.1s；产品级 320-tile 扫描 1/2/4/8 并发
+  15.8/14.7/12.9/11.6s（YOLOX 407 个目标，含 bottle/broccoli 等误报）；纯视觉找船 16 tiles
+  1/2/4/8 并发 39.0/17.3/8.6/5.2s，首次命中 5.6/3.6/2.2/2.2s；YOLOX 门控的 30-tile 港口搜索
+  11 次视觉调用/8.9s，视觉看到约 6 艘船但**没有进入结构化目标列表**（检测器漏检）。
+  已加 `detector_unverified` 降级：YOLOX 等非卫星检测器配置标 `partial`，不得把 0 命中当无目标。
+  **2026-10-30 平台图像入口已补齐**：V17 给 `videos` 加 `media_kind`/`media_meta_json`；
+  `POST /api/superpod/images` 上传栅格（GeoTIFF/TIFF/PNG/JPEG/WebP/BMP，读尺寸/仿射/CRS），
+  `POST /api/superpod/runs` 接受 `media_kind=image` 并把 `detector`/`vision`/`--image` 交给子进程；
+  前端 `web/superpod.html` 有“新建并行分析”表单（视频选择/影像上传），聊天页新增 `superpod` 模式；
+  无检测器但开启视觉时按 tile 顺序抽样（受预算限制），不再零候选直接结束。
+  **未验证**：真实 1 小时视频、真实卫星目标级 GT/召回、DOTA 类卫星检测器、8K/多波段真实影像、
+  `gt_v2` 回归、真实模型消融、平台图像入口的真实浏览器/S3 后端；SC-001/005/013/014 仍是 provisional；
+  多机/多协调器不在 v1。**不得**把 fixture/单次样本数字说成召回/加速结论，也不得说成
+  “已实现 agentic 视频分析”。详见 `specs/016-video-agent-superpod/validation.md` §2.1（含平台图像入口 E2E）。
+
+- 017 在线视频运行时（live，**O0 在线底座，设计与规格完成、代码未动**）：
+  `specs/017-live-video-runtime/`（spec 58 FR / 22 SC；plan / research R1–R13 / data-model V18–V19 /
+  contracts 3 个 JSON Schema + api + ui / quickstart / design/frontend + `web/duty.html` + `web/app/views/duty.js` + `web/app/duty.css`）。
+  5 个口径（Q1–Q5）仍待用户拍板，SC 阈值全部 `provisional`；`tasks.md` **116 项**（2026-11-01 `/speckit-analyze` 补口后：87 → 116，覆盖 12 条零覆盖 MUST 与 5 条 SC；
+  按 US1–US6 分阶段，全部未勾选）。宪法已修订至 **v1.2.0**（Principle III = 判别式做测量、通用模型做语义），
+  原 CT-1 阻塞解除。
+  **后端与运行时未动**；已落地**前端最小页面**（`web/duty.html` + `web/app/views/duty.js` +
+  `web/app/duty.css` + `APP_NAV/nav.duty`，沿用 tokens.css，未连后端时用演示数据并显式标注）。
+  **全站 v2 视觉体系**（全浅色 + HarmonyOS 对齐）：新增全局层 `web/app/harmony.css`
+  （21 个 HTML 在 `proto.css` 之后加载，只做底色/圆角/阴影/按钮/输入/动效/表格/徽章/空状态统一，不改布局），
+  `tokens.css` 增 `--h-*` 层并把语义色改为 `#E84026 / #ED6F21 / #64BB5C`；顶栏不再显示页面标题
+  （页面 h1 是唯一标题，沉浸页 `analysis/report` 用 `body.keep-title` 保留顶栏标题）。
+  体系、组件规则、逐页状态与截图见 `docs/frontend-visual-system.md`。
+  另新增 `scripts/fetch_datasets.py`、`scripts/import_ucf_crime.py` 两个数据脚本。
+  设计输入在 `docs/general-video-agent/00–10`，交接快照见 `docs/general-video-agent/HANDOFF-2026-10-31.md`。
+  **不得**说"实时链路已实现"；**未验证**：首警 p95 ≤5 s、带宽 ≤30 KB/s/路、4 路资源占用、FA/24h。
+  前置：宪法 Principle III 修订（边缘判别式模型做测量）。
+
 - 任务执行可见性（013/014 + 平台）：两条台账管线**逐阶段发终态**（`scan/ledger/crops/report/hud`
   的 done/failed + `facts` 计数），旧进度文件在解析侧按阶段顺序归一（后续阶段已开始 ⇒ 先前阶段已完成），
   所以跑完的任务不会再显示"进行中"；平台阶段集合按 mode 路由（`derive.FLOW_STAGE_ORDER`），
@@ -147,8 +195,252 @@ python web/tools/smoke.py
   的异步深推理记录（此前后者会把 A3 计划记录误改成 failed）。
   报告页对**提交页直提**（没有 Agent 轨迹）如实说明，不再暗示"改版不兼容"。
 
+- 推理工作台 / run 事件面的契约（2026-11-01 修）：`GET /api/agent/runs/{id}/events`
+  **只有客户端显式 `Accept: text/event-stream` 才返回 SSE 流**；其它情况一律回 JSON 快照
+  （含"该 run 没有持久事件"时返回空 `items` + `terminal:true`）。此前浏览器 `fetch` 默认
+  `Accept: */*` 会落到流分支，拿到永不结束的 SSE，前端 `Promise.all` 卡死，
+  表现是**右侧推理工作台空白**（`web/app/reasoning-workbench.js` 里 `render()` 前的 `refresh()` 永不返回）。
+  改动同步了 `tests/contract/test_chat_api.py::test_sse_replays_finished_event`（现在显式带 Accept）。
+
+- 场景适配门禁（2026-11-01）：A3 确认前先判场景，**包不适配就明确拒绝**，不再硬跑。
+  `agent/scene_guard.py` 用 2–3 帧问一次闭集问题（A 道路 / B 铁路 / C 室内 / D 其他），
+  结论缓存在 `videos.media_meta_json.scene_probe`（同一条视频只探一次）。
+  `PACK_DOMAINS`：traffic/road_debris/wrong_way → 仅 road_traffic；flow_stats → 道路/铁路/室内；
+  zone_intrusion → 全部。不适配时 `POST /api/agent/plans/{id}/confirm` 回 422 `capability_gap`
+  （带 `detail_zh/detail_en` 与 `details.alternatives`），**确认令牌不被消耗**，计划保持待确认。
+  判定失败（没模型/没帧/解析不出）一律放行——"判不出来"不等于"不适用"。
+  实测：铁路 19s 视频确认被拦，原文"该视频判定为「铁路/轨道（铁轨、站台、列车）」，而场景包 traffic
+  只适用于道路交通；继续执行会给出不适用的结论。（依据：B 铁路轨道）"。
+  **已配套**：铁路场景不再只被拒绝——判定为 `rail_transit` 时自动改走 `rail_intrusion` 监测包
+  （见下条）；其它场景（室内/其他）仍只拒绝。**尚未实现**：alternatives 只是建议，
+  还没有手动"换包重试"按钮。
+- 过度澄清修正（2026-11-01）：带视频 + 问题本身 ≥8 字说清了检查项时，不再因"缺 targets 槽"弹回 A0。
+  `agent/core.py` 的澄清闸门加了 `_query_substantive()`。实测同一句"铁轨上的行人有没有进入危险区域？请完整分析"
+  连续 5 次稳定判 A3（此前会间歇性返回"我还需要确认：检查项"）。
+
+- 铁路轨道侵入场景包（`rail_intrusion`，2026-11-01）：第六个场景包，`analysis_mode="monitoring"`，
+  与 `zone_intrusion` **同管线、不同口径**（`scenario/packs/rail_intrusion.py`）。铁路默认值：
+  采样 2fps、6×6 切片、`min_dwell_s=1.0`（横穿只有 1–5s，沿用 3s 会漏）、只测 person。
+  报告标题/口径走 `zone.report.title.rail` / `zone.report.provenance.rail`（i18n strings），
+  默认轨道带时追加 `zone.report.default_band` 声明；**没有人工标注 GT**（`gt_ref` 空），不得宣称召回率。
+  接入：A3 确认时若场景门禁判定为 `rail_transit` 且原包是 `traffic`，自动改走
+  `mode=monitoring` + `pack=rail_intrusion` + 默认轨道带（画面中部 y 42%–74% 横带），
+  并在审计里记 `scene=rail_transit pack=traffic->rail_intrusion`。
+  实测（19.3s 铁路视频）：确认 202 → 任务 `mode=monitoring pack=rail_intrusion` → 80s 完成，
+  报告《铁路轨道侵入巡检记录》：39 采样帧 / 20 条行人轨迹 / 15 起侵入 / 最长滞留 17.5s，
+  11.5–19.0s 的列车信号被裁决**否决**（镜头移动/植被误报）。
+  **轨迹碎片化（2026-11-01 已修一半）**：`perception/stitch.py` 两遍后处理——
+  ① `stitch_tracks` 把"前后断档 2s 内 + 位移 ≤3 人高 + 框高比 ≤1.8"的两段拼接；
+  ② `merge_concurrent` 合并"同时存在且脚点平均距离 ≤1 人高"的重复轨（切片检测常见的整体框+局部框）。
+  接入点在 `pipeline/zone_pipeline.py`（监测类管线共用）；报告多一行
+  `zone.metric.tracks_merged`，同时给原始与合并后计数。
+  实测同一段 19.3s 铁路视频：**轨迹 20→10、事件 15→7、每秒并发峰值 17→9**。
+  **仍未解决**：剩下的 10 条里含**前景植被/绿植误检**（画面右侧大叶片与背景树带被当成 person，
+  框高 127–164px 且 in_zone=0），这是检测器领域问题不是跟踪问题；默认轨道带是兜底
+  （y 42%–74% 中部横带，实测这段镜头实际股道在画面下半部），未绘制真实股道；铁路 GT 与召回未评测。
+  证据帧（含轨道带叠加）见 `docs/general-video-agent/shots-demo/10-rail-zone-evidence.jpg`。
+
+- 交通报告的"口径冲突"处理（2026-11-01 晚）：`v-track` 提示词升到 **1.1**（新增逐帧接触判定、
+  `contact_time_s`/`contact_evidence` 字段）；P3 连续性对 **≤60s 片段**提到 12fps / 上限 160 帧。
+  即便如此，宽幅俯拍下连续观察仍可能判"未见接触"，而 ROI 精看（放大）与 L4 测量判接触——
+  `p6_report` 新增 `_resolution_note`：当 L4 最小间隙 ≈0 且连续观察原文含"未接触/未贴合"时，
+  报告**显式写出"口径冲突（以精看为准）"**并保留原话供核对，不再让同一份报告自相矛盾。
+  实测（42.58s 路口）：3 事件报告 13,715 字，冲突说明出现 2 次。
+  **仍未解决**：连续观察本身看不出接触（分辨率/帧密度所限），根因是"粗看"档的物理上限；
+  真正的解法是让精看（ROI/放大）成为**主判据**、连续观察只做上下文，这条留待明天之后。
+  另：演示时不要在任务运行时重启服务（会如实把任务标失败）。
+
+- 观察层 ROI 精看（021，2026-11-01 夜）：**先扫全片再凑近看**。`agent/roi_focus.py` 在 A2
+  单次观察后，用帧差找"动得最厉害的一块"（逐间隔选峰，不是全片并集），裁切 + 外扩 20% +
+  上采样（≤2.5×，短边目标 256px）→ 在 10–12 帧上做**第二次**视觉调用，回答追加
+  `【精看（放大 ROI）】（起–止秒，N 帧，放大 k×）` 小节。触发条件：运动面积 ≥0.5%，
+  或问句命中"刀/棍/箱/包裹/手机/看细节/放大"词表（静止小目标不产生帧差）。
+  预算：A2 由 1 次调用放宽到 2 次、超时 70→140s；任何一步失败写「精看未完成：<原因>」。
+  实测：铁路 19.29s 端到端 6.4s→**7.4s**（+1.0s），窗口落在 **10.0–11.9s**，精看给出
+  "两人、蓝/白上衣、走在路基上**没踩钢轨**、面部看不清"——比全片观察细一档。
+  **未接入**：深推理控制器（`agent/reasoning/observe.py`）的窗口观察仍不含精看，
+  `mode=deep` 的输出看不到这一节；spec/plan/tasks/validation 在 `specs/021-observe-roi-focus/`。
+
+- 取证工具环（022，2026-11-01 深夜）：把「看」变成 agent 可反复调用的**确定性工具**，
+  `agent/eyes.py`：`zoom`（裁切放大连续帧）/ `dense_frames`（短区间 4–12fps）/
+  `motion_map`（帧差曲线，**零 token**）/ `pose`（无模型时显式 unavailable）。
+  `Doubt(kind=…)` → `choose_tool` → `run()` → `Evidence(frames, timestamps, meta)`，
+  失败一律转 `unavailable` 不抛错；`describe()` 负责"只看这块，禁止推断区域外"的提示词，
+  `meta_line()` 生成回答里的"我看了什么"（FR-004）。
+  A2 已从 021 的内联精看**换成调用工具**（回答出现 `（zoom：10.0–11.9s，12 帧，放大 1.0×）`）。
+  **已接入深推理**：`controller` 首轮全片扫完后调 `vision.tool_evidence`（adapter 内部先
+  `motion_map` 找峰值、再回到峰值 ±2s 做 zoom），做一次视觉调用并把结论作为
+  **【取证】段**并入回答。实测 42.58s 路口 `mode=deep`：34.7s，取证段为
+  `（zoom：21.3–23.1s，12 帧）`，峰值由 motion_map 算出 23.29s。
+  事件类型必须用 `run_events.EVENT_TYPES` 里的值（首次用了自定义 `tool_evidence` 直接 500）。
+  **两轮取证**：第二轮放在评估之后（`dense_frames` 峰值 ±1.5s、4fps），实测 42.58s 路口
+  `mode=deep` 返回 **42.2s**，回答里出现两段：`（zoom：21.3–23.1s）` 与
+  `（dense_frames：21.8–24.5s，4.0fps）`，第二轮把结论从"没什么异常"推进到
+  "出租车异常移动 + 地面污渍"。**仍未解决**：`pose` 空壳；第三轮未做（spec 允许 ≤3）；
+  `motion_map` 曲线未写进正文。
+  **TAO 的 Think（同夜间）**：`agent/plan_tools.py` 让模型按"问题+场景+复杂度"给工具计划
+  `{complexity, steps:[{tool,t0,t1,why}]}`，经白名单/≤3 步/时间钳制校验后执行；
+  模型不可用或计划非法 → 回退启发式（motion_map→zoom→dense_frames）。
+  实测 42.58s 路口取证顺序变成 `dense_frames` 先、`zoom` 后（与写死顺序不同），34.4s 返回。
+  tasks/validation 在 `specs/022-eyes-tools/`。
+
+- 技能包流程画布（023，2026-11-01 深夜）：Recipe 已经是结构化 DAG，现在能**看、能改、能用一句话改**。
+  后端 `agent/recipes/graph.py`（拓扑分层 → nodes/edges/meta）、`overrides.py`
+  （`var/recipe_overrides/<tenant>/<recipe_id>.json`，坏文件回退内置并报 `invalid:<原因>`）、
+  `patch.py`（rename/set/add/remove/reorder；整体校验，绝不半应用）。
+  接口：`GET /api/recipes`、`GET /api/recipes/{id}/graph`、`POST .../graph/apply`、
+  `POST .../graph/ask`（模型产补丁，**只预览不落盘**）、`DELETE .../override`。
+  前端 `web/flow.html` + `views/flow.js` + `flow.css`：SVG 分层图（层数 ≥4 自动竖排）、
+  checkpoint 虚线徽章、节点属性面板、自然语言改流程 + diff 预览 + 应用。
+  实测：NL「把最后的报告步骤改名成出报告并标成需要人工确认」→ 产出
+  `rename + set checkpoint` 两条补丁 → 应用后图里 `report` 节点 `label=出报告, checkpoint=true`。
+  **未做**：拖拽自由布局（v2，位置需持久化）、版本/回滚、多人协同。
+  `ruff check src tests` 通过；`tests/unit` 新增 10 条。
+
+- 统一 ReAct 取证环（024，2026-11-01 深夜）：把 `eyes` 注册成 **openjiuwen ReActAgent 的运行时工具**
+  `inspect_video_window(tool, start_s, end_s, question)`——模型自己决定"倒回去看哪一段、换哪种看法"。
+  `agent/eyes_tools.py`：场景策略（rail/road/indoor/other/unknown → 允许工具、窗口上限、优先工具）、
+  窗口钳制、证据载荷（`coverage.scope=window_only`，禁止把单窗口说成全片）、`pose` 能力门控；
+  `agent_runtime` 注册条件 = 有视觉档案 + 会话里附了**本人的**视频；一次对话 ≤3 次取证、每次 ≤12 帧；
+  工具描述会拼上本轮场景限制，`/api/agent/status` 增加 `vision_declared` 与 `agent.eyes`（场景策略/pose 原因）。
+  **真实网关实测**：路口 42.58s（`v_e1e5e5eb40c13eca`）22.3s、3 次取证
+  （dense_frames 19.0–22.8s / zoom 20.5–21.7s / motion_map 20.5–21.8s），answer 引用窗口并说明"不是全片结论"；
+  铁路 19.29s（`v_12b77175b49fe537`）19.1s、2 次取证（dense_frames 11.0–13.0s 6fps → zoom 11.4–12.6s），
+  第一轮就按 rail 场景选 `dense_frames`。`tests/unit/test_eyes_tools.py` 15 条。
+  **2026-11-01 关键修复**：此前助手 ReAct **从未真正运行**（`agent_runs` 无 assistant 记录、`runs=0`）：
+  本机网关域名经代理解析到 `198.18.81.127`（保留网段 fake-IP），`modelconfig.validate_endpoint` 判 SSRF，
+  对话静默回退单次回答（`fallback_reason=model_url_blocked`）。现在**显式白名单主机放行**
+  （`PANOPTES_MODEL_URL_ALLOWED_HOSTS`，协议/口令检查仍在前）；本机启动需带
+  `PANOPTES_MODEL_URL_ALLOWED_HOSTS=st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com`，
+  否则 ReAct 仍会回退。
+  **边界（2026-11-01 深夜由 025 补口）**：A2 的「看画面」问题（第 N 秒/放大/逐帧/倒回/看清…）
+  已从 `/api/agent/chat` 进入同一个 ReAct 循环，并带 `payload.chat` 工具轨迹；
+  普通观察/计数/元数据仍走确定性 A2，事件级仍走 A3。`pose` 关键点仍不可用（见 025 posture）。
+  spec/plan/tasks/validation 在 `specs/024-unified-react-loop/`。
+
+- 统一入口与取证评测（025，2026-11-01 深夜）：把「A2 看画面」接进同一个 ReAct 循环。
+  `core.handle_turn(observe_agent=…)`：命中 `第 N 秒/放大/逐帧/倒回/看清/接触` 等词、
+  单视频、auto、视觉可用时，走 ReAct；否则保持确定性 A2。回答落成 A2 合约
+  （`observed_windows` + `watched_frames` + limitations），消息 payload 带 `chat`
+  （engine/model/tool_trace），Web 复用既有 agent-trace 折叠块，**未改前端协议**。
+  点名秒数时 `routing.reason_code=explicit_window`；失败回退确定性 A2 并记
+  `agent_observe_failed`。同视频若有已完成任务，自动把 task_id 交给循环（可同时查事件）。
+  **新增工具**：`scan`（均匀 ≤12 帧）进场景策略/计划/deep 工具轮；
+  `posture`（YOLOX person 框高宽比，`method=bbox_geometry_heuristic`）——**不是关键点**，
+  `pose` 仍不可用且不在可选工具。`/api/agent/status` 同时给出 pose/posture。
+  **GT 与评测**：`specs/025-unified-entry-eval/gt.json`（4 案例）+ `scripts/eval_evidence_loop.py`；
+  实测 `road_explicit_4_17` / `road_explicit_21` / `rail_explicit_11_13` 窗口命中/回答命中 100%（35.8–56.0s），
+  `road_event_4_17` 在绑定已完成任务时 term_recall 100%（48.2s），回答并列"画面看似分开 vs 测量确认接触"。
+  **第 4 次调用**：`tests/integration/test_evidence_budget.py` 用真实 HTTP+ReAct 循环 + mock 模型，
+  第 4 次 `inspect_video_window` 返回 `budget_exceeded`，并断言 `agent_steps` 含该失败步骤。
+  **边界**：GT 是窗口级 + 报告来源，不是独立人工事件标注；视觉在 4/17s 仍看不接触；
+  入口只合并「看画面」类 A2；事件级仍走 A3；posture 是启发式；带任务时 50–75s。
+  spec/plan/tasks/validation 在 `specs/025-unified-entry-eval/`。
+
+- 场景贯通与可执行计划（026，2026-11-01 深夜）：把「场景分析 → 工具/窗口」接通到深推理。
+  `core._scene_domain` 在 deep/ReAct 前读 `scene_probe`，缺则 probe 并缓存；domain 传入
+  `ReasoningController(scene=…)` 与 `plan_tools`。`adapters.tool_evidence` 增加
+  `scene/honor_window`：按 `eyes_tools.scene_policy` 过滤工具、`clamp_window` 钳窗；
+  计划给了明确 t0/t1 就执行计划窗口，不再一律回运动峰值。run 事件新增
+  `plan_recorded` / `plan_revised` / `plan_executed`（含 planned vs actual）与 `memory_reuse`；
+  开放式/时序问题至少 2 次工具轮（上限 3）。`_load_memory` 读同视频摘要与负记忆，
+  **负记忆必须过索引版本**，覆盖窗口丢弃并记事件；摘要只进计划提示词，不得当证据。
+  新增只读 `probe_scene`（场景 + 各包 `fit`），agent 可在取证前选包，但 A3 确认门禁不变。
+  **实测**：42.58s 路口 deep **50.4s**，`scene=road_traffic`，计划 7.8–20.0s 实际执行 7.8–15.55s
+  （场景 8s 窗口上限），`memory_reuse summaries=8`；铁路 Web 对话 **28.0s**，trace
+  `probe_scene(6 packs) + zoom 0.0–2.0s`，回答 `rail_intrusion/zone_intrusion/flow_stats` 适配。
+  **边界**：负记忆库为空，"少看/更快"只有 fake-memory 单测，没有真实消融曲线；
+  deep 在 42.58s 仍没看出 4.333/17.5 的接触；probe_scene 只给建议、不自动换包；
+  第 3 次工具轮只在评估仍不足时发生（本轮实测 2 次）。spec 在 `specs/026-scene-executable-plan/`。
+
+- P2 只读取证工具与主场景评测（027，2026-11-01 深夜）：新增三个 agent 工具：
+  `detect_window`（窗口 ≤6 帧，YOLOX COCO，counts/boxes；零 token）、
+  `measure_gap_window`（≤8 帧目标对最小像素框间隙，method=`bbox_gap_pixel_heuristic`）、
+  `read_frame_text`（单帧 OCR，直接单帧视觉调用，25s 上限；失败如实降级）。
+  检测/测量不依赖视觉档案；OCR 需要视觉档案。全部只读、租户+用户收窄、只当前会话视频。
+  `harness/policy` 摘要补 counts/gap/ocr，聊天取证轨迹可读。
+  **真实对话**：问「第 21 秒…几辆车？最小间隙？读文字？」→ 122s（旧 OCR 两次 30s 超时）；
+  检测 12 car + 3 person @21.4s，最小像素间隙 `0.0px @19.0s (car–car)`，回答明确"框重叠也会 0，
+  不是碰撞结论"；OCR 改直接单帧后重测 25.6s，读出 `苏F·R23P2 / 360 记录仪 / 亚朵酒店 / 12:01:23`。
+  **23 例窗口 GT**：`specs/025-unified-entry-eval/gt_20.json`（8 段视频），首轮 22/23 100%，
+  唯一失败是网关瞬时 `Connection error` → deterministic 回退，重跑后 100%；单例 26.8–67.4s。
+  **边界**：检测器 COCO 6 类（van/e-bike/rider 不可区分）；像素间隙未标定、遮挡会 0；
+  OCR 车牌/时间戳会抖（同车牌读出 R23P2/72P2），不能当唯一证据；
+  GT 来自平台已确认报告，不是独立人工标注。spec 在 `specs/027-p2-readonly-tools/`。
+
+- 开放问题自主探索（028，2026-11-02）：用户只说「到底有没有发生交通事故」这种开放问题，
+  不再先弹 A3 计划、也不要求用户给秒数/截图。`core._open_exploration` 用事件词
+  （事故/碰撞/闯入/异常/倒地…）+ 开放问法（有没有/是否/到底/检查…）或 intent=analyze 判定；
+  单视频、非报告、有 observe_agent 时把 A3/A4 降为 **A2 + agent_explore**，在同一个 ReAct
+  循环里自主 **scan 粗看 → dense/zoom 精看**（≤3 次），回答必须给
+  「有/没有/疑似 + 时间 + 看到什么 + 还看不清什么」，不得写成已确认事故，需要定性时建议全流程。
+  提示词规则 13 明确"不要向用户要秒数"；`routing.reason_code=agent_explore`。
+  **实测**：路口 42.58s「到底有没有交通事故？」51.2s，A2/agent_explore/ReAct，
+  查事件 + 看 2–6/15–19/4–8s，回答"疑似碰撞（4.33/17.5s 需人工复核），不支持已确认"；
+  站厅 180s「有没有交通事故？」48.7s，probe_scene=室内、scan 0–12/84–96、第三段视觉失败，
+  回答"已看窗口看不到事故"并列出未看时段；铁路 19.29s「有没有人进入轨道？」46.7s，
+  scan 0–8 + dense 12–16/0–6，回答"轨道带/轨旁有人，未确认踩钢轨"，列出未看 6–12/16–19.3s。
+  **边界**：开放问题仍是观察，不替代 A3 定性；模型自己选 2–3 个窗口，未看时段必须列出；
+  一次视觉失败会降低覆盖（如实说）；显式报告/全流程/多视频仍走 A3/A4。
+  spec 在 `specs/028-open-exploration/`。
+
+- 029 统一扩展契约与能力目录（2026-11-04）：**契约/加载/目录/边界文档与两条 API 已落地；真实端到端未跑**。
+  `packs/contract.py` 定义唯一契约 `PackManifestV2`（`tools[].layer` 必填=原则 III、
+  `uses_free_signals`+`stages`=原则 II、双语强制=原则 IV、`analysis_mode=statistics/monitoring`
+  时允许无事件清单）；`packs/hash_util.py` 实现 canonical 哈希（规则文件按路径前缀参与）；
+  `packs/compatibility.py` 只支持 `>=x.y.z` 与 `>=x.y.z,<a.b.c`；`packs/loader.py` 新增
+  `install_pack / load_pack / resolve_pack / list_installed / deprecate_pack / purge_pack`
+  六个入口（V20 `pack_installations` 表），外部包**不改平台源码**即可装入；
+  `packs/builtin/manifests.py` 把 6 个场景包映射成统一声明（SC-002 等价性有单测）；
+  `capabilities/catalog.py` 白名单投影 + `unknown_reason` + 覆盖度自检；
+  `scripts/gen_boundary_doc.py` 从结构化 `# boundary:` 注记生成双语《能力边界与降级说明》
+  （9 条条款、可溯源率 100%、正文幂等）。CLI：`panoptes pack install|list|load|deprecate|purge`、
+  `panoptes capabilities catalog|coverage`、`panoptes boundary gen`。
+  **已补口（第二轮）**：`GET /api/capabilities/catalog|coverage` 已上线；
+  `scenario/loader.py` 已真正委托 `packs.loader.load_execution`（别名表与
+  `packs.builtin.registry.BUILTIN_MODULES` 是同一个 dict），**SC-005 白名单收敛为 1 个文件**；
+  `extensions.py` 增加 `KIND_TARGETS` 与 `superseded_by`，缺包链接只警告不拒绝；
+  `packs/schema.py` 标 deprecated。**未完成**：真实「装包→跑分析」端到端（T022 测试已写、
+  需网关时启用，未跑）、示例包（T024）、boundary 进 CI（T047）、`capability_gap` 接线（T062）。
+  **外部包是声明式的、没有 Python 实现**：`load_execution` 会明确报
+  `pack_no_implementation`，不会回退默认包——这是当前的真边界，不要对外说"装个包就能跑新行业"。
+
+- 030 场景 Playbook（2026-11-04，`/speckit-implement` 第二轮）：**IR/节点/运行时/API 读写/前端 harness（一句话改 IR）已落地；runs/trace、评测、发布未接**。
+  `scenario/playbooks/`（PackFlow@1 + 6 份 YAML）、`capabilities/nodes.py`（22 节点）、
+  `agent/playbook/{validate,lint,compile,execute,store,text}.py`、`platform/playbooks_api.py`
+  （10 个读/validate/dry-run + 7 个写端点：创建草稿/保存草稿/harness/apply/cancel/diff）、
+  `agent/playbook/{patch,harness}.py`（5 类补丁 + 五阶段作业；规则解析，不调用模型）、
+  `web/playbook.html` + `views/playbook/{api.js,playbook.js}`
+  （真实 IR/版本/validate；失败才回退示例数据；agent/knowledge 两个演示模式在真实模式禁用）、
+  V21 8 表 + `recipe_runs` 7 增列、029 `playbook_ref`/`agent_policy_ref`。
+  **已验证**：真实 E2E「把最后的报告步骤改成需要人工确认」→ 作业 201 → apply 200 → 画布 report 出现
+  `checkpoint · 人工确认`、版本 1.0.1→1.0.2，刷新后仍读新版本（截图 `design/harness-live.png`）。
+  **已显式化**：6 个 `skill.*` 节点用 `substeps` 声明真实内部阶段（6/4/4/6/7/7 步，含理由/验收），
+  页面卡片显示 `+N步`、右栏展示步骤；外层 DAG 仍同骨架，**不假装内部阶段是独立可执行节点**。
+  **未实现**：harness 的 `Idempotency-Key` 与高风险 422 硬门（T077/T098 部分）、runs/trace/SSE（T101）、
+  数据集评测（T081–T085）、前端 trace overlay（T073）、CLI（T102）、合成（T041–T046/T100）、版本发布（T086–T090）；
+  harness 指令只支持规则可解析的常用中英文（改名/加检查点/改 acceptance/删叶子/add/重排），
+  **不是通用 LLM**；instructions 同步 201（非 202 轮询）；不发布、不移 live 指针。
+  T023/T024 golden **6/6 已跑通**（`var/playbook_golden/manifest.json`；模型自由文本/token 计数按规定掩码，见 `docs/playbook/golden-2026-11.md`），这只是两条路径一致，不是召回率；T031 有界循环/子流程因 IR 无字段未做；
+  `rail_intrusion` 缺 `zones` 默认带，直接跑会 `invalid_input`；内置 `skill.*` 声明 deterministic 但实际可能发模型调用，
+  执行器按事实不缓存并标 `model_calls`。**不得**把读接口说成"工作流已可编辑"。
+
+- 031 裁决契约（2026-11-04，`/speckit-implement` 第一轮）：**契约层落地，准确率未验证**。
+  `agent/verdict.py`（三态 + 7 类失败原因 + 判据冲突 → unreviewed + `VerdictRecord` 不一致保留 +
+  `tier_summary` + `Verdict.from_dict`）、`prompts/criteria.py`（双语判据必填、`RenderedPrompt` 带
+  `criteria_ref`/`prompt_ref`、闸门档只出一个词）、`scenario/packs/train_verdict.py`（`v-train@2.0` 双语）+
+  `escalator_verdict.py`（第二个事件类型，纯判据资产）、`packs/contract.py`+`loader.py`（manifest `verdict` 块 +
+  安装期判据完整性校验）、`pipeline/zone_pipeline.py`（确认/否决/未复核分开统计、原话上报告、缺原话进已知局限）、
+  `i18n` 增 `verdict.*` 双语键。测试：契约 schema 校验、6 类故障注入、不一致保留、报告可追溯、档位结构、包安装拒绝。
+  **新增（同日 P0 批次）**：裁决调用加**显式超时预算** `timeout_s`（超时立即落 `unreviewed(timeout)`，
+  不等待、不写成"无列车"）；SC-005 真实网关实测 **gate 5.0 字符 / verdict 192.3 字符 = 0.026 ≤ 0.333**（余量 12.8×）。
+  证据见 `specs/031-adjudication-contract/validation.md`。
+  **边界**：不宣称降误报（无 GT）；真实网关只验证记录结构。spec/plan/tasks 在 `specs/031-adjudication-contract/`。
+
 ## 提交前
 
 - 按主题分组；设计稿/截图/原型不要和代码混在一个提交。
 - 涉及提示词/模型/管线参数：附 `gt_v2` 回归对比表。
 - PR 使用 `.github/PULL_REQUEST_TEMPLATE.md`。
+
+<!-- boundary: bc_no_realtime_claim | claim | 不宣称实时告警或毫秒级发现；本平台定位为事后深度取证与复核 | No real-time alarm or millisecond-level detection claims; the platform is positioned as post-event deep forensics and review | file:AGENTS.md -->

@@ -1,0 +1,683 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>从看得见到证得清 · 学术研讨底稿</title><style>@page{size:A4;margin:18mm 16mm}
+:root{--ink:#1c1f26;--line:#d9dde5;--accent:#7a2e2e}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font-family:"Noto Serif SC","Songti SC","PingFang SC",serif;font-size:10.5pt;line-height:1.65;background:#fff}
+main{max-width:178mm;margin:0 auto}h1{font-size:19pt;line-height:1.3;margin:0 0 4px;font-family:Georgia,"Noto Sans SC","PingFang SC",sans-serif}
+h2{font-size:14pt;margin:18px 0 8px;padding-left:7px;border-left:3px solid var(--accent);font-family:"Noto Sans SC","PingFang SC",sans-serif;page-break-after:avoid}
+h3{font-size:11.5pt;margin:13px 0 5px;font-family:"Noto Sans SC","PingFang SC",sans-serif}p,li{orphans:2;widows:2}
+a{color:#7a2e2e;text-decoration:none}blockquote{margin:8px 0;padding:8px 12px;background:#f7f8fa;border-left:3px solid #cbd2dc;color:#444}
+table{width:100%;border-collapse:collapse;margin:8px 0 12px;font-size:8.7pt;page-break-inside:avoid}th,td{border:1px solid var(--line);padding:4px 6px;vertical-align:top;text-align:left}
+th{background:#f1f3f6;font-family:"Noto Sans SC","PingFang SC",sans-serif}code{font-family:"JetBrains Mono","SFMono-Regular",monospace;font-size:8.5pt;background:#f3f4f6;padding:1px 3px}
+pre{background:#f3f4f6;padding:8px;border-radius:4px;white-space:pre-wrap;font-size:8.5pt}pre code{background:none;padding:0}
+hr{border:none;border-top:1px solid var(--line);margin:14px 0}h2+p,h3+p{margin-top:2px}</style></head><body><main><h1 id="_1">从“看得见”到“证得清”</h1>
+<h2 id="agent">轨交视频分析的范式转移：证据中心视频 Agent</h2>
+<h3 id="from-seeing-to-proving-evidence-centric-video-agents-for-rail-transit-analytics">From Seeing to Proving: Evidence-Centric Video Agents for Rail Transit Analytics</h3>
+<p><strong>学术研讨底稿 · 2026-11-02 · Panoptes / 九问百目 · MetroGuard 复盘</strong></p>
+<blockquote>
+<p>这是一份<strong>研究议程</strong>，不是产品材料，也不是已完成论文。
+它把 MetroGuard 的 LTA Booth 项目经验与 Panoptes 的工程 testbed 放在一起，试图回答：
+视频分析应该被重述成什么问题？我们的观点/范式是什么？哪些技术问题必须先解决？
+所有项目数字均标注来源与边界；没有独立 GT 之前，不宣称准确率。</p>
+</blockquote>
+<hr />
+<h2 id="_2">摘要</h2>
+<p>轨交、道路、工业等场景已经部署了海量摄像头，但多数系统仍停留在“看得见”：检测器输出封闭类别的框，
+人工盯屏负责语义与处置。MetroGuard 的 LTA Booth 项目复盘把这一困境概括为五个“死穴”：
+人工注意力约 20 分钟、COCO 80 类封闭词表、0 语义、像素变化率粗估拥挤、误报导致告警疲劳。
+VLM 与 Agent 的出现提供了开放语义与工具调用的可能，但“把整段视频丢给一个大模型”并不是运维的正确抽象：
+它没有“倒回去看”的动作，没有预算，没有覆盖声明，也无法在测量与语义冲突时给出可复核的判断。</p>
+<p>我们提出 <strong>Agent-as-Analyst</strong>：把人类值班员的分析流程——粗看、发现端倪、细看/放大/逐帧、
+查规章/问经验、判断、报告/处置——编码成一个可计算、可留痕、可预算的 Agent 循环。
+其形式化表达是 <strong>Evidence-Centric Video Analysis（ECVA，证据中心视频分析）</strong>：
+把视频分析从“答案生成”重述为“预算内的证据构建”。三条原则：
+（P1）确定性测量与开放语义分离；（P2）Agent 是预算约束下的证据搜索，不是自由循环；
+（P3）每个结论必须带“窗口 + 测量 + 原话 + 覆盖”的证据契约。
+形式化上，它是一个预算约束下的部分可观测序贯决策（POMDP）：策略选择工具与窗口，
+观测包含测量、语义与覆盖，停止由 value of information 与证据充分性决定。</p>
+<p>本文给出：MetroGuard/Panoptes 的业务与技术场景；2024–2026 相关研究（VAD、长视频 VLM/Agent、
+主动感知、校准）与缺口；ECVA 的观点与可证伪假设；评测协议与有效性威胁；与北大合作的具体切入点。
+现有工程 testbed 足以产生 pilot 与实验平台，但<strong>不足以支持准确率结论</strong>——这正是需要学术合作的地方。</p>
+<hr />
+<h2 id="1-metroguard-lta">1. 业务现状：从 MetroGuard 的 LTA 项目说起</h2>
+<h3 id="11">1.1 现场痛点（项目复盘，非同行评议）</h3>
+<p>MetroGuard 2026.10 在新加坡陆路交通管理局（LTA）Booth 的演示，面向轨交运营的三个真实场景：
+客流与运力、资产健康、安全应急。项目复盘把传统监控的困境概括为五个“死穴”：</p>
+<ol>
+<li><strong>人工注意力有限</strong>：保安面对数十路分屏，连续盯屏约 20 分钟后漏报率上升；监控墙沦为“事后查录像工具”。</li>
+<li><strong>封闭词表</strong>：YOLO/ONNX 只输出 COCO 80 类的 <code>[x,y,w,h,conf]</code>；未训练过的长尾场景完全失明。</li>
+<li><strong>0 语义</strong>：只有坐标框，分不清“满载被动滞留”与“主动等下班车”，更无法理解行为、关系与意图。</li>
+<li><strong>像素变化率粗估拥挤</strong>：只看画面变化，不懂乘客行为，无法解释“为什么挤”。</li>
+<li><strong>高误报导致“狼来了”</strong>：高密度遮挡频繁误报，一线被迫关停告警。</li>
+</ol>
+<p>一句话：<strong>摄像头只是“眼睛”，没有“脑袋”；从 EYES 到 BRAIN 再到 HANDS 的闭环缺失。</strong></p>
+<h3 id="12">1.2 三个场景与现场数字</h3>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>现场做法</th>
+<th>项目复盘数字</th>
+<th>技术难点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>客流与运力</td>
+<td>屏蔽门 1.5m 缓冲区；区分“满载被动滞留”与“主动等车”；多波次统计；提示 OCC 增派</td>
+<td><strong>848 波次</strong>实测</td>
+<td>遮挡、ID 跳变、波次边界、原因归因</td>
+</tr>
+<tr>
+<td>资产健康</td>
+<td>角度偏移、镜头遮挡（蜘蛛网/塑料袋）、失焦模糊；与基线对比；派发运维工单</td>
+<td><strong>28 路</strong>基线</td>
+<td>无标签、基线漂移、跨站点泛化</td>
+</tr>
+<tr>
+<td>安全应急</td>
+<td>扶梯跌倒（LTA-R12）、超大行李上梯（LTA-R01）、异常装束/门禁徘徊；秒级联动</td>
+<td><strong>P1 秒级</strong>闭环</td>
+<td>长尾、误报代价、硬实时、责任边界</td>
+</tr>
+</tbody>
+</table>
+<p>部署形态（项目假设）：单站 <strong>30–80 路</strong>边缘常驻 + 中心复核网关；边缘做低延迟感知，中心做语义与研判。
+跨行业矩阵（高速/EHS/能源/零售/康养）是<strong>复用假设，未验证</strong>，不能当成已落地能力。</p>
+<h3 id="13">1.3 业务与技术的错位</h3>
+<p>业务买的是“少漏报、快处置、能审计”，而不是“模型参数量”。
+技术社区优化的是 benchmark accuracy / 检测 mAP；两者之间缺少一个共同对象：
+<strong>证据</strong>——在哪个窗口、用什么测量、模型原话是什么、哪些时段没看、结论有多确定。
+ECVA 试图把“证据”变成业务与技术之间的共同语言。</p>
+<hr />
+<h2 id="2">2. 技术场景：三种不同的“难”</h2>
+<ol>
+<li><strong>客流与运力</strong>：核心不是“数人头”，而是“解释滞留原因”。需要多目标跟踪、区域/缓冲区几何、
+   波次分段、被动/主动判别；错误归因会导致错误的调度动作。</li>
+<li><strong>资产健康</strong>：核心不是“检测一个类别”，而是“检测摄像头自己坏了”。需要无监督基线、跨站点归一化、
+   镜头遮挡/失焦/角度偏移的物理判据；误报会消耗运维信任。</li>
+<li><strong>安全应急</strong>：核心不是“识别跌倒”，而是“在几秒内决定是否停扶梯/呼站长”。需要长尾事件、
+   低延迟、不可逆动作的人工/规则兜底、合规留痕。</li>
+</ol>
+<p>共同技术对象：<strong>不是“识别一个类别”，而是“在一个长视频里找到几秒的证据，并决定是否触发一个不可逆动作”。</strong>
+这句话把三个场景统一到“预算化证据获取 + 校准决策”的问题上。</p>
+<h3 id="24">2.4 技术问题地图（分层）</h3>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>具体问题</th>
+<th>研究/工程属性</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>感知</td>
+<td>密集人群遮挡、ID 跳变、长尾/开放词表、小目标/低光/雨雾、相机健康（模糊/遮挡/角度漂移）</td>
+<td>研究 + 数据/工程</td>
+</tr>
+<tr>
+<td>认知</td>
+<td>VLM 幻觉与过度自信、测量-语义冲突、法规/条款 grounding、因果与意图边界</td>
+<td>研究为主</td>
+</tr>
+<tr>
+<td>系统</td>
+<td>边缘延迟/算力/带宽（30–80 路）、在线长视频、首警 ≤5s、跨机位、不可逆动作的安全/责任/审计</td>
+<td>工程 + 系统研究</td>
+</tr>
+<tr>
+<td>评测</td>
+<td>事件级 GT、IAA、覆盖、校准、成本、搜索轨迹</td>
+<td>研究基础设施</td>
+</tr>
+</tbody>
+</table>
+<p>这张表的作用：避免把“模型不够大”当成所有问题的答案，也避免把工程问题伪装成研究问题。</p>
+<hr />
+<h2 id="3">3. 趋势与方案空间</h2>
+<h3 id="31">3.1 三次浪潮</h3>
+<ul>
+<li><strong>W1 封闭 CV</strong>：YOLO/ONNX + 规则；低延迟、可解释，但开放世界失明。</li>
+<li><strong>W2 VLM + Prompt</strong>：开放语义、零样本；但单次、幻觉、成本高、无证据。</li>
+<li><strong>W3 Agentic</strong>：工具、记忆、计划；2024–2026 的研究快速转向 cost-aware stopping、evidence retrieval、
+  online harness（见 §4）。但多数工作仍以 QA 准确率为目标，缺物理测量与覆盖。</li>
+</ul>
+<h3 id="32-2026-yolo26-detr">3.2 2026 检测器：YOLO26 与 DETR 家族</h3>
+<p><strong>YOLO 路线。</strong> YOLO（Redmon et al., CVPR 2016）把检测做成单阶段实时回归；YOLOv8（2023）转向
+anchor-free 与多任务；YOLO11（2024）强化边缘效率。Ultralytics 在 2025 年发布 <strong>YOLO26</strong>
+（社区常称“YOLO 2026”）：端到端 NMS-free、移除 DFL、MuSGD 优化器、ProgLoss/STAL，
+并强调 CPU/边缘推理速度。它把“检测”进一步做成可部署的基础设施，而不是研究差异化。</p>
+<p><strong>DETR 路线。</strong> DETR（Carion et al., ECCV 2020）用 set prediction 去掉 NMS；Deformable DETR（2021）
+用稀疏注意力降本；DINO（2023）把 Transformer 检测推到 SOTA；RT-DETR（Zhao et al., CVPR 2024）
+把 DETR 做到实时；D-FINE（2024）、DEIM、RF-DETR 进一步做细粒度回归/边缘部署。</p>
+<p><strong>结论：</strong> 检测器已经商品化。YOLO 与 DETR 的差异（单阶段 vs 集合预测、NMS-free、全局上下文）
+仍然重要，但不再决定系统上限。差异化转移到：场景策略、开放词表、姿态/行为、长视频语义、证据与闭环。</p>
+<h3 id="33">3.3 厂商路线：都在做“更强的眼睛/更大的模型”</h3>
+<blockquote>
+<p>公开产品资料与工程判断整理；具体版本/能力以厂商为准，非第三方测评。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>路线</th>
+<th>代表</th>
+<th>做什么</th>
+<th>强项</th>
+<th>短板</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>安防硬件 + 行业大模型</td>
+<td>海康威视（观澜、文搜）、大华（星汉、WizMind/DeepSense）、宇视</td>
+<td>边缘 AI 相机 + 算法商店 + 行业平台 + 大模型</td>
+<td>硬件/边缘/渠道/行业算法积累</td>
+<td>封闭生态；证据链黑盒；跨场景复用靠项目</td>
+</tr>
+<tr>
+<td>全栈云边</td>
+<td>华为（好望 HoloSens + 盘古 CV + 云）</td>
+<td>云边协同、行业大模型、算力</td>
+<td>全栈与政企交付</td>
+<td>垂直 SOP 与证据层仍靠集成</td>
+</tr>
+<tr>
+<td>基础设施/参考架构</td>
+<td>NVIDIA（Metropolis、VSS、NIM、DeepStream）</td>
+<td>GPU + 视频分析蓝图 + 推理服务</td>
+<td>生态/性能/参考实现</td>
+<td>不做行业闭环与责任边界</td>
+</tr>
+<tr>
+<td>云 VLM API</td>
+<td>阿里 Qwen-VL、腾讯混元、百度千帆</td>
+<td>视觉语言 API、OCR/理解</td>
+<td>语义强、上线快</td>
+<td>无边缘闭环、无长视频证据、成本/隐私</td>
+</tr>
+<tr>
+<td>开源 NVR/工具</td>
+<td>Frigate、Ultralytics、Roboflow</td>
+<td>检测 + 录像 + 规则/工作流</td>
+<td>便宜、透明、可改</td>
+<td>缺语义、长视频、审计与行业知识</td>
+</tr>
+</tbody>
+</table>
+<p><strong>共同点：</strong> 以检测/跟踪为底座，向上叠行业算法或大模型；差异在行业知识与交付；
+<strong>证据层普遍缺失</strong>——有日志，但没有“窗口 + 测量 + 原话 + 覆盖”的可复核证据。</p>
+<h3 id="34">3.4 能力边界：到底能不能识别场景、姿态、行为？</h3>
+<table>
+<thead>
+<tr>
+<th>能力</th>
+<th>传统 CV</th>
+<th>厂商行业大模型</th>
+<th>云 VLM</th>
+<th>开源 NVR</th>
+<th>我们</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>检测/跟踪</td>
+<td>●</td>
+<td>●</td>
+<td>◐</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr>
+<td>场景识别</td>
+<td>◐</td>
+<td>●</td>
+<td>●</td>
+<td>○</td>
+<td>●</td>
+</tr>
+<tr>
+<td>姿态/行为</td>
+<td>◐</td>
+<td>◐</td>
+<td>◐</td>
+<td>○</td>
+<td>◐</td>
+</tr>
+<tr>
+<td>开放词表</td>
+<td>○</td>
+<td>◐</td>
+<td>●</td>
+<td>○</td>
+<td>◐</td>
+</tr>
+<tr>
+<td>长视频语义</td>
+<td>○</td>
+<td>◐</td>
+<td>◐</td>
+<td>○</td>
+<td>◐</td>
+</tr>
+<tr>
+<td>证据/审计</td>
+<td>◐</td>
+<td>◐</td>
+<td>○</td>
+<td>◐</td>
+<td>●</td>
+</tr>
+<tr>
+<td>边缘实时</td>
+<td>●</td>
+<td>◐</td>
+<td>○</td>
+<td>●</td>
+<td>◐</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>场景识别 ≠ 场景理解。</strong> 多数厂商做的是粗分类/算法切换（道路/室内/夜间），不是“站台满载滞留
+  还是主动等车”的运营语义；后者需要场景包 + 业务上下文。</li>
+<li><strong>姿态 ≠ 行为 ≠ 意图。</strong> 受控视角下 RTMPose/ViTPose 可用；遮挡、密集人群、夜间会显著退化；
+  从关键点到“跌倒/打架/翻越”仍需时序模型与场景规则；从行为到意图不应承诺。</li>
+<li><strong>开放词表 demo 强、生产难。</strong> Grounding DINO/YOLO-World 能“文本找物体”，但长尾召回/误报、
+  边缘延迟、类别歧义仍需数据与评测。</li>
+<li><strong>证据层是空位。</strong> 多数系统有平台日志，但没有可复核的证据契约；这正是 ECVA 的切入点。</li>
+</ul>
+<h3 id="35">3.5 四种方案（定性）</h3>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>语义</th>
+<th>延迟/成本</th>
+<th>可审计</th>
+<th>开放世界</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cloud-only VLM</td>
+<td>强</td>
+<td>高</td>
+<td>弱</td>
+<td>强</td>
+<td>离线复盘/低风险</td>
+</tr>
+<tr>
+<td>Edge-only CV</td>
+<td>弱</td>
+<td>低</td>
+<td>中</td>
+<td>弱</td>
+<td>固定类别/硬实时</td>
+</tr>
+<tr>
+<td>Hybrid（边缘 CV + 中心 VLM）</td>
+<td>中强</td>
+<td>中</td>
+<td>中</td>
+<td>中强</td>
+<td>当前工程折中</td>
+</tr>
+<tr>
+<td>Evidence Agent（ECVA）</td>
+<td>强</td>
+<td>可控</td>
+<td>强</td>
+<td>强</td>
+<td>安全关键/需审计</td>
+</tr>
+</tbody>
+</table>
+<p><strong>我们的判断</strong>：安全关键场景不会由“端到端 VLM”单独决策；测量与语义必须分工，动作必须有人工/规则兜底。
+<strong>可证伪</strong>：若混合方案在等成本下不优于云 VLM，或在真实站点无法达到秒级，则我们的方案空间判断错误。</p>
+<h3 id="36">3.6 行业趋势（观察，不是预测）</h3>
+<ul>
+<li>基础模型从“图像理解”走向“长视频/多模态 Agent”；</li>
+<li>部署从“云中心”走向“边缘 + 云”的异构；</li>
+<li>采购从“项目定制 CV”走向“平台 + 场景包 + 伙伴交付”；</li>
+<li>监管从“能报警”走向“能解释、能审计、能追责”。</li>
+</ul>
+<p>这些趋势对研究提出的共同要求是：<strong>评测必须覆盖成本、延迟、覆盖与证据，而不只是答案准确率。</strong></p>
+<hr />
+<h3 id="37">3.7 我们的差异：不造更强的眼睛，造“证据层”</h3>
+<ol>
+<li><strong>传感器可替换</strong>：YOLO26 / RT-DETR / D-FINE 都是传感器；不锁死在某个检测器。</li>
+<li><strong>场景是策略上下文</strong>：probe → 场景包 → 工具/窗口/阈值，不是给视频贴一个分类标签。</li>
+<li><strong>测量与语义分离</strong>：接触/间隙/区域用确定性测量；“像不像/是什么”用 VLM；冲突时并列 + 校准。</li>
+<li><strong>有界 Agent + 证据契约</strong>：预算、覆盖、trace、校准；没有证据的句子不进结论。</li>
+<li><strong>评测转向证据</strong>：事件 P/R + 时间 IoU + 覆盖 + 成本 + 校准，而不是只看 answer accuracy。</li>
+</ol>
+<p><strong>怎么解决：</strong> 传感器抽象 → 场景 probe/pack → 工具环（scan/zoom/dense/measure/OCR）→ 证据契约 →
+人工/动作闭环。我们不在 detector mAP 上竞争；我们在“预算内构建可复核证据”上竞争。</p>
+<h2 id="4">4. 相关研究与缺口</h2>
+<h3 id="41">4.1 四条研究线</h3>
+<p><strong>（1）闭集视频异常检测（VAD）。</strong> UCF-Crime（Sultani et al., CVPR 2018）、XD-Violence
+（Wu et al., ECCV 2020）、ShanghaiTech、Avenue。Abdalla et al. 的十年综述
+（<em>Video Anomaly Detection in 10 Years: A Survey and Outlook</em>, arXiv:2405.19387, 2024）
+系统梳理了监督/弱监督/无监督范式，但仍以数据集与 anomaly score 为中心。
+<strong>缺口</strong>：开放查询、证据、预算、覆盖。</p>
+<p><strong>（2）长视频 VLM / Agent。</strong> Video-MME（Fu et al., arXiv:2405.21075, 2024）、
+LongVideoBench（Wu et al., arXiv:2407.15754, 2024）给出长视频理解 benchmark；
+VideoAgent（Wang et al., arXiv:2403.10517, 2024）用 LLM 作为 agent 做长视频检索；
+VCA（Yang et al., arXiv:2412.10471, 2024）提出“video curious agent”主动探索；
+CASE（Du et al., arXiv:2610.05400, 2026）研究 cost-aware stopping；
+From Intent to Evidence（Zhang et al., arXiv:2608.31005, 2026）把检索策略与证据意图结合；
+Online Video Agent Harness（Yang et al., arXiv:2609.12818, 2026）关注在线长视频。
+<strong>缺口</strong>：物理测量、覆盖声明、校准、安全动作；多数仍以 QA 准确率为目标。</p>
+<p><strong>（3）主动感知 / 序贯决策。</strong> Bajcsy 的 Active Perception（Proc. IEEE, 1988）与
+Howard 的 Information Value Theory（IEEE Trans. SSC, 1966）给出“下一步看哪里/值不值得看”的经典框架；
+POMDP 提供部分可观测下的信念更新与策略优化。
+<strong>缺口</strong>：开放世界异常语义、可复核证据、真实长视频与边缘约束。</p>
+<p><strong>（4）校准 / 幻觉 / 依据。</strong> Guo et al.（ICML 2017）的 calibration；POPE
+（Li et al., arXiv:2305.10355, 2023）评估对象幻觉；Conformal Prediction
+（Angelopoulos &amp; Bates, 2021）提供分布无关的不确定性；RAG（Lewis et al., arXiv:2005.11401, 2020）
+把外部法规/知识引入生成。
+<strong>缺口</strong>：测量与语义冲突时的融合、风险-覆盖、证据充分性。</p>
+<h3 id="42">4.2 共同缺口</h3>
+<p>四者交叉处，正是“预算化证据获取”：</p>
+<blockquote>
+<p>缺少一个把“证据获取”作为一等对象的评测框架——预算 B、覆盖 cov、校准、事件级时空定位、
+搜索轨迹，同时被度量。</p>
+</blockquote>
+<p>我们不主张“新基础模型”，主张一个新的 problem setting + 可复现 testbed + 评测协议。</p>
+<hr />
+<h2 id="5-agent-as-analyst-ecva">5. 我们的观点与范式：Agent-as-Analyst / ECVA</h2>
+<h3 id="50-agent-as-analyst">5.0 Agent-as-Analyst：把人的分析流程编码成循环</h3>
+<p>以前是人分析：盯屏 → 发现“哪里不对” → 回放/放大/逐帧 → 查规章/问同事 → 判断 → 报告/处置。
+现在让 Agent 做同样的事，但每一步可计算、可留痕、可预算：</p>
+<table>
+<thead>
+<tr>
+<th>人的动作</th>
+<th>Agent 的对应</th>
+<th>技术对象</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>盯屏/轮巡</td>
+<td>粗看：免费信号 + 小模型</td>
+<td>候选窗口/对象/分数/原因</td>
+</tr>
+<tr>
+<td>发现端倪</td>
+<td>异常提案</td>
+<td>触发条件、阈值、场景策略</td>
+</tr>
+<tr>
+<td>回放/放大/逐帧</td>
+<td>细看：zoom/crop/dense</td>
+<td>帧数、窗口、放大倍率</td>
+</tr>
+<tr>
+<td>查规章/问同事</td>
+<td>知识库 + 规章 RAG</td>
+<td>条款、引用、适用范围</td>
+</tr>
+<tr>
+<td>凭经验判断</td>
+<td>记忆 + VLM 语义</td>
+<td>案例、负记忆、原话</td>
+</tr>
+<tr>
+<td>写报告/处置</td>
+<td>报告 + skill</td>
+<td>结论、建议、审批、审计</td>
+</tr>
+</tbody>
+</table>
+<p><strong>七个能力，缺一不可：</strong></p>
+<ol>
+<li><strong>粗看</strong>：always-on 小模型/免费信号，先知道哪里值得看；漏了就后面再强也看不到。</li>
+<li><strong>细看</strong>：zoom、裁切、逐帧、测量；预算内“凑近看”，看不完要如实说。</li>
+<li><strong>工具</strong>：检测/跟踪/姿态/OCR/测量。小模型有两种用法——常驻上报（proposal）与 Agent 定向调用（check），
+   不能混为一谈。</li>
+<li><strong>记忆</strong>：working（当前轮）、episodic（案例/轨迹）、semantic（规则/本体）；负记忆避免重复看/重复错。
+   记忆不是证据，摘要只能帮“去哪里看”。</li>
+<li><strong>知识/规章</strong>：KB + RAG + 条款引用；无引用不结论；规章冲突并列保留。</li>
+<li><strong>报告/建议</strong>：结论 + 依据 + 建议 + 不确定性；报告是证据的压缩，不是替代。</li>
+<li><strong>行动</strong>：L1 观察 → L2 建议 → L3 协同（OCC/站长/派单）→ L4 紧急（停梯/广播/门禁）；
+   不可逆动作必须人工/规则兜底，全链路审计。</li>
+</ol>
+<p><strong>未来：视频语义层与本体。</strong> 从“像素/框”走到“实体—关系—事件—本体—推理”：
+站台 A、屏蔽门 3、乘客 P17、列车 T2；“P17 在站台 A”“P17 靠近屏蔽门”“T2 进站”；
+事件“滞留/等车/越线/跌倒”带时间与证据；再推理“列车未到 + 滞留 = 等待” vs
+“列车已到 + 反复上车失败 = 运力不足”。难点是本体从哪来、如何对齐视频、如何更新、如何避免“编故事”。</p>
+<h3 id="51">5.1 范式</h3>
+<p><strong>Evidence-Centric Video Analysis（ECVA，证据中心视频分析）</strong>：
+不是“让模型看完整段视频”，而是“让 Agent 在预算内构建可复核的证据”。</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Model-Centric</th>
+<th>System-Centric（传统 CV 管线）</th>
+<th>Evidence-Centric（ECVA）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>输入</td>
+<td>视频</td>
+<td>视频 + 规则</td>
+<td>视频 + 开放查询 + 预算</td>
+</tr>
+<tr>
+<td>核心</td>
+<td>一个模型给答案</td>
+<td>检测器 + 状态机</td>
+<td>Agent 选择工具/窗口，构建证据</td>
+</tr>
+<tr>
+<td>强项</td>
+<td>开放语义</td>
+<td>低延迟/可解释</td>
+<td>可审计/覆盖/校准</td>
+</tr>
+<tr>
+<td>弱项</td>
+<td>无证据/成本/校准</td>
+<td>封闭世界/长尾</td>
+<td>编排与评测复杂</td>
+</tr>
+<tr>
+<td>评测</td>
+<td>answer accuracy</td>
+<td>mAP/误报率</td>
+<td>事件 P/R + 证据 + 覆盖 + 成本</td>
+</tr>
+</tbody>
+</table>
+<h3 id="52">5.2 三条原则</h3>
+<ul>
+<li><strong>P1 分离</strong>：measurement（判别式/几何，确定性）与 semantics（VLM，开放）分离；
+  scenario / skill / primitive 三层解耦。</li>
+<li><strong>P2 有界</strong>：Agent 是预算约束下的证据搜索；不是自由循环；停止条件 = VOI &lt; cost 或证据充分。</li>
+<li><strong>P3 证据契约</strong>：每个结论必须带“窗口 + 测量 + 原话 + 覆盖”；没有证据的句子不进结论；
+  不确定就说 unknown。</li>
+</ul>
+<h3 id="53">5.3 三个可争论的观点</h3>
+<ol>
+<li><strong>端到端 VLM 不是运维的正确抽象</strong>。运维要的是“可复核的判断”，不是“一段流畅的描述”。</li>
+<li><strong>通用性来自解耦，不来自一个万能 prompt</strong>。场景包（业务上下文）× 技能包（执行 DAG）×
+   原子原语（物理算子）；换行业只换前两层。</li>
+<li><strong>评测必须从 answer accuracy 转向 evidence / coverage / cost / calibration</strong>。
+   否则我们只能证明“模型能说”，不能证明“系统可信”。</li>
+</ol>
+<h3 id="54">5.4 什么会推翻我们</h3>
+<ul>
+<li>等帧数/等 token 下，measurement-first 不优于端到端 VLM（H1 被推翻）；</li>
+<li>场景条件化策略不优于固定均匀采样（H2 被推翻）；</li>
+<li>测量+VLM 融合不优于最佳单信号（H3 被推翻）；</li>
+<li>VOI/序贯停止不优于固定轮次（H4 被推翻）；</li>
+<li>窗口级 GT 不能预测事件级表现（H5 被推翻，评测需重做）。</li>
+</ul>
+<hr />
+<h3 id="55">5.5 未来：视频语义层与本体</h3>
+<p>当前系统主要输出“窗口 + 测量 + 原话 + 覆盖”的证据；下一步是<strong>视频语义层</strong>：
+把检测框/轨迹提升为实体（站台、屏蔽门、乘客、列车）、关系（在/靠近/进入/离开）、
+事件（滞留、等车、越线、跌倒）与本体（概念、约束、因果），再做可解释推理。
+这不是“再训一个模型”，而是<strong>知识表示 + 视频对齐 + 更新机制</strong>的问题：
+本体从哪来（行业/规章/专家）、如何与帧对齐、如何处理不确定与冲突、如何避免“编故事”。
+它是 ECVA 的上层，不是替代品；没有证据层，本体只会变成更精致的幻觉。</p>
+<h2 id="6">6. 问题形式化</h2>
+<ul>
+<li>视频 V = {f_t}, t = 1..T；开放查询 q；潜在事件 e = (type, [s,e], participants, relation) 或 ∅；</li>
+<li>工具动作 a ∈ A（scan/zoom/dense/detect/measure/OCR/retrieve）；窗口 w；</li>
+<li>观测 o = (m, s, c)：测量 m、语义 s、覆盖 c；策略 π；预算 B = (N_tool, N_frame, C_token, L_time)；</li>
+<li>输出 y ∈ {confirmed, suspected, absent, unknown}；时间区间 [s,e]；证据集 E；覆盖 cov。</li>
+</ul>
+<p>写成 POMDP ⟨S,A,O,T,Z,R,γ⟩：belief b(s)，动作的 value of information 决定下一步看哪里；
+当 VOI 低于成本时停止。</p>
+<pre><code>max_π  E[ U(y, e, E) − λ · cost(π) ]
+s.t.   cost(π) ≤ B,  calibration ≤ ε,  cov 满足声明
+</code></pre>
+<p>U 可分解为：事件级 F1 / 时间 IoU / 证据可审计性 / 覆盖惩罚。
+业务约束：延迟、边缘算力、隐私、不可逆动作（停扶梯）需人工/规则兜底。</p>
+<p><strong>诚实限定</strong>：当前系统是 heuristic instantiation，不是 POMDP solver。形式化的价值在于把
+“看哪里/何时停/如何证明”变成可比较、可证伪的对象。</p>
+<hr />
+<h2 id="7-testbedmetroguard-panoptes">7. Testbed：MetroGuard + Panoptes</h2>
+<ul>
+<li><strong>边缘感知</strong>：30–80 路；YOLO/跟踪/几何；低延迟；隐私不出站。</li>
+<li><strong>中心语义</strong>：VLM 复核；法规/RAG；场景/技能包；报告。</li>
+<li><strong>证据总线</strong>：run/step/trace；窗口/测量/原话/覆盖；计划 vs 实际。</li>
+<li><strong>动作/审计</strong>：OCC/站长/扶梯急停；人工确认；合规留痕。</li>
+<li><strong>Panoptes 证据环</strong>：场景探测 → 计划 → scan/zoom/dense/measure/OCR → 证据 → 分级回答；
+  预算与覆盖强制记录。</li>
+</ul>
+<p>已 instrument：调用/帧/墙钟/token；窗口/覆盖；工具轨迹；计划 vs 实际；失败原因。
+未 instrument：事件级 P/R；校准 ECE；跨场景迁移；人工审计时间；真实在线延迟。</p>
+<hr />
+<h2 id="8">8. 研究问题与假设</h2>
+<ul>
+<li><strong>RQ1 形式化</strong>：预算化证据获取能否比“单次问答/均匀采样”更好地刻画轨交开放视频分析？</li>
+<li><strong>RQ2 策略</strong>：场景条件化的粗看→精看，在同等预算下能否提高 window recall？</li>
+<li><strong>RQ3 冲突</strong>：测量与 VLM 冲突时，如何校准融合，减少“自信地看错”？</li>
+<li><strong>RQ4 停止</strong>：证据充分性/停止条件能否用序贯检验或 VOI 形式化？</li>
+<li><strong>RQ5 评测</strong>：如何评测搜索轨迹、覆盖与校准，而不只是最终答案？</li>
+<li><strong>RQ6 泛化</strong>：策略与校准能否跨场景（站台/扶梯/轨行区）与跨数据集迁移？</li>
+</ul>
+<p><strong>H1</strong>：等成本下 measurement-first 的事件 F1 高于端到端 VLM。
+<strong>H2</strong>：场景条件化粗看→精看优于固定均匀采样。
+<strong>H3</strong>：测量+VLM 融合比单信号 ECE 更低、风险-覆盖更优。
+<strong>H4</strong>：VOI/序贯停止比固定轮次更优。
+<strong>H5</strong>：窗口级 GT 能预测事件级表现；若不能，评测本身需要重做。</p>
+<hr />
+<h2 id="9-pilot">9. Pilot 观察（不是结论）</h2>
+<ol>
+<li><strong>需求真实</strong>：LTA 现场 848 波次、28 路基线、P1 秒级；三个场景都有明确动作与责任。</li>
+<li><strong>VLM 单打不够</strong>：开放语义解决了“看不懂”，但仍有幻觉、成本、无证据；冲突时无法定责。</li>
+<li><strong>证据环可行</strong>：Panoptes 23 例窗口 GT 首轮 22/23；开放问题 46–52s；
+   42.58s 全流程 8m27s / 3 事件（2 confirmed / 1 suspected）。</li>
+</ol>
+<p><strong>不能证明</strong>：事件级 P/R、在线首警、跨站点泛化、安全动作的可靠性。
+下一步：独立事件 GT + 等成本基线。</p>
+<hr />
+<h2 id="10">10. 评测协议</h2>
+<p><strong>数据</strong>：UCF-Crime / XD-Violence / ShanghaiTech / Avenue（封闭集对照与迁移）；
+自建 30–60 段轨交，场景 × 事件 × 硬负样本分层；含夜间/雨雾。
+<strong>标注</strong>：事件类型、时间边界（帧/秒）、参与者、关系、证据充分性；2 人独立 + 仲裁；先测 IAA。
+<strong>指标</strong>：事件 P/R/F1 @ tIoU 0.1/0.3/0.5；window recall@k；coverage/abstention；
+answer accuracy；ECE / risk-coverage；cost（token/calls/latency）；human audit time。
+<strong>基线</strong>：uniform / one-shot / retrieval / hybrid / ours / oracle window。
+<strong>消融</strong>：去 measurement / scene / memory / coverage；固定 3 轮 vs VOI 停止；等帧/等 token 控制。
+<strong>统计</strong>：功效分析；配对 bootstrap 95% CI；按视频分层；预注册主指标；多模型版本重复。</p>
+<hr />
+<h2 id="11_1">11. 有效性威胁</h2>
+<ol>
+<li>标注主观性 / 事件边界不一致；</li>
+<li>数据泄漏：同一视频跨 split；</li>
+<li>VLM 版本漂移 / prompt 敏感；</li>
+<li>成本测量口径不一致；</li>
+<li>小样本 + 多指标 → 假阳性。</li>
+</ol>
+<p>如果只能做一件事：<strong>先建立独立事件 GT 与 IAA</strong>，否则后面所有数字都不可解释。</p>
+<hr />
+<h2 id="12_1">12. 合作切入点</h2>
+<ul>
+<li><strong>A · Benchmark / 标注协议</strong>：30–60 段轨交，事件边界、硬负样本、证据充分性、IAA。</li>
+<li><strong>B · 预算化搜索</strong>：POMDP / VOI / 序贯停止；与启发式、学习策略比较。</li>
+<li><strong>C · 测量-语义校准</strong>：冲突检测、概率融合、conformal / 风险-覆盖。</li>
+</ul>
+<p><strong>想请教</strong>：这个 setting 是否成立？投 CV / NLP / HCI / 系统？金标准是事件、证据还是决策？
+搜索策略能否独立于答案评测？能否共建轨交 benchmark？</p>
+<p>目标：把“工程集成”变成可证伪的研究问题；先做 A，B/C 并行小规模。</p>
+<hr />
+<h2 id="13_1">13. 研究探索与效度</h2>
+<h3 id="131">13.1 我们做了什么探索</h3>
+<ol>
+<li><strong>文献与问题空间</strong>：梳理 VAD、长视频视觉语言模型/智能体、主动感知、校准四条线，
+   定位“预算化证据获取”的缺口；同时对照 2026 检测器（YOLO26、DETR 家族）与厂商路线。</li>
+<li><strong>形式化</strong>：把分析写成预算约束下的部分可观测序贯决策（POMDP），用证据约束把
+   “窗口、测量、原话、覆盖”变成可比较对象。</li>
+<li><strong>系统与工具化</strong>：构建可运行的 testbed——18 个只读算子、过程记录、场景探测、
+   记忆、开放问题调度；让每个概念都有可操作对应物。</li>
+<li><strong>初步实证</strong>：42.58s 路口全流程 8m27s / 3 事件 / 14k 字报告；23 例窗口 GT 首轮 22/23；
+   开放问题 46–52s；站厅负样本与铁路场景的定性观察。</li>
+<li><strong>失败分析</strong>：模型网关拦截、工具超时、OCR 波动、测量-语义冲突、无事件 GT；
+   这些“关键事件”比成功案例更能生成研究问题。</li>
+</ol>
+<h3 id="132">13.2 为什么这些探索是有效的</h3>
+<ul>
+<li><strong>构念效度</strong>：每个概念都有可操作对应物（算子、预算、覆盖、运行记录），不是口号。</li>
+<li><strong>生态效度</strong>：真实网关、真实视频、真实工程约束；不是纯合成实验。</li>
+<li><strong>可证伪性</strong>：先写假设与失败条件；冲突案例被保留，不被“演示成功”掩盖。</li>
+<li><strong>可测量性</strong>：调用、帧数、墙钟、token、窗口、覆盖都可记录，能支持后续实验。</li>
+</ul>
+<h3 id="133">13.3 有效性边界</h3>
+<p>这些探索提供的是<strong>问题发现与可行性证据</strong>，不是<strong>效应量证据</strong>：
+样本小、无独立事件 GT、单实验室、厂商能力来自公开资料。它们的价值在于
+把“Agent 能不能分析视频”变成“在什么条件下、用什么证据、能分析到什么程度”的可检验问题。</p>
+<hr />
+<h2 id="14">14. 希望学术圈帮助什么</h2>
+<ol>
+<li><strong>事件本体与标注协议</strong>：30–60 段轨交视频；事件边界（帧/秒）、硬负样本、证据充分性、
+   标注者间一致性（IAA）。这是所有后续数字的前提。</li>
+<li><strong>统计设计</strong>：功效分析、配对 bootstrap、预注册、多重比较；避免小样本过度声明。</li>
+<li><strong>形式化评估与批评</strong>：POMDP / 信息价值 / 序贯停止是否合适；是否有更合适的决策框架；
+   这个 setting 是否足以构成研究贡献。</li>
+<li><strong>测量-语义融合</strong>：校准、conformal、证据理论；冲突时的风险-覆盖。</li>
+<li><strong>注意策略</strong>：主动感知、模仿人类分析员、搜索轨迹的独立评测。</li>
+<li><strong>本体与动作安全</strong>：事件本体、场景图、规范对齐、权限与责任边界。</li>
+<li><strong>发表与社区</strong>：系统 / 评测 / 方法论文的 framing；投 CV / NLP / HCI / 系统哪个社区；
+   能否共建 benchmark 或联合指导。</li>
+</ol>
+<p>如果只做一件：<strong>先做 1（独立事件 GT 与 IAA）</strong>；2–6 在 1 上并行小规模验证。</p>
+<hr />
+<h2 id="selected">参考文献（selected）</h2>
+<ol>
+<li>Sultani, Chen, Shah. Real-world Anomaly Detection in Surveillance Videos. CVPR 2018.</li>
+<li>Wu et al. Not only the Whole Video: A Benchmark for Violence Detection. ECCV 2020.</li>
+<li>Abdalla et al. Video Anomaly Detection in 10 Years: A Survey and Outlook. arXiv:2405.19387, 2024.</li>
+<li>Fu et al. Video-MME. arXiv:2405.21075, 2024.</li>
+<li>Wu et al. LongVideoBench. arXiv:2407.15754, 2024.</li>
+<li>Wang et al. VideoAgent. arXiv:2403.10517, 2024.</li>
+<li>Yang et al. VCA: Video Curious Agent. arXiv:2412.10471, 2024.</li>
+<li>Du et al. CASE: Cost-Aware Stopping for Efficient Long-Video Agents. arXiv:2610.05400, 2026.</li>
+<li>Zhang et al. From Intent to Evidence. arXiv:2608.31005, 2026.</li>
+<li>Yang et al. Online Video Agent Harness. arXiv:2609.12818, 2026.</li>
+<li>Bajcsy. Active Perception. Proc. IEEE, 1988.</li>
+<li>Howard. Information Value Theory. IEEE Trans. SSC, 1966.</li>
+<li>Guo et al. On Calibration of Modern Neural Networks. ICML 2017.</li>
+<li>Li et al. Evaluating Object Hallucination in LVLMs. arXiv:2305.10355, 2023.</li>
+<li>Lewis et al. Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks. arXiv:2005.11401, 2020.</li>
+<li>Angelopoulos, Bates. A Gentle Introduction to Conformal Prediction. 2021.</li>
+<li>Redmon et al. You Only Look Once. CVPR 2016.</li>
+<li>Zhang et al. ByteTrack. ECCV 2022.</li>
+<li>Carion et al. End-to-End Object Detection with Transformers. ECCV 2020.</li>
+<li>Zhao et al. DETRs Beat YOLOs on Real-time Object Detection. CVPR 2024.</li>
+<li>Peng et al. D-FINE: Redefine Regression Task of DETRs. 2024.</li>
+<li>Cheng et al. YOLO-World: Real-Time Open-Vocabulary Object Detection. CVPR 2024.</li>
+<li>Jiang et al. RTMPose: Real-Time Multi-Person Pose Estimation. 2023.</li>
+<li>Ultralytics. YOLO26. 2025. https://docs.ultralytics.com/models/yolo26/</li>
+</ol>
+<blockquote>
+<p>注：以上为与论证直接相关的 selected references；正式论文需补全 VAD / video-agent / calibration
+三条线的系统综述与定量对比。YOLO26 为厂商技术发布，不是同行评议论文；MetroGuard 数字来自项目复盘
+（2026.10），不是同行评议结果。</p>
+</blockquote></main></body></html>

@@ -1,0 +1,108 @@
+# sp_v1 · 视频/大图并行分析冻结评测集（016）
+#
+# 纪律：
+# - 这是**结构骨架**，不是成绩单。fixture/合成数据只能证明契约与降级路径；
+#   没有真实标注时任何分数必须写成 null，并在 validation.md 标“未验证”。
+# - 每条视频至少包含：题型、期望时间范围、可否定性、来源（fixture/real）。
+# - 真实语料只登记**相对路径/标识**，不把媒体提交进仓库（见 .gitignore）。
+version: sp_v1
+frozen_at: "2026-10-29"
+owner: "016-video-agent-superpod"
+notes_zh: "≥6 段视频（含 1 段 ≥30 分钟）与 ≥4 幅栅格（含 1 幅无 CRS）；标注完成前不得用作发布门禁。"
+notes_en: "At least 6 videos (one ≥30 min) and 4 rasters (one without CRS). Not a release gate until labelled."
+
+videos:
+  - id: sp_fix_60s
+    source: fixture
+    path: tests/fixtures/superpod/clip_60s.mp4
+    duration_s: 60
+    question_type: scan_candidates
+    expected_time_range: [8, 14]
+    negation_eligible: true
+    expected: "候选时间线至少覆盖 8–14s 的活动变化"
+  - id: sp_fix_10min
+    source: fixture
+    path: tests/fixtures/superpod/clip_10min.mp4
+    duration_s: 600
+    question_type: scan_candidates
+    expected_time_range: [420, 426]
+    negation_eligible: true
+    expected: "长片段切分与覆盖声明正确，预算不足时未覆盖区间显式列出"
+  - id: sp_fix_30min
+    source: fixture
+    path: tests/fixtures/superpod/clip_30min.mp4
+    duration_s: 1800
+    question_type: scan_candidates
+    expected_time_range: null
+    negation_eligible: false
+    expected: "≥30 分钟视频可跑通粗扫；未覆盖区间不得写成“没有事件”"
+  - id: sp_real_traffic_01
+    source: real
+    path: var/demo_corpus/videos/road_01.mp4
+    duration_s: 180
+    question_type: window_focus
+    expected_time_range: [40, 46]
+    negation_eligible: true
+    expected: "窗口细看给出时间点与模型原话；无测量不得 confirmed"
+  - id: sp_real_traffic_02
+    source: real
+    path: var/demo_corpus/videos/road_02.mp4
+    duration_s: 240
+    question_type: frame_verify
+    expected_time_range: [90, 92]
+    negation_eligible: true
+    expected: "帧级验证必须绑定子问题/ROI/触发器"
+  - id: sp_real_zone_01
+    source: real
+    path: var/demo_corpus/videos/zone_01.mp4
+    duration_s: 300
+    question_type: scan_candidates
+    expected_time_range: null
+    negation_eligible: false
+    expected: "合成/真实混合语料只用于契约回归，不宣称召回"
+
+rasters:
+  - id: sp_ras_4k_crs
+    source: fixture
+    path: tests/fixtures/superpod/raster_4k.tif
+    width: 4096
+    height: 2160
+    crs: "EPSG:32650"
+    affine: [0.5, 0.0, 500000.0, 0.0, -0.5, 3500000.0]
+    targets: 3
+    expected_error_px: 1
+  - id: sp_ras_8k_crs
+    source: fixture
+    path: tests/fixtures/superpod/raster_8k.tif
+    width: 7680
+    height: 4320
+    crs: "EPSG:32650"
+    affine: [0.3, 0.0, 500000.0, 0.0, -0.3, 3500000.0]
+    targets: 5
+    expected_error_px: 1
+  - id: sp_ras_no_crs
+    source: fixture
+    path: tests/fixtures/superpod/raster_4k_nocrs.tif
+    width: 4096
+    height: 2160
+    crs: null
+    affine: null
+    targets: 2
+    expected_error_px: 1
+    note_zh: "无 CRS：只允许输出父图像素坐标（geo=null）"
+  - id: sp_ras_4k_overlap
+    source: fixture
+    path: tests/fixtures/superpod/raster_4k_overlap.tif
+    width: 4096
+    height: 2160
+    crs: "EPSG:32650"
+    affine: [0.5, 0.0, 500000.0, 0.0, -0.5, 3500000.0]
+    targets: 2
+    expected_error_px: 1
+    note_zh: "目标跨 tile 边界：验证片段并集与去重"
+
+baselines:
+  - kind: serial_012
+    budget_calls: 240
+  - kind: single_pass_12f
+    budget_calls: 1

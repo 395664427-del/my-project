@@ -97,6 +97,7 @@
     font-size: 12px; line-height: 1.35; padding: 6px 0;
   }
   #panoptes-viz .pv-nodes { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+  #panoptes-viz .pv-skills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #panoptes-viz .pv-node {
     position: relative; min-width: 0; flex: 1 1 148px;
     padding: 8px 10px 7px; border: 1px solid var(--border); border-radius: 10px;
@@ -178,6 +179,7 @@
   @media (max-width: 720px) {
     #panoptes-viz { padding: 16px 14px 18px; }
     #panoptes-viz .pv-node { flex: 1 1 100%; }
+    #panoptes-viz .pv-skills { grid-template-columns: 1fr; }
   }
 
   /* PDF/SVG 导出（1600×900 单页，供 PPT 使用） */
@@ -202,11 +204,11 @@
 <div id="panoptes-viz">
   <header class="pv-header">
     <div>
-      <p class="pv-kicker">Panoptes · 四A架构 · 现状标注 · 2026-10-25</p>
+      <p class="pv-kicker">Panoptes · 四A架构 · 现状标注 · 2026-10-30</p>
       <h1>四A架构现状：已实现 / 部分实现 / 规划</h1>
     </div>
     <p class="pv-sub">
-      依据 <code>AGENTS.md</code>「当前真实状态」+ 源码核对（2026-10-25）；完整边界见各 spec 的 <code>validation</code> 文档与 <a href="./architecture-4a.html#pv-panel-ov">总览页注记</a>。
+      依据 <code>AGENTS.md</code>「当前真实状态」+ 源码核对（2026-10-30）；完整边界见各 spec 的 <code>validation</code> 文档与 <a href="./architecture-4a.html#pv-panel-ov">总览页注记</a>。
       蓝图见 <a href="./architecture.html">architecture.html</a>（目标架构，未标现状）。
     </p>
   </header>
@@ -241,7 +243,7 @@
           <div class="pv-layer-label">入口层</div>
           <div class="pv-nodes">
             <div class="pv-node" title="22 个静态页面；聊天单 Agent 模式 + 显式深度推理模式"><strong>Web 工作台</strong><span>22 页 · 对话 / 检索 / 任务 / 报告</span><span class="badge">已实现</span></div>
-            <div class="pv-node" title="/api/agent/chat、/api/search、/api/videos/{id}/segments|memory|zones、/api/agent/runs/{id}/trace、/api/index/space"><strong>REST API</strong><span>对话 / 检索 / trace / 空间</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="/api/agent/chat、/api/search、/api/videos/{id}/segments|memory|zones、/api/agent/runs/{id}/trace、/api/superpod/runs、/api/index/space"><strong>REST API</strong><span>对话 / 检索 / 并行 / trace</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="panoptes 任务/检索/stats/zone/agent/eval/index 子命令"><strong>CLI</strong><span>任务 / agent / eval 子命令</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="mcp/server.py、a2a/agent.py 最小适配器；无官方 SDK 互通验证"><strong>MCP / A2A</strong><span>最小适配器 · 未验证互通</span><span class="badge part">部分</span></div>
             <div class="pv-node" title="文本/图片/视频；同一会话追问沿用最近视频附件 context_video_id"><strong>多模态输入</strong><span>文 / 图 / 视频 · 会话视频沿用</span><span class="badge">已实现</span></div>
@@ -279,6 +281,7 @@
             <div class="pv-node" title="retrieval/ 词法+视觉+RRF；search_tools.py 接入 agent"><strong>Search</strong><span>词法 + 视觉 + RRF</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="元数据/帧/片段/segments 索引/受权播放"><strong>Video</strong><span>帧 / 片段 / segments</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="检测/跟踪/几何/GrabCut 接触/OCR 有；D-FINE 权重未上、音频塔无"><strong>Perception</strong><span>检测 · 跟踪 · 接触</span><span class="badge part">部分</span></div>
+            <div class="pv-node" title="016：任务图/调度/双池/覆盖/成本/卫星切片；真实 Maxar 两幅吞吐已测（1/2/4/8 并发），平台图像入口（上传→受理→子进程）已通，但目标 GT、1 小时视频、真实浏览器/S3 未验证"><strong>Parallel / Superpod</strong><span>任务图 · tile · 覆盖</span><span class="badge part">部分</span></div>
             <div class="pv-node is-plan" title="蓝图项，无实现"><strong>Knowledge</strong><span>法规 / SOP / 案例</span><span class="badge plan">规划</span></div>
             <div class="pv-node is-plan" title="仅 water_level draft recipe；无传感接入"><strong>Sensor</strong><span>水位 / IoT / GIS</span><span class="badge plan">规划</span></div>
             <div class="pv-node" title="confirmation.py 机制有；写操作 chat 工具桥未完成"><strong>Action</strong><span>提议 + 确认 · 桥未完</span><span class="badge part">部分</span></div>
@@ -288,12 +291,13 @@
 
         <div class="pv-layer r4">
           <div class="pv-layer-label">技能层</div>
-          <div class="pv-nodes">
-            <div class="pv-node" title="L0→detect→review→measure→evidence→report"><strong>traffic.deep_anomaly.v1</strong><span>L0→P2→P6 全链路</span><span class="badge">已实现</span></div>
+          <div class="pv-nodes pv-skills">
+            <div class="pv-node" title="L0→detect→review→measure→evidence→report"><strong>traffic.<wbr>deep_anomaly.v1</strong><span>L0→P2→P6 全链路</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="align→search→analyze→link→dossier；012 的 T7 多视频深推理未接"><strong>investigation.<wbr>multi_video.v1</strong><span>多视频 dossier</span><span class="badge">已实现</span></div>
-            <div class="pv-node is-plan" title="probe→measure→report，草案"><strong>water_level.probe.v1</strong><span>水位草案</span><span class="badge plan">规划</span></div>
-            <div class="pv-node" title="统计意图自动路由；runtime 执行桥待接"><strong>flow_stats.ledger.v1</strong><span>道口统计 · 桥待接</span><span class="badge part">部分</span></div>
-            <div class="pv-node" title="含 mode=monitoring 桥 + 默认示例区域"><strong>zone_intrusion.watch.v1</strong><span>区域闯入 · 区域预设</span><span class="badge">已实现</span></div>
+            <div class="pv-node is-plan" title="probe→measure→report，草案"><strong>water_level.<wbr>probe.v1</strong><span>水位草案</span><span class="badge plan">规划</span></div>
+            <div class="pv-node" title="统计意图自动路由；runtime 执行桥待接"><strong>flow_stats.<wbr>ledger.v1</strong><span>道口统计 · 桥待接</span><span class="badge part">部分</span></div>
+            <div class="pv-node" title="含 mode=monitoring 桥 + 默认示例区域"><strong>zone_intrusion.<wbr>watch.v1</strong><span>区域闯入 · 区域预设</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="016：Recipe 已登记；视频/图像可经 API/CLI/Web 提交（图像上传已接前端表单）；真实目标召回未标定"><strong>superpod.<wbr>scan.v1</strong><span>并行粗扫 · 视频/图像可提交</span><span class="badge part">部分</span></div>
           </div>
         </div>
         <div class="pv-arrow" aria-hidden="true">↓</div>
@@ -314,6 +318,7 @@
             <div class="pv-node" title="omni_v1（embeddinggemma-2）文图同空间；词法+视觉 RRF；向量存 JSON 列，pgvector 未用"><strong>Retrieval Index</strong><span>omni_v1 · RRF · 迁移 V15</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="evidence/store.py + binder；Claim 版本与状态机"><strong>Observation / Claim</strong><span>证据 · 结论 · 引用</span><span class="badge">已实现</span></div>
             <div class="pv-node" title="videos/tasks；agent_runs/steps/decisions 全链路留痕；保留策略与审计"><strong>Run / Audit / Budget</strong><span>运行 · 审计 · 预算留痕</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="016：superpod_runs/workers/baselines（V16）+ videos.media_kind/media_meta_json（V17）+ out/superpod 产物（计划/任务/结果/覆盖/成本/合并）；产物是事实源，DB 只做索引"><strong>Superpod Runs</strong><span>V16 三表 + V17 媒体 · artifacts</span><span class="badge part">部分</span></div>
             <div class="pv-node" title="生产 PostgreSQL + SQLAlchemy asyncio；媒体/产物在 var/；密钥 vault/secrets"><strong>存储</strong><span>PostgreSQL · var/ · vault</span><span class="badge">已实现</span></div>
           </div>
         </div>
@@ -335,6 +340,7 @@
         <div class="links">
           配套：<a href="./architecture.md">architecture.md</a> ·
           <a href="./architecture.html">architecture.html</a>（目标蓝图）·
+          <a href="./video-agent-superpod-architecture.html">016 并行架构</a> ·
           <a href="./structure.md">structure.md</a>
         </div>
       </aside>
@@ -343,7 +349,7 @@
 
   <!-- ==================== 总览 ==================== -->
   <section id="pv-panel-ov" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-ov" hidden>
-    <h2 class="pv-section-title">Spec 现状对照（001–014）</h2>
+    <h2 class="pv-section-title">Spec 现状对照（001–016）</h2>
     <p class="pv-section-sub">
       <span>以 <code>AGENTS.md</code> 为准；「已实现」不代表质量结论已验证，注记写明验证缺口。</span>
       <span class="stat" data-stat></span>
@@ -366,6 +372,8 @@
           <tr><td>012 视频深度推理</td><td><span class="pv-st ok">✅ 已实现（代码级）</span></td><td>分段索引/摘要/负发现/三轮控制器有测试；真实长视频与网关评测未跑；dr_v1 为草稿。</td></tr>
           <tr><td>013 交通流统计</td><td><span class="pv-st part">◐ 部分实现</span></td><td>产品链路落地（184s 道口 371/132 实测）；GT 人工标注未做；台账数=轨迹数≠精确车辆数。</td></tr>
           <tr><td>014 区域闯入监测</td><td><span class="pv-st part">◐ 部分实现</span></td><td>产品链路 + 真实网关回归 3/3；GT 未标、绘制区域 UI 待补、夜间/雨雾未验。</td></tr>
+          <tr><td>015 技能包 Studio</td><td><span class="pv-st plan">⏳ 规划</span></td><td>规格完成、未实现；可编辑流程图 + 文本单一语义源仍是设计。</td></tr>
+          <tr><td>016 视频/大图并行分析</td><td><span class="pv-st part">◐ 部分实现</span></td><td>代码/契约/fixture 完成；真实 Maxar 两幅吞吐/找船延迟已测；平台图像入口已通（TestClient）；目标 GT、1 小时视频、真实浏览器/S3 未验证。</td></tr>
         </tbody>
       </table>
     </div>
@@ -393,6 +401,7 @@
         <div class="pv-node" title="184s 道口 371/132 实测、重跑 diff 空；台账数=轨迹数不是精确车辆数；GT 待人工标注"><strong>交通流统计</strong><span>371/132 实测</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="真实网关回归 3/3（列车区间确认、误报否决）；三态裁决不是列车检测精度"><strong>区域闯入</strong><span>网关回归 3/3</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="fixture 级验证；真实长视频/网关评测未跑，不得说成「看完一小时」"><strong>深度推理</strong><span>fixture 级验证</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：真实 Maxar 两幅影像跑通扫描与找船；112.9MP/320 tiles 1/2/4/8 并发 15.8/14.7/12.9/11.6s；无目标 GT，YOLOX 不是卫星检测器"><strong>大图 / 卫星搜索</strong><span>真实影像已跑 · 无 GT</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="文/图/视频三模式 + 空间视图；视觉分是余弦不是概率；阈值未标定"><strong>跨模态检索</strong><span>视觉分=余弦</span><span class="badge">已实现</span></div>
         <div class="pv-node is-plan" title="packs/builtin/water_level.py + water_level.probe.v1 仅为草案"><strong>水位监测</strong><span>草案</span><span class="badge plan">规划</span></div>
         <div class="pv-node is-plan" title="安防/教育/体育/制造/巡检/内涝/人流：仅蓝图占位，无代码"><strong>其余 7 域</strong><span>蓝图占位</span><span class="badge plan">规划</span></div>
@@ -417,6 +426,7 @@
         <div class="pv-node" title="A0–A4 + 证据帧 VQA；显式档位直接执行（宪法 IX）"><strong>1 快速问答</strong><span>A0–A4</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="文/图/视频三模式 + 空间视图；能力接口如实声明"><strong>2 库内检索</strong><span>三模态 + 空间</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="计划确认（A3）后提交 P0–P6；缺 Recipe 返回 capability_gap"><strong>3 深度分析</strong><span>计划确认后执行</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：长视频粗扫/窗口细看走 CLI/API/Web；卫星大图可上传并提交；覆盖与成本同屏"><strong>3b 并行粗扫</strong><span>视频/大图 · Web/API/CLI</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="dossier 有（011）；012 的 T7 多视频深推理未接"><strong>4 多视频调查</strong><span>dossier 有 · T7 未接</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="trace/引用/负发现有；独立「复核工作台」无"><strong>5 证据复核</strong><span>trace 有 · 无工作台</span><span class="badge part">部分</span></div>
         <div class="pv-node is-plan" title="无评测门/灰度/租户开关；加包仍需开发者写 Python"><strong>6 领域包上线</strong><span>无评测门/灰度</span><span class="badge plan">规划</span></div>
@@ -455,6 +465,7 @@
         <div class="pv-node" title="/api/videos/{id}/zones；前端首帧绘制 canvas 待补"><strong>区域预设</strong><span>V15 · 绘制 UI 待补</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="schema 契约 + 真实样例（design/ 下 JSON）"><strong>观影包 1.1</strong><span>契约 + 样例</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="alerts + notifications + 预警状态机（011）"><strong>预警 / 通知</strong><span>状态机</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="superpod_runs/workers/baselines（V16）+ 媒体类型/栅格元数据（V17）；out/superpod 下 plan/tasks/results/coverage/costs/claims/conflicts 是事实源，DB 只回填索引"><strong>并行分析运行</strong><span>V16 三表 + V17 媒体 · artifacts</span><span class="badge part">部分</span></div>
       </div>
     </div>
     <div class="sect-gap"></div>
@@ -501,6 +512,7 @@
         <div class="pv-node" title="/api/agent/chat 统一入口（A0–A4）；SSE 流式（agent_api + reasoning-workbench）"><strong>对话 → 确认 → 执行</strong><span>SSE 流式</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="事务性 outbox + 历史任务回填"><strong>outbox → 索引</strong><span>事务性 · 可回填</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="2fps 块扫描 + 断点续建；segments/memory API + agent trace"><strong>免费分段索引</strong><span>free_segment_v1</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：L0/片段/tile 并行 → 窗口细看 → 覆盖/成本/冲突合并；产物落 out/superpod，平台收尾回填索引；图像上传与前端提交已接"><strong>并行粗扫 → 细看 → 合并</strong><span>任务图 · 覆盖 · 成本</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="/api/agent/runs/{id}/trace；报告页显示 Agent 轨迹"><strong>运行轨迹</strong><span>trace 可回溯</span><span class="badge">已实现</span></div>
       </div>
     </div>
@@ -516,6 +528,7 @@
               <tr><td>对话问答</td><td class="ctr">✅</td><td class="ctr">✅ agent ask</td><td class="ctr">✅</td><td class="ctr">◐ 最小适配</td><td class="ctr">◐ 最小适配</td></tr>
               <tr><td>多模态检索 / 深度分析 / 报告读取</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">◐</td><td class="ctr">◐</td></tr>
               <tr><td>统计 / 监测任务（stats · zone）</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">—</td><td class="ctr">—</td></tr>
+              <tr><td>并行分析（视频 / 图像）</td><td class="ctr">✅ 提交 + 详情</td><td class="ctr">✅ superpod</td><td class="ctr">✅ 视频 / 图像</td><td class="ctr">—</td><td class="ctr">—</td></tr>
               <tr><td>租户 / 配额管理</td><td class="ctr">✅</td><td class="ctr">—</td><td class="ctr">✅</td><td class="ctr">—</td><td class="ctr">—</td></tr>
             </tbody>
           </table>
@@ -562,6 +575,7 @@
         <div class="pv-node" title="YOLOX-S 6 类兜底 + MOG2/亮斑 + ByteTrack 风格跟踪 + GrabCut 接触掩码；D-FINE 11 类权重未上"><strong>小模型 ONNX</strong><span>YOLOX-S 兜底 · D-FINE 未上</span><span class="badge part">部分</span></div>
         <div class="pv-node" title="embeddinggemma-2 默认（omni_v1）；SigLIP 2 int8 legacy；换型重建脚本齐"><strong>跨模态编码器</strong><span>omni_v1 默认</span><span class="badge">已实现</span></div>
         <div class="pv-node" title="模型档案制（意图/视觉 fast/strong）；部署 profile 与 edge 冲突处理；网关缺失时如实「未复核」"><strong>LLM 网关</strong><span>档案制 · 冲突处理</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：任务内感知池/视觉池，不新增平台子任务；真实 113MP 扫描 1→8 并发仅 15.8→11.6s（OpenCV 已多核）；平台图像入口已通（TestClient）"><strong>任务内并行</strong><span>感知池 / 视觉池</span><span class="badge part">部分</span></div>
         <div class="pv-node is-plan" title="无音频塔，检索/事件均无语音通道"><strong>语音 ASR</strong><span>无音频通道</span><span class="badge plan">规划</span></div>
       </div>
     </div>
