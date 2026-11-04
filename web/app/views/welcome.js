@@ -5,8 +5,8 @@
    - 不能再直接建任务：否则“有多少行人”会被当成默认事件检测，绕过意图/计划/证据链
    - 未连平台后端（dev/demo）时**不假装能提交**：发送按钮禁用并说明原因
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
-import { Store, listPacks, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { Store, listPacks, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261028a";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({

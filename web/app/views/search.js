@@ -5,11 +5,11 @@
    - 视觉命中返回视频级 groups + 片段级 clip hits；片段可跳到库视频时刻或任务分析页。
    - 诚实边界：stub 只做关键词检索；SigLIP 2 的分数是视觉余弦，不能写成概率。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import {
   Store, listTasks, listVideos, uploadVideo, searchRecords, searchCapabilities,
   indexVideo, videoIndexStatus,
-} from "../api.js?v=20261027a";
+} from "../api.js?v=20261028a";
 import { fmtClock, fmtRelative } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead } from "../ui.js";
 
@@ -50,6 +50,13 @@ registerDict({
     "sr.degraded": "当前只有关键词检索：语义/视觉通道未加载（omni degraded）。结果只代表文本命中，不代表跨模态相似度。",
     "sr.unavailable": "检索 API 不可用：当前数据面是 {mode}。检索需要平台后端（003）。",
     "sr.mode.unavailable": "{mode} 尚未加载对应编码器，当前不可用。",
+    "sr.idle.head": "开始检索",
+    "sr.idle.title": "用一句话描述你要找的画面",
+    "sr.idle.desc": "支持场景、人物外观、行为描述；也可以切到「以图搜视频」，或先把素材入库。",
+    "sr.idle.ex1": "穿红毛衣的人",
+    "sr.idle.ex2": "站台滞留超过 10 秒",
+    "sr.idle.ex3": "白色面包车 碰撞",
+    "sr.idle.ex4": "雨天的落客区",
     "sr.empty": "没有命中",
     "sr.empty.no_match": "没有找到与查询匹配的已索引内容。",
     "sr.empty.all_below_threshold": "有候选，但相关度都低于展示阈值。",
@@ -135,6 +142,13 @@ registerDict({
     "sr.degraded": "Keyword search only: the semantic/visual channels are not loaded (omni degraded). Results are text matches, not cross-modal similarity.",
     "sr.unavailable": "The search API is unavailable: this data plane is {mode}. Search requires the platform backend (003).",
     "sr.mode.unavailable": "{mode} has no encoder loaded and is unavailable.",
+    "sr.idle.head": "Start searching",
+    "sr.idle.title": "Describe the footage in one sentence",
+    "sr.idle.desc": "Scene, appearance or behaviour all work. You can also switch to image search, or index your clips first.",
+    "sr.idle.ex1": "person in a red sweater",
+    "sr.idle.ex2": "dwell on the platform over 10 s",
+    "sr.idle.ex3": "white van collision",
+    "sr.idle.ex4": "drop-off area on a rainy day",
     "sr.empty": "No hits",
     "sr.empty.no_match": "No indexed content matches this query.",
     "sr.empty.all_below_threshold": "Candidates exist, but all scored below the display threshold.",
@@ -461,9 +475,22 @@ export async function view(ctx) {
     return card(t("sr.groups"), groups.map(groupCard).join(""));
   }
 
+  function isIdle() { return mode === "text" && !String(q || "").trim() && !loading && !error; }
+
+  function idleHtml() {
+    return `<div class="sr-idle">
+      <div class="sr-idle-ico">${icon("search", { size: 22 })}</div>
+      <div class="sr-idle-t">${esc(t("sr.idle.title"))}</div>
+      <div class="sr-idle-d">${esc(t("sr.idle.desc"))}</div>
+      <div class="sr-idle-chips">${["ex1", "ex2", "ex3", "ex4"].map((k) =>
+        `<button class="sr-ex" data-ex="${esc(t("sr.idle." + k))}">${esc(t("sr.idle." + k))}</button>`).join("")}</div>
+    </div>`;
+  }
+
   function resultsHtml() {
     if (error) return notice(esc(error), "warn");
     if (loading && !hits.length) return notice(esc(t("sr.loading")), "info");
+    if (isIdle()) return idleHtml();
     if (!hits.length) {
       const reasonKey = noHitReason ? `sr.empty.${noHitReason}` : "sr.empty.no_match";
       const hints = suggestions.length
@@ -536,21 +563,25 @@ export async function view(ctx) {
     ctx.main.innerHTML = `
       ${pageHead(esc(t("sr.title")), esc(t("sr.sub")))}
       ${card("", `
-        <div class="row wrap" style="gap:8px;margin-bottom:12px;">
-          ${[["text", "sr.modeText"], ["image", "sr.modeImage"], ["video", "sr.modeVideo"]].map(([k, key]) => {
-            const status = modeStatus(k);
-            const unavailable = status === "unavailable";
-            return `<button class="btn sm ${k === mode ? "primary" : ""}" data-mode="${k}" ${unavailable || disabled ? "disabled" : ""}
-              title="${esc(unavailable ? t("sr.mode.unavailable", { mode: t(key) }) : "")}">${esc(t(key))}${unavailable ? " · " + esc(t("sr.layer.unavailable")) : ""}</button>`;
-          }).join("")}
+        <div class="row wrap sr-toolbar" style="gap:10px;margin-bottom:12px;">
+          <div class="seg">
+            ${[["text", "sr.modeText"], ["image", "sr.modeImage"], ["video", "sr.modeVideo"]].map(([k, key]) => {
+              const status = modeStatus(k);
+              const unavailable = status === "unavailable";
+              return `<button class="${k === mode ? "on" : ""}" data-mode="${k}" ${unavailable || disabled ? "disabled" : ""}
+                title="${esc(unavailable ? t("sr.mode.unavailable", { mode: t(key) }) : "")}">${esc(t(key))}${unavailable ? " · " + esc(t("sr.layer.unavailable")) : ""}</button>`;
+            }).join("")}
+          </div>
           <div class="spacer"></div>
-          <select id="sr-scope" style="width:220px;" ${disabled ? "disabled" : ""}>
+          <select id="sr-scope" style="width:200px;" ${disabled ? "disabled" : ""}>
             <option value="all" ${scope === "all" ? "selected" : ""}>${esc(t("sr.scopeAll"))}</option>
             ${tasks.map((x) => `<option value="${esc(x.id)}" ${scope === x.id ? "selected" : ""}>${esc(x.video?.name || x.id)}</option>`).join("")}
           </select>
-          ${[["timeline", "sr.timeline"], ["map", "sr.map"]].map(([k, key]) =>
-            `<button class="btn sm ${viewMode === k ? "primary" : ""}" data-view="${k}">${esc(t(key))}</button>`).join("")}
-          <a class="btn sm" href="space.html${q ? `?q=${encodeURIComponent(q)}` : ""}">${esc(t("sr.space"))}</a>
+          <div class="seg">
+            ${[["timeline", "sr.timeline"], ["map", "sr.map"]].map(([k, key]) =>
+              `<button class="${viewMode === k ? "on" : ""}" data-view="${k}">${esc(t(key))}</button>`).join("")}
+          </div>
+          <a class="btn sm ghost" href="space.html${q ? `?q=${encodeURIComponent(q)}` : ""}">${esc(t("sr.space"))}</a>
         </div>
         ${modeControls()}
         ${semantic
@@ -567,7 +598,7 @@ export async function view(ctx) {
       ${groupsHtml()}
       ${viewMode === "map"
         ? card(t("sr.map"), notice(`${esc(t("sr.map.none"))}<div class="hint" style="margin-top:6px;">${esc(t("sr.map.note"))}</div>`, "warn"))
-        : card(t("sr.results", { n: hits.length }), resultsHtml())}
+        : card(isIdle() ? t("sr.idle.head") : t("sr.results", { n: hits.length }), resultsHtml())}
       ${layers.length ? card(t("sr.video.layers"), `<div class="row wrap" style="gap:8px;">${layers.map((l) =>
         `<span class="hint">${esc(t("sr.layer." + l.layer) || l.layer)}: ${esc(t("sr.layer." + l.status) || l.status)} (${esc(String(l.hits || 0))})</span>`).join("")}</div>`) : ""}
       <div class="hint" style="margin-top:10px;">${esc(t("sr.analyze.note"))}</div>`;
@@ -578,6 +609,13 @@ export async function view(ctx) {
       if (e.key === "Enter") { q = input.value; cursor = ""; syncUrl(); run(); }
     };
     if (go) go.onclick = () => { q = input.value; cursor = ""; syncUrl(); run(); };
+    ctx.main.querySelectorAll("[data-ex]").forEach((b) => {
+      b.onclick = () => {
+        q = b.dataset.ex; cursor = "";
+        if (input) input.value = q;
+        syncUrl(); run();
+      };
+    });
     const scopeEl = ctx.main.querySelector("#sr-scope");
     if (scopeEl) scopeEl.onchange = (e) => { scope = e.target.value; cursor = ""; syncUrl(); run(); };
     ctx.main.querySelectorAll("[data-mode]").forEach((b) => {

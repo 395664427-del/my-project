@@ -5,11 +5,11 @@
    - 右侧证据三元组：关键帧序列 / 测量曲线与数值 / 模型原话
    - 一键处置（建议人工复核 / 误报 / 已复核 / 导出证据），处置写审计、不改原始分析
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
-import { Store, getTask, setDisposition, evidenceExportUrl, mediaUrl, framesBase, canWrite, taskCalls, getTaskAgentRun, artifactUrl } from "../api.js?v=20261027a";
-import { icon, esc, notice, sparkline, card, localizeText, localizeDesc } from "../ui.js?v=20261027a";
-import { pipelineDetailsHtml } from "../cards.js?v=20261027a";
-import { createPlayer } from "../player.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { Store, getTask, setDisposition, evidenceExportUrl, mediaUrl, framesBase, canWrite, taskCalls, getTaskAgentRun, artifactUrl } from "../api.js?v=20261028a";
+import { icon, esc, notice, sparkline, card, localizeText, localizeDesc } from "../ui.js?v=20261028a";
+import { pipelineDetailsHtml } from "../cards.js?v=20261028a";
+import { createPlayer } from "../player.js?v=20261028a";
 import { mountAgentEvidence } from "../evidence.js";
 
 registerDict({

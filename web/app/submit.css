@@ -122,3 +122,6 @@ table.tbl tbody tr.on{background:var(--info-bg);}
   .sub-cols{grid-template-columns:1fr;}
   .sub-modes{grid-template-columns:1fr;}
 }
+
+/* 016 并行分析：hidden 属性必须真正隐藏；.sub-field/.sub-cols 的 display 会覆盖 UA 规则 */
+.sub-field[hidden], .sub-cols[hidden], .seg[hidden] { display:none !important; }

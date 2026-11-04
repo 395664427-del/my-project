@@ -1,7 +1,7 @@
 /* 检索空间视图（spec 010）：二维投影只做方向感，点亮强度是真实 768 维余弦。
    投影坐标不参与排序；前 N 名与检索列表同源（服务端复用同一次打分）。 */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
-import { Store, getIndexSpace, searchSpace } from "../api.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
+import { Store, getIndexSpace, searchSpace } from "../api.js?v=20261028a";
 import { esc, pageHead, empty } from "../ui.js";
 
 registerDict({

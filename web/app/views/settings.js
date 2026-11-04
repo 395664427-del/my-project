@@ -6,10 +6,10 @@
    - 数据源模式（api / dev / demo 三模式如实说明，部署决定，成员不可切换）
    - 通知偏好：本版本未接入（原型留了入口，这里不画假开关）
    ========================================================================== */
-import { t, LANG, setLang, registerDict } from "../i18n.js?v=20261027a";
-import { Store, logout, updatePrefs } from "../api.js?v=20261027a";
+import { t, LANG, setLang, registerDict } from "../i18n.js?v=20261028a";
+import { Store, logout, updatePrefs } from "../api.js?v=20261028a";
 import { esc } from "../ui.js";
-import { motionPref, setMotionPref } from "../shell.js?v=20261027a";
+import { motionPref, setMotionPref } from "../shell.js?v=20261028a";
 
 registerDict({
   zh: {
@@ -118,6 +118,10 @@ export async function view(ctx) {
   const used = Number(tenant.calls_used || 0);
 
   ctx.main.innerHTML = `
+  <div class="page-head">
+    <h1>${esc(t("settings.title"))}</h1>
+    <div class="sub">${esc(t("settings.sub"))}</div>
+  </div>
   <div class="settings-layout">
     <aside class="settings-nav">
       <a href="#gLang" class="on">${esc(t("settings.gLang"))}</a>
@@ -158,7 +162,7 @@ export async function view(ctx) {
         <div style="display:flex;gap:16px;align-items:center;margin-top:14px;">
           <div class="avatar" style="width:56px;height:56px;border-radius:16px;font-size:20px;">${esc(initial)}</div>
           <div><div style="font-size:15px;font-weight:700;color:var(--brand-ink);">${esc(who)}</div>
-            <div class="hint" style="margin-top:3px;">${esc(user.username || "")} · ${esc(t(`settings.role.${role}`))}</div></div>
+            <div class="hint" style="margin-top:3px;">${esc(user.username || "—")} · ${esc(role ? t(`settings.role.${role}`) : t("settings.role"))}</div></div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px;font-size:13px;">
           <div><div class="hint">${esc(t("settings.tenant"))}</div>

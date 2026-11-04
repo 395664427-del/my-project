@@ -4,9 +4,9 @@
    数据纪律：所有数值都来自服务端卡片的 payload，本文件**不做任何计算**，
              只做展示与排序（排序是视图行为，不改变数值）。
    ========================================================================== */
-import { t, LANG, registerDict } from "./i18n.js?v=20261027a";
+import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import { icon, esc } from "./ui.js";
-import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261027a";
+import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261028a";
 
 registerDict({
   zh: {

@@ -4,8 +4,8 @@
    - 右：事件类型启停（租户级，写后端 + 审计）、参数只读、变更审计
    - 纪律：启停只影响**新提交**的任务；参数不提供任意键写入；非管理员只读
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
-import { Store, getPacksPayload, updatePack, canWrite } from "../api.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { Store, getPacksPayload, updatePack, canWrite } from "../api.js?v=20261028a";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({
@@ -44,6 +44,7 @@ registerDict({
     "packs.noPacksHint": "检查引擎安装与 PYTHONPATH；界面不会用示例包顶替。",
     "packs.overrideBy": "上次修改：{who} · {when}",
     "packs.engineNote": "参数与事件清单来自引擎（panoptes.scenario.loader）；界面只读。",
+    "packs.workflow": "工作流画布",
   },
   en: {
     "packs.title": "Scenario packs",
@@ -80,6 +81,7 @@ registerDict({
     "packs.noPacksHint": "Check the engine installation and PYTHONPATH; the UI will not substitute sample packs.",
     "packs.overrideBy": "Last change: {who} · {when}",
     "packs.engineNote": "Parameters and event lists come from the engine (panoptes.scenario.loader); the UI is read-only.",
+    "packs.workflow": "Workflow canvas",
   },
 });
 
@@ -101,7 +103,9 @@ export async function view(ctx) {
   }
 
   ctx.main.innerHTML = `
-  <div class="page-head-v3"><div><h1>${esc(t("packs.title"))}</h1><div class="sub">${esc(t("packs.sub"))}</div></div></div>
+  <div class="page-head-v3"><div><h1>${esc(t("packs.title"))}</h1><div class="sub">${esc(t("packs.sub"))}</div></div>
+    <div class="row" style="gap:6px;"><a class="btn sm" href="playbook.html">${icon("layers", { size: 13 })}${esc(t("packs.workflow"))}</a></div>
+  </div>
   <div class="packs-layout">
     <aside class="packs-rail" id="rail"></aside>
     <section class="stack" style="flex:1;min-width:0;gap:16px;">

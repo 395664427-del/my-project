@@ -12,11 +12,11 @@
      · 进行中任务卡只解决"提交后不迷路"：阶段进度取 platform.progress；权威视图是
        task.html（任务事实由服务端推导，前台只显示）。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import {
   ApiError, Store, canWrite, cancelTask, deleteVideo, getModelConfig, lifecycleLabel,
   listPacks, listTasks, listVideos, listModelProfiles, submitTask, uploadVideo,
-} from "../api.js?v=20261027a";
+} from "../api.js?v=20261028a";
 import { fmtDuration, fmtInt, fmtRelative } from "../format.js";
 import { bar, card, empty, esc, icon, kv, notice, pageHead, pill } from "../ui.js";
 

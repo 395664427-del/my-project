@@ -12,7 +12,7 @@
      ② 测量值一律像素（平台无单应/尺度标定，写 m/m·s⁻¹ 属于编造物理量）
      ③ 不画无身份含义的运动尾迹；L4 测量目标写「测量目标 A/B」并注明不代表事故当事人
    ========================================================================== */
-import { t, registerDict } from "./i18n.js?v=20261027a";
+import { t, registerDict } from "./i18n.js?v=20261028a";
 import { fmtClock, fmtClockMs } from "./format.js";
 import { esc, icon, notice, kv } from "./ui.js";
 

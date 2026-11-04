@@ -5,10 +5,10 @@
    - 会话与上下文跟随：发指令时自动携带 {task_id, event_id, page}，用户不用重复 @
    - 与对话主控台共用同一套 Agent 入口/会话/消息/产出卡；不绕过意图与档位
    ========================================================================== */
-import { t, LANG, registerDict } from "./i18n.js?v=20261027a";
-import { Store, listConversations, createConversation, getConversation, agentChat } from "./api.js?v=20261027a";
+import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
+import { Store, listConversations, createConversation, getConversation, agentChat } from "./api.js?v=20261028a";
 import { icon, esc } from "./ui.js";
-import { cardHtml, pickI18n } from "./cards.js?v=20261027a";
+import { cardHtml, pickI18n } from "./cards.js?v=20261028a";
 
 registerDict({
   zh: {

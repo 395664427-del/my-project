@@ -2,7 +2,7 @@
    UI 基元：图标与小组件（返回 HTML 字符串，视图直接拼装）
    图标语言：1.3px 描边、圆端、currentColor（与设计稿 v3 一致，全部内联 SVG，无 CDN）
    ========================================================================== */
-import { t } from "./i18n.js?v=20261027a";
+import { t } from "./i18n.js?v=20261028a";
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -93,6 +93,8 @@ const PATHS = {
   more: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
   chat: '<path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z"/>',
   arrowUpRight: '<path d="M7 17 17 7M8 7h9v9"/>',
+  arrowUp: '<path d="M12 19V5m0 0-5 5m5-5 5 5"/>',
+  panel: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M9 4v16"/>',
   file: '<path d="M6 3h8l5 5v13H6Z"/><path d="M14 3v5h5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };

@@ -1,0 +1,299 @@
+/* ============================================================================
+   全局质感层 v2 · HarmonyOS 对齐
+   目的：只统一「质感」——底色、圆角、阴影、动效、焦点环、控件触感。
+        不改任何页面的布局、信息结构与交互；页面各自的样式仍留在自己的 css。
+   纪律：本文件不写裸色值，只用 tokens.css 的 --h-* 与既有变量。
+   加载顺序：tokens.css → app.css → proto.css → harmony.css（必须最后）
+   ========================================================================== */
+
+/* ---------- 1. 底色：渐变 → 系统浅灰 ---------- */
+/* 渐变底在长页面上会出现"上白下灰"的断层；HarmonyOS 用纯浅灰 + 纯白卡片做层次。 */
+body{
+  background:var(--h-bg);
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+}
+
+/* ---------- 2. 顶栏：更薄的一层玻璃 ---------- */
+.topbar{
+  background:var(--h-bg-blur);
+  -webkit-backdrop-filter:saturate(1.6) blur(18px);
+  backdrop-filter:saturate(1.6) blur(18px);
+  border-bottom:1px solid var(--h-line);
+}
+.topbar .title{letter-spacing:-.01em;}
+
+/* ---------- 3. 侧栏：选中态换成"药丸底"，去掉左侧竖条 ---------- */
+.nav,.side-nav{
+  background:transparent;
+  border:0;
+  box-shadow:none;
+  padding:6px 0;
+}
+.nav a,.side-nav a{
+  border-radius:var(--h-r-md);
+  transition:background var(--h-dur-1) var(--h-ease),color var(--h-dur-1) var(--h-ease);
+}
+.nav a:hover,.side-nav a:hover{background:rgba(0,0,0,.04);}
+.nav a.on,.side-nav a.on{
+  background:var(--h-brand-soft);
+  color:var(--brand);
+  font-weight:600;
+}
+.nav a.on::before,.side-nav a.on::before{display:none;}
+.nav .nav-sep{border-color:var(--h-line);}
+
+/* ---------- 4. 卡片：无边框 + 大圆角 + 环境光阴影 ---------- */
+.card{
+  background:var(--h-card);
+  border:0;
+  border-radius:var(--h-r-lg);
+  box-shadow:var(--h-sh-1);
+  transition:box-shadow var(--h-dur-2) var(--h-ease),transform var(--h-dur-2) var(--h-ease);
+}
+.card>.hd{border-bottom:1px solid var(--h-line);padding:16px 18px 13px;}
+.card>.hd h2,.card>.hd h3{font-size:14.5px;letter-spacing:-.01em;}
+.card>.bd{padding:18px;}
+.card.pad{padding:18px;}
+.card.hero{border-radius:var(--h-r-xl);box-shadow:var(--h-sh-2);}
+/* 可点卡片才有抬起；纯展示卡片不动，避免满屏抖 */
+.card.lift:hover,.card[data-href]:hover{transform:translateY(-2px);box-shadow:var(--h-sh-2);}
+
+/* ---------- 5. 按钮：去掉渐变，回到单色品牌蓝 ---------- */
+button,.btn{
+  border-radius:var(--h-r-md);
+  transition:background var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease),
+             color var(--h-dur-1) var(--h-ease),box-shadow var(--h-dur-1) var(--h-ease),
+             transform var(--h-dur-1) var(--h-ease);
+}
+button:active,.btn:active{transform:scale(.975);}
+.btn.primary,button.primary{
+  background:var(--brand);
+  box-shadow:0 1px 2px rgba(10,89,247,.18),0 4px 12px rgba(10,89,247,.18);
+}
+.btn.primary:hover,button.primary:hover{background:var(--brand-hover);color:#fff;box-shadow:0 2px 6px rgba(10,89,247,.24),0 8px 20px rgba(10,89,247,.22);}
+/* ghost 变成"淡底无框"，比描边按钮更安静 */
+.btn.ghost{
+  background:var(--h-brand-soft);
+  border-color:transparent;
+  color:var(--brand);
+}
+.btn.ghost:hover{background:var(--h-brand-soft-2);border-color:transparent;color:var(--brand);}
+.btn.sm{border-radius:var(--h-r-sm);}
+.btn.icon{border-radius:var(--h-r-md);}
+.icon-btn{
+  border-radius:var(--h-r-md);
+  transition:background var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease),transform var(--h-dur-1) var(--h-ease);
+}
+.icon-btn:hover{background:rgba(0,0,0,.035);}
+.icon-btn:active{transform:scale(.94);}
+
+
+/* 主行动按钮统一成单色品牌蓝（原来两处走蓝紫渐变，和"去渐变"的收敛冲突） */
+.send-btn,.auth-submit{
+  background:var(--brand);
+  box-shadow:0 2px 6px rgba(10,89,247,.22),0 8px 20px rgba(10,89,247,.18);
+}
+.send-btn:hover,.auth-submit:hover{background:var(--brand-hover);}
+.send-btn{border-radius:var(--h-r-md);}
+
+/* ---------- 6. 输入：焦点用柔光环，不用硬 outline ---------- */
+input,select,textarea{
+  border-radius:var(--h-r-md);
+  border-color:var(--h-line-2);
+  transition:border-color var(--h-dur-1) var(--h-ease),box-shadow var(--h-dur-1) var(--h-ease),background var(--h-dur-1) var(--h-ease);
+}
+input:hover,select:hover,textarea:hover{border-color:rgba(0,0,0,.18);}
+input:focus,select:focus,textarea:focus{
+  outline:none;
+  border-color:rgba(10,89,247,.55);
+  box-shadow:0 0 0 3px var(--h-brand-soft-2);
+}
+:focus-visible{outline:2px solid rgba(10,89,247,.45);outline-offset:2px;border-radius:var(--h-r-sm);}
+
+/* ---------- 7. 分段控件 / 标签页：药丸 ---------- */
+.seg,.seg button,.mode-tab,.cat-tab,.lens-tabs button{border-radius:var(--h-r-sm);}
+
+/* ---------- 8. 进场：卡片轻微上浮 + 递次延迟 ---------- */
+@media (prefers-reduced-motion:no-preference){
+  .main>*{animation:h-rise var(--h-dur-3) var(--h-ease) both;}
+  .main>*:nth-child(2){animation-delay:32ms;}
+  .main>*:nth-child(3){animation-delay:64ms;}
+  .main>*:nth-child(4){animation-delay:96ms;}
+  .main>*:nth-child(n+5){animation-delay:120ms;}
+}
+@keyframes h-rise{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+
+/* ---------- 9. 无障碍：减少动效 / 深色偏好不做主题切换（本项目只做浅色） ---------- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;scroll-behavior:auto !important;}
+}
+
+/* ============================================================================
+   v2.1 · 共享组件重绘
+   覆盖 app.css / proto.css 里既有的通用组件（页面不用改一行 JS 就能吃到）。
+   只改"长相"，不改 display/网格/定位。
+   ========================================================================== */
+
+/* ---------- 10. 页面头 / 统计卡 / 筛选条 / 面板 ---------- */
+.page-head h1{font-size:21px;font-weight:700;letter-spacing:-.02em;color:var(--brand-ink);}
+.page-head .sub,.page-head-v3 .sub{font-size:12.5px;color:var(--h-ink-3);}
+.page-head-v3 h1{letter-spacing:-.025em;}
+.context-bar .crumbs{font-size:12px;}
+
+.stat-grid{gap:14px;}
+.stat-card{
+  border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-1);padding:16px 18px;
+  transition:box-shadow var(--h-dur-2) var(--h-ease),transform var(--h-dur-2) var(--h-ease);
+}
+.stat-card:hover{transform:translateY(-1px);box-shadow:var(--h-sh-2);}
+.stat-card .label{font-size:11.5px;color:var(--h-ink-3);}
+.stat-card .value{font-size:24px;margin-top:4px;letter-spacing:-.03em;}
+
+.filter-bar{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-1);padding:10px 12px;gap:8px;}
+.filter-bar select,.filter-search{
+  background:var(--h-bg);border-color:transparent;border-radius:var(--h-r-sm);height:32px;
+}
+.filter-bar select:hover,.filter-search:hover{background:#EAEDF0;}
+.filter-search:focus{background:#fff;box-shadow:0 0 0 3px var(--h-brand-soft-2);border-color:transparent;}
+
+.panel{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-1);}
+.panel>.hd{border-bottom:1px solid var(--h-line);padding:15px 18px;}
+.panel>.hd h2,.panel>.hd h3{font-size:14.5px;letter-spacing:-.01em;}
+.panel>.bd{padding:16px 18px;}
+
+/* ---------- 11. 表格 ---------- */
+table.tbl thead th,.history-table thead th{
+  background:transparent;font-size:11px;font-weight:500;letter-spacing:.02em;
+  color:var(--h-ink-3);padding:10px 12px;border-bottom:1px solid var(--h-line);
+}
+.history-table thead th{padding:11px 12px;}
+table.tbl tbody td,.history-table tbody td{border-top:1px solid var(--h-line);}
+table.tbl tbody tr:hover,.history-table tbody tr:hover{background:rgba(0,0,0,.022);}
+table.tbl tbody tr:last-child td{border-bottom:none;}
+.pager{border-top:1px solid var(--h-line);}
+.pager .pages span{border-radius:var(--h-r-sm);background:rgba(0,0,0,.045);color:var(--ink-2);}
+.pager .pages span.on{background:var(--brand);color:#fff;}
+
+/* ---------- 12. 徽章 / 状态 / 提示 ---------- */
+.pill{border-radius:var(--r-pill);border:0;font-size:10.5px;font-weight:600;height:21px;padding:0 9px;}
+.dot-pill{height:25px;font-size:11.5px;border-color:var(--h-line-2);background:rgba(255,255,255,.72);color:var(--h-ink-2);}
+.dot.ok{box-shadow:0 0 0 3px rgba(100,187,92,.18);}
+.dot.warn{box-shadow:0 0 0 3px rgba(237,111,33,.18);}
+.dot.bad{box-shadow:0 0 0 3px rgba(232,64,38,.18);}
+.notice{border:0;border-radius:var(--h-r-md);font-size:12.5px;line-height:1.7;}
+.notice.warn{background:var(--warn-bg);color:var(--warn-ink);}
+.notice.bad{background:var(--danger-bg);color:var(--danger-ink);}
+.notice.ok{background:var(--ok-bg);color:var(--ok-ink);}
+.notice.dashed{background:rgba(0,0,0,.03);color:var(--h-ink-3);}
+.empty .ico-wrap{background:rgba(0,0,0,.045);color:var(--h-ink-3);border-radius:var(--h-r-md);}
+.tag-mono{background:rgba(0,0,0,.045);border-radius:6px;color:var(--h-ink-2);}
+
+/* ---------- 13. 分段控件：灰槽 + 白色选中 ---------- */
+.seg{
+  display:inline-flex;align-items:center;gap:2px;padding:3px;
+  border-radius:var(--h-r-sm);background:rgba(0,0,0,.045);flex-wrap:wrap;
+}
+.seg button{
+  height:26px;padding:0 11px;border:0;border-radius:8px;background:transparent;
+  color:var(--ink-2);font-size:12px;font-weight:500;box-shadow:none;
+}
+.seg button:hover{background:transparent;color:var(--ink);}
+.seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(16,24,40,.12);}
+
+/* ---------- 14. 欢迎页 / 对话 ---------- */
+.welcome-hero .mascot{border:0;border-radius:30px;box-shadow:var(--h-sh-2);}
+.welcome-hero h1{font-size:30px;letter-spacing:-.03em;}
+.welcome-hero p{font-size:14.5px;color:var(--h-ink-3);}
+.cat-tabs{gap:8px;}
+.cat-tab{
+  border:1px solid var(--h-line-2);border-radius:var(--r-pill);background:#fff;color:var(--ink-2);
+  transition:background var(--h-dur-1) var(--h-ease),color var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease);
+}
+.cat-tab:hover{border-color:var(--h-brand-soft-2);color:var(--brand);}
+.cat-tab.on{background:var(--brand);border-color:transparent;color:#fff;}
+.cap-pill{
+  border:1px solid var(--h-line-2);border-radius:var(--h-r-md);box-shadow:var(--h-sh-1);
+  transition:box-shadow var(--h-dur-1) var(--h-ease),transform var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease);
+}
+.cap-pill:hover{transform:translateY(-1px);border-color:var(--h-brand-soft-2);box-shadow:var(--h-sh-2);}
+.big-composer{border:0;border-radius:var(--h-r-xl);box-shadow:var(--h-sh-2);}
+.big-composer:focus-within{box-shadow:0 0 0 3px var(--h-brand-soft-2),var(--h-sh-2);}
+.big-composer .pack-chip{background:rgba(0,0,0,.045);border-radius:var(--h-r-sm);}
+.suggest-item{
+  border:0;border-radius:var(--h-r-md);box-shadow:var(--h-sh-1);
+  transition:box-shadow var(--h-dur-1) var(--h-ease),transform var(--h-dur-1) var(--h-ease);
+}
+.suggest-item:hover{transform:translateY(-1px);box-shadow:var(--h-sh-2);border-color:transparent;}
+.msg-user .bubble{background:var(--brand);border-radius:18px 18px 6px 18px;}
+.msg-user .bubble.plain{background:rgba(0,0,0,.05);}
+.oc-card{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-1);}
+
+/* ---------- 15. 流程/阶段（P0–P6、时间线） ---------- */
+.pstage .dot,.stages .cue{box-shadow:none;}
+.pstage.done .dot{background:var(--ok);}
+.pstage.running .dot{background:var(--brand);box-shadow:0 0 0 4px var(--h-brand-soft-2);}
+.pstage.failed .dot{background:var(--danger);}
+
+/* ---------- 16. 鉴权页 ---------- */
+.auth .brand-panel{border-radius:0;}
+.auth-submit{border-radius:var(--h-r-md);}
+.auth-alt{border-color:var(--h-line-2);border-radius:var(--h-r-md);}
+
+/* ---------- 17. 空状态：统一成"图标 + 标题 + 说明" ---------- */
+.empty{padding:38px 16px 34px;max-width:560px;margin:0 auto;font-size:12.5px;line-height:1.75;}
+.empty .ico-wrap{
+  width:46px;height:46px;border-radius:var(--h-r-md);background:rgba(0,0,0,.045);
+  color:var(--h-ink-3);margin-bottom:12px;
+}
+
+/* ---------- 18. 检索页：未输入时的引导态 ---------- */
+.sr-idle{display:flex;flex-direction:column;align-items:center;text-align:center;padding:38px 16px 34px;}
+.sr-idle-ico{
+  width:48px;height:48px;border-radius:var(--h-r-md);display:grid;place-items:center;
+  background:var(--h-brand-soft);color:var(--brand);margin-bottom:14px;
+}
+.sr-idle-t{font-size:15px;font-weight:600;color:var(--ink);letter-spacing:-.01em;}
+.sr-idle-d{font-size:12.5px;color:var(--h-ink-3);margin-top:6px;line-height:1.75;max-width:470px;}
+.sr-idle-chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:16px;}
+.sr-ex{
+  height:30px;padding:0 13px;border-radius:var(--r-pill);border:1px solid var(--h-line-2);
+  background:#fff;color:var(--ink-2);font-size:12.5px;cursor:pointer;
+  transition:background var(--h-dur-1) var(--h-ease),color var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease);
+}
+.sr-ex:hover{background:var(--h-brand-soft);border-color:transparent;color:var(--brand);}
+
+/* ---------- 19. 顶栏：标题交给页面自己（避免"顶栏标题 + 页面大标题"重复两遍） ---------- */
+/* 聊天外壳保留顶栏标题（欢迎/对话页没有自己的大标题）。 */
+.topbar:not(.chat-topbar) .topbar-titles,
+.topbar:not(.chat-topbar) > .divider{display:none;}
+
+/* 沉浸页（报告 / 分析工作台）没有自己的 h1，靠顶栏标题标识身份。 */
+body.keep-title .topbar .topbar-titles{display:block;}
+body.keep-title .topbar > .divider{display:block;}
+
+/* ---------- 20. 报告纸：给长文一个可读的行宽 ---------- */
+/* 满宽的 1320px 正文每行 90+ 字，读起来很累；收到 960px 居中，接近 A4 的观感。 */
+.report-paper{
+  max-width:960px;margin:0 auto;border:0;border-radius:var(--h-r-lg);
+  box-shadow:var(--h-sh-1);padding:40px 48px;
+}
+.report-paper h2{font-size:17px;margin:30px 0 12px;}
+.report-paper h3{font-size:14.5px;margin:22px 0 10px;}
+.report-paper p{font-size:13.5px;line-height:1.85;color:var(--ink-2);}
+.report-paper ul{line-height:1.85;}
+.report-paper blockquote{
+  border-left:0;background:rgba(0,0,0,.035);border-radius:var(--h-r-sm);
+  color:var(--ink-2);font-size:12.5px;padding:10px 14px;
+}
+.report-paper th{background:transparent;border-bottom:1px solid var(--h-line);color:var(--h-ink-3);}
+.report-paper td{border-top:1px solid var(--h-line);}
+.report-paper code{background:rgba(0,0,0,.05);border-radius:5px;}
+@media (max-width:1024px){.report-paper{padding:28px 22px;}}
+
+/* 表格里的中文不要在词中间断行（"交通监控" 被拆成两行很廉价）；超长 token 才允许断。
+   第 3 列起都是"场景包 / 事件 / 语言 / 时间"这类短字段，一律不换行。 */
+table.tbl td,.history-table td{word-break:keep-all;overflow-wrap:anywhere;}
+.history-table td:nth-child(n+3){white-space:nowrap;}

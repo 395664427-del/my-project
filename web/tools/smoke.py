@@ -34,6 +34,7 @@ PAGES = [
     ("signup.html", "注册", "#app", True),
     ("index.html", "主控台", "#view", False),
     ("history.html", "分析任务", "#view", False),
+    ("superpod.html", "并行分析", "#view", False),
     ("reports.html", "报告库", "#view", False),
     ("analysis.html?id=jilin_tonghua_rear_end_1022", "AR 证据工作台", "#view", False),
     ("events.html", "事件", "#view", False),
@@ -45,6 +46,7 @@ PAGES = [
     ("models.html", "模型与接入", "#view", False),
     ("admin.html", "系统管理", "#view", False),
     ("packs.html", "场景包工作台", "#view", False),
+    ("playbook.html", "技能包工作流", "#view", False),
     ("observability.html", "双速可观测", "#view", False),
     ("settings.html", "设置", "#view", False),
 ]
@@ -109,7 +111,7 @@ def main() -> int:
                     r"""() => {
                       const txt = (document.querySelector('#view')||document.querySelector('#app')).innerText
                         + "\n" + document.querySelector('.nav')?.innerText || "";
-                      const m = txt.match(/\b(?:tasks|eps|rp|sr|ov|ev|player|common|task|layer|lstate|stage|nav|cost|read|submit|models|admin|shell|model)\.[A-Za-z][A-Za-z0-9_.]*/g);
+                      const m = txt.match(/\b(?:tasks|eps|rp|sr|ov|ev|player|common|task|layer|lstate|stage|nav|cost|read|submit|models|admin|shell|model|pb)\.[A-Za-z][A-Za-z0-9_.]*/g);
                       return m ? [...new Set(m)].slice(0, 6) : [];
                     }"""
                 )

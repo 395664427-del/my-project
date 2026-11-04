@@ -6,7 +6,7 @@
      精确区间仍以文字读数为准（与 010 空间视图“显示量必须同时给原始值”同纪律）
    - 只渲染后端返回的结构化字段，前端不计算结论
    ========================================================================== */
-import { t, LANG, registerDict } from "./i18n.js?v=20261027a";
+import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import { esc, icon } from "./ui.js";
 
 registerDict({

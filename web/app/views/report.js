@@ -6,11 +6,11 @@
      但产物原文不翻译——页面把这件事说清楚，不假装有另一版。
    - 数据同源：报告页与事件卡/工作台读同一份观影包与平台记录（FR-032）
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
-import { coverageCardHtml } from "../reasoning.js?v=20261027a";
-import { getTask, getTaskAgentRun, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261027a";
-import { icon, esc, notice, sparkline, mdToHtml, localizeText, localizeDesc } from "../ui.js?v=20261027a";
-import { mountAgentEvidence } from "../evidence.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { coverageCardHtml } from "../reasoning.js?v=20261028a";
+import { getTask, getTaskAgentRun, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261028a";
+import { icon, esc, notice, sparkline, mdToHtml, localizeText, localizeDesc } from "../ui.js?v=20261028a";
+import { mountAgentEvidence } from "../evidence.js?v=20261028a";
 
 registerDict({
   zh: {

@@ -3,9 +3,9 @@
    对应规格：US2 / FR-020·021（结构）·FR-022（三元组分区的硬要求）·FR-023（疑似不定型）
             ·FR-026（低置信度/伪影/跳过必须可见）·FR-028（时间口径一致）
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
-import { listTasks, getTask, listAlerts, transitionAlert, alertFeedback, proposeAgentAction, confirmAgentAction } from "../api.js?v=20261027a";
-import { actionCard } from "../cards.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
+import { listTasks, getTask, listAlerts, transitionAlert, alertFeedback, proposeAgentAction, confirmAgentAction } from "../api.js?v=20261028a";
+import { actionCard } from "../cards.js?v=20261028a";
 import { fmtClock, fmtClockMs, fmtNum } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead } from "../ui.js";
 

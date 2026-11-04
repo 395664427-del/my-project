@@ -3,8 +3,8 @@
    - 只读已有分析产物与检索索引；没有产物时明确写“没有已分析事件”
    - 只给外观相似线索，不做身份确认/责任认定
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
-import { Store, listVideos, investigate } from "../api.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
+import { Store, listVideos, investigate } from "../api.js?v=20261028a";
 import { esc, icon, pill, card, notice, pageHead } from "../ui.js";
 
 registerDict({

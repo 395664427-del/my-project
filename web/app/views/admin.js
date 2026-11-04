@@ -12,9 +12,9 @@
      3. 密钥只回掩码（§7.5）：本页没有任何"查看密钥"路径；导入/保存成功后拿到的仍只是掩码，
         所以文案里反复写明"留空=沿用""只回掩码"，避免管理员误以为读不回来是自己的操作问题。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import { icon, pill, card, notice, empty, kv, pageHead, esc } from "../ui.js";
-import { mount } from "../shell.js?v=20261027a";
+import { mount } from "../shell.js?v=20261028a";
 import {
   Store, canWrite, ApiError,
   adminGetModel, adminSaveModel, adminImportLocal, adminTestModel, adminBackupVault,
@@ -23,7 +23,7 @@ import {
   adminListGuestTokens, adminCreateGuestToken, adminRevokeGuestToken,
   adminListTenants, adminUpdateTenant,
   adminAudit, adminGetSettings, adminSaveSettings,
-} from "../api.js?v=20261027a";
+} from "../api.js?v=20261028a";
 
 registerDict({
   zh: {

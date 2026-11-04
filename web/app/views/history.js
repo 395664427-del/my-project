@@ -5,8 +5,8 @@
    - 任务表格（状态/任务·视频/场景包/事件/成本/耗时/提交时间/操作）+ 分页
    - "重新分析/重试"调用后端 rerun（原任务不变，产物各自独立）
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
-import { Store, listTasks, listPacks, rerunTask, deleteTask, canWrite } from "../api.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { Store, listTasks, listPacks, rerunTask, deleteTask, canWrite } from "../api.js?v=20261028a";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({

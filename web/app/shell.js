@@ -10,8 +10,8 @@
    未登录 → 转登录页；已登录 → 显示账号、租户、模型来源与退出入口。
    dev/demo 模式没有后端，不显示账号、也不假装登录，只在徽章里说清数据来源。
    ========================================================================== */
-import { t, LANG, setLang, toggleLang, audit, auditDom, registerDict } from "./i18n.js?v=20261027a";
-import { Store, boot, logout, listConversations, deleteConversation, updatePrefs } from "./api.js?v=20261027a";
+import { t, LANG, setLang, toggleLang, audit, auditDom, registerDict } from "./i18n.js?v=20261028a";
+import { Store, boot, logout, listConversations, deleteConversation, updatePrefs } from "./api.js?v=20261028a";
 import { icon, esc, notice } from "./ui.js";
 
 const LOGO = "./assets/logo.png";
@@ -21,8 +21,12 @@ registerDict({
   zh: {
     "shell.newChat": "新建对话",
     "shell.back": "返回",
+    "nav.duty": "值班台",
     "nav.chatHome": "主控台",
     "nav.history": "分析任务",
+    "nav.superpod": "并行分析",
+    "nav.group.demo": "演示",
+    "nav.demoParis": "巴黎 · 多路视频演示",
     "shell.rail.recent": "最近会话",
     "shell.nav.planned": "规划中",
     "shell.nav.assistant": "助理",
@@ -53,6 +57,7 @@ registerDict({
     "shell.menu.admin": "系统管理",
     "shell.menu.settings": "设置",
     "shell.menu.logout": "退出登录",
+    "shell.nav.toggle": "收起 / 展开导航",
     "shell.mode.api": "平台数据",
     "shell.mode.dev": "只读预览",
     "shell.mode.demo": "示例数据",
@@ -64,8 +69,12 @@ registerDict({
   en: {
     "shell.newChat": "New chat",
     "shell.back": "Back",
+    "nav.duty": "Duty",
     "nav.chatHome": "Console",
     "nav.history": "Tasks",
+    "nav.superpod": "Parallel analysis",
+    "nav.group.demo": "Demo",
+    "nav.demoParis": "Paris · Multi-camera demo",
     "shell.rail.recent": "Recent chats",
     "shell.nav.assistant": "Assistant",
     "shell.nav.experts": "Experts · Packs · Skills",
@@ -96,6 +105,7 @@ registerDict({
     "shell.menu.admin": "Admin",
     "shell.menu.settings": "Settings",
     "shell.menu.logout": "Sign out",
+    "shell.nav.toggle": "Collapse / expand navigation",
     "shell.mode.api": "Platform data",
     "shell.mode.dev": "Read-only preview",
     "shell.mode.demo": "Sample data",
@@ -109,12 +119,16 @@ registerDict({
 /** 全局一级导航：聊天栏、应用侧栏、抽屉、账号菜单共用同一套入口。
     顺序就是用户旅程：开始分析 → 看任务 → 看报告 → 查事件 → 配场景/模型。 */
 const APP_NAV = [
+  { path: "duty.html", key: "nav.duty", icon: "gauge" },
   { path: "index.html", key: "nav.chatHome", icon: "chat" },
   { path: "search.html", key: "nav.search", icon: "search" },
   { path: "history.html", key: "nav.tasks", icon: "history" },
+  { path: "superpod.html", key: "nav.superpod", icon: "layers" },
   { path: "reports.html", key: "nav.reports", icon: "report" },
   { path: "events.html", key: "nav.events", icon: "alert" },
   { path: "packs.html", key: "nav.packs", icon: "pack" },
+  { group: true, key: "nav.group.demo" },
+  { path: "paris/index.html", key: "nav.demoParis", icon: "sparkle", target: "_blank", demo: true },
   { group: true, key: "nav.group.config" },
   { path: "models.html", key: "nav.models", icon: "cpu" },
   { path: "observability.html", key: "nav.observability", icon: "gauge" },
@@ -142,8 +156,10 @@ function navHtml(active, { items = APP_NAV } = {}) {
   return items.map((item) => {
     if (item.group) return `<div class="group">${esc(t(item.key))}</div>`;
     const on = item.path === active;
-    return `<a href="${item.path}" data-nav-path="${esc(item.path)}" class="${on ? "on" : ""}">
-      ${icon(item.icon, { size: 17 })}<span>${esc(t(item.key))}</span></a>`;
+    const target = item.target ? ` target="${esc(item.target)}" rel="noopener"` : "";
+    const demo = item.demo ? `<span class="nav-demo">DEMO</span>` : "";
+    return `<a href="${item.path}" data-nav-path="${esc(item.path)}" class="${on ? "on" : ""}"${target}>
+      ${icon(item.icon, { size: 17 })}<span>${esc(t(item.key))}</span>${demo}</a>`;
   }).join("");
 }
 
@@ -175,10 +191,11 @@ function topbarHtml({ title, subtitle, chat = false, back = true }) {
   return `
   <header class="topbar ${chat ? "chat-topbar" : ""}">
     ${!chat && back ? `<button class="btn back-btn" id="btnBack" title="${esc(t("shell.back"))}" aria-label="${esc(t("shell.back"))}">${icon("arrowL", { size: 15 })}<span>${esc(t("shell.back"))}</span></button>` : ""}
+    ${!chat ? `<button class="icon-btn nav-toggle" id="btnNavToggle" title="${esc(t("shell.nav.toggle"))}" aria-label="nav">${icon("panel", { size: 17 })}</button>` : ""}
     <button class="icon-btn" id="btnMenu" title="${esc(t("shell.menu.more"))}" aria-label="menu">${icon("menu", { size: 17 })}</button>
     <a class="brand-lockup" href="index.html"><img src="${LOGO}" alt="${esc(t("brand.name"))}"></a>
     <div class="divider"></div>
-    <div>
+    <div class="topbar-titles">
       <div class="title" id="shellTitle">${title || esc(t("brand.name"))}</div>
       <div class="subtitle" id="shellSub">${subtitle || esc(t("brand.slogan"))}</div>
     </div>
@@ -197,7 +214,7 @@ function topbarHtml({ title, subtitle, chat = false, back = true }) {
 
 /** 一级页面靠侧栏导航，不再放「返回」；只有工作台/报告/检索等子页面需要回退。 */
 const TOP_LEVEL = new Set([
-  "history.html", "reports.html", "events.html", "packs.html",
+  "duty.html", "history.html", "reports.html", "events.html", "packs.html",
   "models.html", "observability.html", "settings.html", "admin.html",
 ]);
 
@@ -344,6 +361,11 @@ function renderRail(convs, activeConvId = "") {
   };
 }
 
+const NAV_KEY = "panoptes.navCollapsed";
+function applyNavCollapsed() {
+  document.body.classList.toggle("nav-collapsed", localStorage.getItem(NAV_KEY) === "1");
+}
+
 export function motionPref() {
   const saved = localStorage.getItem("panoptes.motion");
   if (saved === "on" || saved === "off") return saved;
@@ -376,10 +398,13 @@ function renderChips(el) {
   } else {
     chips.push(`<span class="dot-pill" title="${esc(t("common.banner.demo"))}"><span class="dot warn"></span>${esc(t("shell.mode.demo"))}</span>`);
   }
-  const a = audit();
-  const dups = a.duplicates ? a.duplicates.length : 0;
-  chips.push(`<span class="dot-pill" title="${esc(t("state.i18nBadge"))}">
-    <span class="dot ${a.ok && !dups ? "ok" : "bad"}"></span>i18n ${a.missing.length}·${dups}</span>`);
+  /* i18n 自检徽章是开发工具，不是用户内容：默认不渲染，?dev=1 时才出现。 */
+  if (new URLSearchParams(location.search).get("dev") === "1") {
+    const a = audit();
+    const dups = a.duplicates ? a.duplicates.length : 0;
+    chips.push(`<span class="dot-pill" title="${esc(t("state.i18nBadge"))}">
+      <span class="dot ${a.ok && !dups ? "ok" : "bad"}"></span>i18n ${a.missing.length}·${dups}</span>`);
+  }
   el.innerHTML = chips.join("");
 }
 
@@ -431,6 +456,14 @@ function wireCommon({ view, active, navActive, title, subtitle, taskId, rail = "
   } else {
     menuBtn?.addEventListener("click", () => openDrawer(true));
   }
+  const navToggle = document.getElementById("btnNavToggle");
+  if (navToggle) {
+    navToggle.onclick = () => {
+      const on = !document.body.classList.contains("nav-collapsed");
+      document.body.classList.toggle("nav-collapsed", on);
+      localStorage.setItem(NAV_KEY, on ? "1" : "0");
+    };
+  }
   document.getElementById("btnDrawerClose")?.addEventListener("click", () => openDrawer(false));
   backdrop?.addEventListener("click", () => openDrawer(false));
 
@@ -472,6 +505,7 @@ export async function mount({
   document.body.classList.toggle("chat-page", layout === "chat");
   document.body.classList.toggle("auth-page", false);
   applyMotionPref();
+  applyNavCollapsed();
   setLang(LANG);
 
   // **先取登录态再渲染外壳**：会话栏/头像直接读 Store.session，

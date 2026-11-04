@@ -1,12 +1,12 @@
 /* 012 Agentic 视频推理工作台：计划、视频、证据与回答共享一个运行事实源。 */
-import { t, LANG, registerDict } from "./i18n.js?v=20261027a";
+import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import {
   getAgentRun, getReasoningPlan, getReasoningTrace, getReasoningEvents, getReasoningAnswer,
   listReasoningArtifacts, getReasoningArtifactContent, cancelReasoningRun, correctReasoningRun,
   createReasoningReport, sendReasoningFeedback,
-} from "./api.js?v=20261027a";
-import { normalizeCoverage } from "./reasoning.js?v=20261027a";
-import { answerCard } from "./cards.js?v=20261027a";
+} from "./api.js?v=20261028a";
+import { normalizeCoverage } from "./reasoning.js?v=20261028a";
+import { answerCard } from "./cards.js?v=20261028a";
 import { esc, icon } from "./ui.js";
 
 registerDict({
@@ -15,6 +15,8 @@ registerDict({
     "rw.plan": "分析计划", "rw.evidence": "证据矩阵", "rw.activity": "执行记录", "rw.answer": "当前回答",
     "rw.report": "同源报告", "rw.coverage": "实际覆盖", "rw.cost": "调用成本", "rw.unknown": "未可核验",
     "rw.cancel": "取消分析", "rw.cancelling": "取消中…", "rw.correct": "纠正并重查",
+    "rw.reportBlocked": "该回答没有可引用的证据版本（A0/A2 单轮回答）；报告需基于深度推理结果",
+    "rw.correctBlocked": "该运行没有可纠正的推理计划（legacy 运行），无法创建关联重查",
     "rw.correctPh": "指出实体、范围或证据需要怎样修正；该文本只作为待核查输入。",
     "rw.correctSubmit": "创建关联重查", "rw.feedback": "反馈用于后续评审，不会直接修改模型或当成真值。",
     "rw.feedbackPh": "说明误判或缺失，可选择允许进入后续评测审核。",
@@ -73,6 +75,8 @@ registerDict({
     "rw.plan": "Analysis plan", "rw.evidence": "Evidence matrix", "rw.activity": "Execution log", "rw.answer": "Current answer",
     "rw.report": "Same-source report", "rw.coverage": "Actual coverage", "rw.cost": "Call cost", "rw.unknown": "Unavailable",
     "rw.cancel": "Cancel analysis", "rw.cancelling": "Cancelling…", "rw.correct": "Correct and recheck",
+    "rw.reportBlocked": "This answer has no citable evidence version (A0/A2 single pass); reports need a deep-reasoning result",
+    "rw.correctBlocked": "This run has no correctable plan (legacy run); cannot create a linked recheck",
     "rw.correctPh": "Describe the entity, scope or evidence correction. This remains unverified input until checked.",
     "rw.correctSubmit": "Create linked recheck", "rw.feedback": "Feedback is reviewed later; it does not directly change the model or become truth.",
     "rw.feedbackPh": "Describe an error or omission for subsequent evaluation review.",
@@ -578,6 +582,14 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
       ${selected ? artifactDetailHtml(selected) : ""}</section>`;
   }
 
+  // 报告要引用"证据版本"（快照），纠正要引用"计划版本"；legacy/A0/A2 运行两者都没有，
+  // 按钮若可点只会拿到 report_source_invalid / plan_changed（2026-11-01 用户实测）。
+  const canReport = () => Number(state.run?.current_answer_version || 0) >= 1;
+  const canCorrect = () => {
+    const v = String(state.run?.plan_version || "");
+    return !!v && v !== "legacy";
+  };
+
   function answerHtml() {
     const answer = deepAnswer();
     const versions = state.plan?.answer_snapshots || [];
@@ -590,8 +602,9 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
           <option value="general_investigation" ${reportTemplate === "general_investigation" ? "selected" : ""}>${esc(t("rw.template.general"))}</option>
           <option value="traffic_professional" ${reportTemplate === "traffic_professional" ? "selected" : ""}>${esc(t("rw.template.traffic"))}</option>
         </select>
-        <button class="btn sm primary" id="rwReport">${icon("report", { size: 13 })}${esc(t("rw.reportCreate"))}</button>
-      </div>`;
+        <button class="btn sm primary" id="rwReport" ${canReport() ? "" : "disabled"} title="${esc(canReport() ? "" : t("rw.reportBlocked"))}">${icon("report", { size: 13 })}${esc(t("rw.reportCreate"))}</button>
+      </div>
+      ${canReport() ? "" : `<div class="notice warn">${esc(t("rw.reportBlocked"))}</div>`}`;
     return `<section class="rw-section"><div class="rw-section-head"><b>${esc(t("rw.answer"))}</b>${versionSelect}</div>
       ${selectedVersion !== state.run.current_answer_version ? `<div class="notice warn">${esc(t("rw.historical"))}</div>` : ""}
       ${state.noticeText ? `<div class="notice ok">${esc(state.noticeText)}</div>` : ""}
@@ -680,7 +693,7 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
         <section class="rw-section"><div class="rw-section-head"><b>${esc(t("rw.cost"))}</b><span>${cost.call_count || 0} calls</span></div>
           <div class="hint">${cost.amount_status === "unavailable" ? `${esc(t("rw.unknown"))} · ${esc(t("rw.noCost"))}` : `${cost.amount} ${cost.currency}`}</div></section>
         <section class="rw-section rw-human"><button class="btn sm" id="rwCorrectToggle">${esc(t("rw.correct"))}</button>
-          <div id="rwCorrectForm" ${correctHidden ? "hidden" : ""}><textarea id="rwCorrection" rows="3" placeholder="${esc(t("rw.correctPh"))}">${esc(prevCorrection)}</textarea><button class="btn sm primary" id="rwCorrectSubmit">${esc(t("rw.correctSubmit"))}</button></div>
+          <div id="rwCorrectForm" ${correctHidden ? "hidden" : ""}><textarea id="rwCorrection" rows="3" placeholder="${esc(t("rw.correctPh"))}" ${canCorrect() ? "" : "disabled"}>${esc(prevCorrection)}</textarea><button class="btn sm primary" id="rwCorrectSubmit" ${canCorrect() ? "" : "disabled"} title="${esc(canCorrect() ? "" : t("rw.correctBlocked"))}">${esc(t("rw.correctSubmit"))}</button>${canCorrect() ? "" : `<div class="hint" style="margin-top:6px;">${esc(t("rw.correctBlocked"))}</div>`}</div>
           <p class="hint">${esc(t("rw.feedback"))}</p><textarea id="rwFeedback" rows="2" placeholder="${esc(t("rw.feedbackPh"))}">${esc(prevFeedback)}</textarea><button class="btn sm" id="rwFeedbackSubmit">${esc(state.feedbackRecorded ? t("rw.feedbackDone") : t("rw.feedbackSubmit"))}</button></section>
       </div><div class="rw-foot">${!TERMINAL.has(state.run.execution_status) && state.run.execution_status !== "cancelling" ? `<button class="btn sm" id="rwCancel">${esc(t("rw.cancel"))}</button>` : ""}<span class="hint">${esc(isDeep() ? t("rw.syncHint") : t("rw.wait"))}</span></div>`;
     const video = host.querySelector("video");
@@ -830,7 +843,15 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     if (toggleOv) toggleOv.onclick = () => { showOverlay = !showOverlay; render(host.querySelector("video")?.currentTime || 0); };
     const cancel = host.querySelector("#rwCancel");
     if (cancel) cancel.onclick = () => action(cancel, async () => { await cancelReasoningRun(runId); refresh(); });
-    host.querySelector("#rwCorrectToggle").onclick = () => { const form = host.querySelector("#rwCorrectForm"); form.hidden = !form.hidden; };
+    const correctToggle = host.querySelector("#rwCorrectToggle");
+    if (correctToggle) {
+      if (!canCorrect()) {
+        correctToggle.disabled = true;
+        correctToggle.title = t("rw.correctBlocked");
+      } else {
+        correctToggle.onclick = () => { const form = host.querySelector("#rwCorrectForm"); form.hidden = !form.hidden; };
+      }
+    }
     const correctBtn = host.querySelector("#rwCorrectSubmit");
     if (correctBtn) correctBtn.onclick = () => action(correctBtn, async () => {
       const text = host.querySelector("#rwCorrection").value.trim();

@@ -359,3 +359,9 @@ table.kv td.v{color:var(--ink);}
 .reason-obs-list{margin:6px 0 2px;padding-left:14px;}
 .reason-obs{margin-top:4px;}
 .reason-obs .hint{margin-top:2px;}
+
+/* 演示入口：侧栏里明确的 DEMO 标记（巴黎多路视频演示） */
+.nav a .nav-demo,.side-nav a .nav-demo{
+  margin-left:auto;font-size:9.5px;font-weight:800;letter-spacing:.06em;
+  color:var(--brand);background:var(--h-brand-soft);border-radius:6px;padding:1px 5px;line-height:1.6;
+}

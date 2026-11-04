@@ -4,8 +4,8 @@
    - 一行三件事：打开报告（读者视图）、回到证据工作台、导出证据包
    - 与「分析任务」分工：任务页看全过程，报告库只看可交付的报告
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
-import { listTasks, listPacks, evidenceExportUrl } from "../api.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { listTasks, listPacks, evidenceExportUrl } from "../api.js?v=20261028a";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({

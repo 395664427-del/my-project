@@ -7,7 +7,7 @@
    纪律（FR-058）：视图只消费本层给的对象，不自己读文件、不自己算判定/测量结论。
    ========================================================================== */
 import { videoName } from "./format.js";
-import { LANG } from "./i18n.js?v=20261027a";
+import { LANG } from "./i18n.js?v=20261028a";
 
 const HEALTH = "/api/health";   // 站点根绝对路径（页面在 /web/ 下，相对路径会解析成 /web/api/...）
 const DEMO = new URL("../demo/", import.meta.url);
@@ -42,7 +42,7 @@ export const Store = {
 // 若交给浏览器默认，切到 EN 后仍会收到中文报错（FR-032/034）。
 const HEADERS = () => ({ "X-Panoptes-Client": "web", "Accept-Language": LANG });
 
-async function req(path, { method = "GET", body, form, timeout = 20000, raw = false, headers = {} } = {}) {
+export async function req(path, { method = "GET", body, form, timeout = 20000, raw = false, headers = {} } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
@@ -74,7 +74,10 @@ async function req(path, { method = "GET", body, form, timeout = 20000, raw = fa
       const err = (data && data.error) || {};
       throw new ApiError({
         code: err.code || "http_" + r.status,
-        message: err.message || `HTTP ${r.status}`,
+        message: err.detail_zh || err.detail_en || err.message || `HTTP ${r.status}`,
+        detailZh: err.detail_zh || "",
+        detailEn: err.detail_en || "",
+        details: err.details || null,
         status: r.status,
         requestId: err.request_id || rid,
         path,
@@ -86,7 +89,7 @@ async function req(path, { method = "GET", body, form, timeout = 20000, raw = fa
   }
 }
 
-async function getJson(url, { timeout = 8000 } = {}) {
+export async function getJson(url, { timeout = 8000 } = {}) {
   const r = await fetch(url, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(timeout) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
@@ -233,9 +236,43 @@ export async function getObservability({ force = false } = {}) {
 // -- 平台写入能力（仅 api 模式）------------------------------------------------
 export const canWrite = () => Store.mode === "api";
 
-export async function listVideos() {
-  const d = await req("/api/videos");
+export async function listVideos({ mediaKind = "video" } = {}) {
+  const d = await req(`/api/videos?media_kind=${encodeURIComponent(mediaKind)}`);
   return d.videos || [];
+}
+
+/** 上传卫星/航拍栅格（016 平台图像入口）；返回媒体行（含尺寸/CRS 元数据）。 */
+export function uploadImage(file, { onProgress } = {}) {
+  const form = new FormData();
+  form.append("file", file);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/superpod/images");
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("X-Panoptes-Client", "web");
+    xhr.upload.onprogress = (e) => {
+      if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* 忽略 */ }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(Object.assign({}, data.media, { notes: data.notes || [] }));
+      } else {
+        reject(new ApiError({
+          code: (data && data.error && data.error.code) || "http_" + xhr.status,
+          message: (data && data.error && data.error.message) || `HTTP ${xhr.status}`,
+          status: xhr.status,
+          requestId: data && data.error ? data.error.request_id : "",
+        }));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError({
+      code: "unreachable",
+      message: LANG === "en" ? "Upload interrupted: the data plane is unreachable" : "上传中断：无法连接数据面",
+    }));
+    xhr.send(form);
+  });
 }
 
 export function uploadVideo(file, { onProgress } = {}) {
@@ -664,4 +701,40 @@ export const CHAT_POLL_MS = 2000;
 export async function rerunTask(taskId) {
   const d = await req(`/api/tasks/${encodeURIComponent(taskId)}/rerun`, { method: "POST", timeout: 30000 });
   return d.task;
+}
+
+/* ---------- 016 并行分析（superpod） ---------- */
+export async function listSuperpodRuns({ limit = 50 } = {}) {
+  const data = await req(`/api/superpod/runs?limit=${encodeURIComponent(limit)}`, { timeout: 15000 });
+  return data.runs || [];
+}
+
+/** 受理一次并行分析（视频或已上传的影像）；返回 202 受理摘要。 */
+export function createSuperpodRun(payload) {
+  return req("/api/superpod/runs", { method: "POST", body: payload, timeout: 30000 });
+}
+
+export async function getSuperpodRun(runId) {
+  return req(`/api/superpod/runs/${encodeURIComponent(runId)}`, { timeout: 15000 });
+}
+
+export async function getSuperpodTasks(runId, { limit = 200, offset = 0 } = {}) {
+  return req(`/api/superpod/runs/${encodeURIComponent(runId)}/tasks?limit=${limit}&offset=${offset}`,
+    { timeout: 20000 });
+}
+
+export async function getSuperpodCoverage(runId) {
+  return req(`/api/superpod/runs/${encodeURIComponent(runId)}/coverage`, { timeout: 15000 });
+}
+
+export async function getSuperpodBaseline(runId) {
+  return req(`/api/superpod/runs/${encodeURIComponent(runId)}/baseline`, { timeout: 15000 });
+}
+
+export async function getSuperpodCapabilities() {
+  return req("/api/superpod/capabilities", { timeout: 15000 });
+}
+
+export async function cancelSuperpodRun(runId) {
+  return req(`/api/superpod/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: {} });
 }

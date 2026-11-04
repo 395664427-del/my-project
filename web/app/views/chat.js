@@ -6,16 +6,16 @@
    - 纪律：闲聊/平台问答由后端调用**用户选定的模型档案**回答；进度/事件/导出/处置
      仍是确定性事实，所有数字来自任务产物，前端不计算
    ========================================================================== */
-import { t, LANG, registerDict } from "../i18n.js?v=20261027a";
+import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
 import {
   Store, getConversation, agentChat, confirmAgentPlan, confirmAgentAction, answerMessage, uploadVideo,
-  appendReport, listPacks, listModelProfiles, listVideos, canWrite, CHAT_POLL_MS,
-} from "../api.js?v=20261027a";
+  appendReport, listPacks, listModelProfiles, listVideos, canWrite, CHAT_POLL_MS, getAgentRun,
+} from "../api.js?v=20261028a";
 import { icon, esc, notice } from "../ui.js";
-import { cardHtml, answerCard, pickI18n, sortTable, tableToCsv, downloadCsv } from "../cards.js?v=20261027a";
+import { cardHtml, answerCard, pickI18n, sortTable, tableToCsv, downloadCsv } from "../cards.js?v=20261028a";
 import { renderUISpec } from "../a2ui.js";
-import { reasoningTraceHtml, normalizeCoverage } from "../reasoning.js?v=20261027a";
-import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261027a";
+import { reasoningTraceHtml, normalizeCoverage } from "../reasoning.js?v=20261028a";
+import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261101a";
 
 registerDict({
   zh: {
@@ -32,6 +32,9 @@ registerDict({
     "chat.mode.statisticsHint": "逐车台账+HUD 标注视频；确定性管线，零大模型调用",
     "chat.mode.monitoring": "区域监测",
     "chat.mode.monitoringHint": "敏感区域闯入事件时间线+列车裁决；固定机位，需区域定义",
+    "chat.mode.superpod": "并行分析",
+    "chat.mode.superpodHint": "片段粗扫 → 窗口细看；需要视频附件，运行详情在并行分析页",
+    "chat.openSuperpod": "打开并行分析",
     "chat.mode.mismatch": "请求深度推理，本轮实际走 {mode}",
     "chat.mode.pipeline": "事件分析管线",
     "chat.upload": "上传视频",
@@ -93,6 +96,10 @@ registerDict({
     "chat.planConfirmed": "计划已确认，任务 {task} 已提交。",
     "chat.planUnavailable": "计划已确认，但当前没有可执行的任务：{reason}",
     "chat.planConfirmFailed": "确认失败：{reason}",
+    "chat.planDone": "计划已执行完成",
+    "chat.planRunning": "计划执行中",
+    "chat.planFailed": "计划执行失败",
+    "chat.viewReport": "查看报告",
   },
   en: {
     "chat.newTitle": "New conversation",
@@ -108,6 +115,9 @@ registerDict({
     "chat.mode.statisticsHint": "Per-vehicle ledger + HUD video; deterministic, zero LLM calls",
     "chat.mode.monitoring": "Zone monitoring",
     "chat.mode.monitoringHint": "Intrusion timeline + train adjudication; fixed camera, zone required",
+    "chat.mode.superpod": "Parallel analysis",
+    "chat.mode.superpodHint": "Segment scan → window review; needs a video attachment; run details live on the parallel-analysis page",
+    "chat.openSuperpod": "Open parallel analysis",
     "chat.mode.mismatch": "Deep reasoning requested; this turn ran {mode}",
     "chat.mode.pipeline": "Event analysis pipeline",
     "chat.upload": "Upload video",
@@ -169,6 +179,10 @@ registerDict({
     "chat.planConfirmed": "Plan confirmed; task {task} submitted.",
     "chat.planUnavailable": "Plan confirmed, but no task was created: {reason}",
     "chat.planConfirmFailed": "Confirmation failed: {reason}",
+    "chat.planDone": "Plan executed",
+    "chat.planRunning": "Plan running",
+    "chat.planFailed": "Plan failed",
+    "chat.viewReport": "View report",
   },
 });
 
@@ -194,7 +208,7 @@ export async function view(ctx) {
   let attach = null;
   // 默认 auto：不预设快/深，由服务端按提示词+题型+索引判定（`agent.routing`），
   // 判定理由显示在协同链第一步。显式的视频分析 / 深度推理仍然尊重。
-  const MODES = ["auto", "analysis", "deep", "statistics", "monitoring"];
+  const MODES = ["auto", "analysis", "deep", "statistics", "monitoring", "superpod"];
   const initialMode = new URLSearchParams(location.search).get("mode");
   let reasoningMode = MODES.includes(initialMode) ? initialMode : "auto";
   let modeInitialized = false;
@@ -249,6 +263,7 @@ export async function view(ctx) {
               <button type="button" data-mode="deep">${esc(t("chat.mode.deep"))}</button>
               <button type="button" data-mode="statistics">${esc(t("chat.mode.statistics"))}</button>
               <button type="button" data-mode="monitoring">${esc(t("chat.mode.monitoring"))}</button>
+              <button type="button" data-mode="superpod">${esc(t("chat.mode.superpod"))}</button>
             </div>
             <span class="hint" id="modeHint">${esc(t("chat.mode.autoHint"))}</span>
           </div>
@@ -646,7 +661,10 @@ export async function view(ctx) {
     if (chainHtml) metaHtml += chainHtml;
     if (reasoning) metaHtml += reasoningTraceHtml(traceReasoning);
     const runId = m.payload?.run_id || reasoning?.run_id || "";
-    if (runId) {
+    if (runId && m.payload?.mode === "superpod") {
+      // superpod 的 run_id 是 spr_*，不属于深度推理运行；不能套推理工作台/AR HUD。
+      metaHtml += `<div class="chat-reason-bar"><span class="mono hint">${esc(runId)}</span><a class="btn sm" href="superpod.html?run=${encodeURIComponent(runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openSuperpod"))}</a></div>`;
+    } else if (runId) {
       const execStatus = m.payload?.execution_status || "";
       const statusPill = execStatus
         ? `<span class="pill ${["failed", "cancelled"].includes(execStatus) ? "red" : ["completed"].includes(execStatus) ? "green" : "amber"}">${esc(t(`rw.status.${execStatus}`) === `rw.status.${execStatus}` ? execStatus : t(`rw.status.${execStatus}`))}</span>`
@@ -812,6 +830,47 @@ export async function view(ctx) {
     })));
   }
 
+  // A3 计划卡在消息里是静态快照（plan.status=awaiting_confirmation），确认并执行完后
+  // 卡片还挂着"确认执行"按钮，用户看不到结果入口。这里按 run 的实时状态回填卡片。
+  const planCardCache = new Map();   // plan_id -> {status, taskId} | null
+
+  async function hydratePlanCards() {
+    const cards = [...ctx.main.querySelectorAll('[data-card="confirmation"]')];
+    for (const el of cards) {
+      const planId = el.dataset.planId || "";
+      if (!planId) continue;
+      let cached = planCardCache.get(planId);
+      if (cached === undefined) {
+        const msg = messages.find((m) => {
+          const pl = m.payload || {};
+          return (pl.plan?.plan_id || pl.confirmation?.plan_id) === planId;
+        });
+        const runId = msg?.payload?.run_id || "";
+        if (!runId) { planCardCache.set(planId, null); continue; }
+        try {
+          const d = await getAgentRun(runId);
+          const run = d?.run || {};
+          const status = String(run.status || "");
+          cached = status && status !== "awaiting_confirmation"
+            ? { status, taskId: String(run.task_id || ""), runId } : null;
+        } catch { cached = null; }
+        planCardCache.set(planId, cached);
+      }
+      if (!cached) continue;
+      const actions = el.querySelector(".event-actions");
+      if (!actions) continue;
+      const running = ["queued", "running", "cancelling"].includes(cached.status);
+      const key = cached.status === "failed" ? "chat.planFailed"
+        : running ? "chat.planRunning" : "chat.planDone";
+      const dot = cached.status === "failed" ? "bad" : running ? "warn" : "ok";
+      actions.innerHTML = `<span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(key))}</span>`
+        + (cached.taskId
+          ? `<a class="btn sm primary" href="report.html?id=${encodeURIComponent(cached.taskId)}">${icon("report", { size: 13 })}${esc(t("chat.viewReport"))}</a>`
+          : "")
+        + `<button type="button" class="btn sm" data-open-run="${esc(cached.runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openReasoning"))}</button>`;
+    }
+  }
+
   async function load({ silent = false } = {}) {
     try {
       const d = await getConversation(convId);
@@ -822,12 +881,12 @@ export async function view(ctx) {
         modeInitialized = true;
         const lastMode = [...messages].reverse()
           .find((m) => m.role === "user" && m.payload?.mode)?.payload?.mode;
-        if (["deep", "analysis", "statistics", "monitoring"].includes(lastMode)) setReasoningMode(lastMode);
+        if (["deep", "analysis", "statistics", "monitoring", "superpod"].includes(lastMode)) setReasoningMode(lastMode);
       }
       await refreshVideoContext(messages);
       lastSig = messageSignature(messages);
       // 用户正在上翻阅读时不抢滚动：renderFlow 内部按 stick 判断
-      if (!silent || lastSig !== prevSig) renderFlow();
+      if (!silent || lastSig !== prevSig) { renderFlow(); hydratePlanCards().catch(() => {}); }
       ctx.setTitle(conv.title || t("chat.newTitle"), t("chat.sub"));
       const hasActiveReasoning = messages.some((m) =>
         ["queued", "running", "cancelling", "awaiting_confirmation", "waiting_index"]

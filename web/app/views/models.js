@@ -7,7 +7,7 @@
        反过来，预览模式（mode ≠ api）下本页不渲染表单、不发任何写请求——不伪造成功。
      · 四来源只显示不重算：source 的解析优先级由后端唯一实现（§7.2），本页只把用户看的信息说清。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import { icon, pill, dotPill, card, notice, empty, kv, pageHead, esc } from "../ui.js";
 import {
   Store, canWrite, getModelPresets, getModelConfig, saveModelConfig, clearModelConfig, restoreModelConfig,
@@ -15,7 +15,7 @@ import {
   testModel, listAvailableModels, listKeys, createKey, revokeKey,
   listModelProfiles, createModelProfile, updateModelProfile, deleteModelProfile,
   testModelProfile, activateModelProfile,
-} from "../api.js?v=20261027a";
+} from "../api.js?v=20261028a";
 
 registerDict({
   zh: {

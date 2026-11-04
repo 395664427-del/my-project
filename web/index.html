@@ -4,16 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>九问百目 · 欢迎</title>
-<link rel="stylesheet" href="app/tokens.css?v=20261027a">
-<link rel="stylesheet" href="app/app.css?v=20261027a">
-<link rel="stylesheet" href="app/proto.css?v=20261027a">
+<link rel="stylesheet" href="app/tokens.css?v=20261028a">
+<link rel="stylesheet" href="app/app.css?v=20261103demo">
+<link rel="stylesheet" href="app/proto.css?v=20261101d">
+<link rel="stylesheet" href="app/harmony.css?v=20261101i">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
   /* 原型 S2：首屏即对话入口。发送后进入 chat.html，由 agent 在对话里推进。 */
-  import { mount } from "./app/shell.js?v=20261027a";
-  import { view } from "./app/views/welcome.js?v=20261027a";
+  import { mount } from "./app/shell.js?v=20261103demo";
+  import { view } from "./app/views/welcome.js?v=20261028a";
   mount({ view, active: "index.html", layout: "chat", rail: "full" });
 </script>
 </body>

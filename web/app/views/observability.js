@@ -7,9 +7,9 @@
      · 分位数 / 失败数一律取数据面的聚合字段；前台**不重算**，只画 samples[] 的原值序列（FR-058）。
      · 无数据时给"暂无调用数据" + 最后更新时间 + 为什么（零 token 的 scan 不产生调用）。
    ========================================================================== */
-import { t, registerDict, LANG } from "../i18n.js?v=20261027a";
+import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import { icon, pill, dotPill, card, notice, empty, kv, pageHead, sparkline, esc } from "../ui.js";
-import { getObservability, Store } from "../api.js?v=20261027a";
+import { getObservability, Store } from "../api.js?v=20261028a";
 
 registerDict({
   zh: {
