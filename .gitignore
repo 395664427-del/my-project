@@ -84,3 +84,20 @@ remotion_showcase/
 # showcase 制作脚本的本地产物
 scripts/**/*.mp3
 scripts/**/*.wav
+
+# 016 并行分析 fixture：二进制不入库（用 scripts/make_superpod_fixtures.py 生成）
+tests/fixtures/superpod/*.mp4
+tests/fixtures/superpod/*.tif
+tests/fixtures/superpod/*.tiff
+tests/fixtures/superpod/*.png
+
+# 值班台演示视频（本地演示用，不入仓）
+web/assets/duty-demo/
+
+# 本地实验产物 / 工具缓存（不入库）
+agent-3d-film/
+.workbuddy/
+.specify/integrations/.cache/
+
+# 独立 3D 城市演示（自带视频资产与 node_modules，不入库）
+web/paris/
