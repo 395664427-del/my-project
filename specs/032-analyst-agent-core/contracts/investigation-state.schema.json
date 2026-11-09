@@ -1,0 +1,1214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/investigation-state.schema.json",
+  "title": "InvestigationState",
+  "description": "一次勘查的唯一可变状态（RUNTIME-MODEL §2）。required 覆盖 FR-007 点名的九项：问题 question、角色 role、范围 scope、观测 observations、结论 findings、被否证假设 falsified、覆盖 coverage、足迹 visited、预算 budget。除此之外只有审计与作业字段。证据不朽、结论可弃；覆盖四分区之和恒等于时长（FR-038，不变量 I1）。The single mutable state of one investigation (FR-007); everything else in the loop is a pure function.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "investigation_id",
+    "state_version",
+    "status",
+    "role",
+    "question",
+    "scope",
+    "observations",
+    "entities",
+    "findings",
+    "falsified",
+    "open_questions",
+    "coverage",
+    "visited",
+    "budget",
+    "steps"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "本状态结构的版本（如 1.0）。用于快照兼容与回滚校验"
+    },
+    "investigation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^inv_[A-Za-z0-9_-]+$"
+    },
+    "state_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "每次 merge 递增；回滚锚点（FR-061）。快照按 (investigation_id, state_version) 唯一"
+    },
+    "status": {
+      "enum": [
+        "created",
+        "running",
+        "awaiting_extension",
+        "verifying",
+        "answered",
+        "failed",
+        "terminated",
+        "cancelled"
+      ],
+      "description": "作业状态。resumed 不是状态，而是两条后退边上的标记（见 data-model.md §2.1）"
+    },
+    "role": { "$ref": "#/$defs/role" },
+    "question": { "$ref": "#/$defs/question" },
+    "scope": { "$ref": "#/$defs/scope" },
+    "observations": {
+      "type": "array",
+      "description": "证据：只增不改（FR-031）。数组顺序即产生顺序，不提供更新语义",
+      "items": { "$ref": "#/$defs/observation" }
+    },
+    "entities": {
+      "type": "array",
+      "description": "跨镜头实体（T3 级，只增）。用数组承载 RUNTIME-MODEL §2 的 dict[str, Track]：键即 entity_id，键入对象而非重复",
+      "items": { "$ref": "#/$defs/entity" }
+    },
+    "findings": {
+      "type": "array",
+      "description": "结论：可删可改（FR-031）。删除留墓碑（deleted_at + 理由），不出数组",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "falsified": {
+      "type": "array",
+      "description": "被否证的假设：只增不删（FR-032），用于“别再推一遍”；每条必须指向至少一条观测（不变量 I5）",
+      "items": { "$ref": "#/$defs/hypothesis" }
+    },
+    "open_questions": {
+      "type": "array",
+      "description": "还没回答的子问题；T4 的 insufficient(where=…) 落在这里",
+      "items": { "$ref": "#/$defs/sub_question" }
+    },
+    "coverage": { "$ref": "#/$defs/coverage" },
+    "visited": {
+      "type": "array",
+      "description": "足迹：已执行的 (区间 × 原语 × 目的)（FR-013）。同一 (t_start,t_end,op) 只允许出现一次，除非 purpose=verify",
+      "items": { "$ref": "#/$defs/visited" }
+    },
+    "budget": { "$ref": "#/$defs/budget" },
+    "free_signal_passed": {
+      "type": "boolean",
+      "description": "宪法 II 的留痕位：首个动作必须是零 token 的免费信号或多模态前置动作（catalog / skim / measure / track）。“帧差”等免费计算在 skim 内部执行，不是第 13 个原语（见 data-model.md §3.5）。running / awaiting_extension / verifying / answered 时该字段必须存在且为 true —— 未留痕的 running 状态在契约层非法"
+    },
+    "free_signal_detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["first_op", "coverage_ratio", "at"],
+      "description": "免费信号首轮的可审计细节（研究 R11）：哪一步零 token、覆盖了多长",
+      "properties": {
+        "first_op": {
+          "enum": ["catalog", "skim", "measure", "track"],
+          "description": "首轮实际执行的零 token 原语。帧差 / 运动统计（motion_map）在 skim 内部完成，不单列"
+        },
+        "coverage_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "免费信号覆盖的时长比例。宪法 II 要求 L0 覆盖 100% 时长；未达 1.0 时必须在 answer.limitations 中声明"
+        },
+        "at": { "type": "string", "minLength": 1 }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "description": "可回放轨迹（FR-063）：每步含 phase、成本、预算余额、覆盖变化与不变量校验结果",
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "可选：作业执行面字段（与状态同一对象，不是第二份状态）",
+      "properties": {
+        "job_id": { "type": "string", "minLength": 1 },
+        "resume_count": { "type": "integer", "minimum": 0 },
+        "rollback_count": { "type": "integer", "minimum": 0 },
+        "last_consistent_version": { "type": "integer", "minimum": 1 },
+        "idempotency_key": { "type": "string" },
+        "cancel_requested_at": { "type": ["string", "null"] },
+        "failure_reason": { "type": ["string", "null"] },
+        "started_at": { "type": "string" },
+        "ended_at": { "type": ["string", "null"] }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "est_tokens", "dropped"],
+      "description": "投影元数据（FR-015）。存在即表示本次视图是投影：被折叠的项以计数出现，绝不无声消失",
+      "properties": {
+        "declared": { "const": true, "description": "回答中必须声明“这是投影视图”（FR-015）" },
+        "mode": { "enum": ["full", "overview"], "description": "full=未压缩；overview=已按优先级投影" },
+        "est_tokens": { "type": "integer", "minimum": 0 },
+        "dropped": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["findings", "observations", "visited", "falsified", "steps"],
+          "description": "各段被折叠的条数（0 表示全量保留）。折叠 ≠ 截断：被折叠项仍在 state 里",
+          "properties": {
+            "findings": { "type": "integer", "minimum": 0 },
+            "observations": { "type": "integer", "minimum": 0 },
+            "visited": { "type": "integer", "minimum": 0 },
+            "falsified": { "type": "integer", "minimum": 0 },
+            "steps": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "reason_zh": { "type": "string", "maxLength": 300 },
+        "reason_en": { "type": "string", "maxLength": 300 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "宪法 II / 研究 R11：进入循环（running 及其后续状态）必须有免费信号留痕，且只能为 true。created / failed / cancelled 在首轮之前即终止，因此不受此门约束",
+      "if": {
+        "properties": {
+          "status": { "enum": ["running", "awaiting_extension", "verifying", "answered"] }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["free_signal_passed", "free_signal_detail"],
+        "properties": { "free_signal_passed": { "const": true } }
+      }
+    },
+    {
+      "description": "FR-040：只要存在一条未删除的 no_anomaly 结论，“未看”与“取证失败”就必须同时为空。这是“不得在没看完时说不存在异常”的机械闸门",
+      "if": {
+        "properties": {
+          "findings": {
+            "contains": {
+              "type": "object",
+              "properties": {
+                "kind": { "const": "no_anomaly" },
+                "deleted_at": { "type": "null" }
+              },
+              "required": ["kind"]
+            }
+          }
+        },
+        "required": ["findings"]
+      },
+      "then": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "unknown": { "maxItems": 0 },
+              "failed": { "maxItems": 0 }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "op": {
+      "enum": [
+        "catalog",
+        "skim",
+        "scan",
+        "focus",
+        "track",
+        "measure",
+        "read_text",
+        "search_speech",
+        "revisit",
+        "ascend",
+        "review",
+        "answer"
+      ],
+      "description": "12 个原语（FR-016）"
+    },
+    "purpose": {
+      "enum": ["explore", "verify", "fill_gap"],
+      "description": "执行目的（FR-013/025）：verify 才允许重看同一 (区间, 原语)"
+    },
+    "text_lang": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lang"],
+      "description": "单语原话 + 语言标记（引文不翻译）",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "lang": { "enum": ["zh", "en"] }
+      }
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_start", "t_end"],
+      "properties": {
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role_id",
+        "name_zh",
+        "name_en",
+        "prompt_ref",
+        "sections",
+        "tools",
+        "toolkit",
+        "stop_criteria",
+        "output_contract",
+        "model_tier"
+      ],
+      "description": "角色五元组（FR-001）：身份提示 + 原语子集 + 停止判据 + 输出契约 + 模型档位。角色是平台资产，场景包不得改写（FR-002）",
+      "properties": {
+        "role_id": {
+          "enum": ["investigator", "verifier", "examiner"],
+          "description": "勘查员（默认）/ 复核员 / 细查员（FR-003）。未实现的角色不得出现在可选列表里充当占位"
+        },
+        "name_zh": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name_en": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "prompt_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version"],
+          "description": "身份提示的版本（FR-006：勘查结果缺角色标识或身份提示版本时不得落库）",
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 }
+          }
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "role_zh",
+            "role_en",
+            "environment_zh",
+            "environment_en",
+            "state_zh",
+            "state_en",
+            "flow_zh",
+            "flow_en",
+            "toolkit_zh",
+            "toolkit_en",
+            "rules_zh",
+            "rules_en"
+          ],
+          "description": "六段结构（FR-004）：角色 / 环境 / 状态 / 流程 / 工具箱 / 规则。任一段缺失时必须拒绝以该角色启动并报出缺失段落，不得静默填充默认段",
+          "properties": {
+            "role_zh": { "type": "string", "minLength": 1 },
+            "role_en": { "type": "string", "minLength": 1 },
+            "environment_zh": { "type": "string", "minLength": 1 },
+            "environment_en": { "type": "string", "minLength": 1 },
+            "state_zh": { "type": "string", "minLength": 1 },
+            "state_en": { "type": "string", "minLength": 1 },
+            "flow_zh": { "type": "string", "minLength": 1 },
+            "flow_en": { "type": "string", "minLength": 1 },
+            "toolkit_zh": { "type": "string", "minLength": 1 },
+            "toolkit_en": { "type": "string", "minLength": 1 },
+            "rules_zh": { "type": "string", "minLength": 1 },
+            "rules_en": { "type": "string", "minLength": 1 }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/op" },
+          "description": "该角色可用的原语子集；超出子集的 op 必须被拒（tool_not_allowed）"
+        },
+        "toolkit": {
+          "type": "array",
+          "minItems": 1,
+          "description": "工具箱段的结构化版本（FR-005）：逐个原语声明能力、输入、成本量纲、不可做什么。不可做什么必须呈现给模型，不能只写在接口定义里",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "op",
+              "capability_zh",
+              "capability_en",
+              "input_zh",
+              "input_en",
+              "cost_unit",
+              "cannot_zh",
+              "cannot_en"
+            ],
+            "properties": {
+              "op": { "$ref": "#/$defs/op" },
+              "capability_zh": { "type": "string", "minLength": 1 },
+              "capability_en": { "type": "string", "minLength": 1 },
+              "input_zh": { "type": "string", "minLength": 1 },
+              "input_en": { "type": "string", "minLength": 1 },
+              "cost_unit": { "enum": ["tokens", "frames", "cpu_s", "wall_s", "zero_token"] },
+              "cannot_zh": { "type": "string", "minLength": 1 },
+              "cannot_en": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "stop_criteria": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["criteria_id", "version", "rules"],
+          "description": "停止判据（FR-011）：“充分”由判据决定，不得由轮次、帧数或时间预算决定",
+          "properties": {
+            "criteria_id": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 },
+            "rules": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code", "verdict", "when_zh", "when_en"],
+                "properties": {
+                  "code": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "verdict": {
+                    "enum": ["sufficient", "insufficient", "contradiction", "premise_false"],
+                    "description": "T4 的四态输出（FR-010）"
+                  },
+                  "when_zh": { "type": "string", "minLength": 1 },
+                  "when_en": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        "output_contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["claims_max", "must_cite_evidence", "must_list_gaps"],
+          "description": "输出契约（五元组之一）：作答形态的硬约束",
+          "properties": {
+            "claims_max": { "type": "integer", "minimum": 1, "maximum": 12 },
+            "must_cite_evidence": { "const": true },
+            "must_list_gaps": { "const": true }
+          }
+        },
+        "model_tier": {
+          "enum": ["fast", "mid", "flagship"],
+          "description": "模型档位（具体型号由既有模型档案管理，不写进本规格）"
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lang", "sub_questions"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "用户原句（引文，单语，不翻译）"
+        },
+        "lang": { "enum": ["zh", "en"] },
+        "sub_questions": {
+          "type": "array",
+          "description": "分解出的子问题；分解结果就是 open_q 的初始内容",
+          "items": { "$ref": "#/$defs/sub_question" }
+        }
+      }
+    },
+    "sub_question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sub_question_id", "question_zh", "question_en", "status"],
+      "properties": {
+        "sub_question_id": { "type": "string", "minLength": 1 },
+        "question_zh": { "type": "string", "minLength": 1 },
+        "question_en": { "type": "string", "minLength": 1 },
+        "status": {
+          "enum": ["open", "answered", "falsified"],
+          "description": "falsified 表示该子问题的前提不成立（FR-010 premise_false），对应一条被否证假设"
+        },
+        "answered_by_claim_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["video_id", "t_start", "t_end", "time_base", "media_version"],
+      "properties": {
+        "video_id": { "type": "string", "minLength": 1 },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "media_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "媒体版本/指纹。视频在中途被替换或删除时账本失效，不得静默沿用旧索引"
+        },
+        "catalog_version": {
+          "type": ["string", "null"],
+          "description": "目录版本；null 表示未建档（FR-017 必须明确返回“未建档”，不得以空列表冒充“无内容”）"
+        },
+        "time_base": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["duration_s", "fps_measured", "vfr", "table_version", "source"],
+          "description": "唯一时间基准（FR-058/059）：对外只用秒、内部记帧号；可变帧率按解码实测帧间隔建表，禁止使用容器声明帧率",
+          "properties": {
+            "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+            "fps_measured": { "type": "number", "exclusiveMinimum": 0 },
+            "fps_declared": {
+              "type": ["number", "null"],
+              "description": "容器声明的帧率。只作参考，不得用于换算（FR-059）"
+            },
+            "vfr": { "type": "boolean" },
+            "table_version": { "type": "string", "minLength": 1 },
+            "source": { "const": "decoded", "description": "时长与帧间隔必须来自实测解码" }
+          }
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "op",
+        "tool",
+        "span",
+        "frames",
+        "source",
+        "payload",
+        "cost",
+        "budget_left",
+        "coverage_delta",
+        "purpose",
+        "degraded",
+        "ts"
+      ],
+      "description": "与 observation.schema.json 同形（本 schema 自我内联，不跨文件引用）",
+      "properties": {
+        "observation_id": { "type": "string", "minLength": 1, "pattern": "^obs_[A-Za-z0-9_-]+$" },
+        "op": { "$ref": "#/$defs/op" },
+        "tool": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "span": { "$ref": "#/$defs/span" },
+        "frames": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end", "count"],
+          "properties": {
+            "start": { "type": "integer", "minimum": 0 },
+            "end": { "type": "integer", "minimum": 0 },
+            "count": { "type": "integer", "minimum": 0 },
+            "fps": { "type": ["number", "null"], "minimum": 0, "maximum": 60 }
+          }
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref"],
+          "properties": {
+            "kind": {
+              "enum": ["vision", "sensor", "measure", "ocr", "speech", "catalog", "retrieval", "artifact"]
+            },
+            "ref": { "type": "string", "minLength": 1 },
+            "model": { "type": "string" },
+            "profile": { "type": "string" }
+          }
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["summary", "quotes", "fields"],
+          "properties": {
+            "summary": { "$ref": "#/$defs/text_lang" },
+            "quotes": {
+              "type": "array",
+              "maxItems": 20,
+              "items": { "$ref": "#/$defs/text_lang" }
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": { "type": ["number", "boolean", "string", "null"] }
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 50,
+              "description": "候选检索（FR-018）：窗口必须带分数与理由，不得只返回帧",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["t_start", "t_end", "score", "reason_zh", "reason_en"],
+                "properties": {
+                  "t_start": { "type": "number", "minimum": 0 },
+                  "t_end": { "type": "number", "minimum": 0 },
+                  "score": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "reason_zh": { "type": "string", "minLength": 1 },
+                  "reason_en": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "wall_ms", "cpu_s", "frames"],
+          "properties": {
+            "tokens": { "type": "integer", "minimum": 0 },
+            "wall_ms": { "type": "number", "minimum": 0 },
+            "cpu_s": { "type": "number", "minimum": 0 },
+            "frames": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "budget_left": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "wall_s", "cpu_s", "frames"],
+          "description": "FR-014：每个原语返回都必须携带剩余预算",
+          "properties": {
+            "tokens": { "type": "integer" },
+            "wall_s": { "type": "number" },
+            "cpu_s": { "type": "number" },
+            "frames": { "type": "integer" }
+          }
+        },
+        "coverage_delta": { "$ref": "#/$defs/coverage_delta" },
+        "purpose": { "$ref": "#/$defs/purpose" },
+        "degraded": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["reason_code", "message_zh", "message_en"],
+          "properties": {
+            "reason_code": { "$ref": "#/$defs/reason_code" },
+            "message_zh": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "message_en": { "type": "string", "minLength": 1, "maxLength": 300 }
+          }
+        },
+        "ts": { "type": "string", "minLength": 1 }
+      }
+    },
+    "reason_code": {
+      "enum": [
+        "timeout",
+        "unavailable",
+        "model_error",
+        "tool_denied",
+        "too_large",
+        "budget_exhausted",
+        "index_stale"
+      ],
+      "description": "取证失败的封闭原因集（FR-043）；文案由 i18n 键 coverage.failed.<code> 生成（FR-064）"
+    },
+    "coverage_delta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspected", "indexed", "failed"],
+      "properties": {
+        "inspected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "precision"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "precision": { "enum": ["coarse", "fine", "frame"] },
+              "fps": { "type": ["number", "null"], "minimum": 0, "maximum": 60 }
+            }
+          }
+        },
+        "indexed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "source"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "source": { "enum": ["catalog", "subtitles", "segments", "retrieval", "speech"] }
+            }
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "reason_code"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "reason_code": { "$ref": "#/$defs/reason_code" }
+            }
+          }
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entity_id",
+        "class",
+        "first_seen_s",
+        "track",
+        "track_version",
+        "consistency",
+        "appearance_zh",
+        "appearance_en"
+      ],
+      "description": "跨镜头实体（T3 素材级，只增）：身份一致性判断必须显式给出，不具备能力时不得以单帧检测冒充（FR-021）",
+      "properties": {
+        "entity_id": { "type": "string", "minLength": 1, "pattern": "^ent_[A-Za-z0-9_-]+$" },
+        "class": { "enum": ["person", "vehicle", "bicycle", "motorcycle", "animal", "object"] },
+        "first_seen_s": { "type": "number", "minimum": 0 },
+        "track": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t", "frame"],
+            "properties": {
+              "t": { "type": "number", "minimum": 0 },
+              "frame": { "type": "integer", "minimum": 0 },
+              "bbox": {
+                "type": "array",
+                "items": { "type": "number" },
+                "minItems": 4,
+                "maxItems": 4,
+                "description": "源像素 [x, y, w, h]"
+              },
+              "observation_id": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "track_version": { "type": "integer", "minimum": 1 },
+        "consistency": {
+          "enum": ["consistent", "broken", "unknown"],
+          "description": "身份一致性：unknown 表示无跨镜头能力，此时结论不得声称“同一人/同一车”"
+        },
+        "appearance_zh": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "appearance_en": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "pointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_start", "t_end", "observation_id", "source", "frame_range"],
+      "description": "证据指针（FR-041），与 evidence-pointer.schema.json 同形内联",
+      "properties": {
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "observation_id": { "type": "string", "minLength": 1, "pattern": "^obs_[A-Za-z0-9_-]+$" },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref"],
+          "properties": {
+            "kind": {
+              "enum": ["vision", "sensor", "measure", "ocr", "speech", "catalog", "retrieval", "artifact"]
+            },
+            "ref": { "type": "string", "minLength": 1 }
+          }
+        },
+        "frame_range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "type": "integer", "minimum": 0 },
+            "end": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "time_base_version": { "type": "string", "minLength": 1 },
+        "quote": { "$ref": "#/$defs/text_lang" },
+        "label_zh": { "type": "string", "maxLength": 200 },
+        "label_en": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "finding_id",
+        "statement_zh",
+        "statement_en",
+        "kind",
+        "t_start",
+        "t_end",
+        "status",
+        "evidence",
+        "revision"
+      ],
+      "description": "结论（FR-029/041）：三态 + 至少一个证据指针；可改可删，删除留墓碑",
+      "properties": {
+        "finding_id": { "type": "string", "minLength": 1, "pattern": "^fnd_[A-Za-z0-9_-]+$" },
+        "statement_zh": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "statement_en": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "kind": {
+          "enum": ["conclusion", "no_anomaly", "premise_false", "unobserved_candidate"],
+          "description": "no_anomaly 只在“未看”与“取证失败”均为空时允许（FR-040）"
+        },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "status": {
+          "enum": ["confirmed", "suspected", "unreviewed"],
+          "description": "三态（FR-029）。沿用 031 的裁决词汇，但 rejected 不是 finding 状态；suspected 只属于 finding"
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/pointer" },
+          "description": "FR-041/028：无证据即不得成立"
+        },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "conflict": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sides", "rule", "resolved"],
+          "description": "FR-042：测量与视觉冲突时并列保留双方，不得单方采信",
+          "properties": {
+            "sides": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["side", "statement_zh", "statement_en", "evidence"],
+                "properties": {
+                  "side": { "enum": ["measurement", "vision"] },
+                  "statement_zh": { "type": "string", "minLength": 1 },
+                  "statement_en": { "type": "string", "minLength": 1 },
+                  "evidence": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/pointer" }
+                  }
+                }
+              }
+            },
+            "rule": { "const": "measurement_first" },
+            "resolved": {
+              "type": "boolean",
+              "description": "false 表示冲突未解，该结论只能以 suspected 出现"
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["verdict", "attempts", "reviewer_role_id", "prompt_version", "at"],
+          "description": "复核结果（FR-049–052）：独立角色、独立上下文，输入只含结论与证据",
+          "properties": {
+            "verdict": { "enum": ["supported", "unsupported", "unreviewed"] },
+            "attempts": { "type": "integer", "minimum": 1, "description": "连续 2 次 unsupported 时必须降级为 suspected（FR-051）" },
+            "quote": { "$ref": "#/$defs/text_lang" },
+            "reviewer_role_id": { "const": "verifier" },
+            "prompt_version": { "type": "string", "minLength": 1 },
+            "evidence_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "at": { "type": "string", "minLength": 1 }
+          }
+        },
+        "promotion_blockers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "status_not_confirmed",
+              "review_unsupported",
+              "evidence_incomplete",
+              "version_missing"
+            ]
+          },
+          "description": "不能晋升为事件的原因（FR-034）。不得为空数组却声称不可晋升，也不得静默"
+        },
+        "revision": { "type": "integer", "minimum": 1 },
+        "deleted_at": { "type": ["string", "null"], "description": "墓碑：非 null 表示已删除但保留溯源（FR-031）" },
+        "deleted_reason_zh": { "type": "string", "maxLength": 300 },
+        "deleted_reason_en": { "type": "string", "maxLength": 300 }
+      },
+      "allOf": [
+        {
+          "description": "FR-031：删除必须保留溯源，所以墓碑一旦落下就必须同时有双语删除理由",
+          "if": {
+            "properties": { "deleted_at": { "type": "string" } },
+            "required": ["deleted_at"]
+          },
+          "then": { "required": ["deleted_reason_zh", "deleted_reason_en"] }
+        }
+      ]
+    },
+    "hypothesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hypothesis_zh",
+        "hypothesis_en",
+        "t_start",
+        "t_end",
+        "reason_code",
+        "evidence_ids",
+        "at"
+      ],
+      "description": "被否证的假设（FR-032）：留着“别再推一遍”，只增不删，且必须指向至少一条观测（I5）",
+      "properties": {
+        "hypothesis_zh": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "hypothesis_en": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "reason_code": {
+          "enum": ["contradicted", "premise_false", "measurement_invalid", "no_gain"]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "at": { "type": "string", "minLength": 1 }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["duration_s", "accounted_s", "inspected", "indexed", "unknown", "failed"],
+      "description": "覆盖地图（FR-038）：四类互斥分区，之和恒等于视频时长（不变量 I1）。accounted_s 承载求和结果，便于断言",
+      "properties": {
+        "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "accounted_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "四分区秒数之和，必须等于 duration_s（±1ms）。禁止把误差摊进 unknown 假装平账"
+        },
+        "inspected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "precision"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "precision": { "enum": ["coarse", "fine", "frame"] },
+              "fps": { "type": ["number", "null"], "minimum": 0, "maximum": 60 }
+            }
+          }
+        },
+        "indexed": {
+          "type": "array",
+          "description": "仅索引：读过目录/字幕/检索，没看画面。可以支撑“疑似”，但答案必须注明“仅索引，未看画面”",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "source"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "source": { "enum": ["catalog", "subtitles", "segments", "retrieval", "speech"] }
+            }
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "description": "什么都没做。直接进入 answer.gaps（FR-039）",
+          "items": { "$ref": "#/$defs/span" }
+        },
+        "failed": {
+          "type": "array",
+          "description": "试过但失败。与 unknown 一起构成 gaps；必须带原因（FR-043）",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "reason_code"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "reason_code": { "$ref": "#/$defs/reason_code" }
+            }
+          }
+        }
+      }
+    },
+    "visited": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["visited_id", "t_start", "t_end", "op", "purpose", "step_seq"],
+      "description": "足迹（FR-013）：不存在“偷偷看了一眼”",
+      "properties": {
+        "visited_id": { "type": "string", "minLength": 1 },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "op": { "$ref": "#/$defs/op" },
+        "purpose": { "$ref": "#/$defs/purpose" },
+        "step_seq": { "type": "integer", "minimum": 0 },
+        "observation_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "budget_dim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "used"],
+      "properties": {
+        "total": {
+          "type": "number",
+          "minimum": 0,
+          "description": "总额。0 只在 preset=unlimited 时有意义（表示不设上限）"
+        },
+        "used": { "type": "number", "minimum": 0 }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preset",
+        "dims",
+        "used_ratio",
+        "threshold",
+        "extension_locked",
+        "expansions",
+        "acknowledgement",
+        "stopped_by_budget"
+      ],
+      "description": "四维软预算（FR-044）：不是包装器，是一等公民。达到阈值必须显式二选一（FR-046），扩张留痕（FR-047）",
+      "properties": {
+        "preset": {
+          "enum": ["fast", "standard", "thorough", "unlimited"],
+          "description": "三档预设 + 不限（FR-045）。选 unlimited 前必须已展示预估与剩余额度并留下知情确认"
+        },
+        "dims": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "wall_s", "cpu_s", "frames"],
+          "description": "四个维度全部必填（FR-044）",
+          "properties": {
+            "tokens": { "$ref": "#/$defs/budget_dim" },
+            "wall_s": { "$ref": "#/$defs/budget_dim" },
+            "cpu_s": { "$ref": "#/$defs/budget_dim" },
+            "frames": { "$ref": "#/$defs/budget_dim" }
+          }
+        },
+        "used_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "description": "四维中使用比例的最大值；well-defined 上限（unlimited 维度不参与）"
+        },
+        "threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "触发“收尾 / 申请扩张”二选一的比例，默认 0.8（FR-046）"
+        },
+        "extension_locked": {
+          "type": "boolean",
+          "description": "true 表示扩张已被拒或超时，此后只允许 answer.decision=finish（data-model.md T-05）"
+        },
+        "expansions": {
+          "type": "array",
+          "description": "扩张记录（FR-047）：理由、增量、批准来源必须齐备，且必须在界面可见",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expansion_id",
+              "at",
+              "why_zh",
+              "why_en",
+              "delta",
+              "approval_source",
+              "status"
+            ],
+            "properties": {
+              "expansion_id": { "type": "string", "minLength": 1 },
+              "at": { "type": "string", "minLength": 1 },
+              "why_zh": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "why_en": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "delta": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["tokens", "wall_s", "cpu_s", "frames"],
+                "properties": {
+                  "tokens": { "type": "integer", "minimum": 0 },
+                  "wall_s": { "type": "number", "minimum": 0 },
+                  "cpu_s": { "type": "number", "minimum": 0 },
+                  "frames": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "approval_source": { "enum": ["policy", "user", "denied"] },
+              "status": { "enum": ["approved", "denied", "pending"] }
+            }
+          }
+        },
+        "acknowledgement": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["estimate", "quota_snapshot", "accepted_at", "accepted_by", "acknowledged"],
+          "description": "知情确认（FR-045）：preset=unlimited 或手动调高预算时必填",
+          "properties": {
+            "estimate": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tokens", "wall_s", "cpu_s", "frames"],
+              "properties": {
+                "tokens": { "type": "integer", "minimum": 0 },
+                "wall_s": { "type": "number", "minimum": 0 },
+                "cpu_s": { "type": "number", "minimum": 0 },
+                "frames": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "quota_snapshot": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["remaining_tokens", "remaining_wall_s", "snapshot_at"],
+              "properties": {
+                "remaining_tokens": { "type": "integer", "minimum": 0 },
+                "remaining_wall_s": { "type": "number", "minimum": 0 },
+                "snapshot_at": { "type": "string", "minLength": 1 }
+              }
+            },
+            "accepted_at": { "type": "string", "minLength": 1 },
+            "accepted_by": { "type": "string", "minLength": 1 },
+            "acknowledged": { "const": true }
+          }
+        },
+        "stopped_by_budget": {
+          "type": "boolean",
+          "description": "true 时答案局限章节必须写明“因预算收尾”（FR-048）"
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "preset": { "const": "unlimited" } }, "required": ["preset"] },
+          "then": {
+            "required": ["acknowledgement"],
+            "properties": { "acknowledgement": { "type": "object" } }
+          }
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_seq",
+        "phase",
+        "at",
+        "op",
+        "decision",
+        "cost",
+        "budget_after",
+        "coverage_after"
+      ],
+      "description": "可回放轨迹的一步（FR-063）",
+      "properties": {
+        "step_seq": { "type": "integer", "minimum": 0 },
+        "phase": { "enum": ["decide", "execute", "merge", "check", "answer"] },
+        "at": { "type": "string", "minLength": 1 },
+        "op": {
+          "type": ["string", "null"],
+          "enum": [
+            "catalog",
+            "skim",
+            "scan",
+            "focus",
+            "track",
+            "measure",
+            "read_text",
+            "search_speech",
+            "revisit",
+            "ascend",
+            "review",
+            "answer",
+            null
+          ]
+        },
+        "observation_id": { "type": ["string", "null"] },
+        "decision": {
+          "enum": ["accepted", "rejected", "applied", "superseded"],
+          "description": "rejected=被拒（FR-013）；superseded=被回滚覆盖（FR-061）"
+        },
+        "rejection_code": {
+          "enum": [
+            "already_looked",
+            "tool_not_allowed",
+            "span_out_of_scope",
+            "budget_exhausted",
+            "extension_locked",
+            "premise_false",
+            "invariant_violated"
+          ]
+        },
+        "why": { "$ref": "#/$defs/text_lang" },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "wall_ms", "cpu_s", "frames"],
+          "properties": {
+            "tokens": { "type": "integer", "minimum": 0 },
+            "wall_ms": { "type": "number", "minimum": 0 },
+            "cpu_s": { "type": "number", "minimum": 0 },
+            "frames": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "budget_after": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "wall_s", "cpu_s", "frames"],
+          "description": "本步之后的剩余预算（FR-063 要求每步可查余额）",
+          "properties": {
+            "tokens": { "type": "integer" },
+            "wall_s": { "type": "number" },
+            "cpu_s": { "type": "number" },
+            "frames": { "type": "integer" }
+          }
+        },
+        "coverage_after": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["duration_s", "accounted_s"],
+          "properties": {
+            "duration_s": { "type": "number", "minimum": 0 },
+            "accounted_s": { "type": "number", "minimum": 0 }
+          }
+        },
+        "invariant_check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ok", "violations"],
+          "description": "六条不变量的校验结果（FR-061/062）",
+          "properties": {
+            "ok": { "type": "boolean" },
+            "violations": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "I1_coverage_balance",
+                  "I2_evidence_exists",
+                  "I3_budget_reconcile",
+                  "I4_visited_complete",
+                  "I5_falsified_grounded",
+                  "I6_gaps_match_coverage"
+                ]
+              }
+            }
+          }
+        },
+        "advice_skipped": {
+          "type": "string",
+          "description": "若系统给过建议而模型未采纳，记下被跳过的建议 id（FR-009）"
+        }
+      },
+      "allOf": [
+        {
+          "description": "被拒绝与回滚都必须带原因码，且必须留在轨迹里（FR-013/061）",
+          "if": {
+            "properties": { "decision": { "enum": ["rejected", "superseded"] } },
+            "required": ["decision"]
+          },
+          "then": { "required": ["rejection_code"] }
+        }
+      ]
+    }
+  }
+}
