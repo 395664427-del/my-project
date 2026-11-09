@@ -48,6 +48,8 @@ def settings(tmp_path: Path) -> PlatformSettings:
     s.embedded_worker = False
     s.agent_timeout_s = 90
     s.agent_max_iterations = 8
+    # 032：上限改为可配置软预算；这里显式设 3，保持"第 4 次被拒"的原始意图。
+    s.agent_max_evidence_calls = 3
     return s
 
 

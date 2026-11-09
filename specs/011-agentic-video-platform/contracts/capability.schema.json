@@ -37,7 +37,8 @@
         "ocr",
         "asr",
         "sensor",
-        "action"
+        "action",
+        "agent"
       ]
     },
     "display_name": {

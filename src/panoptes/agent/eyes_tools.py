@@ -158,8 +158,15 @@ def resolve_tool(requested: str, policy: ScenePolicy) -> tuple[str, str]:
 
 
 def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
-                 policy: ScenePolicy) -> tuple[float, float, str]:
-    """把请求窗口钳制到 `[0, duration]` 与场景上限内；返回 `(start, end, note)`。"""
+                 policy: ScenePolicy, *, tool: str = "") -> tuple[float, float, str]:
+    """把请求窗口钳制到 `[0, duration]`；场景上限**只约束"看"，不约束"采样"**。
+
+    032 修的正是这里：`scan` 是采样器（先粗看全片），不是"盯着一段看"。此前它被
+    同一套 `max_window_s` 截断，`scan(0, 180)` 会变成 `scan(0, 6)` —— 全片粗看在
+    对话里物理上不存在（见 `docs/upgrade-v2/recon/01-agent-loop.md` §3）。
+
+    规则：`tool="scan"` 时不套用场景窗口上限；省略区间时扫描全片。
+    """
     try:
         duration = max(0.5, float(duration_s or 0.0))
     except (TypeError, ValueError):
@@ -172,8 +179,11 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
         except (TypeError, ValueError):
             return None
 
+    is_scan = str(tool or "").strip().lower() in ("scan", "overview")
     start_raw, end_raw = _num(start_s), _num(end_s)
     if start_raw is None and end_raw is None:
+        if is_scan:
+            return 0.0, round(duration, 3), "scan_covers_whole_video"
         return 0.0, round(default, 3), ""
     start = max(0.0, float(start_raw or 0.0))
     if start >= duration:
@@ -185,7 +195,7 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
     if end > duration:
         end = duration
         notes.append("clamped_to_duration")
-    if end - start > policy.max_window_s:
+    if not is_scan and end - start > policy.max_window_s:
         end = start + policy.max_window_s
         notes.append("clamped_to_scene_window")
     if end - start < 0.6:
@@ -197,16 +207,24 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
     return round(start, 3), round(end, 3), ",".join(notes)
 
 
-def _doubt(tool: str, start_s: float, end_s: float) -> eyes.Doubt:
+def _doubt(tool: str, start_s: float, end_s: float,
+           max_frames: int = 0, fps: float = 0.0) -> eyes.Doubt:
     kind = {"zoom": "small_object", "dense_frames": "fast", "scan": "scan",
             "posture": "posture", "motion_map": "motion", "pose": "pose"}[tool]
     return eyes.Doubt(kind=kind, t_start=start_s, t_end=end_s,
-                      note=f"{tool} {start_s:.2f}-{end_s:.2f}s")
+                      note=f"{tool} {start_s:.2f}-{end_s:.2f}s",
+                      max_frames=max(0, int(max_frames or 0)),
+                      fps=max(0.0, float(fps or 0.0)))
 
 
-def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float) -> eyes.Evidence:
-    """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。"""
-    return eyes.run(video_path, _doubt(tool, start_s, end_s))
+def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
+             max_frames: int = 0, fps: float = 0.0) -> eyes.Evidence:
+    """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。
+
+    032：`max_frames` / `fps` 为 0 时沿用工具默认；调用方按"时长 × 想要的帧率"
+    显式传值，不再被写死的 12 帧限制（FR-020）。
+    """
+    return eyes.run(video_path, _doubt(tool, start_s, end_s, max_frames, fps))
 
 
 def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: float,
@@ -266,14 +284,16 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
 
 def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                    end_s: float | None, duration_s: float, policy: ScenePolicy,
-                   lang: str = "zh", video_id: str = "") -> tuple[dict[str, Any], eyes.Evidence]:
+                   lang: str = "zh", video_id: str = "",
+                   max_frames: int = 0, fps: float = 0.0) -> tuple[dict[str, Any], eyes.Evidence]:
     """钳窗口 → 跑工具 → 组载荷。失败已写进 `payload["error"]`，不抛异常。
 
     这是 024 的"取证一次"最小单元：对话闭包与单测走同一条路径，
     避免"测试里一套、运行时另一套"。
     """
-    start, end, note = clamp_window(duration_s, start_s, end_s, policy)
-    evidence = run_tool(video_path, tool=tool, start_s=start, end_s=end)
+    start, end, note = clamp_window(duration_s, start_s, end_s, policy, tool=tool)
+    evidence = run_tool(video_path, tool=tool, start_s=start, end_s=end,
+                        max_frames=max_frames, fps=fps)
     payload = evidence_payload(
         evidence, video_id=video_id, duration_s=duration_s,
         requested=(start_s, end_s), window=(start, end), policy=policy,

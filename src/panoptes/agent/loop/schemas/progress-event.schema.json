@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/progress-event.schema.json",
+  "title": "InvestigationProgressEvent",
+  "description": "可订阅的作业进度事件（FR-054）。最小集就是五个字段：当前步骤 step、原语 op、已用预算 budget_used、覆盖增量 coverage_delta、时间 ts。订阅方仅凭这些字段就能画出“它现在在做什么、花了多少、看进了哪一段”，无需拉全量状态。A subscribable job-progress event (FR-054).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["investigation_id", "seq", "step", "op", "budget_used", "coverage_delta", "ts"],
+  "properties": {
+    "investigation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^inv_[A-Za-z0-9_-]+$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "同一勘查内单调递增的事件序号（断线重连的游标；重放按 seq 去重）"
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "当前步骤号，对应 state.steps[].step_seq"
+    },
+    "op": {
+      "type": ["string", "null"],
+      "enum": [
+        "catalog",
+        "skim",
+        "scan",
+        "focus",
+        "track",
+        "measure",
+        "read_text",
+        "search_speech",
+        "revisit",
+        "ascend",
+        "review",
+        "answer",
+        null
+      ],
+      "description": "本步执行的的原语（FR-016）。为 null 表示本步不是原语调用（例如 merge 记账、check 判定、状态迁移）"
+    },
+    "budget_used": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens", "wall_s", "cpu_s", "frames"],
+      "description": "已用预算的四维累计值（FR-044）。必须与 state.budget.dims[*].used 一致（不变量 I3）",
+      "properties": {
+        "tokens": { "type": "integer", "minimum": 0 },
+        "wall_s": { "type": "number", "minimum": 0 },
+        "cpu_s": { "type": "number", "minimum": 0 },
+        "frames": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "coverage_delta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspected", "indexed", "failed"],
+      "description": "本步造成的覆盖增量（秒区间）。订阅方累加后必须能重建出全片四分区（FR-038）",
+      "properties": {
+        "inspected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "precision"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "precision": { "enum": ["coarse", "fine", "frame"] }
+            }
+          }
+        },
+        "indexed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "source"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "source": { "enum": ["catalog", "subtitles", "segments", "retrieval", "speech"] }
+            }
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "reason_code"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "reason_code": {
+                "enum": [
+                  "timeout",
+                  "unavailable",
+                  "model_error",
+                  "tool_denied",
+                  "too_large",
+                  "budget_exhausted",
+                  "index_stale"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "ts": {
+      "type": "string",
+      "minLength": 1,
+      "description": "事件时间（ISO-8601 UTC，Z 结尾）"
+    },
+    "phase": {
+      "enum": ["decide", "execute", "merge", "check", "answer"],
+      "description": "可选：本步属于五个转移中的哪一个。用于把进度画成“决定—执行—并入—判定—作答”的五段，而不是一串无结构的步骤"
+    },
+    "status": {
+      "enum": [
+        "created",
+        "running",
+        "awaiting_extension",
+        "verifying",
+        "answered",
+        "failed",
+        "terminated",
+        "cancelled"
+      ],
+      "description": "可选：本事件发生后的作业状态。状态迁移事件必须带（FR-053/057）"
+    },
+    "decision": {
+      "enum": ["accepted", "rejected", "rollback"],
+      "description": "可选：本步被接受 / 被拒绝（FR-013 的 already_looked、白名单外等）/ 被回滚（FR-061）。被拒绝与回滚都不得静默"
+    },
+    "rejection_code": {
+      "enum": [
+        "already_looked",
+        "tool_not_allowed",
+        "span_out_of_scope",
+        "budget_exhausted",
+        "extension_locked",
+        "premise_false",
+        "invariant_violated"
+      ],
+      "description": "decision=rejected 或 rollback 时必填（FR-013/061）；用户可见文案由 i18n 键 rejection.<code> 生成，保证中英双全"
+    },
+    "coverage_after": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["duration_s", "accounted_s"],
+      "description": "可选：本步之后的覆盖平账数。带它，订阅方不必重算就能发现账本漏了时间（不变量 I1）",
+      "properties": {
+        "duration_s": { "type": "number", "minimum": 0 },
+        "accounted_s": { "type": "number", "minimum": 0 },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["inspected", "indexed", "unknown", "failed"],
+          "description": "四分区各自的段数（体积小，便于界面直接展示“已看 N 段 / 未看 M 段”）",
+          "properties": {
+            "inspected": { "type": "integer", "minimum": 0 },
+            "indexed": { "type": "integer", "minimum": 0 },
+            "unknown": { "type": "integer", "minimum": 0 },
+            "failed": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "note_zh": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "平台生成的中文说明；与 note_en 成对出现（FR-064）"
+    },
+    "note_en": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "平台生成的英文说明；与 note_zh 成对出现（FR-064）"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "decision": { "enum": ["rejected", "rollback"] } },
+        "required": ["decision"]
+      },
+      "then": { "required": ["rejection_code"] }
+    },
+    {
+      "if": { "required": ["note_zh"] },
+      "then": { "required": ["note_en"] },
+      "else": { "not": { "required": ["note_en"] } }
+    }
+  ]
+}

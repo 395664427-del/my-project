@@ -269,15 +269,18 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "motion_map (where motion happens; zero model calls), posture (bbox-geometry "
             "fall heuristic; NOT keypoints). Use it when the question is about what happened at a "
             "specific second, a fast action, a small detail, or 'look closer'. Call it again "
-            "with another tool only if the first look was inconclusive (max 3 calls per turn). "
-            "Args: tool, start_s, end_s, question."
+            "with another tool only if the first look was inconclusive. Args: tool, start_s, "
+            "end_s, question, max_frames (default from config; capped), fps (explicit rate; "
+            "wins over max_frames). scan may cover the WHOLE video (window caps do not apply)."
         ),
         boundary=(
             "Read-only and scoped to tenant_id + user_id; the model cannot pass a path or "
             "another user's video. Observes only the requested window (coverage=window_only) "
             "and never turns one window into a whole-video conclusion. Not available without "
-            "an attached owned video or a vision-capable model profile. At most 3 calls per "
-            "turn and 12 frames per call; further calls return budget_exceeded."
+            "an attached owned video or a vision-capable model profile. Evidence calls are "
+            "governed by a visible budget (defaults from PANOPTES_AGENT_MAX_EVIDENCE_CALLS / "
+            "PANOPTES_AGENT_EVIDENCE_FRAMES); when it runs out the call returns budget_exceeded "
+            "together with the remaining budget, so plan before spending."
         ),
         cost=MODEL,
         stage="P5",

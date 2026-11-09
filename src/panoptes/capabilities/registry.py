@@ -87,7 +87,7 @@ class CapabilityDescriptor(BaseModel):
 
     capability_id: str = Field(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
     kind: Literal["llm", "vlm", "embedding", "detector", "tracker", "cv",
-                  "retrieval", "ocr", "asr", "sensor", "action"]
+                  "retrieval", "ocr", "asr", "sensor", "action", "agent"]
     display_name: LocalizedText
     modalities: CapabilityModalities
     tasks: list[str] = Field(min_length=1)
@@ -385,6 +385,37 @@ def build_registry(settings: PlatformSettings, *, model: ModelSnapshot | None = 
         version="superpod.focus@1.0.0",
         health="ready" if (model.configured and model.vision and model.vision_ok) else "unavailable",
         fallback=["superpod.scan.segment"],
+        license="internal",
+    ))
+    # 032 勘查循环：能力对用户的价值不是"多一个工具"，而是"能自主决定看哪里，
+    # 并且说清没看哪里"。所以 constraints 里写死亡线：它是观察级结论，不替代事件定性。
+    investigation_on = bool(getattr(settings, "investigation_enabled", False))
+    vision_on = bool(model.configured and model.vision and model.vision_ok)
+    descriptors.append(CapabilityDescriptor(
+        capability_id="agent.investigation.loop",
+        kind="agent",
+        display_name=_localized(
+            "勘查循环（模型决定看哪里 / 未看必须披露）",
+            "Investigation loop (model-chosen attention; unwatched ranges disclosed)",
+        ),
+        modalities=CapabilityModalities(
+            input=["video", "frames", "text"], output=["claims", "evidence", "coverage"]),
+        tasks=["investigate", "open_exploration", "followup_reuse", "self_correction"],
+        deployment=["central", "edge"],
+        resources={"gpu": False, "cpu_cores": 4, "memory_mb": 4096},
+        cost=CapabilityCost(kind="token", unit="investigation", estimate=0.0),
+        latency=CapabilityLatency(p50_ms=120000.0, p95_ms=300000.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "观察级结论：不替代事件定性，也不等于召回率；未看与取证失败的区间必须随答案披露",
+                "Observation-level: not an event determination and not a recall claim; "
+                "unwatched and failed ranges must ship with the answer",
+            )),
+        version="investigation.loop@1",
+        health=("ready" if investigation_on and vision_on
+                else "degraded" if investigation_on else "unavailable"),
+        fallback=["vision.vqa.assistant"] if vision_on else [],
         license="internal",
     ))
     return CapabilityRegistry(descriptors, model=model)

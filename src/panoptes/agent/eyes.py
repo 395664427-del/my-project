@@ -36,6 +36,10 @@ class Doubt:
     t_end: float = 0.0
     bbox: tuple[int, int, int, int] | None = None
     note: str = ""
+    #: 032：帧数不再由调用点写死 12。0 = 用工具默认；调用方按"时长 × fps"算。
+    max_frames: int = 0
+    #: 显式帧率（>0 时优先于按帧数反推）；用于"我就要 8fps 看这 3 秒"。
+    fps: float = 0.0
 
 
 @dataclass
@@ -81,7 +85,8 @@ def _video_meta(path: Path) -> tuple[int, int, float]:
         cap.release()
 
 
-def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12) -> Evidence:
+def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
+              fps: float = 0.0) -> Evidence:
     """粗看：区间内均匀取样，先找"大概在哪"；不做结论，只给帧与时间戳。"""
     from ..media import frames as frames_mod
 
@@ -103,7 +108,7 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12) -> Evide
         t0, t1 = 0.0, duration
     span = max(0.4, t1 - t0)
     # 均匀取样：帧率按"帧数 / 区间"算，但不低于 0.5fps（长视频只取概览）。
-    fps = max(0.5, min(4.0, float(max_frames) / span))
+    fps = float(fps) if float(fps or 0) > 0 else max(0.5, min(4.0, float(max_frames) / span))
     try:
         extracted = frames_mod.extract(path, t0, span, fps=fps, width=640,
                                        dedup=False, max_frames=max_frames)
@@ -116,7 +121,8 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12) -> Evide
                           "coverage_note": "均匀取样，不代表没有漏掉短事件"})
 
 
-def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12) -> Evidence:
+def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
+              fps: float = 0.0) -> Evidence:
     """裁切 + 放大 + 连续帧：回答"这块到底是啥"。"""
     path = Path(str(video))
     w, h, _fps = _video_meta(path)
@@ -133,14 +139,16 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12) -> Evide
                          t_start=float(doubt.t_start), t_end=float(doubt.t_end),
                          area_ratio=(bw * bh) / float(max(1, w * h)), reason="doubt")
     frames, stamps, scale = extract_focus_frames(
-        path, region, frame_w=w, frame_h=h, fps=6.0, max_frames=max_frames)
+        path, region, frame_w=w, frame_h=h,
+        fps=float(fps) if float(fps or 0) > 0 else 6.0, max_frames=max_frames)
     return Evidence(tool="zoom", frames_b64=frames, timestamps=stamps, note=note,
                     meta={"scale": scale, "region": [x, y, bw, bh],
                           "t0": stamps[0] if stamps else None,
                           "t1": stamps[-1] if stamps else None})
 
 
-def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12) -> Evidence:
+def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
+                      fps: float = 0.0) -> Evidence:
     """短区间高帧率连续帧：回答"那一瞬间到底发生了什么"。"""
     from ..media import frames as frames_mod
 
@@ -150,7 +158,7 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12) 
         return Evidence(tool="dense_frames", unavailable="视频无法解码")
     t0 = max(0.0, float(doubt.t_start))
     span = max(0.4, float(doubt.t_end) - t0)
-    fps = min(12.0, max(4.0, max_frames / span))
+    fps = float(fps) if float(fps or 0) > 0 else min(12.0, max(4.0, max_frames / span))
     try:
         extracted = frames_mod.extract(path, t0, span, fps=fps, width=640,
                                        dedup=False, max_frames=max_frames)
@@ -332,8 +340,19 @@ def run(video: str | Path, doubt: Doubt) -> Evidence:
     fn = TOOLS.get(name)
     if fn is None:
         return Evidence(tool=name, unavailable=f"未注册的工具 {name}")
+    wanted: dict[str, float] = {}
+    if int(getattr(doubt, "max_frames", 0) or 0) > 0:
+        wanted["max_frames"] = int(doubt.max_frames)
+    if float(getattr(doubt, "fps", 0.0) or 0.0) > 0:
+        wanted["fps"] = float(doubt.fps)
+    # 只有工具真的接受这两个参数时才传（motion_map/posture 签名不同）。
+    import inspect
+
+    params = inspect.signature(fn).parameters
+    accepts_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values())
+    kwargs = {k: v for k, v in wanted.items() if accepts_kwargs or k in params}
     try:
-        return fn(video, doubt)
+        return fn(video, doubt, **kwargs)
     except Exception as exc:  # noqa: BLE001 - 工具失败不得打断分析
         return Evidence(tool=name, unavailable=f"{type(exc).__name__}: {str(exc)[:120]}")
 

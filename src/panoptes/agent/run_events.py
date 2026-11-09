@@ -20,6 +20,12 @@ EVENT_TYPES = {
     "node.started", "node.finished", "node.degraded", "node.skipped",
     "deviation", "flow.finished", "claim.ceiling_rejected",
     "eval.started", "eval.sample.finished", "eval.finished",
+    # 032 勘查循环：受理 / 逐步 / 预算 / 复核 / 覆盖 / 收口 / 回滚 / 恢复
+    "investigation_started", "investigation_step_completed",
+    "investigation_budget_warning", "investigation_budget_extended",
+    "investigation_verified", "investigation_coverage_updated",
+    "investigation_answer_ready", "investigation_terminated",
+    "investigation_rolled_back", "investigation_resumed",
 }
 NULL_ROUND_TYPES = {
     "run_accepted", "waiting_index", "confirmation_required", "run_confirmed",
@@ -50,6 +56,13 @@ SAFE_PAYLOAD_KEYS = {
     "degraded", "degradations", "eval_id", "sample_id", "metrics", "unverified",
     "gt_status", "patch", "ops", "version", "proposed_version", "stage",
     "result", "severity", "issues", "count", "total", "passed",
+    # 032 勘查循环的载荷键。**不登记即被 `_safe_payload` 静默丢弃**，
+    # 新增字段必须先加到这里，否则轨迹与前端都看不到。
+    "investigation_id", "job_id", "op", "step_index", "budget_used", "budget_total",
+    "budget_left", "coverage_delta", "role", "prompt_version", "invariant",
+    "violated", "retry_index", "snapshot_id", "extension_reason", "ack_estimate",
+    "gaps_count", "corrections_count", "findings_count", "degraded_tools",
+    "is_projection", "free_signal_passed", "review_verdict", "coverage_partition",
 }
 
 

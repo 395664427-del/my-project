@@ -1,0 +1,1283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/answer.schema.json",
+  "title": "InvestigationAnswer",
+  "description": "T5 作答的输出：结论 + 证据 + 缺口 + 改判 + 覆盖快照（FR-028/029/039/072）。“无证据 → 无效”用 minItems 与条件分支双闸门落实：claims 至少一条（空答案本身就是拒绝执行的产物），每条 claim 至少一个完整证据指针。注意与 state 的差别：state 里允许 status=confirmed 但尚未复核（复核在判定之后才发生），answer 里的 confirmed 必须已经 supported —— 这是 FR-050“不支持的结论不得进入正文”的机械闸门。The output of the answer transition (FR-028/029/039/072).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "investigation_id",
+    "answer_version",
+    "role_id",
+    "prompt_version",
+    "claims",
+    "gaps",
+    "corrections",
+    "coverage",
+    "limitations_zh",
+    "limitations_en",
+    "budget_summary"
+  ],
+  "properties": {
+    "investigation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^inv_[A-Za-z0-9_-]+$"
+    },
+    "answer_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "同一勘查可多次作答（追问、复核后重出、改判后重出）；只增不改"
+    },
+    "role_id": {
+      "enum": [
+        "investigator",
+        "verifier",
+        "examiner"
+      ],
+      "description": "FR-006：勘查结果必须携带角色标识与身份提示版本，缺任一项不得落库"
+    },
+    "prompt_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "description": "结论（FR-028/029）。空数组代表“什么都没说”，不是合法答案；连“未发现异常”也必须落成一条 kind=no_anomaly 的结论并引用扫描观测",
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "description": "未覆盖区间（FR-039）：必须等于 coverage.unknown ∪ coverage.failed。允许合并相邻区间以控制体积（并集不变），不允许丢弃。集合相等属跨字段约束，由 assert_invariants 的 I6 兜底",
+      "items": {
+        "$ref": "#/$defs/gap"
+      }
+    },
+    "gaps_total_s": {
+      "type": "number",
+      "minimum": 0,
+      "description": "可选：gaps 合并后的秒数合计，便于断言 I6 与界面直接展示"
+    },
+    "corrections": {
+      "type": "array",
+      "description": "改判记录（FR-032/072）：必须可枚举、带依据。没有改判时为空数组（不是缺字段）",
+      "items": {
+        "$ref": "#/$defs/correction"
+      }
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    },
+    "limitations_zh": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "description": "已知局限（中文）。含“因预算收尾”“未建档”“未复核”“仅索引未看画面”等（FR-048/067/051）"
+    },
+    "limitations_en": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "description": "已知局限（英文）。与 limitations_zh 同批必需（FR-064）"
+    },
+    "budget_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preset",
+        "used",
+        "ratio",
+        "expansions",
+        "stopped_by_budget"
+      ],
+      "description": "每步成本可汇总（FR-072、SC-008）：扩张必须带理由与批准来源",
+      "properties": {
+        "preset": {
+          "enum": [
+            "fast",
+            "standard",
+            "thorough",
+            "unlimited"
+          ]
+        },
+        "used": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tokens",
+            "wall_s",
+            "cpu_s",
+            "frames"
+          ],
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "wall_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "cpu_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "ratio": {
+          "type": "number",
+          "minimum": 0
+        },
+        "expansions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expansion_id",
+              "why_zh",
+              "why_en",
+              "delta",
+              "approval_source",
+              "status",
+              "at"
+            ],
+            "properties": {
+              "expansion_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "why_zh": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "why_en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "delta": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tokens",
+                  "wall_s",
+                  "cpu_s",
+                  "frames"
+                ],
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "wall_s": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "cpu_s": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frames": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "approval_source": {
+                "enum": [
+                  "policy",
+                  "user",
+                  "denied"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "approved",
+                  "denied",
+                  "pending"
+                ]
+              },
+              "at": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "stopped_by_budget": {
+          "type": "boolean",
+          "description": "true 时 limitations_zh/limitations_en 必须写明“因预算收尾”（FR-048、SC-015）"
+        }
+      }
+    },
+    "degradations": {
+      "type": "array",
+      "description": "本次降级（FR-067）：无视觉档案 / 未建档 / 能力缺失等，必须如实说明而不是假装完成",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message_zh",
+          "message_en"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "no_vision_profile",
+              "catalog_missing",
+              "budget_stopped",
+              "quota_capped",
+              "index_stale",
+              "tool_unavailable",
+              "model_unavailable"
+            ]
+          },
+          "message_zh": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "message_en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "declared",
+        "est_tokens",
+        "dropped"
+      ],
+      "description": "FR-015：状态超出视图容量时按固定规则投影，并必须在回答中声明“这是投影视图”",
+      "properties": {
+        "declared": {
+          "const": true
+        },
+        "est_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dropped": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "findings",
+            "observations",
+            "visited",
+            "falsified",
+            "steps"
+          ],
+          "properties": {
+            "findings": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "observations": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "visited": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "falsified": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "note_zh": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "note_en": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "convert_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "card_id",
+        "suggested_pack",
+        "estimated_wall_s",
+        "estimated_cost",
+        "requires_confirmation",
+        "reason_zh",
+        "reason_en"
+      ],
+      "description": "FR-071：勘查不得自动提交正式 P0–P6 分析。存在“已确认/疑似”结论时必须给出这张可确认的转接卡片；requires_confirmation 恒为 true，提交必须由用户显式确认，两次花费分开记账",
+      "properties": {
+        "card_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suggested_pack": {
+          "type": "string",
+          "minLength": 1
+        },
+        "estimated_wall_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "estimated_cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tokens",
+            "wall_s",
+            "cpu_s",
+            "frames"
+          ],
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "wall_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "cpu_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "requires_confirmation": {
+          "const": true,
+          "description": "恒为 true：卡片永不自动提交（FR-071）"
+        },
+        "reason_zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "reason_en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "FR-039：只要“未看”或“取证失败”非空，就必须给出缺口清单",
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "unknown": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          },
+          {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "failed": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "gaps": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "description": "FR-040：no_anomaly 只有在“未看”与“取证失败”同时为空时才允许",
+      "if": {
+        "properties": {
+          "claims": {
+            "contains": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "no_anomaly"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "claims"
+        ]
+      },
+      "then": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "unknown": {
+                "maxItems": 0
+              },
+              "failed": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "FR-071：出现“已确认”或“疑似”结论时必须给出转接卡片（且仍需用户确认才提交）",
+      "if": {
+        "properties": {
+          "claims": {
+            "contains": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "enum": [
+                    "confirmed",
+                    "suspected"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "claims"
+        ]
+      },
+      "then": {
+        "required": [
+          "convert_card"
+        ]
+      }
+    },
+    {
+      "description": "FR-048/SC-015：因预算收尾必须在局限章节写明",
+      "if": {
+        "properties": {
+          "budget_summary": {
+            "properties": {
+              "stopped_by_budget": {
+                "const": true
+              }
+            }
+          }
+        },
+        "required": [
+          "budget_summary"
+        ]
+      },
+      "then": {
+        "properties": {
+          "limitations_zh": {
+            "minItems": 1
+          },
+          "limitations_en": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "description": "FR-064：局限说明只要有一种语言，另一种就必须同批存在",
+      "if": {
+        "properties": {
+          "limitations_zh": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "limitations_zh"
+        ]
+      },
+      "then": {
+        "properties": {
+          "limitations_en": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "description": "FR-064：反向同样成立，避免只写英文",
+      "if": {
+        "properties": {
+          "limitations_en": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "limitations_en"
+        ]
+      },
+      "then": {
+        "properties": {
+          "limitations_zh": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "pointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "t_start",
+        "t_end",
+        "observation_id",
+        "source",
+        "frame_range"
+      ],
+      "description": "证据指针（FR-041），与 evidence-pointer.schema.json 同形内联；可被报告层解析，不需要从叙事反推（FR-072）",
+      "properties": {
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "observation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^obs_[A-Za-z0-9_-]+$"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "vision",
+                "sensor",
+                "measure",
+                "ocr",
+                "speech",
+                "catalog",
+                "retrieval",
+                "artifact"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "frame_range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "time_base_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quote": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "lang"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            },
+            "lang": {
+              "enum": [
+                "zh",
+                "en"
+              ]
+            }
+          }
+        },
+        "label_zh": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "label_en": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id",
+        "kind",
+        "statement_zh",
+        "statement_en",
+        "t_start",
+        "t_end",
+        "status",
+        "evidence"
+      ],
+      "description": "一条结论（FR-028/029/041）",
+      "properties": {
+        "claim_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^fnd_[A-Za-z0-9_-]+$"
+        },
+        "kind": {
+          "enum": [
+            "conclusion",
+            "no_anomaly",
+            "premise_false",
+            "unobserved_candidate"
+          ],
+          "description": "conclusion=定性结论；no_anomaly=未发现异常（有准入条件）；premise_false=前提不成立并改写问题（FR-010）；unobserved_candidate=已索引但未看画面的候选（必须显式说明“未看画面”）"
+        },
+        "statement_zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "中文结论陈述。结论是主要用户可见产物，双语必填（宪法 IV）"
+        },
+        "statement_en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "confirmed",
+            "suspected",
+            "unreviewed"
+          ],
+          "description": "三态（FR-029）。rejected 不是结论状态；suspected 只属于结论"
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/pointer"
+          },
+          "description": "FR-028/041：证据为空即拒绝执行并回退一轮 —— 这里用 minItems 硬顶"
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "conflict": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sides",
+            "rule",
+            "resolved"
+          ],
+          "description": "FR-042：测量与视觉冲突时必须并列保留双方，不得单方采信；未解冲突只能以 suspected 出现",
+          "properties": {
+            "sides": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "side",
+                  "statement_zh",
+                  "statement_en",
+                  "evidence"
+                ],
+                "properties": {
+                  "side": {
+                    "enum": [
+                      "measurement",
+                      "vision"
+                    ]
+                  },
+                  "statement_zh": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "statement_en": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "$ref": "#/$defs/pointer"
+                    }
+                  }
+                }
+              }
+            },
+            "rule": {
+              "const": "measurement_first"
+            },
+            "resolved": {
+              "type": "boolean"
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verdict",
+            "attempts",
+            "reviewer_role_id",
+            "prompt_version",
+            "at"
+          ],
+          "description": "复核结果（FR-049–052）：独立角色、独立身份提示版本、输入只含结论与证据",
+          "properties": {
+            "verdict": {
+              "enum": [
+                "supported",
+                "unsupported",
+                "unreviewed"
+              ]
+            },
+            "attempts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "quote": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text",
+                "lang"
+              ],
+              "description": "复核所用证据的原话（US2 验收 2）",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "lang": {
+                  "enum": [
+                    "zh",
+                    "en"
+                  ]
+                }
+              }
+            },
+            "reviewer_role_id": {
+              "const": "verifier"
+            },
+            "prompt_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "evidence_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "at": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "promotable": {
+          "type": "boolean",
+          "description": "是否满足晋升为事件的三门槛（FR-034）。false 时 promotion_blockers 必须非空"
+        },
+        "promotion_blockers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "status_not_confirmed",
+              "review_unsupported",
+              "evidence_incomplete",
+              "version_missing"
+            ]
+          }
+        },
+        "merged_from": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "可选：若该结论由多条记忆经压缩合并而来，列出被合并的 finding id（FR-033 只允许重写，不允许静默截断）"
+        }
+      },
+      "allOf": [
+        {
+          "description": "FR-050：answer 里的 confirmed 必须已经复核通过 —— 未复核的“已确认”不得进入正文",
+          "if": {
+            "properties": {
+              "status": {
+                "const": "confirmed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "review"
+            ],
+            "properties": {
+              "review": {
+                "required": [
+                  "verdict"
+                ],
+                "properties": {
+                  "verdict": {
+                    "const": "supported"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "FR-051：连续两次复核未通过必须降级为 suspected，且必须写明复核未通过（局限章节）",
+          "if": {
+            "properties": {
+              "review": {
+                "properties": {
+                  "attempts": {
+                    "minimum": 2
+                  },
+                  "verdict": {
+                    "const": "unsupported"
+                  }
+                },
+                "required": [
+                  "attempts",
+                  "verdict"
+                ]
+              }
+            },
+            "required": [
+              "review"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "suspected",
+                  "unreviewed"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "FR-034：promotable=false 必须给出具体阻塞项，不得静默不晋升",
+          "if": {
+            "properties": {
+              "promotable": {
+                "const": false
+              }
+            },
+            "required": [
+              "promotable"
+            ]
+          },
+          "then": {
+            "properties": {
+              "promotion_blockers": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "promotion_blockers"
+            ]
+          }
+        }
+      ]
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "t_start",
+        "t_end"
+      ],
+      "description": "一个未覆盖区间（FR-039）。kind=unknown 表示什么都没做；kind=failed 表示试过但失败",
+      "properties": {
+        "kind": {
+          "enum": [
+            "unknown",
+            "failed"
+          ]
+        },
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reason_code": {
+          "enum": [
+            "timeout",
+            "unavailable",
+            "model_error",
+            "tool_denied",
+            "too_large",
+            "budget_exhausted",
+            "index_stale"
+          ],
+          "description": "kind=failed 时必填（FR-043）"
+        },
+        "reason_zh": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "由 reason_code 经 i18n 生成的中文说明；与 reason_en 成对（FR-064）"
+        },
+        "reason_en": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "allOf": [
+        {
+          "description": "FR-043 / FR-064：取证失败必须带原因，且中文与英文说明都必须给出（文案由 reason_code 经 i18n 表生成，不由模型写）",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason_code",
+              "reason_zh",
+              "reason_en"
+            ]
+          }
+        },
+        {
+          "description": "FR-064：失败原因的双语成对出现",
+          "if": {
+            "required": [
+              "reason_zh"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason_en"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "reason_en"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "correction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "correction_id",
+        "at",
+        "from_claim_ids",
+        "to_claim_id",
+        "reason_zh",
+        "reason_en",
+        "basis_evidence"
+      ],
+      "description": "一次改判（US1 验收 4、FR-072）：必须说明推翻了什么、改成什么、凭什么",
+      "properties": {
+        "correction_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_claim_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "被推翻的结论"
+        },
+        "to_claim_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "改判后的结论"
+        },
+        "reason_zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "reason_en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "basis_evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/pointer"
+          },
+          "description": "改判依据（必须可追溯，不得只有理由没有证据）"
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duration_s",
+        "accounted_s",
+        "inspected",
+        "indexed",
+        "unknown",
+        "failed"
+      ],
+      "description": "覆盖快照（FR-038/072）：报告层直接读这张快照，不得反推",
+      "properties": {
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "accounted_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "inspected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "t_start",
+              "t_end",
+              "precision"
+            ],
+            "properties": {
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "precision": {
+                "enum": [
+                  "coarse",
+                  "fine",
+                  "frame"
+                ]
+              },
+              "fps": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 60
+              }
+            }
+          }
+        },
+        "indexed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "t_start",
+              "t_end",
+              "source"
+            ],
+            "properties": {
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "source": {
+                "enum": [
+                  "catalog",
+                  "subtitles",
+                  "segments",
+                  "retrieval",
+                  "speech"
+                ]
+              }
+            }
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "t_start",
+              "t_end"
+            ],
+            "properties": {
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "t_start",
+              "t_end",
+              "reason_code"
+            ],
+            "properties": {
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "reason_code": {
+                "enum": [
+                  "timeout",
+                  "unavailable",
+                  "model_error",
+                  "tool_denied",
+                  "too_large",
+                  "budget_exhausted",
+                  "index_stale"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

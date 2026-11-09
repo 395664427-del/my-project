@@ -601,13 +601,25 @@ def mount_agent_api(
                                 break
                     except Exception:  # noqa: BLE001 - 绑定失败不阻塞取证
                         pass
+                # 032 / FR-036：追问必须能承接上文。这里此前固定传 None，
+                # 导致每一轮都"失忆"——3 次预算无法跨轮规划，追问等于重开。
+                # 只取当前消息之前的纯文本，任务事实仍由 task_facts 单独注入。
+                from ..agent.assistant import conversation_history
+                from ..agent.memory import compact_history
+
+                try:
+                    prior = compact_history(conversation_history(
+                        db, conversation_id,
+                        before_id=str(user_msg.get("id") or "")))
+                except Exception:  # noqa: BLE001 - 历史读取失败不阻塞取证
+                    prior = []
                 return agent_runtime_mod.answer_with_fallback(
                     runtime, db, settings, box,
                     user_id=p.user_id, tenant_id=p.tenant_id,
                     profile_id=str(body.get("model_profile_id") or ""),
                     lang=lang, context=ctx,
                     conversation_id=conversation_id, text=text,
-                    history=None, task_facts="")
+                    history=prior, task_facts="")
 
         try:
             result = await run_in_threadpool(

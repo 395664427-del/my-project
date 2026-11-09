@@ -21,6 +21,9 @@ from .i18n.langdetect import report_language
 
 EXIT_USAGE = 1
 EXIT_BENCH_GATE = 9
+#: 能力已声明但内核尚未就绪（032 Phase 2B 之前）。与“用法错误”区分，
+#: 便于 CI 与运维判断是参数写错还是功能没到。
+EXIT_NOT_READY = 3
 
 
 def _localized(text: str, lang: str) -> str:
@@ -367,6 +370,23 @@ def _build_parser() -> argparse.ArgumentParser:
     bgen.add_argument("--out", default="")
     bgen.add_argument("--meta", default="")
 
+    # 032 勘查循环：一次可恢复的取证作业（不是一次性的抽帧问答）。
+    inv = sub.add_parser(
+        "investigate", help="032 勘查循环：模型自主决定看哪里，产出带证据与缺口的答案")
+    inv.add_argument("--video", required=True, help="视频 id 或本地路径")
+    inv.add_argument("--question", required=True, help="问题原话（开放式问法即可）")
+    inv.add_argument("--preset", default="standard",
+                     choices=["fast", "standard", "thorough", "unlimited"],
+                     help="预算预设；unlimited 需要显式 --ack-estimate")
+    inv.add_argument("--ack-estimate", action="store_true",
+                     help="选择 unlimited 时确认已知悉预估消耗与剩余额度")
+    inv.add_argument("--print-state", action="store_true",
+                     help="每步打印状态快照（调试与 quickstart 验收用）")
+    inv.add_argument("--trace-json", default="", help="轨迹落盘路径（jsonl）")
+    inv.add_argument("--ports", default="auto", choices=["auto", "null"],
+                     help="null = 五个端口全桩，用于验证循环本身")
+    inv.add_argument("--max-steps", type=int, default=0, help="调试用软上限；0 = 不额外限制")
+
     return p
 
 
@@ -400,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_capabilities(args)
     if args.cmd == "boundary":
         return _cmd_boundary(args)
+    if args.cmd == "investigate":
+        return _cmd_investigate(args)
     return EXIT_USAGE
 
 
@@ -1731,6 +1753,40 @@ def _cmd_boundary(args) -> int:
     if getattr(args, "meta", ""):
         cmd += ["--meta", args.meta]
     return subprocess.call(cmd, cwd=str(repo))
+
+
+def _cmd_investigate(args) -> int:
+    """032 勘查循环入口。
+
+    Phase 2B 之前，运行时内核（`agent/loop/transitions.py` 等）尚未落地，这里
+    **明确报"未就绪"并给出缺什么**，而不是偷偷回退到旧的一次性抽帧问答——
+    宪法 IX 要求"指不出具体缺失时不得拒绝"，反过来也要求"缺什么就说什么"。
+    """
+    from .agent.loop import PHASE
+
+    try:
+        from .agent.loop.cli_bridge import run_investigation  # 由 Phase 2B 的 T032 提供
+    except ImportError:
+        print(
+            "勘查内核尚未就绪（当前阶段 %s）：缺少 agent/loop/cli_bridge.py。\n"
+            "已就位的是：契约（loop/schema.py）、包骨架与预算配置。\n"
+            "下一步：T018–T032（状态 / 五转移 / 不变量 / 投影）。\n"
+            "Investigation kernel not ready (phase %s): missing agent/loop/cli_bridge.py."
+            % (PHASE, PHASE),
+            file=sys.stderr,
+        )
+        return EXIT_NOT_READY
+
+    return int(run_investigation(
+        video=args.video,
+        question=args.question,
+        preset=args.preset,
+        ack_estimate=bool(args.ack_estimate),
+        print_state=bool(args.print_state),
+        trace_json=args.trace_json,
+        ports=args.ports,
+        max_steps=int(args.max_steps or 0),
+    ))
 
 
 if __name__ == "__main__":  # pragma: no cover

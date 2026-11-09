@@ -95,7 +95,7 @@
       "properties": {
         "capability_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"},
         "display_name": {"$ref": "#/$defs/localized"},
-        "kind": {"enum": ["llm", "vlm", "embedding", "detector", "tracker", "cv", "retrieval", "ocr", "asr", "sensor", "action"]},
+        "kind": {"enum": ["llm", "vlm", "embedding", "detector", "tracker", "cv", "retrieval", "ocr", "asr", "sensor", "action", "agent"]},
         "modalities": {
           "type": "object",
           "additionalProperties": false,

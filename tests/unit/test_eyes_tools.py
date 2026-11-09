@@ -39,8 +39,10 @@ def _resolved(**overrides):
     return SimpleNamespace(**values)
 
 
-def _scope(tmp_path, *, video_id: str = "v1"):
-    settings = SimpleNamespace(var_dir=str(tmp_path), agent_timeout_s=40)
+def _scope(tmp_path, *, video_id: str = "v1", **settings_overrides):
+    values = {"var_dir": str(tmp_path), "agent_timeout_s": 40}
+    values.update(settings_overrides)
+    settings = SimpleNamespace(**values)
     return agent_runtime._Scope(
         db=object(), settings=settings, tenant_id="t", user_id="u", lang="zh",
         context={"video_ids": [video_id]} if video_id else {}, conversation_id="c",
@@ -144,7 +146,10 @@ def test_eyes_tool_is_declared_read_only_and_role_bound() -> None:
     assert spec.write is False
     assert "inspect_video_window" in ROLE_TOOLS["assistant"]
     assert "window_only" in spec.boundary
-    assert "3 calls" in spec.boundary
+    # 032：次数不再写死，改为"可见预算 + 配置项"，所以断言的是机制而非数字。
+    assert "budget" in spec.boundary
+    assert "PANOPTES_AGENT_MAX_EVIDENCE_CALLS" in spec.boundary
+    assert "max 3 calls" not in spec.description
 
 
 def test_tool_is_not_registered_without_video_context(video_env) -> None:
@@ -171,13 +176,18 @@ def test_tool_runs_motion_map_through_the_real_eyes_path(video_env) -> None:
 
 
 def test_fourth_evidence_call_is_rejected_without_decoding(video_env) -> None:
+    # 032：取证次数由软预算决定（默认 12）。这里显式降到 3，测的是"上限真的会拦"，
+    # 而不是某个写死的数字。
     tools = agent_runtime._make_tools(
-        _scope(video_env), "run-d", resolved=_resolved(), model="vision-model")
+        _scope(video_env, agent_max_evidence_calls=3), "run-d",
+        resolved=_resolved(), model="vision-model")
     for _ in range(3):
         assert "error" not in _invoke(tools, tool="motion_map", start_s=0, end_s=1)
     blocked = _invoke(tools, tool="motion_map", start_s=0, end_s=1)
     assert blocked["error"] == "budget_exceeded"
-    assert blocked["calls"] == 3
+    assert blocked["calls"] == 3 and blocked["limit"] == 3
+    # 拒绝时必须带剩余预算，让模型知道"没得看了"而不是"出错了"。
+    assert blocked["budget"]["dims"]["calls"]["remaining"] == 0
 
 
 def test_prompt_tells_the_model_to_look_before_answering() -> None:

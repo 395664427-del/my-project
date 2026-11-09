@@ -317,6 +317,51 @@ class PlatformSettings:
     agent_segment_max_s: float = field(default_factory=lambda: max(5.0, _env_float(
         "PANOPTES_AGENT_SEGMENT_MAX_S", 120.0)))
 
+    #: 单窗帧数（012 的死旋钮修复）：既往 `reasoning/budget.py` 读它但此处没有定义，
+    #: 导致永远取常量 10、运维无法调。补齐后与 `agent_reasoning_max_frames` 一起生效。
+    agent_reasoning_frames_per_window: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_REASONING_FRAMES_PER_WINDOW", 10)))
+
+    # -- 032 勘查循环（AnalystLoop）--
+    #: 总开关。关闭时 `/api/agent/chat` 保持既有路径，勘查端点返回 503 与原因。
+    investigation_enabled: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_INVESTIGATION_ENABLED", True))
+    #: 未建档时的时长分流阈值（秒）：不超过直接视觉勘查，超过先建档（FR-069）。
+    investigation_index_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_INVESTIGATION_INDEX_THRESHOLD_S", 300.0)))
+    #: 单轮取证次数上限。取代硬编码的 3（`agent_runtime.py:277`），可配置且可被用户覆盖。
+    agent_max_evidence_calls: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_MAX_EVIDENCE_CALLS", 12)))
+    #: 单次取证的默认帧数（`eyes.py` 既往硬编码 12）。工具可逐次覆盖。
+    agent_evidence_frames: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_EVIDENCE_FRAMES", 12)))
+    #: 单次取证允许模型申请的最大帧数。这是**载荷与成本**的物理上限（网关 >7MB 会写超时），
+    #: 不是"不许看更多"的产品判断——要看更多就多发几次。
+    agent_evidence_frames_max: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_EVIDENCE_FRAMES_MAX", 48)))
+    #: 三档预算预设的 token 额度：fast=快 / standard=标准 / thorough=彻底（FR-045）。
+    investigation_budget_tokens: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_INVESTIGATION_BUDGET_TOKENS",
+        "fast=120000,standard=220000,thorough=420000").strip())
+    #: 三档共享的其余预算轴默认值（墙钟秒 / 本地算力秒 / 帧数）。
+    investigation_budget_wall_s: float = field(default_factory=lambda: max(1.0, _env_float(
+        "PANOPTES_INVESTIGATION_BUDGET_WALL_S", 600.0)))
+    investigation_budget_cpu_s: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_INVESTIGATION_BUDGET_CPU_S", 300.0)))
+    investigation_budget_frames: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_INVESTIGATION_BUDGET_FRAMES", 400)))
+    #: 进入提示词的视图投影 token 上限；超限按"结论 > 近因观测 > 覆盖摘要"压缩（FR-015）。
+    investigation_projection_max_tokens: int = field(default_factory=lambda: max(256, _env_int(
+        "PANOPTES_INVESTIGATION_PROJECTION_MAX_TOKENS", 6000)))
+    #: 软预算触顶比例：到此必须二选一（收尾 / 申请扩张），默认 0.8（FR-046）。
+    investigation_budget_warn_ratio: float = field(default_factory=lambda: min(0.95, max(0.5, _env_float(
+        "PANOPTES_INVESTIGATION_BUDGET_WARN_RATIO", 0.8))))
+    #: 单次勘查最多进入正文的结论数 / 最多复核数（FR-049）。
+    investigation_max_findings: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_INVESTIGATION_MAX_FINDINGS", 3)))
+    investigation_max_reviews: int = field(default_factory=lambda: max(0, _env_int(
+        "PANOPTES_INVESTIGATION_MAX_REVIEWS", 5)))
+
     # -- 引导管理员 --
     #: 用户名/口令默认值**仅用于本机首次引导**；生产部署必须用环境变量覆盖。
     #: 库中已存在该用户后，这两个值不再有任何作用（不会重置口令）。

@@ -40,7 +40,19 @@ from .harness.specs import ROLE_TOOLS, TOOL_SPECS as TOOL_CATALOG
 
 #: 兼容既有导入：对外仍暴露 `TOOL_SPECS` 的"名称 → 描述"映射；边界/成本/档位
 #: 等完整规格在 `harness.specs.TOOL_SPECS`，由 harness 的统一装配使用。
-TOOL_SPECS: dict[str, str] = {name: spec.description for name, spec in TOOL_CATALOG.items()}
+def _wire_description(spec) -> str:
+    """工具在**线上**的完整描述 = 能做什么 + **不能做什么**。
+
+    032 修的一处漂移：`boundary` 一直被校验、也出现在 `/api/agent/status`，
+    却没有进模型看到的工具卡（`agent_runtime.py` 先前只投影 `description`）。
+    宪法 II 要求"工具必须说明它不能做什么"——只在文档里合规不算合规。
+    """
+    text = spec.description.strip()
+    boundary = (spec.boundary or "").strip()
+    return f"{text}\nLimits: {boundary}" if boundary else text
+
+
+TOOL_SPECS: dict[str, str] = {name: _wire_description(spec) for name, spec in TOOL_CATALOG.items()}
 
 #: 助手系统提示词版本（宪法 VI：提示词必须带版本号，且报告/运行记录可引用）。
 #: 改动规则 11–13 或取证计划块时必须递增，并进 `run.versions.assistant_prompt`。
@@ -238,6 +250,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     # 注册条件：有视觉档案 + 会话里附了一段属于当前用户的视频。
     # 场景缓存来自 scene_guard（同一条视频只探一次）；没探过就保守档，不推断场景。
     from . import eyes, eyes_tools, scene_guard
+    from .loop import governor
 
     eyes_video: dict[str, Any] | None = None
     eyes_policy = None
@@ -263,7 +276,9 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         except Exception:
             domain = "unknown"
         eyes_policy = eyes_tools.scene_policy(domain)
-    eyes_calls = {"n": 0}
+    # 032：把"每轮 3 次取证"的硬编码换成可配置软预算（FR-014/046）。
+    # 默认值与提示词都从这里来，模型能看到还剩多少，而不是撞墙才知道。
+    eyes_budget = governor.Governor.for_evidence(getattr(scope, "settings", None))
 
     if eyes_video is not None and eyes_policy is not None and has_vision:
         @_tag
@@ -271,15 +286,21 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
               description=(TOOL_SPECS["inspect_video_window"] + " "
                            + eyes_tools.policy_hint(eyes_policy, scope.lang)))
         def inspect_video_window(tool: str = "", start_s: float = 0, end_s: float = 0,
-                                 question: str = "") -> str:
+                                 question: str = "", max_frames: int = 0,
+                                 fps: float = 0) -> str:
             t0 = time.time()
             zh = scope.lang != "en"
-            if eyes_calls["n"] >= 3:
+            ok, tight = eyes_budget.can_afford(calls=1)
+            if not ok:
+                limit = int(eyes_budget.dims["calls"].total)
                 return _record(scope, "inspect_video_window", t0, {
-                    "error": "budget_exceeded", "calls": eyes_calls["n"],
-                    "hint": ("本轮最多取证 3 次，已经用完；请基于已看到的窗口如实作答，"
-                             "不要声称看了别处。" if zh else
-                             "At most 3 evidence calls per turn; the budget is spent. "
+                    "error": "budget_exceeded", "calls": int(eyes_budget.used("calls")),
+                    "limit": limit, "tightest": tight,
+                    "budget": eyes_budget.snapshot(),
+                    "hint": (f"本轮取证额度已用完（上限 {limit} 次，可用 PANOPTES_AGENT_MAX_EVIDENCE_CALLS "
+                             "调整）；请基于已看到的窗口如实作答，不要声称看了别处。" if zh else
+                             f"Evidence budget for this turn is spent (limit {limit}; "
+                             "set PANOPTES_AGENT_MAX_EVIDENCE_CALLS to change it). "
                              "Answer from the windows already observed and do not claim more."),
                 }, ok=False)
             chosen, problem = eyes_tools.resolve_tool(tool, eyes_policy)
@@ -291,7 +312,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                              else "Tools allowed in this scene: %s." % ", ".join(eyes_policy.tools)),
                 }, ok=False)
             start, end, _window_note = eyes_tools.clamp_window(
-                eyes_video.get("duration_s"), start_s, end_s, eyes_policy)
+                eyes_video.get("duration_s"), start_s, end_s, eyes_policy, tool=chosen)
             rel = str(eyes_video.get("rel_path") or "")
             path = (Path(str(getattr(scope.settings, "var_dir", ""))) / rel) if rel else None
             if path is None or not path.is_file():
@@ -300,13 +321,26 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "hint": ("这段视频的源文件不可读，看不到画面；不要猜测。" if zh
                              else "The source file of this video is not readable; do not guess."),
                 }, ok=False)
-            eyes_calls["n"] += 1
+            # 032：帧数由调用方按"时长 × 想要的帧率"算，默认值来自配置；
+            # 上限是载荷物理边界（不是产品判断），超出即钳制并在载荷里说明。
+            _default = int(getattr(scope.settings, "agent_evidence_frames", 12) or 12)
+            _cap = int(getattr(scope.settings, "agent_evidence_frames_max", 48) or 48)
+            want_frames = int(max_frames or 0)
+            want_frames = _default if want_frames <= 0 else max(1, min(want_frames, _cap))
+            want_fps = max(0.0, float(fps or 0.0))
             payload, evidence = eyes_tools.inspect_window(
                 path, tool=chosen, start_s=start_s, end_s=end_s,
                 duration_s=float(eyes_video.get("duration_s") or 0.0),
                 policy=eyes_policy, lang=scope.lang,
                 video_id=str(eyes_video.get("id") or ""),
+                max_frames=want_frames, fps=want_fps,
             )
+            payload["requested"] = {"frames": want_frames, "fps": want_fps or None,
+                                    "frames_cap": _cap}
+            # 记账在这里发生：无论工具成败，"试过"都要计一次；帧数按实际返回计。
+            eyes_budget.charge(calls=1, frames=len(getattr(evidence, "frames_b64", []) or []))
+            payload["budget"] = eyes_budget.snapshot()
+            payload["budget_hint"] = eyes_budget.hint(scope.lang)
             summary = f"{chosen} {start:.1f}-{end:.1f}s"
             if payload.get("error") == "tool_unavailable":
                 payload["hint"] = ("这个工具这次不可用；如实说明，不要用常识补画面。" if zh
@@ -1043,7 +1077,7 @@ def _evidence_plan_hint(scope: _Scope, resolved, model: str, text: str) -> dict 
     return data
 
 
-def _plan_block(plan: dict, lang: str) -> str:
+def _plan_block(plan: dict, lang: str, *, evidence_limit: int = 12) -> str:
     """把计划渲染成系统提示里的一段建议（模型可偏离，但要说明跳过了哪步）。"""
     steps = "；".join(
         f"{s.get('tool')} {float(s.get('t0') or 0):.1f}-{float(s.get('t1') or 0):.1f}s"
@@ -1055,16 +1089,20 @@ def _plan_block(plan: dict, lang: str) -> str:
     if lang == "en":
         return ("\n\nEvidence plan proposed for this turn "
                 f"(complexity: {plan.get('complexity')}, source: {plan.get('source')}): {steps}. "
-                "You may deviate based on what you see; keep it to at most 3 evidence calls and "
-                "say which step you skipped.")
+                f"You may deviate based on what you see; keep it to at most {evidence_limit} "
+                "evidence calls and say which step you skipped.")
     return ("\n\n本轮建议的取证计划（复杂度：{c}，来源：{s}）：{steps}。"
-            "可以按看到的内容调整；总取证不超过 3 次，跳过某步时在回答里说明。").format(
-        c=plan.get("complexity"), s=plan.get("source"), steps=steps)
+            "可以按看到的内容调整；总取证不超过 {n} 次，跳过某步时在回答里说明。").format(
+        c=plan.get("complexity"), s=plan.get("source"), steps=steps,
+        n=max(1, int(evidence_limit)))
 
 
 def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
                    *, eyes_available: bool = False) -> str:
     ctx = scope.context or {}
+    # 032：取证次数由软预算决定，不再写死 3；提示词与运行时读同一个配置。
+    _evidence_limit = max(1, int(getattr(getattr(scope, "settings", None),
+                                         "agent_max_evidence_calls", 12) or 12))
     # spec 024：有取证工具时"先看再答"；没有时明确说没有，避免模型假装看过。
     eyes_rule_en = (
         "11. This run has `inspect_video_window`: for questions about a specific second, a "
@@ -1092,7 +1130,7 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
     explore_rule_zh = (
         "13. 用户问“到底有没有事故/有没有人闯入/有没有异常”且没给秒数时：不要向用户要秒数或截图。"
         "先调用 inspect_video_window(tool=scan) 粗看（全片或大窗口），看到可疑段再用 dense_frames/zoom 精看"
-        "（总共 ≤3 次）；回答给出“有/没有/疑似 + 时间 + 看到什么 + 还看不清什么”。"
+        f"（总共 ≤{_evidence_limit} 次）；回答给出“有/没有/疑似 + 时间 + 看到什么 + 还看不清什么”。"
         "不得把观察说成已确认事故；需要事件定性时建议提交全流程分析。"
         if eyes_available else ""
     )
@@ -1100,7 +1138,7 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "13. When the user asks an open question (is there an accident / intrusion / anomaly) "
         "without naming seconds: do not ask for seconds or screenshots. First call "
         "inspect_video_window(tool=scan) over the whole video or a broad window, then use "
-        "dense_frames/zoom on suspicious segments (max 3 calls total). Answer with "
+        f"dense_frames/zoom on suspicious segments (max {_evidence_limit} calls total). Answer with "
         "yes/no/suspected + time + what was visible + what remains unclear. Do not present "
         "observation as a confirmed event; suggest full analysis when a determination is needed."
         if eyes_available else ""
@@ -1277,7 +1315,9 @@ class PanoptesAgentRuntime:
         system_prompt = _system_prompt(scope, scope.lang, history,
                                        eyes_available=eyes_available)
         if plan_hint:
-            system_prompt += _plan_block(plan_hint, scope.lang)
+            system_prompt += _plan_block(
+                plan_hint, scope.lang,
+                evidence_limit=int(getattr(settings, "agent_max_evidence_calls", 12) or 12))
         base_timeout = float(timeout_s or getattr(settings, "agent_timeout_s", 40.0) or 40.0)
         run_timeout = max(base_timeout, 130.0) if eyes_available else base_timeout
         ctx_pack = str((scope.context or {}).get("pack") or "")

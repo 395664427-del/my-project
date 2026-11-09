@@ -1556,3 +1556,18 @@ V21_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_recipe_runs_eval"
     " ON recipe_runs(eval_run_id)",
 ]
+
+# ---------------------------------------------------------------------------
+# V22（032）：勘查循环的表结构
+#
+# **本块故意留空，且不接进迁移器**：真正的建表在 T027 一次落齐。若现在就把
+# `_record(db, 22, ...)` 写进去，库会被标成"已是 22 版"，之后补表的那次迁移
+# 就再也不会执行——这是版本化迁移最典型的一种不可逆错误。
+#
+# 命名与字段以 `specs/032-analyst-agent-core/data-model.md` §7 为准；只做加法，
+# 不改既有表语义（宪法 VI 回归纪律）。
+# ---------------------------------------------------------------------------
+
+V22_TABLES: dict[str, list[str]] = {"sqlite": [], "postgresql": []}
+V22_COLUMNS: list[tuple[str, str, str]] = []  # (table, column, ddl)
+V22_INDEXES: list[str] = []

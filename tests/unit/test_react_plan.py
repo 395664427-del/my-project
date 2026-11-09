@@ -38,8 +38,12 @@ def test_plan_block_renders_steps_and_complexity(monkeypatch) -> None:
     zh = agent_runtime._plan_block(plan, "zh")
     en = agent_runtime._plan_block(plan, "en")
     assert "deep" in zh and "motion_map" in zh and "4.3-6.0s" in zh
-    assert "≤3" in zh or "不超过 3" in zh
-    assert "deep" in en and "zoom" in en and "3 evidence calls" in en
+    # 032：上限来自 PANOPTES_AGENT_MAX_EVIDENCE_CALLS，默认 12；这里断言"提示词
+    # 真的带了当前上限"，而不是某个写死的数字。
+    limit = 12
+    assert f"不超过 {limit} 次" in zh
+    assert f"at most {limit}" in en
+    assert "deep" in en and "zoom" in en and f"{limit} evidence calls" in en
     assert agent_runtime._plan_block({"steps": []}, "zh") == ""
 
 
