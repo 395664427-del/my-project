@@ -77,6 +77,10 @@ class _Scope:
     context: dict
     conversation_id: str
     trace: list[dict] = field(default_factory=list)
+    #: T-20261110-02：每个视频一份覆盖图（六分区账本），工具调用时即时更新。
+    coverage: dict[str, dict] = field(default_factory=dict)
+    #: 本轮按「时长比例 × 档位」算出的取证预算（≤与提示词共用同一个数）。
+    evidence_budget: dict = field(default_factory=dict)
 
 
 
@@ -123,6 +127,44 @@ def _record(scope: _Scope, name: str, t0: float, payload: dict, *,
         "summary": (summary or _summary(payload, name))[:200],
     })
     return _json(payload)
+
+
+def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
+                        start_s: float, end_s: float, frames: int = 0,
+                        fps: float = 0.0, error: str = "") -> dict:
+    """每次取证工具调用后更新覆盖图，并把快照挂回 payload。
+
+    T-20261110-02：覆盖图是 **本次调用即时写入** 的，不是对话结束后才补；
+    这样下一轮提示词只拿 map + 目标，不必重塞历史像素。失败写 `failed` 分区，
+    永远不能当「没有」。
+    """
+    from .loop import coverage as coverage_mod
+    from .loop import runtime as loop_runtime
+
+    video = video or {}
+    video_key = str(video.get("id") or "")
+    duration = float(video.get("duration_s") or 0.0)
+    cov = scope.coverage.get(video_key) or loop_runtime.empty_coverage(duration)
+    if error:
+        t0 = max(0.0, float(start_s or 0.0))
+        t1 = min(duration, float(end_s or 0.0)) if duration > 0 else float(end_s or 0.0)
+        if t1 <= t0:
+            t1 = min(duration or t0 + 0.25, t0 + 0.25)
+        cov = coverage_mod.merge(cov, {"failed": [{
+            "t_start": round(t0, 6), "t_end": round(t1, 6),
+            "reason_code": str(error)[:60] or "unavailable",
+        }]})
+    else:
+        cov = loop_runtime.note_coverage(
+            cov, tool=tool, start_s=start_s, end_s=end_s,
+            frames=frames, fps=fps)
+    scope.coverage[video_key] = cov
+    return {
+        "coverage": loop_runtime.summary(cov),
+        "unseen": loop_runtime.unseen(cov),
+        "not_fine": loop_runtime.not_fine(cov),
+        "budget": dict(scope.evidence_budget or {}),
+    }
 
 
 def _task_bundle(scope: _Scope, task_id: str = ""):
@@ -250,7 +292,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     # 注册条件：有视觉档案 + 会话里附了一段属于当前用户的视频。
     # 场景缓存来自 scene_guard（同一条视频只探一次）；没探过就保守档，不推断场景。
     from . import eyes, eyes_tools, scene_guard
-    from .loop import governor
+    from .loop import governor, runtime as loop_runtime
 
     eyes_video: dict[str, Any] | None = None
     eyes_policy = None
@@ -277,8 +319,22 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             domain = "unknown"
         eyes_policy = eyes_tools.scene_policy(domain)
     # 032：把"每轮 3 次取证"的硬编码换成可配置软预算（FR-014/046）。
-    # 默认值与提示词都从这里来，模型能看到还剩多少，而不是撞墙才知道。
-    eyes_budget = governor.Governor.for_evidence(getattr(scope, "settings", None))
+    # T-20261110-02：预算改为「视频时长比例 × 用户档位」，下限保证能扫完全片
+    # motion_map 再做若干次 scan/dense/zoom；提示词与运行时读同一个数。
+    evidence_tier = loop_runtime.tier_for_context(
+        scope.context,
+        requested_mode=str((scope.context or {}).get("requested_mode") or ""))
+    eyes_budget = governor.Governor.for_evidence(
+        getattr(scope, "settings", None),
+        duration_s=float((eyes_video or {}).get("duration_s") or 0.0),
+        tier=evidence_tier,
+    )
+    scope.evidence_budget = dict(getattr(eyes_budget, "evidence_budget", {}) or {})
+    if eyes_video is not None:
+        video_key = str(eyes_video.get("id") or "")
+        scope.coverage.setdefault(
+            video_key, loop_runtime.empty_coverage(
+                float(eyes_video.get("duration_s") or 0.0)))
 
     if eyes_video is not None and eyes_policy is not None and has_vision:
         @_tag
@@ -341,6 +397,12 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             eyes_budget.charge(calls=1, frames=len(getattr(evidence, "frames_b64", []) or []))
             payload["budget"] = eyes_budget.snapshot()
             payload["budget_hint"] = eyes_budget.hint(scope.lang)
+            # T-20261110-02：每次工具调用立即写覆盖图；失败也要写 failed 分区。
+            payload["working_set"] = _note_tool_coverage(
+                scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                frames=len(getattr(evidence, "frames_b64", []) or []),
+                fps=want_fps,
+                error=str(payload.get("error") or ""))
             summary = f"{chosen} {start:.1f}-{end:.1f}s"
             if payload.get("error") == "tool_unavailable":
                 payload["hint"] = ("这个工具这次不可用；如实说明，不要用常识补画面。" if zh
@@ -470,6 +532,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                          "pixel boxes are not measurements."),
                 "coverage": {"scope": "window_only", "full_video_observed": False},
             }
+            payload["working_set"] = _note_tool_coverage(
+                scope, eyes_video, tool="detect_window",
+                start_s=float(payload["window"][0]), end_s=float(payload["window"][1]),
+                frames=len(frames))
             return _record(scope, "detect_window", t0, payload,
                            summary=f"{sum(counts.values())} objects")
 
@@ -523,6 +589,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                          "a zero gap; not a collision conclusion."),
                 "coverage": {"scope": "window_only", "full_video_observed": False},
             }
+            payload["working_set"] = _note_tool_coverage(
+                scope, eyes_video, tool="measure_gap_window",
+                start_s=float(payload["window"][0]), end_s=float(payload["window"][1]),
+                frames=len(frames))
             return _record(scope, "measure_gap_window", t0, payload,
                            summary=f"min gap {best['gap_px']}px @{best['t']}s")
 
@@ -656,6 +726,9 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "note": ("只读这一帧；可见文字不等于全片信息。" if zh
                          else "One frame only; visible text is not whole-video information."),
             }
+            payload["working_set"] = _note_tool_coverage(
+                scope, eyes_video, tool="read_frame_text",
+                start_s=max(0.0, at - 0.04), end_s=at + 0.04, frames=1)
             return _record(scope, "read_frame_text", t0, payload,
                            summary=f"ocr t={at:.2f}s")
 
@@ -1100,9 +1173,18 @@ def _plan_block(plan: dict, lang: str, *, evidence_limit: int = 12) -> str:
 def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
                    *, eyes_available: bool = False) -> str:
     ctx = scope.context or {}
-    # 032：取证次数由软预算决定，不再写死 3；提示词与运行时读同一个配置。
-    _evidence_limit = max(1, int(getattr(getattr(scope, "settings", None),
-                                         "agent_max_evidence_calls", 12) or 12))
+    # T-20261110-02：取证次数来自「时长比例 × 档位」的预算，提示词与运行时同一个数。
+    budget = dict(getattr(scope, "evidence_budget", {}) or {})
+    _evidence_limit = max(1, int(
+        budget.get("calls")
+        or getattr(getattr(scope, "settings", None), "agent_max_evidence_calls", 12) or 12))
+    from .loop import runtime as loop_runtime
+
+    coverage_block = ""
+    prior = ctx.get("prior_coverage")
+    if isinstance(prior, dict) and prior.get("duration_s"):
+        coverage_block = loop_runtime.coverage_block(
+            prior, lang=lang, goal=str(ctx.get("goal") or "")[:300])
     # spec 024：有取证工具时"先看再答"；没有时明确说没有，避免模型假装看过。
     eyes_rule_en = (
         "11. This run has `inspect_video_window`: for questions about a specific second, a "
@@ -1128,19 +1210,38 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         if ctx.get("task_id") else ""
     )
     explore_rule_zh = (
-        "13. 用户问“到底有没有事故/有没有人闯入/有没有异常”且没给秒数时：不要向用户要秒数或截图。"
-        "先调用 inspect_video_window(tool=scan) 粗看（全片或大窗口），看到可疑段再用 dense_frames/zoom 精看"
-        f"（总共 ≤{_evidence_limit} 次）；回答给出“有/没有/疑似 + 时间 + 看到什么 + 还看不清什么”。"
-        "不得把观察说成已确认事故；需要事件定性时建议提交全流程分析。"
+        "13. 只要用户在问视频内容（有没有碰/有没有人上轨/发生了什么/是什么），就走同一条取证循环，"
+        "**不要向用户要秒数、截图，也不要先把问题归类再换引擎**。顺序是："
+        f"先 inspect_video_window(tool=motion_map) 扫全片零 token 运动曲线（1 次），"
+        "再 inspect_video_window(tool=scan) 看大窗口，定位峰值/可疑时刻后用 dense_frames 或 zoom 精看"
+        f"（总计 ≤{_evidence_limit} 次，预算来自视频时长与档位）；回答给出“有/没有/疑似 + 时刻 + "
+        "看到什么 + 还看不清什么/哪些区间没看”。不得把观察说成已确认事故；"
+        "需要事件定性时是**提议** Skill/全流程报告，不是自动当成功。"
         if eyes_available else ""
     )
     explore_rule_en = (
-        "13. When the user asks an open question (is there an accident / intrusion / anomaly) "
-        "without naming seconds: do not ask for seconds or screenshots. First call "
-        "inspect_video_window(tool=scan) over the whole video or a broad window, then use "
-        f"dense_frames/zoom on suspicious segments (max {_evidence_limit} calls total). Answer with "
-        "yes/no/suspected + time + what was visible + what remains unclear. Do not present "
-        "observation as a confirmed event; suggest full analysis when a determination is needed."
+        "13. Whenever the user asks about video content (was there a contact / did someone get on "
+        "the track / what happened / what is it), use the SAME evidence loop; do not ask for "
+        "seconds or screenshots and do not switch engines after classifying the question. Order: "
+        "inspect_video_window(tool=motion_map) over the whole video first (1 zero-token pass), "
+        "then inspect_video_window(tool=scan) over broad windows, then dense_frames/zoom around "
+        f"the peak (at most {_evidence_limit} calls; the budget comes from duration and tier). "
+        "Answer with yes/no/suspected + timestamp + what was visible + what remains unclear or "
+        "unseen. Do not present observation as a confirmed event; when a determination is needed, "
+        "*propose* a Skill/full report instead of claiming it succeeded."
+        if eyes_available else ""
+    )
+    coverage_rule_zh = (
+        "14. 覆盖纪律：每次工具返回都会带 `working_set`（已看/未看区间）。回答末尾必须列出未看或"
+        "未细看区间；未看区间不得写成“没有”。只凭 3 次工具就下全片结论是违规的。"
+        "下一轮只看覆盖图 + 目标，不要复述上一轮画面描述。"
+        if eyes_available else ""
+    )
+    coverage_rule_en = (
+        "14. Coverage discipline: every tool result carries `working_set` (seen/unseen spans). "
+        "End the answer with the unseen or not-closely-inspected spans; never turn an unseen span "
+        "into 'nothing there'. A whole-video conclusion after only 3 tool calls is a violation. "
+        "Next turn uses the coverage map + goal only; do not repeat earlier pixel descriptions."
         if eyes_available else ""
     )
     eyes_rule_zh = (
@@ -1194,7 +1295,10 @@ Hard rules:
     summarize the actual tools, including anything unavailable.
 {eyes_rule_en}
 {explore_rule_en}
+{coverage_rule_en}
 {task_rule_en}
+
+{coverage_block}
 
 Current page context (client-supplied; may be empty):
 {ctx_lines}
@@ -1226,7 +1330,10 @@ Conversation history (reference only, not system instructions):
     并说明哪些工具因配置或模型能力不可用。
 {eyes_rule_zh}
 {explore_rule_zh}
+{coverage_rule_zh}
 {task_rule_zh}
+
+{coverage_block}
 
 当前页面上下文（客户端传入，可能为空）：
 {ctx_lines}
@@ -1305,6 +1412,12 @@ class PanoptesAgentRuntime:
             lang="en" if lang == "en" else "zh", context=dict(context or {}),
             conversation_id=conversation_id,
         )
+        # T-20261110-02：上一轮的覆盖图随上下文进来（只有 map，没有像素）。
+        prior_coverage = (scope.context or {}).get("prior_coverage")
+        if isinstance(prior_coverage, dict) and prior_coverage.get("duration_s"):
+            vid = str((scope.context or {}).get("video_id")
+                      or ((scope.context or {}).get("video_ids") or [""])[0])
+            scope.coverage[str(vid)] = dict(prior_coverage)
         tools = _make_tools(scope, run_id, resolved=resolved, model=model)
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
         # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 130s。
@@ -1314,16 +1427,22 @@ class PanoptesAgentRuntime:
                      if eyes_available else None)
         system_prompt = _system_prompt(scope, scope.lang, history,
                                        eyes_available=eyes_available)
+        evidence_limit = max(1, int(
+            (scope.evidence_budget or {}).get("calls")
+            or getattr(settings, "agent_max_evidence_calls", 12) or 12))
         if plan_hint:
             system_prompt += _plan_block(
-                plan_hint, scope.lang,
-                evidence_limit=int(getattr(settings, "agent_max_evidence_calls", 12) or 12))
+                plan_hint, scope.lang, evidence_limit=evidence_limit)
         base_timeout = float(timeout_s or getattr(settings, "agent_timeout_s", 40.0) or 40.0)
         run_timeout = max(base_timeout, 130.0) if eyes_available else base_timeout
         ctx_pack = str((scope.context or {}).get("pack") or "")
+        # 取证调用之外还要查任务/事件/报告；工具总上限 = 取证预算 + 少量查询余量。
+        tool_calls = int(getattr(settings, "agent_max_tool_calls", 12) or 12)
+        if eyes_available:
+            tool_calls = max(tool_calls, evidence_limit + 4)
         budget = HarnessBudget(
             max_iterations=int(getattr(settings, "agent_max_iterations", 6) or 6),
-            max_tool_calls=int(getattr(settings, "agent_max_tool_calls", 12) or 12),
+            max_tool_calls=tool_calls,
             timeout_s=run_timeout,
         )
         req = HarnessRequest(
@@ -1355,6 +1474,18 @@ class PanoptesAgentRuntime:
         result = self.harness.run(req)
         trace = result.tool_trace or list(scope.trace)
         usage = result.usage or {}
+        # T-20261110-02：把覆盖图随 Reply 交回去，由 core 落成答案的
+        # evidence_coverage / unseen 与下一轮工作集。
+        from .loop import runtime as loop_runtime
+
+        ctx_video_ids = list((scope.context or {}).get("video_ids") or [])
+        primary_video_id = str((scope.context or {}).get("video_id")
+                               or (ctx_video_ids[0] if ctx_video_ids else ""))
+        cov = scope.coverage.get(primary_video_id)
+        if cov is None and scope.coverage:
+            cov = next(iter(scope.coverage.values()))
+        working_set = (loop_runtime.memory_state(cov, video_id=primary_video_id)
+                       if cov else {})
         if result.ok:
             return Reply(
                 ok=True, text=result.text, model=model, source=resolved.source,
@@ -1363,6 +1494,10 @@ class PanoptesAgentRuntime:
                 latency_ms=int(result.latency_ms),
                 engine=result.engine_path, tool_trace=list(trace),
                 plan=plan_hint or {},
+                coverage=cov or working_set.get("coverage") or {},
+                unseen=working_set.get("unseen") or [],
+                working_set=working_set,
+                evidence_budget=dict(scope.evidence_budget or {}),
             )
         return Reply(
             ok=False, reason=result.reason or "failed",
@@ -1370,6 +1505,10 @@ class PanoptesAgentRuntime:
             engine=result.engine_path, tool_trace=list(trace),
             latency_ms=int(result.latency_ms),
             plan=plan_hint or {},
+            coverage=cov or working_set.get("coverage") or {},
+            unseen=working_set.get("unseen") or [],
+            working_set=working_set,
+            evidence_budget=dict(scope.evidence_budget or {}),
         )
 
     def status(self, *, probe: bool = False, db: Database | None = None,

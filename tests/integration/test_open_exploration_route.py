@@ -23,7 +23,8 @@ pytestmark = pytest.mark.integration
 def _platform(tmp_path):
     settings = PlatformSettings(var_dir=tmp_path / "var", repo_root=tmp_path,
                                 embedded_worker=False, agent_runtime="off",
-                                agent_open_exploration=True)
+                                agent_open_exploration=True,
+                                agent_loop_enabled=True)
     db = Database(settings.db_path)
     repo.bootstrap_admin(db, username="jamespang", password="Nimei1234", tenant_name="九问百目")
     user = repo.get_user_by_username(db, "jamespang")
@@ -114,7 +115,7 @@ def test_open_exploration_downgrades_and_proposes_a3(tmp_path, monkeypatch) -> N
 
     assert result["ladder"]["level"] == "A2"
     assert result["routing"]["reason_code"] == "agent_explore"
-    assert result["routing"]["executed"] == "observe"
+    assert result["routing"]["executed"] == "agent_loop"
     # 观察档回答带工具轨迹，且只声明看过的窗口
     assert result["answer"]["tool_trace"]
     assert result["answer"]["evidence_coverage"]["observed_windows"]
@@ -155,3 +156,43 @@ def test_accepted_escalation_is_recorded_when_a3_follows(tmp_path, monkeypatch) 
     assert result["ladder"]["level"] == "A3"
     assert result["routing"]["escalation"]["accepted"] is True
     assert result["routing"]["escalation"]["reason_code"] == "escalation_accepted"
+
+
+def test_plain_video_question_uses_same_loop_and_lists_unseen(tmp_path, monkeypatch) -> None:
+    """T-road 主路径：只说「到底有没有碰」也进 agent_loop，并列出未看区间。"""
+    settings, db, user, tenant = _platform(tmp_path)
+    video = _video(db, user, tenant)
+    _fake_vision_profile(monkeypatch)
+
+    from panoptes.agent.loop import runtime as loop_runtime
+
+    cov = loop_runtime.empty_coverage(42.58)
+    cov = loop_runtime.note_coverage(cov, tool="motion_map", start_s=0, end_s=42.58)
+    cov = loop_runtime.note_coverage(cov, tool="scan", start_s=0, end_s=8,
+                                     frames=8, fps=1.0)
+    cov = loop_runtime.note_coverage(cov, tool="zoom", start_s=4.0, end_s=5.5,
+                                     frames=12, fps=8.0)
+    reply = _fake_reply("疑似接触（4.3s 附近），但未做测量收口。")
+    reply.coverage = cov
+    reply.unseen = loop_runtime.unseen(cov)
+    reply.working_set = loop_runtime.memory_state(cov, video_id=video["id"])
+    reply.evidence_budget = {"calls": 5}
+
+    result = core.handle_turn(
+        db, settings, None, tenant_id=tenant["id"], user_id=user["id"],
+        conversation_id="conv_plain", text="到底有没有碰",
+        lang="zh", video_ids=[video["id"]], run_id="run_plain",
+        observe_agent=lambda **kwargs: reply,
+    )
+
+    assert result["ladder"]["level"] == "A2"
+    assert result["routing"]["reason_code"] == "agent_loop"
+    assert result["routing"]["executed"] == "agent_loop"
+    answer = result["answer"]
+    # 全片 motion_map 只算「仅索引」，所以 canonical unseen 为空，
+    # 但「未细看」区间必须存在并在回答里列出来。
+    assert answer["not_fine"]
+    assert answer["coverage_map"]["indexed"]
+    assert "未看/未细看区间" in answer["text"]["zh"]
+    assert "不能当作“没有”" in answer["text"]["zh"]
+    assert result["reasoning_memory"]["coverage"]["duration_s"] == 42.58

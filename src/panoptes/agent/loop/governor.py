@@ -102,6 +102,8 @@ class Governor:
         self.warn_ratio = float(warn_ratio or 0.8)
         self.warnings: list[str] = list(warnings or [])
         self.expansions: list[dict[str, Any]] = []
+        #: 取证预算的「为什么是这个次数」快照（T-20261110-02）；只读展示。
+        self.evidence_budget: dict[str, Any] = {}
 
     # -- 构造 ---------------------------------------------------------------
     @classmethod
@@ -129,21 +131,37 @@ class Governor:
                    warnings=warnings)
 
     @classmethod
-    def for_evidence(cls, settings: Any) -> "Governor":
+    def for_evidence(cls, settings: Any, *, duration_s: float = 0.0,
+                     tier: str = "standard") -> "Governor":
         """ReAct 取证环的轻量预算：只跟踪"次数 + 帧数"。
 
         这是 T011 用来替代 `agent_runtime.py` 里硬编码 3 的适配器：轴名与主预算
         一致，所以轨迹与界面不需要两套读法。
+
+        T-20261110-02：次数改为「视频时长比例 × 用户档位」，并由
+        `loop.runtime.for_video()` 保证下限（1 次全片 motion_map + 若干次 scan），
+        不再是一个与视频长度无关的固定值。
         """
-        calls = int(getattr(settings, "agent_max_evidence_calls", 12) or 12)
-        per_call = int(getattr(settings, "agent_evidence_frames", 12) or 12)
+        from .runtime import for_video
+
+        budget = for_video(duration_s, tier=tier, settings=settings)
+        # `agent_max_evidence_calls` 仍是显式硬顶（测试/部署可用它降预算）；
+        # 默认值现在与 `agent_evidence_calls_cap` 对齐（24），所以按时长比例算出的
+        # 预算不会被旧的 12 次默认值悄悄腰斩。
+        legacy_cap = int(getattr(settings, "agent_max_evidence_calls", 0) or 0)
+        calls = budget.calls if legacy_cap <= 0 else min(budget.calls, legacy_cap)
+        calls = max(1, calls)
+        per_call = budget.frames_per_call
         dims = {
-            "calls": Axis(total=float(max(1, calls))),
+            "calls": Axis(total=float(calls)),
             "frames": Axis(total=float(max(1, calls) * max(1, per_call))),
         }
-        return cls(dims, preset="evidence",
-                   warn_ratio=0.8,
-                   warnings=[] if calls > 0 else ["evidence_calls_not_configured"])
+        governor = cls(dims, preset="evidence", warn_ratio=0.8, warnings=[])
+        snapshot = budget.as_dict()
+        snapshot["calls"] = int(calls)
+        snapshot["frames"] = int(dims["frames"].total)
+        governor.evidence_budget = snapshot
+        return governor
 
     # -- 查询 ---------------------------------------------------------------
     def used(self, axis: str) -> float:

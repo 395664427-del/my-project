@@ -34,6 +34,7 @@ from ..evidence import store as evidence_store
 from ..evidence.models import LocalizedText, Observation
 from . import (composer, intent as intent_mod, memory, planning, query_time,
                routing, run_record, search_tools)
+from .loop import runtime as agent_loop_runtime
 from .intent_rules import product_ui_question
 from .harness.budget import BudgetExceeded, HarnessBudget
 from .errors import AgentError, degradation
@@ -456,33 +457,6 @@ def _requested_mode(context: dict | None) -> str:
     return str(ctx.get("requested_mode") or ctx.get("reasoning") or "auto").lower()
 
 
-def _deep_decision(intent, context: dict, settings, resolved=None,
-                   has_index: bool = False) -> tuple[bool, str, bool]:
-    """A2 内是否走深推理：返回 `(深推理, 理由码, 视觉是否可用)`。
-
-    判定链收口在 `agent.routing.deep_decision`（提示词/题型/索引/可用性逐条落理由码），
-    这里只负责把 settings 与模型快照翻译成它的入参。
-    """
-    mode = str((context or {}).get("reasoning") or "auto").lower()
-    snapshot = _snapshot(resolved) if resolved is not None else ModelSnapshot()
-    vision_ok = bool(snapshot.configured and snapshot.vision and snapshot.vision_ok)
-    deep, code = routing.deep_decision(
-        reasoning_mode=mode,
-        settings_enabled=bool(getattr(settings, "agent_deep_reasoning", True)),
-        vision_ok=vision_ok,
-        prompt_requests_depth=bool(intent.slots.deep_reasoning),
-        has_index=has_index,
-        question_type=str(intent.slots.question_type or ""),
-    )
-    return deep, code, vision_ok
-
-
-def _deep_requested(intent, context: dict, settings, resolved=None,
-                    has_index: bool = False) -> bool:
-    """是否走深推理（布尔视图；理由码见 `_deep_decision`）。"""
-    return _deep_decision(intent, context, settings, resolved, has_index)[0]
-
-
 def _pack_event_terms(pack) -> list[str]:
     terms: list[str] = []
     if pack is None:
@@ -527,6 +501,18 @@ def _should_build_deep_index(video: dict, *, status: dict | None, settings) -> b
     duration = float((video or {}).get("duration_s") or 0.0)
     threshold = float(getattr(settings, "agent_deep_auto_index_min_s", 60.0) or 0.0)
     return duration >= threshold
+
+
+#: 025：「需要看画面」的问法。保留为诊断/兼容判定；主路径已统一走 Agent Loop。
+_LOOK_QUESTION_RE = re.compile(
+    r"(第\s*\d+(?:\.\d+)?\s*秒|\d{1,2}\s*[:：]\s*\d{2}|放大|逐帧|倒回|倒回去|"
+    r"看清|细看|接触|碰撞瞬间|close[- ]?look|zoom|frame[- ]by[- ]?frame)",
+    re.IGNORECASE,
+)
+
+#: 工具轨迹摘要里带窗口与帧数（harness.policy._summary 生成）。
+_TRACE_WINDOW_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)s\s+(\d+)\s+frames")
 
 
 def _deep_reasoning(db: Database, settings: PlatformSettings, *, resolved,
@@ -638,6 +624,8 @@ _TRACE_WINDOW_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)s\s+(\d+)\s+frames")
 
 
+
+
 def _explicit_seconds(text: str) -> list[float]:
     """问句里点名的秒数（与运行时共用 `query_time` 的实现，避免两套正则漂移）。"""
     return query_time.explicit_seconds(text)
@@ -731,12 +719,24 @@ def _tool_windows(trace: list[dict] | None) -> tuple[list[dict], int]:
 
 
 def _a2_answer_from_react(reply, *, intent, lang: str,
-                          degraded: bool = False) -> tuple[dict, dict, list[dict], dict]:
+                          degraded: bool = False, video: dict | None = None) -> tuple[dict, dict, list[dict], dict]:
     """把一次 ReAct / 勘查内核取证结果落成 A2 回答：只声明看过的窗口，不冒充全片。"""
     trace = list(getattr(reply, "tool_trace", []) or [])
     windows, watched = _tool_windows(trace)
     text = str(getattr(reply, "text", "") or "").strip()
     engine = str(getattr(reply, "engine", "") or "openjiuwen.ReActAgent")
+    # T-20261110-02：覆盖图由工具逐次写入，回答末尾的未看声明是确定性的，
+    # 不依赖模型是否记得。没有覆盖图时（旧调用方）退化为只声明窗口。
+    cov = dict(getattr(reply, "coverage", {}) or {})
+    duration = float((video or {}).get("duration_s")
+                     or cov.get("duration_s") or 0.0)
+    if not cov and duration > 0:
+        cov = agent_loop_runtime.empty_coverage(duration)
+    unseen = agent_loop_runtime.unseen(cov) if cov else []
+    not_fine = agent_loop_runtime.not_fine(cov) if cov else []
+    summary = agent_loop_runtime.summary(cov) if cov else {}
+    if cov:
+        text = (text + agent_loop_runtime.answer_footer(cov, lang=lang)).strip()
     if degraded:
         limitations = [
             "本回答由勘查内核接管，但本轮**没有完成取证**；按配置（investigation_only）"
@@ -750,19 +750,30 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
         ]
     else:
         limitations = [
-            "本回答由 ReAct 取证环生成：只观察了工具返回的窗口，窗口外未看。",
+            "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，"
+            "窗口外未看。",
             "工具轨迹见本条消息的「取证轨迹」折叠明细。",
         ]
+    if unseen:
+        limitations.append(
+            "未看/取证失败区间：" + "、".join(
+                f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in unseen[:8])
+            + "；这些区间不能当作“没有”。")
     answer = composer.compose_answer(
         level="A2", zh=text, en=text,
         evidence_coverage=composer.coverage(
             level="A2", scope=planning._scope(intent),
-            watched_frames=watched, observed_windows=windows),
+            watched_frames=watched, observed_windows=windows,
+            unseen=unseen, coverage_map=summary),
         limitations=limitations,
         engine=engine,
         model=str(getattr(reply, "model", "") or ""),
     )
     answer["tool_trace"] = trace
+    answer["unseen"] = unseen
+    answer["not_fine"] = not_fine
+    answer["coverage_map"] = cov
+    answer["evidence_budget"] = dict(getattr(reply, "evidence_budget", {}) or {})
     cost = {
         "calls": len(trace) + 1,
         "input_tokens": int(getattr(reply, "input_tokens", 0) or 0),
@@ -897,6 +908,9 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     prior = memory.prior_state(db, tenant_id, user_id, conversation_id)
     # 012 工作记忆：上一轮看过哪些区间/最近 Claim。只存区间与 id，不存观察原文。
     context["prior_scanned"] = prior.get("scanned_ranges") or []
+    # T-20261110-02：下一轮只带覆盖图 + 目标，不重塞历史像素。
+    context["prior_coverage"] = prior.get("coverage") or {}
+    context["prior_unseen"] = prior.get("unseen") or []
     context["prior_claim_id"] = prior.get("last_claim_id") or ""
     context["prior_refuted_premises"] = prior.get("refuted_premises") or []
     intent = intent_mod.classify(
@@ -904,6 +918,20 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         prior=prior, db=db, settings=settings, box=box, profile_id=profile_id,
     )
     decision = planning.select_ladder(intent, settings=settings, context=context)
+    # T-20261110-02：唯一控制面判定——有视频、单视频、问题要画面/内容时，
+    # 默认进同一条 Video Agent Loop；只有无视频/多视频/纯检索/元数据/显式报告
+    # 才留在 A0/A1/A3。判定是纯函数，理由码随 `routing` 返回。
+    loop_candidate, loop_reason = agent_loop_runtime.should_use_agent_loop(
+        intent=intent.intent, query=text,
+        video_ids=list(intent.slots.video_ids or video_scope),
+        requested_ladder=str(context.get("requested_ladder") or requested_ladder or ""),
+        general_question=bool(getattr(intent.slots, "general_question", False)),
+        metadata_question=planning.is_metadata_question(intent),
+        explicit_report=planning._is_explicit_report(intent),
+        context=context, settings=settings,
+        observe_available=observe_agent is not None,
+        open_question=_open_exploration(text, intent),
+    )
     # 028：开放问题（"到底有没有事故"）不先逼用户确认计划，交给 agent 观察探索；
     # 回答只做观察（有/没有/疑似 + 时间 + 不确定），不冒充事件定性。
     # 但显式更深请求（UI 档位 / 「深度分析」措辞）优先，不能被这条自动规则吃掉（宪法 IX）。
@@ -923,6 +951,16 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     resolved, model_error = _resolve_model(
         db, settings, box, user_id=user_id, lang=lang, profile_id=profile_id)
     registry = build_registry(settings, model=_snapshot(resolved), db=db, tenant_id=tenant_id)
+    # 有视频 → A2 只是「观察档」的标签，执行统一走 agent_loop；A3/A4 只留给
+    # 显式报告/多视频/写操作（上面的纯函数判定已经排除）。
+    if loop_candidate:
+        decision = planning.LadderDecision(
+            "A2",
+            planning.localized(
+                "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
+                "Video attached: the same Video Agent Loop (coarse → locate → fine), "
+                "not an engine switch by question type"),
+            4, 0.03, 120.0, 24)
     run_id = run_id or gen_id("run_")
     routings: list[dict] = []
 
@@ -973,9 +1011,12 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         return has_video and len(q) >= 8
 
     # 平台能力类问题（general_question）不该反问"要看哪个视频"——它压根不是视频问题。
+    # T-20261110-02：只要单视频会进 Agent Loop，就不因「没填 target」澄清；
+    # T-rail 的「有没有人上轨」正是这条要保护的场景。
     if ((intent.need_clarification or intent.intent == "clarify")
             and decision.level != "A2"
             and not _query_substantive()
+            and not loop_candidate
             and not bool(getattr(intent.slots, "general_question", False))):
         # force_deep + 单视频时 select_ladder 已把 clarify 判到 A2 深推理
         # （012：先看再回答），澄清闸门不得再把它拦回 A0。
@@ -1186,63 +1227,34 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 db, tenant_id, user_id, video_id).get("status") == "ready"
         except Exception:  # noqa: BLE001 - 索引状态查询失败按“未建”处理
             has_index = False
-        deep_mode, deep_reason, vision_ok = _deep_decision(
-            intent, context, settings, resolved, has_index=has_index)
-        # 025：用户点名"第 N 秒"时，直接对该窗口取证比跑全片轮次更准；
-        # 但只在有 observe_agent（ReAct 入口）时生效，否则保持既有深推理。
-        if (observe_agent is not None and _open_exploration(text, intent)
-                and _should_react_observe(
-                    text, intent, vision_ok=vision_ok, context=context,
-                    video_count=len(intent.slots.video_ids))):
-            deep_mode, deep_reason = False, "agent_explore"
-        if (observe_agent is not None and _explicit_seconds(text)
-                and _should_react_observe(
-                    text, intent, vision_ok=vision_ok, context=context,
-                    video_count=len(intent.slots.video_ids))):
-            # 点名窗口：无论原判定是 A2 还是 deep，都走一次"对窗口取证"，
-            # 并把理由码改成 explicit_window（不再声称"单轮足够"）。
-            deep_mode, deep_reason = False, "explicit_window"
-        elif (observe_agent is not None and deep_reason == "single_pass_sufficient"
-              and _should_react_observe(
-                  text, intent, vision_ok=vision_ok, context=context,
-                  video_count=len(intent.slots.video_ids))):
-            deep_reason = "look_requested"
-        scene_domain = ""
-        react_candidate = bool(
-            observe_agent is not None and _should_react_observe(
-                text, intent, vision_ok=vision_ok, context=context,
-                video_count=len(intent.slots.video_ids)))
-        if vision_ok and (deep_mode or react_candidate):
-            scene_domain = _scene_domain(
-                db, settings, resolved, tenant_id=tenant_id, user_id=user_id,
-                video=video, lang=lang)
-        if deep_mode:
-            (observations, deep_answer, deep_cost, deep_claims, deep_codes,
-             deep_trace, deep_memory) = _deep_reasoning(
+        # 边界：显式异步深推理端点（mode=deep + Prefer: respond-async）没有
+        # observe_agent，仍由 012 有界控制器执行；默认聊天主路径不再走它。
+        legacy_deep = bool(context.get("force_deep") and observe_agent is None
+                           and not loop_candidate)
+        if legacy_deep:
+            (observations, legacy_answer, legacy_cost, legacy_claims,
+             legacy_codes, legacy_trace, legacy_memory) = _deep_reasoning(
                 db, settings, resolved=resolved, tenant_id=tenant_id,
                 user_id=user_id, video=video, text=text, intent=intent,
                 lang=lang, run_id=run_id, conversation_id=conversation_id,
-                task_id=task_id, pack=pack, context=context, scene=scene_domain)
-            reasoning_memory = deep_memory
-            answer = deep_answer
-            cost = {**cost, **deep_cost}
+                task_id=task_id, pack=pack, context=context, scene="")
+            reasoning_memory = legacy_memory
+            answer = legacy_answer
+            cost = {**cost, **legacy_cost}
             evidence_ids = [o.observation_id for o in observations]
-            claim_ids = deep_claims
-            reasoning_trace = deep_trace
-            for item in deep_codes:
+            claim_ids = legacy_claims
+            reasoning_trace = legacy_trace
+            deep_mode, deep_reason, vision_ok = True, "forced_deep", bool(
+                _snapshot(resolved).configured and _snapshot(resolved).vision
+                and _snapshot(resolved).vision_ok)
+            for item in legacy_codes:
                 degradations.append(degradation(
                     str(item.get("code") or "degraded"),
                     str(item.get("reason") or ""), step=str(item.get("step") or "reasoning"),
                     capability=str(item.get("capability") or "")))
-            if gap_note:
-                answer["text"]["zh"] = gap_note["zh"] + "\n\n" + answer["text"]["zh"]
-                answer["text"]["en"] = gap_note["en"] + "\n\n" + answer["text"]["en"]
-                answer.setdefault("limitations", []).insert(0, gap_note["zh"])
-                degradations.append(degradation(
-                    "capability_unavailable", gap_note["code"], step="plan",
-                    capability=str(gap_note.get("required_capability") or "")))
             step_rows = [
-                {"step_id": "reasoning_locate", "use": "reasoning.locate", "status": "succeeded"},
+                {"step_id": "reasoning_locate", "use": "reasoning.locate",
+                 "status": "succeeded"},
                 {"step_id": "reasoning_observe", "use": "reasoning.observe",
                  "status": "succeeded" if observations else "failed",
                  "observation_ids": evidence_ids},
@@ -1250,33 +1262,41 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                  "status": "succeeded"},
             ]
         else:
+            # T-20261110-02：Video Agent Loop 是唯一运行时。这里不再调用
+            # `_deep_decision` 按题型挑 deep/单轮；有视频就调同一个 observe_agent。
+            vision_ok = bool(_snapshot(resolved).configured and _snapshot(resolved).vision
+                             and _snapshot(resolved).vision_ok)
+            deep_mode, deep_reason = False, loop_reason
             react_reply = None
-            if (observe_agent is not None
-                    and _should_react_observe(
-                        text, intent, vision_ok=vision_ok, context=context,
-                        video_count=len(intent.slots.video_ids))):
+            if loop_candidate:
                 try:
-                    react_reply = observe_agent(text=text, video_id=video_id, lang=lang)
-                except Exception as exc:  # noqa: BLE001 - 取证环失败必须回退
+                    react_reply = observe_agent(
+                        text=text, video_id=video_id, lang=lang,
+                        prior_coverage=dict(context.get("prior_coverage") or {}),
+                        duration_s=float(video.get("duration_s") or 0.0),
+                        tier=agent_loop_runtime.tier_for_context(
+                            context, requested_mode=_requested_mode(context)),
+                    )
+                except Exception as exc:  # noqa: BLE001 - 取证环失败必须显式回退
                     degradations.append(degradation(
                         "agent_observe_failed", type(exc).__name__, step="observe",
                         capability="agent.evidence_loop"))
                     react_reply = None
-            # 025 的 ReAct 环与 032 的勘查内核共用 A2 回答契约——这正是 T093 要的
-            # "同一条聊天路径、两种执行引擎"。
+            # 025 的 ReAct 环与 032 的勘查内核共用 A2 回答契约。
             route = _observe_reply_route(
                 react_reply,
                 investigation_only=bool(context.get("investigation_only")))
             if route == "accept":
                 answer, cost, step_rows, chat_meta = _a2_answer_from_react(
-                    react_reply, intent=intent, lang=lang)
+                    react_reply, intent=intent, lang=lang, video=video)
                 observations = []
                 evidence_ids = []
                 reasoning_trace = None
+                reasoning_memory = dict(getattr(react_reply, "working_set", {}) or {})
             elif route == "investigation_degraded":
                 # T093：内核独占模式失败必须显式降级，禁止静默回退旧路径。
                 answer, cost, step_rows, chat_meta = _a2_answer_from_react(
-                    react_reply, intent=intent, lang=lang, degraded=True)
+                    react_reply, intent=intent, lang=lang, degraded=True, video=video)
                 observations = []
                 evidence_ids = []
                 reasoning_trace = None
@@ -1355,14 +1375,14 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                     {"step_id": "observe", "use": "vlm.frame_qa",
                      "status": "succeeded" if observations else "failed",
                      "latency_ms": 0.0, "observation_ids": evidence_ids}]
-
     if not deep_reason:
         deep_reason = routing.reason_for_level(
             decision.level, intent=intent.intent, has_task=bool(task_id))
     routing_record = routing.record(
         requested=_requested_mode(context),
         level=decision.level,
-        executed=routing.executed_for_level(decision.level, deep=deep_mode),
+        executed=routing.executed_for_level(
+            decision.level, deep=deep_mode, loop=bool(loop_candidate)),
         reason_code=deep_reason,
         intent=intent.intent,
         question_type=str(intent.slots.question_type or ""),

@@ -179,7 +179,8 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
         except (TypeError, ValueError):
             return None
 
-    is_scan = str(tool or "").strip().lower() in ("scan", "overview")
+    # motion_map 也是"定位/采样"工具（零 token 帧差），场景窗口上限只约束"盯着看"。
+    is_scan = str(tool or "").strip().lower() in ("scan", "overview", "motion_map")
     start_raw, end_raw = _num(start_s), _num(end_s)
     if start_raw is None and end_raw is None:
         if is_scan:

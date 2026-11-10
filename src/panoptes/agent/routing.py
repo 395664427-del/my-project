@@ -38,6 +38,11 @@ REASONS: dict[str, tuple[str, str]] = {
         "Open question: the agent scans the video, then looks closer at suspicious windows; "
         "the answer is observational, not a determination.",
     ),
+    "agent_loop": (
+        "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+        "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of "
+        "switching engines by question type.",
+    ),
     "look_requested": (
         "问题要求看画面细节：对相关窗口取证（不一定跑全片轮次）。",
         "The question asks to look at visual detail: inspect the relevant window(s) "
@@ -178,7 +183,11 @@ def record(*, requested: str, level: str, executed: str, reason_code: str,
     }
 
 
-def executed_for_level(level: str, *, deep: bool = False) -> str:
+def executed_for_level(level: str, *, deep: bool = False, loop: bool = False) -> str:
+    # T-20261110-02：有视频的主路径统一显示 agent_loop（粗看→定位→精看），
+    # 不再用 observe/deep 两套标签暗示两套引擎。
+    if loop:
+        return "agent_loop"
     if deep:
         return "deep"
     return _EXECUTED_BY_LEVEL.get(level, "observe")

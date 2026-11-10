@@ -42,6 +42,12 @@ class Reply:
     fallback_reason: str = ""
     #: 本轮取证计划（028 补口）：{complexity, steps[], source, duration_s}；空表示没规划。
     plan: dict = field(default_factory=dict)
+    #: T-20261110-02：Video Agent Loop 的覆盖图 / 未看区间 / 预算快照。
+    #: 由 ReAct 工具逐次写入，`core._a2_answer_from_react` 与下一轮工作集读取。
+    coverage: dict = field(default_factory=dict)
+    unseen: list = field(default_factory=list)
+    working_set: dict = field(default_factory=dict)
+    evidence_budget: dict = field(default_factory=dict)
 
     def meta(self) -> dict:
         return {
@@ -50,6 +56,9 @@ class Reply:
             "latency_ms": self.latency_ms, "engine": self.engine,
             "tool_trace": self.tool_trace[:12], "fallback_reason": self.fallback_reason,
             "plan": self.plan or {},
+            "coverage": self.coverage,
+            "unseen": self.unseen,
+            "evidence_budget": self.evidence_budget,
         }
 
 

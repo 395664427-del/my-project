@@ -29,6 +29,9 @@ Span = tuple[float, float]
 
 #: 浮点比较容差（秒）。时间戳保留三位小数。
 EPS = 1e-6
+#: 小于这个宽度的"缺口"是浮点边界/取整噪声（24fps 一帧约 0.042s），
+#: 不应作为「未看区间」展示——否则会出现 42.583–42.583 的假缺口。
+MIN_SPAN_S = 0.05
 
 #: 五个可写分区（unknown 是导出量，不可直接写）。
 LANES: tuple[str, ...] = ("inspected", "measured", "sampled", "indexed", "failed")
@@ -261,6 +264,9 @@ def gaps(cov: dict[str, Any]) -> list[dict[str, Any]]:
     for item in cov.get("unknown") or []:
         t0 = float(item.get("t_start", 0.0)) if isinstance(item, dict) else float(item[0])
         t1 = float(item.get("t_end", 0.0)) if isinstance(item, dict) else float(item[1])
+        if t1 - t0 <= MIN_SPAN_S:
+            # 浮点边界（duration=42.583333 等）不能变成一条 42.583–42.583 的假缺口。
+            continue
         out.append({"t_start": round(t0, 3), "t_end": round(t1, 3),
                     "kind": "unknown", "reason_zh": "未看", "reason_en": "not watched"})
     duration = float(cov.get("duration_s") or 0.0)
@@ -378,6 +384,7 @@ def describe(cov: dict[str, Any], lang: str = "zh") -> str:
 
 __all__ = [
     "EPS",
+    "MIN_SPAN_S",
     "LANES",
     "complement",
     "describe",

@@ -378,9 +378,23 @@ class PlatformSettings:
     #: 未建档时的时长分流阈值（秒）：不超过直接视觉勘查，超过先建档（FR-069）。
     investigation_index_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
         "PANOPTES_INVESTIGATION_INDEX_THRESHOLD_S", 300.0)))
-    #: 单轮取证次数上限。取代硬编码的 3（`agent_runtime.py:277`），可配置且可被用户覆盖。
+    #: 单轮取证次数硬顶。取代硬编码的 3（`agent_runtime.py:277`），可配置且可被用户覆盖；
+    #: T-20261110-02 起默认 24，与 `agent_evidence_calls_cap` 对齐，避免按时长算出的
+    #: 预算（10min ≈ 24 次）被旧的 12 次默认值腰斩。
     agent_max_evidence_calls: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_MAX_EVIDENCE_CALLS", 12)))
+        "PANOPTES_AGENT_MAX_EVIDENCE_CALLS", 24)))
+    #: T-20261110-02：有视频默认进同一条 Video Agent Loop（不再按题型挑引擎）。
+    #: 关闭只用于隔离旧契约测试/离线部署；关闭时明确回退旧档位路径。
+    agent_loop_enabled: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_AGENT_LOOP", True))
+    #: T-20261110-02：取证预算 = 视频时长比例 × 用户档位，并有下限保证
+    #: 「1 次全片 motion_map + 若干次 scan/zoom」。
+    agent_evidence_calls_per_minute: float = field(default_factory=lambda: max(0.1, _env_float(
+        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 6.0)))
+    agent_evidence_calls_floor: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 4)))
+    agent_evidence_calls_cap: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_AGENT_EVIDENCE_CALLS_CAP", 24)))
     #: 单次取证的默认帧数（`eyes.py` 既往硬编码 12）。工具可逐次覆盖。
     agent_evidence_frames: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_EVIDENCE_FRAMES", 12)))

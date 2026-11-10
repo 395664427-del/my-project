@@ -20,13 +20,34 @@ def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
              observed_windows: list[dict] | None = None,
              searched_scope: dict | None = None,
              not_analyzed: list[str] | None = None,
-             recipe: str = "") -> dict:
+             recipe: str = "", unseen: list[dict] | None = None,
+             coverage_map: dict | None = None) -> dict:
     """证据覆盖声明；A0 必须 0 帧且明确“未查看视频”。
 
     `observed_windows`（025）：ReAct 取证环按"秒"看窗口，没有逐帧文件名；
     仍必须声明看的是哪几段，不能因为拿不到文件名就退回"看了 0 帧"。
+
+    `unseen` / `coverage_map`（T-20261110-02）：Video Agent Loop 的六分区覆盖图
+    与未看区间。未看区间必须随回答返回，且声明「不能当作没有」。
     """
     windows = list(observed_windows or [])
+    missing = list(not_analyzed or [])
+    unseen_rows = list(unseen or [])
+    statement = _coverage_statement(level, watched_frames, observed_frames or [],
+                                    missing, windows)
+    if unseen_rows and level == "A2":
+        spans = "、".join(
+            f"{float(g.get('t_start') or 0):.1f}–{float(g.get('t_end') or 0):.1f}s"
+            for g in unseen_rows[:8])
+        spans_en = ", ".join(
+            f"{float(g.get('t_start') or 0):.1f}-{float(g.get('t_end') or 0):.1f}s"
+            for g in unseen_rows[:8])
+        statement = {
+            "zh": (statement["zh"].rstrip("。")
+                   + f"；未看/取证失败区间：{spans}，这些区间不能当作“没有”。"),
+            "en": (statement["en"].rstrip(".")
+                   + f"; unseen/failed spans: {spans_en} (not evidence of absence)."),
+        }
     return {
         "level": level,
         "scope": scope or {},
@@ -35,9 +56,10 @@ def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
         "observed_windows": windows,
         "searched_scope": searched_scope if level in ("A1", "A4") else None,
         "recipe": recipe,
-        "not_analyzed": list(not_analyzed or []),
-        "statement": _coverage_statement(level, watched_frames, observed_frames or [],
-                                         not_analyzed or [], windows),
+        "not_analyzed": missing,
+        "unseen": unseen_rows,
+        "coverage_map": coverage_map or {},
+        "statement": statement,
     }
 
 

@@ -962,13 +962,27 @@ def mount_agent_api(
         context["investigation_only"] = investigation_mode == "investigation_only"
         kernel_enabled = investigation_mode == "investigation_only" or (
             investigation_mode == "shadow" and runtime_on)
-        if kernel_enabled:
+        # T-20261110-02：聊天主路径只要有视频就提供同一个 Video Agent Loop。
+        # 不再等 `investigation_mode=shadow` 才接线——默认 auto 也走 ReAct；
+        # 内核（investigation）只是这个循环里可选的先试引擎。
+        loop_enabled = bool(runtime_on and getattr(settings, "agent_loop_enabled", True))
+        if loop_enabled or kernel_enabled:
             react_context = dict(context)
+            react_context["goal"] = text
 
-            def observe_agent(*, text: str, video_id: str, lang: str):
+            def observe_agent(*, text: str, video_id: str, lang: str,
+                              tier: str = "standard",
+                              prior_coverage: dict | None = None,
+                              duration_s: float = 0.0):
                 from ..agent import agent_runtime as agent_runtime_mod
 
-                ctx = {**react_context, "video_ids": [video_id]}
+                ctx = {**react_context, "video_ids": [video_id], "video_id": video_id}
+                # T-20261110-02：下一轮只带覆盖图 + 目标；档位只改预算，不改引擎。
+                ctx["budget_tier"] = tier or "standard"
+                if prior_coverage:
+                    ctx["prior_coverage"] = dict(prior_coverage)
+                if duration_s:
+                    ctx["video_duration_s"] = float(duration_s)
                 # 同一视频已有完成的平台分析时，把 task_id 交给同一个循环：
                 # 模型可以同时"查事件"和"看画面"，而不是只凭窗口猜。
                 if not ctx.get("task_id"):

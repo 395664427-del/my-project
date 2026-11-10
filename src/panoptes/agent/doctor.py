@@ -190,6 +190,40 @@ def _check_investigation(settings: Any) -> list[dict[str, Any]]:
                    {"enabled": enabled, "mode": mode, "legacy_default_flag": legacy_bool})]
 
 
+#: 诊断项 → 缺失能力名。T-20261110-02：缺什么要印成 `capability_gap`，
+#: 而不是让聊天静默退回 A0/浅路径。
+CAPABILITY_NAMES: dict[str, tuple[str, str]] = {
+    "gateway": ("model_gateway", "模型网关"),
+    "endpoint": ("model_endpoint", "模型端点"),
+    "vision": ("vision_profile", "视觉档案"),
+    "weights": ("local_detector", "本地检测权重"),
+    "frame_cache": ("frame_cache", "帧缓存"),
+    "index": ("segment_index", "分段索引"),
+    "harness_search": ("semantic_search", "语义检索"),
+    "asr": ("asr", "语音转写"),
+    "db_schema": ("db_schema", "数据库 schema"),
+}
+
+
+def _capability_gaps(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    gaps: list[dict[str, Any]] = []
+    for item in checks:
+        status = str(item.get("status") or "")
+        if status not in ("degraded", "blocked"):
+            continue
+        name, zh = CAPABILITY_NAMES.get(str(item.get("id")), (str(item.get("id")), ""))
+        gaps.append({
+            "code": f"capability_gap:{name}",
+            "capability": name,
+            "status": status,
+            "zh": f"缺少「{zh}」能力：聊天不会假装已覆盖；请按诊断项修复或用显式降级说明。",
+            "en": f"Missing capability '{name}': chat must not silently pretend coverage; "
+                  "fix the check or state the degradation explicitly.",
+            "check": item.get("id"),
+        })
+    return gaps
+
+
 def run(settings: Any, *, db: Any = None, box: Any = None, user_id: str = "",
         tenant_id: str = "", video_id: str = "") -> dict[str, Any]:
     """执行全部只读检查，返回 `{ok, blocking, degraded, checks[]}`。"""
@@ -208,8 +242,9 @@ def run(settings: Any, *, db: Any = None, box: Any = None, user_id: str = "",
     degraded = sum(1 for c in checks if c["status"] == "degraded")
     ordered = [next((c for c in checks if c["id"] == key), None) for key in CHECKS]
     real = [c for c in ordered if c is not None] + [c for c in checks if c not in ordered]
+    gaps = _capability_gaps(real)
     return {"ok": blocking == 0, "blocking": blocking, "degraded": degraded,
-            "checks": real}
+            "checks": real, "capability_gaps": gaps}
 
 
 def render(report: dict[str, Any], lang: str = "zh") -> str:
@@ -219,6 +254,10 @@ def render(report: dict[str, Any], lang: str = "zh") -> str:
     for item in report["checks"]:
         text = item["summary_zh"] if zh else item["summary_en"]
         lines.append(f"{marks.get(item['status'], '·')} [{item['id']}] {text}")
+    for gap in report.get("capability_gaps") or []:
+        lines.append((f"   capability_gap: {gap['capability']}（{gap['status']}）"
+                      if zh else
+                      f"   capability_gap: {gap['capability']} ({gap['status']})"))
     lines.append("")
     if report["blocking"]:
         lines.append(f"存在 {report['blocking']} 个阻断项，{report['degraded']} 个降级项"

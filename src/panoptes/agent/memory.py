@@ -34,6 +34,11 @@ def prior_from_payload(payload: dict | None) -> dict:
         "question_type": slots.get("question_type") or "",
         "deep_reasoning": bool(slots.get("deep_reasoning")),
         "scanned_ranges": reasoning.get("scanned_ranges") or [],
+        # T-20261110-02：Video Agent Loop 的覆盖图/未看区间（只有 map，不含像素）。
+        "coverage": reasoning.get("coverage") or {},
+        "unseen": reasoning.get("unseen") or [],
+        "not_fine": reasoning.get("not_fine") or [],
+        "evidence_budget": reasoning.get("evidence_budget") or {},
         "last_run_id": reasoning.get("last_run_id") or "",
         "last_claim_id": reasoning.get("last_claim_id") or "",
         "refuted_premises": reasoning.get("refuted_premises") or [],
@@ -86,6 +91,11 @@ def state_payload(intent: dict, reasoning: dict | None = None) -> dict:
     if reasoning:
         payload["reasoning"] = {
             "scanned_ranges": reasoning.get("scanned_ranges") or [],
+            # T-20261110-02：下一轮只带覆盖图 + 未看区间，不带历史像素。
+            "coverage": reasoning.get("coverage") or {},
+            "unseen": reasoning.get("unseen") or [],
+            "not_fine": reasoning.get("not_fine") or [],
+            "evidence_budget": reasoning.get("evidence_budget") or {},
             "question_type": reasoning.get("question_type") or "",
             "last_run_id": reasoning.get("last_run_id") or "",
             "last_claim_id": reasoning.get("last_claim_id") or "",

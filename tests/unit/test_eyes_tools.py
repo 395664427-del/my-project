@@ -91,6 +91,13 @@ def test_clamp_window_handles_overflow_reverse_and_empty() -> None:
     assert end > start
 
     assert eyes_tools.clamp_window(42.58, None, None, policy)[:2] == (0.0, 4.0)
+    # 零 token 的 motion_map 是定位/采样，不是"盯着一段看"：必须能扫全片，
+    # 否则预算里的"1 次全片 motion_map"在道路/铁路场景里物理上不存在。
+    start, end, note = eyes_tools.clamp_window(
+        42.58, 21, 99, policy, tool="motion_map")
+    assert (start, end) == (21.0, 42.58)
+    assert eyes_tools.clamp_window(
+        42.58, None, None, policy, tool="motion_map")[:2] == (0.0, 42.58)
 
 
 def test_resolve_tool_aliases_and_rejects_pose() -> None:

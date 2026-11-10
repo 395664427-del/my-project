@@ -36,6 +36,10 @@ def platform_settings(tmp_path: Path, **overrides) -> PlatformSettings:
         "task_concurrency": 1,
         # 旧 A0–A3 契约测试保持确定性；028 的开放探索有独立 E2E 验证。
         "agent_open_exploration": False,
+        # T-20261110-02：有视频默认 Agent Loop 是新主路径；这里显式关掉，
+        # 让既有的「档位/确定性抽帧」契约测试仍测旧路径。新主路径在
+        # tests/unit/test_agent_loop_runtime.py 与真实轨迹里单独验证。
+        "agent_loop_enabled": False,
     }
     values.update(overrides)
     return PlatformSettings(**values)
