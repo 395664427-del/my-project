@@ -337,18 +337,41 @@ def partition(cov: dict[str, Any]) -> dict[str, float]:
     return out
 
 
+def sampled_density(cov: dict[str, Any]) -> dict[str, Any]:
+    """抽样分区的**总帧数 / 覆盖秒数 / 实际 fps**（FR-103/106）。
+
+    同一段被多次 scan 时按条目累加；没有抽样条目返回 `{frames:0, span_s:0, fps:None}`。
+    fps 为 None 表示"密度未知"，不得当成 0 或达标。
+    """
+    frames = 0
+    seconds = 0.0
+    for entry in cov.get("sampled") or []:
+        density = dict(entry.get("density") or {})
+        frames += int(density.get("count") or density.get("frames") or 0)
+        seconds += max(0.0, float(entry.get("t_end") or 0.0)
+                       - float(entry.get("t_start") or 0.0))
+    fps = round(frames / seconds, 6) if seconds > 0 else None
+    return {"frames": frames, "span_s": round(seconds, 6), "fps": fps}
+
+
 def describe(cov: dict[str, Any], lang: str = "zh") -> str:
-    """一句话覆盖声明（进提示词与答案）。"""
+    """一句话覆盖声明（进提示词与答案）。抽样段必须带帧数/秒数/密度（FR-106）。"""
     zh = lang != "en"
-    duration = float(cov.get("duration_s") or 0.0)
     s = partition(cov)
+    density = sampled_density(cov)
+    sampled_zh = (f"抽样 {s['sampled']:.1f}s"
+                  + (f"（{density['frames']} 帧 / {density['span_s']:.1f}s / "
+                     f"{density['fps']:.2f}fps）" if density["frames"] else ""))
+    sampled_en = (f"sampled {s['sampled']:.1f}s"
+                  + (f" ({density['frames']} frames / {density['span_s']:.1f}s / "
+                     f"{density['fps']:.2f}fps)" if density["frames"] else ""))
     if zh:
         return (f"覆盖 {ratio(cov) * 100:.0f}%：细看 {s['inspected']:.1f}s，"
-                f"测量 {s['measured']:.1f}s，抽样 {s['sampled']:.1f}s，"
+                f"测量 {s['measured']:.1f}s，{sampled_zh}，"
                 f"仅索引 {s['indexed']:.1f}s，未看 {s['unknown']:.1f}s，"
                 f"失败 {s['failed']:.1f}s")
     return (f"coverage {ratio(cov) * 100:.0f}%: fine {s['inspected']:.1f}s, "
-            f"measured {s['measured']:.1f}s, sampled {s['sampled']:.1f}s, "
+            f"measured {s['measured']:.1f}s, {sampled_en}, "
             f"indexed {s['indexed']:.1f}s, unwatched {s['unknown']:.1f}s, "
             f"failed {s['failed']:.1f}s")
 
@@ -369,6 +392,7 @@ __all__ = [
     "normalize",
     "partition",
     "ratio",
+    "sampled_density",
     "subtract",
     "total_seconds",
 ]

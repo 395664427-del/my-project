@@ -17,6 +17,7 @@ from ...platform.db import Database
 from ..tools import registry as tools_registry
 from . import bootstrap as bootstrap_mod
 from . import cost as cost_mod
+from . import coverage as coverage_mod
 from . import execute as execute_mod
 from . import fingerprint as fingerprint_mod
 from . import gaps as gaps_mod
@@ -524,6 +525,75 @@ def _synthesize(resolved: Any, state: InvestigationState, *, question: str,
     return synthesize(client, model, question=question, digest=digest, lang=lang)
 
 
+#: 否定措辞（中英）。出现即按"最低证据等级"改写口径（FR-104）。
+_NEGATIVE_MARKERS_ZH = ("没有", "未发现", "未出现", "未见", "不存在", "未观察到")
+_NEGATIVE_MARKERS_EN = ("not found", "no evidence", "did not", "absent", "no anomaly",
+                        "not seen", "none")
+
+#: 分区 → 允许的否定措辞（FR-104 一一对应）。
+_NEGATIVE_WORDING: dict[str, tuple[str, str]] = {
+    "measured": ("测量未见（有有效性判据）", "no anomaly by measurement (validity checked)"),
+    "inspected": ("视觉未见（逐帧细看）", "no anomaly in inspected frames"),
+    "sampled": ("抽样未发现", "not found in sampled frames"),
+    "indexed": ("索引未见", "not found in the index"),
+    "failed": ("取证失败，不能下否定结论", "evidence failed; no negative claim allowed"),
+    "unknown": ("该区间未查看，不能下否定结论", "span unwatched; no negative claim allowed"),
+}
+
+
+def _has_negative(text: Any) -> bool:
+    low = str(text or "").lower()
+    return any(marker in low for marker in _NEGATIVE_MARKERS_ZH + _NEGATIVE_MARKERS_EN)
+
+
+def _overlaps(entry: dict[str, Any], t0: float, t1: float) -> bool:
+    e0 = float(entry.get("t_start") or 0.0)
+    e1 = float(entry.get("t_end") or 0.0)
+    if e1 <= e0:
+        return False
+    if t1 <= t0:
+        return e0 <= t0 <= e1
+    return e0 < t1 and t0 < e1
+
+
+def _span_lane(cov: dict[str, Any], t0: float, t1: float) -> str:
+    """按优先级返回结论区间内的最高证据等级；没有覆盖条目即 `unknown`。"""
+    for lane in ("measured", "inspected", "sampled", "indexed", "failed"):
+        if any(_overlaps(entry, t0, t1) for entry in cov.get(lane) or []):
+            return lane
+    return "unknown"
+
+
+def _negative_qualifier(cov: dict[str, Any], t0: float, t1: float) -> tuple[str, str]:
+    lane = _span_lane(cov, t0, t1)
+    return _NEGATIVE_WORDING.get(lane, _NEGATIVE_WORDING["unknown"])
+
+
+def _apply_negative_guard(claims: list[dict[str, Any]],
+                          cov: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """按最低证据等级改写否定措辞（FR-104/105）；返回要追加的局限说明。
+
+    只处理"否定类"语句；覆盖已达到全片细看/测量时不动原文。改写是**追加口径**
+    而不是删掉原句——原文与订正都可审计。
+    """
+    lim_zh: list[str] = []
+    lim_en: list[str] = []
+    if coverage_mod.is_negative_ready(cov):
+        return lim_zh, lim_en
+    for claim in claims:
+        if not (_has_negative(claim.get("statement_zh"))
+                or _has_negative(claim.get("statement_en"))):
+            continue
+        zh_word, en_word = _negative_qualifier(
+            cov, float(claim.get("t_start") or 0.0),
+            float(claim.get("t_end") or 0.0))
+        claim["statement_zh"] = f"{claim.get('statement_zh', '')}（口径：{zh_word}）"
+        claim["statement_en"] = f"{claim.get('statement_en', '')} (wording: {en_word})"
+        lim_zh.append(f"否定措辞已按证据等级订正：{zh_word}")
+        lim_en.append(f"negative wording corrected to evidence level: {en_word}")
+    return lim_zh, lim_en
+
+
 def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             synthesis: Any = None,
             ) -> dict[str, Any]:
@@ -602,6 +672,13 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             confidence="low"))
     if not claims:
         raise RuntimeError("no_observations")
+    # T041/T042：覆盖声明必须进答案；否定结论按最低证据等级改写口径（FR-104/105）。
+    cov = state.coverage
+    limits_zh.append("覆盖：" + coverage_mod.describe(cov, "zh"))
+    limits_en.append("coverage: " + coverage_mod.describe(cov, "en"))
+    neg_zh, neg_en = _apply_negative_guard(claims, cov)
+    limits_zh.extend(neg_zh)
+    limits_en.extend(neg_en)
     if str(plan.get("planner") or "heuristic") == "model":
         limits_zh.append("本次由模型 planner 决策 + 真实取样；不是全片结论")
         limits_en.append("model-planned with real sampling; not a whole-video conclusion")

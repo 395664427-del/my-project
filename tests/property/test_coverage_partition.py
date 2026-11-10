@@ -1,6 +1,6 @@
 """P0-3 覆盖六分区：平账 / 互斥 / 优先级 / 失败不朽（确定性随机属性测试）。
 
-不引入 hypothesis：用固定 seed 的 random 生成 300 组随机覆盖序列，
+不引入 hypothesis：用固定 seed 的 random 生成 1000 组随机覆盖序列，
 每次 merge 后断言六条不变量。这样测试可复现、无新依赖。
 """
 
@@ -67,7 +67,7 @@ def _assert_invariants(cov: dict, duration: float) -> None:
 
 def test_random_sequences_keep_six_partition_balance() -> None:
     rng = random.Random(20261110)
-    for _case in range(300):
+    for _case in range(1000):
         duration = round(rng.uniform(5.0, 600.0), 3)
         state = cov_mod.empty(duration)
         for _step in range(rng.randint(1, 8)):
@@ -137,3 +137,31 @@ def test_empty_delta_changes_nothing() -> None:
     before = cov_mod.partition(state)
     after = cov_mod.partition(cov_mod.merge(state, {}))
     assert before == after
+
+
+def test_upgrade_sequence_sampled_inspected_measured() -> None:
+    """T043：同一段先抽样、再细看、再测量，分区只升不降且不重复计时。"""
+    duration = 10.0
+    cov = cov_mod.merge(cov_mod.empty(duration), {
+        "sampled": [{"t_start": 0.0, "t_end": 2.0,
+                     "density": {"count": 2, "fps": 1.0}}],
+        "inspected": [{"t_start": 2.0, "t_end": 4.0, "precision": "fine"}],
+        "measured": [{"t_start": 4.0, "t_end": 6.0, "metric": "gap",
+                      "method": "gap_scan.v1", "validity": "valid"}],
+    })
+    parts = cov_mod.partition(cov)
+    assert parts["sampled"] == 2.0
+    assert parts["inspected"] == 2.0
+    assert parts["measured"] == 2.0
+    assert parts["unknown"] == 4.0
+    assert abs(sum(parts.values()) - duration) < 1e-6
+
+    # 同一段重复上报：只保留最高档，不重复计时。
+    again = cov_mod.merge(cov, {
+        "sampled": [{"t_start": 2.0, "t_end": 4.0,
+                     "density": {"count": 4, "fps": 2.0}}],
+        "inspected": [{"t_start": 4.0, "t_end": 6.0, "precision": "frame"}],
+    })
+    parts2 = cov_mod.partition(again)
+    assert parts2["inspected"] == 4.0 and parts2["sampled"] == 2.0
+    assert abs(sum(parts2.values()) - duration) < 1e-6
