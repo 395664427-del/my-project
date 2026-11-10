@@ -453,6 +453,87 @@ class ZoneIntrusionSpec(BaseModel):
     """每任务大模型裁决区间上限（有界裁决，宪法 III）。"""
 
 
+class FilmIndexSpec(BaseModel):
+    """film 模式的叙事索引口径（040）。
+
+    这里只声明**形状与默认值**，每部片子生效的数值以场景包资产
+    `scenario/packs/film_index.py` 为准（宪法 Principle VII：领域阈值不进平台层）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    shot_split_k: int = Field(default=3, ge=1, le=10)
+    """镜头切分灵敏度（场景包传给免费信号的档位，不是像素差阈值）。"""
+
+    shot_score_floor: float = Field(default=0.06, gt=0.0, le=1.0)
+    """自适应阈值的下限：几乎无剪辑的片源中位数×k 会掉到无意义低位，必须有兜底。"""
+
+    shot_score_ceiling: float = Field(default=0.45, gt=0.0, le=1.0)
+    """自适应阈值的上限：动作片中位数高，防止"每一帧都切"。"""
+
+    shot_min_gap_s: float = Field(default=0.4, ge=0.0)
+    """两个切点的最小间隔：闪白会连出多帧高分，间隔内只留峰值。"""
+
+    shot_gradual_min_frames: int = Field(default=3, ge=1, le=25)
+    """渐变（淡入淡出/叠化）判定的最少连续帧数。"""
+
+    shot_gradual_floor_ratio: float = Field(default=0.6, gt=0.0, le=1.0)
+    """渐变峰值必须达到阈值的这个比例，否则更像慢摇而非转场。"""
+
+    scene_similarity_floor: float = Field(default=0.60, ge=0.0, le=1.0)
+    """场景合并判据下限：自适应分位点低于它时按它算（防止把两个不同地点并起来）。"""
+
+    scene_similarity_ceiling: float = Field(default=0.95, ge=0.0, le=1.0)
+    """场景合并判据上限：分位点高于它时按它算（防止一个场景都不合并）。"""
+
+    scene_merge_quantile: float = Field(default=0.75, gt=0.0, lt=1.0)
+    """相邻镜头外观交叠的分位点：≥ 该分位点才合并。
+
+    **为什么不用绝对阈值**：2026-11-10 在小城之春上实测相邻镜头交叠
+    中位 0.729 / 最大 0.899，绝对阈值 0.92 导致 229 个镜头一个都没合并。
+    """
+
+    scene_gap_break_s: float = Field(default=8.0, ge=0.0)
+    """镜头间空档超过它、且外观也变了 → 断场景（design §2.2 第 3 条）。"""
+
+    scene_max_s: float = Field(default=180.0, gt=0.0)
+    """合并后场景时长上限：防止一个长镜头群吞掉半部片。"""
+
+    sample_fps: float = Field(default=2.0, gt=0.0, le=10.0)
+    """抽样帧率；镜头边界与角色簇都在这个时间基上计算。"""
+
+    merge_similarity: float = Field(default=0.86, ge=0.0, le=1.0)
+    """跨场景角色合并的外观相似度下限（余弦）。仅判据，不构成身份认定。"""
+
+    desc_compat_min: float = Field(default=0.6, ge=0.0, le=1.0)
+    """描述相容度下限（颜色/服饰/体型/配饰的确定性规则打分）。"""
+
+    min_cluster_size: int = Field(default=5, ge=1)
+    """一个角色簇的最少出现次数；少于它只记 `low_evidence`，不建角色。"""
+
+    act_range: tuple[int, int] = (8, 12)
+    """全片幕数区间（k-means 的 k 在区间内取轮廓系数最优）。"""
+
+    frames_per_scene: int = Field(default=4, ge=1, le=8)
+    """每场景送 VLM 的默认帧数（允许 3–6；降到 2 帧必须在卡片上声明降级）。"""
+
+    card_prompt: str = "v-film-card@1.0"
+    """场景卡提示词版本引用（必须带版本，宪法 Principle VI）。"""
+
+    act_prompt: str = "v-film-act@1.0"
+    """幕标题提示词版本引用。"""
+
+    no_audio: bool = True
+    """本口径只吃画面：不做 ASR/字幕，提示词必须显式声明（FR-033）。"""
+
+    @model_validator(mode="after")
+    def _act_range_ordered(self) -> FilmIndexSpec:
+        low, high = self.act_range
+        if not (1 <= low <= high):
+            raise ValueError(f"act_range 非法：{self.act_range}（要求 1 <= low <= high）")
+        return self
+
+
 class ScenarioPack(BaseModel):
     """场景包。"""
 
@@ -484,12 +565,14 @@ class ScenarioPack(BaseModel):
 
     analysis_mode: str = Field(
         default="collision",
-        description="collision（P0-P6 碰撞管线）| hazard（小模型候选 + 大模型复核）| statistics（013 交通流统计：确定性台账，无事件定性）| monitoring（014 区域闯入监测：区域判定 + 事件时间线 + 列车裁决）",
+        description="collision（P0-P6 碰撞管线）| hazard（小模型候选 + 大模型复核）| statistics（013 交通流统计：确定性台账，无事件定性）| monitoring（014 区域闯入监测：区域判定 + 事件时间线 + 列车裁决）| film（040 叙事索引：镜头→场景→幕 + 角色簇，不做事件定性）",
     )
     stats: StatisticsSpec | None = None
     """statistics 模式的统计口径与阈值；其余模式必须为 None。"""
     zone: ZoneIntrusionSpec | None = None
     """monitoring 模式的区域判定与信号参数；其余模式必须为 None。"""
+    film: FilmIndexSpec | None = None
+    """film 模式的叙事索引口径与阈值；其余模式必须为 None。"""
     prompts: dict[str, str] = Field(default_factory=dict)
     """阶段 → 提示词带版本引用，如 {"P1": "v-sweep@1.0", "P2": "v-gap@1.1"}。"""
 
@@ -509,7 +592,7 @@ class ScenarioPack(BaseModel):
     def _require_bilingual_and_refs(self) -> ScenarioPack:
         if not (self.name_zh or "").strip() or not (self.name_en or "").strip():
             raise ValueError(f"场景包 {self.id} 缺少双语名称（宪法 Principle IV）")
-        if self.analysis_mode not in ("collision", "hazard", "statistics", "monitoring"):
+        if self.analysis_mode not in ("collision", "hazard", "statistics", "monitoring", "film"):
             raise ValueError(f"场景包 {self.id} 的 analysis_mode 非法：{self.analysis_mode}")
         if self.analysis_mode == "hazard" and not (
             self.smallmodel is not None and self.smallmodel.enabled
@@ -540,6 +623,18 @@ class ScenarioPack(BaseModel):
                 raise ValueError(
                     f"场景包 {self.id} 是 monitoring 模式却声明了事件清单；"
                     f"监测型任务不做事故定性（spec 014）"
+                )
+        elif self.analysis_mode == "film":
+            # 叙事索引型包：没有事件清单（不做事故/异常定性），但必须有索引口径。
+            # 与 statistics/monitoring 同理，"无事件清单"是合法形态而非缺漏。
+            if self.film is None:
+                raise ValueError(
+                    f"场景包 {self.id} 是 film 模式但缺少 film 叙事索引口径声明"
+                )
+            if self.event_types:
+                raise ValueError(
+                    f"场景包 {self.id} 是 film 模式却声明了事件清单；"
+                    f"电影叙事索引不做事件定性（spec 040）"
                 )
         else:
             if not self.event_types:

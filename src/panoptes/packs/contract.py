@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ManifestVersion = Literal["2"]
 PackKind = Literal["execution", "workflow", "hybrid"]
-AnalysisMode = Literal["analyze", "statistics", "monitoring", ""]
+AnalysisMode = Literal["analyze", "statistics", "monitoring", "film", ""]
 Maturity = Literal["draft", "shadow", "assisted", "auto"]
 ToolLayer = Literal["measurement", "semantics"]
 
@@ -160,7 +160,8 @@ class PackManifestV2(BaseModel):
     pack_id: str = Field(pattern=r"^[a-z][a-z0-9_]{2,31}$")
     kind: PackKind
     #: 执行口径包的运行形态：analyze（事件分析）/ statistics（台账统计）/
-    #: monitoring（区域监测）。统计与监测包没有事件类型清单，这是合法的。
+    #: monitoring（区域监测）/ film（叙事索引：镜头→场景→幕 + 角色簇）。
+    #: 统计、监测与电影包都没有事件类型清单，这是合法的。
     analysis_mode: AnalysisMode = ""
     name: LocalizedText
     description: LocalizedText
@@ -203,10 +204,10 @@ class PackManifestV2(BaseModel):
                 "maturity=auto 必须有 evaluation.baseline（沿用 011 pack_eval_required 语义 / FR-009）"
             )
         if (self.kind == "execution"
-                and self.analysis_mode not in ("statistics", "monitoring")
+                and self.analysis_mode not in ("statistics", "monitoring", "film")
                 and not self.event_types):
             raise ValueError(
-                "kind=execution 且 analysis_mode 非 statistics/monitoring 时，"
+                "kind=execution 且 analysis_mode 非 statistics/monitoring/film 时，"
                 "event_types 不能为空（FR-001）"
             )
         ids = [e.id for e in self.event_types]

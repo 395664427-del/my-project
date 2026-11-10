@@ -1273,7 +1273,14 @@ def mount_playbooks_api(
         try:
             from ..packs.builtin import manifests as builtin_manifests  # noqa: PLC0415
 
-            builtin_manifests_list = builtin_manifests.build_all()
+            builtin_manifests_list, manifest_errors = builtin_manifests.build_all_report()
+            for item in manifest_errors:
+                # 单包声明失败要指名道姓地报出来，否则表现为"所有包都消失了"（040 T003）。
+                warnings.append({
+                    "code": "builtin_manifest_failed",
+                    "zh": f"内置包 {item['pack_id']} 的声明读取失败：{item['error']}",
+                    "en": f"Builtin pack {item['pack_id']} manifest failed: {item['error']}",
+                })
         except Exception as exc:  # noqa: BLE001 - 包清单读不出来要如实说
             builtin_manifests_list = []
             warnings.append({

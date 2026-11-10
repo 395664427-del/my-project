@@ -195,6 +195,66 @@ def _cards(result: dict) -> list[dict]:
     return cards
 
 
+def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
+                         lang: str, conversation_id: str):
+    """用勘查循环回答"看画面"类问题，并把结果包成 `Reply`。
+
+    包成 `Reply` 而不是另起一套返回结构，是为了复用 A2 的回答契约（覆盖声明、
+    工具轨迹、成本字段）——两条路径对前端**完全同形**，替换才不需要改界面。
+
+    任何异常都返回 None，由调用方回退原来的 ReAct 路径（并记 fallback_reason）：
+    宁可少一层新能力，也不能让主聊天路径变脆。
+    """
+    try:
+        from ..agent import assistant as assistant_mod
+        from ..agent.loop import service as investigation_service
+        from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
+        from . import modelconfig, repo
+
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            return None
+        resolved = modelconfig.resolve(
+            db, settings, box, user_id=p.user_id,
+            fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL, lang=lang)
+        result = investigation_service.run_once(
+            db=db, settings=settings, tenant_id=p.tenant_id, user_id=p.user_id,
+            video=video, question=text, preset="standard", lang=lang,
+            max_steps=5, resolved=resolved)
+        claims = result.answer.get("claims") or []
+        zh = "\n".join(str(c.get("statement_zh") or "") for c in claims).strip()
+        en = "\n".join(str(c.get("statement_en") or "") for c in claims).strip()
+        trace = []
+        for obs in result.state.observations:
+            span = obs.get("span") or {}
+            count = int((obs.get("frames") or {}).get("count") or 0)
+            trace.append({
+                "tool": str(obs.get("op") or ""),
+                "summary": f"{obs.get('op')} {float(span.get('t_start') or 0):.1f}-"
+                           f"{float(span.get('t_end') or 0):.1f}s {count} frames",
+                "ok": not obs.get("degraded"),
+                "latency_ms": float((obs.get("cost") or {}).get("wall_ms") or 0),
+            })
+        gaps = result.answer.get("gaps") or []
+        gap_note = ""
+        if gaps:
+            gap_note = f"未覆盖 {result.answer.get('gaps_total_s', 0)}s，逐段见缺口字段。"
+        # `Reply.text` 只有一个语言槽：按请求语言二选一，而不是把中文塞给英文用户。
+        body = (en if str(lang).lower().startswith("en") else zh)
+        body += (("\n\n" + gap_note) if gap_note else "")
+        return assistant_mod.Reply(
+            ok=True, text=body, engine="panoptes.InvestigationLoop",
+            model=str(getattr(resolved, "fast_model", "") or ""),
+            source=str(getattr(resolved, "source", "") or ""),
+            input_tokens=int((result.answer.get("budget_summary") or {}).get("used", {}).get("tokens", 0) or 0),
+            output_tokens=0, latency_ms=0, tool_trace=trace,
+            plan={"source": "investigation", "steps": trace[:6],
+                  "complexity": "investigation"},
+        )
+    except Exception:  # noqa: BLE001 - 任何失败都回退旧路径
+        return None
+
+
 def mount_agent_api(
     app: FastAPI,
     *,
@@ -604,6 +664,13 @@ def mount_agent_api(
                 # 032 / FR-036：追问必须能承接上文。这里此前固定传 None，
                 # 导致每一轮都"失忆"——3 次预算无法跨轮规划，追问等于重开。
                 # 只取当前消息之前的纯文本，任务事实仍由 task_facts 单独注入。
+                if bool(getattr(settings, "investigation_default_mode", False)):
+                    reply = _investigation_reply(
+                        db, settings, box, p=p, video_id=video_id, text=text,
+                        lang=lang, conversation_id=conversation_id)
+                    if reply is not None:
+                        return reply
+
                 from ..agent.assistant import conversation_history
                 from ..agent.memory import compact_history
 

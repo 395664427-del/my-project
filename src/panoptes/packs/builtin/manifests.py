@@ -1,4 +1,4 @@
-"""6 个内置包的 v2 契约声明（029 FR-007 / SC-002）。
+"""内置包的 v2 契约声明（029 FR-007 / SC-002；040 起含 film_index）。
 
 内置包的**实现**继续留在 `scenario/packs/`（Python PACK 对象），本模块只负责
 把它们映射成统一契约的声明，使「声明与加载」只有一条路径。
@@ -15,7 +15,7 @@ from typing import Any
 
 from ..contract import EventTypeDecl, LocalizedText, PackManifestV2, ToolDecl
 
-#: 6 个内置包（顺序即展示顺序，与 scenario/loader.py 的 _ORDER 一致）。
+#: 内置包（顺序即展示顺序，与 scenario/loader.py 的 _ORDER 一致）。
 BUILTIN_PACK_IDS = (
     "traffic",
     "road_debris",
@@ -23,6 +23,7 @@ BUILTIN_PACK_IDS = (
     "flow_stats",
     "zone_intrusion",
     "rail_intrusion",
+    "film_index",
 )
 
 #: 内置包统一声明的只读工具（layer 是宪法原则 III 的落点，FR-027）。
@@ -46,10 +47,14 @@ def _localized(zh: str, en: str, fallback: str) -> LocalizedText:
 
 
 def _analysis_mode(raw: str) -> str:
-    """scenario 的 analysis_mode 是领域值（collision/hazard/statistics/monitoring）；
-    契约只需要区分「有事件清单」与「无事件清单」两类。"""
+    """scenario 的 analysis_mode 是领域值（collision/hazard/statistics/monitoring/film）；
+    契约只需要区分「有事件清单」与「无事件清单」两类。
+
+    显式映射的白名单不能靠"未知值统一降级成 analyze"来兜底——那会让 film 包
+    丢掉自己的身份，再被 contract 的事件清单必填规则拒掉（040 T003(d)）。
+    """
     value = str(raw or "").strip().lower()
-    if value in ("statistics", "monitoring"):
+    if value in ("statistics", "monitoring", "film"):
         return value
     return "analyze"
 
@@ -102,5 +107,28 @@ def from_scenario_pack(name: str) -> PackManifestV2:
     )
 
 
+def build_all_report() -> tuple[list[PackManifestV2], list[dict[str, str]]]:
+    """逐个包构建声明，**单包失败不连坐**。
+
+    此前的 `[from_scenario_pack(n) for n in BUILTIN_PACK_IDS]` 是一荣俱荣一损俱损：
+    任何一个包声明出错，整张清单变空，对外表现为"所有内置包都消失了"，
+    而调用方只看到一句 `builtin_manifests_unavailable`——定位不到是哪个包坏了。
+    现在失败包单独进 `errors`（含 pack_id 与异常类型），其余包照常返回。
+    """
+    manifests: list[PackManifestV2] = []
+    errors: list[dict[str, str]] = []
+    for name in BUILTIN_PACK_IDS:
+        try:
+            manifests.append(from_scenario_pack(name))
+        except Exception as exc:  # noqa: BLE001 - 单包声明失败要如实记账，不能中断整表
+            errors.append({
+                "pack_id": str(name),
+                "error": type(exc).__name__,
+                "detail": str(exc)[:300],
+            })
+    return manifests, errors
+
+
 def build_all() -> list[PackManifestV2]:
-    return [from_scenario_pack(name) for name in BUILTIN_PACK_IDS]
+    manifests, _errors = build_all_report()
+    return manifests

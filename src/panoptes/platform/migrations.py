@@ -1026,6 +1026,21 @@ def _record(db: "Database", version: int, note: str) -> None:
         )
 
 
+def _needs(db: "Database", version: int) -> bool:
+    """该版本是否**尚未**应用（逐版本判定，不依赖 MAX(version)）。
+
+    为什么不用 `_version(db) < N`：那是"水位线"语义，要求版本号必须严格按
+    发布顺序分配。设计期先给后实现的规格占号（017 占 V23、040 占 V24）时，
+    先 ship 的那个会把水位顶到 24，后写的 V23 块从此永远不会执行——
+    表悄悄缺失，而迁移日志显示"已是最新版本"。2026-11-10 之前 20 个块
+    全是水位线写法，属于同一颗地雷。
+    改成"该 version 行存在与否"后，版本号之间不再有隐性顺序依赖：
+    晚到的 V23 会照常补跑，`applied` 如实列出真正执行过的版本。
+    """
+    row = db.one("SELECT 1 AS x FROM schema_meta WHERE version = ?", (version,))
+    return row is None
+
+
 def apply(db: "Database") -> dict:
     """把库升到当前版本；返回 `{from, to, dialect, applied}`。"""
     started = _version(db) if _table_exists(db, "schema_meta") else 0
@@ -1033,7 +1048,7 @@ def apply(db: "Database") -> dict:
         cur.execute(SCHEMA_META_SQL)
     applied: list[int] = []
 
-    if _version(db) < 1:
+    if _needs(db, 1):
         # 基线：SQLite 直接 executescript（PRAGMA 不能在事务里执行）；PG 执行派生 DDL。
         if db.dialect == "sqlite":
             conn = db.connect()
@@ -1048,7 +1063,7 @@ def apply(db: "Database") -> dict:
         _record(db, 1, "baseline")
         applied.append(1)
 
-    if _version(db) < 2:
+    if _needs(db, 2):
         for stmt in V2_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1062,7 +1077,7 @@ def apply(db: "Database") -> dict:
         _record(db, 2, "storage objects / idempotency / worker leases")
         applied.append(2)
 
-    if _version(db) < 3:
+    if _needs(db, 3):
         for stmt in V3_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1072,7 +1087,7 @@ def apply(db: "Database") -> dict:
         _record(db, 3, "agent runs / steps / decisions")
         applied.append(3)
 
-    if _version(db) < 4:
+    if _needs(db, 4):
         for stmt in V4_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1082,7 +1097,7 @@ def apply(db: "Database") -> dict:
         _record(db, 4, "retrieval index records / vectors / outbox / audit")
         applied.append(4)
 
-    if _version(db) < 5:
+    if _needs(db, 5):
         for stmt in V5_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1092,7 +1107,7 @@ def apply(db: "Database") -> dict:
         _record(db, 5, "retrieval space projections")
         applied.append(5)
 
-    if _version(db) < 6:
+    if _needs(db, 6):
         for stmt in V6_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1102,7 +1117,7 @@ def apply(db: "Database") -> dict:
         _record(db, 6, "agent core: plans/evidence/claims/routing/packs/recipes/runs/alerts")
         applied.append(6)
 
-    if _version(db) < 7:
+    if _needs(db, 7):
         for stmt in V7_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1112,7 +1127,7 @@ def apply(db: "Database") -> dict:
         _record(db, 7, "alert feedback (eval loop, no historical rewrite)")
         applied.append(7)
 
-    if _version(db) < 8:
+    if _needs(db, 8):
         for table, column, ddl in V8_COLUMNS:
             if column not in _columns(db, table):
                 with db.tx() as cur:
@@ -1120,7 +1135,7 @@ def apply(db: "Database") -> dict:
         _record(db, 8, "video camera/site/capture-time metadata")
         applied.append(8)
 
-    if _version(db) < 9:
+    if _needs(db, 9):
         for stmt in V9_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1130,7 +1145,7 @@ def apply(db: "Database") -> dict:
         _record(db, 9, "edge sync conflicts (preserve both observations)")
         applied.append(9)
 
-    if _version(db) < 10:
+    if _needs(db, 10):
         for stmt in V10_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1140,7 +1155,7 @@ def apply(db: "Database") -> dict:
         _record(db, 10, "extension registrations (metadata only)")
         applied.append(10)
 
-    if _version(db) < 11:
+    if _needs(db, 11):
         for stmt in V11_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1150,7 +1165,7 @@ def apply(db: "Database") -> dict:
         _record(db, 11, "edge offline sync outbox")
         applied.append(11)
 
-    if _version(db) < 12:
+    if _needs(db, 12):
         for table, column, ddl in V12_COLUMNS:
             if column not in _columns(db, table):
                 with db.tx() as cur:
@@ -1158,7 +1173,7 @@ def apply(db: "Database") -> dict:
         _record(db, 12, "pack canary channel and rollout percent")
         applied.append(12)
 
-    if _version(db) < 13:
+    if _needs(db, 13):
         for stmt in V13_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1172,7 +1187,7 @@ def apply(db: "Database") -> dict:
         _record(db, 13, "deep reasoning: temporal segments / memory summaries / negative findings")
         applied.append(13)
 
-    if _version(db) < 14:
+    if _needs(db, 14):
         for stmt in V14_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1182,7 +1197,7 @@ def apply(db: "Database") -> dict:
         _record(db, 14, "recoverable reasoning events, answer snapshots, artifacts and feedback")
         applied.append(14)
 
-    if _version(db) < 15:
+    if _needs(db, 15):
         for stmt in V15_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1196,7 +1211,7 @@ def apply(db: "Database") -> dict:
         _record(db, 15, "zone intrusion monitoring: zone presets + task params")
         applied.append(15)
 
-    if _version(db) < 16:
+    if _needs(db, 16):
         for stmt in V16_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1206,7 +1221,7 @@ def apply(db: "Database") -> dict:
         _record(db, 16, "video agent superpod: run index, worker registry, baselines")
         applied.append(16)
 
-    if _version(db) < 17:
+    if _needs(db, 17):
         for table, column, ddl in V17_COLUMNS:
             if column not in _columns(db, table):
                 with db.tx() as cur:
@@ -1217,7 +1232,7 @@ def apply(db: "Database") -> dict:
         _record(db, 17, "media kind and raster metadata for image analysis")
         applied.append(17)
 
-    if _version(db) < 20:
+    if _needs(db, 20):
         for stmt in V20_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1231,7 +1246,7 @@ def apply(db: "Database") -> dict:
         _record(db, 20, "unified pack contract: pack_installations, extension superseded_by")
         applied.append(20)
 
-    if _version(db) < 21:
+    if _needs(db, 21):
         # 030：Playbook 版本 / 发布指针 / harness 作业 / 数据集 / 评测 / 域内审计，
         # 以及 recipe_runs 的 7 个 pin 列。只做加法，不迁移旧数据（data-model §4.1/§4.3/§4.5）。
         for stmt in V21_TABLES[db.dialect]:
@@ -1250,6 +1265,33 @@ def apply(db: "Database") -> dict:
             "playbook: versions/live/harness/datasets/evals/audit + recipe_runs pin columns",
         )
         applied.append(21)
+
+    if _needs(db, 22):
+        # 032：勘查循环七张表 + 观测的 thought/action/superseded_by。
+        # 纯加法；不改既有表语义，不迁移旧数据。
+        for stmt in V22_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V22_COLUMNS:
+            if _table_exists(db, table) and column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V22_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 22, "investigation loop: 7 tables + observations thought/action/superseded_by")
+        applied.append(22)
+
+    if _needs(db, 24):
+        # 040：电影叙事索引六表 + 8 索引。纯加法，不迁移旧数据。
+        for stmt in V24_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V24_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 24, "film narrative index: shots/scenes/characters/appearances/relations/indexes")
+        applied.append(24)
 
     return {
         "from": started or 1,
@@ -1568,6 +1610,266 @@ V21_INDEXES = [
 # 不改既有表语义（宪法 VI 回归纪律）。
 # ---------------------------------------------------------------------------
 
-V22_TABLES: dict[str, list[str]] = {"sqlite": [], "postgresql": []}
-V22_COLUMNS: list[tuple[str, str, str]] = []  # (table, column, ddl)
-V22_INDEXES: list[str] = []
+_V22_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS investigations (
+  investigation_id TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  video_id         TEXT NOT NULL DEFAULT '',
+  role_id          TEXT NOT NULL DEFAULT 'investigator',
+  status           TEXT NOT NULL DEFAULT 'created',
+  preset           TEXT NOT NULL DEFAULT 'standard',
+  question_zh      TEXT NOT NULL DEFAULT '',
+  question_en      TEXT NOT NULL DEFAULT '',
+  state_version    INTEGER NOT NULL DEFAULT 1,
+  job_id           TEXT NOT NULL DEFAULT '',
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_states (
+  investigation_id TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  state_version    INTEGER NOT NULL,
+  status           TEXT NOT NULL,
+  state_json       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_steps (
+  step_id          TEXT PRIMARY KEY,
+  investigation_id TEXT NOT NULL,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  step_seq         INTEGER NOT NULL,
+  phase            TEXT NOT NULL,
+  op               TEXT,
+  decision         TEXT NOT NULL,
+  rejection_code   TEXT,
+  cost_json        TEXT NOT NULL DEFAULT '{}',
+  coverage_json    TEXT NOT NULL DEFAULT '{}',
+  at               TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_findings (
+  finding_id       TEXT PRIMARY KEY,
+  investigation_id TEXT NOT NULL,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  kind             TEXT NOT NULL DEFAULT 'conclusion',
+  t_start          REAL NOT NULL DEFAULT 0,
+  t_end            REAL NOT NULL DEFAULT 0,
+  statement_zh     TEXT NOT NULL DEFAULT '',
+  statement_en     TEXT NOT NULL DEFAULT '',
+  evidence_json    TEXT NOT NULL DEFAULT '[]',
+  review_json      TEXT NOT NULL DEFAULT '{}',
+  revision         INTEGER NOT NULL DEFAULT 1,
+  deleted_at       TEXT,
+  created_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_entities (
+  entity_id        TEXT PRIMARY KEY,
+  video_id         TEXT NOT NULL,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  cls              TEXT NOT NULL DEFAULT '',
+  first_t          REAL NOT NULL DEFAULT 0,
+  track_json       TEXT NOT NULL DEFAULT '[]',
+  appearance_json  TEXT NOT NULL DEFAULT '[]',
+  merged_into      TEXT,
+  created_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_events (
+  event_id         TEXT PRIMARY KEY,
+  video_id         TEXT NOT NULL,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  investigation_id TEXT NOT NULL DEFAULT '',
+  t_start          REAL NOT NULL DEFAULT 0,
+  t_end            REAL NOT NULL DEFAULT 0,
+  action           TEXT NOT NULL DEFAULT '',
+  confidence       TEXT NOT NULL DEFAULT 'low',
+  evidence_json    TEXT NOT NULL DEFAULT '[]',
+  status           TEXT NOT NULL DEFAULT 'promoted',
+  index_version    TEXT NOT NULL DEFAULT '',
+  retracted_at     TEXT,
+  created_at       TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_jobs (
+  job_id           TEXT PRIMARY KEY,
+  investigation_id TEXT NOT NULL,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'pending',
+  resume_count     INTEGER NOT NULL DEFAULT 0,
+  rollback_count   INTEGER NOT NULL DEFAULT 0,
+  last_consistent_version INTEGER NOT NULL DEFAULT 0,
+  idempotency_key  TEXT NOT NULL DEFAULT '',
+  updated_at       TEXT NOT NULL,
+  created_at       TEXT NOT NULL
+)""",
+]
+
+V22_TABLES: dict[str, list[str]] = {"sqlite": _V22_SQLITE, "postgresql": list(_V22_SQLITE)}
+
+#: 既有表的加法列：观测补 thought/action/superseded_by（只存引用，不存提示词原文）。
+V22_COLUMNS: list[tuple[str, str, str]] = [
+    ("observations", "thought", "TEXT"),
+    ("observations", "action", "TEXT"),
+    ("observations", "superseded_by", "TEXT"),
+]
+
+V22_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_investigations_owner ON investigations(tenant_id, user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_investigations_video ON investigations(tenant_id, video_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_investigation_steps_run ON investigation_steps(investigation_id, step_seq)",
+    "CREATE INDEX IF NOT EXISTS idx_investigation_findings_run ON investigation_findings(investigation_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_investigation_entities_video ON investigation_entities(video_id, cls)",
+    "CREATE INDEX IF NOT EXISTS idx_investigation_events_video ON investigation_events(video_id, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_investigation_jobs_status ON investigation_jobs(status, updated_at)",
+]
+
+# ---------------------------------------------------------------------------
+# V24（040）：电影叙事索引六表
+#
+# 与既有表的关系：镜头/场景/幕同时映射到 `temporal_segments`（V13）的
+# `level/parent_id` 物理树，本组表只存叙事侧属性（谁在场、在做什么、
+# 关系强度），不复制时段——时段唯一事实源仍是 `temporal_segments`。
+#
+# 纪律：
+# - **纯加法**，不改既有表语义（宪法 VI）。
+# - 六表全部带 `tenant_id` + `user_id` 物理列，隔离靠列与组合索引，
+#   不靠"查询时再拼"（FR-045 / SC-014）。
+# - 关系只许三类（`CO_OCCURS` / `SAME_SHOT` / `ADJACENT`）：凡涉及
+#   亲缘、动机、身份的边一律不建（FR-025，身份认定红线）。
+# - `entity_relations.id` 用 AUTOINCREMENT，PG 侧由 `_pg_ddl()` 换成 BIGSERIAL。
+# ---------------------------------------------------------------------------
+
+_V24_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS film_shots (
+  shot_id     TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  video_id    TEXT NOT NULL,
+  t_start     REAL NOT NULL,
+  t_end       REAL NOT NULL,
+  keyframe    TEXT,
+  method      TEXT,
+  confidence  REAL,
+  scene_id    TEXT NOT NULL DEFAULT '',
+  segment_id  TEXT NOT NULL DEFAULT '',
+  CHECK (t_end > t_start)
+)""",
+    """CREATE TABLE IF NOT EXISTS film_scenes (
+  scene_id        TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  video_id        TEXT NOT NULL,
+  act_id          TEXT NOT NULL DEFAULT '',
+  t_start         REAL NOT NULL,
+  t_end           REAL NOT NULL,
+  place_text_zh   TEXT NOT NULL DEFAULT '',
+  place_text_en   TEXT NOT NULL DEFAULT '',
+  place_inferred  INTEGER NOT NULL DEFAULT 1,
+  action_zh       TEXT NOT NULL DEFAULT '',
+  action_en       TEXT NOT NULL DEFAULT '',
+  card_status     TEXT NOT NULL
+    CHECK (card_status IN ('ok','parse_failed','unreviewed','low_evidence','degraded_skipped')),
+  confidence      REAL,
+  evidence_frames TEXT NOT NULL DEFAULT '[]',
+  merge_reasons   TEXT NOT NULL DEFAULT '[]',
+  segment_id      TEXT NOT NULL DEFAULT '',
+  CHECK (t_end > t_start)
+)""",
+    """CREATE TABLE IF NOT EXISTS film_characters (
+  character_id         TEXT PRIMARY KEY,
+  tenant_id            TEXT NOT NULL,
+  user_id              TEXT NOT NULL,
+  video_id             TEXT NOT NULL,
+  label_zh             TEXT NOT NULL,
+  label_en             TEXT NOT NULL,
+  ordinal_label        TEXT NOT NULL DEFAULT '',
+  appearance_desc      TEXT NOT NULL DEFAULT '{}',
+  first_seen_t         REAL,
+  total_duration_s     REAL,
+  scene_count          INTEGER,
+  naming_source        TEXT NOT NULL
+    CHECK (naming_source IN ('descriptive','inferred')),
+  centroid             TEXT NOT NULL DEFAULT '[]',
+  possible_same_person TEXT NOT NULL DEFAULT '[]'
+)""",
+    """CREATE TABLE IF NOT EXISTS film_appearances (
+  appearance_id  TEXT PRIMARY KEY,
+  tenant_id      TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  video_id       TEXT NOT NULL,
+  scene_id       TEXT NOT NULL,
+  character_id   TEXT NOT NULL DEFAULT '',
+  t_start        REAL NOT NULL,
+  t_end          REAL NOT NULL,
+  visibility     TEXT NOT NULL
+    CHECK (visibility IN ('visible','occluded','unrecognized')),
+  confidence     REAL NOT NULL,
+  candidate_ids  TEXT NOT NULL DEFAULT '[]',
+  evidence_frames TEXT NOT NULL DEFAULT '[]',
+  CHECK (t_end >= t_start)
+)""",
+    """CREATE TABLE IF NOT EXISTS entity_relations (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id      TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  video_id       TEXT NOT NULL,
+  scene_id       TEXT NOT NULL DEFAULT '',
+  start_t        REAL,
+  end_t          REAL,
+  source_id      TEXT,
+  source_type    TEXT,
+  target_id      TEXT,
+  target_type    TEXT,
+  rel_type       TEXT NOT NULL
+    CHECK (rel_type IN ('CO_OCCURS','SAME_SHOT','ADJACENT')),
+  weight         REAL NOT NULL DEFAULT 0,
+  evidence_frames TEXT NOT NULL DEFAULT '[]',
+  confidence     REAL
+)""",
+    """CREATE TABLE IF NOT EXISTS film_indexes (
+  index_id      TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  video_id      TEXT NOT NULL,
+  fingerprint   TEXT NOT NULL,
+  status        TEXT NOT NULL
+    CHECK (status IN ('building','ready','failed','stale')),
+  coverage_json TEXT NOT NULL DEFAULT '{}',
+  cost_json     TEXT NOT NULL DEFAULT '{}',
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+)""",
+]
+
+#: PostgreSQL 只做两处确定性替换（与 V4/V8 同一口径），其余类型两端语义一致。
+V24_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V24_SQLITE),
+    "postgresql": [
+        stmt.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+        for stmt in _V24_SQLITE
+    ],
+}
+
+V24_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_film_shots_owner_video"
+    " ON film_shots(tenant_id, user_id, video_id, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_film_scenes_owner_video"
+    " ON film_scenes(tenant_id, user_id, video_id, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_film_app_owner_char"
+    " ON film_appearances(tenant_id, user_id, character_id, t_start)",
+    "CREATE INDEX IF NOT EXISTS idx_rel_owner_video_time"
+    " ON entity_relations(tenant_id, user_id, video_id, start_t)",
+    "CREATE INDEX IF NOT EXISTS idx_rel_source"
+    " ON entity_relations(tenant_id, user_id, source_id)",
+    "CREATE INDEX IF NOT EXISTS idx_rel_target"
+    " ON entity_relations(tenant_id, user_id, target_id)",
+    "CREATE INDEX IF NOT EXISTS idx_rel_type"
+    " ON entity_relations(tenant_id, user_id, rel_type)",
+    "CREATE INDEX IF NOT EXISTS idx_film_indexes_owner"
+    " ON film_indexes(tenant_id, user_id, video_id)",
+]

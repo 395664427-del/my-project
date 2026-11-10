@@ -370,6 +370,25 @@ def _build_parser() -> argparse.ArgumentParser:
     bgen.add_argument("--out", default="")
     bgen.add_argument("--meta", default="")
 
+    # 040 电影叙事索引：BUILD 一次（镜头→场景→落库），之后只查询不重扫。
+    fm = sub.add_parser(
+        "film", help="040 电影叙事索引：建索引（BUILD）/ 查看覆盖与成本")
+    fmsub = fm.add_subparsers(dest="film_cmd", required=True)
+    fb = fmsub.add_parser("build", help="跑一次 BUILD（镜头切分→场景合并→落库）")
+    fb.add_argument("video", help="视频文件路径，或平台视频 id")
+    fb.add_argument("--lang", choices=["zh", "en"], default="zh", help="输出语言（默认 zh）")
+    fb.add_argument("--db", default="", help="关系库目标（默认取平台配置 db_target）")
+    fb.add_argument("--tenant", default="", help="租户 id（CLI 无登录态，默认 cli）")
+    fb.add_argument("--user", default="", help="属主 id（默认 cli）")
+    fb.add_argument("--no-characters", action="store_true",
+                    help="跳过角色环节（不加载检测器/嵌入器；产物里如实标 skipped）")
+    fs = fmsub.add_parser("show", help="打印已建索引的覆盖/成本/场景/角色/幕")
+    fs.add_argument("video", help="平台视频 id（或本地路径，按路径派生的 id 查）")
+    fs.add_argument("--lang", choices=["zh", "en"], default="zh")
+    fs.add_argument("--db", default="")
+    fs.add_argument("--tenant", default="")
+    fs.add_argument("--user", default="")
+
     # 032 勘查循环：一次可恢复的取证作业（不是一次性的抽帧问答）。
     inv = sub.add_parser(
         "investigate", help="032 勘查循环：模型自主决定看哪里，产出带证据与缺口的答案")
@@ -420,6 +439,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_capabilities(args)
     if args.cmd == "boundary":
         return _cmd_boundary(args)
+    if args.cmd == "film":
+        return _cmd_film(args)
     if args.cmd == "investigate":
         return _cmd_investigate(args)
     return EXIT_USAGE
@@ -1753,6 +1774,349 @@ def _cmd_boundary(args) -> int:
     if getattr(args, "meta", ""):
         cmd += ["--meta", args.meta]
     return subprocess.call(cmd, cwd=str(repo))
+
+
+# ---------------------------------------------------------------------------
+# 040 电影叙事索引
+# ---------------------------------------------------------------------------
+#: 运行期失败（解码失败 / BUILD 抛错）。与"用法错误"(1)、"能力未就绪"(3) 区分。
+EXIT_RUNTIME = 2
+
+
+def _film_t(zh: bool, text_zh: str, text_en: str) -> str:
+    return text_zh if zh else text_en
+
+
+def _film_target(raw, *, settings, db, tenant: str, user: str):
+    """把 `<video>` 解析成 `(video_id, path|None)`。
+
+    接受两种输入：本地文件（按路径派生稳定 id）或平台视频 id（按 rel_path 定位片源）。
+    两者都不成立时返回 `(raw, None)`，由调用方决定是报错（build）还是照常查（show）。
+    """
+    import hashlib
+    from pathlib import Path
+
+    candidate = Path(str(raw)).expanduser()
+    if candidate.is_file():
+        resolved = candidate.resolve()
+        # 先看在库视频里有没有同一份文件：有就用真实 video_id，否则 CLI 建的索引
+        # 在 API 里查不到（那是"同一条片两个身份"，比报错更难查）。
+        try:
+            rows = db.query(
+                "SELECT id, rel_path FROM videos WHERE tenant_id = ? AND user_id = ?"
+                " AND deleted_at IS NULL AND rel_path != ''", (tenant, user))
+            for row in rows:
+                try:
+                    if (Path(settings.var_dir) / str(row["rel_path"])).resolve() == resolved:
+                        return str(row["id"]), resolved
+                except OSError:
+                    continue
+        except Exception:  # noqa: BLE001 - 库不可查时退回路径派生 id
+            pass
+        digest = hashlib.sha1(str(resolved).encode("utf-8")).hexdigest()[:8]
+        stem = "".join(ch for ch in candidate.stem if ch.isalnum())[:24] or "film"
+        return f"cli_{stem}_{digest}", resolved
+    try:
+        from .platform import repo
+
+        row = repo.get_video(db, tenant, str(raw), user) or repo.get_video(db, tenant, str(raw))
+    except Exception:  # noqa: BLE001 - 库不可用时按"不是库视频"处理，不假装找到
+        row = None
+    if row:
+        rel = str(row.get("rel_path") or "").strip()
+        local = (Path(settings.var_dir) / rel) if rel else None
+        return str(row.get("id") or raw), (local if local and local.is_file() else None)
+    return str(raw), None
+
+
+def _cmd_film(args) -> int:
+    """`panoptes film build|show`。
+
+    `build` **同步**跑 `film/build.run_build`（CLI 就是要看它跑完并拿到覆盖与成本）；
+    `show` 只读 `film_*` 表与 `temporal_segments`，不触发任何计算、不调模型。
+    """
+    import os
+
+    from .film.store import FilmStore
+    from .platform.config import get_settings
+    from .platform.db import Database
+
+    lang = str(getattr(args, "lang", "zh") or "zh")
+    zh = lang != "en"
+    settings = get_settings()
+    db = Database(args.db or settings.db_target)
+    tenant = (args.tenant or os.environ.get("PANOPTES_CLI_TENANT") or "cli").strip() or "cli"
+    user = (args.user or os.environ.get("PANOPTES_CLI_USER") or "cli").strip() or "cli"
+    try:
+        store = FilmStore(db, tenant_id=tenant, user_id=user)
+    except ValueError as exc:  # 空属主直接构造失败，不写无主数据
+        print(_film_t(zh, f"属主不合法：{exc}", f"Invalid owner: {exc}"), file=sys.stderr)
+        return EXIT_USAGE
+    video_id, path = _film_target(args.video, settings=settings, db=db,
+                                  tenant=tenant, user=user)
+    if args.film_cmd == "show":
+        return _film_show(store, video_id, zh=zh)
+    return _film_build(store, video_id=video_id, path=path, settings=settings, db=db,
+                       tenant=tenant, user=user, zh=zh,
+                       skip_characters=bool(getattr(args, "no_characters", False)))
+
+
+def _film_build(store, *, video_id: str, path, settings, db, tenant: str, user: str,
+                zh: bool, skip_characters: bool) -> int:
+    """同步跑一次 BUILD，打印预估 → 阶段耗时 → 覆盖 → 成本。"""
+    import time
+
+    from .film import params as film_params
+    from .film.probe import FilmProbeError, probe_film
+    from .platform import film_api as film_api_mod
+    from .platform.db import now_iso
+
+    if path is None:
+        print(_film_t(
+            zh,
+            "找不到片源：既不是本地文件，也不是库里能定位到 rel_path 的视频。",
+            "Source not found: neither a local file nor a library video with a usable rel_path.",
+        ), file=sys.stderr)
+        return EXIT_USAGE
+
+    try:
+        profile = probe_film(path)
+    except FilmProbeError as exc:
+        print(_film_t(zh, f"片源无法解码：{exc}", f"Source cannot be decoded: {exc}"),
+              file=sys.stderr)
+        return EXIT_RUNTIME
+
+    estimate = film_api_mod.estimate_build(profile.duration_s)
+    shots = estimate["shots_range"]
+    scenes = estimate["scenes_range"]
+    tokens = estimate["tokens_in_range"]
+    print(_film_t(
+        zh,
+        (f"片源 {path} ｜ 实测 {profile.duration_s:.1f}s / {profile.width}x{profile.height} "
+         f"@ {profile.fps:.3f}fps"),
+        (f"Source {path} | measured {profile.duration_s:.1f}s / {profile.width}x{profile.height} "
+         f"@ {profile.fps:.3f}fps"),
+    ))
+    print(_film_t(
+        zh,
+        (f"[估算，非实测] 镜头 {shots[0]}–{shots[1]} ｜ 场景 {scenes[0]}–{scenes[1]} ｜ "
+         f"每场景 {estimate['card_frames_per_scene']} 帧 ｜ VLM 调用 {scenes[0]}–{scenes[1]} 次 ｜ "
+         f"墙钟 {estimate['wall_min_range'][0]}–{estimate['wall_min_range'][1]} 分钟 ｜ "
+         f"输入 token {tokens[0]:,}–{tokens[1]:,}"),
+        (f"[estimate, not measured] shots {shots[0]}-{shots[1]} | scenes {scenes[0]}-{scenes[1]} | "
+         f"{estimate['card_frames_per_scene']} frames/scene | VLM calls {scenes[0]}-{scenes[1]} | "
+         f"wall {estimate['wall_min_range'][0]}-{estimate['wall_min_range'][1]} min | "
+         f"input tokens {tokens[0]:,}-{tokens[1]:,}"),
+    ))
+    print(_film_t(
+        zh,
+        (f"[估算口径] {estimate['basis']}；当前 BUILD 只跑零 token 链路"
+         f"（镜头/场景/关键帧），场景卡与幕聚类未接入，实际模型调用 "
+         f"{estimate['vlm_calls_actual_this_build']} 次。"),
+        (f"[basis] {estimate['basis']}; this BUILD runs the zero-token chain only "
+         f"(shots/scenes/keyframes). Scene cards and acts are not wired, so actual model "
+         f"calls = {estimate['vlm_calls_actual_this_build']}."),
+    ))
+
+    if skip_characters:
+        detector = embedder = None
+        port_notes = ["cli_no_characters: 按 --no-characters 跳过角色环节"]
+    else:
+        detector, embedder, port_notes = film_api_mod.build_ports(settings)
+    for note in port_notes:
+        print(_film_t(zh, f"[端口] {note}", f"[ports] {note}"))
+
+    build_args = film_params.build_params()
+    started = time.perf_counter()
+    try:
+        result = film_api_mod.film_build.run_build(
+            db,
+            video_id=video_id,
+            video_path=path,
+            tenant_id=tenant,
+            user_id=user,
+            frame_root=settings.var_dir / "film",
+            adaptive=True,
+            detector=detector,
+            embedder=embedder,
+            **build_args.run_build_kwargs(),
+        )
+    except film_api_mod.film_build.BuildCancelled as exc:
+        # 用户取消不是失败：已完成阶段的行保留，退出码 0（脚本可用 summary.status 判断）
+        print(_film_t(
+            zh,
+            f"已取消（阶段 {exc.stage} 之后生效；已完成阶段的行保留，不回滚）。",
+            f"Cancelled at stage {exc.stage}; rows from completed stages are kept.",
+        ))
+        print("#PANOPTES_SUMMARY " + json.dumps(
+            {"cmd": "film build", "video_id": video_id, "status": "cancelled",
+             "cancelled_at_stage": exc.stage}, ensure_ascii=False))
+        return 0
+    except Exception as exc:  # noqa: BLE001 - 失败必须落 failed 并返回非 0
+        current = store.get_index(video_id) or {}
+        coverage = dict(current.get("coverage_json") or {})
+        coverage.update({
+            "error": {"type": type(exc).__name__, "message": str(exc)[:300]},
+            "source": "cli",
+            "finished_at": now_iso(),
+        })
+        try:
+            store.upsert_index(
+                index_id=str(current.get("index_id") or film_api_mod.index_id_for(video_id)),
+                video_id=video_id,
+                fingerprint=str(current.get("fingerprint") or "cli"),
+                status="failed",
+                coverage=coverage,
+                cost=current.get("cost_json") or {},
+            )
+        except Exception as inner:  # noqa: BLE001 - 落库失败也要说，不掩盖原始错误
+            print(_film_t(zh, f"失败状态也没能落库：{inner}", f"Failed to persist failure: {inner}"),
+                  file=sys.stderr)
+        print(_film_t(zh, f"BUILD 失败：{type(exc).__name__}: {exc}",
+                      f"BUILD failed: {type(exc).__name__}: {exc}"), file=sys.stderr)
+        return EXIT_RUNTIME
+
+    wall = time.perf_counter() - started
+    stages = (result.cost or {}).get("cpu_s") or {}
+    print(_film_t(
+        zh, "阶段耗时（完成后汇总；run_build 没有实时回调，所以不是逐阶段直播）:",
+        "Stage timings (aggregated after completion; run_build has no live callback):"))
+    for name, seconds in stages.items():
+        print(f"  {name:12s} {float(seconds):8.3f}s")
+
+    coverage = result.coverage or {}
+    print(_film_t(zh, "覆盖:", "Coverage:"))
+    print("  " + _film_t(
+        zh,
+        (f"镜头 {coverage.get('shots_total', 0)} ｜ 已归属 {coverage.get('shots_attributed', 0)} ｜ "
+         f"未处理 {coverage.get('shots_unprocessed', 0)} ｜ 场景 {coverage.get('scenes_total', 0)}"),
+        (f"shots {coverage.get('shots_total', 0)} | attributed {coverage.get('shots_attributed', 0)} | "
+         f"unprocessed {coverage.get('shots_unprocessed', 0)} | scenes {coverage.get('scenes_total', 0)}"),
+    ))
+    print("  " + _film_t(
+        zh,
+        ("角色 " + str(coverage.get("characters_total", 0))
+         + " ｜ 低证据 " + str(coverage.get("characters_low_evidence", 0))),
+        ("characters " + str(coverage.get("characters_total", 0))
+         + " | low-evidence " + str(coverage.get("characters_low_evidence", 0))),
+    ))
+    stage_status = coverage.get("stage_status") or {}
+    if stage_status:
+        print("  stage_status: " + ", ".join(f"{k}={v}" for k, v in stage_status.items()))
+
+    cost = result.cost or {}
+    print(_film_t(zh, "成本:", "Cost:"))
+    print("  " + _film_t(
+        zh,
+        (f"token 实测 {(cost.get('token') or {}).get('measured', 0)} ｜ "
+         f"估算 {(cost.get('token') or {}).get('estimated', 0)} ｜ 本地 CPU "
+         f"{sum(float(v) for v in stages.values()):.3f}s"),
+        (f"tokens measured {(cost.get('token') or {}).get('measured', 0)} | "
+         f"estimated {(cost.get('token') or {}).get('estimated', 0)} | local CPU "
+         f"{sum(float(v) for v in stages.values()):.3f}s"),
+    ))
+    if cost.get("note"):
+        print(_film_t(zh, f"  {cost['note']}（原文，未改写）", f"  {cost['note']}"))
+
+    for note in result.notes or []:
+        print(_film_t(zh, f"[说明] {note}", f"[note] {note}"))
+
+    print(_film_t(
+        zh,
+        f"完成：{wall:.1f}s ｜ index_id={film_api_mod.index_id_for(video_id)} ｜ 角色/卡片未接入的部分见上 stage_status",
+        f"Done: {wall:.1f}s | index_id={film_api_mod.index_id_for(video_id)}",
+    ))
+    summary = {
+        "cmd": "film build",
+        "video_id": video_id,
+        "status": "ready",
+        "shots": result.shots,
+        "scenes": result.scenes,
+        "coverage": coverage,
+        "cost": cost,
+        "wall_s": round(wall, 3),
+        "estimate": estimate,
+    }
+    print("#PANOPTES_SUMMARY " + json.dumps(summary, ensure_ascii=False))
+    return 0
+
+
+def _film_show(store, video_id: str, *, zh: bool) -> int:
+    """只读展示：没有索引就说"没有索引"，不拿 0 冒充结论。"""
+    index = store.get_index(video_id)
+    if not index:
+        print(_film_t(
+            zh,
+            f"没有索引：视频 {video_id} 还没有跑过 BUILD（这不是「没有场景」，是还没有数据）。",
+            f"No index: video {video_id} has not been built yet (this is not “no scenes”; "
+            f"there is simply no data yet).",
+        ))
+        print("#PANOPTES_SUMMARY " + json.dumps(
+            {"cmd": "film show", "video_id": video_id, "index": None}, ensure_ascii=False))
+        return 0
+
+    coverage = index.get("coverage_json") or {}
+    cost = index.get("cost_json") or {}
+    scenes = store.list_scenes(video_id)
+    characters = store.list_characters(video_id)
+    try:
+        acts = store.db.query(
+            "SELECT segment_id FROM temporal_segments WHERE tenant_id = ? AND user_id = ?"
+            " AND video_id = ? AND level = 'act'", (store.tenant_id, store.user_id, str(video_id)))
+    except Exception:  # noqa: BLE001 - 表不可用时按 0 幕展示并说明
+        acts = []
+
+    print(_film_t(zh, f"索引 {index.get('index_id')} ｜ 状态 {index.get('status')}",
+                  f"Index {index.get('index_id')} | status {index.get('status')}"))
+    print(_film_t(zh, f"指纹 {index.get('fingerprint')}",
+                  f"Fingerprint {index.get('fingerprint')}"))
+    print(_film_t(zh, f"更新于 {index.get('updated_at')}",
+                  f"Updated {index.get('updated_at')}"))
+    print(_film_t(
+        zh,
+        (f"覆盖：镜头 {coverage.get('shots_total', 0)} / 已归属 {coverage.get('shots_attributed', 0)}"
+         f" / 未处理 {coverage.get('shots_unprocessed', 0)}；场景 {coverage.get('scenes_total', 0)}；"
+         f"角色 {coverage.get('characters_total', 0)}；幕 {len(acts)}"),
+        (f"Coverage: shots {coverage.get('shots_total', 0)} / attributed "
+         f"{coverage.get('shots_attributed', 0)} / unprocessed {coverage.get('shots_unprocessed', 0)}; "
+         f"scenes {coverage.get('scenes_total', 0)}; characters "
+         f"{coverage.get('characters_total', 0)}; acts {len(acts)}"),
+    ))
+    cards = {k: v for k, v in coverage.items() if str(k).startswith("cards_")}
+    if cards:
+        print("  card_status: " + ", ".join(f"{k.removeprefix('cards_')}={v}"
+                                            for k, v in sorted(cards.items())))
+    stages = cost.get("cpu_s") or {}
+    print(_film_t(
+        zh,
+        (f"成本：token 实测 {(cost.get('token') or {}).get('measured', 0)} ｜ 估算 "
+         f"{(cost.get('token') or {}).get('estimated', 0)} ｜ 本地 CPU "
+         f"{sum(float(v) for v in stages.values()):.3f}s"),
+        (f"Cost: tokens measured {(cost.get('token') or {}).get('measured', 0)} | estimated "
+         f"{(cost.get('token') or {}).get('estimated', 0)} | local CPU "
+         f"{sum(float(v) for v in stages.values()):.3f}s"),
+    ))
+    print(_film_t(
+        zh,
+        f"场景 {len(scenes)} 条（卡片状态见上）｜ 角色 {len(characters)} 个",
+        f"Scenes {len(scenes)} rows | characters {len(characters)}",
+    ))
+    summary = {
+        "cmd": "film show",
+        "video_id": video_id,
+        "index": {
+            "index_id": index.get("index_id"),
+            "status": index.get("status"),
+            "fingerprint": index.get("fingerprint"),
+        },
+        "coverage": coverage,
+        "cost": cost,
+        "scenes": len(scenes),
+        "characters": len(characters),
+        "acts": len(acts),
+    }
+    print("#PANOPTES_SUMMARY " + json.dumps(summary, ensure_ascii=False))
+    return 0
 
 
 def _cmd_investigate(args) -> int:

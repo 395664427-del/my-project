@@ -42,6 +42,8 @@ from ..retrieval.models import SearchRequest
 from . import (artifacts, conversations, health as health_mod,
                idempotency, modelconfig, repo, security, vault)
 from .agent_api import mount_agent_api
+from .film_api import mount_film_api
+from .investigations_api import mount_investigations_api
 from .playbooks_api import mount_playbooks_api
 from .config import PlatformSettings, get_settings
 from .db import Database, now_iso
@@ -3211,8 +3213,21 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         submit_task=_submit_task_core, run_in_threadpool=run_in_threadpool,
     )
 
+    # 032 勘查循环（估算 / 受理 / 查询 / 取答案 / 取消）
+    mount_investigations_api(
+        app, settings=settings, db=db, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
+        box=box,
+    )
+
     # 030 场景 Playbook（读接口 / validate / dry-run；写接口未实现）
     mount_playbooks_api(
+        app, settings=settings, db=db, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
+    )
+
+    # 040 电影叙事索引（提交 BUILD / 查询索引 / 取消）
+    mount_film_api(
         app, settings=settings, db=db, principal_of=principal_of,
         lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
     )

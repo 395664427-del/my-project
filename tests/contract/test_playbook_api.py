@@ -27,13 +27,27 @@ from support import H, client, login_admin, register_user, settings  # noqa: F40
 
 pytestmark = pytest.mark.contract
 
+# 029 时为 6 个；040 增加 film_index（叙事索引型，无事件清单、无 playbook）。
 BUILTIN_PACKS = ("traffic", "road_debris", "wrong_way", "flow_stats",
-                 "zone_intrusion", "rail_intrusion")
+                 "zone_intrusion", "rail_intrusion", "film_index")
 
 
 # ---------------------------------------------------------------------------
 # 夹具/助手
 # ---------------------------------------------------------------------------
+def _has_builtin_playbook(pack_id: str) -> bool:
+    """该内置包是否真有 playbook YAML（不是"应该有一个"）。
+
+    040 的 `film_index` 目前只有声明、没有 playbook，所以这里必须按事实判，
+    不能假设"内置包都有 playbook"——那会把诚实降级变成测试通过。
+    """
+    try:
+        playbook_loader.load_builtin(pack_id)
+    except Exception:  # noqa: BLE001 - 判据只有"能不能读出来"
+        return False
+    return True
+
+
 def _auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
@@ -134,15 +148,18 @@ class TestRouteRegistration:
 # T065-2 / T050：内置 IR 读取、双语、ETag、版本、节点目录、包健康
 # ---------------------------------------------------------------------------
 class TestBuiltinRead:
-    def test_list_returns_six_builtin_packs(self, client: TestClient):
+    def test_list_returns_all_builtin_packs(self, client: TestClient):
         _admin(client)
         r = client.get("/api/playbooks?include_builtin=true", headers=H)
         assert r.status_code == 200, r.text
         data = r.json()
         assert data["lang"] == "zh"
         builtin = [item for item in data["items"] if item["source"] == "builtin"]
-        assert len(builtin) == 6
-        expected = {playbook_loader.load_builtin(pack).flow_id for pack in BUILTIN_PACKS}
+        # 029 时 6 个；040 的 film_index 目前只有声明、还没有 playbook YAML，
+        # 所以它不会出现在 flow 列表里——这是事实，不是缺陷。
+        with_playbook = [pack for pack in BUILTIN_PACKS if _has_builtin_playbook(pack)]
+        assert len(builtin) == len(with_playbook)
+        expected = {playbook_loader.load_builtin(pack).flow_id for pack in with_playbook}
         assert {item["flow_id"] for item in builtin} == expected
         for item in builtin:
             # T066 要求的字段一个都不能少
@@ -279,6 +296,11 @@ class TestBuiltinRead:
         builtin = {item["pack_id"]: item for item in data["items"] if item["source"] == "builtin"}
         assert set(builtin) == set(BUILTIN_PACKS)
         for pack_id, item in builtin.items():
+            if not _has_builtin_playbook(pack_id):
+                # 没有 playbook 就必须如实说没有，不能编一个 flow_id 出来
+                assert item["has_playbook"] is False, pack_id
+                assert item["playbook_flow_id"] == "", pack_id
+                continue
             assert item["has_playbook"] is True, pack_id
             assert item["playbook_flow_id"] == playbook_loader.load_builtin(pack_id).flow_id
         # 外部包未安装时 items 只有内置；读不到安装表要显式警告，不能静默空

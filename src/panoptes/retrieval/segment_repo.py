@@ -15,7 +15,9 @@ from typing import Any
 
 from ..platform.db import Database, now_iso
 
-LEVELS = ("video", "chapter", "segment", "window")
+#: 040 电影叙事索引追加 `scene` / `act` 两层：物理树仍是 `temporal_segments`，
+#: 只是多两种层级名。**纯加法**——既有代码按 `level in (...)`, 显式列举，不会误收。
+LEVELS = ("video", "chapter", "segment", "window", "scene", "act")
 _SEGMENT_COLUMNS = (
     "segment_id, tenant_id, user_id, video_id, task_id, parent_id, level,"
     " t_start, t_end, method, version, change_score, keyframe_count,"

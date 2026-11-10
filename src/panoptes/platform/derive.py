@@ -47,6 +47,9 @@ FLOW_STAGE_ORDER: dict[str, tuple[str, ...]] = {
     # 016 并行分析：L0 免费信号 → 片段粗扫 → 窗口细看 → 帧级验证 → 合并 → 报告。
     # 前端只读这张表，不复制一份（FR-059）。
     "superpod": ("l0", "scan", "focus", "verify", "merge", "report"),
+    # 040 电影叙事索引：decode → shots → scenes → characters → cards → acts → assemble。
+    # 这条链没有 P0–P6 阶段，任务页按这张表画步子（FR-041 / SC-011）。
+    "film": ("decode", "shots", "scenes", "characters", "cards", "acts", "assemble"),
 }
 
 

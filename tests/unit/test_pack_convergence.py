@@ -20,8 +20,12 @@ def _observable_events(pack: dict) -> list[tuple]:
     )
 
 
-def test_all_six_builtin_packs_convert():
-    assert len(BUILTIN_PACK_IDS) == 6
+def test_all_builtin_packs_convert():
+    # 029 首版是 6 个；040 增加 film_index（叙事索引型，无事件清单）后为 7 个。
+    # 这条断言的价值在于"新增内置包必须同时补进 BUILTIN_PACK_IDS"，
+    # 不是把数量钉死在某个历史值上。
+    assert len(BUILTIN_PACK_IDS) == 7
+    assert "film_index" in BUILTIN_PACK_IDS
 
 
 def test_each_builtin_pack_matches_scenario_observable_fields():

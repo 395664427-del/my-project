@@ -121,6 +121,18 @@ class PlatformSettings:
     #: 任务结束后是否保留本地 scratch（对象存储成为真值后可由 GC 清理）
     keep_local_artifacts: bool = field(default_factory=lambda: _env_bool("PANOPTES_KEEP_LOCAL_ARTIFACTS", True))
 
+    # -- 040 电影叙事索引（film）--
+    #: 默认关闭直到 M0 出口；显式开启才接受 mode=film。
+    #: **这里只放平台级开关与预算**——镜头切分阈值、合并相似度、簇大小、幕数、
+    #: 每场景帧数一律属于场景包资产 `scenario/packs/film_index.py`（宪法 Principle VII）。
+    film_enabled: bool = field(default_factory=lambda: _env_bool("PANOPTES_FILM", False))
+    #: 一次 BUILD 的模型调用上限（超出即进 verification-failed/degraded，绝不静默放弃）。
+    film_budget_calls: int = field(default_factory=lambda: max(0, _env_int(
+        "PANOPTES_FILM_BUDGET_CALLS", 240)))
+    #: 一次 BUILD 的墙钟上限（分钟）；只作熔断，不是性能承诺。
+    film_budget_wall_min: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_FILM_BUDGET_WALL_MIN", 90)))
+
     # -- 016 视频/大图并行分析（superpod）--
     #: 默认关闭直到 SP1 出口；显式开启才接受 mode=superpod。
     superpod_enabled: bool = field(default_factory=lambda: _env_bool("PANOPTES_SUPERPOD", False))
@@ -326,6 +338,10 @@ class PlatformSettings:
     #: 总开关。关闭时 `/api/agent/chat` 保持既有路径，勘查端点返回 503 与原因。
     investigation_enabled: bool = field(default_factory=lambda: _env_bool(
         "PANOPTES_INVESTIGATION_ENABLED", True))
+    #: 是否让勘查循环接管"看画面"类问题（替代 A2 的确定性抽帧）。
+    #: 默认关闭：先灰度，确认答案质量后再打开。打开后失败仍回退旧路径并如实标注。
+    investigation_default_mode: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_INVESTIGATION_DEFAULT", False))
     #: 未建档时的时长分流阈值（秒）：不超过直接视觉勘查，超过先建档（FR-069）。
     investigation_index_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
         "PANOPTES_INVESTIGATION_INDEX_THRESHOLD_S", 300.0)))
