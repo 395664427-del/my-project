@@ -1,0 +1,66 @@
+{
+  "task_id": "T-20261110-02",
+  "case": "multi",
+  "expect": "T-multi：联合时间线 + 外观相似 + 需人审，不给身份",
+  "video_ids": [
+    "v_e1e5e5eb40c13eca",
+    "v_b27051955b5b1a4d"
+  ],
+  "question": "这两段同路口视频里，那辆白车是不是同一线索？",
+  "duration_ms": 36.7,
+  "status": "awaiting_confirmation",
+  "ladder": {
+    "level": "A4",
+    "reason": {
+      "zh": "多视频/多摄像头调查需要统一时间线",
+      "en": "Multi-video/multi-camera investigation needs a unified timeline"
+    },
+    "estimated_calls": 80,
+    "estimated_cost_usd": 3.0,
+    "estimated_duration_s": 900.0,
+    "watched_frames": 0
+  },
+  "routing": {
+    "schema_version": "routing@1",
+    "requested": "auto",
+    "policy": "auto",
+    "level": "A4",
+    "executed": "plan_pending",
+    "reason_code": "multi_video",
+    "reason": {
+      "zh": "多视频/多摄像头调查需要统一时间线：走 A4。",
+      "en": "A multi-video/multi-camera investigation needs a unified timeline: running A4."
+    },
+    "signals": {
+      "intent": "compare",
+      "question_type": "T6",
+      "video_count": 2,
+      "has_index": null,
+      "prompt_requests_depth": false,
+      "vision_available": null
+    }
+  },
+  "run_id": "run_a9519924afe00e30",
+  "answer_zh": "已生成 A4 分析计划，确认后才会执行。预计 80 次调用、约 900s。",
+  "answer_limitations": [
+    "模型/测量可能因预算、超时或解析失败而降级；降级会写入报告局限。",
+    "事件结论只到“疑似/已确认”的证据门槛，不做责任认定。"
+  ],
+  "tool_trace": [],
+  "tools": [],
+  "coverage": {},
+  "coverage_partition_s": {},
+  "unseen": [],
+  "not_fine": [],
+  "evidence_budget": {},
+  "degradations": [],
+  "checks": {
+    "agent_loop": false,
+    "has_motion_map": false,
+    "has_coarse_scan": false,
+    "has_locate_or_fine": false,
+    "lists_unseen": false,
+    "no_traffic_report": false,
+    "not_identity": true
+  }
+}
