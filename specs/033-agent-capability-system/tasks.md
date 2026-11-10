@@ -182,7 +182,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T083 S2：`loop/pipeline_tool.py` `plan_pipeline`：包/能力/预算/任务关联校验 + cost_hint + requires_confirmation；不可执行返回 capability_gap（双语）；库层，未接 A3 入口
 - [X] T084 S3：`loop/merge_paths.py` `merged_path`：direct/retrieval/observe 三路径 + 缺槽/降级原因；库层，未替换 core
 - [X] T085 S4：A4 外层 for-each + 三态 merge + dossier 降级为输出格式（由 T073 骨架实现：`investigation.investigate` 每视频一条 ChildRun、父 merge、dossier 只读输出）；**真实单视频执行器仍未接**（默认 artifacts_only_skeleton，与 T073 同一缺口）
-- [X] T086 产物零差异（**影子口径**）：`scripts/dispatch_compare.py` 对 14 条真实对话做 level 对比，**14/14 一致**（zero_level_diff=true）；dispatch 未替换运行时，产物不变，`level` 仍为展示标签；对比补了“无索引 T2→A2”规则；证据 `dispatch-compare-2026-11-10.json`
+- [X] T086 产物零差异（**影子口径**）：`scripts/dispatch_compare.py` 对 14 条真实对话做 level 对比，**14/14 一致**；**已接运行时影子** `agent_api._attach_dispatch_shadow`（每条聊天写 `dispatch_shadow`、`applied=false`），3 条真实对话 A0/A2/A3 全 match；dispatch 未替换 `core.handle_turn`，产物不变，`level` 仍为展示标签；对比补了“无索引 T2→A2”规则；证据 `dispatch-compare` + `shadow-runtime` JSON
 - [X] T087 分发分支只减不增：`test_dispatch_branch_growth.py` 冻结指纹 9be3dfe98c5fed2b + 分支/分发调用上限 + 目标模块集合冻结；注入分支/加词即失败
 
 ---

@@ -465,7 +465,7 @@ python web/tools/smoke.py
   追溯回答并列因果、预算投影/3 轮追问/压缩声明、Verifier 隔离与词表映射、Claim 版本/as_of、
   参照基线差异提示、学习闭环三队列、父子 Run/三态合并/取消恢复、跨源时钟与 ReID 候选、
   A4 外层 for-each + dossier 骨架（真实单视频执行器未接）、
-  分发影子层（960/960 一致，未接线）、run_pipeline 规划器、A0–A2 合并路径、
+  分发影子层（960/960 一致；已接运行时影子 `dispatch_shadow`，`applied=false`，不替换 core）、run_pipeline 规划器、A0–A2 合并路径、
   机制级消融与发布文案门禁；真实 T-* 验收（回合/铁路/电影可用，多视频验收不通过）；
   ASR-0（可插拔 ASR 后端 + asr stage，本机无权重；真实转写未跑）；
   工具适配 `tools/{measure,track,read_text}.py`（measure 唯一口径 `gap_scan.v1`）且 **T113 已接

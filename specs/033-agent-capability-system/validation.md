@@ -436,5 +436,5 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 
 | 任务 | 阻塞条件 | 证据 |
 |---|---|---|
-| T086 产物零差异 | 已完成（影子口径）：14 条真实对话 level 14/14 一致；dispatch 未替换运行时，产物不变 | `dispatch-compare-2026-11-10.json` |
+| T086 产物零差异 | 已完成（影子口径）：14 条真实对话 level 14/14 一致；运行时已接影子 `dispatch_shadow`（`applied=false`，3 条真实 A0/A2/A3 全 match）；dispatch 未替换运行时，产物不变 | `dispatch-compare` / `shadow-runtime-2026-11-10.json` |
 | T096 四条 T-* 真实对话验收 | 已跑：回合/铁路/电影可用；**多视频验收不通过**（A4 骨架重复事件、真实子执行器未接） | `docs/upgrade-v2/evidence/acceptance/README.md` |

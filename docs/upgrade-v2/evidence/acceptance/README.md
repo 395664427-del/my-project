@@ -32,6 +32,23 @@
 对比为补齐 `has_index/question_type` 后新增“无索引 T2 → A2”规则；dispatch **仍是影子层**，
 没有替换 `core.handle_turn`，因此运行时产物不变，`level` 仍是展示标签。
 
+## 运行时影子接线（2026-11-10 晚补）
+
+`agent_api._attach_dispatch_shadow` 已在聊天运行时接线（`core.handle_turn` 主路径与 assistant 回退路径）：
+每轮都调用 `dispatch()`，把 `{level, oracle_level, match, reasons, applied:false}` 写进消息 payload 与响应
+`dispatch_shadow`。**`applied=false`：不改变 ladder/执行/回答**，`level` 仍是展示标签；异常只落
+`dispatch_shadow.error`，不影响对话。
+
+真实复核（`shadow-runtime-2026-11-10.json`）：
+
+| 问题 | 路由 level | dispatch level | match |
+|---|---|---|---|
+| 你好，你能做什么？ | A0 | A0 | true |
+| 铁路：有没有人进入轨道？ | A2 | A2 | true |
+| 公路：帮我生成完整分析报告 | A3 | A3 | true |
+
+因此 T086 的“接线”是**影子接线**，不是替换 `core.handle_turn` 的 P8 迁移。
+
 ## 可复现命令（不含任何密钥）
 
 ```bash
