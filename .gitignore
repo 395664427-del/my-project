@@ -109,3 +109,10 @@ web/paris/vendor/
 web/paris/node_modules/
 web/paris/tools/tts/
 web/paris/tools/__pycache__/
+
+# ---- 生成交付物 / 办公产物（本地生成，不入库；2026-11-10 基线整理）----
+deliverables/
+.~*
+
+# ---- 原型媒体（含影片截图，版权与体积原因不入库）----
+docs/upgrade-v2/prototypes/media/

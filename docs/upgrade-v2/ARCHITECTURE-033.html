@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>033 通用勘查体 · 整体设计图</title>
+<style>
+:root{
+  --bg:#0e0f13; --panel:#16181f; --node:#1b1d27; --node-hover:#21252f;
+  --text:#e8e9ed; --text-dim:#9aa0ad; --border:#2a2e3a;
+  --c-pink:#f7a8c4; --c-mint:#8fd9c0; --c-purple:#c4b5f0;
+  --c-blue:#a8d8f0; --c-yellow:#f5e6a8; --c-peach:#f7c8a8;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:1220px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:22px;font-weight:600;margin:0 0 6px;letter-spacing:.2px}
+.sub{color:var(--text-dim);font-size:13px;line-height:1.7;margin:0 0 18px;max-width:1000px}
+.sub b{color:var(--text);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 16px;
+  padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel);font-size:12px;color:var(--text-dim)}
+.legend i{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+.legend .sep{width:1px;height:14px;background:var(--border);margin:0 2px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.tab{padding:8px 14px;border-radius:999px;border:1px solid var(--border);background:var(--node);
+  color:var(--text-dim);font-size:13px;cursor:pointer;transition:.15s}
+.tab:hover{background:var(--node-hover);color:var(--text)}
+.tab.on{background:#232838;color:var(--text);border-color:#3a4256}
+.panel{display:none;border:1px solid var(--border);border-radius:16px;background:var(--panel);padding:10px;overflow:auto}
+.panel.on{display:block}
+.panel svg{display:block;width:100%;height:auto}
+.cap{color:var(--text-dim);font-size:12px;padding:10px 6px 4px;line-height:1.7}
+.cap b{color:var(--text)}
+.foot{margin-top:18px;font-size:12px;color:var(--text-dim);display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.badge{padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:var(--node)}
+.badge.ok{border-color:#2f5d4c;color:#a7e3c9}
+.badge.bad{border-color:#6b2f3a;color:#f4b3c1}
+/* roadmap */
+.road{display:flex;flex-direction:column;gap:12px}
+.track{display:flex;gap:10px;flex-wrap:wrap}
+.phase{flex:1 1 118px;min-width:118px;border:1px solid var(--border);border-radius:12px;background:var(--node);
+  padding:10px 12px;position:relative}
+.phase .ph{font-size:12px;color:var(--text-dim);letter-spacing:.4px}
+.phase .nm{font-size:13px;margin:3px 0 6px;line-height:1.45}
+.phase .wk{font-size:11px;color:var(--c-blue)}
+.phase .ms{margin-top:8px;display:flex;gap:5px;flex-wrap:wrap}
+.ms span{font-size:10px;padding:2px 6px;border-radius:6px;background:#26304a;color:var(--c-yellow);border:1px solid #33405e}
+.bar{height:10px;border-radius:999px;background:#1f2431;overflow:hidden;margin-top:4px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,#8fd9c0,#a8d8f0)}
+.gt{border-color:#3a4a3f}
+.gt .wk{color:var(--c-mint)}
+.muted{color:var(--text-dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>033 · 通用勘查体：整体设计</h1>
+  <p class="sub">
+    一句话形状：<b>一条时间线 + 一本账 + 一个不长的分发</b>。
+    跨时问题（“包是几点被谁拿走的”）不靠“多看几帧”，靠<b>实体时间线</b>；可信不靠“模型说对”，靠<b>覆盖账本与否定闸门</b>；不写死不靠自觉，靠<b>分发冻结断言</b>。
+    本页所有“现状”标注均于 2026-11-09 与代码逐条核对（<code>file:line</code> 见 <code>spec.md</code> / <code>design.md</code>）。
+  </p>
+
+  <div class="legend">
+    <span><i style="background:#f7a8c4"></i>入口 / 服务</span>
+    <span><i style="background:#8fd9c0"></i>存储 / 已就绪</span>
+    <span><i style="background:#c4b5f0"></i>外部依赖</span>
+    <span><i style="background:#a8d8f0"></i>策略 / 异步</span>
+    <span><i style="background:#f5e6a8"></i>边界 / 警示</span>
+    <span class="sep"></span>
+    <span><i style="background:#8fd9c0"></i>可用</span><span><i style="background:#f5e6a8"></i>部分可用</span><span><i style="background:#f7a8c4"></i>未接线</span><span class="sep"></span><span>实线＝同步调用</span><span>虚线＝异步 / 注入 / 返回</span>
+    <span class="sep"></span>
+    <span>#focus=节点id 可聚焦；#route=a~b 查路径</span>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-view="arch">① 总体架构</button>
+    <button class="tab" data-view="erd">② 跨时数据模型</button>
+    <button class="tab" data-view="seq">③ 一次「包丢了」</button>
+    <button class="tab" data-view="trust">④ 信任内核</button>
+    <button class="tab" data-view="road">⑤ 交付路线</button>
+  </div>
+
+  <div class="panel on" id="p-arch"><svg id="svg-arch" viewBox="0 0 1140 744" role="img"></svg>
+    <div class="cap"><b>读法</b>：知识层只“注入”（文本 + 标量），策略层只“约束”（数值），分发层只做<b>投影</b>（预算 / 工具子集 / 严格度），能层“注册即生效”，账本层只被写、不反查。分发是唯一细腰——它<b>不知道</b>用户问的是包还是烟。</div>
+  </div>
+  <div class="panel" id="p-erd"><svg id="svg-erd" viewBox="0 0 1200 944" role="img"></svg>
+    <div class="cap"><b>这张图是“今天真正缺的东西”</b>：粉色＝本规格新增的五个跨时对象（模板 / 时间线 / 持有关系 / 交接 / 台账），灰色＝032 与 004 既有。没有粉色这几张表，“第几次”“谁拿走的”“多久”在数据模型上<b>表达不出来</b>。</div>
+  </div>
+  <div class="panel" id="p-seq"><svg id="svg-seq" viewBox="0 0 1140 900" role="img"></svg>
+    <div class="cap"><b>注意三条分叉</b>：测量说“框重叠 3 帧但掩码未接触” → 只能写<b>候选接触</b>；持有者不辨 → 写<b>看不清 + 候选</b>；只抽样 → 只能说<b>抽样未发现</b>。这三条是这套设计里最不容易被欢呼、但最能挡住幻觉的地方。</div>
+  </div>
+  <div class="panel" id="p-trust"><svg id="svg-trust" viewBox="0 0 1120 700" role="img"></svg>
+    <div class="cap"><b>为什么要有这一页</b>：40 分钟视频里一次 10 秒事件，均匀抽 12 帧的命中率约 <b>5%</b>，每 2 秒 1 帧约 <b>99.3%</b>，本地检测 2 fps 几乎全覆盖。不分档，就等于授权系统用 5% 的覆盖率说“没有”。</div>
+  </div>
+  <div class="panel" id="p-road">
+    <div class="road">
+      <div class="track" id="road-main"></div>
+      <div class="track gt" id="road-gt"></div>
+      <div class="muted" id="road-note"></div>
+    </div>
+    <div class="cap"><b>验收口径</b>：每个阶段结束时都要回答同一个问题——<b>分发模块有没有变复杂？</b>变了就是写死了。五道验收题（T1 包丢了 / T2 等多久 / T3 抽几支 / T4 五轮不重看 / T5 参照）分别压在 P2 / P2 / P2 / P3 / P6 的末尾。</div>
+  </div>
+
+  <div class="foot">
+    <span class="badge" id="v-badge">IR 校验中…</span>
+    <span>对应 <code>specs/033-agent-capability-system/spec.md</code>（112 FR / 27 SC）与 <code>design.md</code>（10 决策 / 10 不变量）</span>
+  </div>
+</div>
+
+<script>
+const C = {pink:"#f7a8c4",mint:"#8fd9c0",purple:"#c4b5f0",blue:"#a8d8f0",yellow:"#f5e6a8",peach:"#f7c8a8",dim:"#9aa0ad"};
+const N = (id,x,y,w,h,t,o={}) => Object.assign({id,x,y,w,h,t},o);
+
+/* ---------------- ① 架构 ---------------- */
+const arch = {
+  w:1140,h:744,
+  bands:[
+    {x:80,y:52,w:990,h:96,t:"知识层"},
+    {x:80,y:160,w:990,h:84,t:"策略层"},
+    {x:80,y:256,w:990,h:120,t:"分发·冻结"},
+    {x:80,y:388,w:780,h:214,t:"能层"},
+    {x:880,y:388,w:190,h:226,t:"外部 I/O",lx:1106},
+    {x:80,y:620,w:990,h:96,t:"账本层"}
+  ],
+  nodes:[
+    N("user",14,10,222,30,"用户提问（chat / API）",{c:"pink",fs:11}),
+    N("k1",96,64,200,60,"场景包 · 判据",{c:"purple",sub:"领域词汇 / 阈值 / 判据版本"}),
+    N("k2",316,64,180,60,"技能与 SOP",{c:"purple",sub:"可版本化、可停用"}),
+    N("k3",516,64,240,60,"记忆注入",{c:"purple",sub:"负记忆 / 判据建议（须人审）"}),
+    N("k4",776,64,180,60,"提示词版本",{c:"purple",sub:"v-xxx@x.y"}),
+    N("p1",96,172,190,52,"预算派生",{c:"blue",sub:"四维软预算"}),
+    N("p2",306,172,230,52,"证据等级 + 否定闸门",{c:"blue"}),
+    N("p3",556,172,220,52,"复核与覆盖声明",{c:"blue"}),
+    N("p4",796,172,160,52,"收敛严格度",{c:"blue"}),
+    N("d1",96,268,600,64,"分发 dispatch · 冻结",{c:"yellow",fs:14,sub:"只读四类输入 → RunPlan{预算, 工具子集, 严格度}"}),
+    N("r1",716,262,340,26,"红线① 不许「某类问题走某条路」",{c:"pink",fs:11}),
+    N("r2",716,292,340,26,"红线② 不许「不声明范围的结论」",{c:"pink",fs:11}),
+    N("r3",716,322,340,26,"红线③ 不许「失败即无异常」",{c:"pink",fs:11}),
+    N("t1",96,400,176,54,"catalog",{c:"mint",dot:"degraded",sub:"目录 · 依赖索引"}),
+    N("t2",292,400,176,54,"skim",{c:"mint",dot:"degraded",sub:"候选检索 · 服务端常传 None"}),
+    N("t3",488,400,176,54,"scan",{c:"mint",dot:"ready",sub:"抽样 · 必须带密度"}),
+    N("t4",684,400,176,54,"focus",{c:"mint",dot:"ready",sub:"逐帧看 · 已细看"}),
+    N("t5",96,466,176,54,"zoom / dense",{c:"mint",dot:"ready",fs:11,sub:"放大 / 密帧"}),
+    N("t6",292,466,176,54,"detect_window",{c:"mint",dot:"ready",fs:11,sub:"零 token · 检测"}),
+    N("t7",488,466,176,54,"measure",{c:"pink",dot:"missing",sub:"四套实现待收敛"}),
+    N("t8",684,466,176,54,"track",{c:"pink",dot:"missing",sub:"无外观向量"}),
+    N("t9",96,532,176,54,"read_text",{c:"pink",dot:"missing",sub:"OCR · 需视觉档"}),
+    N("t10",292,532,176,54,"trace · 复合",{c:"pink",sub:"模板→检索→追踪→时间线"}),
+    N("t11",488,532,176,54,"review",{c:"pink",dot:"missing",sub:"独立上下文复核"}),
+    N("t12",684,532,176,54,"answer",{c:"mint",dot:"ready",sub:"三态 + 引用 + 未看"}),
+    N("e1",890,396,170,48,"ffmpeg 解码",{c:"purple",fs:12}),
+    N("e2",890,450,170,48,"本地判别式",{c:"purple",fs:12,sub:"检测 / 跟踪 / 几何"}),
+    N("e3",890,504,170,48,"视觉网关 VLM",{c:"purple",fs:12}),
+    N("e4",890,558,170,48,"检索索引",{c:"purple",fs:12,sub:"embeddinggemma-2"}),
+    N("l1",96,632,128,60,"状态快照",{c:"peach",fs:12}),
+    N("l2",236,632,128,60,"实体时间线",{c:"peach",fs:12,}),
+    N("l3",376,632,128,60,"持有 / 交接",{c:"peach",fs:12,}),
+    N("l4",516,632,128,60,"实例台账",{c:"peach",fs:12,}),
+    N("l5",656,632,128,60,"覆盖六分区",{c:"peach",fs:12}),
+    N("l6",796,632,128,60,"足迹 / 成本",{c:"peach",fs:12}),
+    N("l7",936,632,128,60,"指纹七项",{c:"peach",fs:12,})
+  ],
+  edges:[
+    {a:"user",b:"d1",label:"",k:"solid",p:[{x:125,y:40},{x:125,y:48},{x:64,y:48},{x:64,y:300},{x:96,y:300}]},
+    {a:"k3",b:"p3",label:"注入",k:"dash",color:"#c4b5f0",p:[{x:636,y:124},{x:636,y:150},{x:666,y:150},{x:666,y:172}]},
+    {a:"p1",b:"d1",label:"约束",k:"solid",color:"#a8d8f0"},
+    {a:"p2",b:"d1",k:"solid",color:"#a8d8f0"},
+    {a:"p3",b:"d1",k:"solid",color:"#a8d8f0"},
+    {a:"d1",b:"t3",label:"注册即生效 · 无分支",k:"solid",color:"#f5e6a8",p:[{x:396,y:332},{x:396,y:400}]},
+    {a:"t7",b:"l5",label:"",k:"solid",color:"#f7c8a8",p:[{x:660,y:520},{x:676,y:520},{x:676,y:604},{x:576,y:604},{x:576,y:632}]},
+    {a:"t12",b:"e1",label:"",k:"dash",color:"#a8d8f0",p:[{x:860,y:559},{x:874,y:559},{x:874,y:420},{x:890,y:420}]}
+  ]
+};
+
+/* ---------------- ② 数据模型 ---------------- */
+const erd = {
+  w:1200,h:944,
+  notes:[{x:40,y:40,t:"粉色＝本规格新增的五个跨时对象　·　灰绿＝032 / 004 既有　·　箭头＝外键方向"},{x:40,y:908,t:"读法：同一条时间线可以挂多次状态迁移；一次迁移必须挂在某个观测上（I7）；台账每条实例必须带 measurement（I10）"},
+    {x:222,y:188,t:"1:N"},{x:222,y:304,t:"1:N"},{x:222,y:614,t:"1:N"},{x:627,y:188,t:"N:1"},{x:627,y:562,t:"N:1"}],
+  nodes:[
+    N("tpl",40,64,350,110,"target_templates",{c:"pink",rows:["template_id  PK","source（图片/文字/片段）","embedding_ref","confidence"]}),
+    N("tl",40,190,350,104,"entity_timelines",{c:"pink",rows:["timeline_id  PK","entity_id  ·  class","fingerprint_ref  FK"]}),
+    N("seg",40,310,350,150,"timeline_segments",{c:"pink",rows:["segment_id  PK","t0 / t1","state（6 态）","source = observed|inferred","evidence_ref"]}),
+    N("hold",40,476,350,128,"holdings",{c:"pink",rows:["holding_id  PK","holder（entity|region）FK","object_entity  FK","t0 / t1  ·  confidence"]}),
+    N("tr",40,620,350,128,"transfers",{c:"pink",rows:["transfer_id  PK","from_ref / to_ref  FK","t_transfer","holder_unclear?  ·  evidence"]}),
+    N("led",430,64,380,110,"instance_ledgers",{c:"pink",rows:["ledger_id  PK","kind  ·  method","merge_policy（口径必须声明）"]}),
+    N("ins",430,190,380,170,"instances",{c:"pink",rows:["instance_id  PK（跨合并不变）","t0 / t1  ·  method","measurement{value,method,validity}","evidence_ref[]","ordinal_map（序号历史）"]}),
+    N("clm",430,376,380,170,"claims",{c:"mint",rows:["claim_id  PK","status（三态）","frames / measurement / quotes","coverage_ref"]}),
+    N("vrd",430,562,380,120,"verifier_verdicts",{c:"mint",rows:["verdict_id  PK  ·  claim_id FK","supported|unsupported|undecidable","verifier_version"]}),
+    N("st",850,64,310,140,"investigation_states",{c:"mint",rows:["investigation_id  PK","state_json（唯一真值）","state_version","fingerprint"]}),
+    N("cov",850,236,310,164,"coverage",{c:"mint",rows:["六分区 lanes","density（fps）","accounted + unknown","= duration（平账）"]}),
+    N("fp",850,406,310,170,"fingerprints",{c:"mint",rows:["content_hash","timebase / index / criteria","model / tools / prompt","任一变化 → 分级失效"]}),
+    N("mem",40,772,770,96,"既有记忆（不重写）：memory_summaries / negative_findings",{c:"dim",fs:12,rows:["窗口化 + 双语 + 证据 + 方法 + 版本；负结论写入需覆盖证明，召回带索引版本门禁"]})
+  ],
+  edges:[
+    {a:"tpl",b:"tl",k:"solid",color:"#f7a8c4"},
+    {a:"tl",b:"seg",k:"solid",color:"#f7a8c4"},
+    {a:"hold",b:"tr",k:"solid",color:"#f7a8c4"},
+    {a:"ins",b:"led",k:"solid",color:"#f7a8c4"},
+    {a:"vrd",b:"clm",k:"solid",color:"#8fd9c0"},
+    {a:"clm",b:"st",k:"solid",color:"#8fd9c0",p:[{x:810,y:461},{x:830,y:461},{x:830,y:134},{x:850,y:134}]},
+    {a:"cov",b:"st",k:"solid",color:"#8fd9c0"},
+    {a:"fp",b:"st",k:"dash",color:"#8fd9c0",p:[{x:1160,y:490},{x:1180,y:490},{x:1180,y:100},{x:1160,y:100}]}
+  ]
+};
+
+/* ---------------- ③ 时序 ---------------- */
+const seq = {
+  w:1140,h:900,
+  lanes:[
+    {x:90,t:"用户"},{x:240,t:"分发 · 冻结"},{x:400,t:"勘查循环"},
+    {x:560,t:"检索 · 追踪"},{x:730,t:"测量 · 口径"},{x:900,t:"时间线 · 持有"},{x:1060,t:"复核 · 合成"}
+  ],
+  msgs:[
+    {y:120,from:0,to:1,t:"「我的包丢了」+ 包的图片"},
+    {y:162,from:1,to:2,t:"RunPlan{预算 / 工具子集 / 严格度}"},
+    {y:204,from:2,to:3,t:"建目标模板 → 候选定位"},
+    {y:246,from:3,to:2,t:"候选 3 段（分数 / 理由 / 密度）",ret:1},
+    {y:290,from:2,to:3,t:"窗口内追踪（轨迹 + 断裂标记）"},
+    {y:332,from:3,to:5,t:"轨迹段（含 reid 标记）"},
+    {y:374,from:5,to:2,t:"时间线 6 态（inferred 已标）",ret:1},
+    {y:418,from:2,to:4,t:"接触判据：框 / 掩码 / 底边一致"},
+    {y:460,from:4,to:2,t:"gap/contact{value, method, validity}",ret:1},
+    {y:504,from:2,to:5,t:"写持有关系 + 交接（entity/region id）"},
+    {y:548,from:2,to:6,t:"候选结论 2 条（含「看不清持有者」）"},
+    {y:590,from:6,to:2,t:"supported / unsupported / undecidable",ret:1},
+    {y:634,from:2,to:6,t:"因果链 ≥2 + 截图 + 未看声明"},
+    {y:678,from:6,to:0,t:"回答：谁 / 何时 / 何地 + 看不清 + 未看"},
+    {y:722,from:2,to:5,t:"落账：指纹七项 + 覆盖六分区"}
+  ],
+  chips:[
+    "候选接触（未测量）→ 不写「被拿起」",
+    "「看不清」是置信限定词，不是第四态",
+    "只抽样 → 只能说「抽样未发现」"
+  ]
+};
+
+/* ---------------- ④ 信任内核 ---------------- */
+const trust = {
+  w:1120,h:700,
+  notes:[{x:560,y:274,t:"逐段记账：谁看的、多密、看了多久",fs:11}],
+  bands:[{x:40,y:286,w:1040,h:116,t:"覆盖账本 · 六分区必须平账",flat:true}],
+  nodes:[
+    N("o1",50,60,280,76,"模型逐帧看（视觉）",{c:"pink",sub:"每次调用有原话，能进三元组"}),
+    N("o2",380,60,280,76,"本地测量（零 token）",{c:"mint",sub:"检测 / 跟踪 / 几何 / 帧差"}),
+    N("o3",710,60,280,76,"稀疏抽样",{c:"yellow",sub:"低于任一阈值时"}),
+    N("g1",50,176,280,76,"视觉细看",{c:"pink",sub:"≥ 0.5 fps"}),
+    N("g2",380,176,280,76,"已测量",{c:"mint",sub:"≥ 2 fps"}),
+    N("g3",710,176,280,76,"抽样",{c:"yellow",sub:"< 阈值 · 记帧数/秒数"}),
+    N("c1",70,332,150,44,"视觉细看",{c:"pink",fs:12}),
+    N("c2",232,332,150,44,"已测量",{c:"mint",fs:12}),
+    N("c3",394,332,150,44,"仅索引",{c:"dim",fs:12}),
+    N("c4",556,332,150,44,"抽样",{c:"yellow",fs:12}),
+    N("c5",718,332,150,44,"未看",{c:"dim",fs:12}),
+    N("c6",880,332,150,44,"失败",{c:"pink",fs:12}),
+    N("gate",50,438,650,88,"否定闸门",{c:"yellow",sub:"未看 = ∅  ∧  失败 = ∅  ∧  密度达标或已声明抽样"}),
+    N("red",770,438,300,88,"❌ 若允许抽样直接否定",{c:"pink",fs:13,sub:"就等于授权系统「合法地说没有」"}),
+    N("w1",50,566,300,90,"视觉未见异常",{c:"pink",sub:"必须带模型原话 + 三元组"}),
+    N("w2",380,566,300,90,"测量未见异常",{c:"mint",sub:"必须带量值 + 方法 + 有效性"}),
+    N("w3",710,566,300,90,"抽样未发现",{c:"yellow",sub:"必须带 N 帧 / M 秒 / D fps"})
+  ],
+  edges:[
+    {a:"o1",b:"g1",k:"solid",color:"#f7a8c4"},
+    {a:"o2",b:"g2",k:"solid",color:"#8fd9c0"},
+    {a:"o3",b:"g3",k:"solid",color:"#f5e6a8"},
+    {a:"gate",b:"w1",k:"solid",color:"#f7a8c4",p:[{x:200,y:526},{x:200,y:566}]},
+    {a:"gate",b:"w2",k:"solid",color:"#8fd9c0",p:[{x:400,y:526},{x:400,y:546},{x:530,y:546},{x:530,y:566}]},
+    {a:"gate",b:"w3",k:"solid",color:"#f5e6a8",p:[{x:650,y:526},{x:650,y:548},{x:860,y:548},{x:860,y:566}]},
+    {a:"gate",b:"red",k:"dash",color:"#f7a8c4",label:"若跳过"},
+    {a:"c4",b:"gate",k:"dash",color:"#f5e6a8",p:[{x:631,y:376},{x:631,y:414},{x:400,y:414},{x:400,y:438}]}
+  ]
+};
+
+/* ---------------- 渲染器 ---------------- */
+const ESC = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const FLAT = n => n.fs || 13;
+function txtLines(t, w, fs){
+  const cap = Math.max(3, Math.floor((w-22)/fs));
+  if (t.length <= cap) return [t];
+  const mid = Math.ceil(t.length/2);
+  return [t.slice(0,mid), t.slice(mid)];
+}
+function statusDot(n){
+  if(!n.dot) return "";
+  const col = n.dot==="ready" ? C.mint : n.dot==="degraded" ? C.yellow : C.pink;
+  return `<circle cx="${n.x+n.w-12}" cy="${n.y+12}" r="4" fill="${col}"/>`;
+}
+function renderBoxes(v){
+  const out = [];
+  (v.bands||[]).forEach(b=>{
+    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="16" fill="#11131a" stroke="#232838"/>`);
+    if (b.flat){
+      out.push(`<text x="${b.x}" y="${b.y-8}" fill="#9aa0ad" font-size="11" letter-spacing=".8">${ESC(b.t)}</text>`);
+    } else {
+      const lx = (b.lx !== undefined) ? b.lx : (b.x - 52);
+      const ly = b.y + b.h/2;
+      out.push(`<text transform="translate(${lx},${ly}) rotate(-90)" text-anchor="middle" fill="#9aa0ad" font-size="10.5" letter-spacing=".8">${ESC(b.t)}</text>`);
+    }
+  });
+  (v.notes||[]).forEach(nn=>{
+    out.push(`<text x="${nn.x}" y="${nn.y}" fill="${nn.color||"#9aa0ad"}" font-size="${nn.fs||11}" letter-spacing=".4">${ESC(nn.t)}</text>`);
+  });
+  const byId = {}; v.nodes.forEach(n=>byId[n.id]=n);
+  (v.edges||[]).forEach(e=>{
+    const A = byId[e.a], B = byId[e.b];
+    if(!A||!B) return;
+    const col = e.color || C.dim;
+    let pts;
+    if (e.p && e.p.length){
+      const s = e.side || null;
+      let start;
+      if (e.p[0].x >= A.x && e.p[0].x <= A.x+A.w && e.p[0].y >= A.y && e.p[0].y <= A.y+A.h) start = e.p[0];
+      else if (e.p[0].y <= A.y) start = {x:A.x+A.w/2,y:A.y};
+      else if (e.p[0].y >= A.y+A.h) start = {x:A.x+A.w/2,y:A.y+A.h};
+      else if (e.p[0].x <= A.x) start = {x:A.x,y:A.y+A.h/2};
+      else start = {x:A.x+A.w,y:A.y+A.h/2};
+      const last = e.p[e.p.length-1];
+      let end;
+      if (last.x >= B.x && last.x <= B.x+B.w && last.y >= B.y && last.y <= B.y+B.h) end = last;
+      else if (last.y <= B.y) end = {x:B.x+B.w/2,y:B.y};
+      else if (last.y >= B.y+B.h) end = {x:B.x+B.w/2,y:B.y+B.h};
+      else if (last.x <= B.x) end = {x:B.x,y:B.y+B.h/2};
+      else end = {x:B.x+B.w,y:B.y+B.h/2};
+      pts = [start, ...e.p.slice(1,-1), end];
+    } else {
+      const dx = (B.x+B.w/2)-(A.x+A.w/2), dy = (B.y+B.h/2)-(A.y+A.h/2);
+      if (Math.abs(dy) >= Math.abs(dx)){
+        const down = dy>0;
+        pts = [{x:A.x+A.w/2,y:down?A.y+A.h:A.y},{x:B.x+B.w/2,y:down?B.y:B.y+B.h}];
+      } else {
+        const right = dx>0;
+        pts = [{x:right?A.x+A.w:A.x,y:A.y+A.h/2},{x:right?B.x:B.x+B.w,y:B.y+B.h/2}];
+      }
+    }
+    const d = pts.map((p,i)=>`${i?"L":"M"}${p.x},${p.y}`).join(" ");
+    const dash = e.k==="dash" ? ' stroke-dasharray="6 5"' : "";
+    out.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="1.5"${dash} marker-end="url(#ar-${col.replace('#','')})" opacity=".95"/>`);
+    if (e.label){
+      let lx, ly;
+      if (e.lp){ lx = e.lp.x; ly = e.lp.y; }
+      else {
+        const m = pts[Math.floor(pts.length/2)];
+        const m2 = pts[Math.max(0,Math.floor(pts.length/2)-1)];
+        lx = (m.x+m2.x)/2; ly = (m.y+m2.y)/2 - 7;
+      }
+      out.push(`<text x="${lx}" y="${ly}" fill="#9aa0ad" font-size="11" text-anchor="middle">${ESC(e.label)}</text>`);
+    }
+  });
+  v.nodes.forEach(n=>{
+    const col = C[n.c] || C.dim;
+    out.push(`<g class="node" data-id="${n.id}">`);
+    out.push(`<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="12" fill="#1b1d27" stroke="${col}" stroke-opacity=".55" stroke-width="1"/>`);
+    const fs = FLAT(n);
+    const lines = txtLines(n.t, n.w, fs);
+    const baseY = n.rows ? n.y+24 : (lines.length>1 ? n.y+22 : n.y+n.h/2 - (n.sub?9:0));
+    lines.forEach((ln,i)=>out.push(`<text x="${n.x+12}" y="${baseY+i*(fs+2)}" fill="#e8e9ed" font-size="${fs}" dominant-baseline="middle">${ESC(ln)}</text>`));
+    if (n.sub) out.push(`<text x="${n.x+12}" y="${n.y+n.h-13}" fill="#9aa0ad" font-size="10.5">${ESC(n.sub)}</text>`);
+    (n.rows||[]).forEach((r,i)=>out.push(`<text x="${n.x+12}" y="${n.y+46+i*17}" fill="#9aa0ad" font-size="10.5">${ESC(r)}</text>`));
+    out.push(statusDot(n));
+    out.push(`</g>`);
+  });
+  return out.join("");
+}
+function renderSeq(v){
+  const out = [];
+  v.lanes.forEach(l=>{
+    out.push(`<rect x="${l.x-70}" y="28" width="140" height="44" rx="10" fill="#1b1d27" stroke="${C.pink}" stroke-opacity=".5"/>`);
+    out.push(`<text x="${l.x}" y="50" fill="#e8e9ed" font-size="13" text-anchor="middle" dominant-baseline="middle">${ESC(l.t)}</text>`);
+    out.push(`<line x1="${l.x}" y1="74" x2="${l.x}" y2="780" stroke="#2a2e3a" stroke-dasharray="4 6"/>`);
+  });
+  v.msgs.forEach(m=>{
+    const A = v.lanes[m.from].x, B = v.lanes[m.to].x;
+    const y = m.y, dir = B>A ? 1 : -1;
+    const x1 = A, x2 = B - dir*8;
+    const col = m.ret ? C.blue : C.pink;
+    out.push(`<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" stroke-width="1.5" ${m.ret?'stroke-dasharray="6 5"':''} marker-end="url(#ar-${col.replace('#','')})"/>`);
+    const cjk = (m.t.match(/[\u4e00-\u9fa5]/g)||[]).length;
+    const wEst = cjk*11 + (m.t.length-cjk)*6.2 + 14;
+    const cx = (A+B)/2;
+    out.push(`<rect x="${cx-wEst/2}" y="${y-17}" width="${wEst}" height="16" rx="4" fill="#16181f" opacity=".94"/>`);
+    out.push(`<text x="${cx}" y="${y-5}" fill="${m.ret?'#9aa0ad':'#e8e9ed'}" font-size="11" text-anchor="middle">${ESC(m.t)}</text>`);
+  });
+  out.push(`<rect x="40" y="800" width="1060" height="76" rx="12" fill="#11131a" stroke="#232838"/>`);
+  out.push(`<text x="58" y="822" fill="#9aa0ad" font-size="11">三条分叉（最容易破的诚实）</text>`);
+  v.chips.forEach((c,i)=>{
+    const w = 330, x = 58 + i*(w+8);
+    out.push(`<rect x="${x}" y="832" width="${w}" height="30" rx="8" fill="#1b1d27" stroke="${C.yellow}" stroke-opacity=".5"/>`);
+    out.push(`<text x="${x+12}" y="847" fill="#e8e9ed" font-size="11" dominant-baseline="middle">${ESC(c)}</text>`);
+  });
+  return out.join("");
+}
+function markers(){
+  return Object.values(C).map(c=>
+    `<marker id="ar-${c.replace('#','')}" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+       <path d="M1,1 L11,6 L1,11 z" fill="${c}"/></marker>`).join("");
+}
+
+/* ---------------- 校验 ---------------- */
+function validate(v, name){
+  const issues = [];
+  const ids = new Set();
+  v.nodes.forEach(n=>{
+    if(ids.has(n.id)) issues.push(`DUP_ID ${n.id}`);
+    ids.add(n.id);
+    if(!n.t || !n.t.trim()) issues.push(`EMPTY_LABEL ${n.id}`);
+    const cap = Math.floor((n.w-22)/(n.fs||13));
+    if(n.t.length > cap*2) issues.push(`LABEL_OVERFLOW ${n.id} (${n.t.length} > ${cap*2})`);
+  });
+  (v.edges||[]).forEach(e=>{
+    if(!ids.has(e.a)||!ids.has(e.b)) issues.push(`DANGLING_EDGE ${e.a}->${e.b}`);
+  });
+  v.nodes.forEach((a,i)=>v.nodes.forEach((b,j)=>{
+    if(j<=i) return;
+    if(a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h)
+      issues.push(`OVERLAP ${a.id}×${b.id}`);
+  }));
+  return {name, issues};
+}
+const checks = [validate(arch,"arch"), validate(erd,"erd"), validate(trust,"trust")];
+const allIssues = checks.flatMap(c=>c.issues.map(i=>c.name+": "+i));
+
+/* ---------------- 装配 ---------------- */
+document.getElementById("svg-arch").innerHTML = `<defs>${markers()}</defs>` + renderBoxes(arch);
+document.getElementById("svg-erd").innerHTML = `<defs>${markers()}</defs>` + renderBoxes(erd);
+document.getElementById("svg-trust").innerHTML = `<defs>${markers()}</defs>` + renderBoxes(trust);
+document.getElementById("svg-seq").innerHTML = `<defs>${markers()}</defs>` + renderSeq(seq);
+
+/* ---------------- 路线 ---------------- */
+const phases = [
+  {ph:"P0",nm:"抽样与否定闸门 · 口径纠错",wk:"第 1 周",ms:[]},
+  {ph:"P1",nm:"measure 收敛 + track 外观端口 + skim 接线",wk:"第 1–2 周",ms:[]},
+  {ph:"P2",nm:"追：模板 / 时间线 / 持有 / 交接 / 台账",wk:"第 3–5 周",ms:["T1","T2","T3"]},
+  {ph:"P3",nm:"记：L2 接续 · 时间线继承",wk:"第 6 周",ms:["T4"]},
+  {ph:"P4",nm:"复核 + 纠错判据",wk:"第 7 周",ms:[]},
+  {ph:"P5",nm:"多视频统一口径 + 报告降级为工具",wk:"第 7–8 周",ms:[]},
+  {ph:"P6",nm:"参照式差异（基线口径 + 降级）",wk:"第 8–9 周",ms:["T5"]},
+  {ph:"P7",nm:"学习闭环：冲突样本 / 判据回流 / 停用",wk:"第 9–10 周",ms:[]}
+];
+const gt = [
+  {ph:"G0",nm:"素材：包被拿走 / 重复动作 / 站台等候",wk:"第 1–2 周",s:1,e:2},
+  {ph:"G1",nm:"跨时 GT（谁/何时/何地 + 参照时段）",wk:"第 3–5 周",s:3,e:5},
+  {ph:"G2",nm:"计数 GT（实例清单人工核对）",wk:"第 4–6 周",s:4,e:6},
+  {ph:"G3",nm:"否定真值（抽样段 vs 全看段对照）",wk:"第 2–3 周",s:2,e:3}
+];
+document.getElementById("road-main").innerHTML = phases.map(p=>`
+  <div class="phase">
+    <div class="ph">${p.ph}</div>
+    <div class="nm">${p.nm}</div>
+    <div class="wk">${p.wk}</div>
+    <div class="ms">${p.ms.map(m=>`<span>${m}</span>`).join("")}</div>
+  </div>`).join("");
+document.getElementById("road-gt").innerHTML = gt.map(p=>`
+  <div class="phase gt">
+    <div class="ph">${p.ph}</div>
+    <div class="nm">${p.nm}</div>
+    <div class="wk">${p.wk}</div>
+    <div class="bar"><i style="margin-left:${(p.s/10*100).toFixed(0)}%;width:${((p.e-p.s)/10*100).toFixed(0)}%"></i></div>
+  </div>`).join("");
+document.getElementById("road-note").textContent =
+  "并行轨道不是“配套工作”，是验收前提：没有 G0–G3，P2 之后的每个阶段都无法证伪。";
+
+/* ---------------- 交互 ---------------- */
+const tabs = document.getElementById("tabs");
+tabs.addEventListener("click", e=>{
+  const b = e.target.closest(".tab"); if(!b) return;
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t===b));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on", p.id==="p-"+b.dataset.view));
+});
+function activate(view){
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.dataset.view===view));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on", p.id==="p-"+view));
+}
+function applyHash(){
+  const h = decodeURIComponent(location.hash.replace(/^#/,""));
+  const mV = h.match(/view=([\w]+)/);
+  if (mV && ["arch","erd","seq","trust","road"].includes(mV[1])) activate(mV[1]);
+  const mFocus = h.match(/focus=([\w-]+)/);
+  document.querySelectorAll("svg .node").forEach(g=>{
+    g.style.opacity = mFocus ? (g.dataset.id===mFocus[1] ? 1 : .22) : 1;
+  });
+}
+window.addEventListener("hashchange", applyHash);
+applyHash();
+
+/* ---------------- 校验徽章 ---------------- */
+const badge = document.getElementById("v-badge");
+if(allIssues.length===0){
+  badge.classList.add("ok");
+  badge.textContent = `IR 校验通过：${arch.nodes.length+erd.nodes.length+trust.nodes.length} 节点 / ${arch.edges.length+erd.edges.length+trust.edges.length} 连线 · 无重叠、无悬空`;
+}else{
+  badge.classList.add("bad");
+  badge.textContent = `IR 校验 ${allIssues.length} 项问题：` + allIssues.slice(0,4).join("；");
+  console.warn(allIssues);
+}
+</script>
+</body>
+</html>

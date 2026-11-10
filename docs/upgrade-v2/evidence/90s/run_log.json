@@ -1,0 +1,1023 @@
+{
+  "video": {
+    "id": "xichengzhihun_90s",
+    "n_frames": 2250,
+    "fps": 25.0,
+    "resolution": "960x540",
+    "duration_s": 90.0,
+    "container_duration_s": 90.0,
+    "duration_mismatch_s": 0.0,
+    "notes": [
+      "源分辨率 960x540 低于 720p：聚焦阶段应提高放大倍数"
+    ]
+  },
+  "plan": {
+    "window_s": 5.0,
+    "stride_s": 2.0,
+    "fps": 10,
+    "width": 640,
+    "two_pass": true,
+    "upscale_factor": 1.3333333333333333,
+    "budget_calls_est": 66,
+    "stages": [
+      "P0",
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5",
+      "P6"
+    ],
+    "rationale": "时长 90.0s > 60s：长档（5s 窗 / 2s 步长 / 10fps，两遍：先粗扫再对命中区间密扫）；预计窗口 44 个，预算估计 ≈66 次调用；场景路由 fixed_intersection（fixed / intersection，置信度 0.55）；源分辨率 960x540 低于 720p，聚焦阶段放大倍数提高到 1.3x",
+    "scene_profile": {
+      "route_id": "fixed_intersection",
+      "camera_mode": "fixed",
+      "scene_type": "intersection",
+      "day_night": "dusk",
+      "lens": "pinhole",
+      "width": 960,
+      "height": 540,
+      "calibration_status": "uncalibrated",
+      "confidence": 0.55,
+      "degraded": false,
+      "source": "auto",
+      "notes": [
+        "中位光流 0.93px、单应内点率 0.74：判为固定机位",
+        "场景类型取场景包路由默认值，未由像素独立核验",
+        "未提供标定：仅像素测量，无米制距离"
+      ]
+    }
+  },
+  "l0": {
+    "seconds": 1.007,
+    "coverage_s": 90.0,
+    "full_coverage": true,
+    "motion_energy": 2.7482,
+    "spikes": [
+      {
+        "t_s": 79.2,
+        "frame_index": 1980,
+        "strength": 42.9988
+      },
+      {
+        "t_s": 28.8,
+        "frame_index": 720,
+        "strength": 16.8911
+      },
+      {
+        "t_s": 64.84,
+        "frame_index": 1621,
+        "strength": 15.5006
+      },
+      {
+        "t_s": 87.08,
+        "frame_index": 2177,
+        "strength": 15.1095
+      },
+      {
+        "t_s": 71.48,
+        "frame_index": 1787,
+        "strength": 14.4794
+      },
+      {
+        "t_s": 67.2,
+        "frame_index": 1680,
+        "strength": 14.3478
+      },
+      {
+        "t_s": 26.36,
+        "frame_index": 659,
+        "strength": 13.163
+      },
+      {
+        "t_s": 73.92,
+        "frame_index": 1848,
+        "strength": 12.3739
+      },
+      {
+        "t_s": 84.64,
+        "frame_index": 2116,
+        "strength": 10.5342
+      },
+      {
+        "t_s": 9.0,
+        "frame_index": 225,
+        "strength": 7.6158
+      },
+      {
+        "t_s": 9.6,
+        "frame_index": 240,
+        "strength": 6.5517
+      },
+      {
+        "t_s": 10.24,
+        "frame_index": 256,
+        "strength": 6.1999
+      }
+    ],
+    "spike_audit": {
+      "strong_spikes": 11,
+      "uncovered_before_repair": 2,
+      "uncovered_times": [
+        71.48,
+        73.92
+      ],
+      "repaired": 2,
+      "coverage_before_repair": 0.818,
+      "coverage_after_repair": 1.0
+    }
+  },
+  "first_model_call_offset_s": -2.145,
+  "second_pass": {
+    "used": true,
+    "windows": 5,
+    "skipped": ""
+  },
+  "windows": [
+    {
+      "t_start": 0.0,
+      "t_end": 5.0,
+      "kind": "miss",
+      "verdict": true,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.93,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：画面在4.2秒后突然变暗至全黑，疑似被遮挡或转场。\n第2行：判定：有异常"
+    },
+    {
+      "t_start": 2.0,
+      "t_end": 7.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.17,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：画面从三人行走逐渐变暗至黑屏，随后切换为砖墙与树木。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 4.0,
+      "t_end": 9.0,
+      "kind": "miss",
+      "verdict": true,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.7,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：画面从白天乡间行人骤变为黑屏，随后切换至砖墙与树木的静止特写。\n第2行：判定：有异常"
+    },
+    {
+      "t_start": 6.0,
+      "t_end": 11.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.66,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：画面由暗转亮，废墟旁出现一名提篮行人。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 8.0,
+      "t_end": 13.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.28,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：一名行人提着物品从画面左侧走入，沿土路向前走远。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 10.0,
+      "t_end": 15.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.18,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：行人提篮沿草地小径背向镜头行走，画面无遮挡。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 12.0,
+      "t_end": 17.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.07,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：穿深色连衣裙女子提篮在草地行走，画面无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 14.0,
+      "t_end": 19.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.43,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮在草地行走，姿态平稳，无异常事件。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 16.0,
+      "t_end": 21.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.32,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮在草地行走，画面无遮挡或异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 18.0,
+      "t_end": 23.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.02,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：行人背对镜头在草地小路上正常向前行走。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 20.0,
+      "t_end": 25.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.08,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：行人背对镜头在草地小路上正常向前行走，画面无遮挡。\n判定：无异常"
+    },
+    {
+      "t_start": 22.0,
+      "t_end": 27.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.0,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：行人沿草地小径背向镜头持续行走，无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 24.0,
+      "t_end": 29.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 0.96,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：行人从废墟后走出并迎面走来，无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 26.0,
+      "t_end": 31.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.31,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子从远处走向镜头，经过一段残墙，无异常接触或遮挡。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 28.0,
+      "t_end": 33.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.28,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮沿草地走向镜头，无异常事件。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 30.0,
+      "t_end": 35.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.09,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：穿旗袍女子在草地废墟旁行走，姿态自然。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 32.0,
+      "t_end": 37.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.07,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子手抱物品沿草地土路向镜头方向正常行走。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 34.0,
+      "t_end": 39.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.45,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：穿旗袍女子提篮沿草地土路正常行走，无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 36.0,
+      "t_end": 41.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.1,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮沿土路正常行走，无异常事件。\n判定：无异常"
+    },
+    {
+      "t_start": 38.0,
+      "t_end": 43.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.16,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：穿旗袍女子提篮在废墟前正常行走，无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 40.0,
+      "t_end": 45.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.12,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：穿深色旗袍女子提篮在砖墙边行走，姿态自然。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 42.0,
+      "t_end": 47.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.19,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮在砖墙前正常行走，姿态平稳无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 44.0,
+      "t_end": 49.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.1,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮在砖墙前行走，姿态自然无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 46.0,
+      "t_end": 51.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 0.98,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮站立，姿态自然，无异常事件。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 48.0,
+      "t_end": 53.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.14,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮前行，姿态自然，画面无遮挡。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 50.0,
+      "t_end": 55.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.22,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮前行，画面下方浮现字幕，无异常事件。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 52.0,
+      "t_end": 57.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.12,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮前行，画面下方渐显字幕，无异常动作。\n判定：无异常"
+    },
+    {
+      "t_start": 54.0,
+      "t_end": 59.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.17,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：画面中一名提篮女子保持站立姿态，无异常动作或事件。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 56.0,
+      "t_end": 61.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.1,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮行走，画面下方字幕位置随时间变化。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 58.0,
+      "t_end": 63.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.21,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮行走，中途从篮中取出物品查看。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 60.0,
+      "t_end": 65.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.74,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮行走，从篮中取出物品查看。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 62.0,
+      "t_end": 67.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.16,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮行走，镜头摇向盛开的花枝，画面无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 64.0,
+      "t_end": 69.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.08,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：女子提篮行走，镜头摇向花丛与院落，无异常事件。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 66.0,
+      "t_end": 71.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.26,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：镜头由近处花枝遮挡逐渐平移，露出后方小院与房屋，无车辆行人。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 68.0,
+      "t_end": 73.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.04,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：镜头缓慢前推，前景花枝轻微晃动，画面无车辆或行人出现。\n判定：无异常"
+    },
+    {
+      "t_start": 70.0,
+      "t_end": 75.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.15,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子从院门走出，边走边低头看手中物品。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 72.0,
+      "t_end": 77.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.02,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子从门内走出，在土路上弯腰捡拾物品。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 74.0,
+      "t_end": 79.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.43,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子在墙边行走，弯腰捡拾物品后继续前行。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 76.0,
+      "t_end": 78.9,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.29,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：黑衣男子在土路上行走，随后走向墙边并弯腰探身。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 78.0,
+      "t_end": 78.9,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.18,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子走向墙边小门并探身进入。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 79.5,
+      "t_end": 81.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.24,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子低头走入画面，背景为深色墙面与路灯。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 79.5,
+      "t_end": 83.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.08,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子低头前行，背景中一人从门后探出头。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 80.0,
+      "t_end": 85.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.25,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子低头前行，经过一扇黑色大门和屋檐下的挂钟，画面无异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 82.0,
+      "t_end": 87.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.05,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子低头走下石阶，画面无车辆行人异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 84.0,
+      "t_end": 89.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.11,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：男子低头走过，镜头平移展示破败土墙与树木，无车辆行人异常。\n第2行：判定：无异常"
+    },
+    {
+      "t_start": 85.0,
+      "t_end": 90.0,
+      "kind": "miss",
+      "verdict": false,
+      "parse_failed": false,
+      "from_cache": false,
+      "latency_s": 1.18,
+      "prompt_version": "v-sweep@1.0",
+      "text": "第1行：镜头从人物摇向巷道，一名行人走入画面并背向镜头走远。\n第2行：判定：无异常"
+    }
+  ],
+  "control": {
+    "windows": [
+      {
+        "t_start": 2.0,
+        "t_end": 7.0,
+        "kind": "control",
+        "verdict": false,
+        "parse_failed": false,
+        "text": "第1行：画面从三人行走逐渐变暗至黑屏，随后切换为砖墙与树木。\n第2行：判定：无异常",
+        "latency_s": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "from_cache": true,
+        "fps": 10,
+        "prompt_version": "v-sweep@1.0",
+        "control_role": "negative"
+      },
+      {
+        "t_start": 14.0,
+        "t_end": 19.0,
+        "kind": "control",
+        "verdict": false,
+        "parse_failed": false,
+        "text": "第1行：女子提篮在草地行走，姿态平稳，无异常事件。\n第2行：判定：无异常",
+        "latency_s": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "from_cache": true,
+        "fps": 10,
+        "prompt_version": "v-sweep@1.0",
+        "control_role": "negative"
+      },
+      {
+        "t_start": 0.0,
+        "t_end": 5.0,
+        "kind": "control",
+        "verdict": false,
+        "parse_failed": false,
+        "text": "{\"dynamics\": \"三名行人沿土路同行，间距稳定无突变，随后画面渐暗至黑屏。\", \"verdict\": \"normal\", \"entities\": [{\"role\": \"行人\", \"desc\": \"画面中央土路上并排行走的三名深色衣着行人\"}], \"confidence\": 0.9}",
+        "latency_s": 1.265821933746338,
+        "input_tokens": 2283,
+        "output_tokens": 69,
+        "from_cache": false,
+        "fps": 13,
+        "prompt_version": "v-gap@1.1",
+        "control_role": "positive"
+      }
+    ],
+    "false_positive_baseline": 0.0,
+    "positive_control_passed": false,
+    "positive_control_note": "以初筛命中窗（0.0-5.0s）作为「代理阳性对照」（无外部真值时的替代，非真值对照），用聚焦审问配置复跑：未复现命中 → 该档配置有效性存疑，本次「未检出」结论需谨慎",
+    "notes": []
+  },
+  "measure": {
+    "available": true,
+    "elapsed_s": 212.026,
+    "outcomes": [
+      {
+        "t_start": 5.5,
+        "t_end": 12.4,
+        "verdict": "invalid",
+        "impact": false,
+        "gap_px_end": 0.0,
+        "validity": "invalid",
+        "invalid_reason": "insufficient_track_coverage",
+        "track_ids": [
+          2,
+          4
+        ],
+        "notes": [
+          "跟踪覆盖 0.34 < 0.70：测量不足以定型"
+        ]
+      },
+      {
+        "t_start": 25.3,
+        "t_end": 32.0,
+        "verdict": "invalid",
+        "impact": false,
+        "gap_px_end": 0.0,
+        "validity": "invalid",
+        "invalid_reason": "identity_not_distinct",
+        "track_ids": [
+          8,
+          9
+        ],
+        "notes": [
+          "60/62 帧两张掩码重叠超过 55%：两个 track 可能落在同一物体上，间隙归零不作为接触证据"
+        ]
+      },
+      {
+        "t_start": 62.5,
+        "t_end": 68.35,
+        "verdict": "invalid",
+        "impact": false,
+        "gap_px_end": 0.0,
+        "validity": "invalid",
+        "invalid_reason": "identity_not_distinct",
+        "track_ids": [
+          10,
+          11
+        ],
+        "notes": [
+          "28/42 帧两张掩码重叠超过 55%：两个 track 可能落在同一物体上，间隙归零不作为接触证据"
+        ]
+      },
+      {
+        "t_start": 67.98,
+        "t_end": 74.98,
+        "verdict": "normal",
+        "impact": false,
+        "gap_px_end": 0.0,
+        "validity": "valid",
+        "invalid_reason": null,
+        "track_ids": [
+          15,
+          16
+        ],
+        "notes": [
+          "间隙虽有收敛，但缺少能主动造成碰撞的移动方（纯行人互相走近/行人从静止车辆前走过）：不按接触处理"
+        ]
+      },
+      {
+        "t_start": 70.42,
+        "t_end": 77.42,
+        "verdict": "invalid",
+        "impact": false,
+        "gap_px_end": 0.0,
+        "validity": "invalid",
+        "invalid_reason": "identity_not_distinct",
+        "track_ids": [
+          15,
+          17
+        ],
+        "notes": [
+          "6/6 帧两张掩码重叠超过 55%：两个 track 可能落在同一物体上，间隙归零不作为接触证据"
+        ]
+      },
+      {
+        "t_start": 83.59,
+        "t_end": 90.0,
+        "verdict": "invalid",
+        "impact": false,
+        "gap_px_end": 0.0,
+        "validity": "invalid",
+        "invalid_reason": "identity_not_distinct",
+        "track_ids": [
+          18,
+          19
+        ],
+        "notes": [
+          "6/21 帧两张掩码重叠超过 55%：两个 track 可能落在同一物体上，间隙归零不作为接触证据"
+        ]
+      }
+    ]
+  },
+  "budget": {
+    "calls": 60,
+    "calls_budget": 60,
+    "input_tokens": 140498,
+    "token_budget": 600000,
+    "output_tokens": 3963,
+    "cached_windows": 2,
+    "degradations": [
+      {
+        "step": "reduce_fps",
+        "kind": "budget",
+        "reason": "预算超限（调用次数或输入 token 触顶）",
+        "before": "fps=10",
+        "after": "fps=6",
+        "at_stage": "preflight_P1",
+        "over_calls": false,
+        "over_tokens": false
+      },
+      {
+        "step": "grow_window",
+        "kind": "budget",
+        "reason": "预算超限（调用次数或输入 token 触顶）",
+        "before": "window=5s",
+        "after": "window=8s",
+        "at_stage": "preflight_P1",
+        "over_calls": false,
+        "over_tokens": false
+      },
+      {
+        "step": "drop_continuity",
+        "kind": "budget",
+        "reason": "预算超限（调用次数或输入 token 触顶）",
+        "before": "P3=on",
+        "after": "P3=off",
+        "at_stage": "preflight_P1",
+        "over_calls": false,
+        "over_tokens": false
+      }
+    ],
+    "skipped_stages": [
+      "P3"
+    ],
+    "exhausted": false,
+    "floor_applied": false,
+    "floor_note": ""
+  },
+  "stats": {
+    "stage_durations_s": {
+      "P1": 39.73,
+      "P2": 22.176,
+      "P3P4_parallel": 212.059,
+      "P5": 9.525,
+      "P5_render": 8.488,
+      "P6": 0.096
+    },
+    "total_duration_s": 292.074,
+    "end_to_end_s": 294.962,
+    "prompt_versions_used": [
+      "v-adjudicate@1.0",
+      "v-gap@1.1",
+      "v-sweep@1.0"
+    ],
+    "models_used": [
+      "deepseek-v4.1-flash",
+      "qwen3.7-max"
+    ],
+    "l0_first_call_delta_s": -2.145
+  },
+  "agent": {
+    "p2_engine_path": "openjiuwen.ReActAgent",
+    "p2_run_id": "opsis-p2_93b24f3079ff",
+    "p2_error": ""
+  },
+  "perception": {
+    "available": true,
+    "elapsed_s": 212.026,
+    "device": "cpu",
+    "engine": "yolox",
+    "model_id": "yolox_s_coco",
+    "model_version": "0.1",
+    "scene": {
+      "route_id": "fixed_intersection",
+      "camera_mode": "fixed",
+      "scene_type": "intersection",
+      "day_night": "dusk",
+      "lens": "pinhole",
+      "width": 960,
+      "height": 540,
+      "calibration_status": "uncalibrated",
+      "confidence": 0.55,
+      "degraded": false,
+      "source": "auto",
+      "notes": [
+        "中位光流 0.93px、单应内点率 0.74：判为固定机位",
+        "场景类型取场景包路由默认值，未由像素独立核验",
+        "未提供标定：仅像素测量，无米制距离"
+      ]
+    },
+    "degraded": false,
+    "model_refs": [
+      {
+        "model_id": "yolox_s_coco",
+        "version": "0.1",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "license": "Apache-2.0",
+        "status": "available"
+      }
+    ],
+    "tracks": 21,
+    "measurements": 6,
+    "scene_cuts": 0,
+    "notes": [
+      "清单中没有可用的路用户检测模型",
+      "回退 YOLOX COCO：van/e-bike/rider/fall_person 不可区分"
+    ]
+  },
+  "quality_gates": {
+    "confirmed": 0,
+    "confirmed_with_invalid_measurement": 0,
+    "confirmed_collision_without_post_cue": 0,
+    "measurement_invalid_events": 5
+  },
+  "adjudication": [
+    {
+      "event_id": "evt_001",
+      "verdict": "measurement_invalid",
+      "event_type": "near_miss",
+      "confidence": 0.9,
+      "agrees": true,
+      "conflict_note": "",
+      "dynamics": "画面中仅见石砌矮墙与植被，未见机动车、非机动车或行人等交通参与者，无法判定事故形态。",
+      "model": "deepseek-v4.1-flash",
+      "prompt_version": "v-adjudicate@1.0",
+      "latency_s": 1.697,
+      "input_tokens": 1341,
+      "output_tokens": 145,
+      "crops": [
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_pre_0008_45s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_contact_0008_95s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_post_0009_45s.jpg"
+      ],
+      "error": ""
+    },
+    {
+      "event_id": "evt_002",
+      "verdict": "measurement_invalid",
+      "event_type": "near_miss",
+      "confidence": 0.9,
+      "agrees": true,
+      "conflict_note": "",
+      "dynamics": "画面中仅见一名行人沿草地行走，未见与其他车辆或目标发生物理接触。",
+      "model": "deepseek-v4.1-flash",
+      "prompt_version": "v-adjudicate@1.0",
+      "latency_s": 1.497,
+      "input_tokens": 1340,
+      "output_tokens": 119,
+      "crops": [
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_pre_0028_15s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_contact_0028_65s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_post_0029_15s.jpg"
+      ],
+      "error": ""
+    },
+    {
+      "event_id": "evt_003",
+      "verdict": "measurement_invalid",
+      "event_type": "near_miss",
+      "confidence": 0.9,
+      "agrees": true,
+      "conflict_note": "",
+      "dynamics": "画面中仅见一名提篮女性行人，未见任何车辆或碰撞接触过程。",
+      "model": "deepseek-v4.1-flash",
+      "prompt_version": "v-adjudicate@1.0",
+      "latency_s": 2.165,
+      "input_tokens": 1329,
+      "output_tokens": 116,
+      "crops": [
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_pre_0064_92s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_contact_0065_42s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_post_0065_92s.jpg"
+      ],
+      "error": ""
+    },
+    {
+      "event_id": "evt_004",
+      "verdict": "measurement_invalid",
+      "event_type": "near_miss",
+      "confidence": 0.6,
+      "agrees": true,
+      "conflict_note": "",
+      "dynamics": "行人手持物品从墙边走出，未见与其他目标发生物理接触。",
+      "model": "deepseek-v4.1-flash",
+      "prompt_version": "v-adjudicate@1.0",
+      "latency_s": 1.36,
+      "input_tokens": 1376,
+      "output_tokens": 110,
+      "crops": [
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_pre_0073_42s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_contact_0073_92s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_post_0074_42s.jpg"
+      ],
+      "error": ""
+    },
+    {
+      "event_id": "evt_005",
+      "verdict": "measurement_invalid",
+      "event_type": "near_miss",
+      "confidence": 0.6,
+      "agrees": true,
+      "conflict_note": "",
+      "dynamics": "画面中仅见一名骑行者驾驶深色摩托车沿残墙旁土路行驶，未见与其他车辆或行人发生接触。",
+      "model": "deepseek-v4.1-flash",
+      "prompt_version": "v-adjudicate@1.0",
+      "latency_s": 1.639,
+      "input_tokens": 1335,
+      "output_tokens": 124,
+      "crops": [
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_pre_0086_30s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_contact_0086_80s.jpg",
+        "runs/film_xcw_90s/xichengzhihun_90s_2250/roi/roi_post_0087_30s.jpg"
+      ],
+      "error": ""
+    }
+  ]
+}
