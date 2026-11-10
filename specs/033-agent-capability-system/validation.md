@@ -351,3 +351,91 @@
 | T073 A4 迁移 | `investigate` 外层 for-each + merge + dossier；默认 child 只读既有产物；`migration.status=for_each_skeleton`，标注保留 | ✅ 骨架级（真实执行器未接） |
 
 **边界**：T064/T065/T066/T072 是合成用例；T067–T071 是库层、未接平台多视频入口；T073 的真实 `run_once` 执行器未接，不能对外说“ A4 已完全迁移”。
+
+---
+
+## T085 A4 for-each + merge（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| for-each | `investigation.investigate`：每视频 ChildRun（独立账本/覆盖/claims），父级 merge；dossier 只读输出 | ✅ |
+| 失败/未提交 | 失败子进父覆盖 failed、未提交视频按未看；children/merge/migration 字段进 dossier | ✅ |
+| 测试 | `tests/e2e/test_multi_source.py` 8 条 + contract 20 条 | ✅ |
+
+**边界**：默认 child 执行器只读既有产物（`artifacts_only_skeleton`），未接 `run_once` 真实模型执行；`execution_consistency=bypass_pending_migration` 保留。这是 T073/T085 的共同缺口，不能对外说"A4 已完全统一口径"。
+
+---
+
+## 消融与发布口径（T088–T090，2026-11-10）
+
+**一句话**：本轮交付的是**机制级**消融与发布门禁；没有任何真实模型/真实视频效果数字。
+SC-017 只约束"没有曲线不宣称收益"，不证明收益。
+
+### 实测（机制级，可复现）
+
+产物：`docs/upgrade-v2/benchmarks/ablation-2026-11.json`（`mode=mechanism`、`repeats=3`、`gateway_calls=0`）。生成命令：
+
+```bash
+.venv/bin/python scripts/run_ablation.py --repeats 3 \
+    --out docs/upgrade-v2/benchmarks/ablation-2026-11.json
+```
+
+fixture 为确定性合成数据；三组对照都复用真实库代码路径（不是另写一套假实现）：
+
+| 场景 | 对照 | 实测（中位数，3 次） | 结论边界 |
+|---|---|---|---|
+| 固定窗口 vs 动态规划 | `locate.fixed_windows` vs `locate.rank_candidates` + `candidate_windows_for` | 固定 3 窗/24 帧/覆盖 48s/目标帧占比 8.3%；候选 2 窗/16 帧/覆盖 4s/目标帧占比 50%；两臂 `target_hit=1` | 只说明窗口选择机制可聚焦，不是提速结论 |
+| 无记忆 vs 时间线 | Null 记忆 vs `loop.timeline.EntityTimeline` 六态迁移 | 时间线 3/3 序数命中、0 次新取证、3 条置信；无记忆 0/3、3 窗/24 帧（机制建模） | 只说明跨时问题需要时间线载体；负记忆库为空 |
+| 无复核 vs 复核 | 仅"有证据指针"结构检查 vs `roles.verifier.verify_claim`（fake judge） | 无复核 5 条进正文含 2 条错误（precision 0.6）；复核 3 条进正文、0 条错误（precision 1.0）、3 次 fake judge 调用 | 只说明判据门机制；fake judge 不是真实模型 |
+
+**口径限定**：
+
+- 机制指标是确定性计数，跨 repeat `variance=0` 是预期；`wall_ms` 只记录重复性噪声，不是端到端时延；
+- 无记忆臂的 3 窗/24 帧是"每问重看 1 窗"的机制建模，不是实测；
+- 三组均**不**包含 token、成本、召回、准确率、真实视频或真实网关结果；不能替代 `bench_60s.py` 的性能基线，也不能当 SC-016/019/020 的证据。
+
+### 未测（明确未跑）
+
+- **真实模型/真实视频消融：未跑**。`--real` 写 `docs/upgrade-v2/benchmarks/ablation-2026-11.real.json`
+  （`status=blocked`、`blocked_reason=requires_model_gateway_and_real_video`、`gateway_calls=0`）；需要真实网关与真实素材，由人在获准环境执行。
+- **真实 Verifier 模型判读：未跑**。本轮 `judge` 是确定性 `fake_judge`，不是网关复核模型；不能据此说误报率变化。
+- **真实记忆/负记忆收益：未测**。当前负记忆库为空，"记忆让分析更快"没有数据。
+- **端到端墙钟/成本：未测**。不属于本消融；性能基线见 `bench_60s.py`（同样没有改造前 baseline）。
+- 以上未测项不得用"机制级通过"替代；报告正文与发布说明都必须保留"未测"字样。
+
+### 发布口径（SC-017）
+
+- 唯一允许引用的消融文件：`docs/upgrade-v2/benchmarks/ablation-2026-11.json`（机制级）。
+- **允许**的表述：机制级对照（例如"候选窗口机制在 synthetic fixture 上把窗口从 3 个收敛到 2 个"），
+  引用时必须同句给出文件名与数字。
+- **禁止**的表述：更快 / 更准 / faster / more accurate（在给出对应消融曲线并区分机制级/真实级之前）；
+  也不得把本报告写成召回率、准确率或端到端成本证据。
+- **门禁**：`scripts/check_claims.py --check` 扫描 `docs/` 与 `web/`（`docs/research/` 外部文献与
+  `vendor` 第三方库除外）。规则 = 主张必须在**同一行**出现 `*ablation*.json` 路径 + 一个数字
+  （文件名里的日期不算）；禁止/否定语境（不得、禁止、SC-017、`without ablation` 等）不算主张；
+  支持 allowlist（文件 / 行 / 子串）。本轮运行时全仓 docs/web 仍列出历史条目（输出逐条给
+  `path:line`；本轮未修改这些历史文档，也未新增主张）；要清零必须补引用或显式 allowlist，不能关掉检查。
+- **门禁边界**：只检查"有没有引用 + 数字"，不判断引用是否真的支撑该句；语义核验仍是评审责任。
+
+---
+
+## T082/T083/T084/T087（2026-11-10，P8）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T082 分发影子 | `loop/dispatch.py`（TurnContext/Projection/RunPlan）；960 条合成用例 A0–A4 一致 960/960；11 类不一致分类；影子隔离（不 import core） | ✅ 影子层，未接线 |
+| T083 run_pipeline | `loop/pipeline_tool.py`：包/能力/预算/任务关联校验 + cost_hint + requires_confirmation；不可执行 `capability_gap` | ✅ 库层，未接 A3 入口 |
+| T084 A0/A1/A2 合并 | `loop/merge_paths.py`：direct/retrieval/observe + 缺槽/降级原因 | ✅ 库层，未替换 core |
+| T087 分支只减不增 | 指纹 `9be3dfe98c5fed2b` 冻结 + 分支/调用上限 + 目标模块集合冻结；注入分支即失败 | ✅ |
+
+**边界**：T082 的影子对比是“intent→level 判定函数组合”，不是端到端 handle_turn/真实对话；T083/T084 未接入运行时；不得说“A0–A4 已等价重构完成”。
+
+---
+
+## 未完成任务（3 项，全部 blocked，非“实现完成”）
+
+| 任务 | 阻塞条件 | 证据 |
+|---|---|---|
+| T031 ASR stage | 需用户拍板 ASR-0 范围（040 D8「首版无对白」为用户已定） | 见本文件 T030/T031 小节 |
+| T086 产物零差异 | 需 dispatch 接线 + 10 条真实对话对比；当前 dispatch 仍是影子层，无真实对话样本 | `dispatch.py` 未接线；真实对话未跑 |
+| T096 四条 T-* 真实对话验收 | 需运行平台 + 真实网关 + 多视频 A4 真实执行器；当前 A4 仅 for-each 骨架（T073/T085 缺口），多视频 1/4 未通 | `investigation.py` `migration.status=for_each_skeleton` |

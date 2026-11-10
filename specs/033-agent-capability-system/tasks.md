@@ -90,7 +90,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
 - [X] T094 能力目录与分发基线测试：`tests/unit/test_capability_catalogue.py`、`test_dispatch_baseline.py`
 - [X] T095 `panoptes doctor agent`：`agent/doctor.py` + 四态输出（网关/SSRF/视觉/权重/索引/缓存/检索桩/ASR/内核开关）
-- [ ] T096 四条 T-* 真实对话验收（回合/铁路/电影/多视频）：只评观看行为，不评行业召回；**依赖 T035–T037 工具接线完成**（未接就跑会假失败）
+- [ ] T096（**blocked**）四条 T-* 真实对话验收：需运行平台 + 真实网关 + 多视频 A4 真实执行器；当前 A4 仅 for-each 骨架（T073/T085 缺口），多视频 1/4 未通；不虚报
 - [X] T097 聊天接续（提前到 P1）：V27 `investigations.conversation_id` + `store.load_latest` + `loop/fingerprint.py` 七项指纹判定；`_investigation_reply` 传 `initial_state` 并在 `plan.inheritance` 声明 inherited/refused 与原因；**不继承预算与推理链**（余额投影留 T058）
 - [X] T098 聊天长任务 202：`investigation_only` + 单视频 ≥ `investigation_chat_async_threshold_s`（默认 0=关闭）时立即 202，返回 `job_id/investigation_id`；后台 `jobs.run_job`，成功/失败/取消都回写助手消息（失败写“不等于没有异常”）；`conversation_id` 经 job params 传入 `run_once`（接续可用）；`tests/contract/test_chat_investigation_async.py` 2 条
 
@@ -178,20 +178,20 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ## Phase 8 · 拆分发（P8，W17）
 
-- [ ] T082 S1：新增 `dispatch(TurnContext, Projection) -> RunPlan`；100 条用例影子对比（设计 §15）
-- [ ] T083 S2：A3 → `run_pipeline` 工具（套餐门禁、代价、task 关联）
-- [ ] T084 S3：A0/A1/A2 合并（澄清=缺槽、检索=工具、观察=工具子集）
-- [ ] T085 S4：A4 → 外层 for-each + merge；dossier 降级为输出格式
-- [ ] T086 产物零差异：全量测试 + 10 条真实对话对比；`level` 保留为展示标签
-- [ ] T087 分发分支只减不增：基线指纹断言
+- [X] T082 S1：`loop/dispatch.py` 影子层（TurnContext/Projection/RunPlan + 11 类不一致分类）；960 条合成影子用例 A0–A4 一致率 100%；纯函数、不 import core，**未接线**
+- [X] T083 S2：`loop/pipeline_tool.py` `plan_pipeline`：包/能力/预算/任务关联校验 + cost_hint + requires_confirmation；不可执行返回 capability_gap（双语）；库层，未接 A3 入口
+- [X] T084 S3：`loop/merge_paths.py` `merged_path`：direct/retrieval/observe 三路径 + 缺槽/降级原因；库层，未替换 core
+- [X] T085 S4：A4 外层 for-each + 三态 merge + dossier 降级为输出格式（由 T073 骨架实现：`investigation.investigate` 每视频一条 ChildRun、父 merge、dossier 只读输出）；**真实单视频执行器仍未接**（默认 artifacts_only_skeleton，与 T073 同一缺口）
+- [ ] T086（**blocked**）产物零差异：需要 dispatch 接线 + 10 条真实对话对比；当前 dispatch 仍是影子层、无真实对话样本，不能宣称零差异
+- [X] T087 分发分支只减不增：`test_dispatch_branch_growth.py` 冻结指纹 9be3dfe98c5fed2b + 分支/分发调用上限 + 目标模块集合冻结；注入分支/加词即失败
 
 ---
 
 ## Phase 9 · 消融与知识回流（P9，持续）
 
-- [ ] T088 消融：固定窗口 vs 动态规划；无记忆 vs 有时间线；无 Verifier vs 有复核；三次运行报中位数与方差
-- [ ] T089 发布文案门禁：无消融曲线时禁止"更快/更准"（SC-017）
-- [ ] T090 每阶段追加 `validation.md`：实测、未测项、口径限定
+- [X] T088 消融：`scripts/run_ablation.py` 三组机制级对照（固定窗口 vs 动态规划 / 无记忆 vs 时间线 / 无复核 vs 复核门），3 次中位数/方差；产物 `benchmarks/ablation-2026-11.json`（mode=mechanism，gateway_calls=0）；`--real` 未跑 → `ablation-2026-11.real.json status=blocked`（需网关）
+- [X] T089 发布文案门禁：`scripts/check_claims.py`（无消融引用不许“更快/更准/faster/more accurate”）+ `scripts/claims_allowlist.txt`（历史研究/设计稿，逐文件理由）；`--check --allowlist` 当前仓库 0 违规
+- [X] T090 文档：`validation.md` 追加“消融与发布口径”（实测=机制级、未测=真实模型/视频、口径限定）；`PROGRESS` 追加 Round 25
 
 ---
 
