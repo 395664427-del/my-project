@@ -276,3 +276,33 @@
 | 测试 | `test_object_answers.py` 22 条 + `test_loop_inherit.py` 30 条 | ✅ |
 
 **边界**：object_answers 不检测/不跟踪/不做 re-ID，输入必须是调用方已建好的轨迹/台账；inherit 是库/作业侧，聊天侧仍走 T097 的既有入口；均未接真实视频端到端。
+
+---
+
+## T063 Claim 版本 / 改判 / as_of（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 版本 | `loop/claims.revise`：revision+1、`supersedes`、旧 claim 封存副本 `superseded_by`，历史对象不被改写 | ✅ |
+| 改判 | `claims.correction`：强制 `basis_evidence` 非空 + 双语理由；`correction_id` 确定性 | ✅ |
+| as_of | `ClaimHistory.answers_at(t)` 只取 t 时刻已记录且当时未被推翻的 claim；`active()` 给当前有效集 | ✅ |
+| 契约 | answer `claim` 增 `revision/supersedes/superseded_by/superseded_at/as_of`；运行时与 032 设计副本同哈希 | ✅ |
+| 测试 | `tests/unit/test_claim_versions.py` 4 条 + schema/state 回归绿 | ✅ |
+
+**边界**：库层历史，未落 DB、未接 `_finish` 的更正输出（`corrections[]` 已有契约，接线是后续任务）；未跑真实追问。
+
+---
+
+## T052–T054 / T058–T060 / T061–T062（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T052 追溯回答 | `loop/trace_answer.py`：候选时段/交接/≥2 因果候选（`single_cause_claim=False`）/截图/未看；supported 需证据帧+置信>0 | ✅ |
+| T053/T054 e2e | `tests/e2e/test_bag_handover.py` 6 条、`test_count_and_duration.py` 5 条（**合成轨迹/台账，不是真实视频**） | ✅ 机制级 |
+| T058 预算投影 | `inherit.project_budget`：只投影余额（preset 重算 total，used=0）；不继承推理链/预算用量 | ✅ |
+| T059 3 轮追问 | `test_inherit_multi_turn.py` 9 条：重复取证窗口 ≤20%，“第 3 次”命中 instance_id | ✅ 机制级 |
+| T060 压缩声明 | `loop/compress.py`：结论→时间线按实体→台账；每层 original/kept/dropped/理由双语，预算可配 | ✅ |
+| T061 Verifier | `roles/verifier.py`：隔离上下文、无工具、≤5 claim/2 轮；假 claim 不得 confirmed；19 条测试 | ✅ |
+| T062 词表映射 | `loop/verdict_map.py`：三套词表双向唯一映射，未知值报错；9 条测试 | ✅ |
+
+**边界**：T052–T054 与 T059 都是合成事实块/状态，不是真实视频验收；T061 未接真实模型复核调用（隔离库层）；T060 未接 state 落库。

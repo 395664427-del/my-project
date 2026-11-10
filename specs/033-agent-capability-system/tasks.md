@@ -110,9 +110,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T049 实例台账：`object_answers.count_answer` 仅全部实例 valid measurement 才给数字；否则 count=None + candidates + missing_measurement + ordinal_map + 实例清单
 - [X] T050 时长：`object_answers.duration_answer` 给 at_least/at_most ±3s、进入/离开、分段；多段 contiguous=False 并声明“不连续”
 - [X] T051 `agent/tools/trace.py`：复合原语 skim→track→measure→focus→时间线草稿；每步记录 ok/degraded/覆盖增量，`trace_partial`/`trace_failed` 不冒充“没有”；登记 13 个原语（catalogue/registry/roles/action+state schema），execute 仅一个端口转发、无分发分支；5 条测试
-- [ ] T052 追溯回答：候选时段、交接事件、≥2 条因果候选、截图；单因果硬断为 0（SC-018）
-- [ ] T053 `tests/e2e/test_bag_handover.py`：包的图片 → 候选/交接/因果/截图/未看声明
-- [ ] T054 `tests/e2e/test_count_and_duration.py`：抽几支/摔倒几次（清单）、等了多久（上下界）
+- [X] T052 追溯回答：`loop/trace_answer.py` 候选时段/交接/≥2 条因果候选（每条证据+置信，`single_cause_claim=False`）/截图引用/未看声明；因果状态 supported 必须同时有证据帧与置信>0，否则 not_excluded；双语措辞
+- [X] T053 `tests/e2e/test_bag_handover.py`：包的图片→候选/交接/因果/截图/未看声明（**合成轨迹/台账，非真实视频**，6 条）
+- [X] T054 `tests/e2e/test_count_and_duration.py`：抽几支/摔倒几次清单、等多久上下界（合成，5 条）
 - [X] T055 契约 `contracts/timeline-ledger.json`：五对象字段 + 枚举 + 约束；文件自哈希（sha256）与代码 dataclass/枚举逐字段一致；4 条测试
 
 **Checkpoint（G3）**：包场景端到端；计数清单；时长上下界。
@@ -123,9 +123,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 - [X] T056 三级记忆接续：`loop/inherit.project_inherited` 投影覆盖/观察/结论/被否证假设/待回看/未看区间/指纹；**不继承推理链与预算**，带继承/丢弃清单
 - [X] T057 区间级失效：`inherit.interval_invalidation` 按七项指纹差异给出失效/降级区间与可复用区间；`resume_projection` 组合 store.load_latest + fingerprint.compare，拒绝原因双语
-- [ ] T058 继承投影：新 run 只带时间线/台账/覆盖/未看/预算余额，不带推理链
-- [ ] T059 追问测试：连续 3 轮，第 2/3 轮重复取证 ≤20%，"第 3 次"命中带 `instance_id`（SC-003/023）
-- [ ] T060 压缩必须声明；结论优先、时间线按实体、台账最后压（FR-057）
+- [X] T058 继承投影：`inherit.project_budget(prev, settings)` 只投影余额（preset 重算 total，new run used=0）；不继承推理链/预算用量
+- [X] T059 追问测试：`tests/unit/test_inherit_multi_turn.py` 3 轮 synthetic，重复取证窗口 ≤20%，“第 3 次”命中 `instance_id`（机制级证据）
+- [X] T060 压缩声明：`loop/compress.py` 结论优先→时间线按实体→台账最后；每层 original/kept/dropped/理由双语；预算可配；压缩必须声明
 
 **Checkpoint**：3 轮追问不重看；"第 3 次"可命中。
 
@@ -133,9 +133,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ## Phase 4 · 想（P4，W13）
 
-- [ ] T061 Verifier 角色接线：隔离上下文、无工具、只读主张+证据+判据；≤5 条、2 轮（FR-049..052）
-- [ ] T062 三套词表唯一映射：confirmed/suspected/unreviewed ↔ supported/unsupported/undecidable ↔ 031 三态
-- [ ] T063 Claim 版本 + `supersedes` + 改判 `corrections[]`；旧答案 `as_of` 可复现
+- [X] T061 Verifier 角色：`roles/verifier.py` 隔离上下文（只读 claim+evidence+criteria，无工具）、≤5 条 claim、≤2 轮；supported/unsupported/undecidable + 理由 + evidence ids；假 claim 不得 confirmed（19 条测试）
+- [X] T062 三套词表唯一映射：`loop/verdict_map.py` confirmed/suspected/unreviewed ↔ supported/unsupported/undecidable ↔ 031 `VerdictStatus`；双向校验、未知值报错（9 条测试）
+- [X] T063 Claim 版本：`loop/claims.py` revise（revision+1、supersedes、旧记录封存不改写）/ correction（强制 basis_evidence + 双语理由）/ ClaimHistory.as_of 复现；answer claim schema 增 revision/supersedes/as_of 字段（运行时与 032 设计副本同步）；4 条测试
 - [ ] T064 错误定位恢复：20 个错窗/错目标对/测量冲突用例，两次动作内恢复 ≥18（§10）
 - [ ] T065 `tests/falsification/test_verifier_isolation.py`：注入假 claim 100% 不进 confirmed
 - [ ] T066 `tests/falsification/test_stale_revise.py`：旧观察 + 失败动作不得修订当前目标
