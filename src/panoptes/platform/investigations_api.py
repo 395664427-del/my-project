@@ -8,8 +8,9 @@ P0–P6（FR-071）。
 - 不撒谎：能力缺失在响应里给 `capabilities[].status`，不让前端猜；
 - 不阻塞过久：执行放在线程池里，并受 `investigation_wall_s` 约束。
 
-**已知边界（写在这里而不是留给人猜）**：本版是同步执行（不是可恢复作业），
-一次勘查分钟级；作业化在 US6。响应里 `job.status = "synchronous"` 明示这一点。
+**执行模式（P0-7）**：默认同步（兼容旧客户端，响应 `job.status="synchronous"`）；
+传 `async=true` 时事务写 queued job 并返回 202，runner 逐步持久化快照，
+支持 `POST /{id}/cancel` 与 `POST /{id}/resume`。
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from typing import Any, Callable
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 
+from ..agent.jobs import runner as jobs
 from ..agent.loop import service as investigation_service
 from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
 from ..agent.loop import store as investigation_store
@@ -119,6 +121,25 @@ def mount_investigations_api(
             except Exception:  # noqa: BLE001 - 模型解析失败要降级而不是 500
                 resolved = None
 
+        if bool((body or {}).get("async")):
+            job = jobs.create_job(
+                db, tenant_id=p.tenant_id, user_id=p.user_id,
+                video_id=str(video.get("id") or ""), question=question,
+                preset=preset, lang=lang, max_steps=MAX_STEPS,
+                catalog_override=override,
+                model_profile_id=str((body or {}).get("model_profile_id") or ""))
+            jobs.start_job_thread(db, settings, job["job_id"], resolved=resolved,
+                                  tenant_id=p.tenant_id, user_id=p.user_id)
+            audit(request, "investigation_create_async", p=p,
+                  target=job["investigation_id"], detail=preset)
+            return lang_response(request, {
+                "investigation_id": job["investigation_id"],
+                "status": "queued",
+                "job": {"job_id": job["job_id"], "status": "queued",
+                        "resumable": True},
+                "video_id": str(video.get("id") or ""),
+            }, p, status=202)
+
         started = time.perf_counter()
         try:
             result = await run_in_threadpool(
@@ -187,6 +208,15 @@ def mount_investigations_api(
         state = investigation_store.load(db, investigation_id,
                                          tenant_id=p.tenant_id, user_id=p.user_id)
         if state is None:
+            job = jobs.job_for_investigation(db, p.tenant_id, p.user_id, investigation_id)
+            if job is not None:
+                return lang_response(request, {
+                    "investigation_id": investigation_id,
+                    "status": str(job.get("status") or "queued"),
+                    "state_version": int(job.get("last_consistent_version") or 0),
+                    "job": _job_public(db, p, investigation_id),
+                    "capabilities": tools_registry.describe(lang),
+                }, p)
             _not_found(lang)
         return lang_response(request, {
             "investigation_id": state.investigation_id,
@@ -199,6 +229,7 @@ def mount_investigations_api(
                             "detail": state.to_dict().get("free_signal_detail")},
             "steps": investigation_store.steps(db, investigation_id,
                                                tenant_id=p.tenant_id, user_id=p.user_id),
+            "job": _job_public(db, p, investigation_id),
             # 能力清单随详情返回：前端不必再猜"哪些原语现在是好的"。
             "capabilities": tools_registry.describe(lang),
         }, p)
@@ -228,6 +259,16 @@ def mount_investigations_api(
         p = principal_of(request)
         lang = lang_of(request, p)
         _enabled(lang)
+        job = jobs.job_for_investigation(db, p.tenant_id, p.user_id, investigation_id)
+        if job is not None and str(job.get("status")) in jobs.ACTIVE:
+            jobs.request_cancel(db, p.tenant_id, p.user_id, str(job["job_id"]))
+            audit(request, "investigation_cancel_requested", p=p, target=investigation_id)
+            return lang_response(request, {
+                "investigation_id": investigation_id,
+                "status": "cancelling",
+                "job": {"job_id": job["job_id"], "status": "cancelling",
+                        "resumable": True},
+            }, p, status=202)
         state = investigation_store.load(db, investigation_id,
                                          tenant_id=p.tenant_id, user_id=p.user_id)
         if state is None:
@@ -242,6 +283,54 @@ def mount_investigations_api(
         audit(request, "investigation_cancel", p=p, target=investigation_id)
         return lang_response(request, {"investigation_id": investigation_id,
                                        "status": state.status}, p)
+
+
+    # ---- 恢复 -----------------------------------------------------------
+    @app.post("/api/investigations/{investigation_id}/resume")
+    async def investigation_resume(investigation_id: str, request: Request):
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        _enabled(lang)
+        job = jobs.job_for_investigation(db, p.tenant_id, p.user_id, investigation_id)
+        if job is None:
+            _not_found(lang)
+        status = str(job.get("status") or "")
+        if status not in ("failed", "cancelled"):
+            _raise("conflict", 409, lang,
+                   zh=f"当前作业状态不可恢复：{status}",
+                   en=f"job cannot be resumed in status: {status}",
+                   current_status=status)
+        if not str(job.get("state_json") or ""):
+            _raise("conflict", 409, lang,
+                   zh="没有可恢复的一致快照。",
+                   en="no consistent snapshot to resume from.")
+        with db.tx() as cur:
+            cur.execute(
+                "UPDATE investigation_jobs SET status='queued', error='',"
+                " cancel_requested_at='', updated_at=?"
+                " WHERE job_id=? AND tenant_id=? AND user_id=?",
+                (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                 str(job["job_id"]), p.tenant_id, p.user_id))
+        jobs.start_job_thread(db, settings, str(job["job_id"]),
+                              tenant_id=p.tenant_id, user_id=p.user_id)
+        audit(request, "investigation_resume", p=p, target=investigation_id)
+        return lang_response(request, {
+            "investigation_id": investigation_id,
+            "job": {"job_id": job["job_id"], "status": "queued", "resumable": True},
+        }, p, status=202)
+
+
+def _job_public(db, p, investigation_id: str) -> dict[str, Any] | None:
+    job = jobs.job_for_investigation(db, p.tenant_id, p.user_id, investigation_id)
+    if job is None:
+        return None
+    return {
+        "job_id": job.get("job_id"),
+        "status": job.get("status"),
+        "resumable": str(job.get("status")) in ("failed", "cancelled", "queued", "running"),
+        "last_consistent_version": int(job.get("last_consistent_version") or 0),
+        "error": str(job.get("error") or ""),
+    }
 
 
 __all__ = ["mount_investigations_api", "MAX_STEPS"]

@@ -167,3 +167,35 @@ def test_disabled_capability_says_so(api: TestClient, settings,
     })
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "capability_gap"
+
+
+def test_async_job_is_persisted_and_pollable(api: TestClient, tmp_path: Path) -> None:
+    """P0-7：async=true 返回 202 + queued job；轮询详情直到终态。"""
+    import time as _time
+
+    video = _upload(api, tmp_path, seconds=2.0)
+    r = api.post("/api/investigations", headers=H, json={
+        "video_id": video["id"], "question": "有没有值得看的事", "async": True,
+    })
+    assert r.status_code == 202, r.text
+    payload = r.json()
+    inv_id = payload["investigation_id"]
+    assert payload["job"]["status"] == "queued"
+    assert payload["job"]["resumable"] is True
+
+    status = "queued"
+    detail = None
+    for _ in range(100):
+        detail = api.get(f"/api/investigations/{inv_id}", headers=H)
+        if detail.status_code == 429:
+            _time.sleep(1.0)
+            continue
+        assert detail.status_code == 200, detail.text
+        status = str((detail.json().get("job") or {}).get("status") or "")
+        if status in ("succeeded", "failed", "cancelled"):
+            break
+        _time.sleep(0.1)
+    assert status == "succeeded", detail.text if detail is not None else status
+    answer = api.get(f"/api/investigations/{inv_id}/answer", headers=H)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["answer"]["claims"]

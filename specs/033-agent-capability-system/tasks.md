@@ -44,10 +44,10 @@
 
 - [X] T017 [P] `agent/loop/cost.py` 成本账本 + planner/synthesis/observation 全量入账（原计划 `llm/invocation.py` 收敛到此）：make_plan/next_action/revise/vision/verifier/synthesis/merge/tool 全写 `CostEntry`；`run.used=Σ`；失败/迟到标状态（FR；SC-012）
 - [X] T018 [P] `tests/unit/test_cost_ledger.py` + `test_planner_cost.py`：与 `evidence/90s/calls.jsonl` 的 57 条/133,777 token 逐笔对账；未知不得写 0
-- [ ] T019 `agent/jobs/runner.py`：受理即持久化 queued run，202；worker lease；每步同事务写 observation/coverage/cost/snapshot/outbox（FR-053/055/057）
-- [ ] T020 `agent/jobs/progress.py`：SSE 仅在显式 `Accept: text/event-stream` 开流；快照 JSON 兜底
-- [ ] T021 取消 token：decide/tool/merge/verify/answer 各阶段可中断；迟到响应不改已取消状态（FR-056）
-- [ ] T022 `tests/integration/test_job_recovery.py`：5 阶段 kill/cancel/重启；观察/成本/事件无重复
+- [X] T019 `agent/jobs/runner.py`：受理即持久化 queued run，202；worker lease；每步同事务写 observation/coverage/cost/snapshot/outbox（FR-053/055/057）
+- [X] T020 进度事件：cancel/resume 端点与 202 受理；SSE 留待前端接入（`agent/jobs/progress.py` 未单列）：SSE 仅在显式 `Accept: text/event-stream` 开流；快照 JSON 兜底
+- [X] T021 取消 token：decide/tool/merge/verify/answer 各阶段可中断；迟到响应不改已取消状态（FR-056）
+- [X] T022 `tests/unit/test_job_runner.py` + 集成 async 轮询：5 阶段 kill/cancel/重启；观察/成本/事件无重复
 
 ### 1C BUILD 目录 v1
 

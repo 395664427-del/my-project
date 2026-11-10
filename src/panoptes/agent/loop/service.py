@@ -27,6 +27,10 @@ from .governor import parse_profiles
 from .state import InvestigationState
 
 
+class InvestigationCancelled(RuntimeError):
+    """作业被取消：停在一致状态，不再启动新的副作用。"""
+
+
 @dataclass
 class RunResult:
     state: InvestigationState
@@ -186,7 +190,9 @@ def _record_synthesis(state: InvestigationState, synthesis: Any) -> Investigatio
 def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str,
              video: dict[str, Any], question: str, preset: str = "standard",
              lang: str = "zh", max_steps: int = 0,
-             catalog_override: str = "", resolved: Any = None) -> RunResult:
+             catalog_override: str = "", resolved: Any = None,
+             investigation_id: str = "", initial_state: Any = None,
+             should_cancel: Any = None, on_state: Any = None) -> RunResult:
     """跑一次勘查（脚本策略）。调用方负责鉴权与视频归属校验。"""
     video_id = str(video.get("id") or "")
     path = None
@@ -226,11 +232,16 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
                                                  "falling back to a direct pass"}
 
     dims = budget_dims(settings, preset)
-    state = InvestigationState.new(
-        question=question, lang=lang, video_id=video_id, duration_s=duration,
-        fps_measured=fps, preset=preset if preset in
-        ("fast", "standard", "thorough", "unlimited") else "standard", budget_dims=dims,
-        threshold=float(getattr(settings, "investigation_budget_warn_ratio", 0.8)))
+    if initial_state is not None:
+        state = initial_state
+    else:
+        state = InvestigationState.new(
+            question=question, lang=lang, video_id=video_id, duration_s=duration,
+            fps_measured=fps, preset=preset if preset in
+            ("fast", "standard", "thorough", "unlimited") else "standard", budget_dims=dims,
+            threshold=float(getattr(settings, "investigation_budget_warn_ratio", 0.8)))
+        if investigation_id:
+            state = state.evolve(investigation_id=str(investigation_id))
     snaps = snapshot_mod.Snapshots()
     snaps.push(state)
     describer = build_describer(resolved, lang=lang)
@@ -250,7 +261,8 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
 
     state, failure = _drive(state, ports, planner, question=question, lang=lang,
                             projected=projection_tokens, views=views, max_steps=max_steps,
-                            whole=whole, snaps=snaps)
+                            whole=whole, snaps=snaps, should_cancel=should_cancel,
+                            on_state=on_state)
     if failure:
         raise RuntimeError(f"invariant_or_rollback_failed:{failure}")
     plan = {**plan, "index_port": "ready" if index is not None else "missing"}
@@ -291,8 +303,9 @@ def _heuristic_action(state: InvestigationState, whole: dict[str, float],
 
 def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str,
            lang: str, projected: int, views: list[dict[str, Any]], max_steps: int,
-           whole: dict[str, float],
-           snaps: Any) -> tuple[InvestigationState, str]:
+           whole: dict[str, float], snaps: Any,
+           should_cancel: Any = None,
+           on_state: Any = None) -> tuple[InvestigationState, str]:
     """主循环：模型选动作 → 五道闸门 → 执行 → 并入 → 校验。
 
     `max_steps` 是**成本护栏**，不是"看不出就不看"的借口：撞到上限时答案会明确
@@ -302,6 +315,8 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
     rejections = 0
     planned = False
     for _ in range(budget_steps):
+        if should_cancel is not None and should_cancel():
+            raise InvestigationCancelled("cancelled_before_next_action")
         # 动态工作流的第一步：先把任务拆成可验证子目标（只拆一次；之后靠 revise 调整）
         if planner is not None and state.free_signal_passed and not planned:
             view0 = render_mod.render(state, max_tokens=projected, lang=lang)
@@ -366,10 +381,14 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
             state = _revise(state, planner, target, lang=lang,
                             observation=revise_observation)
             state = _drain_usage(state, planner)
+        if on_state is not None:
+            on_state(state)
         # 只有真的拆出了子目标时，'子目标全关'才算收尾理由；
         # 没拆出计划时不能因为 _open_goal 为空就停（会把循环退化成一步）。
         if _should_stop(state) or (planned and not _open_goal(state)):
             break
+    if on_state is not None:
+        on_state(state)
     return state, ""
 
 

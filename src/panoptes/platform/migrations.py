@@ -1304,6 +1304,15 @@ def apply(db: "Database") -> dict:
         _record(db, 25, "timebase + spatial assertions: integer micros, SRID required, CHECK constraints")
         applied.append(25)
 
+    if _needs(db, 26):
+        # 033 P0-7：investigation_jobs 作业化（参数、快照、租约、取消、错误）。
+        for table, column, ddl in V26_COLUMNS:
+            if _table_exists(db, table) and column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _record(db, 26, "investigation jobs: params/state snapshots, lease, cancel, error")
+        applied.append(26)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -1929,5 +1938,16 @@ V25_INDEXES: list[str] = [
     " ON timebases(tenant_id, user_id, video_id, timebase_version)",
     "CREATE INDEX IF NOT EXISTS idx_spatial_owner_video_time"
     " ON spatial_assertions(tenant_id, user_id, video_id, t_start_us)",
+]
+# ---------------------------------------------------------------------------
+# V26（033 P0-7）：调查作业可恢复/可取消所需列
+# ---------------------------------------------------------------------------
+V26_COLUMNS: list[tuple[str, str, str]] = [
+    ("investigation_jobs", "params_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("investigation_jobs", "state_json", "TEXT NOT NULL DEFAULT ''"),
+    ("investigation_jobs", "error", "TEXT NOT NULL DEFAULT ''"),
+    ("investigation_jobs", "lease_owner", "TEXT NOT NULL DEFAULT ''"),
+    ("investigation_jobs", "lease_until", "TEXT NOT NULL DEFAULT ''"),
+    ("investigation_jobs", "cancel_requested_at", "TEXT NOT NULL DEFAULT ''"),
 ]
 
