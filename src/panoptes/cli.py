@@ -219,7 +219,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("packs", help="列出内置场景包")
     sub.add_parser("audit", help="双语缺翻检测（宪法 Principle IV 的可执行证明）")
-    sub.add_parser("doctor", help="环境自检：外部依赖、凭证、场景包")
+    dp = sub.add_parser("doctor", help="环境自检：外部依赖、凭证、场景包；`doctor agent` 诊断 Agent 链路")
+    dp.add_argument("scope", nargs="?", choices=["agent"], default=None,
+                    help="agent = 诊断模型/SSRF/视觉/权重/索引/缓存/检索/ASR")
+    dp.add_argument("--json", action="store_true", help="输出机器可读 JSON")
+    dp.add_argument("--video", default="", help="可选：检查指定视频的索引状态")
 
     ix = sub.add_parser("index", help="分层时间索引（012）：整片 → 段 → 窗")
     ixsub = ix.add_subparsers(dest="index_cmd", required=True)
@@ -416,7 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "audit":
         return _cmd_audit()
     if args.cmd == "doctor":
-        return _cmd_doctor()
+        return _cmd_doctor(getattr(args, "scope", None), getattr(args, "json", False),
+                           getattr(args, "video", ""))
     if args.cmd == "eval":
         return _cmd_eval(args)
     if args.cmd == "index":
@@ -977,7 +982,11 @@ def _cmd_audit() -> int:
     return 0 if ok else EXIT_USAGE
 
 
-def _cmd_doctor() -> int:
+def _cmd_doctor(scope: str | None = None, as_json: bool = False,
+                video_id: str = "") -> int:
+    if scope == "agent":
+        return _cmd_doctor_agent(as_json=as_json, video_id=video_id)
+
     import shutil
 
     problems = 0
@@ -1048,6 +1057,31 @@ def _cmd_doctor() -> int:
     print()
     print("环境就绪" if problems == 0 else f"存在 {problems} 个问题")
     return 0 if problems == 0 else EXIT_USAGE
+
+
+def _cmd_doctor_agent(*, as_json: bool = False, video_id: str = "") -> int:
+    """`panoptes doctor agent`：只读诊断，把静默降级打成缺口。"""
+    import json as _json
+    import sys as _sys
+
+    from .agent import doctor
+    from .platform.config import get_settings
+
+    settings = get_settings()
+    db = box = None
+    user_id = tenant_id = ""
+    try:
+        settings, db, box, user, tenant = _cli_platform()
+        user_id, tenant_id = str(user.get("id") or ""), str(tenant.get("id") or "")
+    except Exception:  # noqa: BLE001 - 配置不全时仍给 config-only 诊断
+        db = box = None
+    report = doctor.run(settings, db=db, box=box, user_id=user_id,
+                        tenant_id=tenant_id, video_id=video_id)
+    if as_json:
+        print(_json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(doctor.render(report))
+    return 0 if report["ok"] else EXIT_USAGE
 
 
 # ---------------------------------------------------------------------------

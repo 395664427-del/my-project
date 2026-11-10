@@ -85,6 +85,8 @@
 - [X] T092 citation 真解析：`reasoning/citations.frame_accessible`；`compose/core/composer/event_v4` 去掉恒 True；`citation_rate` 可证伪
 - [ ] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
 - [X] T094 能力目录与分发基线测试：`tests/unit/test_capability_catalogue.py`、`test_dispatch_baseline.py`
+- [X] T095 `panoptes doctor agent`：`agent/doctor.py` + 四态输出（网关/SSRF/视觉/权重/索引/缓存/检索桩/ASR/内核开关）
+- [ ] T096 四条 T-* 真实对话验收（回合/铁路/电影/多视频）：只评观看行为，不评行业召回
 
 **Checkpoint（G2）**：30 分钟视频"X 在哪"<10s 零 VLM；任意 1 秒有覆盖等级；BUILD ≤15 分钟；质量门失败即 stage 失败。
 

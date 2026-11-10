@@ -443,6 +443,9 @@ python web/tools/smoke.py
   revise 绑定本次观察、F0 `units/timebase/intervals` + V25。**未做**：聊天层 `legacy/shadow/investigation_only`
   三态与 CI 禁静默回退（P1-C）、真实网关回归、服务重启自动重放（resume 为手动端点）。
   90 秒证据在 `docs/upgrade-v2/evidence/90s/`，回归 `tests/regression/test_90s_invalid_gate.py`。
+- 诊断入口：`panoptes doctor agent [--json] [--video ID]`（`agent/doctor.py`）只读检查
+  模型网关/SSRF 白名单/视觉档案/本机权重/帧缓存/索引/ReAct 检索桩/ASR/内核开关；四态
+  `ok/degraded/blocked/info`，`blocked` 非零退出。本机当前 8 ok / 1 degraded（检索桩）/ 0 blocked。
 - 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；18/90 完成）。已落地：
   能力目录 `agent/loop/catalogue.py`（投影 PRIMITIVES/registry/roles 规格，`assert_consistency()`）、
   分发基线 `specs/033-*/contracts/dispatch-baseline.json`（`scripts/dispatch_fingerprint.py --check`）、

@@ -38,3 +38,19 @@
 4. **作业恢复**：进程内线程 + lease，未接平台 worker；服务重启后的自动重放未做（resume 端点手动触发）。
 5. **GT 与消融**：P1 起才建；本阶段不宣称任何准确率/召回率。
 6. **ASR**：未接入；`search_speech` 仍为 missing，按 FR-022 明确"不可用"。
+
+
+---
+
+## P1 第一批增量验证（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T013 能力目录 | `tests/unit/test_capability_catalogue.py` 7 条；`assert_consistency()` 12/12 | ✅ |
+| T014 分发基线 | `scripts/dispatch_fingerprint.py --check`；`combined=de533fc3fd4b0a40`；4 条测试 | ✅ |
+| P1-A 帧缓存 | `tests/unit/test_frame_cache.py` 7 条；二次抽帧不再解码；文件替换失效 | ✅ |
+| P1-B citation | `tests/unit/test_citation_accessibility.py` 5 条；`frame_accessible` 以文件存在为准 | ✅ |
+| T095 doctor | `tests/unit/test_doctor_agent.py` 6 条；本机实跑 `doctor agent --json`：8 ok / 1 degraded / 0 blocked（degraded=ReAct 检索桩） | ✅ |
+| T096 四条 T-* | **未跑**（需真实对话与模型；不写成绩） | ⏳ |
+
+**未验证**：doctor 的 `blocked` 分支只在单测注入过，未在真实 SSRF 拦截环境复跑；四条 T-* 尚无轨迹。
