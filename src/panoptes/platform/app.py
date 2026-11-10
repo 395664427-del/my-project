@@ -42,6 +42,7 @@ from ..retrieval.models import SearchRequest
 from . import (artifacts, conversations, health as health_mod,
                idempotency, modelconfig, repo, security, vault)
 from .agent_api import mount_agent_api
+from .catalog_api import mount_catalog_api
 from .film_api import mount_film_api
 from .investigations_api import mount_investigations_api
 from .playbooks_api import mount_playbooks_api
@@ -3224,6 +3225,12 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     mount_playbooks_api(
         app, settings=settings, db=db, principal_of=principal_of,
         lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
+    )
+
+    # 033 BUILD 目录（只读：覆盖与质量；不触发 BUILD）
+    mount_catalog_api(
+        app, settings=settings, db=db, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, api_error=ApiError,
     )
 
     # 040 电影叙事索引（提交 BUILD / 查询索引 / 取消）
