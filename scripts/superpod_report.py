@@ -46,7 +46,6 @@ def metrics_for(root: Path) -> dict:
     summary = _read(root / "summary.json", {})
     coverage = _read(root / "coverage.json", {})
     costs = _read(root / "costs.json", {})
-    tasks = _read_jsonl(root / "tasks.jsonl")
     results = _read_jsonl(root / "results.jsonl")
     conflicts = _read_jsonl(root / "conflicts.jsonl")
     claims = (_read(root / "claims.json", {}) or {}).get("claims") or []
