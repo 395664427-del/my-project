@@ -44,8 +44,9 @@ _BUILD_HINTS: dict[str, tuple[str, str]] = {
                "build full-video detection and tracking: 2 fps full-frame + tracks (T028)"),
     "ocr": ("补建 OCR 文本索引：字幕带 / 文字候选帧（T030）",
             "build the OCR text index: subtitle bands / text candidate frames (T030)"),
-    "asr": ("补建 ASR 音频转写（T031；需先完成 ASR-0 范围修订）",
-            "build ASR speech transcription (T031; blocked on the ASR-0 scope revision first)"),
+    "asr": ("补建 ASR 音频转写（T031；配置后端/权重后重试；无语音源会如实 failed）",
+            "build ASR speech transcription (T031; configure a backend/weights and retry; "
+            "no-speech sources fail honestly)"),
 }
 
 #: stage 产物名（与 `artifacts.py` 的 `<root>/artifacts/<name>.json` 对齐）。
