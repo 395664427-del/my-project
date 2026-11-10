@@ -66,7 +66,10 @@ MISSING_REASON: dict[str, tuple[str, str]] = {
         "wired into the loop (tools/read_text.py); needs a vision profile at runtime and "
         "returns unavailable when missing",
     ),
-    "search_speech": ("本版本没有音频管线", "no audio pipeline in this version"),
+    "search_speech": ("语音检索可插拔但本机未配置后端；未配置时返回 unavailable，"
+                       "不等于没有相关语音",
+                       "speech search is pluggable but no backend is configured; "
+                       "it returns unavailable, not evidence of absence"),
     "review": ("复核员角色尚未接入模型", "the verifier role is not wired to a model"),
 }
 

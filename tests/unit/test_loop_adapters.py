@@ -91,7 +91,7 @@ def test_skim_without_index_is_honest() -> None:
     ("track", {"span": {"t_start": 0, "t_end": 1}, "entity_id": "e1"}, "实体登记表"),
     ("read_text", {"span": {"t_start": 0, "t_end": 1}, "frames": 1}, "视觉档案"),
     # 仍未接线的两个原语保持原口径。
-    ("search_speech", {"span": {"t_start": 0, "t_end": 1}, "query": "x"}, "音频"),
+    ("search_speech", {"span": {"t_start": 0, "t_end": 1}, "query": "x"}, "语音后端"),
     ("review", {"finding_id": "fnd_1", "evidence_ids": ["obs_1"]}, "复核"),
 ])
 def test_unwired_capabilities_say_what_is_missing(method: str, kwargs: dict, needle: str) -> None:

@@ -19,6 +19,7 @@ from . import bootstrap as bootstrap_mod
 from . import cost as cost_mod
 from . import execute as execute_mod
 from . import fingerprint as fingerprint_mod
+from . import gaps as gaps_mod
 from . import render as render_mod
 from . import snapshot as snapshot_mod
 from . import store as store_mod
@@ -188,6 +189,19 @@ def _record_synthesis(state: InvestigationState, synthesis: Any) -> Investigatio
     return state.record_cost(entry)
 
 
+def _catalog_fallback_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    """建档未接入时的降级计划（T016）：带结构化缺口，不只写一句 reason。"""
+    return {
+        **plan,
+        "mode": "direct",
+        "reason_code": "catalog_build_out_of_scope",
+        "reason_zh": plan["reason_zh"] + "；建档尚未接入，本次退化为直接勘查",
+        "reason_en": plan["reason_en"] + "; catalog build is not wired yet, "
+                                        "falling back to a direct pass",
+        "capability_gap": gaps_mod.catalog_build_out_of_scope().to_dict(),
+    }
+
+
 def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str,
              video: dict[str, Any], question: str, preset: str = "standard",
              lang: str = "zh", max_steps: int = 0,
@@ -227,11 +241,7 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     if plan["mode"] == "build_index_first":
         # 建档不在本规格范围内（033）；这里如实说明并按"直接勘查"继续，
         # 绝不假装已经建好目录。
-        plan = {**plan, "mode": "direct",
-                "reason_code": "catalog_build_out_of_scope",
-                "reason_zh": plan["reason_zh"] + "；建档尚未接入，本次退化为直接勘查",
-                "reason_en": plan["reason_en"] + "; catalog build is not wired yet, "
-                                                 "falling back to a direct pass"}
+        plan = _catalog_fallback_plan(plan)
 
     dims = budget_dims(settings, preset)
     model_name = str(getattr(resolved, "fast_model", "") or "")

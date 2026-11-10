@@ -364,8 +364,39 @@ class RealPorts:
 
     def search_speech(self, *, span: dict[str, float], query: str = "", max_hits: int = 5,
                       lang: str = "zh") -> PortResult:
-        return self._todo("search_speech", "本版本未接入音频，无法检索语音",
-                          "no audio pipeline in this version", source_kind="speech")
+        """可插拔语音检索（T038）；无后端时明确不可用，不用空结果冒充“没有”。"""
+        from . import speech as speech_mod
+
+        backend, why = speech_mod.load_backend()
+        if backend is None:
+            return self._unavailable(
+                "speech_backend_missing",
+                f"未配置语音后端（{why}）；这不等于没有相关语音",
+                f"no speech backend configured ({why}); this is not a negative finding",
+                source_kind="speech")
+        try:
+            result = backend(path=self.path, span=dict(span), query=query,
+                             max_hits=max_hits)
+        except Exception as exc:  # noqa: BLE001 - 后端失败要记账，不打断勘查
+            return self._unavailable(
+                "speech_backend_failed",
+                f"语音后端执行失败：{type(exc).__name__}",
+                f"speech backend failed: {type(exc).__name__}", source_kind="speech")
+        if isinstance(result, dict):
+            hits = list(result.get("hits") or [])
+            method = str(result.get("method") or "speech_backend")
+            coverage = str(result.get("coverage") or "audio_index_only")
+        else:
+            hits, method, coverage = list(result or []), "speech_backend", "audio_index_only"
+        zh = (f"语音检索命中 {len(hits)} 条（覆盖：{coverage}）"
+              if hits else f"语音检索 0 命中（仅覆盖：{coverage}；不等于没有相关语音）")
+        en = (f"{len(hits)} speech hits (coverage: {coverage})"
+              if hits else f"0 speech hits (coverage: {coverage}; not evidence of absence)")
+        return PortResult(
+            ok=True, summary=en if str(lang).lower().startswith("en") else zh,
+            fields={"hits": hits, "method": method, "coverage": coverage,
+                    "query": query, "max_hits": int(max_hits)},
+            source_kind="speech", source_ref=method, lang=self.lang)
 
     def revisit(self, *, span: dict[str, float], note: str = "",
                 previous_observation_id: str = "", lang: str = "zh") -> PortResult:
