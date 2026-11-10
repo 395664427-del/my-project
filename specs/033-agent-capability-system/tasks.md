@@ -1,0 +1,232 @@
+# Tasks: 通用勘查体（033）
+
+**Input**: `spec.md` + `plan.md` + `design.md`
+
+**格式**: `[ID] [P?] [Story] 描述`
+- `[P]` = 不同文件、无未完成依赖，可并行；
+- `[X]` = 已完成（Phase 0 的 P0 修复已在 2026-11-10 落地，见 `docs/upgrade-v2/PROGRESS-2026-11-10.md`）。
+
+**范围**：P1–P9。Phase 0 只列已完成项，作为后续阶段的既成前提；不重复列 032 的 106 项。
+
+---
+
+## Phase 0 · 既成前提（2026-11-10 已完成）
+
+- [X] T001 冻结基线：109 项脏改动按主题分 8 组提交；写 `docs/upgrade-v2/BASELINE-2026-11-10.md`（HEAD/模型档位/prompt/测试结果）
+- [X] T002 90 秒证据入库：`docs/upgrade-v2/evidence/90s/`（report zh/en、run_log、calls、progress、events、README）+ `scripts/check_90s_evidence.sh`
+- [X] T003 批准宪法 v1.3.0（原则 X/XI/XII + VII 阶段门面 + 迁移计划）；同步 042 与 AGENTS.md
+- [X] T004 P0-4 validity 门禁：`pipeline/contact_status.py`、taxonomy/报告归一、`quality_gates.body_ready`、`EXIT_INVALID_EVIDENCE=8`
+- [X] T005 P0-1 动作归一化：`agent/loop/normalize.py`（roi/question/frames/query/note/from_span），校验后下发端口形态
+- [X] T006 P0-2 检索接线：`service._index_port` 注入 `SegmentIndexAdapter`，`plan.index_port=ready|missing`
+- [X] T007 P0-8/P0-5 revise 绑定本次观察；planner provenance；fallback 步骤与局限披露
+- [X] T008 P0-3 覆盖六分区：`coverage.py` 五可写 + unknown；`sampled(density)`；`failed_history`；`is_negative_ready`；契约扩展 + 032 修订记录
+- [X] T009 F0 时基：`units.py` / `timebase.py`（整数微秒、VFR PTS、指纹、漂移）
+- [X] T010 F0 区间代数：`intervals.py`（Allen 13 关系、并/差/补、平账）
+- [X] T011 V25 迁移：`timebases`（fps 有理数/PTS/指纹）与 `spatial_assertions`（SRID 必填、CHECK）
+- [X] T012 回归：90 秒 6 条、覆盖属性测试 300 组、时基/区间 500 组、契约与集成全绿
+
+**Phase 0 未完成、并入下方阶段**：P0-6 成本账本（T017）、P0-7 作业化（T018）。
+
+---
+
+## Phase 1 · 看齐与接线（P1，W4–W7）
+
+**Goal**：让 Agent 的"手"长齐——目录可查、测量可用、读字可读、ASR 可插拔；能力目录成为唯一真相。
+
+### 1A 能力目录与冻结基线
+
+- [ ] T013 [P] 能力目录投影 `agent/loop/catalogue.py`：op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因（FR-006/007/008）
+- [ ] T014 [P] 登记 `contracts/dispatch-baseline.json`：`core.handle_turn` 路径段、`planning.select_ladder`、关键词表的归一化 AST 指纹（FR-001..005）
+- [ ] T015 [P] 分发零增长测试：新增一个能力（read_text）后分发指纹不变、目录出现该条目（SC-001）
+- [ ] T016 能力缺失结构化缺口：缺 op/端口/知识 + 一条可执行替代路径（FR-008/009，宪法 IX）
+
+### 1B 成本与作业（P0-6 / P0-7）
+
+- [ ] T017 [P] `llm/invocation.py` 统一 wrapper：make_plan/next_action/revise/vision/verifier/synthesis/merge/tool 全写 `CostEntry`；`run.used=Σ`；失败/迟到标状态（FR；SC-012）
+- [ ] T018 [P] `tests/unit/test_cost_reconcile.py`：与 `evidence/90s/calls.jsonl` 的 57 条/133,777 token 逐笔对账；未知不得写 0
+- [ ] T019 `agent/jobs/runner.py`：受理即持久化 queued run，202；worker lease；每步同事务写 observation/coverage/cost/snapshot/outbox（FR-053/055/057）
+- [ ] T020 `agent/jobs/progress.py`：SSE 仅在显式 `Accept: text/event-stream` 开流；快照 JSON 兜底
+- [ ] T021 取消 token：decide/tool/merge/verify/answer 各阶段可中断；迟到响应不改已取消状态（FR-056）
+- [ ] T022 `tests/integration/test_job_recovery.py`：5 阶段 kill/cancel/重启；观察/成本/事件无重复
+
+### 1C BUILD 目录 v1
+
+- [ ] T023 [P] `catalog/stages.py`：幂等键 `(content_hash, stage, stage_version, params_hash, upstream_hash)`；断点续跑
+- [ ] T024 [P] `catalog/store.py`：catalog_version、stage 状态（building/ready/failed/stale）、质量报告
+- [ ] T025 [P] `catalog/quality.py`：时基漂移 <1 帧、镜头覆盖 100%、轨迹连续率、OCR 置信分布；不达标 stage 失败
+- [ ] T026 [P] 时基 stage：复用 `timebase.TimeBase`；写 `timebases` 表（V25）；VFR 帧表
+- [ ] T027 [P] 分镜 stage：复用 `film/probe` 与 `shot_split`；输出镜头/场景表
+- [ ] T028 [P] 检测+跟踪 stage：全帧 2fps 全画幅（切片只用于候选窗）；复用 `perception/`；轨迹 + 外观向量
+- [ ] T029 [P] 嵌入 stage：复用 004 索引；帧/场景嵌入进 `index_vectors`；记录索引代际
+- [ ] T030 [P] OCR stage：复用 `read_frame_text`；字幕带 + 文字候选帧；单帧失败不丢整批
+- [ ] T031 [P] ASR stage（需 D2 拍板）：faster-whisper 词级时间戳；无对白源标 unavailable
+- [ ] T032 目录查询工具：`catalog` / `skim` / `timeline_query` / `graph_query` 读真实目录；返回候选+理由+覆盖等级
+- [ ] T033 `ready_for(goal)`：按目标声明所需 stage；缺 stage 返回"需补建什么"，不静默 direct（FR-049）
+- [ ] T034 前端/接口：`GET /api/catalog/{video_id}/coverage|quality`（只读，双语）
+
+### 1D 工具接线
+
+- [ ] T035 [P] `measure` 唯一口径：以 `signals/gap_scan.scan_gap` 为"归零"主子；`perception/geometry`、`p4_measure`、`features` 标 `cross_check`（FR-014/015/016）
+- [ ] T036 [P] `track`：窗口内建轨 + 身份连续性；断裂/跨镜返回标记与合并建议，不静默拼接（FR-017/018）
+- [ ] T037 [P] `read_text`：批量窗口；文本/时间/置信/可读性；不可读如实返回（FR-019/020）
+- [ ] T038 [P] `search_speech`：可插拔；未交付时明确"不可用"，不以空结果冒充"没有"（FR-022）
+- [ ] T039 `measure` 覆盖语义：密度 ≥2fps 且 validity=valid 才写 `measured`；否则 `failed` 带原因
+- [ ] T040 测试：`tests/unit/test_tool_measure_owner.py`（同一素材四实现对比）、`test_track_identity.py`、`test_read_text_batch.py`
+
+### 1E 否定闸门与回归
+
+- [ ] T041 `scan` 抽样密度声明进答案（`describe` 六分区）；抽样段禁止"没有/未发现"（FR-102..107，SC-025/027）
+- [ ] T042 `tests/integration/test_negation_gate.py`：40 分钟 scan 12 帧、indexed-only、ROI focus、invalid measure 四类反例
+- [ ] T043 `tests/property/test_coverage_partition.py` 扩到 1000 组；加 `sampled→inspected→measured` 升级序列
+
+**Checkpoint（G2）**：30 分钟视频"X 在哪"<10s 零 VLM；任意 1 秒有覆盖等级；BUILD ≤15 分钟；质量门失败即 stage 失败。
+
+---
+
+## Phase 2 · 追（P2，W8–W11）
+
+**Goal**：跨时问题有载体——目标模板、时间线、持有/交接、实例台账；计数与时长从台账回答。
+
+- [ ] T044 [P] `agent/loop/timeline.py`：实体时间线六态状态机 + 证据/置信/observed|inferred（FR-032/033/034）
+- [ ] T045 [P] `agent/loop/ledger.py`：`Holding` / `Handover` / `Instance` + `ordinal_map`（FR-035..047）
+- [ ] T046 [P] `agent/tools/target.py`：TargetTemplate 登记（图片/文字/片段），外观向量 + 属性 + 来源（FR-029）
+- [ ] T047 物体状态迁移：静止/被接触/被持有/被移动/离开/未知；"被接触"必须有测量判据（FR-035/036）
+- [ ] T048 交接事件：from/to/t/证据/置信；持有者不确定写"看不清持有者"+候选，不编造（FR-038）
+- [ ] T049 实例台账：计数必须绑定测量判据；无判据只输出"候选实例（不计数）"（FR-043/044）
+- [ ] T050 时长：进入/离开 + 至少/最多 + ±3s；实体中断声明"不连续"（FR-047/048）
+- [ ] T051 `agent/tools/trace.py`：复合原语 skim→track→measure→focus→timeline，每步进轨迹（FR-052）
+- [ ] T052 追溯回答：候选时段、交接事件、≥2 条因果候选、截图；单因果硬断为 0（SC-018）
+- [ ] T053 `tests/e2e/test_bag_handover.py`：包的图片 → 候选/交接/因果/截图/未看声明
+- [ ] T054 `tests/e2e/test_count_and_duration.py`：抽几支/摔倒几次（清单）、等了多久（上下界）
+- [ ] T055 契约 `contracts/timeline-ledger.json`：五对象 schema + 版本；运行时副本哈希门禁
+
+**Checkpoint（G3）**：包场景端到端；计数清单；时长上下界。
+
+---
+
+## Phase 3 · 记（P3，W12）
+
+- [ ] T056 同视频 + 同会话接续入口：`loop/store.load` 支持 `conversation_id + video_id`（FR-053）
+- [ ] T057 七项指纹：内容哈希/时基/索引/判据/模型档/工具/提示词；逐项校验并声明失效（FR-054/055/056）
+- [ ] T058 继承投影：新 run 只带时间线/台账/覆盖/未看/预算余额，不带推理链
+- [ ] T059 追问测试：连续 3 轮，第 2/3 轮重复取证 ≤20%，"第 3 次"命中带 `instance_id`（SC-003/023）
+- [ ] T060 压缩必须声明；结论优先、时间线按实体、台账最后压（FR-057）
+
+**Checkpoint**：3 轮追问不重看；"第 3 次"可命中。
+
+---
+
+## Phase 4 · 想（P4，W13）
+
+- [ ] T061 Verifier 角色接线：隔离上下文、无工具、只读主张+证据+判据；≤5 条、2 轮（FR-049..052）
+- [ ] T062 三套词表唯一映射：confirmed/suspected/unreviewed ↔ supported/unsupported/undecidable ↔ 031 三态
+- [ ] T063 Claim 版本 + `supersedes` + 改判 `corrections[]`；旧答案 `as_of` 可复现
+- [ ] T064 错误定位恢复：20 个错窗/错目标对/测量冲突用例，两次动作内恢复 ≥18（§10）
+- [ ] T065 `tests/falsification/test_verifier_isolation.py`：注入假 claim 100% 不进 confirmed
+- [ ] T066 `tests/falsification/test_stale_revise.py`：旧观察 + 失败动作不得修订当前目标
+
+**Checkpoint（G4）**：复核独立；错误定位恢复；无支撑否定=0。
+
+---
+
+## Phase 5 · 并行（P5，W14–W15）
+
+- [ ] T067 Parent/Child Run：每源独立账本/预算/Verifier；父成本=Σ子+merge+复核（FR；design §11）
+- [ ] T068 三态 merge：agree/conflict/insufficient_evidence；冲突并列、不投票；覆盖并集
+- [ ] T069 父取消传播；恢复不重跑已完成 child；child 失败进父覆盖
+- [ ] T070 跨源时钟偏移 `offset_ms + confidence`；未知扩大窗；相机拓扑/通行时间门控（G3）
+- [ ] T071 跨源 ReID 候选：外观相似 + 时空可达；只输出候选与理由，不做身份确认
+- [ ] T072 `tests/e2e/test_multi_source.py`：一路命中/一路有效否定/一路损坏
+- [ ] T073 A4 迁移：`investigation.investigate` 降为 dossier 视图；不再作为执行体
+
+**Checkpoint（G5）**：三态合并正确；失败不被抵消；两机位接力。
+
+---
+
+## Phase 6 · 参照（P6，W16）
+
+- [ ] T074 参照基线口径：同机位/同场景/同时段/同密度；样本数与适用范围声明
+- [ ] T075 差异提示：检索→口径校验→measure→focus；基线不足只说"无法建立可比基线"
+- [ ] T076 统计偏离只能写"差异提示"，不得直接写"异常"（FR；SC-007）
+- [ ] T077 测试：可比/口径不匹配/基线不足三组输入
+
+---
+
+## Phase 7 · 学（P7，W17）
+
+- [ ] T078 三队列：负记忆、冲突样本、判据建议；全部只产出候选，不自动生效
+- [ ] T079 人审 + 版本 + 适用范围 + 回滚指针；停用即回出厂判据
+- [ ] T080 记忆出处：哪次勘查/哪个证据指针/哪个版本；缺出处不落库
+- [ ] T081 测试：未审批不生效、启用/停用/回滚三次操作、历史 Claim 不改写
+
+---
+
+## Phase 8 · 拆分发（P8，W17）
+
+- [ ] T082 S1：新增 `dispatch(TurnContext, Projection) -> RunPlan`；100 条用例影子对比（设计 §15）
+- [ ] T083 S2：A3 → `run_pipeline` 工具（套餐门禁、代价、task 关联）
+- [ ] T084 S3：A0/A1/A2 合并（澄清=缺槽、检索=工具、观察=工具子集）
+- [ ] T085 S4：A4 → 外层 for-each + merge；dossier 降级为输出格式
+- [ ] T086 产物零差异：全量测试 + 10 条真实对话对比；`level` 保留为展示标签
+- [ ] T087 分发分支只减不增：基线指纹断言
+
+---
+
+## Phase 9 · 消融与知识回流（P9，持续）
+
+- [ ] T088 消融：固定窗口 vs 动态规划；无记忆 vs 有时间线；无 Verifier vs 有复核；三次运行报中位数与方差
+- [ ] T089 发布文案门禁：无消融曲线时禁止"更快/更准"（SC-017）
+- [ ] T090 每阶段追加 `validation.md`：实测、未测项、口径限定
+
+---
+
+## Dependencies & Execution Order
+
+- **Phase 0** 已完成；P0-6（T017/T018）与 P0-7（T019–T022）并入 P1，且 T017 必须先于任何多角色调用。
+- **P1**：1A/1B/1C 可并行（不同文件）；1D 依赖 T035 口径收敛；1E 依赖 T008（已完成）。
+- **P2** 依赖 P1 的 `measure` 与目录；T051 是 T044–T050 的复合层。
+- **P3** 依赖 P2 的时间线/台账。
+- **P4** 依赖 P1 的答案闸门与 P2 的证据形态。
+- **P5** 依赖 P4 的复核与 P2 的实体模型；A4 迁移在 G5 后。
+- **P6/P7** 依赖 P5 的合并口径。
+- **P8** 依赖 P1–P7 的产物稳定；每步只减分支。
+- **P9** 与所有阶段并行，但对外口径必须等消融。
+
+## Parallel Example（P1 第一周）
+
+```text
+T013 能力目录 + T014 分发基线 + T017 成本 wrapper + T019 作业 runner
+T023 catalog stages + T026 时基 stage + T027 分镜 stage + T028 检测跟踪 stage
+T035 measure 收敛 + T036 track + T037 read_text
+```
+
+## Implementation Strategy
+
+1. **先真实**：T017/T018/T019–T022 把成本与作业语义补齐，再谈目录；
+2. **再目录**：T023–T034 让"查"先于"看"；
+3. **再追**：T044–T055 把跨时问题变成台账查询；
+4. **后拆分发**：T082–T087 等产物稳定后一次性收口。
+
+**不得**：以 fixture 通过宣称真实效果；无 GT 时写"更快/更准"；把 `run_pipeline` 当默认路径。
+
+---
+
+## FR / SC 覆盖索引（供 `/speckit-analyze` 对账）
+
+| 主题 | FR（逐个） | 承接任务 |
+|---|---|---|
+| 判据与架构 | FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013 | T013–T016, T041–T043, T082–T087 |
+| 看（感知） | FR-014, FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-023, FR-024, FR-025, FR-026, FR-027, FR-028 | T035–T040, T041–T043, T058 |
+| 追（跨时） | FR-029, FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050, FR-051, FR-052 | T044–T055 |
+| 记（三级记忆） | FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061 | T056–T060, T080 |
+| 想（复核与纠错） | FR-062, FR-063, FR-064, FR-065, FR-066 | T061–T066 |
+| 学（学习闭环） | FR-067, FR-068, FR-069, FR-070, FR-071, FR-072, FR-073, FR-074, FR-075 | T078–T081 |
+| 并行（多视频） | FR-076, FR-077, FR-078, FR-079, FR-080, FR-081, FR-082, FR-083 | T067–T073 |
+| 参照（跨视频差异） | FR-084, FR-085, FR-086, FR-087, FR-088, FR-089 | T074–T077 |
+| 知识注入 | FR-090, FR-091, FR-092, FR-093, FR-094 | T074–T081 |
+| 证据、成本与可观测 | FR-095, FR-096, FR-097, FR-098, FR-099, FR-100, FR-101 | T017–T022, T032, T041, T090 |
+| 抽样与否定闸门 | FR-102, FR-103, FR-104, FR-105, FR-106, FR-107, FR-108 | T041–T043, T008, T033 |
+| 兼容与迁移 | FR-109, FR-110, FR-111, FR-112 | T082–T087, T013 |
+
+**SC 明细**：SC-001→T015；SC-002→T082–T087；SC-003→T059；SC-004→T061–T066；SC-005→T061–T066；SC-006→T068, T072；SC-007→T076；SC-008→T078–T081；SC-009→T041–T043；SC-010→T008, T041；SC-011→T090；SC-012→T017, T018；SC-013→T082–T087；SC-014→T078–T081；SC-015→T078–T081；SC-016→T034, T090；SC-017→T076, T089；SC-018→T052–T055；SC-019→T050–T055；SC-020→T049–T055；SC-021→T049–T055；SC-022→T050–T055；SC-023→T059；SC-024→T052, T064；SC-025→T041–T043；SC-026→T033, T042；SC-027→T041–T043
+
