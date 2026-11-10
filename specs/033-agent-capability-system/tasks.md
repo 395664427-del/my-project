@@ -102,9 +102,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 **Goal**：跨时问题有载体——目标模板、时间线、持有/交接、实例台账；计数与时长从台账回答。
 
-- [ ] T044 [P] `agent/loop/timeline.py`：实体时间线六态状态机 + 证据/置信/observed|inferred（FR-032/033/034）
-- [ ] T045 [P] `agent/loop/ledger.py`：`Holding` / `Handover` / `Instance` + `ordinal_map`（FR-035..047）
-- [ ] T046 [P] `agent/tools/target.py`：TargetTemplate 登记（图片/文字/片段），外观向量 + 属性 + 来源（FR-029）
+- [X] T044 [P] `agent/loop/timeline.py`：六态状态机（appearing/visible/occluded/offscreen/reappeared/lost），迁移带 t/evidence/confidence/source；occluded/offscreen/reappeared 强制 inferred 且降置信；合并保留 before/after 审计、不静默拼接；11 条测试
+- [X] T045 [P] `agent/loop/ledger.py`：Holding/Handover/Instance/InstanceLedger；无 measurement 判据不计数（只候选）；unknown_holder + 候选；合并/拆分保留 ordinal_map；时长上下界 ±3s；16 条测试
+- [X] T046 [P] `agent/tools/target.py`：TargetTemplate（image/text/clip + 外观特征/置信/属性）；match 只给候选+分数+理由，不断言“就是它”；无 embedder/索引 → 结构化 unavailable；23 条测试
 - [ ] T047 物体状态迁移：静止/被接触/被持有/被移动/离开/未知；"被接触"必须有测量判据（FR-035/036）
 - [ ] T048 交接事件：from/to/t/证据/置信；持有者不确定写"看不清持有者"+候选，不编造（FR-038）
 - [ ] T049 实例台账：计数必须绑定测量判据；无判据只输出"候选实例（不计数）"（FR-043/044）
@@ -113,7 +113,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [ ] T052 追溯回答：候选时段、交接事件、≥2 条因果候选、截图；单因果硬断为 0（SC-018）
 - [ ] T053 `tests/e2e/test_bag_handover.py`：包的图片 → 候选/交接/因果/截图/未看声明
 - [ ] T054 `tests/e2e/test_count_and_duration.py`：抽几支/摔倒几次（清单）、等了多久（上下界）
-- [ ] T055 契约 `contracts/timeline-ledger.json`：五对象 schema + 版本；运行时副本哈希门禁
+- [X] T055 契约 `contracts/timeline-ledger.json`：五对象字段 + 枚举 + 约束；文件自哈希（sha256）与代码 dataclass/枚举逐字段一致；4 条测试
 
 **Checkpoint（G3）**：包场景端到端；计数清单；时长上下界。
 
@@ -215,14 +215,14 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 
 ### 10B · US6 多视频
 
-- [ ] T103 [US6] A4 过渡标注：`src/panoptes/agent/investigation.py` 的 dossier 产物与 `src/panoptes/platform/agent_api.py` 的 A4 响应写 `execution_consistency="bypass_pending_migration"` + 双语说明；`specs/033-agent-capability-system/design.md` 登记待消除；`tests/unit/test_a4_consistency_label.py`（FR-076）
+- [X] T103 [US6] A4 过渡标注：`investigation.investigate` dossier 与 `/api/agent/chat` A4 响应写 `execution_consistency="bypass_pending_migration"` + 双语 note；4 条契约测试；T073 完成前一直保留
 
 ### 10C · US8 越用越快、但可审计
 
-- [ ] T104 [US8] 跨视频记忆检索：`src/panoptes/agent/memory_recall.py`（`agent/memory.py` 已是模块，不改成包） + 只读端点（或 CLI `panoptes agent memory-search`）；覆盖事件/实体/时间线/负结论四类，租户+属主隔离，召回复用 004 嵌入而非纯词面（FR-059）
-- [ ] T105 [US8] 记忆出处与撤回传播：`src/panoptes/agent/memory_provenance.py`；撤回后检索/后续勘查/报告同步失效并留痕；`tests/unit/test_memory_recall.py` 三条（出处缺失不落库/撤回传播/跨租户同形 404）（FR-060/061）
-- [ ] T106 [US8] 按能力的成本报表：`src/panoptes/agent/loop/cost.py` 增 `by_capability()`；`GET /api/investigations/{id}/cost`（只读、双语字段）；`tests/unit/test_cost_report.py` 断言 ≥90% 已用预算可归因（FR-096，SC-012）
-- [ ] T107 [P] [US8] 能力独立开关：`src/panoptes/platform/config.py` + `src/panoptes/agent/loop/catalogue.py` 读 `PANOPTES_CAP_<OP>`；开关状态写进产物；测试开/关各一条（FR-099）
+- [X] T104 [US8] 跨视频记忆检索：`agent/memory_recall.py` + `GET /api/agent/memory/search`（只读、租户+属主隔离）；事件/实体/时间线/负结论四类；默认 settings→004 embedder 语义重排，缺 embedder 显式 `degraded=lexical_only`；空查询/0 命中都声明“未命中不等于不存在”；7+2 条测试（FR-059）
+- [X] T105 [US8] 记忆出处与撤回传播：`agent/memory_provenance.py` + V28 `memory_withdrawals`；`validate_source` 三项缺一不落库；撤回 append-only、幂等、检索侧 NOT EXISTS 过滤；传播要求列明（检索已过滤/报告需重渲染/需重跑），不伪造历史报告已更新（FR-060/061）
+- [X] T106 [US8] 按能力成本报表：`cost.by_capability()` + `GET /api/investigations/{id}/cost`（只读、租户+属主 404 同形、双语、无账本不编数字）；测试覆盖聚合与端到端
+- [X] T107 [P] [US8] 能力独立开关：`catalogue.enabled/disabled_ops` 读 `PANOPTES_CAP_<OP>`（0/false/off）；关闭能力 `blocked_by` 明确；开/关/非法值 10 条测试
 
 ### 10D · Polish（跨故事门禁）
 

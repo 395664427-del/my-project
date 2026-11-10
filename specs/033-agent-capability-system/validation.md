@@ -229,3 +229,20 @@
 | 测试 | `tests/contract/test_chat_investigation_async.py` 2 条（202+失败回写 / 短阈值不异步） | ✅ |
 
 **边界**：前端仍是“下次加载会话时看到回写”，没有新增主动推送；未跑真实网关下的长视频成功路径（测试用缺失媒体验证失败回写）。
+
+---
+
+## P2 核心对象 / T103 / T106 / T107 / T104–T105 端点（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T044 时间线 | `loop/timeline.py` 六态；occluded/offscreen/reappeared 强制 inferred 且降置信；合并 before/after 审计；11 条测试 | ✅ |
+| T045 台账 | `loop/ledger.py` Holding/Handover/Instance/InstanceLedger；无 measurement 不计数；unknown_holder+候选；ordinal_map；16 条测试 | ✅ |
+| T046 目标模板 | `tools/target.py` image/text/clip；只给候选+理由；无 embedder/索引结构化 unavailable；23 条测试 | ✅ |
+| T055 契约 | `contracts/timeline-ledger.json` 五对象+枚举+约束 + 自哈希；与 dataclass/枚举逐字段一致；4 条测试 | ✅ |
+| T103 A4 标注 | `investigation.py`/`agent_api.py`：A4 各入口带 `bypass_pending_migration` + 双语 note；design.md 已登记“迁移后删除”；4 条契约测试 | ✅ |
+| T106 成本报表 | `cost.by_capability()` + `GET /api/investigations/{id}/cost`；只读/租户隔离/无账本不编数字 | ✅ |
+| T107 能力开关 | `catalogue.enabled/disabled_ops` 读 `PANOPTES_CAP_<OP>`；关闭能力 `blocked_by` 明确；10 条测试 | ✅ |
+| T104/T105 端点 | `GET /api/agent/memory/search` + 撤回过滤；7 unit + 2 contract 测试 | ✅ |
+
+**边界**：T044/T045 是机制层（无真实视频对象装配）；T046 未跑真实 embedder/索引；T103 只是显式标注，A4 迁移仍在 T073；T106 未跑真实长任务账本（契约测试用构造数据）；T107 开关尚未写入每个产物的 plan（只进 capability snapshot）。

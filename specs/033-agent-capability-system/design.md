@@ -594,6 +594,12 @@ TOOL_FOR_EVENT = {"fall": "posture", ...}           # DI-2
 | **S3** | A0/A1/A2 合并：澄清 = 缺槽位策略；检索 = 工具；观察 = 工具子集 | 五类典型问题产物零差异 | 同上 |
 | **S4** | A4 → 外层 for-each + 合并；dossier 降级为输出格式（**已拍板 Q7=A，必须迁移**，不保留双口径） | 三态合并与覆盖并集正确；dossier 结构不变 | 同上 |
 
+> **待消除登记（T103，2026-11-10）**：A4 旁路（`investigation.investigate` + dossier）
+> 在 P5/T073 迁移完成前仍是一条独立执行体。所有 A4 产物（`/api/agent/investigate`、
+> `/api/agent/chat` A4 计划、`plans/{id}/confirm`、dossier）均带
+> `execution_consistency="bypass_pending_migration"` 与双语说明；迁移完成后必须删除该标注。
+> 这不是“已统一口径”，只是把过渡状态显式化。
+
 **纪律**：
 - `level` **不删**，改为由 `RunPlan` 派生出的展示标签；前端零改动。
 - 每步只减不加：分发模块的分支常量集合只允许变小。
