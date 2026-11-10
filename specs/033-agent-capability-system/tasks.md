@@ -61,7 +61,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T026 [P] 时基 stage：`catalog/timebase_stage.py` 复用 `timebase.TimeBase`（有理 fps）；漂移 <1 帧质量门；`write_timebase_row()` 写 V25 `timebases`（`ON CONFLICT DO NOTHING`，幂等）；无 PTS 时声明恒定帧率、不称 VFR；`tests/unit/test_catalog_build_stages.py` 覆盖
 - [X] T027 [P] 分镜 stage：`catalog/shots_stage.py` 复用 `film.probe.detect_shots`；镜头覆盖 100% 质量门；空镜头/异常必 failed；`tests/unit/test_catalog_build_stages.py` 覆盖
 - [X] T028 [P] 检测+跟踪 stage：`catalog/detect_stage.py` 分块 2fps 全画幅 YOLOX 检测 + 块内 `track_window`；块边界显式 `chunk_boundary` break（不做跨块拼接）；产物 `tracks.json`；检测覆盖 100% + 轨迹连续率 ≥0.5；缺权重/检测异常 → failed；15 条测试
-- [ ] T029 [P] 嵌入 stage：复用 004 索引；帧/场景嵌入进 `index_vectors`；记录索引代际
+- [X] T029 [P] 嵌入 stage：`catalog/embed_stage.py` 复用 004 `index_video_now`（抽帧→语义编码→`index_records/index_vectors`）；产物登记 expected/indexed/embedder/sample_fps；`indexed==expected` 质量门；编码器失败/无帧 → failed；5 条测试。索引代际仍由 004 `index_generations` 维护，目录不复制向量
 - [X] T030 [P] OCR stage：`catalog/ocr_stage.py` 抽样帧 → `read_text_batch`（可注入 frames_fn/ocr_fn/describer）；单帧失败不丢整批；覆盖不足或失败 >30% → failed；无视觉档案 → `vision_unavailable` 不写 ready；`tests/unit/test_catalog_ocr_stage.py` 6 条
 - [ ] T031 [P] ASR stage（**blocked：需用户拍板 ASR-0 范围修订**——040 D8「首版无对白（用户已定）」不能由实现方单方面推翻；解阻后按 faster-whisper 词级时间戳实现，无对白源标 unavailable）
 - [X] T032 目录查询工具：`catalog/query.py`（`summary`/`timeline_query`/`skim`/`graph_query`）读 `ArtifactStore`；缺产物 → `catalog_missing`/`shots_missing`/`no_text_index`/`no_graph_artifact`，不用空结果冒充“没有”；结果带理由与 `coverage_level=indexed`；31 条测试
@@ -79,9 +79,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ### 1E 否定闸门与回归
 
-- [ ] T041 `scan` 抽样密度声明进答案（`describe` 六分区）；抽样段禁止"没有/未发现"（FR-102..107，SC-025/027）
-- [ ] T042 `tests/integration/test_negation_gate.py`：40 分钟 scan 12 帧、indexed-only、ROI focus、invalid measure 四类反例
-- [ ] T043 `tests/property/test_coverage_partition.py` 扩到 1000 组；加 `sampled→inspected→measured` 升级序列
+- [X] T041 `scan` 抽样密度声明进答案：`coverage.sampled_density()` + `describe()` 追加“N 帧 / M 秒 / D fps”；`_finish` 把覆盖声明写进 limitations；抽样段否定措辞按最低证据等级订正（FR-102..107，SC-025/027）
+- [X] T042 `tests/integration/test_negation_gate.py`：四类反例（40 分钟 12 帧 / indexed-only / ROI 半覆盖 / 无效测量）走账本→claim→answer 全链；**合成状态，非真实 40 分钟视频**
+- [X] T043 `tests/property/test_coverage_partition.py` 扩到 **1000 组** + `sampled→inspected→measured` 升级序列（只升不降、不重复计时）
 
 ### 1F P1 增量（复核报告采纳）
 

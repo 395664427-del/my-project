@@ -202,3 +202,16 @@
 | 测试 | `tests/unit/test_catalog_detect_stage.py` 15 条（ready/fake detector/块边界/覆盖率不足/异常 failed） | ✅ |
 
 **边界**：未跑真实视频与真实权重；2fps 只采样，不能用于接触级时序；跨块实体不声明连续（需 P2 时间线/台账）。
+
+---
+
+## T029 / T041–T043（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T029 嵌入 | `catalog/embed_stage.py` 复用 004 `index_library_video`；产物登记 expected/indexed/embedder/semantic/sample_fps；`indexed==expected` 质量门；5 条测试 | ✅ |
+| T041 密度进答案 | `coverage.sampled_density()`（frames/span/fps，无样本 fps=None）；`describe()` 带密度；`_finish` 写覆盖声明；否定措辞按 measured/inspected/sampled/indexed/failed 订正 | ✅ |
+| T042 四反例 | `tests/integration/test_negation_gate.py` 4 条（40min 12 帧、indexed-only、ROI 半覆盖、无效测量）走 `_finish` 全链 | ✅ 机制级 |
+| T043 属性 | `test_coverage_partition.py` 1000 组 + 升级序列；平账/互斥/优先级不变量保持 | ✅ |
+
+**边界**：T042 用合成状态而非真实 40 分钟视频；T029 未跑真实编码器/向量写入（fake indexer）；否定改写是“追加口径”，原句保留可审计。
