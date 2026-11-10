@@ -55,9 +55,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ### 1C BUILD 目录 v1
 
-- [ ] T023 [P] `catalog/stages.py`：幂等键 `(content_hash, stage, stage_version, params_hash, upstream_hash)`；断点续跑
-- [ ] T024 [P] `catalog/store.py`：catalog_version、stage 状态（building/ready/failed/stale）、质量报告
-- [ ] T025 [P] `catalog/quality.py`：时基漂移 <1 帧、镜头覆盖 100%、轨迹连续率、OCR 置信分布；不达标 stage 失败
+- [X] T023 [P] `catalog/stages.py`：幂等键 `(content_hash, stage, stage_version, params_hash, upstream_hash)`；断点续跑；`should_run`（ready+同键跳过 / failed 重试 / stale 重跑）；`run_stage` 失败必落 failed 并留 error；`tests/unit/test_catalog_stages.py`
+- [X] T024 [P] `catalog/store.py`：`CatalogStore` 原子写（tmp+replace）、`catalog_version`、逐 stage 状态、质量报告、coverage；坏 JSON 抛错不覆盖；`tests/unit/test_catalog_store.py`
+- [X] T025 [P] `catalog/quality.py`：时基漂移 <1 帧、镜头覆盖 100%、轨迹连续率、OCR 置信中位数 + `gate()`（任一 fail 即失败，双语）；`tests/unit/test_catalog_quality.py`
 - [ ] T026 [P] 时基 stage：复用 `timebase.TimeBase`；写 `timebases` 表（V25）；VFR 帧表
 - [ ] T027 [P] 分镜 stage：复用 `film/probe` 与 `shot_split`；输出镜头/场景表
 - [ ] T028 [P] 检测+跟踪 stage：全帧 2fps 全画幅（切片只用于候选窗）；复用 `perception/`；轨迹 + 外观向量
@@ -73,9 +73,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T035 [P] `measure` 唯一口径：`tools/measure.py` 以 `signals/gap_scan.scan_gap` 为唯一主子（`METHOD_OWNER`/`METHOD` 常量），框间距只进 `cross_check`；像素扫描退化且框重叠 → `invalid(box_overlap_unverified)`，不报接触；18 条测试。**`RealPorts.measure` 未接，运行时仍 unavailable（T113）**（FR-014/015/016）
 - [X] T036 [P] `track`：`tools/track.py` 窗口建轨（复用 `perception/mot`），断档/窗口末/场景切换出 break，合并只给建议、跨切进 `merge_rejected`；无检测器 → `available=False` + 双语原因；14 条测试。**`RealPorts.track` 未接（T113）**（FR-017/018）
 - [X] T037 [P] `read_text`：`tools/read_text.py` 批量窗口 OCR（`ocr_fn` 注入），单窗失败不影响其他窗，三档 readability；无后端 → `available=False`；12 条测试。**`RealPorts.read_text` 未接（T113）**（FR-019/020）
-- [ ] T038 [P] `search_speech`：可插拔；未交付时明确"不可用"，不以空结果冒充"没有"（FR-022）
+- [X] T038 [P] `search_speech`：`loop/speech.py` 可插拔后端（`register_backend` / `PANOPTES_SPEECH_BACKEND=module:fn`）；无后端 → `speech_backend_missing` 双语“不等于没有相关语音”；0 命中只报覆盖范围；后端异常 → `speech_backend_failed`；`tests/unit/test_speech_port.py` 5 条。**内置 ASR 仍未交付（P2 ASR-0/1）**（FR-022）
 - [X] T039 `measure` 覆盖语义：`tools/measure.coverage_partition/coverage_delta`（valid+≥2fps → measured，否则 failed 带原因，半覆盖按采样点切段）；**loop 覆盖写入随 T113 接线**
-- [ ] T040 测试：`tests/unit/test_tool_measure_owner.py`（同一素材四实现对比）、`test_track_identity.py`、`test_read_text_batch.py`
+- [X] T040 测试：`tests/unit/test_tool_measure_owner.py`（主子 gap_scan vs geometry/p4/features 参考实现；框重叠≠接触）+ `tests/unit/test_track_identity.py`（断档/场景切换/无检测器）；17 条
 
 ### 1E 否定闸门与回归
 

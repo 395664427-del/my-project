@@ -127,3 +127,27 @@
 | 真实素材冒烟 | `smoke_clip.mp4`（4s，本机权重）：measure → `invalid(no_target_boxes)` + failed 覆盖；track → ok/0 轨迹；read_text → `vision_unavailable` | ✅ 机制 |
 
 **未验证 / 边界**：真实长视频上的检测质量、OCR 准确性、gateway 下的读字未测；无检测权重/视觉档案时三者仍如实 `unavailable`；`track` 的 `entity_id` 需实体登记表（P2/T044 才有）。
+
+---
+
+## T016 / T038（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T016 结构化缺口 | `loop/gaps.py`（missing_op/missing_port/missing_knowledge + alternatives + 双语）；`service._catalog_fallback_plan()` 写入 `plan.capability_gap`，经 `/api/investigations` 的 `plan` 返回；`op_not_wired()` 原因取自 registry 唯一真相源；`tests/unit/test_loop_gaps.py` 4 条 | ✅ |
+| T038 语音可插拔 | `loop/speech.py`（`register_backend` / `PANOPTES_SPEECH_BACKEND`）；端口无后端 → `speech_backend_missing`（“不等于没有相关语音”），0 命中只报覆盖，后端异常 → `speech_backend_failed`；`tests/unit/test_speech_port.py` 5 条 | ✅ |
+
+**边界**：T016 只在“超阈值需建档”的降级计划上真正接线；其它原语的缺口构建器已导出、由调用方决定何时使用（聊天 A3 仍走 `planning.capability_gap`）。T038 没有内置 ASR，配置后端前语音检索仍不可用（ASR-0/1 在 P2）。
+
+---
+
+## T023–T025 目录框架 + T040 测量对比（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T023 stages | `catalog/stages.py`：`stage_key`（sha256 16）、StageStatus/Record、`should_run`（ready 跳过/failed 重试/stale 重跑）、`run_stage` 失败留 error；`test_catalog_stages.py` | ✅ 框架 |
+| T024 store | `catalog/store.py`：原子写、catalog_version、逐 stage 状态、质量报告、coverage、坏 JSON 抛 `CatalogCorruptError` 不覆盖；`test_catalog_store.py` | ✅ 框架 |
+| T025 quality | `catalog/quality.py`：四项门 + `gate()`，中英双语，失败即 stage 失败；`test_catalog_quality.py` | ✅ 框架 |
+| T040 测量对比 | `test_tool_measure_owner.py`（主子 gap_scan vs geometry/p4/features 参考实现；框重叠但无像素接触不得报接触）+ `test_track_identity.py`（断档/场景切换/无检测器）；17 条 | ✅ |
+
+**边界**：T023–T025 只是框架，**没有** ffmpeg/检测/跟踪/OCR/ASR stage（T026–T031 待接）；T040 是测试，不证明真实素材上的测量一致性。
