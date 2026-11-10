@@ -172,7 +172,7 @@ python web/tools/smoke.py
   `specs/017-live-video-runtime/`（spec 58 FR / 22 SC；plan / research R1–R13 / data-model V18–V19 /
   contracts 3 个 JSON Schema + api + ui / quickstart / design/frontend + `web/duty.html` + `web/app/views/duty.js` + `web/app/duty.css`）。
   5 个口径（Q1–Q5）仍待用户拍板，SC 阈值全部 `provisional`；`tasks.md` **116 项**（2026-11-01 `/speckit-analyze` 补口后：87 → 116，覆盖 12 条零覆盖 MUST 与 5 条 SC；
-  按 US1–US6 分阶段，全部未勾选）。宪法已修订至 **v1.2.0**（Principle III = 判别式做测量、通用模型做语义），
+  按 US1–US6 分阶段，全部未勾选）。宪法已修订至 **v1.3.0**（Principle III = 判别式做测量、通用模型做语义；X = 决策权归属、XI = 记忆与时间线一等产物、XII = 轨迹单一事实源），
   原 CT-1 阻塞解除。
   **后端与运行时未动**；已落地**前端最小页面**（`web/duty.html` + `web/app/views/duty.js` +
   `web/app/duty.css` + `APP_NAV/nav.duty`，沿用 tokens.css，未连后端时用演示数据并显式标注）。

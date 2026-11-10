@@ -111,7 +111,7 @@
 
 ### 运行与映射
 
-- **FR-005**: 锚点运行器 MUST 复用现有对话/勘查入口，MUST NOT 为锚点新增分发分支或专用捷径（宪法 X）。注：此处「X」指 `specs/_registry/constitution-v1.3.0-draft.md` 草案，**尚未生效**；现行宪法 v1.2.0 只到 IX，门禁按 v1.2.0 过（见 `plan.md` 开篇说明）。 **唯一允许的参数级例外**：单帧基线需要 `run_once(single_frame_t=None)` 这一默认空参数——它属**对照臂配置**，不改变意图/任务分发，不构成"专用捷径"；主臂 MUST 以 `single_frame_t is None` 断言（T025）。
+- **FR-005**: 锚点运行器 MUST 复用现有对话/勘查入口，MUST NOT 为锚点新增分发分支或专用捷径（宪法 v1.3.0 原则 X）。 **唯一允许的参数级例外**：单帧基线需要 `run_once(single_frame_t=None)` 这一默认空参数——它属**对照臂配置**，不改变意图/任务分发，不构成"专用捷径"；主臂 MUST 以 `single_frame_t is None` 断言（T025）。
 - **FR-006**: 锚点模式 MUST 在提示中要求"直接给出选项字母"；映射失败 MUST 记为**拒答**，MUST NOT 丢弃该题。
 - **FR-007**: 拒答 MUST 计入分母（按错误计），并单独报告拒答率。
 - **FR-008**: MCQ 与 yes/no MUST 使用规则判定；MUST NOT 调用模型当裁判。
