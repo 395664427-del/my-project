@@ -290,7 +290,7 @@ def summarize_retrieval(result: dict, *, lang: str = "zh", query: str = "") -> d
         if obs_id:
             citations.append({
                 "citation_id": f"cit_{index}", "observation_id": obs_id,
-                "accessible": True, "label": _text(title, title),
+                "accessible": bool(obs_id), "label": _text(title, title),
                 "locator": {"time": hit.get("t_start")},
             })
     return compose_answer(

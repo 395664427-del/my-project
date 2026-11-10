@@ -1250,7 +1250,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                         observations, level="A2", scope=planning._scope(intent))
                     answer["citations"] = [
                         {"citation_id": f"cit_{i+1}", "observation_id": o.observation_id,
-                         "accessible": True,
+                         "accessible": bool(o.evidence_ref and o.evidence_ref.frame_path),
                          "locator": {"frame_path": (o.evidence_ref.frame_path if o.evidence_ref else ""),
                                      "time": o.time.start_s}}
                         for i, o in enumerate(observations)

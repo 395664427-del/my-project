@@ -152,7 +152,7 @@ def to_v4(event: Event | dict[str, Any], *, tenant_id: str, user_id: str,
         "method": {"fusion": "event_v3_adapter", "version": "1.0.0"},
         "citations": [
             {"citation_id": f"cit_{index}", "observation_id": oid,
-             "locator": {"time": t_start}, "accessible": True}
+             "locator": {"time": t_start}, "accessible": bool(oid)}
             for index, oid in enumerate(evidence_ids)
         ],
         "high_risk": str(raw.get("severity") or "") == "high",

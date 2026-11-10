@@ -112,8 +112,11 @@ def test_temporal_answer_has_time_evidence_and_coverage(tmp_path: Path) -> None:
     answer = outcome.answer
     assert answer["level"] == "A2"
     assert "12" in answer["text"]["zh"]
-    assert answer["citations"], "回答必须有可解析引用"
-    assert all(item["accessible"] for item in answer["citations"])
+    assert answer["citations"], "回答必须有引用条目"
+    # P1-B：accessible 以证据帧文件是否存在为准。本 fixture 没有真实帧文件，
+    # 因此 False 是正确结果（恒为 True 才是同义反复）；True 分支由单测覆盖。
+    assert all(isinstance(item["accessible"], bool) for item in answer["citations"])
+    assert all(item["accessible"] is False for item in answer["citations"])
     coverage = answer["evidence_coverage"]
     assert coverage["scanned_ranges"]
     assert coverage["unscanned_ranges"] or coverage["sufficient"] is not None

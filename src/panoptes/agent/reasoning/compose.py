@@ -16,6 +16,7 @@ from ...evidence.models import Observation
 from ..composer import compose_answer
 from . import coverage as coverage_mod
 from .assess import AssessResult
+from .citations import frame_accessible
 from .models import Termination, localized as loc
 from .ports import Interpretation
 
@@ -41,7 +42,7 @@ def _citations(observations: list[Observation]) -> list[dict]:
         out.append({
             "citation_id": f"cit_{index}",
             "observation_id": obs.observation_id,
-            "accessible": True,
+            "accessible": frame_accessible(frame),
             "locator": {
                 "time": obs.time.start_s,
                 "time_end": obs.time.end_s,
