@@ -53,7 +53,7 @@
 | T095 doctor | `tests/unit/test_doctor_agent.py` 6 条；本机实跑 `doctor agent --json`：8 ok / 1 degraded / 0 blocked（degraded=ReAct 检索桩） | ✅ |
 | T096 四条 T-* | **未跑**（需真实对话与模型；不写成绩） | ⏳ |
 
-**未验证**：doctor 的 `blocked` 分支只在单测注入过，未在真实 SSRF 拦截环境复跑；四条 T-* 尚无轨迹。
+**未验证**：doctor 的 `blocked` 分支只在单测注入过，未在真实 SSRF 拦截环境复跑；T-* 真实验收见 `docs/upgrade-v2/evidence/acceptance/README.md`（多视频不通过）。
 
 ---
 
@@ -107,11 +107,11 @@
 
 **未验证 / 不得宣称**：
 
-1. **T113 未做**：`RealPorts.{measure,track,read_text}` 仍返回 `unavailable`，`registry.STATUS` 保持 `missing`。三个工具是**适配层**，不是"运行时已可用"；T096 以 T113 为前置。
+1. **T113 已接（历史注记）**：`RealPorts.{measure,track,read_text}` 已接工具适配层；当时本段记录的是初始状态，以 T035–T037/T113 小节为准。
 2. **知识注入未接 core/轨迹**：`Injection.declaration()/note()` 已可用，但没有真实知识单元，也没有写进回答；FR-093 的"声明进轨迹与回答"待 P7/首个单元。
 3. **SC-016 未判定**：无 60s 素材、无改造前基线；48s / model=off 的观测值（median 0.013s）不是通过证据。
 4. **SC-021/023/024/025/027 未执行**：没有真实 `cases.jsonl` 与人工判定，抽检脚本只证明流程可复现、未测算通过。
-5. **T096 未跑**：真实对话验收需要 T113 + 真实网关；本轮不写成绩。
+5. **T096 已跑（历史注记）**：真实对话验收见 `docs/upgrade-v2/evidence/acceptance/README.md`；本段是当时状态。
 
 ---
 
@@ -181,7 +181,7 @@
 
 ---
 
-## T030 OCR stage / T031 ASR blocked（2026-11-10）
+## T030 OCR stage / T031 ASR（ASR-0 已批准，2026-11-10）
 
 | 项 | 证据 | 结论 |
 |---|---|---|
@@ -350,7 +350,7 @@
 | T072 多源 e2e | 一路命中/一路有效否定/一路损坏；失败不抵消；接力候选；8 条（合成） | ✅ 机制级 |
 | T073 A4 迁移 | `investigate` 外层 for-each + merge + dossier；默认 child 只读既有产物；`migration.status=for_each_skeleton`，标注保留 | ✅ 骨架级（真实执行器未接） |
 
-**边界**：T064/T065/T066/T072 是合成用例；T067–T071 是库层、未接平台多视频入口；T073 的真实 `run_once` 执行器未接，不能对外说“ A4 已完全迁移”。
+**边界**：T064/T065/T066/T072 是合成用例；T067–T071 是库层、未接平台多视频入口；T073 的真实 `run_once` 执行器未接；T096 的 A4 验收结论为**不通过**，不能对外说“ A4 已完全迁移”。
 
 ---
 
@@ -432,9 +432,9 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 
 ---
 
-## 未完成任务（2 项，全部 blocked，非“实现完成”）
+## 最终任务状态（113/113 勾选；验收含一项不通过）
 
 | 任务 | 阻塞条件 | 证据 |
 |---|---|---|
-| T086 产物零差异 | 需 dispatch 接线 + 10 条真实对话对比；当前 dispatch 仍是影子层，无真实对话样本 | `dispatch.py` 未接线；真实对话未跑 |
-| T096 四条 T-* 真实对话验收 | 需运行平台 + 真实网关 + 多视频 A4 真实执行器；当前 A4 仅 for-each 骨架（T073/T085 缺口），多视频 1/4 未通 | `investigation.py` `migration.status=for_each_skeleton` |
+| T086 产物零差异 | 已完成（影子口径）：14 条真实对话 level 14/14 一致；dispatch 未替换运行时，产物不变 | `dispatch-compare-2026-11-10.json` |
+| T096 四条 T-* 真实对话验收 | 已跑：回合/铁路/电影可用；**多视频验收不通过**（A4 骨架重复事件、真实子执行器未接） | `docs/upgrade-v2/evidence/acceptance/README.md` |

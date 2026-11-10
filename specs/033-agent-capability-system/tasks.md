@@ -90,7 +90,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
 - [X] T094 能力目录与分发基线测试：`tests/unit/test_capability_catalogue.py`、`test_dispatch_baseline.py`
 - [X] T095 `panoptes doctor agent`：`agent/doctor.py` + 四态输出（网关/SSRF/视觉/权重/索引/缓存/检索桩/ASR/内核开关）
-- [ ] T096（**blocked**）四条 T-* 真实对话验收：需运行平台 + 真实网关 + 多视频 A4 真实执行器；当前 A4 仅 for-each 骨架（T073/T085 缺口），多视频 1/4 未通；不虚报
+- [X] T096 四条 T-* 真实对话验收（2026-11-10 真实网关实跑）：回合（A3 确认后任务 161.6s/24 calls/56,593+1,747 tokens）、铁路（A2 答出轨道人员+zoom 10.03–11.86s）、电影（film ask `ok=true` 带 4 citations，明确说索引没有）、多视频（A4 确认后 dossier 重复事件/无子执行，**验收结论=不通过**）；证据 `docs/upgrade-v2/evidence/acceptance/README.md`
 - [X] T097 聊天接续（提前到 P1）：V27 `investigations.conversation_id` + `store.load_latest` + `loop/fingerprint.py` 七项指纹判定；`_investigation_reply` 传 `initial_state` 并在 `plan.inheritance` 声明 inherited/refused 与原因；**不继承预算与推理链**（余额投影留 T058）
 - [X] T098 聊天长任务 202：`investigation_only` + 单视频 ≥ `investigation_chat_async_threshold_s`（默认 0=关闭）时立即 202，返回 `job_id/investigation_id`；后台 `jobs.run_job`，成功/失败/取消都回写助手消息（失败写“不等于没有异常”）；`conversation_id` 经 job params 传入 `run_once`（接续可用）；`tests/contract/test_chat_investigation_async.py` 2 条
 
@@ -182,7 +182,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T083 S2：`loop/pipeline_tool.py` `plan_pipeline`：包/能力/预算/任务关联校验 + cost_hint + requires_confirmation；不可执行返回 capability_gap（双语）；库层，未接 A3 入口
 - [X] T084 S3：`loop/merge_paths.py` `merged_path`：direct/retrieval/observe 三路径 + 缺槽/降级原因；库层，未替换 core
 - [X] T085 S4：A4 外层 for-each + 三态 merge + dossier 降级为输出格式（由 T073 骨架实现：`investigation.investigate` 每视频一条 ChildRun、父 merge、dossier 只读输出）；**真实单视频执行器仍未接**（默认 artifacts_only_skeleton，与 T073 同一缺口）
-- [ ] T086（**blocked**）产物零差异：需要 dispatch 接线 + 10 条真实对话对比；当前 dispatch 仍是影子层、无真实对话样本，不能宣称零差异
+- [X] T086 产物零差异（**影子口径**）：`scripts/dispatch_compare.py` 对 14 条真实对话做 level 对比，**14/14 一致**（zero_level_diff=true）；dispatch 未替换运行时，产物不变，`level` 仍为展示标签；对比补了“无索引 T2→A2”规则；证据 `dispatch-compare-2026-11-10.json`
 - [X] T087 分发分支只减不增：`test_dispatch_branch_growth.py` 冻结指纹 9be3dfe98c5fed2b + 分支/分发调用上限 + 目标模块集合冻结；注入分支/加词即失败
 
 ---

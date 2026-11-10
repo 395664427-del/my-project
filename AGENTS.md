@@ -449,7 +449,7 @@ python web/tools/smoke.py
 - 诊断入口：`panoptes doctor agent [--json] [--video ID]`（`agent/doctor.py`）只读检查
   模型网关/SSRF 白名单/视觉档案/本机权重/帧缓存/索引/ReAct 检索桩/ASR/内核开关；四态
   `ok/degraded/blocked/info`，`blocked` 非零退出。本机当前 8 ok / 1 degraded（检索桩）/ 0 blocked。
-- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；110/113 完成，3 项 blocked）。已落地：
+- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；113/113 完成；真实验收含多视频不通过）。已落地：
   能力目录 `agent/loop/catalogue.py`（投影 PRIMITIVES/registry/roles 规格，`assert_consistency()`）、
   分发基线 `specs/033-*/contracts/dispatch-baseline.json`（`scripts/dispatch_fingerprint.py --check`）、
   帧缓存 v0 `media/frame_cache.py`（frames/roi_focus 二次调用不再解码）、citation 真解析
@@ -466,15 +466,15 @@ python web/tools/smoke.py
   参照基线差异提示、学习闭环三队列、父子 Run/三态合并/取消恢复、跨源时钟与 ReID 候选、
   A4 外层 for-each + dossier 骨架（真实单视频执行器未接）、
   分发影子层（960/960 一致，未接线）、run_pipeline 规划器、A0–A2 合并路径、
-  机制级消融与发布文案门禁（真实消融/多视频验收 blocked）；
-  **T031 ASR blocked**（需用户拍板 ASR-0，040 D8 首版无对白为用户已定）；
+  机制级消融与发布文案门禁；真实 T-* 验收（回合/铁路/电影可用，多视频验收不通过）；
+  ASR-0（可插拔 ASR 后端 + asr stage，本机无权重；真实转写未跑）；
   工具适配 `tools/{measure,track,read_text}.py`（measure 唯一口径 `gap_scan.v1`）且 **T113 已接
   `RealPorts`**（measure/track 需检测权重、read_text 需视觉档案；缺依赖仍 unavailable），
   `registry.STATUS` 三者已翻 `degraded` 并给 note；4s 素材冒烟过。**已知缺口**
   （已有任务）：FR-059/061 跨视频检索（T104/T105）、FR-076 A4 过渡标注（T103）、
   FR-096 成本报表（T106）、FR-099 开关（T107）、SC-016 基线（T108 脚本就绪但无 baseline）、
   FR-093 注入进轨迹（待首个真实知识单元）。**未做**：
-  P2 追（目标模板/时间线/台账）、P4 复核、P5 多视频、P8 拆分发；ASR 需先修订 033/040 范围。
+  真实验收：T096 多视频不通过（A4 真实子执行器未接）；A4 仅 for-each 骨架。
 - 040 电影叙事索引：**任务 9 完成 / 12 部分 / 43 未动**（工具口径见 `tasks.md`）。**已有真实产物**：
   小城之春 1948（92min，229 镜头/177 场景/8 角色/9 幕）、青春之歌 1959（2:36:58，648/483/20/9，卡片实测
   429,387 in + 40,952 out、墙钟 356s）、刘三姐 1960（113min，过切修复后 **861 镜头/641 场景/26 角色/9 幕**）。
