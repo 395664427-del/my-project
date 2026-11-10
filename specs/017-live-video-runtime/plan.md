@@ -20,6 +20,17 @@ RTSP/HLS → 流监督（重连/时钟） → 包级环形缓冲（60s） → �
 不引入 proto/gRPC、Kafka/NATS、Qdrant、Vue3（理由见 `research.md` R1–R13）。
 交付形态为三个进程：`panoptes live`（新，边缘/集中双 profile）、`panoptes serve`（扩展）、`panoptes worker`（不动）。
 
+### 执行模型（2026-11-09 补充，详见 `revisions/2026-11-09-online-execution-and-vss-three-stage.md`）
+
+**在线不是"第二个引擎"，而是"同一测量层 + 不同外壳"**：`perception/*` + `signals/*` 是唯一测量实现，
+离线外壳（任务队列 → P0–P6 → 报告）与在线外壳（流调度 → 逐帧窗 → 事件状态机 → 告警）都调它。
+
+三段职责：**① 感知出候选**（只出候选，不出结论）→ **② 测量收口**（只出数值与几何有效性）→ **③ 语义复核**（VLM 异步，只出 031 的四值 + 原话）。
+**SLO-1（≤5s 首警）只覆盖 ①②；③ 走 SLO-2（≤60s）**，把复核塞进首警路径等于给自己定一个做不到的 SLO。
+背压策略是**降级 + 排队**（先降复核帧数 8→4→2，再跳过并标 `verification-failed(queue_overflow)`），
+**绝不阻塞、绝不丢候选**；所有跳过必须进 `verification_skipped_ratio`。
+本补充带来的 FR 是 spec §J 的 **FR-059–070**，SC 是 **SC-023–028**，表是 **V23 四表**（`live_candidates` / `live_verifications` / `live_alert_state` / `live_runtime_metrics`）。
+
 ---
 
 ## Technical Context
@@ -31,7 +42,7 @@ RTSP/HLS → 流监督（重连/时钟） → 包级环形缓冲（60s） → �
 - 复用：FastAPI / Pydantic v2 / OpenCV / NumPy / SQLite-PG / 既有 `llm/` 网关客户端
 - **禁止**：Ultralytics（AGPL）、BoxMOT（AGPL）、StrongSORT（GPL）、DINOv3（NOASSERTION）
 
-**Storage**: 关系库（SQLite 开发 / PG 生产）新增 V18–V19 表；证据片段与裁片走既有 `storage_objects`（本地或 S3）
+**Storage**: 关系库（SQLite 开发 / PG 生产）新增 **V18–V19** 表 + **V23** 运行侧四表（见 `revisions/2026-11-09-…` §F；**V20=029、V21=030、V22=032 已占用，不得复用**，台账见 `specs/_registry/README.md` §4.1）；证据片段与裁片走既有 `storage_objects`（本地或 S3）
 
 **Testing**: pytest（unit/integration/contract）；新增 `tests/unit/live/`、`tests/contract/test_live_api.py`、
 `tests/integration/test_live_e2e.py`（用 mediamtx + 本地循环推流，不需要真实相机）
@@ -128,13 +139,21 @@ src/panoptes/
 │   ├── cost.py                    # 成本台账（观测/片段/调用/token/耗时）
 │   ├── bus.py                     # 进程内队列（可选 Redis Streams）
 │   ├── doctor.py                  # 启动前置检查（源/磁盘/时钟/模型）
-│   └── daemon.py                  # `panoptes live` 入口、崩溃恢复、信号处理
+│   ├── daemon.py                  # `panoptes live` 入口、崩溃恢复、信号处理
+│   ├── config.py                  # LiveSettings（profile/ring/采样/冷却/队列/预算）（T004 补登记）
+│   ├── contracts.py               # Alert/Observation/Candidate/Verification 的 pydantic 模型（T024 补登记）
+│   ├── measure.py                 # **唯一测量层薄封装**：只调 perception/ + signals/，不复制公式（T117）
+│   ├── stages.py                  # 三段边界类型 Candidate/Measurement/Verification（T120）
+│   ├── candidates.py              # 候选落库，无结论字段（T125）
+│   ├── verifications.py           # 复核记录读写，verdict 只取 031 三值（T126）
+│   ├── verify_queue.py            # 有界复核队列 + 降级链 8→4→2→跳过（T127）
+│   └── metrics.py                 # 分钟粒度运行指标（T136）
 ├── models/
 │   ├── event_v5.py                # 新增：开放 event_type + primitives + coverage
 │   └── event.py                   # 既有 v3（只加 adapter，不改语义）
 ├── platform/
 │   ├── live_api.py                # 新增：/api/cameras、/api/live/*
-│   ├── migrations.py              # V18 / V19（加法）
+│   ├── migrations.py              # V18 / V19 / V23（加法）
 │   └── app.py                     # 挂载 live_api（少量改动）
 ├── perception/                    # 复用；仅新增 rfdetr 适配与 pose 实现
 │   ├── detector.py                # +RF-DETR（N/S/M/L，Apache-2.0）
@@ -202,7 +221,7 @@ scripts/
 |---|---|---|---|
 | **CT-1** ~~关闭~~ | 边缘使用判别式专用模型（检测/跟踪/姿态/嵌入），与**旧版** Principle III 冲突 | 毫秒级边缘检测与姿态，通用 VLM 做不到实时 | **已于 2026-11-01 由宪法 v1.2.0 解决**：Principle III 改为「测量层用判别式、语义层用通用模型」，不再需要偏离豁免；本行保留仅为追溯 |
 | **CT-2** | 新增常驻进程 `panoptes live`，不复用任务队列 | 任务队列是"一次性 + 租约 + 可重排"，流是"长生命周期 + 有状态" | 把流塞进任务队列会出现租约超时、重启丢状态、无法按相机查询 |
-| **CT-3** | 新增 V18–V19 表（cameras/tracklets/live_events/…） | 观测与事件必须有稳定实体与查询面 | 复用 `videos/tasks` 会让"一次分析"与"一路相机"语义混淆，且无法做相机级权限 |
+| **CT-3** | 新增 V18–V19 + V23 表（cameras/tracklets/live_events/… + live_candidates/live_verifications/live_alert_state/live_runtime_metrics） | 观测与事件必须有稳定实体与查询面 | 复用 `videos/tasks` 会让"一次分析"与"一路相机"语义混淆，且无法做相机级权限 |
 | **CT-4** | 前端新增 `duty.html` + `views/duty.js` + `duty.css`（而非并入既有页面） | 值班台是全新作业面（视频墙/告警队列/证据），塞进现有历史页会破坏其 IA | 直接改 `history.html` 会与「任务列表」语义冲突；新页面仍复用既有 shell 与 token，不是新主题 |
 
 ---
@@ -240,7 +259,7 @@ scripts/
 | Complexity Tracking · CT-1 | 活跃偏离 | ~~关闭~~（保留追溯） |
 | 相机健康态 | 6 态（含 `error`） | **7 态**（去 `error`，异常归 `offline` + reason） |
 | 状态机 | 一条链（suspected→confirmed→dispatched→resolved） | **两套正交 + `display_state` 24 格矩阵** |
-| DDL | V18/V19 基础表 | +6 张补口表（acl/审计/订阅/水位/保留 ×2） |
+| DDL | V18/V19 基础表 | +6 张补口表（acl/审计/订阅/水位/保留 ×2）+ **V23 四表**（候选/复核/告警/运行指标） |
 | 代码树 | `live/` 11 个模块 | +`states.py` / `acl.py` / `retention.py` / `doctor.py`；`scripts/` +3 |
 | Web 段 | "浅色控制台 + 深色舞台" | **全浅色 v2**（`harmony.css`） |
 

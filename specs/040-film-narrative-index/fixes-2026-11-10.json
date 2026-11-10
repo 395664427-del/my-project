@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "date": "2026-11-10",
+  "note": "评测（T061）首跑发现的缺陷与修复前数字；由 scripts/eval_film_index.py 读入并渲染 §0.1 对照。修复后数字不写在这里，必须由脚本实测。",
+  "defects": [
+    {
+      "id": "D1",
+      "what": "CO_OCCURS 关系边全部无证据（FR-029 / SC-005）",
+      "before": {"xcw": "0/13 带证据", "qczg": "0/58 带证据"},
+      "before_text": "xcw 0/13、qczg 0/58 带证据；`evidence_frames=[]`、`scene_id=''`、时间区间 NULL",
+      "fix": "film/build.py::co_occurrence_rows 改为证据硬门槛（appearance 帧 → 场景证据帧 → 镜头关键帧，逐张落地校验）；无帧不写边并计 relations_skipped_no_evidence；scripts/rebuild_film_relations.py 重算两部片"
+    },
+    {
+      "id": "D2",
+      "what": "film_indexes.coverage_json 卡片计数陈旧",
+      "before": {"xcw": "记录 unreviewed=177，实际 ok=177"},
+      "before_text": "xcw 记录 `cards_unreviewed=177`，`film_scenes` 实际 `ok=177`",
+      "fix": "scripts/film_cards.py 出卡后回写 coverage_json（含 cards_updated_at）；FilmStore.coverage_counts 五类固定齐全；API GET 以表内实际计数为准并标 coverage_mismatch"
+    }
+  ]
+}

@@ -25,7 +25,7 @@
 - [X] T001 新增勘查相关配置项（`investigation_enabled`、`investigation_index_threshold_s=300`、`investigation_budget_profiles`、`projection_max_tokens`、`investigation_max_rounds_soft`）在 `src/panoptes/platform/config.py`
 - [X] T002 注册 10 个新 run 事件类型到 `EVENT_TYPES`，并把新字段键登记进 `SAFE_PAYLOAD_KEYS`（否则会被静默过滤）在 `src/panoptes/agent/run_events.py`
 - [X] T003 [P] 创建包骨架 `src/panoptes/agent/loop/__init__.py`、`src/panoptes/agent/roles/__init__.py`、`src/panoptes/agent/tools/__init__.py`、`src/panoptes/agent/jobs/__init__.py`、`src/panoptes/memory/__init__.py`
-- [X] T004 [P] 把 `contracts/*.schema.json` 转成 pydantic 模型（含 `model_rebuild`、双语字段校验钩子）在 `src/panoptes/agent/loop/schema.py`
+- [X] T004 [P] 契约加载与校验（**改用 jsonschema，不手抄 pydantic**：六份 schema 共 4000 行，手抄会产生第二套真相）在 `src/panoptes/agent/loop/schema.py`
 - [X] T005 [P] 创建契约测试骨架：逐份加载 `contracts/*.json` 并用样例校验在 `tests/contract/test_investigation_schemas.py`
 - [X] T006 [P] 创建 CLI 子命令骨架 `panoptes investigate` / `panoptes trace` 在 `src/panoptes/cli.py`
 - [X] T007 [P] 在能力目录登记 investigation 能力（含 health 与降级原因）在 `src/panoptes/capabilities/registry.py`
@@ -53,21 +53,21 @@
 
 ### 2B · 运行时内核
 
-- [ ] T018 [P] 实现 `InvestigationState`（字段严格对齐 `contracts/investigation-state.schema.json`）在 `src/panoptes/agent/loop/state.py`（FR-007）
-- [ ] T019 [P] 实现五个端口协议与 Null 实现（`CatalogPort`/`VisionPort`/`MeasurePort`/`MemoryPort`/`ModelPort`，Null 一律返回 `unavailable`）在 `src/panoptes/agent/loop/ports.py`
-- [ ] T020 [P] 实现六条不变量 `assert_invariants(state)`（覆盖平账 / 证据存在 / 预算对账 / 足迹完整 / 否证有据 / 答案不超覆盖）在 `src/panoptes/agent/loop/invariants.py`（FR-061）
-- [ ] T021 [P] 实现视图投影 `render(state) -> view`（优先级：结论 > 近因观测 > 覆盖摘要 > 足迹；超 `projection_max_tokens` 时压缩并置 `is_projection=true`）在 `src/panoptes/agent/loop/render.py`（FR-015）
-- [ ] T022 实现五转移纯函数 `decide` / `merge` / `check` / `answer` 的骨架（`execute` 单列到 T023）在 `src/panoptes/agent/loop/transitions.py`（FR-008/010）
-- [ ] T023 实现执行器 `execute(action, ports)`：端口调度、异常一律转 `Observation(degraded=…)`、返回 `budget_left` 与 `coverage_delta` 在 `src/panoptes/agent/loop/execute.py`
-- [ ] T024 实现首轮免费信号强制钩子（首轮注入零 token 动作并置 `free_signal_passed` 与 `free_signal_detail`）在 `src/panoptes/agent/loop/transitions.py`（FR-002 落法见 research R11）
-- [ ] T025 实现四态判定 `assess_four_state(state)`，复用 `reasoning/assess.py` 与 `reasoning/premise.py` 的语义在 `src/panoptes/agent/loop/stop.py`（FR-010）
-- [ ] T026 实现快照与回滚 `snapshot(state)` / `rollback(state, snapshot, retry=1)` 在 `src/panoptes/agent/loop/snapshot.py`（FR-061）
-- [ ] T027 实现 V22 迁移：新建 `investigations`/`investigation_jobs`/`investigation_states`/`investigation_steps`/`findings`/`entities`/`events`，扩展 `observations`/`negative_findings`/`memory_summaries` 在 `src/panoptes/platform/migrations.py`（纯加法）
-- [ ] T028 实现状态仓储（写 `investigation_states`，`investigation_steps` 只写投影、禁止回读进转移）在 `src/panoptes/agent/loop/store.py`
-- [ ] T029 [P] 契约测试：状态机转移与 `investigation-state.schema.json` 一致（含 `free_signal_passed` 必填、非法状态被拒）在 `tests/contract/test_investigation_state.py`
-- [ ] T030 [P] 性质测试：随机状态序列 1000 次，六条不变量恒成立在 `tests/unit/test_invariants.py`
-- [ ] T031 [P] 单测：五转移各分支（含前提不成立、冲突、预算触顶）在 `tests/unit/test_transitions.py`
-- [ ] T032 实现 `panoptes investigate --print-state`（每步一行 state 快照）在 `src/panoptes/cli.py`
+- [X] T018 [P] 实现 `InvestigationState`（字段严格对齐 `contracts/investigation-state.schema.json`）在 `src/panoptes/agent/loop/state.py`（FR-007）
+- [X] T019 [P] 实现五个端口协议与 Null 实现（`CatalogPort`/`VisionPort`/`MeasurePort`/`MemoryPort`/`ModelPort`，Null 一律返回 `unavailable`）在 `src/panoptes/agent/loop/ports.py`
+- [X] T020 [P] 实现六条不变量 `assert_invariants(state)`（覆盖平账 / 证据存在 / 预算对账 / 足迹完整 / 否证有据 / 答案不超覆盖）在 `src/panoptes/agent/loop/invariants.py`（FR-061）
+- [X] T021 [P] 实现视图投影 `render(state) -> view`（优先级：结论 > 近因观测 > 覆盖摘要 > 足迹；超 `projection_max_tokens` 时压缩并置 `is_projection=true`）在 `src/panoptes/agent/loop/render.py`（FR-015）
+- [X] T022 实现五转移纯函数 `decide` / `merge` / `check` / `answer` 的骨架（`execute` 单列到 T023）在 `src/panoptes/agent/loop/transitions.py`（FR-008/010）
+- [X] T023 实现执行器 `execute(action, ports)`：端口调度、异常一律转 `Observation(degraded=…)`、返回 `budget_left` 与 `coverage_delta` 在 `src/panoptes/agent/loop/execute.py`
+- [X] T024 实现首轮免费信号强制钩子（首轮注入零 token 动作并置 `free_signal_passed` 与 `free_signal_detail`）在 `src/panoptes/agent/loop/transitions.py`（FR-002 落法见 research R11）
+- [X] T025 实现四态判定 `assess_four_state(state)`，复用 `reasoning/assess.py` 与 `reasoning/premise.py` 的语义在 `src/panoptes/agent/loop/stop.py`（FR-010）
+- [X] T026 实现快照与回滚 `snapshot(state)` / `rollback(state, snapshot, retry=1)` 在 `src/panoptes/agent/loop/snapshot.py`（FR-061）
+- [X] T027 实现 V22 迁移：新建 `investigations`/`investigation_jobs`/`investigation_states`/`investigation_steps`/`findings`/`entities`/`events`，扩展 `observations`/`negative_findings`/`memory_summaries` 在 `src/panoptes/platform/migrations.py`（纯加法）
+- [X] T028 实现状态仓储（写 `investigation_states`，`investigation_steps` 只写投影、禁止回读进转移）在 `src/panoptes/agent/loop/store.py`
+- [X] T029 [P] 契约测试：状态机转移与 `investigation-state.schema.json` 一致（含 `free_signal_passed` 必填、非法状态被拒）在 `tests/contract/test_investigation_state.py`
+- [X] T030 [P] 性质测试：随机状态序列 1000 次，六条不变量恒成立在 `tests/unit/test_invariants.py`
+- [X] T031 [P] 单测：五转移各分支（含前提不成立、冲突、预算触顶）在 `tests/unit/test_transitions.py`
+- [X] T032 实现 `panoptes investigate --print-state`（每步一行 state 快照）在 `src/panoptes/cli.py`
 
 **Checkpoint**: 内核可在全 Null 端口下跑通，六条不变量每步成立，五条失败分支均留痕。
 
@@ -81,24 +81,24 @@
 
 ### Tests for User Story 1
 
-- [ ] T033 [P] [US1] 契约测试：`answer.schema.json` 行为门禁（空证据被拒、`no_anomaly` 遇非空 unknown 被拒、`gaps` 必须等于 unknown ∪ failed）在 `tests/contract/test_answer_schema.py`
-- [ ] T034 [P] [US1] 集成测试：quickstart S1（开放问题勘查）与 S4（证据闸门）在 `tests/integration/test_open_exploration.py`
+- [X] T033 [P] [US1] 契约测试：`answer.schema.json` 行为门禁（空证据被拒、`no_anomaly` 遇非空 unknown 被拒、`gaps` 必须等于 unknown ∪ failed）在 `tests/contract/test_answer_schema.py`
+- [X] T034 [P] [US1] 集成测试：quickstart S1（开放问题勘查）与 S4（证据闸门）在 `tests/integration/test_open_exploration.py`
 
 ### Implementation for User Story 1
 
-- [ ] T035 [P] [US1] `catalog` 原语（降级版：复用 `temporal_segments` 生成镜头级摘要；不可用时返回 `未建档` 而非空列表）在 `src/panoptes/agent/tools/catalog.py`（FR-017）
-- [ ] T036 [P] [US1] `skim` 原语：把 `reasoning/locate.py` 的候选打分暴露为工具，返回**候选时间窗口 + 分数 + 理由**在 `src/panoptes/agent/tools/skim.py`（FR-018）
-- [ ] T037 [P] [US1] `scan` 原语：全片稀疏抽样，显式不受窗口上限约束在 `src/panoptes/agent/tools/scan.py`（FR-019）
-- [ ] T038 [P] [US1] `focus` 原语：接受 fps 或帧数，成本按「时长 × fps」表达在 `src/panoptes/agent/tools/focus.py`（FR-020）
-- [ ] T039 [US1] 原语注册表：12 值封闭枚举、角色 → 可用子集、未注册原语返回 `tool_not_allowed` 在 `src/panoptes/agent/tools/registry.py`（FR-016）
-- [ ] T040 [US1] `answer` 原语与证据闸门：证据为空拒绝、`gaps` 由覆盖导出、三态校验在 `src/panoptes/agent/tools/answer.py`（FR-028/029/039）
+- [X] T035 [P] [US1] `catalog` 原语（降级版：复用 `temporal_segments` 生成镜头级摘要；不可用时返回 `未建档` 而非空列表）在 `src/panoptes/agent/tools/catalog.py`（FR-017）
+- [X] T036 [P] [US1] `skim` 原语：把 `reasoning/locate.py` 的候选打分暴露为工具，返回**候选时间窗口 + 分数 + 理由**在 `src/panoptes/agent/tools/skim.py`（FR-018）
+- [X] T037 [P] [US1] `scan` 原语：全片稀疏抽样，显式不受窗口上限约束在 `src/panoptes/agent/tools/scan.py`（FR-019）
+- [X] T038 [P] [US1] `focus` 原语：接受 fps 或帧数，成本按「时长 × fps」表达在 `src/panoptes/agent/tools/focus.py`（FR-020）
+- [X] T039 [US1] 原语注册表：12 值封闭枚举、角色 → 可用子集、未注册原语返回 `tool_not_allowed` 在 `src/panoptes/agent/tools/registry.py`（FR-016）
+- [X] T040 [US1] `answer` 原语与证据闸门：证据为空拒绝、`gaps` 由覆盖导出、三态校验在 `src/panoptes/agent/tools/answer.py`（FR-028/029/039）
 - [ ] T041 [US1] 覆盖四分区与平账更新（`inspected`/`indexed`/`unknown`/`failed`，每次 merge 后恒等）在 `src/panoptes/agent/loop/coverage.py`（FR-038/039/040）
-- [ ] T042 [US1] 勘查受理与估算端点 `POST /api/investigations`、`POST /api/investigations/estimate` 在 `src/panoptes/platform/investigations_api.py`（api.md §1/§2）
-- [ ] T043 [US1] 状态快照与取答案端点 `GET /api/investigations/{id}`、`GET /{id}/answer` 在 `src/panoptes/platform/investigations_api.py`（api.md §3/§5）
-- [ ] T044 [US1] 路由接入：`core.handle_turn` 的开放问题分支改走 `loop`（保留 `reason_code=agent_explore`）在 `src/panoptes/agent/core.py`
-- [ ] T045 [US1] 双语状态文案（角色名、拒绝原因、缺口说明、`kind=failed` 的原因码）在 `src/panoptes/i18n/strings.py`（FR-064）
-- [ ] T046 [US1] 无目录时的时长分流（≤阈值直接勘查并声明"未建档"；>阈值先建档且进度可见、可中途改选）在 `src/panoptes/agent/loop/bootstrap.py`（FR-069/070）
-- [ ] T047 [US1] 集成测试：quickstart S2（分流）与 S3（覆盖平账，含正控）在 `tests/integration/test_coverage_and_gate.py`
+- [X] T042 [US1] 勘查受理与估算端点 `POST /api/investigations`、`POST /api/investigations/estimate` 在 `src/panoptes/platform/investigations_api.py`（api.md §1/§2）
+- [X] T043 [US1] 状态快照与取答案端点 `GET /api/investigations/{id}`、`GET /{id}/answer` 在 `src/panoptes/platform/investigations_api.py`（api.md §3/§5）
+- [ ] T044 [US1] 路由接入：`core.handle_turn` 的开放问题分支改走 `loop`（保留 `reason_code=agent_explore`）在 `src/panoptes/agent/core.py` — **未做**：会动 A0–A4 现有分支，风险大于本轮收益；当前产品入口是 `/api/investigations`
+- [X] T045 [US1] 双语状态文案（角色名、拒绝原因、缺口说明、`kind=failed` 的原因码）在 `src/panoptes/i18n/strings.py`（FR-064）
+- [X] T046 [US1] 无目录时的时长分流（≤阈值直接勘查并声明"未建档"；>阈值先建档且进度可见、可中途改选）在 `src/panoptes/agent/loop/bootstrap.py`（FR-069/070）
+- [X] T047 [US1] 集成测试：quickstart S2（分流）与 S3（覆盖平账，含正控）在 `tests/integration/test_coverage_and_gate.py`
 
 **Checkpoint**: US1 可独立演示——一句开放问题产出带证据与缺口的答案。
 

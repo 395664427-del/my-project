@@ -310,6 +310,30 @@
 - **FR-057**: 依赖与模型 MUST 通过许可白名单审计（Apache-2.0/MIT/BSD/ISC/MPL-2.0）；AGPL/GPL/CC-BY-NC MUST NOT 进入运行时。
 - **FR-058**: 系统 MUST 支持按租户配置数据保留期（观测/片段/审计），并支持"立即删除某相机全部数据"。
 
+#### J. 执行模型、三段职责与背压（2026-11-09 补充）
+
+> 来源与理由见 [revisions/2026-11-09-online-execution-and-vss-three-stage.md](./revisions/2026-11-09-online-execution-and-vss-three-stage.md) §A–§J。
+> 本节**不改** SLO-1 / SLO-2 的数值，也不改 `evidence_state`、`lifecycle`、`display_state`、相机健康 7 值的取值集合；
+> 它补的是"同一份测量怎么被两种外壳共用、三段各自允许说什么、慢下来时怎么退化"。
+
+- **FR-059**: 同一测量量（间隙、停留、速度、面积、轨迹一致性）在离线链路与在线链路上 MUST 调用**同一实现**；MUST NOT 为在线另写一份几何/间隙/停留计算。验收：同一片段走两条链路，测量值差异为 0（允许浮点末位）。
+- **FR-060**: 语义复核 MUST 复用 **031** 的裁决契约（三态、判据、失败原因分类）；MUST NOT 另造第四套三态词。
+  **两套词表分工（2026-11-09 交叉核对后固定）**：
+  - `live_verifications.verdict`（裁决结果）MUST ⊆ 031 的 `{confirmed, rejected, unreviewed}`，枚举只允许从 `src/panoptes/agent/verdict.py` 取；
+  - `live_events.evidence_state`（对外证据状态）MUST ⊆ `{suspected, confirmed, refuted, verification-failed}`，它是**由 verdict + 失败原因派生**的对外状态，不是第二套裁决词；
+  - 派生映射（唯一合法方向，MUST 可测）：`confirmed→confirmed`；`rejected→refuted`；`unreviewed` 且无失败原因→`suspected`；`unreviewed` 且有 `reason`→`verification-failed`。
+  `suspected` **不得**出现在 `verdict` 列里（031 没有这个裁决值），`verdict` 也**不得**写 `refuted`。
+- **FR-061**: 复核 MUST 走**有界队列 + 降级**：队列满时先降复核精度（帧数 8→4→2），再跳过复核并标 `verification-failed(reason=queue_overflow)`；MUST NOT 阻塞告警落库/推送，MUST NOT 丢弃候选。
+- **FR-062**: 冷却期内若事件**升级**（例如"滞留"升级为"倒地"），系统 MUST 新开告警；MUST NOT 被冷却窗吞掉。
+- **FR-063**: 三段职责 MUST 分离：段①（感知）只出候选与置信，MUST NOT 输出语义结论（如"发生了事故"）；段②（测量）只出数值与几何有效性；语义定性只允许来自段③。
+- **FR-064**: SLO-1（首警 p95 ≤5 s）MUST 只覆盖段①②；段③（VLM 复核）MUST 异步执行，MUST NOT 出现在告警落库/推送路径上。
+- **FR-065**: 前因回捞的片段起始 MUST ≤ 触发时刻 −10 s（允许因 GOP 对齐更早），MUST NOT 晚于；额外获得的时长 MUST 记入事件。
+- **FR-066**: 冷却窗 MUST 可配置，且每次命中 MUST 落库（`cooldown_hit`）；"为什么没报警" MUST 可回答。
+- **FR-067**: 候选与告警 MUST 分表存储：候选是机器观测产物、告警是人处理对象；候选 MUST 在 SLO-1 内独立落库，MUST NOT 等复核结果。
+- **FR-068**: 运行指标 MUST 以分钟粒度落库（帧数/丢帧/丢帧比、候选数、复核尝试/跳过/跳过比、队列深度 p95、解码延迟 p95），并 MUST 足以算出 FA/24h、复核率、丢帧率。
+- **FR-069**: 任何"24 小时"量级指标若来自回放折算，MUST 显式标注"回放折算，非真实 24 小时运行"，并携带 `basis=replay|live`；MUST NOT 把折算值写成实测运行值。
+- **FR-070**: 在 FR-037（主动丢帧 + `frame_drop_ratio`）之上，MUST 额外记录**复核跳过比** `verification_skipped_ratio` 并进日报；MUST NOT 用"跳过复核"掩盖"没看"。**去重说明**：本条的丢帧部分不重复定义，以 FR-037 为准。
+
 ### Key Entities
 
 - **Site（站点）**：`id, tenant_id, name, timezone, geo`。一个站点包含多路相机。
@@ -323,6 +347,10 @@
 - **EvidenceClip（证据片段）**：`event_id, uri, sha256, t_start, t_end, fps, codec, transcode(bool)`。
 - **WatchRule（常驻规则）**：`camera_id, primitive_ids[], params, threshold_profile, enabled, version`。
 - **CostLedger（成本台账）**：`day, camera_id, observation_bytes, clip_bytes, vlm_calls, tokens_in, tokens_out`。
+- **Candidate（候选，段①②产物）**：`candidate_id, camera_id, t_s, type, zone_id, source∈free_signal|detector|rule, measurement{...}, measurement_valid`。**无结论字段**（FR-063）。
+- **Verification（复核，段③产物）**：`verification_id, candidate_id, verdict∈confirmed|rejected|unreviewed`（**031 的三值，不含 `suspected`**）, reason, model_quote, frames[], evidence_ids[], latency_ms, prompt_version`（复用 031，FR-060）。
+- **LiveAlert（在线告警，对外唯一对象；表 `live_alert_state`，**不叫** `live_alerts`——平台已有独立的 `alerts` 表）**：`alert_id, camera_id, type, zone_id, first_t, last_t, cooldown_hit, escalation_count, evidence_state, lifecycle, display_state`（FR-067）。
+- **RuntimeMetric（分钟粒度运行指标）**：`camera_id, minute, frames_seen, frames_dropped, frame_drop_ratio, candidates, verifications_attempted, verifications_skipped, verification_skipped_ratio, queue_depth_p95, decode_latency_ms_p95`（FR-068）。
 
 ---
 
@@ -352,6 +380,17 @@
 - **SC-020**: 部署自检命令能在 **30 s** 内对"源可达/权限/磁盘/时钟/模型"给出可读结论，且结论与实际一致（人为制造 4 类故障各验证一次）。
 - **SC-021**: 首批 3 个场景（区域闯入/逆行/滞留）在自有测试集上能给出 **FA/24h/路** 与覆盖率的数字（不要求达标，要求**可测**且口径固定）。
 - **SC-022**: 系统在 VLM 网关完全不可用时仍能产出"规则判定 + 未复核"事件，业务不中断；标成"无异常"的案例为 **0**。
+
+#### 执行模型与三段（2026-11-09 补充，全部 `provisional`）
+
+- **SC-023**: 同一片段分别走离线与在线链路，**测量值差异为 0**（浮点末位容差）；任一差异非零即失败。
+> **"候选"的构成单元（SC-024 的可测前提，2026-11-09 补口）**：一个候选 = 一次"规则命中 × 主体 × 时间窗"的产物，去重键 `(camera_id, subject_key, event_type, window_start)`；同一主体在同一窗口内重复命中只算一个候选。
+
+- **SC-024**: VLM 全下线 **10 分钟**期间，候选 **100%** 落库且 **100%** 标 `verification-failed`；漏告警数为 **0**。
+- **SC-025**: 冷却期内发生的**升级**事件 **100%** 新开告警；被冷却吞掉的升级数为 **0**。
+- **SC-026**: 前因回捞片段起始 **≤ 触发点 −10 s**（可更早）；晚于触发点 −10 s 的案例数为 **0**。
+- **SC-027**: 四张运行表在 24 h **回放**后能算出 FA/24h、复核率、丢帧率、复核跳过率，且与手工核对误差 **≤10%**。
+- **SC-028**: 两套词表都不得越界——`verdict` 取值集合 ⊆ `{confirmed, rejected, unreviewed}`（031 三值），`evidence_state` 取值集合 ⊆ `{suspected, confirmed, refuted, verification-failed}` 且每个值都能由 FR-060 的映射从 verdict 派生；两列互相串词（`verdict` 出现 `suspected`/`refuted`，或 `evidence_state` 出现 `rejected`/`unreviewed`）即失败。
 
 ---
 

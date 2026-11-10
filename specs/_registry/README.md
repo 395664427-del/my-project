@@ -1,0 +1,155 @@
+# 规格编号与术语注册表（Spec Registry）
+
+> **唯一分配处。** 本文件是编号与术语的**规范来源**：新 spec 必须先在此登记再创建目录；
+> 未登记的编号不得使用；`docs/` 下的蓝图/方案文档若出现 `NNN` 引用，**不具约束力**，与本表冲突时以本表为准。
+> 建立动机：2026-11-09 系统评审（`docs/upgrade-v2/SDD-SYSTEMIC-REVIEW-2026-11-09.md` S-01/A-01）发现
+> 同一组 `032–039` 在三处含义不同（蓝图 / 运行时模型 / 实际目录），且 `docs/` 不在 SDD 治理范围内，冲突不会被任何门禁拦下。
+
+## 1. 编号登记（以目录存在为准）
+
+| # | 目录 | 主题 | 状态 |
+|---|---|---|---|
+| 001 | `pipeline-engine` | 深度分析引擎（P0–P6 管线） | 已实现 |
+| 002 | `agent-runtime` | Agent 运行时（部分实现） | 部分实现 |
+| 003 | `platform-backend` | 平台后端与 API 网关 | 已实现 |
+| 004 | `retrieval` | 跨模态检索子系统 | 已实现 |
+| 005 | `command-center` | 视觉分析指挥中心前台 | 已实现 |
+| 006 | `eval-and-scenario-packs` | 评测回归体系与场景包扩展 | **未实现**（宪法 VI 的死条款来源） |
+| 007 | `accounts-and-model-profiles` | 账号、模型档案与用量台账 | 已实现 |
+| 008 | `traffic-accident-quality` | 交通事故端到端识别质量 | 已实现（单段定性） |
+| 009 | `recall-analysis` | 召回式识别与自主检索工作台 | 已实现 |
+| 010 | `retrieval-space-view` | 检索空间视图 | 已实现 |
+| 011 | `agentic-video-platform` | 统一入口与 Agent 编排（A0–A4） | 137/137 任务完成 |
+| 012 | `video-deep-reasoning` | 视频深度推理（控制器 + 三元组） | 代码完成、真实评测未跑 |
+| 013 | `vehicle-stop-statistics` | 交通流统计场景包 | 产品链路落地、GT 待标 |
+| 014 | `zone-intrusion` | 区域闯入监测场景包 | 产品链路落地、GT 待标 |
+| 015 | `skill-pack-studio` | 技能包 Studio | **仅 spec**（无 plan/tasks，未实现） |
+| 016 | `video-agent-superpod` | 视频/大图并行分析 | 代码完成、真实评测部分 |
+| 017 | `live-video-runtime` | 在线视频运行时 | 设计完成、代码未动；**2026-11-09 补执行模型与 VSS 三段**（见 `revisions/2026-11-09-online-execution-and-vss-three-stage.md`：新增 FR-059～070 / SC-023～028 / 四张在线表） |
+| 021 | `observe-roi-focus` | 观察层 ROI 精看 | 已实现 |
+| 022 | `eyes-tools` | 取证工具环 | 已实现 |
+| 023 | `flow-canvas` | 技能包流程画布 | 已实现（无 plan.md） |
+| 024 | `unified-react-loop` | 统一 ReAct 取证环 | 已实现（A2 场景） |
+| 025 | `unified-entry-eval` | 统一入口与取证评测 | 已实现（窗口级 GT） |
+| 026 | `scene-executable-plan` | 场景贯通与可执行计划 | 已实现 |
+| 027 | `p2-readonly-tools` | P2 只读取证工具 | 已实现 |
+| 028 | `open-exploration` | 开放问题自主探索 | 已实现 |
+| 029 | `extension-contract` | 统一扩展契约与能力目录 | 契约落地、端到端未跑 |
+| 030 | `scenario-playbook` | 场景 Playbook 与动态工作流 | 部分实现 |
+| 031 | `adjudication-contract` | 裁决契约（三态 / 判据 / 分档） | 契约落地、准确率未验证 |
+| 032 | `analyst-agent-core` | 勘查员内核（`InvestigationState` + 五转移） | 45/106 任务 |
+| 033 | `agent-capability-system` | 能力系统（DI 判据 + 跨时五对象） | 规格完成（v3） |
+
+## 2. 作废与空缺
+
+| 编号 | 处理 |
+|---|---|
+| **018 / 019 / 020** | **不存在**。017 曾把三者列为「前置」（事件 v5 字段、评测口径）→ 视为**未立项**，017 的前置条件改为「本 spec 自带最小口径」。 |
+| **034 – 039** | **一律作废**（历史预留，曾同时被定义为「报告版式」「勘查循环」「身份层」「原语矩阵」「记忆引擎」「评测 v4」）。任何现有文档对这些编号的引用均无效。 |
+| **040 起** | 按登记先后分配；未登记不得使用。规则：先在本表登记（写入主题）→ 再建目录；一次只登记一个；同一编号不得承载两个主题。 |
+
+### 已登记的 040+ 
+
+| # | 目录 | 主题 | 状态 |
+|---|---|---|---|
+| **040** | `film-narrative-index` | 电影叙事索引：镜头→场景→幕 + 角色簇/泳道 + 关系图 + build-query 双形态 | **规格完成**（45 FR / 15 SC + design） |
+| 041 | （待建）`run-trace-single-source` | 单一追加式 TraceEvent 账本（对应宪法 XII） | 预留，未启动 |
+| **042** | `eval-external-anchor` | 外部锚点评测（TempCompass 冲突视频 + 单帧基线对照） | **规格完成**（spec/design/checklist） |
+
+> **为什么不再"预留"**：预留是这次冲突的根因。未落目录的编号不进本表，最多在需求池里写成文字标题。
+
+## 3. 术语注册表（规范来源 / 允许别名 / 禁止的第二套）
+
+| 概念 | 规范取值 | 规范来源 | 允许别名 | 禁止 |
+|---|---|---|---|---|
+| 结论三态 | `confirmed` / `suspected` / `unreviewed` | 032 | 已确认 / 疑似 / 未复核 | 第四条状态 |
+| 复核裁决 | `supported` / `unsupported` / `undecidable` | 033 | 支持 / 不支持 / 无法判定 | `unreviewed`（那是结论态，不是裁决态） |
+| 场景包裁决（031） | `confirmed` / `rejected` / `unreviewed` | 031 | 确认 / 否决 / 未复核 | 与复核裁决混用 |
+| 卡片处理状态（040） | `ok` / `parse_failed` / `unreviewed` / `low_evidence` / `degraded_skipped` | 040 spec FR-023 / plan | 有卡 / 解析失败 / 两次重试仍失败 / 证据不足 / 预算降级跳过 | 把这五值当**结论三态**用；`unreviewed` 在这里是"卡片处理"义（=两次解析失败），与结论态的"未复核"不是一回事 |
+| 在线证据状态（017） | `suspected` / `confirmed` / `refuted` / `verification-failed` | 017 spec FR-060 | 疑似 / 已确认 / 已否决 / 复核失败 | 把它当**裁决**词用；`verdict` 列只准 031 三值 |
+| 017→031 派生映射 | `confirmed→confirmed`；`rejected→refuted`；`unreviewed` 无原因→`suspected`；`unreviewed` 有 `reason`→`verification-failed` | 017 spec FR-060 / SC-028 | — | 反向派生（用 evidence_state 反推 verdict）；`verdict` 里出现 `suspected`/`refuted` |
+| 覆盖分区（秒级） | 四分区：已细看 / 仅索引 / 未看 / 取证失败 | 032 | — | 三分区、五分区 |
+| 覆盖分区（033 扩） | 六分区：视觉细看 / 已测量 / 仅索引 / 抽样 / 未看 / 取证失败 | 033 | — | 再拆第七类；把抽样并入细看 |
+| 原语数量 | **13**（12 既有 + `trace` 复合） | 032 修订记录（2026-11-09） | — | 说"12"却用 13；新增第 14 个而不登记 |
+| 指纹项 | **七项**：内容哈希 / 时间基准 / 索引 / 判据 / 模型档位 / 工具版本 / 提示词版本 | 033 | — | 六项（漏提示词）或八项 |
+| 合并态 | `agree` / `conflict` / `insufficient_evidence` | 033 | 一致 / 冲突 / 缺证据 | `denied`（claim 词，不得用于合并） |
+| 证据等级 | 视觉细看（≥0.5 fps）/ 已测量（≥2 fps）/ 抽样 | 033 | — | "看过"这类无等级的词 |
+| 否定措辞 | 视觉未见异常 / 测量未见异常 / 抽样未发现 | 033 | — | 抽样段说"没有" |
+
+**冲突处理**：本表与任何 spec 冲突时，以本表为准并开修订记录；本表本身变更需在此留一行变更日志。
+
+## 4. 技术债登记（被评审指出、尚未修复）
+
+| # | 债 | 证据 | 影响 | 处置 |
+|---|---|---|---|---|
+| D-1 | 引用"可访问率"是硬编码 `True` | `agent/reasoning/citations.py:17` | `citation_rate` 同义反复，评测失真 | 改真解析（`store.validate_citations` + 时间区间判定） |
+| D-2 | 032 无 `revisions/`，而 033 FR-111 要求先修订 | `specs/032-analyst-agent-core/`（无该目录） | 033 被自己锁住 | **已补**：`revisions/2026-11-09-primitive-13-and-claim-triplet.md` |
+| D-3 | 一张表承载四套运行记录；`run_record.steps` 由调用方传入 | `agent/run_record.py:46`；评审 D-06 | 前端可能展示"计划"而非"做过什么" | 待立项：单一追加式 `TraceEvent` 账本 |
+| D-4 | 力场：`scan` 把整段记为已看 | `agent/tools/_pixels.py:97-101` | 长视频"合法地说没有" | 033 FR-102–107 已定义，待实现 |
+| D-5 | **许可红线**：EGAgent（CC-BY-NC 4.0）、StoryTeller（CC BY-NC-SA 4.0）、VideoDeepResearch（未声明）**代码不得进商用产品** | `docs/upgrade-v2/BENCHMARK-LANDSCAPE.md` §3.2 | 直接复制会带来许可风险 | 只允许"读源码→按本仓规范重写"并在 PR 注明参考；代码/权重不入库 |
+| D-8 | **所有准确率数字都来自自产 GT**：`dr_v1` 60 题 56 题期望拒答；`citation_rate` 的 `accessible` 硬编码 `True`；窗口级 GT 的 gold 取自平台报告 | `eval/dr_v1.yaml`、`agent/reasoning/citations.py:17`、`specs/025/gt.json` | 改进无法证伪；对外无法举证 | 042 装外部锚点（TempCompass，已核实可下载）；citation 改真解析属 M-4 |
+| D-7 | 许可分级待落代码：白名单需覆盖 CC-BY-NC / 无声明 / MIT / Apache-2.0 四类 | `docs/architecture.md:200`（`perception/manifest.py` 白名单） | 外部模型/仓库引入时无统一判定 | 按 `BENCHMARK-LANDSCAPE.md` §8.5 的分级表补 `license_blocked` 规则 |
+| D-6 | 电影场景缺音频通道 | 033 `search_speech` = missing | 叙事质量天花板 | 需 ASR 权重或 srt；首版产物必须声明"无音频通道" |
+| D-9 | **`evidence_rate` 是同义反复**：`transitions.answer()` 强制 claim 必带 evidence，无 error 时该值恒为 100% | `src/panoptes/agent/loop/transitions.py:254`（`evidence_required` 闸门，无证据直接 `ValueError`；**不是** `agent/reasoning/transitions.py`，那个路径不存在） | 它测的是"运行有没有崩"，不是证据质量；与 D-1/D-8 同类 | 042 报告中降级为"回答契约的强制属性"并加脚注，不得当准确率指标；真指标待补（独立人工标注 or 外部锚点分维度） |
+
+> 本表只在"有证据 + 有处置"时登记；口头风险不进表。
+
+## 4.1 迁移版本台账（`src/panoptes/platform/migrations.py` 的 `_record` 为唯一事实源）
+
+> **为什么单独登记**：2026-11-09 写 017 的 V20 四表时，V20 早已被 029 的 `pack_installations` 占用；
+> 同时 040 的 plan 写了 V23。两处都会在实现时撞车并产生"要么改号、要么改别人的迁移"的局面。
+> **规则：写 plan/tasks 前先查本表；号段一旦分配，不得复用。**
+
+| 版本 | 内容 | 归属 |
+|---|---|---|
+| 1–9 | baseline → storage/leases → agent runs → retrieval → space → agent core → alert feedback → camera meta → edge conflicts | 001–011 |
+| 10–12 | 扩展登记 → 边缘离线补传 → 包灰度 | 003/011 |
+| 13 | `temporal_segments` / `memory_summaries` / `negative_findings` | 012 |
+| 14 | 可恢复推理事件 / 答复快照 / 制品 / 反馈 | 012 |
+| 15 | 区域入侵：区域预设 + 任务参数 | 014 |
+| 16 | superpod：run 索引 / worker 登记 / 基线 | 016 |
+| 17 | 图像分析：`media_kind` + 栅格元数据 | 016 |
+| **18–19** | **未占用**（曾为 017 预留，实际未落地） | — |
+| 20 | `pack_installations` + `extension.superseded_by` | 029 |
+| 21 | playbook：版本/live/harness/数据集/评测/审计 + `recipe_runs` 增列 | 030 |
+| 22 | 调查环：7 表 + `observations.thought/action/superseded_by` | 032 |
+| **23** | **已分配未实现**：`live_candidates` / `live_verifications` / **`live_alert_state`** / `live_runtime_metrics` | **017** |
+| **24** | **已实现（2026-11-10）**：`film_shots` / `film_scenes` / `film_characters` / `film_appearances` / `entity_relations` / `film_indexes` + 8 索引 | **040** |
+
+- 下一个可用号：**V25**。
+- 042 明确**不建表、不迁移**（`run_once(db=None)`），不占号段。
+- **2026-11-10 起，版本号之间不再有隐性顺序依赖**：迁移守卫从 `_version(db) < N`
+  （`MAX(version)` 水位线）改为 `_needs(db, N)`（该 version 行是否存在）。
+  原因：本仓是"规格先占号、后实现"，谁先 ship 谁把水位顶高，后写的低号块就永不执行，
+  表现为"库显示已是最新、表却不存在"。改后晚到的 V23 会照常补跑。
+  见 `tests/unit/test_migrations_version_ledger.py`。**这条也意味着：占号不必按实现顺序，
+  但 `_record` 的号段仍不得复用。**
+
+## 5. 变更日志
+
+| 日期 | 变更 |
+|---|---|
+| 2026-11-09 | 初版：登记 001–033；宣布 018–020 未立项、034–039 作废；建立术语表与技术债表；补 032 修订记录 |
+| 2026-11-10 | **迁移守卫语义修复**：20 个块由 `_version(db) < N` 改为 `_needs(db, N)`，消除"先 ship 高号 → 低号永不执行"的静默缺表风险；新增 `tests/unit/test_migrations_version_ledger.py`（4 条）。<br>**040 Setup 落地**：T001（平台级开关 `film_enabled` / `film_budget_calls` / `film_budget_wall_min` + 领域阈值禁入断言）、T003（`scenario/packs/film_index.py` 唯一阈值源、`scenario/schema.py` 增 `FilmIndexSpec` 与 film 模式校验、`packs/contract.py` `AnalysisMode` 增 `film` 并放宽空事件清单、`manifests._analysis_mode` 显式映射、`build_all_report()` 单包隔离）、T004（`FLOW_STAGE_ORDER["film"]` 七阶段）→ 040 完成 4/64。<br>**内置包 6→7**（`film_index`），`pack-manifest*.schema.json` 重新导出；`test_all_six_builtin_packs_convert` 更正为 7。<br>**新增真实语料登记**：`eval/film_corpus.yaml` + `scripts/scan_film_corpus.py`（27 部 / 46.23h / 18.30GB，实测；**发现 3 部容器时长≠视频流时长**：一江春水 192.2s、刘三姐 54.0s、林则徐 3.6s → 确认 `t→frame_no` 只能用流时长）；字幕轨仍为 **27/27 = 0** |
+| 2026-11-09（晚） | 补 **§4.1 迁移版本台账**（V1–V24 归属；V18/V19 未占用；V23→017、V24→040，下一个 V25）；记 **D-9**（`evidence_rate` 同义反复）；040/042 的 plan.md + tasks.md 落地（64 + 41 条任务）；<br>017 tasks 重做为 **145 条**（116→145，含 Phase 2B 执行模型 10 条、复核队列/背压 9 条、运行指标 3 条、文档与门禁 7 条）；<br>**纠错**：017 原写的 V20 与 029 的 `pack_installations` 冲突 → 改 **V23**；040 原写 V23 → 改 **V24**；040/042 spec 里引用的「宪法 X」标注为**草案未生效** |
+| 2026-11-09（深夜，/speckit-analyze 修复） | 按分析结论修四批：**040**（T001 移除领域阈值→宪法 VII；T003 补 `packs/contract.py`/`packs/builtin/manifests.py`，film 包原会被 `PackManifestV2` 拒绝）；**017**（表名统一到 data-model：`camera_configs`/`camera_states`/`tracklets`/`cost_ledger`/`sync_queue`，告警状态表定名 **`live_alert_state`** 以避开平台 `alerts`；data-model 补 `live_observations`/`coverage_gaps` DDL）；**017 词表**（`verdict` 只准 031 三值、`evidence_state` 四值由 verdict+reason 派生，映射登记于 §3）；**042**（SC-001 拆 replay/真实重跑两条口径；0/5 前提句加括注） |
+| 2026-11-09（深夜，素材打通） | **040 M0 素材门槛达成**：新增 `scripts/fetch_film.py`（许可白名单硬门：只准 CC-BY/CC-BY-SA/CC0/PD；md5 + ffprobe + PROVENANCE 留证；断点续传）；入库 `var/films/sintel_2010_720p/`（**888.03 s / 1280×544 / CC BY 3.0 / md5 与官方一致 / 97 个场景切点**）与 `var/films/big_buck_bunny_320/`（596.46 s 冒烟片，**差 3.5 s 未达 10 分钟，只作冒烟**）；网络实测：archive.org 与 upload.wikimedia.org 不可达，仅 download.blender.org 可用（≈2.5 MB/s）——这就是 T059 门槛从 ≥30 min 下调到 ≥10 min 的**证据**。**2 小时长片与 FR-042 的 90 min 预算仍未实测** |
+| 2026-11-10（第 2 批） | **040 进入实现**：V24 六表 + 8 索引落地（T006，5 个 CHECK 实测拦截亲缘关系与非法 `card_status`）；`src/panoptes/film/store.py` 落地（T007，9 条隔离/不变量测试）；`src/panoptes/film/probe.py` 落地视觉流时长探测 + 镜头切分 bootstrap（T008 部分，frames 未做）。**新增实测证据**：小城之春 1948（5565.28s / 25fps / 852×480，hash `bd97cba2c58d…`）固定阈值 0.3 只切出 **75 个镜头**（中位 13.5s，最长 1408s≈23 分钟），同段 5 分钟窗口阈值 0.2 / 0.1 分别切出 11 / 14 刀 → **固定阈值欠切，交付必须走 T018 的自适应阈值**；全片 ffmpeg 扫描耗时 **23.9s**（160 宽缩放）。040 进度 **6/64** |
+| 2026-11-10（第 3 批） | **镜头切分进入自适应**：`src/panoptes/film/shot_split.py`（一次解码拿全片逐帧场景分 → 中位数×k 夹包签发区间 → 硬切/渐变分离 → 闪白并刀）。实测小城之春 1948：**229 刀**（固定 0.3 只有 75 刀、最长一段 23 分钟），逐帧场景分中位数 0.00182、阈值落在下限 0.06，全片 139,132 帧扫描 **19.2s**。**阈值参数从模块搬回场景包** `film_index.py` + `FilmIndexSpec`（`shot_score_floor/ceiling/min_gap_s/gradual_min_frames/gradual_floor_ratio`），模块内不留任何数字（宪法 VII）。新增 `specs/040-film-narrative-index/validation.md` 只记实测项；T018 标 `[~]` 部分完成（未做 signals/ssim 复算与相邻镜头合并兜底）。040 进度 **6 完成 / 1 部分 / 57 未动** |
+| 2026-11-10（第 4 批） | **040 打通免费信号全链路**：`film/frames.py`（每镜头关键帧/窗口证据帧）、`film/scene_index.py`（贪心合并 + 自适应交叠分位点 + `merge_reasons` + 写 `temporal_segments(level=scene)`）、`film/build.py`（decode→shots→keyframes→scenes→落库→覆盖/成本）。实测小城之春 1948 全片 **46.2s / 零 token**：229 镜头 → **177 场景**，镜头归属 229/229，`film_indexes` 一行落 coverage+cost。**再推翻一个绝对阈值**：相邻镜头直方图交叠实测中位 0.729、最大 0.899，`scene_similarity_min=0.92` 导致 **0 次合并** → 改为 `scene_merge_quantile` + `scene_similarity_floor/ceiling`（包签发）。`temporal_segments.LEVELS` 追加 `scene`/`act`（纯加法）。040 进度 **6 完成 / 4 部分 / 54 未动** |
+| 2026-11-10（第 5 批） | **角色与产物落地（零 token，真实模型）**：`film/characters.py`（YOLOX person → 外扩裁片 → `omni_v1` 嵌入 → 双条件增量聚类 → `角色NN·外观` 命名，不产 男N/女N） + `film/render/scene_table.py`（csv/md/html 同源，自包含、双语、无音频横幅）。实测小城之春全片 **158.8s**：298 裁片 → **7 角色簇**（74/45/35/12/9/5/5，185 归属 / 100 低证据），105/177 场景有在场角色，`CO_OCCURS` 首边 weight=12；产物 `var/tasks/film_xcw/{scenes.csv,scenes.md,scenes.html}`。**已知缺陷**：该片低饱和，7 个标签中 5 个为「偏暗/中间调中性色上衣」——确定性但不具区分度；无 GT，不得把簇数 7 当真实角色数。040 进度 **7 完成 / 7 部分 / 50 未动** |
+| 2026-11-10（第 6 批） | **场景卡打通真实网关（唯一重型成本）**：`film/cards.py` + `scripts/film_cards.py`。小城之春 177 场景 **ok 177 / 失败 0**，**63,941 in + 11,656 out token**，墙钟 **253 s**，单次 1.1–2.6 s；禁字段/坏 JSON/截断一律 `parse_failed` 且不填默认值（14 条单测）。产物重渲染：`scenes.csv` 34.3KB / `scenes.md` 35.9KB / `scenes.html` 69.0KB，**177 场景全部有地点与动作**。**首次可算 2 小时片成本（外推非实测）**：≈8–10 万 token / 6–8 分钟。**偏离**：每场景只送 1 帧（单镜头场景取帧退化），未达 FR-019 的 3–6 帧。040 进度 **7 完成 / 8 部分 / 49 未动** |
+| 2026-11-10（第 7 批） | **场景卡取帧修正并重跑**：`frames.scene_frame_paths`（镜头 ≥3 用关键帧，否则场景窗内均匀抽 4 帧）。小城之春全片 **ok 177 / 失败 0**，成本从单帧版 63,941 in 升到 **157,353 in + 14,271 out token**，墙钟 **356.5s**；2 小时片外推修正为 **≈18–20 万输入 token / 8–10 分钟**（外推非实测）。040 进度 **7 完成 / 8 部分 / 49 未动** |
+| 2026-11-10（第 8 批） | **幕聚类落地（零 token）**：`film/acts.py`。**k-means 被实测否决**——无连续性约束会产生穿插的幕（第 1 幕 0–2709s / 第 2 幕 42–2605s，无结构意义），改用连续性约束 DP 分段 + `min_len` 下限，小城之春得 **9 幕 / 177 场景全归属 / 每幕 ≥7 场景**。新增 `tests/unit/film/test_acts.py`（7 条，钉死「幕必须连续」与「同输入同输出」）。040 进度 **7 完成 / 9 部分 / 48 未动** |
+| 2026-11-10（第 9 批） | **幕的物理树与标题收尾**：`temporal_segments(level=act)` 9 段 + **177/177 场景 `parent_id` 回填**（FR-010 树完成）；幕标题 1 次调用 **2112 in / 94 out token / 2.13s**，9 条标题只描述可见内容（无动机判断），产物 `act_titles.json`。修正 `segment_id` 必须带视频令牌（否则跨片撞主键）。040 进度 **7 完成 / 9 部分 / 48 未动** |
+| 2026-11-10（第 10 批） | **2 小时片首次全链路实测（FR-042 首次有数）**：青春之歌 1959（9417.88s / 852×480 / clean）。648 镜头（624 硬切 + 23 渐变，最长 132s）→ **483 场景** → **19 角色簇**（199 低证据）→ **9 幕**，归属 648/648 与 483/483。成本：卡片 **429,387 in + 40,952 out**、幕标题 2,198/112，合计 **≈47.3 万 token / ≈26.5 分钟模型侧**；角色阶段 476s 占 65% 时间。**远低于 90 分钟预算**，但只是**单例实测**（一部片、一次运行，无重跑与跨片对照）。040 进度 **7 完成 / 9 部分 / 48 未动** |
+| 2026-11-10（第 11 批） | **原型开始接真实产物**：新增 `scripts/film_workbench_payload.py`（`film-workbench@1` 契约：coverage/cost/acts/scenes/characters/relations + `honesty` 块，`ground_truth=none`、`accuracy_claim=false`）。导出 `docs/upgrade-v2/prototypes/data/film-qczg.json`（483 场景/19 角色/9 幕/58 边，346KB）与 `film-xcw.json`（177/7/9/13，121KB）。原型末尾追加只做「加载 + 显示真实数字条 + 改徽标」的脚本，**不替换六个演示场景**，其余仍标 DEMO FIXTURE；数据边界写在 `prototypes/data/README.md`。040 进度 **7 完成 / 9 部分 / 48 未动** |
+| 2026-11-10（第 12 批） | **真实产物页**：`scripts/render_film_page.py` 生成 `prototypes/film-index.html`（191KB，**483 行场景表** + 9 幕 + 19 角色 + 12 条关系 + 6 个实测 KPI + 诚实页眉页脚）；原型真实数字条加「查看真实场景表 →」链接。原型内部六图层仍为 DEMO FIXTURE，未宣称联动已通。040 进度 **7 完成 / 9 部分 / 48 未动** |
+| 2026-11-10（第 13 批） | **原型可打开真实产物**：真实数字条加「打开真实场景表 →」，点击在原型之上盖全屏面板（iframe → `film-index.html`），Esc 关闭；两个 `<script>` 块 `new Function` 语法校验通过。原型内部六图层仍未替换，标注不变。040 进度 **7 完成 / 9 部分 / 48 未动** |
+| 2026-11-10（第 14 批） | **040 API 与 CLI 落地**：`platform/film_api.py`（POST/GET/cancel 三端点，幂等键=内容哈希+配置指纹，跨租户同形 404，`film_enabled=false` → 422 `capability_gap`）+ `film/params.py`（阈值映射，守住宪法 VII 的守卫测试）+ `panoptes film build|show`。新增 10 条契约 + 17 条载荷单测；`ruff check src tests` 通过、`pytest tests/unit` 1385 passed、整包 contract 308 passed。**已知边界**：cancel 只标记不中断；对象存储片源 422；成功路径无自动化 E2E；BUILD 仍零 token 链路。040 进度 **7 完成 / 11 部分 / 46 未动** |
+| 2026-11-10（第 15 批） | **三类关系边齐备 + 取消真中断**：`build.py` 增 `same_shot_rows`/`adjacent_rows`/`relation_rows`，沿用证据硬门槛（逐帧落地校验、相对 var/、无证据不写并分类型计数）。实测 xcw **28 = 13/11/4**、qczg **125 = 58/46/21**，证据帧 71/320 张全部可落地、落地失败 0；重建脚本幂等。取消改协作检查（阶段边界 + 每 50 镜头），区分「请求受理」与「真停」，`status=failed + reason=cancelled_by_user`（DDL 无 cancelled）。`pytest tests/unit` 1417 passed、contract 12 passed、eval 门禁 exit 0（sha256 两次一致）。040 进度 **8 完成 / 13 部分 / 43 未动** |
+| 2026-11-10（第 16 批） | **场景表产物补全（T025 完成）**：`render_scene_table_full` 增量产出四项——证据帧折叠（内联 base64，超 8 MiB 自动转相对路径）/ 指纹脚注（fingerprint+index_id+coverage_updated_at+置信口径）/ zh-en 两份独立单语页（缺译写 `not available`）/ `scenes.json`。旧入口签名与产物未变。实测 xcw 177 场景（zh 3.10MB、en 3.11MB、json 159KB）、qczg 483 场景（zh 556KB、en 571KB、json 482KB，缩略改相对路径）；六文件两次渲染 SHA-256 全等。`pytest tests/unit` 1426 passed。**性能债**：API GET 每次重渲染约 1.6–6.4 MB，未测延迟。040 进度 **9 完成 / 12 部分 / 43 未动** |
+| 2026-11-10（第 17 批） | **跨场景角色合并：实现完成但被数据拦下（重要负面结果）**。`film/merge.py` 双条件、同片合并 / 跨片只出候选；但真实数据显示 `film_characters.centroid` 只存了 768 维向量的**前 16 维**，切片余弦无区分力——片内中位 **0.903–0.945**、跨片中位 **0.919**，阈值 0.86 落在中位数之下。守卫据此**拒绝产出合并与候选**（0/0/0），只落 `possible_same_person_degenerate=true` 与跳过原因。**这是本轮最有价值的产出**：一个没有区分力的分数写进 `merged=true`，比交出 0 条候选更糟。下一步须先把全维质心落库并重跑角色阶段。040 进度 **9 完成 / 13 部分 / 42 未动** |
+| 2026-11-10（第 18 批） | **角色合并最终归因：不是维度问题，是编码器问题**。全维 768 质心已落库（xcw 8 簇 / qczg 20 簇），但余弦仍退化——片内中位 0.919 / 0.897、跨片中位 0.887，阈值 0.86 全在中位之下。**16→768 维中位只降 0.02–0.03**，根因是 `omni_v1` 为通用图文对齐空间而非行人 re-ID 模型。守卫保持拒绝产出（两片 psp=0，落 `possible_same_person_degenerate=true`）。新增 `scripts/rebuild_film_characters.py`（幂等、质心维度 <32 拒写）。关系同步重建：xcw 35（17/13/5）、qczg 154（75/55/24），证据率 100%。`pytest tests/unit` 1439 passed。040 进度 **9 完成 / 13 部分 / 42 未动** |
+| 2026-11-10（第 19 批） | **原型电影场景改为内部渲染真实产物（目标③）**：新增 `#filmRealPanel`（幕轴 9 段 + 场景列表分页 50/页 + 关系图 SVG 20 节点/154 边 + 覆盖成本卡），`renderAll()` 加钩子，移除 iframe 面板；**其余五个场景一行未动**，非电影场景直接 return。数据缺失 → 回退 DEMO FIXTURE 且显示「真实产物未加载」，不渲染空白。新增 `tools/check-workbench.mjs`（41 条 check，含 DOM 桩渲染断言：50 行/9 幕/20 节点/154 边/缺失回退），exit 0 且两次输出一致。**未验证**：真实浏览器观感与交互点击、首屏 fetch 时序、483 行滚动性能、`scenes[].act_id` 与 `acts[].act_id` 命名不一致（用 `acts[].scene_ids` 绕开，数据未修）。040 进度 **9 完成 / 12 部分 / 43 未动** |
+| 2026-11-10（第 20 批） | **`act_id` 两套命名统一**：`acts.act_segment_id()` 成为唯一真值（`act_<令牌>_<4位>`），`act_segment_rows`/`parent_map` 改用它，`FilmStore.set_scene_act_ids` 逐值校验（非规范直接 `ValueError`），**`run_build` 新增幕阶段并回填 `film_scenes.act_id`**（原来根本没回填）。两部片数据修复（DB 实查）：xcw 177/177、qczg 483/483 场景有 act_id，**孤儿 0 / 无幕 0 / 非规范 0**，各 9 幕；原型过滤改回 `scenes[].act_id`（第 1 幕 23 条，与 scene_ids 口径一致）。`pytest tests/unit` 1446 passed、contract 14 passed、eval 门禁 exit 0、node check 全过。**未验证**：`run_build` 的幕阶段没在真实长片跑过（只单场景冒烟）；两片幕边界仍是旧脚本结果（只回填未重聚类）。040 进度 **9 完成 / 12 部分 / 43 未动** |

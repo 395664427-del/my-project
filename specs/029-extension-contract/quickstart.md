@@ -58,14 +58,14 @@
 
 ---
 
-## 场景 B · 6 个内置包等价性（SC-002）
+## 场景 B · 内置包等价性（SC-002；029 时为 6 个，040 起为 7 个）
 
 ```bash
 panoptes pack list --tenant demo --source builtin
 panoptes pack diff-builtin --tenant demo        # 输出迁移前后逐字段对比
 ```
 
-**期望**：6 个内置包全部出现；`diff-builtin` 对**可观测数据字段**（事件类型、阈值、测量口径、双语名称、采样参数）
+**期望**：全部内置包（029 时 6 个 + 040 的 `film_index`）都出现；`diff-builtin` 对**可观测数据字段**（事件类型、阈值、测量口径、双语名称、采样参数）
 报告 0 差异；新增契约字段（`uses_free_signals`、`tools[].layer`）不计入差异。
 
 ---

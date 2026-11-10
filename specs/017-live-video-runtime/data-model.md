@@ -2,7 +2,10 @@
 
 **Date**: 2026-10-31 | **Spec**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
 
-> 纪律：**全部是加法**（V18/V19），不改既有 `videos`/`tasks`/`alerts` 语义；
+> 纪律：**全部是加法**（V18/V19，以及 2026-11-09 补充的 **V23** 四表），不改既有 `videos`/`tasks`/`alerts` 语义；
+> **V23 四表**（`live_candidates` / `live_verifications` / **`live_alert_state`** / `live_runtime_metrics`；告警状态表叫 `live_alert_state`，**不得叫 `live_alerts`**——平台已有一张 `alerts` 表（V6），语义完全不同）的 DDL 目前在
+> [`revisions/2026-11-09-online-execution-and-vss-three-stage.md`](./revisions/2026-11-09-online-execution-and-vss-three-stage.md) §F，
+> 由任务 T123/T139 回写到本文件并与实现逐字段对账（V20=029、V21=030、V22=032 已占用）；
 > 观测不落逐帧；特征按 tracklet；片段走既有 `storage_objects`。
 
 ---
@@ -350,6 +353,44 @@ CREATE TABLE IF NOT EXISTS sync_queue (
 );
 
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- V19 补口表（2026-11-09 /speckit-analyze 交叉核对后补齐：tasks 引用了但 DDL 从未定义的两张表）
+-- ---------------------------------------------------------------------------
+
+-- FR-013 1 Hz 结构化观测：每秒一行，**不存 ReID 向量**（容量纪律，FR-014）
+-- 与 tracklets 的区别：tracklets 是"一段轨迹的汇总"，这里是"每秒的观测点"，供回放与对账
+CREATE TABLE IF NOT EXISTS live_observations (
+  observation_id     TEXT PRIMARY KEY,
+  tenant_id          TEXT NOT NULL,
+  user_id            TEXT NOT NULL,
+  camera_id          TEXT NOT NULL,
+  t_s                REAL NOT NULL,            -- 相对流起始秒
+  subject_key        TEXT NOT NULL,            -- 目标键（tracklet 段内稳定，不跨相机）
+  class              TEXT NOT NULL,
+  bbox_json          TEXT NOT NULL,            -- [x1,y1,x2,y2]（归一化）
+  velocity_json      TEXT,                     -- {vx,vy}（像素/秒，可空）
+  zone_id            TEXT,
+  active_primitives  TEXT NOT NULL DEFAULT '[]',
+  quality            REAL NOT NULL DEFAULT 1.0,
+  created_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_live_obs_cam_t     ON live_observations(tenant_id, user_id, camera_id, t_s);
+CREATE INDEX IF NOT EXISTS idx_live_obs_subject   ON live_observations(tenant_id, camera_id, subject_key, t_s);
+
+-- FR-019 / FR-047 覆盖缺口：断流 / 丢帧 / 未采样 / 降级抑制，**这是"没看到"的唯一合法出口**
+CREATE TABLE IF NOT EXISTS coverage_gaps (
+  gap_id        TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  camera_id     TEXT NOT NULL,
+  t_start_s     REAL NOT NULL,
+  t_end_s       REAL NOT NULL,
+  kind          TEXT NOT NULL CHECK (kind IN ('stream_down','frame_drop','not_sampled','degraded_suppressed','clock_untrusted')),
+  detail_json   TEXT NOT NULL DEFAULT '{}',     -- dropout_ratio / health 状态 / 恢复时刻等
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_coverage_cam_t ON coverage_gaps(tenant_id, user_id, camera_id, t_start_s);
+
 -- V19 补口表（2026-11-01 /speckit-analyze 后补齐：每条对应一个零覆盖的 MUST）
 -- ---------------------------------------------------------------------------
 
