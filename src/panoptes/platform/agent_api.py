@@ -195,40 +195,150 @@ def _cards(result: dict) -> list[dict]:
     return cards
 
 
+class InvestigationUnavailable(RuntimeError):
+    """勘查内核没能产出答案；`code` 是能写进轨迹的原因码（不是给人看的句子）。"""
+
+    def __init__(self, code: str):
+        super().__init__(str(code or "internal_error"))
+        self.code = str(code or "internal_error")
+
+
+_INVESTIGATION_ENGINE = "panoptes.InvestigationLoop"
+
+#: 失败原因 -> 双语说明。新增原因码必须同时补中英（宪法 IV）。
+_INVESTIGATION_REASONS: dict[str, tuple[str, str]] = {
+    "media_missing": ("视频文件不可读，本次没有完成取证（不是“没有异常”）。",
+                      "The video file is unreadable; this round did not complete "
+                      "(this is not a negative finding)."),
+    "duration_unknown": ("视频时长未知，勘查无法建立时间轴，本次没有完成取证（不是“没有异常”）。",
+                         "The video duration is unknown, so no timeline could be built; "
+                         "this round did not complete (this is not a negative finding)."),
+    "invariant_failed": ("勘查状态机不变量校验失败，本次没有完成取证（不是“没有异常”）。",
+                         "An investigation invariant failed; this round did not complete "
+                         "(this is not a negative finding)."),
+    "internal_error": ("勘查内核执行异常，本次没有完成取证（不是“没有异常”）。",
+                       "The investigation kernel raised; this round did not complete "
+                       "(this is not a negative finding)."),
+}
+
+
+def _investigation_failure_code(exc: Exception) -> str:
+    text = str(exc).strip()
+    if text in _INVESTIGATION_REASONS:
+        return text
+    if text.startswith("invariant_or_rollback_failed"):
+        return "invariant_failed"
+    return "internal_error"
+
+
+def _shadow_sample(conversation_id: str, text: str) -> float:
+    """稳定采样：同一会话同一句的判定可复现，便于排查与回归。"""
+    digest = hashlib.sha256(
+        f"{conversation_id or ''}\x00{text or ''}".encode("utf-8")).hexdigest()
+    return int(digest[:8], 16) / float(0xFFFFFFFF)
+
+
+def _index_ready(db, tenant_id: str, user_id: str, video_id: str) -> bool:
+    try:
+        from ..retrieval import segment_repo
+
+        status = segment_repo.index_status(db, tenant_id, user_id, video_id)
+        return str((status or {}).get("status") or "") in ("ready", "stale")
+    except Exception:  # noqa: BLE001 - 索引状态读不到就当没有
+        return False
+
+
+def _project_inherited(prev, *, question: str, lang: str, video: dict,
+                       settings, conversation_id: str):
+    """把上一轮账本投影成本轮起点（FR-053/058）。
+
+    只带**可复用的产物**：覆盖、观察、结论、被否证假设、指纹；不带步骤与推理链。
+    预算不继承（P3/T058 才做余额投影），避免旧账把新轮预算算成已花完。
+    """
+    from ..agent.loop.service import budget_dims
+    from ..agent.loop.state import InvestigationState
+
+    state = InvestigationState.new(
+        question=question, lang=lang, video_id=str(video.get("id") or ""),
+        duration_s=float(video.get("duration_s") or 0.0),
+        fps_measured=float(video.get("fps") or 0.0), preset="standard",
+        budget_dims=budget_dims(settings, "standard"),
+        threshold=float(getattr(settings, "investigation_budget_warn_ratio", 0.8)))
+    patch: dict = {
+        "scope": {**dict(state.raw.get("scope") or {}),
+                  "conversation_id": str(conversation_id or "")},
+        "fingerprint": prev.raw.get("fingerprint"),
+        "inherited_from": prev.investigation_id,
+    }
+    for key in ("coverage", "observations", "findings", "falsified"):
+        value = prev.raw.get(key)
+        if value:
+            patch[key] = value
+    return state.evolve(**patch)
+
+
 def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
-                         lang: str, conversation_id: str):
+                         lang: str, conversation_id: str, mode: str,
+                         trace: dict):
     """用勘查循环回答"看画面"类问题，并把结果包成 `Reply`。
 
-    包成 `Reply` 而不是另起一套返回结构，是为了复用 A2 的回答契约（覆盖声明、
-    工具轨迹、成本字段）——两条路径对前端**完全同形**，替换才不需要改界面。
-
-    任何异常都返回 None，由调用方回退原来的 ReAct 路径（并记 fallback_reason）：
-    宁可少一层新能力，也不能让主聊天路径变脆。
+    `mode` 决定失败怎么办（P0-5）：`shadow` 失败返回 None，由调用方回退旧路径
+    并写明原因；`investigation_only` 失败返回一条**显式降级**的 Reply，绝不再
+    静默回退——否则"内核接管"只是名义上的。
     """
-    try:
-        from ..agent import assistant as assistant_mod
-        from ..agent.loop import service as investigation_service
-        from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
-        from . import modelconfig, repo
+    from ..agent import assistant as assistant_mod
+    from ..agent.loop import fingerprint as fingerprint_mod
+    from ..agent.loop import service as investigation_service
+    from ..agent.loop import store as investigation_store
+    from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
+    from . import modelconfig, repo
 
+    trace.update({"requested_mode": mode, "actual_engine": "", "reason_code": ""})
+    try:
         video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
         if not video:
-            return None
+            raise InvestigationUnavailable("media_missing")
         resolved = modelconfig.resolve(
             db, settings, box, user_id=p.user_id,
             fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL, lang=lang)
+        has_index = _index_ready(db, p.tenant_id, p.user_id, video_id)
+        current = fingerprint_mod.build(
+            video=video, has_index=has_index,
+            model=str(getattr(resolved, "fast_model", "") or ""))
+        # FR-053/054：同视频同会话先读上一轮账本，指纹对得上才接续。
+        inheritance = {"status": "none", "reason_code": "", "reason_zh": "", "reason_en": "",
+                       "invalidated": [], "degraded": []}
+        initial_state = None
+        prev = investigation_store.load_latest(
+            db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=video_id,
+            conversation_id=conversation_id)
+        if prev is not None:
+            cmp = fingerprint_mod.compare(prev.raw.get("fingerprint"), current)
+            inheritance.update({
+                "status": "inherited" if cmp["ok"] else "refused",
+                "reason_code": cmp["reason_code"],
+                "reason_zh": cmp["reason_zh"], "reason_en": cmp["reason_en"],
+                "invalidated": cmp["invalidated"], "degraded": cmp["degraded"],
+                "inherited_from": prev.investigation_id,
+            })
+            if cmp["ok"]:
+                initial_state = _project_inherited(
+                    prev, question=text, lang=lang, video=video,
+                    settings=settings, conversation_id=conversation_id)
+        trace["inheritance"] = inheritance
         result = investigation_service.run_once(
             db=db, settings=settings, tenant_id=p.tenant_id, user_id=p.user_id,
             video=video, question=text, preset="standard", lang=lang,
-            max_steps=5, resolved=resolved)
+            max_steps=5, resolved=resolved, initial_state=initial_state,
+            conversation_id=conversation_id)
         claims = result.answer.get("claims") or []
         zh = "\n".join(str(c.get("statement_zh") or "") for c in claims).strip()
         en = "\n".join(str(c.get("statement_en") or "") for c in claims).strip()
-        trace = []
+        trace_steps = []
         for obs in result.state.observations:
             span = obs.get("span") or {}
             count = int((obs.get("frames") or {}).get("count") or 0)
-            trace.append({
+            trace_steps.append({
                 "tool": str(obs.get("op") or ""),
                 "summary": f"{obs.get('op')} {float(span.get('t_start') or 0):.1f}-"
                            f"{float(span.get('t_end') or 0):.1f}s {count} frames",
@@ -242,17 +352,37 @@ def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
         # `Reply.text` 只有一个语言槽：按请求语言二选一，而不是把中文塞给英文用户。
         body = (en if str(lang).lower().startswith("en") else zh)
         body += (("\n\n" + gap_note) if gap_note else "")
+        trace.update({"actual_engine": _INVESTIGATION_ENGINE, "reason_code": "ok",
+                      "reason_zh": "勘查内核已接管本轮观察。",
+                      "reason_en": "The investigation kernel handled this observation round."})
         return assistant_mod.Reply(
-            ok=True, text=body, engine="panoptes.InvestigationLoop",
+            ok=True, text=body, engine=_INVESTIGATION_ENGINE,
             model=str(getattr(resolved, "fast_model", "") or ""),
             source=str(getattr(resolved, "source", "") or ""),
             input_tokens=int((result.answer.get("budget_summary") or {}).get("used", {}).get("tokens", 0) or 0),
-            output_tokens=0, latency_ms=0, tool_trace=trace,
-            plan={"source": "investigation", "steps": trace[:6],
-                  "complexity": "investigation"},
+            output_tokens=0, latency_ms=0, tool_trace=trace_steps,
+            plan={"source": "investigation", "steps": trace_steps[:6],
+                  "complexity": "investigation", "requested_mode": mode,
+                  "actual_engine": _INVESTIGATION_ENGINE, "reason_code": "ok",
+                  "inheritance": inheritance},
         )
-    except Exception:  # noqa: BLE001 - 任何失败都回退旧路径
-        return None
+    except Exception as exc:  # noqa: BLE001 - 失败按 mode 决定"回退"还是"显式降级"
+        code = _investigation_failure_code(exc)
+        zh, en = _INVESTIGATION_REASONS[code]
+        trace.update({
+            "actual_engine": ("investigation_degraded" if mode == "investigation_only"
+                              else "legacy"),
+            "reason_code": code, "reason_zh": zh, "reason_en": en,
+        })
+        if mode != "investigation_only":
+            return None
+        return assistant_mod.Reply(
+            ok=False, text=(en if str(lang).lower().startswith("en") else zh),
+            engine=_INVESTIGATION_ENGINE, reason=code,
+            plan={"source": "investigation", "steps": [], "complexity": "investigation",
+                  "requested_mode": mode, "actual_engine": "investigation_degraded",
+                  "reason_code": code},
+        )
 
 
 def mount_agent_api(
@@ -642,7 +772,17 @@ def mount_agent_api(
         # 只有 agent 运行时开启时才提供回调，避免把"单次回答"误当成取证结果。
         observe_agent = None
         runtime = getattr(app.state, "agent_runtime", None)
-        if runtime is not None and getattr(runtime, "mode", "off") != "off":
+        runtime_on = runtime is not None and getattr(runtime, "mode", "off") != "off"
+        # P0-5（T093）聊天层三态：
+        # - legacy：内核不接管（现状）；
+        # - shadow：先试内核，失败回退旧路径并写明原因（不是双跑，无双倍成本）；
+        # - investigation_only：内核接管，失败显式降级，禁止静默回退。
+        investigation_mode = str(getattr(settings, "investigation_mode", "legacy") or "legacy")
+        context["investigation_mode"] = investigation_mode
+        context["investigation_only"] = investigation_mode == "investigation_only"
+        kernel_enabled = investigation_mode == "investigation_only" or (
+            investigation_mode == "shadow" and runtime_on)
+        if kernel_enabled:
             react_context = dict(context)
 
             def observe_agent(*, text: str, video_id: str, lang: str):
@@ -664,12 +804,40 @@ def mount_agent_api(
                 # 032 / FR-036：追问必须能承接上文。这里此前固定传 None，
                 # 导致每一轮都"失忆"——3 次预算无法跨轮规划，追问等于重开。
                 # 只取当前消息之前的纯文本，任务事实仍由 task_facts 单独注入。
-                if bool(getattr(settings, "investigation_default_mode", False)):
-                    reply = _investigation_reply(
-                        db, settings, box, p=p, video_id=video_id, text=text,
-                        lang=lang, conversation_id=conversation_id)
-                    if reply is not None:
-                        return reply
+                inv_trace: dict = {}
+                if investigation_mode in ("shadow", "investigation_only"):
+                    threshold = float(getattr(settings, "investigation_shadow_sample", 1.0) or 0.0)
+                    sampled = (investigation_mode == "investigation_only"
+                               or _shadow_sample(conversation_id, text) < threshold)
+                    if sampled:
+                        reply = _investigation_reply(
+                            db, settings, box, p=p, video_id=video_id, text=text,
+                            lang=lang, conversation_id=conversation_id,
+                            mode=investigation_mode, trace=inv_trace)
+                        if reply is not None:
+                            return reply
+                        if investigation_mode == "investigation_only":
+                            # 理论不可达（该模式失败必返回显式降级 Reply）；
+                            # 真到了这里也不能回退旧路径，否则就是静默回退。
+                            from ..agent import assistant as assistant_mod
+
+                            return assistant_mod.Reply(
+                                ok=False, engine=_INVESTIGATION_ENGINE,
+                                reason="internal_error",
+                                text=("勘查内核没有返回结果，本次没有完成取证（不是“没有异常”）。"
+                                      if not str(lang).lower().startswith("en")
+                                      else "The investigation kernel returned nothing; this round "
+                                           "did not complete (this is not a negative finding)."),
+                                plan={"source": "investigation", "steps": [],
+                                      "requested_mode": investigation_mode,
+                                      "actual_engine": "investigation_degraded",
+                                      "reason_code": "internal_error"})
+                    else:
+                        inv_trace.update({
+                            "requested_mode": investigation_mode,
+                            "actual_engine": "skipped_by_sample",
+                            "reason_code": "shadow_sampled_out",
+                        })
 
                 from ..agent.assistant import conversation_history
                 from ..agent.memory import compact_history
@@ -680,13 +848,22 @@ def mount_agent_api(
                         before_id=str(user_msg.get("id") or "")))
                 except Exception:  # noqa: BLE001 - 历史读取失败不阻塞取证
                     prior = []
-                return agent_runtime_mod.answer_with_fallback(
+                fallback = agent_runtime_mod.answer_with_fallback(
                     runtime, db, settings, box,
                     user_id=p.user_id, tenant_id=p.tenant_id,
                     profile_id=str(body.get("model_profile_id") or ""),
                     lang=lang, context=ctx,
                     conversation_id=conversation_id, text=text,
                     history=prior, task_facts="")
+                # FR-002/FR-009：回退不是无声的——原因码写进回答元数据。
+                code = str(inv_trace.get("reason_code") or "")
+                if code and code != "shadow_sampled_out":
+                    try:
+                        fallback.fallback_reason = f"investigation:{code}"
+                        fallback.plan = {**(fallback.plan or {}), "investigation": inv_trace}
+                    except Exception:  # noqa: BLE001 - 元数据标注失败不影响回答
+                        pass
+                return fallback
 
         try:
             result = await run_in_threadpool(

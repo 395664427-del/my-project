@@ -178,14 +178,16 @@ def _check_asr() -> list[dict[str, Any]]:
 
 def _check_investigation(settings: Any) -> list[dict[str, Any]]:
     enabled = bool(getattr(settings, "investigation_enabled", False))
-    default = bool(getattr(settings, "investigation_default_mode", False))
-    mode = str(getattr(settings, "investigation_route_mode", "") or
-               ("investigation" if default else "legacy"))
+    mode = str(getattr(settings, "investigation_mode", "") or "legacy")
+    if mode not in ("legacy", "shadow", "investigation_only"):
+        mode = "legacy"
+    legacy_bool = bool(getattr(settings, "investigation_default_mode", False))
     status = "ok" if enabled and mode in ("shadow", "investigation_only") else "info"
     return [_check("investigation", status,
-                   f"勘查内核：enabled={enabled} route_mode={mode} default={default}",
-                   f"investigation kernel: enabled={enabled} route_mode={mode} default={default}",
-                   {"enabled": enabled, "route_mode": mode, "default": default})]
+                   f"勘查内核：enabled={enabled} mode={mode}（P0-5 三态，legacy 不接管聊天）",
+                   f"investigation kernel: enabled={enabled} mode={mode} "
+                   f"(P0-5 three-state; legacy does not take over chat)",
+                   {"enabled": enabled, "mode": mode, "legacy_default_flag": legacy_bool})]
 
 
 def run(settings: Any, *, db: Any = None, box: Any = None, user_id: str = "",

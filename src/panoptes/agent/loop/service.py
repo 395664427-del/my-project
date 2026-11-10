@@ -18,6 +18,7 @@ from ..tools import registry as tools_registry
 from . import bootstrap as bootstrap_mod
 from . import cost as cost_mod
 from . import execute as execute_mod
+from . import fingerprint as fingerprint_mod
 from . import render as render_mod
 from . import snapshot as snapshot_mod
 from . import store as store_mod
@@ -192,6 +193,7 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
              lang: str = "zh", max_steps: int = 0,
              catalog_override: str = "", resolved: Any = None,
              investigation_id: str = "", initial_state: Any = None,
+             conversation_id: str = "",
              should_cancel: Any = None, on_state: Any = None) -> RunResult:
     """跑一次勘查（脚本策略）。调用方负责鉴权与视频归属校验。"""
     video_id = str(video.get("id") or "")
@@ -232,8 +234,17 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
                                                  "falling back to a direct pass"}
 
     dims = budget_dims(settings, preset)
+    model_name = str(getattr(resolved, "fast_model", "") or "")
+    fingerprint = fingerprint_mod.build(video=video, has_index=has_index, model=model_name)
     if initial_state is not None:
         state = initial_state
+        if not isinstance(state, InvestigationState) and isinstance(state, dict):
+            state = InvestigationState.from_dict(state)
+        # 继承来的状态保留上一轮指纹（FR-054）：这里**不补写**，否则"旧账本
+        # 缺指纹、无法校验"会被悄悄洗成"指纹匹配"。
+        scope = dict(state.raw.get("scope") or {})
+        if conversation_id and str(scope.get("conversation_id") or "") != conversation_id:
+            state = state.evolve(scope={**scope, "conversation_id": conversation_id})
     else:
         state = InvestigationState.new(
             question=question, lang=lang, video_id=video_id, duration_s=duration,
@@ -242,6 +253,11 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
             threshold=float(getattr(settings, "investigation_budget_warn_ratio", 0.8)))
         if investigation_id:
             state = state.evolve(investigation_id=str(investigation_id))
+        if conversation_id:
+            state = state.evolve(
+                scope={**dict(state.raw.get("scope") or {}),
+                       "conversation_id": conversation_id})
+        state = state.evolve(fingerprint=fingerprint)
     snaps = snapshot_mod.Snapshots()
     snaps.push(state)
     describer = build_describer(resolved, lang=lang)
@@ -277,7 +293,8 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     result.state = state
     if db is not None:
         try:
-            store_mod.save(db, state, tenant_id=tenant_id, user_id=user_id)
+            store_mod.save(db, state, tenant_id=tenant_id, user_id=user_id,
+                           conversation_id=conversation_id)
         except Exception:  # noqa: BLE001 - 落库失败不该吞掉已经算出来的答案
             pass
     return result

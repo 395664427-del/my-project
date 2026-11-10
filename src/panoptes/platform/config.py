@@ -36,6 +36,23 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+#: 聊天层三态（033 P0-5 / T093）。顺序固定：legacy → shadow → investigation_only。
+INVESTIGATION_MODES = ("legacy", "shadow", "investigation_only")
+
+
+def _investigation_mode() -> str:
+    """读三态开关；兼容旧的布尔 `PANOPTES_INVESTIGATION_DEFAULT`。
+
+    旧布尔 true 的语义是"内核先试、失败回退"——这正是 `shadow`，不是
+    `investigation_only`。所以兼容映射必须是 true→shadow，避免升级后
+    悄悄把回退能力关掉。
+    """
+    raw = os.environ.get("PANOPTES_INVESTIGATION_MODE", "").strip().lower()
+    if raw in INVESTIGATION_MODES:
+        return raw
+    return "shadow" if _env_bool("PANOPTES_INVESTIGATION_DEFAULT", False) else "legacy"
+
+
 def repo_root() -> Path:
     """仓库根（`src/panoptes/platform/config.py` 往上四级）。"""
     return Path(__file__).resolve().parents[3]
@@ -339,9 +356,21 @@ class PlatformSettings:
     investigation_enabled: bool = field(default_factory=lambda: _env_bool(
         "PANOPTES_INVESTIGATION_ENABLED", True))
     #: 是否让勘查循环接管"看画面"类问题（替代 A2 的确定性抽帧）。
-    #: 默认关闭：先灰度，确认答案质量后再打开。打开后失败仍回退旧路径并如实标注。
+    #: **已废弃**：布尔开关只作为 `PANOPTES_INVESTIGATION_MODE` 的兼容写法
+    #: （true→shadow / false→legacy）。新代码一律读 `investigation_mode`。
     investigation_default_mode: bool = field(default_factory=lambda: _env_bool(
         "PANOPTES_INVESTIGATION_DEFAULT", False))
+    #: 聊天层三态（P0-5 / T093）：
+    #: - `legacy`：勘查内核不接管聊天（默认）；
+    #: - `shadow`：按采样双跑，失败回退旧路径，并在轨迹里写明原因与真实引擎；
+    #: - `investigation_only`：内核接管，失败必须显式降级回答，**禁止静默回退**。
+    investigation_mode: str = field(default_factory=_investigation_mode)
+    #: shadow 灰度采样比例（0–1）。按 `conversation_id + 文本` 的稳定哈希采样，
+    #: 同一句追问在同一会话里结果可复现；默认 1.0 = 每次都先试内核。
+    #: 注意 shadow **不是双跑**：内核成功即返回，失败才回退旧路径，所以不存在
+    #: 双倍模型成本；采样只用于分批灰度（例如先 0.1 观察质量）。
+    investigation_shadow_sample: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float(
+        "PANOPTES_INVESTIGATION_SHADOW_SAMPLE", 1.0))))
     #: 未建档时的时长分流阈值（秒）：不超过直接视觉勘查，超过先建档（FR-069）。
     investigation_index_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
         "PANOPTES_INVESTIGATION_INDEX_THRESHOLD_S", 300.0)))

@@ -10,7 +10,7 @@
       "_open_exploration": "e4183752c7c9efc8",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "7ff95002901701f4",
-      "handle_turn": "703e3760bb489c20"
+      "handle_turn": "661527f449fa4fc1"
     },
     "panoptes.agent.planning": {
       "_METADATA_TERMS": "e68151fd121c8918",
@@ -44,7 +44,18 @@
       "rule_classify": "5fc4d48c94915dc4"
     }
   },
-  "combined": "de533fc3fd4b0a40",
-  "checked_at": "2026-11-10T07:33:36Z",
-  "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write"
+  "combined": "9be3dfe98c5fed2b",
+  "checked_at": "2026-11-10T08:46:49Z",
+  "change_log": [
+    {
+      "at": "2026-11-10",
+      "kind": "policy_change",
+      "issue": "033 P1-C / T093",
+      "reason_zh": "聊天层三态（P0-5）：handle_turn 原来只接受 openjiuwen.ReActAgent，内核答复会被当作失败丢弃再静默回退确定性抽帧。现在把“观察结果怎么落地”收敛为一条路由判定（accept / investigation_degraded / legacy fallback），并接受第二种引擎 panoptes.InvestigationLoop。这不是新增“问题类型→路径”的分发规则，而是失败策略；分支数不变（两分支），改动只在条件表达式。基线更新是为了让 CI 继续守住“不得新增关键词/类型分支”。",
+      "reason_en": "Chat three-state (P0-5): handle_turn previously accepted only openjiuwen.ReActAgent, so kernel answers were dropped and silently fell back to deterministic frame sampling. The change turns 'how an observation result lands' into one route decision (accept / investigation_degraded / legacy fallback) and accepts a second observe engine. This is a failure policy, not a new question-type dispatch rule; branch count is unchanged.",
+      "before": {"handle_turn": "703e3760bb489c20", "combined": "de533fc3fd4b0a40"},
+      "after": {"handle_turn": "661527f449fa4fc1", "combined": "9be3dfe98c5fed2b"}
+    }
+  ],
+  "how_to_update": "仅在删除/迁移分发规则或显式 P0-5 策略变更时：python scripts/dispatch_fingerprint.py --write，并在 change_log 写明理由"
 }

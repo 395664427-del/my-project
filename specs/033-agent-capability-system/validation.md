@@ -54,3 +54,22 @@
 | T096 四条 T-* | **未跑**（需真实对话与模型；不写成绩） | ⏳ |
 
 **未验证**：doctor 的 `blocked` 分支只在单测注入过，未在真实 SSRF 拦截环境复跑；四条 T-* 尚无轨迹。
+
+---
+
+## P1-C 增量验证（T093 + T097，2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T093 三态开关 | `tests/unit/test_investigation_modes.py`：默认 legacy；旧布尔 true→shadow；非法值回退 legacy；采样稳定 | ✅ |
+| T093 禁静默回退 | shadow 失败返回 None 且 `actual_engine=legacy`；investigation_only 失败返回 `ok=False`、原因双语、`actual_engine=investigation_degraded`，不调 `_vision_observations` | ✅ |
+| T093 引擎接线修正 | `core._a2_answer_from_react` 接受 `panoptes.InvestigationLoop`；此前该引擎答复会被丢弃并回退确定性抽帧（已由测试锁定） | ✅ |
+| T097 会话接续 | V27 `investigations.conversation_id` + `store.load_latest`；同视频不同会话互不可见；空会话不继承 | ✅ |
+| T097 七项指纹 | `loop/fingerprint.py`：内容变化→`content_changed`；索引/判据/工具变化→`invalidated`；模型/提示词变化→`degraded`；无指纹→`no_fingerprint` | ✅ |
+| T097 投影边界 | 继承覆盖/观察/结论/被否证假设/指纹；不继承步骤（推理链）与预算 | ✅ |
+| doctor | 内核检查改读 `mode`，旧布尔仅作对照 | ✅ |
+| T098 聊天 202 | **未做**：需前端轮询 `job_id` 契约；当前不假装已异步 | ⏳ |
+
+**未验证**：真实网关下的三态对话（本机网关未跑）；继承后的追问是否真的少看（需 P3 的
+时间线/台账投影与重复取证指标）；`investigation_only` 下长视频仍同步阻塞（T098 未做）。
+**口径限定**：以上只证明"哪条路径执行、失败是否可见、指纹是否允许接续"，不构成回答质量结论。

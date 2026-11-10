@@ -22,22 +22,26 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def save(db: Database, state: InvestigationState, *, tenant_id: str, user_id: str) -> None:
+def save(db: Database, state: InvestigationState, *, tenant_id: str, user_id: str,
+         conversation_id: str = "") -> None:
     """写入最新状态与新增步骤（幂等：同一 `state_version` 覆盖）。"""
     data = state.to_dict()
     scope = data.get("scope") or {}
     question = data.get("question") or {}
+    conversation_id = str(conversation_id or scope.get("conversation_id") or "")
     now = _now()
     with db.tx() as cur:
         cur.execute(
             "INSERT INTO investigations (investigation_id, tenant_id, user_id, video_id,"
-            " role_id, status, preset, question_zh, question_en, state_version, job_id,"
-            " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            " conversation_id, role_id, status, preset, question_zh, question_en,"
+            " state_version, job_id, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
             " ON CONFLICT(investigation_id) DO UPDATE SET"
             " status=excluded.status, state_version=excluded.state_version,"
-            " updated_at=excluded.updated_at",
+            " conversation_id=excluded.conversation_id, updated_at=excluded.updated_at",
             (state.investigation_id, tenant_id, user_id, str(scope.get("video_id") or ""),
-             state.role_id, state.status, str((data.get("budget") or {}).get("preset") or "standard"),
+             conversation_id, state.role_id, state.status,
+             str((data.get("budget") or {}).get("preset") or "standard"),
              str(question.get("text") or ""), str(question.get("text") or ""),
              int(data.get("state_version") or 1), str((data.get("job") or {}).get("job_id") or ""),
              now, now),
@@ -90,6 +94,29 @@ def load(db: Database, investigation_id: str, *, tenant_id: str, user_id: str) -
         return None
 
 
+def load_latest(db: Database, *, tenant_id: str, user_id: str, video_id: str,
+                conversation_id: str) -> InvestigationState | None:
+    """按"视频 + 会话"读上一轮账本（FR-053 / T097）。
+
+    不能只按 `video_id` 查：同一用户在同一视频上可能开两个会话，按视频取最新
+    会把另一个会话的覆盖/结论串进来。`conversation_id` 为空时直接返回 None——
+    宁可不接续，也不猜。
+    """
+    conversation_id = str(conversation_id or "")
+    if not conversation_id:
+        return None
+    rows = db.query(
+        "SELECT investigation_id FROM investigations"
+        " WHERE tenant_id = ? AND user_id = ? AND video_id = ? AND conversation_id = ?"
+        " ORDER BY updated_at DESC, created_at DESC LIMIT 1",
+        (tenant_id, user_id, str(video_id or ""), conversation_id),
+    )
+    if not rows:
+        return None
+    return load(db, str(dict(rows[0])["investigation_id"]),
+                tenant_id=tenant_id, user_id=user_id)
+
+
 def list_recent(db: Database, *, tenant_id: str, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
     rows = db.query(
         "SELECT investigation_id, video_id, role_id, status, state_version, created_at, updated_at"
@@ -116,4 +143,4 @@ def steps(db: Database, investigation_id: str, *, tenant_id: str, user_id: str) 
     return out
 
 
-__all__ = ["list_recent", "load", "save", "steps"]
+__all__ = ["list_recent", "load", "load_latest", "save", "steps"]

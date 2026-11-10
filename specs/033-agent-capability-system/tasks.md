@@ -83,10 +83,12 @@
 
 - [X] T091 帧缓存 v0：`media/frame_cache.py` + `frames.extract` / `roi_focus.extract_focus_frames` 接入；key = 文件指纹 + 参数；空/失败不缓存
 - [X] T092 citation 真解析：`reasoning/citations.frame_accessible`；`compose/core/composer/event_v4` 去掉恒 True；`citation_rate` 可证伪
-- [ ] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
+- [X] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
 - [X] T094 能力目录与分发基线测试：`tests/unit/test_capability_catalogue.py`、`test_dispatch_baseline.py`
 - [X] T095 `panoptes doctor agent`：`agent/doctor.py` + 四态输出（网关/SSRF/视觉/权重/索引/缓存/检索桩/ASR/内核开关）
 - [ ] T096 四条 T-* 真实对话验收（回合/铁路/电影/多视频）：只评观看行为，不评行业召回
+- [X] T097 聊天接续（提前到 P1）：V27 `investigations.conversation_id` + `store.load_latest` + `loop/fingerprint.py` 七项指纹判定；`_investigation_reply` 传 `initial_state` 并在 `plan.inheritance` 声明 inherited/refused 与原因；**不继承预算与推理链**（余额投影留 T058）
+- [ ] T098 聊天长任务 202：`investigation_only` + 单视频超阈值时不阻塞请求；依赖前端轮询契约（`run_id` 兼容）与消息最终态回写，**未接前端前不得假装已异步**
 
 **Checkpoint（G2）**：30 分钟视频"X 在哪"<10s 零 VLM；任意 1 秒有覆盖等级；BUILD ≤15 分钟；质量门失败即 stage 失败。
 
@@ -115,8 +117,8 @@
 
 ## Phase 3 · 记（P3，W12）
 
-- [ ] T056 同视频 + 同会话接续入口：`loop/store.load` 支持 `conversation_id + video_id`（FR-053）
-- [ ] T057 七项指纹：内容哈希/时基/索引/判据/模型档/工具/提示词；逐项校验并声明失效（FR-054/055/056）
+- [ ] T056 同视频 + 同会话接续入口：`loop/store.load` 支持 `conversation_id + video_id`（**聊天侧已由 T097 提前落地** `store.load_latest` + V27；本任务补作业/CLI 侧与完整投影清单）
+- [ ] T057 七项指纹：内容哈希/时基/索引/判据/模型档/工具/提示词；逐项校验并声明失效（**判定器已由 T097 提前落地** `loop/fingerprint.py`；本任务补区间级失效与时间线/台账失效声明，当前是"有失效项整份不继承"）
 - [ ] T058 继承投影：新 run 只带时间线/台账/覆盖/未看/预算余额，不带推理链
 - [ ] T059 追问测试：连续 3 轮，第 2/3 轮重复取证 ≤20%，"第 3 次"命中带 `instance_id`（SC-003/023）
 - [ ] T060 压缩必须声明；结论优先、时间线按实体、台账最后压（FR-057）

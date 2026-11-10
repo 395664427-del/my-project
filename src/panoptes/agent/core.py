@@ -730,21 +730,36 @@ def _tool_windows(trace: list[dict] | None) -> tuple[list[dict], int]:
     return windows, frames
 
 
-def _a2_answer_from_react(reply, *, intent, lang: str) -> tuple[dict, dict, list[dict], dict]:
-    """把一次 ReAct 取证结果落成 A2 回答：只声明看过的窗口，不冒充全片。"""
+def _a2_answer_from_react(reply, *, intent, lang: str,
+                          degraded: bool = False) -> tuple[dict, dict, list[dict], dict]:
+    """把一次 ReAct / 勘查内核取证结果落成 A2 回答：只声明看过的窗口，不冒充全片。"""
     trace = list(getattr(reply, "tool_trace", []) or [])
     windows, watched = _tool_windows(trace)
     text = str(getattr(reply, "text", "") or "").strip()
+    engine = str(getattr(reply, "engine", "") or "openjiuwen.ReActAgent")
+    if degraded:
+        limitations = [
+            "本回答由勘查内核接管，但本轮**没有完成取证**；按配置（investigation_only）"
+            "未回退旧路径。这不是“没有异常”。",
+            f"原因码：{str(getattr(reply, 'reason', '') or 'unknown')}。",
+        ]
+    elif engine == "panoptes.InvestigationLoop":
+        limitations = [
+            "本回答由勘查内核生成：只声明实际动作覆盖的区间，未看区间见缺口字段。",
+            "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+        ]
+    else:
+        limitations = [
+            "本回答由 ReAct 取证环生成：只观察了工具返回的窗口，窗口外未看。",
+            "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+        ]
     answer = composer.compose_answer(
         level="A2", zh=text, en=text,
         evidence_coverage=composer.coverage(
             level="A2", scope=planning._scope(intent),
             watched_frames=watched, observed_windows=windows),
-        limitations=[
-            "本回答由 ReAct 取证环生成：只观察了工具返回的窗口，窗口外未看。",
-            "工具轨迹见本条消息的「取证轨迹」折叠明细。",
-        ],
-        engine=str(getattr(reply, "engine", "") or "openjiuwen.ReActAgent"),
+        limitations=limitations,
+        engine=engine,
         model=str(getattr(reply, "model", "") or ""),
     )
     answer["tool_trace"] = trace
@@ -756,9 +771,31 @@ def _a2_answer_from_react(reply, *, intent, lang: str) -> tuple[dict, dict, list
     }
     step_rows = [{
         "step_id": "agent_observe", "use": "agent.evidence_loop",
-        "status": "succeeded", "latency_ms": float(getattr(reply, "latency_ms", 0) or 0),
+        "status": "failed" if degraded else "succeeded",
+        "latency_ms": float(getattr(reply, "latency_ms", 0) or 0),
     }]
     return answer, cost, step_rows, reply.meta()
+
+
+#: 可被 A2 回答契约接受的观察引擎。新增执行体必须在这里显式登记，否则它的
+#: 答复会被当成失败丢弃——2026-11-10 之前勘查内核正是这样被静默丢掉的。
+_OBSERVE_ENGINES = ("openjiuwen.ReActAgent", "panoptes.InvestigationLoop")
+
+
+def _observe_reply_route(reply, *, investigation_only: bool) -> str:
+    """决定一条观察结果怎么落地：accept / investigation_degraded / legacy_fallback。
+
+    这是 T093 "禁静默回退"的可测边界：`investigation_only` 下，内核失败必须是
+    `investigation_degraded`，绝不能落到 `legacy_fallback`。
+    """
+    engine = str(getattr(reply, "engine", "") or "")
+    if (reply is not None and getattr(reply, "ok", False)
+            and engine in _OBSERVE_ENGINES
+            and str(getattr(reply, "text", "") or "").strip()):
+        return "accept"
+    if reply is not None and engine == "panoptes.InvestigationLoop" and investigation_only:
+        return "investigation_degraded"
+    return "legacy_fallback"
 
 
 #: A3 的估值（与 `planning.select_ladder` 的默认 A3 档一致，只用于"提议"，不是承诺）。
@@ -1225,14 +1262,28 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                         "agent_observe_failed", type(exc).__name__, step="observe",
                         capability="agent.evidence_loop"))
                     react_reply = None
-            if (react_reply is not None and getattr(react_reply, "ok", False)
-                    and str(getattr(react_reply, "engine", "")) == "openjiuwen.ReActAgent"
-                    and str(getattr(react_reply, "text", "") or "").strip()):
+            # 025 的 ReAct 环与 032 的勘查内核共用 A2 回答契约——这正是 T093 要的
+            # "同一条聊天路径、两种执行引擎"。
+            route = _observe_reply_route(
+                react_reply,
+                investigation_only=bool(context.get("investigation_only")))
+            if route == "accept":
                 answer, cost, step_rows, chat_meta = _a2_answer_from_react(
                     react_reply, intent=intent, lang=lang)
                 observations = []
                 evidence_ids = []
                 reasoning_trace = None
+            elif route == "investigation_degraded":
+                # T093：内核独占模式失败必须显式降级，禁止静默回退旧路径。
+                answer, cost, step_rows, chat_meta = _a2_answer_from_react(
+                    react_reply, intent=intent, lang=lang, degraded=True)
+                observations = []
+                evidence_ids = []
+                reasoning_trace = None
+                degradations.append(degradation(
+                    "investigation_unavailable",
+                    str(getattr(react_reply, "reason", "") or "failed"),
+                    step="observe", capability="agent.investigation_loop"))
             else:
                 if react_reply is not None:
                     degradations.append(degradation(

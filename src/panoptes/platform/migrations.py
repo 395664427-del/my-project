@@ -1313,6 +1313,19 @@ def apply(db: "Database") -> dict:
         _record(db, 26, "investigation jobs: params/state snapshots, lease, cancel, error")
         applied.append(26)
 
+    if _needs(db, 27):
+        # 033 P1（T097）：聊天层接续必须能按"视频 + 会话"找到上一轮账本，
+        # 只按 video_id 查会把同一视频的两个会话串味。
+        for table, column, ddl in V27_COLUMNS:
+            if _table_exists(db, table) and column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V27_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 27, "investigations: conversation_id + conversation resume index")
+        applied.append(27)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -1949,5 +1962,17 @@ V26_COLUMNS: list[tuple[str, str, str]] = [
     ("investigation_jobs", "lease_owner", "TEXT NOT NULL DEFAULT ''"),
     ("investigation_jobs", "lease_until", "TEXT NOT NULL DEFAULT ''"),
     ("investigation_jobs", "cancel_requested_at", "TEXT NOT NULL DEFAULT ''"),
+]
+
+# ---------------------------------------------------------------------------
+# V27（033 P1 / T097）：聊天层按"视频 + 会话"接续上一轮账本
+# ---------------------------------------------------------------------------
+V27_COLUMNS: list[tuple[str, str, str]] = [
+    ("investigations", "conversation_id", "TEXT NOT NULL DEFAULT ''"),
+]
+
+V27_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_investigations_conversation"
+    " ON investigations(tenant_id, user_id, video_id, conversation_id, updated_at)",
 ]
 

@@ -57,12 +57,14 @@ def test_weights_absent_is_degraded(tmp_path) -> None:
 
 
 def test_investigation_legacy_is_info_shadow_is_ok(tmp_path) -> None:
-    legacy = SimpleNamespace(investigation_enabled=True, investigation_default_mode=False,
-                             investigation_route_mode="legacy")
-    shadow = SimpleNamespace(investigation_enabled=True, investigation_default_mode=True,
-                             investigation_route_mode="shadow")
+    legacy = SimpleNamespace(investigation_enabled=True, investigation_mode="legacy",
+                             investigation_default_mode=False)
+    shadow = SimpleNamespace(investigation_enabled=True, investigation_mode="shadow",
+                             investigation_default_mode=True)
     assert doctor._check_investigation(legacy)[0]["status"] == "info"
     assert doctor._check_investigation(shadow)[0]["status"] == "ok"
+    # 旧布尔 true 在医生里不作为真相；mode 是唯一口径。
+    assert doctor._check_investigation(shadow)[0]["evidence"]["mode"] == "shadow"
 
 
 def test_gateway_credential_error_is_blocking(monkeypatch) -> None:
