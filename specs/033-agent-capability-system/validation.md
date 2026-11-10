@@ -186,7 +186,7 @@
 | 项 | 证据 | 结论 |
 |---|---|---|
 | T030 OCR | `catalog/ocr_stage.py`：抽样 → `read_text_batch`；单帧失败不丢整批；覆盖不足/失败>30% → failed；无视觉档案或无帧 → 不写 ready；`tests/unit/test_catalog_ocr_stage.py` 6 条 | ✅ |
-| T031 ASR | **blocked**：040 D8 明确「首版无对白（用户已定）」，033 也只承诺“缺失即声明”；改范围需用户拍板 ASR-0（033 增音频端口、040 由“无对白”改“可选对白”），实现方不得单方面推翻既有拍板 | ⏸ blocked（需用户决定） |
+| T031 ASR | **ASR-0 已获用户批准（2026-11-10 按顺序执行）**：033 spec 增 FR-113，040 D8/FR-033/SC-007 改为“可选对白”；`loop/asr.py` 可插拔后端 + `catalog/asr_stage.py` + `asr_faster_whisper.py` 适配器（词级时间戳）；无后端/权重→failed，`no_speech`/0 段→`asr_no_speech_source`；7+4 条测试 | ✅（本机无后端/权重，真实转写未跑） |
 
 **边界**：T030 的置信度门在 VLM 无 confidence 时显式标记“未参与通过判定”，不冒充达标；未跑真实视频 OCR。
 
@@ -432,10 +432,9 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 
 ---
 
-## 未完成任务（3 项，全部 blocked，非“实现完成”）
+## 未完成任务（2 项，全部 blocked，非“实现完成”）
 
 | 任务 | 阻塞条件 | 证据 |
 |---|---|---|
-| T031 ASR stage | 需用户拍板 ASR-0 范围（040 D8「首版无对白」为用户已定） | 见本文件 T030/T031 小节 |
 | T086 产物零差异 | 需 dispatch 接线 + 10 条真实对话对比；当前 dispatch 仍是影子层，无真实对话样本 | `dispatch.py` 未接线；真实对话未跑 |
 | T096 四条 T-* 真实对话验收 | 需运行平台 + 真实网关 + 多视频 A4 真实执行器；当前 A4 仅 for-each 骨架（T073/T085 缺口），多视频 1/4 未通 | `investigation.py` `migration.status=for_each_skeleton` |
