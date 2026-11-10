@@ -446,6 +446,10 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Suspected hazard: {name} (near-miss level, no contact confirmed)",
     ),
     "report.near_nature": ("险情级（未接触）", "Near-miss level (no contact)"),
+    "report.near_nature_undetermined": (
+        "险情级（接触状态待判定）",
+        "Near-miss level (contact undetermined)",
+    ),
     "report.event_nature_event": ("事件级", "Event level"),
     "report.evidence_level_hazard": (
         "L1 小模型 + P2 VLM 复核（L3C，疑似）",
@@ -502,6 +506,10 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Confirmed event · {subject}; {no_contact}",
     ),
     "taxonomy.no_contact": ("未接触", "no contact"),
+    "taxonomy.contact_undetermined": (
+        "接触状态待判定（测量无效）",
+        "contact status undetermined (invalid measurement)",
+    ),
     "taxonomy.pending_l4": ("待 L4 定量确认", "pending L4 quantitative confirmation"),
     "taxonomy.pending_review_l4": (
         "待人工复核（L4 跟踪不完整）",

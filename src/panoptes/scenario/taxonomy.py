@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from ..i18n import strings as i18n
 from ..models.event import ConfirmationState, Event, EventType
+from ..models.evidence import MeasurementValidity
 from .schema import AccidentTaxonomy, ScenarioPack, TaxonomyForm, TaxonomyParty
 
 _NEGATIONS = (
@@ -293,6 +294,14 @@ def _motion_relation(event: Event, lang: str) -> str:
     )
 
 
+def _contact_note(event: Event, lang: str) -> str:
+    """接触状态措辞：测量无效时不得写“未接触”（P0-4 / 宪法 I、V）。"""
+    measurement = event.evidence.measurement
+    if measurement is not None and measurement.validity is MeasurementValidity.INVALID:
+        return i18n.t("taxonomy.contact_undetermined", lang)
+    return i18n.t("taxonomy.no_contact", lang)
+
+
 def classify_event(event: Event, pack: ScenarioPack) -> tuple[str, str, str]:
     """返回 `(category_zh, category_en, code)`；场景包没有词表时返回空串。"""
     tax = pack.taxonomy
@@ -355,11 +364,11 @@ def classify_event(event: Event, pack: ScenarioPack) -> tuple[str, str, str]:
         return (
             i18n.t(
                 key, "zh", prefix=tax.risk_prefix_zh, subject=subject_zh,
-                no_contact=i18n.t("taxonomy.no_contact", "zh"),
+                no_contact=_contact_note(event, "zh"),
             ),
             i18n.t(
                 key, "en", prefix=tax.risk_prefix_en, subject=subject_en,
-                no_contact=i18n.t("taxonomy.no_contact", "en"),
+                no_contact=_contact_note(event, "en"),
             ),
             f"{event.type.value}:named",
         )
@@ -392,11 +401,11 @@ def classify_event(event: Event, pack: ScenarioPack) -> tuple[str, str, str]:
         key = "taxonomy.confirmed_near" if confirmed_near else "taxonomy.risk"
         zh = i18n.t(
             key, "zh", prefix=tax.risk_prefix_zh, subject=subject_zh,
-            no_contact=i18n.t("taxonomy.no_contact", "zh"),
+            no_contact=_contact_note(event, "zh"),
         )
         en = i18n.t(
             key, "en", prefix=tax.risk_prefix_en, subject=subject_en,
-            no_contact=i18n.t("taxonomy.no_contact", "en"),
+            no_contact=_contact_note(event, "en"),
         )
         code = f"{event.type.value}:{form.id if form else 'unknown'}:{party.id if party else 'unknown'}"
         return zh, en, code

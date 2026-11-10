@@ -57,6 +57,7 @@ EXIT_ALL_PARSE_FAILED = 4
 EXIT_NO_CREDENTIALS = 5
 EXIT_REDLINE = 6
 EXIT_RENDER_PARTIAL = 7
+EXIT_INVALID_EVIDENCE = 8
 
 
 @dataclass
@@ -460,6 +461,14 @@ def run_analysis(
         exit_code = EXIT_RENDER_PARTIAL
     if ledger.exhausted:
         exit_code = EXIT_BUDGET_EXHAUSTED
+    # P0-4：测量无效却仍断言“未接触”是结论语义错误，优先级高于渲染/预算降级。
+    gates = _quality_gates(solidified.events)
+    if not gates.get("body_ready", True):
+        exit_code = EXIT_INVALID_EVIDENCE
+        warnings.append(
+            "measurement_invalid_but_no_contact_claim: "
+            f"{gates.get('invalid_measurement_no_contact_claims', 0)} 起事件测量无效却写成未接触"
+        )
     notes.append(f"总耗时 {stats.end_to_end_s:.1f}s")
     _progress(cfg, "P6", "done", "报告与产物落盘",
               facts={
@@ -863,6 +872,8 @@ def _build_report(
 
 def _quality_gates(events: list[Event]) -> dict:
     """可回归的质量门禁计数（US2/T046）。通过运行的 invalid/缺证据 confirmed 必须为 0。"""
+    from .contact_status import claims_no_contact  # 局部导入：避免与报告层循环
+
     confirmed = [e for e in events if e.state.value == "confirmed"]
     invalid = [
         e for e in confirmed
@@ -875,15 +886,19 @@ def _quality_gates(events: list[Event]) -> dict:
         and e.evidence.measurement is not None
         and not e.evidence.measurement.post_impact_cue
     ]
+    invalid_events = [
+        e for e in events
+        if e.evidence.measurement is not None
+        and e.evidence.measurement.validity.value == "invalid"
+    ]
+    no_contact_claims = [e for e in invalid_events if claims_no_contact(e)]
     return {
+        "invalid_measurement_no_contact_claims": len(no_contact_claims),
+        "body_ready": not no_contact_claims,
         "confirmed": len(confirmed),
         "confirmed_with_invalid_measurement": len(invalid),
         "confirmed_collision_without_post_cue": len(no_cue),
-        "measurement_invalid_events": sum(
-            1 for e in events
-            if e.evidence.measurement is not None
-            and e.evidence.measurement.validity.value == "invalid"
-        ),
+        "measurement_invalid_events": len(invalid_events),
     }
 
 

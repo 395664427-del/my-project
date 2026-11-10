@@ -11,6 +11,7 @@
 |---|---|---|
 | `report.md` / `report.en.md` | 当时实际产出的报告（zh 与 en 内容一致） | `8c8ed280…` / `dbf93fa6…` |
 | `run_log.json` | 管线运行摘要（预算、窗口、质量门） | `6f45c699…` |
+| `events.json` | 5 起事件的结构化记录（报告回归的输入） | `df755a19…` |
 | `calls.jsonl` | 逐次模型调用记录 | `97f7921c…` |
 | `progress.jsonl` | 阶段进度事件 | `cb810180…` |
 

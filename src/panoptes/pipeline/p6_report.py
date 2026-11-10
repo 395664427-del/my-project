@@ -21,6 +21,7 @@ from ..i18n import strings as i18n
 from ..models.event import ConfirmationState, EventLabel, EventType
 from ..models.evidence import MeasurementValidity
 from ..models.report import REPORT_SECTIONS, Report
+from .contact_status import contact_is_undetermined, report_category
 from .report_narrative import (
     entity_text,
     event_narrative,
@@ -96,7 +97,7 @@ def _event_name(event, lang: str) -> str:
     为什么必须优先分类：hazard 场景把 `debris_spill`/`wrong_way` 映射到传输层
     `near_miss`；如果报告只显示“险情”，读者会丢掉真正的事件类别。
     """
-    category = event.category_zh if lang == "zh" else event.category_en
+    category = report_category(event, lang)
     if (category or "").strip():
         return category
     name = event.name_zh if lang == "zh" else event.name_en
@@ -477,12 +478,19 @@ def _review_info(event, lang: str, t) -> dict[str, str]:
     }
 
 
+def _near_nature(event, t) -> str:
+    """险情级性质：测量无效时不得写“未接触”（P0-4）。"""
+    if contact_is_undetermined(event):
+        return t("report.near_nature_undetermined")
+    return t("report.near_nature")
+
+
 def _nature(event, lang: str, t) -> str:
     measurement = event.evidence.measurement
     if measurement is not None and measurement.method == "smallmodel_track":
         return t("report.hazard_nature", name=_event_name(event, lang))
     if event.label is EventLabel.NEAR_MISS:
-        return t("report.near_nature")
+        return _near_nature(event, t)
     return t("report.event_nature_event")
 
 
@@ -934,7 +942,7 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
             quant_rows.append((
                 t("report.metric_verdict"),
                 f"`{measurement.verdict.value}`",
-                t("report.near_nature"),
+                _near_nature(event, t),
             ))
         elif measurement is not None:
             quant_rows.append((

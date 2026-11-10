@@ -19,6 +19,7 @@ from ..i18n import strings as i18n
 from ..models.event import ConfirmationState, Event, EventLabel, EventType
 from ..models.report import Report
 from ..packs.hooks import traffic_hooks
+from .contact_status import report_category
 
 _CONFLICT_MARK = "冲突"
 _HOOKS = traffic_hooks()
@@ -289,7 +290,7 @@ def explicit_conclusion(report: Report, lang: str = "zh") -> dict[str, Any]:
     }
     contact_mentioned = bool(events) and _positive_contact(_text_of(report))
     categories = [
-        (event.category_zh if lang == "zh" else event.category_en).strip()
+        report_category(event, lang)
         for event in events
     ]
     categories = [c for c in categories if c]
@@ -313,7 +314,7 @@ def explicit_conclusion(report: Report, lang: str = "zh") -> dict[str, Any]:
         )
         if name not in raw_detected:
             raw_detected.append(name)
-        category = (event.category_zh if lang == "zh" else event.category_en).strip()
+        category = report_category(event, lang)
         display = category or name
         if not category and name in generic_near_names and event.type is EventType.NEAR_MISS:
             display = i18n.t("report.category_near_miss", lang)
@@ -324,7 +325,7 @@ def explicit_conclusion(report: Report, lang: str = "zh") -> dict[str, Any]:
     parts: list[str] = []
     for name, group in groups.items():
         has_category = any(
-            (e.category_zh if lang == "zh" else e.category_en).strip() for e in group
+            report_category(e, lang) for e in group
         )
         if has_category:
             parts.append(i18n.t("report.conclusion_category", lang, name=name, n=len(group)))
@@ -408,7 +409,7 @@ def event_narrative(report: Report, event: Event, lang: str = "zh") -> dict[str,
     has_confirmed_collision = (
         event.state is ConfirmationState.CONFIRMED and event.type is EventType.COLLISION
     )
-    category = (event.category_zh if lang == "zh" else event.category_en).strip()
+    category = report_category(event, lang)
     is_hazard_track = m is not None and m.method == "smallmodel_track"
     if category:
         qualitative = i18n.t("report.qualitative_category", lang, category=category)
