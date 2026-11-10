@@ -113,7 +113,7 @@ def detect_motion_region(
     )
 
 
-def extract_focus_frames(
+def _extract_focus_uncached(
     video_path: str | Path,
     region: FocusRegion,
     *,
@@ -174,3 +174,49 @@ def extract_focus_frames(
         return payloads, kept, round(scale, 2)
     finally:
         cap.release()
+
+def extract_focus_frames(
+    video_path: str | Path,
+    region: FocusRegion,
+    *,
+    frame_w: int,
+    frame_h: int,
+    fps: float = 6.0,
+    max_frames: int = 12,
+    pad: float = 0.2,
+    upscale_cap: float = 2.5,
+    min_short_side: int = 256,
+    jpeg_quality: int = 88,
+) -> tuple[list[str], list[float], float]:
+    """带缓存的 ROI 抽帧入口（P1-A）；参数与 `_extract_focus_uncached` 一致。"""
+    from ..media import frame_cache
+
+    if not frame_cache.enabled():
+        return _extract_focus_uncached(
+            video_path, region, frame_w=frame_w, frame_h=frame_h, fps=fps,
+            max_frames=max_frames, pad=pad, upscale_cap=upscale_cap,
+            min_short_side=min_short_side, jpeg_quality=jpeg_quality)
+    key = frame_cache.make_key(video_path, kind="roi_focus", params={
+        "region": [float(region.x), float(region.y), float(region.w),
+                   float(region.h), float(region.t_start), float(region.t_end)],
+        "frame_w": int(frame_w), "frame_h": int(frame_h), "fps": float(fps),
+        "max_frames": int(max_frames), "pad": float(pad),
+        "upscale_cap": float(upscale_cap), "min_short_side": int(min_short_side),
+        "jpeg_quality": int(jpeg_quality),
+    })
+    hit = frame_cache.load(key)
+    if hit is not None:
+        try:
+            return list(hit["frames"]), [float(x) for x in hit["stamps"]], float(hit["scale"])
+        except (KeyError, TypeError, ValueError):
+            pass
+    frames, stamps, scale = _extract_focus_uncached(
+        video_path, region, frame_w=frame_w, frame_h=frame_h, fps=fps,
+        max_frames=max_frames, pad=pad, upscale_cap=upscale_cap,
+        min_short_side=min_short_side, jpeg_quality=jpeg_quality)
+    if frames:
+        frame_cache.store(key, {"frames": list(frames),
+                                "stamps": [float(x) for x in stamps],
+                                "scale": float(scale)})
+    return frames, stamps, scale
+

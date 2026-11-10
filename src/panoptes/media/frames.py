@@ -164,7 +164,7 @@ def _subsample_indices(n: int, limit: int) -> list[int]:
     return out
 
 
-def extract(
+def _extract_uncached(
     video: str | Path,
     start: float,
     duration: float,
@@ -242,6 +242,55 @@ def extract(
         height=h,
         dedup_applied=dedup_applied,
     )
+
+
+def extract(
+    video: str | Path,
+    start: float,
+    duration: float,
+    *,
+    fps: float,
+    width: int = 640,
+    dedup: bool = True,
+    ssim_target_range: tuple[int, int] = (8, 15),
+    ssim_threshold_start: float = 0.92,
+    max_frames: int = MAX_FRAMES_PER_CALL,
+    quality: int = JPEG_QUALITY,
+    triple_only: bool = False,
+) -> ExtractedFrames:
+    """带缓存的抽帧入口（P1-A）。参数与 `_extract_uncached` 完全一致。"""
+    from dataclasses import asdict
+
+    from . import frame_cache
+
+    if not frame_cache.enabled():
+        return _extract_uncached(
+            video, start, duration, fps=fps, width=width, dedup=dedup,
+            ssim_target_range=ssim_target_range,
+            ssim_threshold_start=ssim_threshold_start, max_frames=max_frames,
+            quality=quality, triple_only=triple_only)
+    key = frame_cache.make_key(video, kind="frames.extract", params={
+        "start": float(start), "duration": float(duration), "fps": float(fps),
+        "width": int(width), "dedup": bool(dedup),
+        "ssim_target_range": list(ssim_target_range),
+        "ssim_threshold_start": float(ssim_threshold_start),
+        "max_frames": int(max_frames), "quality": int(quality),
+        "triple_only": bool(triple_only),
+    })
+    hit = frame_cache.load(key)
+    if hit is not None:
+        try:
+            return ExtractedFrames(**hit)
+        except TypeError:
+            pass  # 旧格式：忽略缓存，重新抽
+    result = _extract_uncached(
+        video, start, duration, fps=fps, width=width, dedup=dedup,
+        ssim_target_range=ssim_target_range,
+        ssim_threshold_start=ssim_threshold_start, max_frames=max_frames,
+        quality=quality, triple_only=triple_only)
+    if result.count > 0:
+        frame_cache.store(key, asdict(result))
+    return result
 
 
 def payload_bytes(frames: ExtractedFrames) -> int:
