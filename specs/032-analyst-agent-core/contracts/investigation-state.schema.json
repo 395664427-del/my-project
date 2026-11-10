@@ -110,6 +110,38 @@
         "at": { "type": "string", "minLength": 1 }
       }
     },
+    "cost_entries": {
+      "type": "array",
+      "description": "成本账本（P0-6）：每次模型/工具调用一条；失败与迟到也记，未知用量为 null 而不是 0",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entry_id", "role", "status", "at"],
+        "properties": {
+          "entry_id": { "type": "string", "minLength": 1 },
+          "run_id": { "type": "string" },
+          "parent_run_id": { "type": "string" },
+          "step_seq": { "type": "integer", "minimum": 0 },
+          "invocation_id": { "type": "string" },
+          "role": { "enum": ["make_plan", "next_action", "revise", "vision", "verifier", "synthesis", "merge", "tool"] },
+          "status": { "enum": ["ok", "error", "timeout", "late_after_cancel", "unknown"] },
+          "provider": { "type": "string" },
+          "provider_request_id": { "type": "string" },
+          "model": { "type": "string" },
+          "prompt_version": { "type": "string" },
+          "input_tokens": { "type": ["integer", "null"], "minimum": 0 },
+          "output_tokens": { "type": ["integer", "null"], "minimum": 0 },
+          "cached_tokens": { "type": ["integer", "null"], "minimum": 0 },
+          "image_count": { "type": ["integer", "null"], "minimum": 0 },
+          "wall_ms": { "type": ["number", "null"], "minimum": 0 },
+          "cpu_s": { "type": ["number", "null"], "minimum": 0 },
+          "frames": { "type": ["integer", "null"], "minimum": 0 },
+          "amount": { "type": ["number", "null"], "minimum": 0 },
+          "error_type": { "type": ["string", "null"] },
+          "at": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "steps": {
       "type": "array",
       "description": "可回放轨迹（FR-063）：每步含 phase、成本、预算余额、覆盖变化与不变量校验结果",

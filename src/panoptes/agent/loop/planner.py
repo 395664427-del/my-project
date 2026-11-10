@@ -18,6 +18,8 @@ import json
 import re
 from typing import Any
 
+from . import cost as cost_mod
+
 from ..tools import registry as tools_registry
 from .state import InvestigationState, budget_remaining
 
@@ -191,6 +193,16 @@ class Planner:
         self.model = str(model or "")
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self.timeout_s = float(timeout_s)
+        self.usage: list[dict] = []
+
+    def _record(self, result: Any, role: str) -> None:
+        """把一次调用记入 usage（含失败）；未知用量保留 None。"""
+        try:
+            self.usage.append(cost_mod.entry_from_llm(
+                role=role, result=result, model=self.model,
+                prompt_version=f"planner.{role}@1"))
+        except Exception:  # noqa: BLE001 - 记账失败不应中断决策
+            self.usage.append(cost_mod.new_entry(role=role, status="unknown", model=self.model))
 
     @property
     def available(self) -> bool:
@@ -209,7 +221,10 @@ class Planner:
             result = self.client.call_text(messages, model=self.model, max_tokens=500,
                                            timeout=self.timeout_s, temperature=0.2)
         except Exception:  # noqa: BLE001
+            self.usage.append(cost_mod.new_entry(role="make_plan", status="error",
+                                                 model=self.model))
             return []
+        self._record(result, "make_plan")
         if not getattr(result, "ok", False):
             return []
         return parse_plan(str(getattr(result, "text", "") or ""))
@@ -227,7 +242,10 @@ class Planner:
             result = self.client.call_text(messages, model=self.model, max_tokens=300,
                                            timeout=self.timeout_s, temperature=0.2)
         except Exception:  # noqa: BLE001
+            self.usage.append(cost_mod.new_entry(role="revise", status="error",
+                                                 model=self.model))
             return None
+        self._record(result, "revise")
         if not getattr(result, "ok", False):
             return None
         return parse_revision(str(getattr(result, "text", "") or ""))
@@ -246,7 +264,10 @@ class Planner:
                                            max_tokens=MAX_TOKENS,
                                            timeout=self.timeout_s, temperature=0.2)
         except Exception:  # noqa: BLE001 - 决策失败应降级而非中断
+            self.usage.append(cost_mod.new_entry(role="next_action", status="error",
+                                                 model=self.model))
             return None
+        self._record(result, "next_action")
         if not getattr(result, "ok", False):
             return None
         action = parse_action(str(getattr(result, "text", "") or ""))

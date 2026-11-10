@@ -92,12 +92,23 @@ def check_budget(state: InvestigationState) -> list[dict[str, str]]:
     """I3：`budget.dims[axis].used` 必须等于各观测成本之和（逐轴）。"""
     dims = state.budget.get("dims") or {}
     sums: dict[str, float] = {"tokens": 0.0, "frames": 0.0, "cpu_s": 0.0, "wall_s": 0.0}
-    for obs in state.observations:
-        cost = obs.get("cost") or {}
-        sums["tokens"] += float(cost.get("tokens") or 0)
-        sums["frames"] += float(cost.get("frames") or 0)
-        sums["cpu_s"] += float(cost.get("cpu_s") or 0)
-        sums["wall_s"] += float(cost.get("wall_ms") or 0) / 1000.0
+    entries = state.cost_entries
+    if entries:
+        # P0-6：预算必须等于**成本账本**逐笔之和（观测/模型/工具同一口径）。
+        for entry in entries:
+            sums["tokens"] += float(entry.get("input_tokens") or 0) + float(
+                entry.get("output_tokens") or 0)
+            sums["frames"] += float(entry.get("frames") or 0)
+            sums["cpu_s"] += float(entry.get("cpu_s") or 0)
+            sums["wall_s"] += float(entry.get("wall_ms") or 0) / 1000.0
+    else:
+        # 旧状态（无账本）回退到观测累加，保持兼容。
+        for obs in state.observations:
+            cost = obs.get("cost") or {}
+            sums["tokens"] += float(cost.get("tokens") or 0)
+            sums["frames"] += float(cost.get("frames") or 0)
+            sums["cpu_s"] += float(cost.get("cpu_s") or 0)
+            sums["wall_s"] += float(cost.get("wall_ms") or 0) / 1000.0
     issues: list[dict[str, str]] = []
     for axis, total in sums.items():
         used = float((dims.get(axis) or {}).get("used") or 0.0)

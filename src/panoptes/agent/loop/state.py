@@ -15,6 +15,7 @@ import time
 import uuid
 from typing import Any, Iterator, Mapping
 
+from . import cost as cost_mod
 from . import coverage as coverage_mod
 from ..roles.catalog import role_ops, role_payload
 
@@ -100,6 +101,21 @@ def budget_remaining(budget: dict[str, Any]) -> dict[str, Any]:
         used = float(item.get("used") or 0)
         out[axis] = -1 if total <= 0 else round(max(0.0, total - used), 3)
     return out
+
+
+def _charge(data: dict[str, Any], cost: dict[str, Any]) -> None:
+    """把一次调用的成本扣到预算四轴（唯一口径）。"""
+    budget = copy.deepcopy(data.get("budget") or {})
+    dims = budget.setdefault("dims", {})
+    for axis, key in (("tokens", "tokens"), ("frames", "frames")):
+        item = dims.setdefault(axis, {"total": 0.0, "used": 0.0})
+        item["used"] = float(item.get("used") or 0.0) + float(cost.get(key) or 0)
+    for axis, key in (("wall_s", "wall_ms"), ("cpu_s", "cpu_s")):
+        item = dims.setdefault(axis, {"total": 0.0, "used": 0.0})
+        value = float(cost.get(key) or 0)
+        item["used"] = float(item.get("used") or 0.0) + (value / 1000.0 if key == "wall_ms" else value)
+    budget["used_ratio"] = budget_ratio(budget)
+    data["budget"] = budget
 
 
 class InvestigationState(Mapping[str, Any]):
@@ -243,6 +259,7 @@ class InvestigationState(Mapping[str, Any]):
             "budget": empty_budget(preset, dims=budget_dims, threshold=threshold),
             "free_signal_passed": False,
             "steps": [],
+            "cost_entries": [],
         }
         return cls(data)
 
@@ -286,6 +303,27 @@ class InvestigationState(Mapping[str, Any]):
                 return obs
         return None
 
+    @property
+    def cost_entries(self) -> list[dict[str, Any]]:
+        return list(self._data.get("cost_entries") or [])
+
+    def record_cost(self, entry: dict[str, Any], *, charge: bool = True) -> "InvestigationState":
+        """追加一条成本记录；``charge=True`` 时同时扣预算（唯一入账入口之一）。"""
+        data = copy.deepcopy(self._data)
+        data.setdefault("cost_entries", []).append(copy.deepcopy(entry))
+        if charge:
+            _charge(data, {
+                "tokens": float(entry.get("input_tokens") or 0) + float(entry.get("output_tokens") or 0),
+                "wall_ms": float(entry.get("wall_ms") or 0.0),
+                "cpu_s": float(entry.get("cpu_s") or 0.0),
+                "frames": 0.0,
+            })
+        data["state_version"] = int(self._data.get("state_version") or 0) + 1
+        return InvestigationState(data)
+
+    def cost_total(self) -> dict[str, float]:
+        return cost_mod.totals(self.cost_entries)
+
     def add_observation(self, observation: dict[str, Any], *, delta: dict[str, Any],
                         op: str, purpose: str, t_start: float, t_end: float,
                         cost: dict[str, Any], why: dict[str, str] | None = None) -> "InvestigationState":
@@ -321,17 +359,22 @@ class InvestigationState(Mapping[str, Any]):
         })
         data["coverage"] = coverage_mod.merge(data.get("coverage") or {}, normalized_delta)
 
-        budget = copy.deepcopy(data.get("budget") or {})
-        dims = budget.setdefault("dims", {})
-        for axis, key in (("tokens", "tokens"), ("frames", "frames")):
-            item = dims.setdefault(axis, {"total": 0.0, "used": 0.0})
-            item["used"] = float(item.get("used") or 0.0) + float(cost.get(key) or 0)
-        for axis, key in (("wall_s", "wall_ms"), ("cpu_s", "cpu_s")):
-            item = dims.setdefault(axis, {"total": 0.0, "used": 0.0})
-            value = float(cost.get(key) or 0)
-            item["used"] = float(item.get("used") or 0.0) + (value / 1000.0 if key == "wall_ms" else value)
-        budget["used_ratio"] = budget_ratio(budget)
-        data["budget"] = budget
+        _charge(data, cost)
+        budget = data.get("budget") or {}
+        # 每一次取证也进成本账本（P0-6）；未知用量留空，不写 0。
+        data.setdefault("cost_entries", []).append(cost_mod.new_entry(
+            role="vision" if float(cost.get("tokens") or 0) > 0 else "tool",
+            status="error" if observation.get("degraded") else "ok",
+            input_tokens=int(cost.get("tokens") or 0),
+            output_tokens=None,
+            wall_ms=float(cost.get("wall_ms") or 0.0) or None,
+            cpu_s=float(cost.get("cpu_s") or 0.0) or None,
+            frames=int(cost.get("frames") or 0),
+            model=str((observation.get("payload") or {}).get("fields", {}).get("model") or ""),
+            prompt_version=str((observation.get("payload") or {}).get("fields", {}).get("prompt_version") or ""),
+            run_id=str(data.get("investigation_id") or ""),
+            step_seq=len(data.get("steps") or []) + 1,
+        ))
 
         cov = data.get("coverage") or {}
         step = {

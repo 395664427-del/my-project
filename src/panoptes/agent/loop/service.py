@@ -16,6 +16,7 @@ from typing import Any
 from ...platform.db import Database
 from ..tools import registry as tools_registry
 from . import bootstrap as bootstrap_mod
+from . import cost as cost_mod
 from . import execute as execute_mod
 from . import render as render_mod
 from . import snapshot as snapshot_mod
@@ -156,6 +157,32 @@ def _index_port(db: Any, settings: Any, *, tenant_id: str, user_id: str,
         return None
 
 
+def _drain_usage(state: InvestigationState, planner: Any) -> InvestigationState:
+    """把 planner 记录的每次调用并入成本账本（P0-6）。"""
+    usage = getattr(planner, "usage", None)
+    if not usage:
+        return state
+    entries = list(usage)
+    usage.clear()
+    for entry in entries:
+        entry["run_id"] = str(state.raw.get("investigation_id") or "")
+        entry["step_seq"] = len(state.steps) + 1
+        state = state.record_cost(entry)
+    return state
+
+
+def _record_synthesis(state: InvestigationState, synthesis: Any) -> InvestigationState:
+    if synthesis is None or not hasattr(synthesis, "ok"):
+        return state
+    entry = cost_mod.entry_from_llm(
+        role="synthesis", result=synthesis,
+        model=str(getattr(synthesis, "model", "") or ""),
+        prompt_version="synthesize@1",
+        run_id=str(state.raw.get("investigation_id") or ""),
+        step_seq=len(state.steps) + 1)
+    return state.record_cost(entry)
+
+
 def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str,
              video: dict[str, Any], question: str, preset: str = "standard",
              lang: str = "zh", max_steps: int = 0,
@@ -227,10 +254,10 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     if failure:
         raise RuntimeError(f"invariant_or_rollback_failed:{failure}")
     plan = {**plan, "index_port": "ready" if index is not None else "missing"}
+    synthesis = _synthesize(resolved, state, question=question, lang=lang)
+    state = _record_synthesis(state, synthesis)
     result = RunResult(state=state, views=views, plan=plan)
-    result.answer = _finish(state, lang=lang, plan=plan,
-                            synthesis=_synthesize(resolved, state, question=question,
-                                                  lang=lang))
+    result.answer = _finish(state, lang=lang, plan=plan, synthesis=synthesis)
     try:
         state = state.transition("answered")
     except ValueError:
@@ -280,6 +307,7 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
             view0 = render_mod.render(state, max_tokens=projected, lang=lang)
             subs = planner.make_plan(question=question, view_text=view0["text"],
                                      duration_s=state.duration_s)
+            state = _drain_usage(state, planner)
             if subs:
                 state = state.evolve(open_questions=[
                     InvestigationState.sub_question(s["question_zh"], s["question_en"])
@@ -291,6 +319,7 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
             action = planner.next_action(
                 question=question, view_text=view["text"], state=state,
                 focus_goal=str((target or {}).get("question_zh") or ""))
+            state = _drain_usage(state, planner)
             if action is None:
                 action = _heuristic_action(state, whole, state.duration_s)
                 # P0-5：模型没给出动作是"可归因的降级"，不是"什么都没发生"。
@@ -336,6 +365,7 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
         if planner is not None and target is not None:
             state = _revise(state, planner, target, lang=lang,
                             observation=revise_observation)
+            state = _drain_usage(state, planner)
         # 只有真的拆出了子目标时，'子目标全关'才算收尾理由；
         # 没拆出计划时不能因为 _open_goal 为空就停（会把循环退化成一步）。
         if _should_stop(state) or (planned and not _open_goal(state)):
