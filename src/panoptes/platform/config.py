@@ -371,6 +371,10 @@ class PlatformSettings:
     #: 双倍模型成本；采样只用于分批灰度（例如先 0.1 观察质量）。
     investigation_shadow_sample: float = field(default_factory=lambda: min(1.0, max(0.0, _env_float(
         "PANOPTES_INVESTIGATION_SHADOW_SAMPLE", 1.0))))
+    #: 聊天长任务转异步作业的阈值（秒）。0 = 关闭；启用时 `investigation_only` +
+    #: 单视频且时长 ≥ 阈值 → 立即 202 + 后台作业，消息终态回写（T098）。
+    investigation_chat_async_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
+        "PANOPTES_INVESTIGATION_CHAT_ASYNC_THRESHOLD_S", 0.0)))
     #: 未建档时的时长分流阈值（秒）：不超过直接视觉勘查，超过先建档（FR-069）。
     investigation_index_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
         "PANOPTES_INVESTIGATION_INDEX_THRESHOLD_S", 300.0)))

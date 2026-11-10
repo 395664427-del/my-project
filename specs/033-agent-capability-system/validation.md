@@ -215,3 +215,17 @@
 | T043 属性 | `test_coverage_partition.py` 1000 组 + 升级序列；平账/互斥/优先级不变量保持 | ✅ |
 
 **边界**：T042 用合成状态而非真实 40 分钟视频；T029 未跑真实编码器/向量写入（fake indexer）；否定改写是“追加口径”，原句保留可审计。
+
+---
+
+## T098 聊天长任务 202（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 触发条件 | 仅 `investigation_only` + 单视频 + 时长 ≥ `investigation_chat_async_threshold_s`（默认 **0=关闭**，环境变量可开）；`shadow/legacy` 不受影响 | ✅ |
+| 202 响应 | 返回 `job_id/investigation_id` + queued 助手消息；后台 `jobs.run_job` | ✅ |
+| 终态回写 | 成功→claims 文本 + coverage；失败→“不等于没有异常”；取消→已取消；异常→failed（绝不停在 queued） | ✅ |
+| 接续 | `conversation_id` 经 job params 传入 `run_once`，`store.save` 可写会话键 | ✅ |
+| 测试 | `tests/contract/test_chat_investigation_async.py` 2 条（202+失败回写 / 短阈值不异步） | ✅ |
+
+**边界**：前端仍是“下次加载会话时看到回写”，没有新增主动推送；未跑真实网关下的长视频成功路径（测试用缺失媒体验证失败回写）。

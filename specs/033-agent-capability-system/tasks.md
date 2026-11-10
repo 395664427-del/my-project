@@ -92,7 +92,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T095 `panoptes doctor agent`：`agent/doctor.py` + 四态输出（网关/SSRF/视觉/权重/索引/缓存/检索桩/ASR/内核开关）
 - [ ] T096 四条 T-* 真实对话验收（回合/铁路/电影/多视频）：只评观看行为，不评行业召回；**依赖 T035–T037 工具接线完成**（未接就跑会假失败）
 - [X] T097 聊天接续（提前到 P1）：V27 `investigations.conversation_id` + `store.load_latest` + `loop/fingerprint.py` 七项指纹判定；`_investigation_reply` 传 `initial_state` 并在 `plan.inheritance` 声明 inherited/refused 与原因；**不继承预算与推理链**（余额投影留 T058）
-- [ ] T098 聊天长任务 202：`investigation_only` + 单视频超阈值时不阻塞请求；依赖前端轮询契约（`run_id` 兼容）与消息最终态回写，**未接前端前不得假装已异步**
+- [X] T098 聊天长任务 202：`investigation_only` + 单视频 ≥ `investigation_chat_async_threshold_s`（默认 0=关闭）时立即 202，返回 `job_id/investigation_id`；后台 `jobs.run_job`，成功/失败/取消都回写助手消息（失败写“不等于没有异常”）；`conversation_id` 经 job params 传入 `run_once`（接续可用）；`tests/contract/test_chat_investigation_async.py` 2 条
 
 **Checkpoint（G2）**：30 分钟视频"X 在哪"<10s 零 VLM；任意 1 秒有覆盖等级；BUILD ≤15 分钟；质量门失败即 stage 失败。
 

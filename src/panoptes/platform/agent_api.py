@@ -385,6 +385,104 @@ def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
         )
 
 
+def _maybe_defer_chat_investigation(
+    db, settings, box, *, p, conversation_id: str, video_ids: list[str], text: str,
+    lang: str, profile_id: str, user_msg: dict | None,
+) -> dict | None:
+    """T098：`investigation_only` + 单视频超阈值 → 202 + 后台作业（不阻塞请求）。
+
+    阈值 0 表示关闭；只有 `investigation_only` 才走这条，`shadow/legacy` 不受影响。
+    """
+    from ..agent.jobs import runner as jobs_runner
+    from . import repo
+
+    mode = str(getattr(settings, "investigation_mode", "legacy") or "legacy")
+    threshold = float(getattr(settings, "investigation_chat_async_threshold_s", 0.0) or 0.0)
+    if mode != "investigation_only" or threshold <= 0 or len(video_ids) != 1:
+        return None
+    video = repo.get_video(db, p.tenant_id, str(video_ids[0]), p.user_id)
+    if not video:
+        return None
+    duration = float(video.get("duration_s") or 0.0)
+    if duration < threshold:
+        return None
+    job = jobs_runner.create_job(
+        db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=str(video["id"]),
+        question=text, preset="standard", lang=lang, max_steps=5,
+        model_profile_id=profile_id, conversation_id=conversation_id)
+    assistant = repo.add_message(
+        db, conversation_id=conversation_id, tenant_id=p.tenant_id, user_id=p.user_id,
+        role="assistant", kind="agent",
+        text=("已受理长视频勘查，正在后台取证；完成后会回写本条消息。"
+              if not str(lang).lower().startswith("en")
+              else "Long-video investigation accepted; evidence collection runs in the "
+                   "background and will update this message."),
+        payload={"execution_status": "queued", "requested_mode": "investigation",
+                 "actual_engine": "panoptes.InvestigationLoop",
+                 "job_id": job["job_id"], "investigation_id": job["investigation_id"]})
+    return {"job": job, "assistant": assistant, "video": video}
+
+
+def _finish_chat_investigation(db, settings, box, *, p, job: dict,
+                               assistant_message_id: str, conversation_id: str,
+                               lang: str, video_id: str, profile_id: str,
+                               question: str) -> None:
+    """后台作业结束后回写助手消息（成功/失败/取消都写，绝不静默）。"""
+    from ..agent.jobs import runner as jobs_runner
+    from ..agent.loop import service as investigation_service
+    from ..agent.loop import store as inv_store
+    from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
+    from . import modelconfig, repo
+
+    payload: dict = {"execution_status": "failed", "requested_mode": "investigation",
+                     "actual_engine": "panoptes.InvestigationLoop",
+                     "job_id": job["job_id"], "investigation_id": job["investigation_id"]}
+    en = str(lang).lower().startswith("en")
+    try:
+        resolved = modelconfig.resolve(
+            db, settings, box, user_id=p.user_id, fast_default=DEFAULT_FAST_MODEL,
+            strong_default=DEFAULT_STRONG_MODEL, lang=lang)
+        result = jobs_runner.run_job(
+            db, settings, job["job_id"], resolved=resolved,
+            tenant_id=p.tenant_id, user_id=p.user_id)
+        status = str(result.get("status") or "failed")
+        if status == "succeeded":
+            state = inv_store.load(db, job["investigation_id"],
+                                   tenant_id=p.tenant_id, user_id=p.user_id)
+            answer = investigation_service._finish(
+                state, lang=lang,
+                plan={"mode": "direct", "planner": "heuristic",
+                      "reason_zh": "", "reason_en": ""}) if state else {}
+            claims = answer.get("claims") or []
+            lines = [str(c.get("statement_en" if en else "statement_zh") or "")
+                     for c in claims if str(c.get("statement_zh") or c.get("statement_en"))]
+            body = "\n".join(line for line in lines if line).strip()
+            if not body:
+                body = ("Investigation finished without a publishable conclusion."
+                        if en else "勘查完成，但没有可发布结论。")
+            payload.update({"execution_status": "succeeded",
+                            "coverage": answer.get("coverage"),
+                            "claim_count": len(claims)})
+        elif status == "cancelled":
+            body = "Investigation cancelled." if en else "勘查已取消。"
+            payload["execution_status"] = "cancelled"
+        else:
+            error = str(result.get("error") or "failed")
+            body = (f"Investigation did not finish ({error}); this is not a negative finding."
+                    if en else f"勘查未完成（{error}）；这不等于“没有异常”。")
+            payload.update({"execution_status": "failed", "error": error})
+    except Exception as exc:  # noqa: BLE001 - 后台失败必须回写，不能让消息停在 queued
+        body = (f"Investigation failed: {type(exc).__name__}; this is not a negative finding."
+                if en else f"勘查失败：{type(exc).__name__}；这不等于“没有异常”。")
+        payload.update({"execution_status": "failed", "error": type(exc).__name__})
+    try:
+        repo.update_message(db, conversation_id=conversation_id,
+                            message_id=assistant_message_id, tenant_id=p.tenant_id,
+                            user_id=p.user_id, text=body, payload=payload)
+    except Exception:  # noqa: BLE001 - 回写失败不能把后台线程打崩
+        return
+
+
 def mount_agent_api(
     app: FastAPI,
     *,
@@ -770,6 +868,35 @@ def mount_agent_api(
             return response
         # 025：A2 的"需要看画面"问题交给同一个 ReAct 取证环；失败由 core 回退确定性 A2。
         # 只有 agent 运行时开启时才提供回调，避免把"单次回答"误当成取证结果。
+        # T098：investigation_only + 单视频超阈值 → 202 + 后台作业，不阻塞请求。
+        deferred = _maybe_defer_chat_investigation(
+            db, settings, box, p=p, conversation_id=conversation_id,
+            video_ids=video_ids, text=text, lang=lang,
+            profile_id=str(body.get("model_profile_id") or ""), user_msg=user_msg)
+        if deferred is not None:
+            job = deferred["job"]
+            assistant = deferred["assistant"]
+            response = lang_response(request, {
+                "investigation_id": job["investigation_id"],
+                "job_id": job["job_id"],
+                "answer": {"message_id": assistant["id"], "status": "queued",
+                           "text": assistant["text"]},
+                "conversation": {"id": conversation_id, "title": text[:40] or "Agent"},
+                "messages": [user_msg, assistant],
+                "result": {"status": "queued",
+                           "investigation_id": job["investigation_id"],
+                           "job_id": job["job_id"]},
+                "requested_mode": "investigation", "executed_mode": "investigation",
+            }, p, status=202)
+            response.background = BackgroundTask(
+                _finish_chat_investigation, db, settings, box, p=p, job=job,
+                assistant_message_id=assistant["id"], conversation_id=conversation_id,
+                lang=lang, video_id=str(deferred["video"]["id"]),
+                profile_id=str(body.get("model_profile_id") or ""), question=text)
+            audit(request, "agent_chat_async", p=p, target=job["job_id"],
+                  detail="investigation")
+            return response
+
         observe_agent = None
         runtime = getattr(app.state, "agent_runtime", None)
         runtime_on = runtime is not None and getattr(runtime, "mode", "off") != "off"

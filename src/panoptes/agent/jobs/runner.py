@@ -49,7 +49,7 @@ def _inv_id() -> str:
 def create_job(db: Database, *, tenant_id: str, user_id: str, video_id: str,
                question: str, preset: str, lang: str, max_steps: int,
                catalog_override: str = "", model_profile_id: str = "",
-               investigation_id: str = "") -> dict[str, Any]:
+               investigation_id: str = "", conversation_id: str = "") -> dict[str, Any]:
     inv = investigation_id or _inv_id()
     job = _job_id()
     now = _now()
@@ -57,8 +57,9 @@ def create_job(db: Database, *, tenant_id: str, user_id: str, video_id: str,
         "video_id": video_id, "question": question, "preset": preset, "lang": lang,
         "max_steps": int(max_steps), "catalog": catalog_override,
         "model_profile_id": model_profile_id,
+        "conversation_id": str(conversation_id or ""),
     }
-    _write(db, 
+    _write(db,
         "INSERT INTO investigation_jobs (job_id, investigation_id, tenant_id, user_id,"
         " status, params_json, updated_at, created_at)"
         " VALUES (?,?,?,?, 'queued', ?, ?, ?)",
@@ -165,6 +166,7 @@ def run_job(db: Database, settings: Any, job_id: str, *,
             max_steps=int(params.get("max_steps") or 0),
             catalog_override=str(params.get("catalog") or ""),
             resolved=resolved, investigation_id=str(job["investigation_id"]),
+            conversation_id=str(params.get("conversation_id") or ""),
             initial_state=initial_state, should_cancel=should_cancel, on_state=on_state)
     except investigation_service.InvestigationCancelled:
         _finish(db, job_id, "cancelled")
