@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from typing import Any
 
 from ..roles.catalog import PRIMITIVE_SPECS, role_ops
@@ -50,6 +52,61 @@ COVERAGE: dict[str, tuple[str, ...]] = {
     "revisit": ("inspected",), "ascend": (),
     "review": (), "answer": (),
 }
+
+
+#: 独立开关前缀（FR-099）：`PANOPTES_CAP_<OP>`，原语名转大写。
+_SWITCH_PREFIX = "PANOPTES_CAP_"
+
+#: 显式关闭的取值（大小写不敏感、忽略首尾空白）。其它值一律按**开启**处理：
+#: 开关值拼错不应静默把能力关掉（宁可多跑，不可少说）。
+_DISABLED_VALUES = frozenset({"0", "false", "off"})
+
+
+def _switch_name(op: str) -> str:
+    """能力开关的环境变量名（不对外暴露，避免第二套命名规则）。"""
+    return f"{_SWITCH_PREFIX}{str(op).strip().upper()}"
+
+
+def _switch_value(op: str, settings: Any = None) -> Any:
+    """取开关原始值；`settings` 是映射时以映射为准（缺失 = 未设置）。
+
+    `settings` 为 None 或非映射（例如 PlatformSettings 对象）时读进程环境变量——
+    平台层不在这里反向依赖，能力目录只认一个开关来源。
+    """
+    name = _switch_name(op)
+    if settings is None:
+        return os.environ.get(name)
+    if isinstance(settings, Mapping):
+        return settings.get(name)
+    getter = getattr(settings, "get", None)
+    if callable(getter):
+        try:
+            return getter(name)
+        except (KeyError, TypeError):
+            return None
+    return os.environ.get(name)
+
+
+def enabled(op: str, settings: Any = None) -> bool:
+    """该能力是否开启（033 T107 / FR-099）。
+
+    - `PANOPTES_CAP_<OP>` 的值为 `0` / `false` / `off`（大小写不敏感、忽略空白）
+      → 关闭；
+    - 未设置 → 开启；其它值（包括拼错的值）→ 开启，不静默禁用。
+    - 传 `settings` 映射时以映射为准，不读环境变量（便于测试与按 profile 注入）。
+
+    开关只影响**产品是否暴露该能力**，不改变能力目录里的静态真相（状态仍由
+    `tools_registry.STATUS` 决定）。
+    """
+    raw = _switch_value(op, settings)
+    if raw is None:
+        return True
+    return str(raw).strip().lower() not in _DISABLED_VALUES
+
+
+def disabled_ops(settings: Any = None) -> list[str]:
+    """被开关关掉的原语，按 `PRIMITIVES` 顺序（确定性输出，便于写进产物）。"""
+    return [op for op in PRIMITIVES if not enabled(op, settings)]
 
 
 def _blocked_by(op: str, *, has_index: bool, has_vision: bool,
@@ -108,19 +165,34 @@ def projection(role_id: str = "investigator", lang: str = "zh") -> list[dict[str
 
 def runtime_snapshot(*, has_index: bool = False, has_vision: bool = False,
                      has_ocr: bool = False, has_speech: bool = False,
-                     lang: str = "zh") -> dict[str, Any]:
-    """按当前素材/配置给出可用性；缺口必须带原因（FR-008，宪法 IX）。"""
+                     settings: Any = None, lang: str = "zh") -> dict[str, Any]:
+    """按当前素材/配置给出可用性；缺口必须带原因（FR-008，宪法 IX）。
+
+    被 `PANOPTES_CAP_<OP>` 关掉的能力即使依赖齐全也 `available=False`，且
+    `blocked_by` 明确写"已关闭（开关名）"——开关状态同时进 `disabled` 字段，
+    便于产物留痕与 A/B 回滚（FR-099）。
+    """
+    disabled = set(disabled_ops(settings))
     entries = []
     for entry in catalog(lang):
-        blocked = _blocked_by(entry["op"], has_index=has_index, has_vision=has_vision,
-                              has_ocr=has_ocr, has_speech=has_speech)
+        op = entry["op"]
+        if op in disabled:
+            blocked = f"已关闭（{_switch_name(op)}）"
+        else:
+            blocked = _blocked_by(op, has_index=has_index, has_vision=has_vision,
+                                  has_ocr=has_ocr, has_speech=has_speech)
         entries.append({**entry, "available": entry["status"] != "missing" and not blocked,
                         "blocked_by": blocked})
     return {
         "tools": entries,
         "ready": sum(1 for e in entries if e["available"]),
         "missing": sum(1 for e in entries if e["status"] == "missing"),
-        "blocked": sum(1 for e in entries if e["status"] != "missing" and e["blocked_by"]),
+        # 开关关闭的能力也算 blocked（哪怕它本来 status=missing）：它现在是被
+        # 显式关掉的，不应被读成"硬件缺失"。
+        "blocked": sum(
+            1 for e in entries
+            if e["blocked_by"] and (e["op"] in disabled or e["status"] != "missing")),
+        "disabled": [op for op in PRIMITIVES if op in disabled],
     }
 
 
@@ -154,6 +226,8 @@ __all__ = [
     "assert_consistency",
     "by_op",
     "catalog",
+    "disabled_ops",
+    "enabled",
     "health",
     "projection",
     "runtime_snapshot",

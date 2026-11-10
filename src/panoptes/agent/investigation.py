@@ -20,6 +20,26 @@ def _localized(zh: str, en: str) -> dict:
     return {"zh": zh, "en": en}
 
 
+#: T103 / FR-076：A4 仍是未迁移的旁路。迁移完成前，所有 A4 产物必须自带口径标注，
+#: 不能只在 design.md 里写"待消除"而让用户看到两份口径不同的执行语义。
+EXECUTION_CONSISTENCY = "bypass_pending_migration"
+EXECUTION_CONSISTENCY_NOTE = _localized(
+    "A4 旁路尚未迁移到同一循环的 for-each：执行口径与账本和勘查循环不一致，"
+    "迁移完成前保留此标注。",
+    "The A4 bypass has not yet been migrated to the same-loop for-each: its execution "
+    "and ledger semantics differ from the investigation loop; this label remains until "
+    "the migration is complete.",
+)
+
+
+def consistency_label() -> dict:
+    """A4 口径标注（T103/FR-076）：调用方原样并入响应/产物，不得只写在文档里。"""
+    return {
+        "execution_consistency": EXECUTION_CONSISTENCY,
+        "execution_consistency_note": dict(EXECUTION_CONSISTENCY_NOTE),
+    }
+
+
 def _events_from_task(task: dict) -> list[dict]:
     run_dir = Path(str(task.get("run_dir") or ""))
     package = run_dir / "player_package.json"
@@ -75,6 +95,7 @@ def investigate(db: Database, settings: PlatformSettings, *, tenant_id: str, use
             "status": "unavailable",
             "reason": "no_videos",
             "message": _localized("没有选中可用于调查的视频。", "No videos selected for the investigation."),
+            **consistency_label(),
         }
     events_by_video: dict[str, list[dict]] = {}
     analyzed = 0
@@ -124,9 +145,17 @@ def investigate(db: Database, settings: PlatformSettings, *, tenant_id: str, use
         "assumptions": timeline.get("assumptions") or [],
     }
     dossier["search_status"] = search_status or "not_requested"
+    # T103/FR-076：dossier 是 A4 旁路的产物；迁移到同一循环 for-each 之前，
+    # 口径标注必须跟着产物走，而不是只挂在 HTTP 响应上。
+    dossier.update(consistency_label())
     dossier["videos"] = [{
         "video_id": v.get("id"), "name": v.get("name"),
         "duration_s": v.get("duration_s"), "camera_id": v.get("camera_id") or "",
         "site_id": v.get("site_id") or "", "capture_time": v.get("capture_time") or "",
     } for v in videos]
-    return {"status": "ok", "dossier": dossier, "timeline": timeline}
+    return {
+        "status": "ok",
+        "dossier": dossier,
+        "timeline": timeline,
+        **consistency_label(),
+    }

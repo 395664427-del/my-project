@@ -123,6 +123,8 @@
           "parent_run_id": { "type": "string" },
           "step_seq": { "type": "integer", "minimum": 0 },
           "invocation_id": { "type": "string" },
+          "op": { "type": "string" },
+          "capability": { "type": "string" },
           "role": { "enum": ["make_plan", "next_action", "revise", "vision", "verifier", "synthesis", "merge", "tool"] },
           "status": { "enum": ["ok", "error", "timeout", "late_after_cancel", "unknown"] },
           "provider": { "type": "string" },

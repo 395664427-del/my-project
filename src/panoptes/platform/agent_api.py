@@ -14,7 +14,7 @@ import hashlib
 import json
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -1030,6 +1030,14 @@ def mount_agent_api(
             "executed_mode": executed_mode,
             "routing": routing,
         }
+        # T103/FR-076：A4 计划响应本身就要声明"这次执行走未迁移的旁路"；
+        # 确认后的执行响应（plans/confirm）会再标一次，dossier 产物里也有。
+        a4_label: dict[str, Any] = {}
+        if level == "A4":
+            from ..agent import investigation
+
+            a4_label = investigation.consistency_label()
+            payload.update(a4_label)
         # 025：走 ReAct 取证的 A2 把工具轨迹带给 Web，复用既有 agent-trace 折叠块。
         if result.get("chat"):
             payload["chat"] = result["chat"]
@@ -1082,6 +1090,7 @@ def mount_agent_api(
             "executed_mode": executed_mode,
             "routing": routing,
             "result": result,
+            **a4_label,
         }, p, status=201)
 
     # ------------------------------------------------------------------
@@ -1196,6 +1205,8 @@ def mount_agent_api(
                         "status": "unavailable",
                         "code": "capability_unavailable",
                         "reason": investigation_result.get("reason") or "no_videos",
+                        # T103/FR-076：失败也是 A4 旁路的一次执行，口径标注不能只在成功时给。
+                        **investigation.consistency_label(),
                     },
                 }, p)
             plan = {**plan, "status": "completed", "updated_at": now_iso()}
@@ -1214,7 +1225,9 @@ def mount_agent_api(
             return lang_response(request, {
                 "plan": plan,
                 "execution": {"status": "completed", "dossier": investigation_result["dossier"],
-                              "timeline": investigation_result["timeline"]},
+                              "timeline": investigation_result["timeline"],
+                              # T103/FR-076：A4 旁路的响应字段上再显式标一次（dossier 里也有）。
+                              **investigation.consistency_label()},
             }, p, status=202)
         submit_payload = {
             "video_id": video_ids[0],
@@ -1785,6 +1798,26 @@ def mount_agent_api(
     # ------------------------------------------------------------------
     # Capabilities / packs / recipes
     # ------------------------------------------------------------------
+    @app.get("/api/agent/memory/search")
+    async def agent_memory_search(request: Request):
+        """跨视频记忆检索（T104）：只读、租户+属主收窄、缺 embedder 显式降级。"""
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        from ..agent import memory_recall
+
+        raw_kinds = str(request.query_params.get("kinds") or "")
+        kinds = [item.strip() for item in raw_kinds.split(",") if item.strip()] or None
+        try:
+            limit = int(request.query_params.get("limit") or 5)
+        except ValueError:
+            limit = 5
+        result = memory_recall.recall(
+            db, tenant_id=p.tenant_id, user_id=p.user_id,
+            query=str(request.query_params.get("q") or ""), kinds=kinds,
+            limit=limit, video_id=str(request.query_params.get("video_id") or ""),
+            settings=settings)
+        return lang_response(request, result, p)
+
     @app.get("/api/agent/capabilities")
     async def agent_capabilities(request: Request):
         p = principal_of(request)

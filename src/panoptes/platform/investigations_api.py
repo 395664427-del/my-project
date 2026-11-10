@@ -22,6 +22,7 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 
 from ..agent.jobs import runner as jobs
+from ..agent.loop import cost as cost_mod
 from ..agent.loop import service as investigation_service
 from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
 from ..agent.loop import store as investigation_store
@@ -234,6 +235,76 @@ def mount_investigations_api(
             "capabilities": tools_registry.describe(lang),
         }, p)
 
+    # ---- 成本报表（T106 / FR-096）--------------------------------------
+    @app.get("/api/investigations/{investigation_id}/cost")
+    async def investigation_cost(investigation_id: str, request: Request):
+        """只读的成本报表：按能力归因 + SC-012 达标判定。
+
+        三条纪律：
+        - 租户 + 属主收窄，跨用户与不存在同形 404（`store.load` 已按属主过滤）；
+        - 没有账本时返回**空说明**（`available=false`、`totals=null`），
+          不把"没有记录"当成"成本为 0"，更不编数字；
+        - 未知用量只计入 `unknown_entries`，不参与合计。
+        """
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        _enabled(lang)
+        state = investigation_store.load(db, investigation_id,
+                                         tenant_id=p.tenant_id, user_id=p.user_id)
+        if state is None:
+            _not_found(lang)
+        entries = state.cost_entries
+        state_version = int(state.to_dict().get("state_version") or 1)
+        if not entries:
+            return lang_response(request, {
+                "investigation_id": investigation_id,
+                "available": False,
+                "status": state.status,
+                "state_version": state_version,
+                "ledger": {"present": False, "entries": 0},
+                "totals": None,
+                "capabilities": [],
+                "common": None,
+                "unattributed": None,
+                "attributed_share": None,
+                "share_basis": None,
+                "target": cost_mod.ATTRIBUTION_TARGET,
+                "meets_target": None,
+                "budget": None,
+                "summary_zh": ("本次勘查没有成本账本（可能早于 032 成本记账，或尚未记录）；"
+                               "不给出任何成本数字——“没有记录”不等于“成本为零”。"),
+                "summary_en": ("This investigation has no cost ledger (it may predate 032 "
+                               "cost accounting, or nothing has been recorded yet); no cost "
+                               "numbers are reported: 'no record' is not 'zero cost'."),
+                "note_zh": "补跑或等待记账后再查询，才能得到按能力归因的成本。",
+                "note_en": "Re-run or wait for accounting before expecting a per-capability report.",
+            }, p)
+
+        report = cost_mod.by_capability(entries, budget=state.budget)
+        return lang_response(request, {
+            "investigation_id": investigation_id,
+            "available": True,
+            "status": state.status,
+            "state_version": state_version,
+            "ledger": {"present": True, "entries": len(entries)},
+            "totals": report["totals"],
+            "capabilities": report["capabilities"],
+            "common": report["common"],
+            "unattributed": report["unattributed"],
+            "attributed": report["attributed"],
+            "attributed_share": report["attributed_share"],
+            "share_basis": report["share_basis"],
+            "target": report["target"],
+            "meets_target": report["meets_target"],
+            "budget": report["budget"],
+            "summary_zh": _cost_summary(report, zh=True),
+            "summary_en": _cost_summary(report, zh=False),
+            "note_zh": ("成本来自成本账本（cost_entries）的逐笔记录；用量未知的调用计入 "
+                        "unknown_entries，不当作 0；能力标签见 capabilities/op 与 role 的映射。"),
+            "note_en": ("Costs come from the per-invocation ledger (cost_entries); calls with "
+                        "unknown usage are counted in unknown_entries and never treated as 0."),
+        }, p)
+
     @app.get("/api/investigations/{investigation_id}/answer")
     async def investigation_answer(investigation_id: str, request: Request):
         p = principal_of(request)
@@ -318,6 +389,62 @@ def mount_investigations_api(
             "investigation_id": investigation_id,
             "job": {"job_id": job["job_id"], "status": "queued", "resumable": True},
         }, p, status=202)
+
+
+#: 份额基准轴的中英标签（成本报表 summary 用；未知轴原样显示）。
+_COST_BASIS_LABELS: dict[str, tuple[str, str]] = {
+    "tokens": ("tokens", "tokens"),
+    "wall_ms": ("墙钟", "wall time"),
+    "cpu_s": ("CPU", "CPU time"),
+    "amount": ("金额", "amount"),
+    "entries": ("条目数", "entries"),
+}
+
+
+def _cost_summary(report: dict[str, Any], *, zh: bool) -> str:
+    """成本报表的一句话摘要（双语）：数字只来自账本，裁掉未知用量。"""
+    totals = report.get("totals") or {}
+    entries = int(totals.get("entries") or 0)
+    tokens = float(totals.get("tokens") or 0.0)
+    wall_s = float(totals.get("wall_ms") or 0.0) / 1000.0
+    cpu_s = float(totals.get("cpu_s") or 0.0)
+    unknown = int(totals.get("unknown_entries") or 0)
+    share = report.get("attributed_share")
+    target = float(report.get("target") or 0.9)
+    basis = report.get("share_basis") or ""
+    common = (report.get("common") or {}).get("totals") or {}
+    common_entries = int(common.get("entries") or 0)
+    budget = report.get("budget") or {}
+    ratio = budget.get("ratio")
+    axis = str(budget.get("axis") or "")
+    if zh:
+        parts = [f"本次勘查成本账本 {entries} 笔：tokens {tokens:.0f}、墙钟 {wall_s:.2f}s、"
+                 f"CPU {cpu_s:.2f}s（未知用量 {unknown} 笔，不计入数字）"]
+        if share is None:
+            parts.append("没有任何可归因的用量")
+        else:
+            basis_zh = _COST_BASIS_LABELS.get(basis, (basis, basis))[0]
+            verdict = "达标" if report.get("meets_target") else "未达标"
+            parts.append(f"按能力归因 {share:.1%}（基准：{basis_zh}，目标 ≥{target:.0%}，{verdict}）")
+        if common_entries:
+            parts.append(f"公共成本（合并/调度）{common_entries} 笔")
+        if ratio is not None:
+            parts.append(f"已用 {axis} 预算中 {ratio:.1%} 可按能力归因")
+        return "；".join(parts) + "。"
+    parts_en = [f"cost ledger has {entries} entries: tokens {tokens:.0f}, wall {wall_s:.2f}s, "
+                f"CPU {cpu_s:.2f}s (unknown usage: {unknown} entries, excluded from sums)"]
+    if share is None:
+        parts_en.append("no attributable usage")
+    else:
+        basis_en = _COST_BASIS_LABELS.get(basis, (basis, basis))[1]
+        verdict_en = "meets" if report.get("meets_target") else "below"
+        parts_en.append(f"{share:.1%} attributable by capability on {basis_en} "
+                        f"(target >={target:.0%}, {verdict_en} target)")
+    if common_entries:
+        parts_en.append(f"common cost (merge/scheduling): {common_entries} entries")
+    if ratio is not None:
+        parts_en.append(f"{ratio:.1%} of used {axis} budget is attributable")
+    return "; ".join(parts_en) + "."
 
 
 def _job_public(db, p, investigation_id: str) -> dict[str, Any] | None:

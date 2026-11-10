@@ -374,6 +374,8 @@ class InvestigationState(Mapping[str, Any]):
             prompt_version=str((observation.get("payload") or {}).get("fields", {}).get("prompt_version") or ""),
             run_id=str(data.get("investigation_id") or ""),
             step_seq=len(data.get("steps") or []) + 1,
+            op=op,
+            capability=op,
         ))
 
         cov = data.get("coverage") or {}
