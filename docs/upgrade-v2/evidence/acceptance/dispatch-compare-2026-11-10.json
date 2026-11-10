@@ -1,0 +1,228 @@
+{
+  "schema_version": "dispatch-compare/1",
+  "total_traces": 15,
+  "considered": 14,
+  "skipped_without_routing": 1,
+  "matched": 14,
+  "match_rate": 1.0,
+  "zero_level_diff": true,
+  "rows": [
+    {
+      "tag": "round1-q1",
+      "question": "这个视频里到底有没有发生交通事故？",
+      "video_count": 1,
+      "oracle_level": "A3",
+      "plan_level": "A3",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "analyze",
+          "zh": "事件级判断需要 L0 + 测量 + 证据链",
+          "en": "event-level determination requires L0 + measurement + evidence chain"
+        }
+      ]
+    },
+    {
+      "tag": "round1-q2",
+      "question": "第 21 秒有几辆车？最小间隙是多少？",
+      "video_count": 1,
+      "oracle_level": "A3",
+      "plan_level": "A3",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "analyze",
+          "zh": "事件级判断需要 L0 + 测量 + 证据链",
+          "en": "event-level determination requires L0 + measurement + evidence chain"
+        }
+      ]
+    },
+    {
+      "tag": "rail",
+      "question": "有没有人进入轨道？请说明你看了哪些时间段。",
+      "video_count": 1,
+      "oracle_level": "A2",
+      "plan_level": "A2",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "observe",
+          "zh": "只看指定帧/短片段，不做事件定性",
+          "en": "inspect specified frames/short clips only; no event determination"
+        }
+      ]
+    },
+    {
+      "tag": "multi-video",
+      "question": "这两段视频里分别有没有人进入危险区域？",
+      "video_count": 2,
+      "oracle_level": "A4",
+      "plan_level": "A4",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "compare",
+          "zh": "多视频/多摄像头调查需要统一时间线",
+          "en": "multi-video/multi-camera investigation needs a unified timeline"
+        }
+      ]
+    },
+    {
+      "tag": "a0-capability",
+      "question": "你好，你能做什么？",
+      "video_count": 0,
+      "oracle_level": "A0",
+      "plan_level": "A0",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "general_question",
+          "zh": "未查看视频，基于平台能力/元数据回答",
+          "en": "answer from platform capability/metadata without viewing video"
+        }
+      ]
+    },
+    {
+      "tag": "a1-metadata",
+      "question": "这个视频多长？分辨率是多少？",
+      "video_count": 1,
+      "oracle_level": "A0",
+      "plan_level": "A0",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "metadata",
+          "zh": "只读取视频元数据，未查看画面",
+          "en": "read video metadata only; no frames viewed"
+        }
+      ]
+    },
+    {
+      "tag": "a2-observe",
+      "question": "第 5 秒画面里有什么？",
+      "video_count": 1,
+      "oracle_level": "A2",
+      "plan_level": "A2",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "observe",
+          "zh": "只看指定帧/短片段，不做事件定性",
+          "en": "inspect specified frames/short clips only; no event determination"
+        }
+      ]
+    },
+    {
+      "tag": "a2-count",
+      "question": "视频里有几辆车？",
+      "video_count": 1,
+      "oracle_level": "A3",
+      "plan_level": "A3",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "analyze",
+          "zh": "事件级判断需要 L0 + 测量 + 证据链",
+          "en": "event-level determination requires L0 + measurement + evidence chain"
+        }
+      ]
+    },
+    {
+      "tag": "a3-report",
+      "question": "帮我生成完整分析报告",
+      "video_count": 1,
+      "oracle_level": "A3",
+      "plan_level": "A3",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "analyze",
+          "zh": "事件级判断需要 L0 + 测量 + 证据链",
+          "en": "event-level determination requires L0 + measurement + evidence chain"
+        }
+      ]
+    },
+    {
+      "tag": "a0-film-usage",
+      "question": "这个平台怎么用？",
+      "video_count": 0,
+      "oracle_level": "A0",
+      "plan_level": "A0",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "general_question",
+          "zh": "未查看视频，基于平台能力/元数据回答",
+          "en": "answer from platform capability/metadata without viewing video"
+        }
+      ]
+    },
+    {
+      "tag": "a1-search",
+      "question": "检索一下“路口”相关的片段",
+      "video_count": 1,
+      "oracle_level": "A1",
+      "plan_level": "A1",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "search",
+          "zh": "检索已有视频与产物，不启动深析",
+          "en": "retrieve existing videos/artifacts without deep analysis"
+        }
+      ]
+    },
+    {
+      "tag": "a3-fall",
+      "question": "视频里有没有人摔倒？",
+      "video_count": 1,
+      "oracle_level": "A2",
+      "plan_level": "A2",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "observe",
+          "zh": "只看指定帧/短片段，不做事件定性",
+          "en": "inspect specified frames/short clips only; no event determination"
+        }
+      ]
+    },
+    {
+      "tag": "a4-link",
+      "question": "这两段视频有没有关联？",
+      "video_count": 2,
+      "oracle_level": "A4",
+      "plan_level": "A4",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "compare",
+          "zh": "多视频/多摄像头调查需要统一时间线",
+          "en": "multi-video/multi-camera investigation needs a unified timeline"
+        }
+      ]
+    },
+    {
+      "tag": "a2-film-chat",
+      "question": "小城之春里周玉纹第一次出现是什么时候？",
+      "video_count": 1,
+      "oracle_level": "A2",
+      "plan_level": "A2",
+      "match": true,
+      "reasons": [
+        {
+          "reason_code": "analyze",
+          "zh": "事件级判断需要 L0 + 测量 + 证据链",
+          "en": "event-level determination requires L0 + measurement + evidence chain"
+        },
+        {
+          "reason_code": "capability_gap_downgrade",
+          "zh": "该视频还没有分段索引：本轮降为单轮抽帧观察（A2）",
+          "en": "no segment index for this video: downgraded to a single observation pass (A2)"
+        }
+      ]
+    }
+  ],
+  "note_zh": "只比较'这一轮走哪条路'的 level；不比较回答内容/工具序列；dispatch 仍是影子层，没有替换运行时",
+  "note_en": "compares only the routing level, not answer content or tool sequence; dispatch is still a shadow layer and does not replace runtime routing"
+}

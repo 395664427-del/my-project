@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Sequence
 
 from .. import intent as intent_mod
@@ -95,6 +95,10 @@ class TurnContext:
     open_exploration: bool = True
     task_id: str = ""
     lang: str = "zh"
+    #: 真实运行时的分段索引可用性（None=未查询，False=没有索引）。
+    has_index: bool | None = None
+    #: 既有意图层给出的题型码（T1..T8）；空/NONE 表示未知，不据此降档。
+    question_type: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "question", str(self.question or "")[:4000])
@@ -105,6 +109,9 @@ class TurnContext:
         object.__setattr__(self, "explicit_mode", explicit)
         object.__setattr__(self, "reasoning", str(self.reasoning or "auto").lower())
         object.__setattr__(self, "task_id", str(self.task_id or ""))
+        if self.has_index is not None:
+            object.__setattr__(self, "has_index", bool(self.has_index))
+        object.__setattr__(self, "question_type", str(self.question_type or "").strip().upper())
 
 
 @dataclass(frozen=True)
@@ -371,7 +378,7 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
 
     cost = dict(_DEEP_A2_COST if (level == "A2" and deep) else _LEVEL_COST[level])
     cost["level"] = level
-    return RunPlan(
+    plan = RunPlan(
         level=level,
         ops=_ops_for(level, metadata=metadata, deep=deep,
                      coverage=projection.coverage_level),
@@ -379,6 +386,18 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
         reasons=tuple(reasons),
         requires_confirmation=level in ("A3", "A4"),
     )
+    # T086（真实对话）：没有分段索引 + 题型是"某实体第一次/何时出现"（T2）时，
+    # 既有运行时是"先单轮抽帧观察"（A2, index_missing），而不是硬做 A3 深推理。
+    # 这是计划层降档的影子表达；has_index=None（未查询）时不猜、不降档。
+    if (plan.level in ("A3", "A4") and context.has_index is False
+            and context.question_type == "T2" and context.video_count == 1):
+        plan = replace(
+            plan, level="A2", requires_confirmation=False,
+            reasons=(*plan.reasons, _reason(
+                "capability_gap_downgrade",
+                "该视频还没有分段索引：本轮降为单轮抽帧观察（A2）",
+                "no segment index for this video: downgraded to a single observation pass (A2)")))
+    return plan
 
 
 def classify_mismatch(plan_level: str, oracle_level: str, context: TurnContext) -> str:
@@ -395,6 +414,9 @@ def classify_mismatch(plan_level: str, oracle_level: str, context: TurnContext) 
     if {plan, oracle} == {"A2", "A3"} and context.observe_agent:
         return "open_exploration_downgrade"
     if {plan, oracle} == {"A2", "A3"} and context.explicit_mode == "A3":
+        return "capability_gap_downgrade"
+    if (plan in ("A3", "A4") and oracle == "A2"
+            and context.has_index is False and context.question_type == "T2"):
         return "capability_gap_downgrade"
     if plan == "A0" or oracle == "A0":
         return "clarify_gate"
