@@ -105,11 +105,11 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T044 [P] `agent/loop/timeline.py`：六态状态机（appearing/visible/occluded/offscreen/reappeared/lost），迁移带 t/evidence/confidence/source；occluded/offscreen/reappeared 强制 inferred 且降置信；合并保留 before/after 审计、不静默拼接；11 条测试
 - [X] T045 [P] `agent/loop/ledger.py`：Holding/Handover/Instance/InstanceLedger；无 measurement 判据不计数（只候选）；unknown_holder + 候选；合并/拆分保留 ordinal_map；时长上下界 ±3s；16 条测试
 - [X] T046 [P] `agent/tools/target.py`：TargetTemplate（image/text/clip + 外观特征/置信/属性）；match 只给候选+分数+理由，不断言“就是它”；无 embedder/索引 → 结构化 unavailable；23 条测试
-- [ ] T047 物体状态迁移：静止/被接触/被持有/被移动/离开/未知；"被接触"必须有测量判据（FR-035/036）
-- [ ] T048 交接事件：from/to/t/证据/置信；持有者不确定写"看不清持有者"+候选，不编造（FR-038）
-- [ ] T049 实例台账：计数必须绑定测量判据；无判据只输出"候选实例（不计数）"（FR-043/044）
-- [ ] T050 时长：进入/离开 + 至少/最多 + ±3s；实体中断声明"不连续"（FR-047/048）
-- [ ] T051 `agent/tools/trace.py`：复合原语 skim→track→measure→focus→timeline，每步进轨迹（FR-052）
+- [X] T047 物体状态迁移：`loop/object_answers` 两套口径——`object_state_transitions` 可见性六态（遮挡/离画/重出现 inferred 降置信）+ `object_interaction_states` 交互六态（静止/被接触/被持有/被移动/离开/未知，FR-035）；**被接触必须有 valid measurement**，否则 `candidate=True`+“候选接触（未测量）”，禁止写“被拿起”；持有必须给 holder/region（FR-037）；22 条测试
+- [X] T048 交接事件：`object_answers.transfer_events` 从持有区间给 from/to/t/证据/置信；重叠/低置信/证据不足 → `unknown_holder=True` + 候选，不硬断身份；双语措辞
+- [X] T049 实例台账：`object_answers.count_answer` 仅全部实例 valid measurement 才给数字；否则 count=None + candidates + missing_measurement + ordinal_map + 实例清单
+- [X] T050 时长：`object_answers.duration_answer` 给 at_least/at_most ±3s、进入/离开、分段；多段 contiguous=False 并声明“不连续”
+- [X] T051 `agent/tools/trace.py`：复合原语 skim→track→measure→focus→时间线草稿；每步记录 ok/degraded/覆盖增量，`trace_partial`/`trace_failed` 不冒充“没有”；登记 13 个原语（catalogue/registry/roles/action+state schema），execute 仅一个端口转发、无分发分支；5 条测试
 - [ ] T052 追溯回答：候选时段、交接事件、≥2 条因果候选、截图；单因果硬断为 0（SC-018）
 - [ ] T053 `tests/e2e/test_bag_handover.py`：包的图片 → 候选/交接/因果/截图/未看声明
 - [ ] T054 `tests/e2e/test_count_and_duration.py`：抽几支/摔倒几次（清单）、等了多久（上下界）
@@ -121,8 +121,8 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ## Phase 3 · 记（P3，W12）
 
-- [ ] T056 同视频 + 同会话接续入口：`loop/store.load` 支持 `conversation_id + video_id`（**聊天侧已由 T097 提前落地** `store.load_latest` + V27；本任务补作业/CLI 侧与完整投影清单）
-- [ ] T057 七项指纹：内容哈希/时基/索引/判据/模型档/工具/提示词；逐项校验并声明失效（**判定器已由 T097 提前落地** `loop/fingerprint.py`；本任务补区间级失效与时间线/台账失效声明，当前是"有失效项整份不继承"）
+- [X] T056 三级记忆接续：`loop/inherit.project_inherited` 投影覆盖/观察/结论/被否证假设/待回看/未看区间/指纹；**不继承推理链与预算**，带继承/丢弃清单
+- [X] T057 区间级失效：`inherit.interval_invalidation` 按七项指纹差异给出失效/降级区间与可复用区间；`resume_projection` 组合 store.load_latest + fingerprint.compare，拒绝原因双语
 - [ ] T058 继承投影：新 run 只带时间线/台账/覆盖/未看/预算余额，不带推理链
 - [ ] T059 追问测试：连续 3 轮，第 2/3 轮重复取证 ≤20%，"第 3 次"命中带 `instance_id`（SC-003/023）
 - [ ] T060 压缩必须声明；结论优先、时间线按实体、台账最后压（FR-057）

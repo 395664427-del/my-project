@@ -440,21 +440,47 @@ python web/tools/smoke.py
 - 032 勘查循环（`agent/loop/`）：**G1 通过（2026-11-10）**，任务 46/106。已落地：六分区覆盖与否定闸门、
   动作归一化（schema→端口形态）、`SegmentIndexAdapter` 注入、成本账本 `CostEntry`（与 90 秒 `calls.jsonl`
   对账 57 条/133,777 token）、作业化（V26 + `agent/jobs/runner.py`：202/lease/逐步快照/取消/恢复）、
-  revise 绑定本次观察、F0 `units/timebase/intervals` + V25。**未做**：聊天层 `legacy/shadow/investigation_only`
-  三态与 CI 禁静默回退（P1-C）、真实网关回归、服务重启自动重放（resume 为手动端点）。
+  revise 绑定本次观察、F0 `units/timebase/intervals` + V25。**聊天层三态（P1-C/T093）已落地**：
+  `legacy/shadow/investigation_only`（旧布尔 true 兼容映射为 shadow）+ 失败显式降级 + 引擎接线修正
+  （`core` 接受 `panoptes.InvestigationLoop`，此前内核答复会被丢弃）；T097 已接会话接续（V27 +
+  `store.load_latest` + 七项指纹）。**未做**：真实网关回归、服务重启自动重放（resume 为手动端点）；**T098 聊天 202 已落地**
+（investigation_only + 长视频，后台作业 + 终态回写，阈值默认关闭）。
   90 秒证据在 `docs/upgrade-v2/evidence/90s/`，回归 `tests/regression/test_90s_invalid_gate.py`。
 - 诊断入口：`panoptes doctor agent [--json] [--video ID]`（`agent/doctor.py`）只读检查
   模型网关/SSRF 白名单/视觉档案/本机权重/帧缓存/索引/ReAct 检索桩/ASR/内核开关；四态
   `ok/degraded/blocked/info`，`blocked` 非零退出。本机当前 8 ok / 1 degraded（检索桩）/ 0 blocked。
-- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；18/90 完成）。已落地：
+- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；75/113 完成）。已落地：
   能力目录 `agent/loop/catalogue.py`（投影 PRIMITIVES/registry/roles 规格，`assert_consistency()`）、
   分发基线 `specs/033-*/contracts/dispatch-baseline.json`（`scripts/dispatch_fingerprint.py --check`）、
   帧缓存 v0 `media/frame_cache.py`（frames/roi_focus 二次调用不再解码）、citation 真解析
-  （`reasoning/citations.frame_accessible`，`citation_rate` 不再恒真）。**未做**：P2 追（目标模板/时间线/台账）、
-  P4 复核、P5 多视频、P8 拆分发；ASR 需先修订 033/040 范围。
-- 040 电影叙事索引：任务 **9/52**；`var/film_lsj.db` 实测 2587 镜头 / 1918 场景 / 63 角色簇 / 893 关系
-  （schema 26）。BUILD 可复现（两次构建计数一致、字节数一致但 sha256 不同）；ASR/对白仍缺，
-  `--report-only` 修复在工作区未提交（另一会话）。
+  （`reasoning/citations.frame_accessible`，`citation_rate` 不再恒真）、聊天层三态 + 会话接续
+  （`platform/config.py` / `agent_api.py` / `agent/core.py` / `loop/{store,fingerprint}.py` + V27）。
+  **Phase 10**（T015/T099/T100/T101/T102/T108–T112）：能力目录契约、三领域零增长、知识单元
+  （`agent/knowledge/` units/registry/inject + `contracts/knowledge-unit.json`，44 条测试）、
+  `bench_60s.py`/`check_i18n.py`/`spotcheck.py`、SSE 契约验证（前端 EventSource 早在 011/012 落地）；
+  BUILD 框架 `catalog/{stages,store,quality,artifacts}.py` + 时基/分镜/检测跟踪/OCR/嵌入 stage + 查询/`ready_for`；
+  否定闸门进答案（覆盖密度声明 + 按最低证据等级订正措辞）；
+  时间线六态/持有交接/实例台账/目标模板/对象到答案映射、继承投影与区间失效、
+  trace 复合原语（12→13，分发指纹不变）、跨视频记忆检索与撤回传播；
+  **T031 ASR blocked**（需用户拍板 ASR-0，040 D8 首版无对白为用户已定）；
+  工具适配 `tools/{measure,track,read_text}.py`（measure 唯一口径 `gap_scan.v1`）且 **T113 已接
+  `RealPorts`**（measure/track 需检测权重、read_text 需视觉档案；缺依赖仍 unavailable），
+  `registry.STATUS` 三者已翻 `degraded` 并给 note；4s 素材冒烟过。**已知缺口**
+  （已有任务）：FR-059/061 跨视频检索（T104/T105）、FR-076 A4 过渡标注（T103）、
+  FR-096 成本报表（T106）、FR-099 开关（T107）、SC-016 基线（T108 脚本就绪但无 baseline）、
+  FR-093 注入进轨迹（待首个真实知识单元）。**未做**：
+  P2 追（目标模板/时间线/台账）、P4 复核、P5 多视频、P8 拆分发；ASR 需先修订 033/040 范围。
+- 040 电影叙事索引：**任务 9 完成 / 12 部分 / 43 未动**（工具口径见 `tasks.md`）。**已有真实产物**：
+  小城之春 1948（92min，229 镜头/177 场景/8 角色/9 幕）、青春之歌 1959（2:36:58，648/483/20/9，卡片实测
+  429,387 in + 40,952 out、墙钟 356s）、刘三姐 1960（113min，过切修复后 **861 镜头/641 场景/26 角色/9 幕**）。
+  三类关系边（`CO_OCCURS`/`SAME_SHOT`/`ADJACENT`）**证据率 100%**（35/154/274 条，逐帧落地校验，无证据不写边）。
+  落地：V24 六表 + `src/panoptes/film/`（probe/shot_split/frames/scene_index/characters/cards/acts/store/build/qa/params/render）、
+  平台 API（索引/标注帧防穿越/`ask` 真实模型 + 引用 + 结构化降级）、CLI `panoptes film`、评测门禁（证据率/孤儿 act_id/卡片计数）。
+  前端：主界面导航「电影叙事」→ `web/studio.html`（shell 视图，走平台端点，本地工具回退），支持 `?film=` 与 `?q=` 深链；
+  证据截图在 `docs/upgrade-v2/evidence/studio/`。**未做/不得宣称**：角色身份合并已实现但被质量门禁挡住
+  （`omni_v1` 不是 re-ID 空间，余弦中位 0.887–0.919 高于阈值 0.86）；**无 GT，不得宣称准确率**；
+  2 小时片成本为单例实测非分布；`v_xcw` 在平台库中是合成 videos 行（`rel_path` 指仓库外），媒体端不可用；
+  场景表 `place`/`action` 来自模型推断，`place_inferred=1`；ASR/对白仍缺。
 - 042 外部锚点：规格/计划/41 任务，**未跑**；不得把 MCQ 成绩当产品准确率。
 - 017 在线：规格 145 任务（1 勾选），**后端未动**。
 - 仓库纪律补充：本机 `.venv` 无 ruff（`uv pip install -e '.[dev]'` 超时），提交前至少跑

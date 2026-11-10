@@ -246,3 +246,33 @@
 | T104/T105 端点 | `GET /api/agent/memory/search` + 撤回过滤；7 unit + 2 contract 测试 | ✅ |
 
 **边界**：T044/T045 是机制层（无真实视频对象装配）；T046 未跑真实 embedder/索引；T103 只是显式标注，A4 迁移仍在 T073；T106 未跑真实长任务账本（契约测试用构造数据）；T107 开关尚未写入每个产物的 plan（只进 capability snapshot）。
+
+---
+
+## T051 复合原语 trace（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 编排 | `agent/tools/trace.py`：skim→track→measure（无实体对则 skipped，明写原因）→focus→时间线草稿；每步 `ok/frames/degraded`，覆盖增量按 lane 合并 | ✅ |
+| 失败语义 | 部分失败→`trace_partial`（成功步骤仍有效）；全失败→`trace_failed`（“不能据此说没有目标”） | ✅ |
+| 登记 | 13 个原语：`PRIMITIVES`/`registry`/`PRIMITIVE_SPECS`/role ops/`catalogue` 域层覆盖/`action.schema.json`/`investigation-state` toolkit 枚举；运行时与 032 设计副本同步 | ✅ |
+| 红线 | `execute` 只多一个 `op=="trace"` 端口转发；分发指纹 `9be3dfe98c5fed2b` 不变 | ✅ |
+| 测试 | `tests/unit/test_tool_trace.py` 5 条 + catalogue/contract/dispatch 回归绿 | ✅ |
+
+**边界**：时间线草稿只来自本次跟踪窗口（`no_identity_claim=True`），不做跨镜身份/遮挡恢复；未接模型自由选步骤（步骤顺序固定）；未跑真实视频。
+
+---
+
+## T047–T050 对象到答案 / T056–T057 继承与区间失效（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T047 状态迁移 | `object_state_transitions` 可见性六态（inferred 降置信）+ `object_interaction_states` 交互六态（FR-035）；被接触无 valid measurement 只能 `candidate`+“候选接触（未测量）”；持有必须 holder/region | ✅ |
+| T048 交接 | `transfer_events`：from/to/t/证据/置信；重叠/低置信/证据<2 → `unknown_holder=True`+候选 | ✅ |
+| T049 计数 | `count_answer`：全部 valid measurement 才给数字；否则 count=None + 候选 + missing_measurement + ordinal_map | ✅ |
+| T050 时长 | `duration_answer`：at_least/at_most ±3s；多段 `contiguous=False` + “不连续” | ✅ |
+| T056 继承 | `inherit.project_inherited`：覆盖/观察/结论/被否证假设/待回看/未看/指纹；不继承推理链与预算；带继承/丢弃清单 | ✅ |
+| T057 区间失效 | `interval_invalidation` 七项指纹差异→失效/降级区间；`resume_projection` refused 原因双语 | ✅ |
+| 测试 | `test_object_answers.py` 22 条 + `test_loop_inherit.py` 30 条 | ✅ |
+
+**边界**：object_answers 不检测/不跟踪/不做 re-ID，输入必须是调用方已建好的轨迹/台账；inherit 是库/作业侧，聊天侧仍走 T097 的既有入口；均未接真实视频端到端。
