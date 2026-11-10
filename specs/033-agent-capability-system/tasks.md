@@ -35,8 +35,8 @@
 
 ### 1A 能力目录与冻结基线
 
-- [ ] T013 [P] 能力目录投影 `agent/loop/catalogue.py`：op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因（FR-006/007/008）
-- [ ] T014 [P] 登记 `contracts/dispatch-baseline.json`：`core.handle_turn` 路径段、`planning.select_ladder`、关键词表的归一化 AST 指纹（FR-001..005）
+- [X] T013 [P] 能力目录投影 `agent/loop/catalogue.py`：op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因（FR-006/007/008）
+- [X] T014 [P] 登记 `contracts/dispatch-baseline.json`：`core.handle_turn` 路径段、`planning.select_ladder`、关键词表的归一化 AST 指纹（FR-001..005）
 - [ ] T015 [P] 分发零增长测试：新增一个能力（read_text）后分发指纹不变、目录出现该条目（SC-001）
 - [ ] T016 能力缺失结构化缺口：缺 op/端口/知识 + 一条可执行替代路径（FR-008/009，宪法 IX）
 
@@ -78,6 +78,13 @@
 - [ ] T041 `scan` 抽样密度声明进答案（`describe` 六分区）；抽样段禁止"没有/未发现"（FR-102..107，SC-025/027）
 - [ ] T042 `tests/integration/test_negation_gate.py`：40 分钟 scan 12 帧、indexed-only、ROI focus、invalid measure 四类反例
 - [ ] T043 `tests/property/test_coverage_partition.py` 扩到 1000 组；加 `sampled→inspected→measured` 升级序列
+
+### 1F P1 增量（复核报告采纳）
+
+- [X] T091 帧缓存 v0：`media/frame_cache.py` + `frames.extract` / `roi_focus.extract_focus_frames` 接入；key = 文件指纹 + 参数；空/失败不缓存
+- [X] T092 citation 真解析：`reasoning/citations.frame_accessible`；`compose/core/composer/event_v4` 去掉恒 True；`citation_rate` 可证伪
+- [ ] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
+- [X] T094 能力目录与分发基线测试：`tests/unit/test_capability_catalogue.py`、`test_dispatch_baseline.py`
 
 **Checkpoint（G2）**：30 分钟视频"X 在哪"<10s 零 VLM；任意 1 秒有覆盖等级；BUILD ≤15 分钟；质量门失败即 stage 失败。
 

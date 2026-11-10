@@ -437,6 +437,27 @@ python web/tools/smoke.py
   证据见 `specs/031-adjudication-contract/validation.md`。
   **边界**：不宣称降误报（无 GT）；真实网关只验证记录结构。spec/plan/tasks 在 `specs/031-adjudication-contract/`。
 
+- 032 勘查循环（`agent/loop/`）：**G1 通过（2026-11-10）**，任务 46/106。已落地：六分区覆盖与否定闸门、
+  动作归一化（schema→端口形态）、`SegmentIndexAdapter` 注入、成本账本 `CostEntry`（与 90 秒 `calls.jsonl`
+  对账 57 条/133,777 token）、作业化（V26 + `agent/jobs/runner.py`：202/lease/逐步快照/取消/恢复）、
+  revise 绑定本次观察、F0 `units/timebase/intervals` + V25。**未做**：聊天层 `legacy/shadow/investigation_only`
+  三态与 CI 禁静默回退（P1-C）、真实网关回归、服务重启自动重放（resume 为手动端点）。
+  90 秒证据在 `docs/upgrade-v2/evidence/90s/`，回归 `tests/regression/test_90s_invalid_gate.py`。
+- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；18/90 完成）。已落地：
+  能力目录 `agent/loop/catalogue.py`（投影 PRIMITIVES/registry/roles 规格，`assert_consistency()`）、
+  分发基线 `specs/033-*/contracts/dispatch-baseline.json`（`scripts/dispatch_fingerprint.py --check`）、
+  帧缓存 v0 `media/frame_cache.py`（frames/roi_focus 二次调用不再解码）、citation 真解析
+  （`reasoning/citations.frame_accessible`，`citation_rate` 不再恒真）。**未做**：P2 追（目标模板/时间线/台账）、
+  P4 复核、P5 多视频、P8 拆分发；ASR 需先修订 033/040 范围。
+- 040 电影叙事索引：任务 **9/52**；`var/film_lsj.db` 实测 2587 镜头 / 1918 场景 / 63 角色簇 / 893 关系
+  （schema 26）。BUILD 可复现（两次构建计数一致、字节数一致但 sha256 不同）；ASR/对白仍缺，
+  `--report-only` 修复在工作区未提交（另一会话）。
+- 042 外部锚点：规格/计划/41 任务，**未跑**；不得把 MCQ 成绩当产品准确率。
+- 017 在线：规格 145 任务（1 勾选），**后端未动**。
+- 仓库纪律补充：本机 `.venv` 无 ruff（`uv pip install -e '.[dev]'` 超时），提交前至少跑
+  `pytest tests/unit tests/contract -q`；工作区可能同时有其他会话在写（capacity/film/格式化），
+  不要 `git add -A`。
+
 ## 提交前
 
 - 按主题分组；设计稿/截图/原型不要和代码混在一个提交。
