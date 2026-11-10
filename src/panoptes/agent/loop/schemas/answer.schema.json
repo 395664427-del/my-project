@@ -897,6 +897,31 @@
             "minLength": 1
           },
           "description": "可选：若该结论由多条记忆经压缩合并而来，列出被合并的 finding id（FR-033 只允许重写，不允许静默截断）"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Claim 版本（T063）：只增不改；revise 产生 revision+1"
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "被本版本推翻/替代的旧 claim_id"
+        },
+        "superseded_by": {
+          "type": "string",
+          "description": "封存副本上的替代者 claim_id"
+        },
+        "superseded_at": {
+          "type": "string",
+          "description": "被替代的时间（as_of 可复现用）"
+        },
+        "as_of": {
+          "type": "string",
+          "description": "本版本产生时间；旧答案按 as_of 复现"
         }
       },
       "allOf": [
@@ -1250,13 +1275,37 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["t_start", "t_end", "metric", "method", "validity"],
+            "required": [
+              "t_start",
+              "t_end",
+              "metric",
+              "method",
+              "validity"
+            ],
             "properties": {
-              "t_start": { "type": "number", "minimum": 0 },
-              "t_end": { "type": "number", "minimum": 0 },
-              "metric": { "type": "string", "minLength": 1 },
-              "method": { "type": "string", "minLength": 1 },
-              "validity": { "enum": ["valid", "invalid", "unknown"] }
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "metric": {
+                "type": "string",
+                "minLength": 1
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "validity": {
+                "enum": [
+                  "valid",
+                  "invalid",
+                  "unknown"
+                ]
+              }
             }
           }
         },
@@ -1266,17 +1315,36 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["t_start", "t_end", "density"],
+            "required": [
+              "t_start",
+              "t_end",
+              "density"
+            ],
             "properties": {
-              "t_start": { "type": "number", "minimum": 0 },
-              "t_end": { "type": "number", "minimum": 0 },
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
               "density": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["count", "fps"],
+                "required": [
+                  "count",
+                  "fps"
+                ],
                 "properties": {
-                  "count": { "type": "integer", "minimum": 1 },
-                  "fps": { "type": "number", "minimum": 0 }
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "fps": {
+                    "type": "number",
+                    "minimum": 0
+                  }
                 }
               }
             }
@@ -1288,11 +1356,31 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["t_start", "t_end", "reason_code"],
+            "required": [
+              "t_start",
+              "t_end",
+              "reason_code"
+            ],
             "properties": {
-              "t_start": { "type": "number", "minimum": 0 },
-              "t_end": { "type": "number", "minimum": 0 },
-              "reason_code": { "enum": ["timeout", "unavailable", "model_error", "tool_denied", "too_large", "budget_exhausted", "index_stale"] }
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "reason_code": {
+                "enum": [
+                  "timeout",
+                  "unavailable",
+                  "model_error",
+                  "tool_denied",
+                  "too_large",
+                  "budget_exhausted",
+                  "index_stale"
+                ]
+              }
             }
           }
         },

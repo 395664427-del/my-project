@@ -1,0 +1,122 @@
+"""Claim 版本、改判与 `as_of` 复现（033 T063 / FR-072、FR-095）。
+
+三条纪律：
+
+1. **只增不改**：版本不改写旧 claim；`revise` 产生新 claim（`revision+1`）并把旧
+   claim 标 `superseded_by`，旧记录原样留在历史里。
+2. **改判必须带依据**：`correction()` 强制 `basis_evidence` 非空；只有理由没有证据
+   不允许。
+3. **`as_of` 可复现**：`ClaimHistory` 保存每次提交的时间与快照；`answers_at(t)` 返回
+   该时刻仍然有效的 claim（按 `supersedes` 链排除被推翻者），不依赖当前内存状态。
+
+本模块是库层：不写 DB、不调用模型；持久化由调用方决定（当前勘查 state 仍用
+`findings` 列表，扩 schema 是后续任务）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from typing import Any, Iterable, Mapping
+
+from .transitions import build_claim
+
+
+class ClaimError(ValueError):
+    """claim 版本/改判/时间查询的非法输入。"""
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _claim_id(value: Any) -> str:
+    cid = str(value or "").strip()
+    if not cid:
+        raise ClaimError("claim_id 不能为空")
+    return cid
+
+
+def revise(old: Mapping[str, Any], *, statement_zh: str, statement_en: str,
+           t_start: float, t_end: float, evidence: Iterable[Mapping[str, Any]],
+           status: str = "unreviewed", confidence: str = "medium",
+           as_of: str = "") -> dict[str, Any]:
+    """旧 claim → 新 revision；旧记录标 `superseded_by`（原地副本，不改历史对象）。"""
+    old_id = _claim_id(old.get("claim_id"))
+    revision = int(old.get("revision") or 1) + 1
+    newer = build_claim(
+        statement_zh=statement_zh, statement_en=statement_en,
+        t_start=t_start, t_end=t_end, evidence=[dict(item) for item in evidence],
+        kind=str(old.get("kind") or "conclusion"), status=status,
+        confidence=confidence, claim_id=old_id + f"_r{revision}")
+    newer["revision"] = revision
+    newer["supersedes"] = [old_id]
+    newer["as_of"] = as_of or _now()
+    superseded = dict(old)
+    superseded["revision"] = int(old.get("revision") or 1)
+    superseded["superseded_by"] = newer["claim_id"]
+    superseded["superseded_at"] = newer["as_of"]
+    # 调用方拿到二元组：新 claim 与“旧 claim 的封存副本”。
+    return {"claim": newer, "superseded": superseded}
+
+
+def correction(old: Mapping[str, Any], new: Mapping[str, Any], *,
+               reason_zh: str, reason_en: str,
+               basis_evidence: Iterable[Mapping[str, Any]],
+               at: str = "") -> dict[str, Any]:
+    """生成一条 `corrections[]`（旧 → 新），强制带依据。"""
+    basis = [dict(item) for item in basis_evidence]
+    if not basis:
+        raise ClaimError("改判必须带 basis_evidence（只有理由不算依据）")
+    if not str(reason_zh).strip() or not str(reason_en).strip():
+        raise ClaimError("改判理由必须双语")
+    seed = f"{old.get('claim_id')}|{new.get('claim_id')}|{at or _now()}"
+    return {
+        "correction_id": "corr_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12],
+        "at": at or _now(),
+        "from_claim_ids": [_claim_id(old.get("claim_id"))],
+        "to_claim_id": _claim_id(new.get("claim_id")),
+        "reason_zh": str(reason_zh)[:300],
+        "reason_en": str(reason_en)[:300],
+        "basis_evidence": basis,
+    }
+
+
+class ClaimHistory:
+    """append-only 的 claim 历史；`answers_at` 返回某时刻的有效集合。"""
+
+    def __init__(self) -> None:
+        self._records: list[dict[str, Any]] = []
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    def add(self, claim: Mapping[str, Any], *, at: str = "") -> dict[str, Any]:
+        record = dict(claim)
+        record.setdefault("revision", 1)
+        record.setdefault("as_of", at or _now())
+        record["recorded_at"] = at or record["as_of"]
+        self._records.append(record)
+        return record
+
+    def all(self) -> list[dict[str, Any]]:
+        return [dict(item) for item in self._records]
+
+    def active(self) -> list[dict[str, Any]]:
+        """当前有效 claim：未被任何记录的 `supersedes` 指向。"""
+        superseded = {sid for item in self._records for sid in item.get("supersedes") or []}
+        return [dict(item) for item in self._records
+                if item.get("claim_id") not in superseded]
+
+    def answers_at(self, as_of: str) -> list[dict[str, Any]]:
+        """`as_of` 时刻有效：只取 recorded_at ≤ as_of 的记录，且排除此后被推翻的。"""
+        cutoff = str(as_of or "").strip()
+        if not cutoff:
+            raise ClaimError("as_of 不能为空")
+        visible = [item for item in self._records
+                   if str(item.get("recorded_at") or item.get("as_of") or "") <= cutoff]
+        superseded = {sid for item in visible for sid in item.get("supersedes") or []}
+        return [dict(item) for item in visible if item.get("claim_id") not in superseded]
+
+
+__all__ = ["ClaimError", "ClaimHistory", "correction", "revise"]
