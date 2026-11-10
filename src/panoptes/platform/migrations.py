@@ -1293,6 +1293,17 @@ def apply(db: "Database") -> dict:
         _record(db, 24, "film narrative index: shots/scenes/characters/appearances/relations/indexes")
         applied.append(24)
 
+    if _needs(db, 25):
+        # 032/033 F0：唯一时基与空间断言基座。纯加法；旧状态不受影响。
+        for stmt in V25_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V25_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 25, "timebase + spatial assertions: integer micros, SRID required, CHECK constraints")
+        applied.append(25)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -1873,3 +1884,50 @@ V24_INDEXES: list[str] = [
     "CREATE INDEX IF NOT EXISTS idx_film_indexes_owner"
     " ON film_indexes(tenant_id, user_id, video_id)",
 ]
+#: PostgreSQL 只做两处确定性替换（与 V4/V8 同一口径），其余类型两端语义一致。
+_V25_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS timebases (
+  timebase_id      TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  video_id         TEXT NOT NULL,
+  content_hash     TEXT NOT NULL,
+  timebase_version TEXT NOT NULL,
+  n_frames         INTEGER NOT NULL CHECK (n_frames > 0),
+  fps_num          INTEGER NOT NULL CHECK (fps_num > 0),
+  fps_den          INTEGER NOT NULL CHECK (fps_den > 0),
+  vfr_json         TEXT NOT NULL DEFAULT '[]',
+  drift_ms         REAL NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  UNIQUE (tenant_id, user_id, video_id, content_hash, timebase_version)
+)""",
+    """CREATE TABLE IF NOT EXISTS spatial_assertions (
+  assertion_id TEXT PRIMARY KEY,
+  tenant_id    TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  video_id     TEXT NOT NULL,
+  t_start_us   INTEGER NOT NULL CHECK (t_start_us >= 0),
+  t_end_us     INTEGER NOT NULL CHECK (t_end_us >= t_start_us),
+  srid         INTEGER NOT NULL CHECK (srid > 0),
+  geometry_wkb BLOB,
+  accuracy_m   REAL CHECK (accuracy_m IS NULL OR accuracy_m >= 0),
+  source       TEXT NOT NULL CHECK (source IN ('exif','telemetry','manual','calibration','inferred')),
+  created_at   TEXT NOT NULL
+)""",
+]
+
+V25_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V25_SQLITE),
+    "postgresql": [
+        stmt.replace("BLOB", "BYTEA")
+        for stmt in _V25_SQLITE
+    ],
+}
+
+V25_INDEXES: list[str] = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_timebase_owner_video"
+    " ON timebases(tenant_id, user_id, video_id, timebase_version)",
+    "CREATE INDEX IF NOT EXISTS idx_spatial_owner_video_time"
+    " ON spatial_assertions(tenant_id, user_id, video_id, t_start_us)",
+]
+
