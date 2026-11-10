@@ -8,6 +8,10 @@
 
 **范围**：P1–P9。Phase 0 只列已完成项，作为后续阶段的既成前提；不重复列 032 的 106 项。
 
+**Phase 10（2026-11-10 `/speckit-analyze` 后补口）**：T099–T112，按 spec 的
+US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#] 描述 + 文件路径`，
+既有 Phase 0–9 的 `[X]` 是仓库的完成标记。
+
 ---
 
 ## Phase 0 · 既成前提（2026-11-10 已完成）
@@ -37,7 +41,7 @@
 
 - [X] T013 [P] 能力目录投影 `agent/loop/catalogue.py`：op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因（FR-006/007/008）
 - [X] T014 [P] 登记 `contracts/dispatch-baseline.json`：`core.handle_turn` 路径段、`planning.select_ladder`、关键词表的归一化 AST 指纹（FR-001..005）
-- [ ] T015 [P] 分发零增长测试：新增一个能力（read_text）后分发指纹不变、目录出现该条目（SC-001）
+- [ ] T015 [P] 分发零增长测试：注册 read_text / track / reference **三领域**各一项能力后 `combined` 指纹不变、目录各出现条目；用例在 `tests/unit/test_dispatch_baseline.py`（SC-001，FR-013）
 - [ ] T016 能力缺失结构化缺口：缺 op/端口/知识 + 一条可执行替代路径（FR-008/009，宪法 IX）
 
 ### 1B 成本与作业（P0-6 / P0-7）
@@ -45,7 +49,7 @@
 - [X] T017 [P] `agent/loop/cost.py` 成本账本 + planner/synthesis/observation 全量入账（原计划 `llm/invocation.py` 收敛到此）：make_plan/next_action/revise/vision/verifier/synthesis/merge/tool 全写 `CostEntry`；`run.used=Σ`；失败/迟到标状态（FR；SC-012）
 - [X] T018 [P] `tests/unit/test_cost_ledger.py` + `test_planner_cost.py`：与 `evidence/90s/calls.jsonl` 的 57 条/133,777 token 逐笔对账；未知不得写 0
 - [X] T019 `agent/jobs/runner.py`：受理即持久化 queued run，202；worker lease；每步同事务写 observation/coverage/cost/snapshot/outbox（FR-053/055/057）
-- [X] T020 进度事件：cancel/resume 端点与 202 受理；SSE 留待前端接入（`agent/jobs/progress.py` 未单列）：SSE 仅在显式 `Accept: text/event-stream` 开流；快照 JSON 兜底
+- [X] T020 取消/恢复端点与 202 受理（受理持久化见 T019）；SSE 只留后端契约：仅显式 `Accept: text/event-stream` 开流，快照 JSON 兜底；**前端接线移到 T112**
 - [X] T021 取消 token：decide/tool/merge/verify/answer 各阶段可中断；迟到响应不改已取消状态（FR-056）
 - [X] T022 `tests/unit/test_job_runner.py` + 集成 async 轮询：5 阶段 kill/cancel/重启；观察/成本/事件无重复
 
@@ -59,7 +63,7 @@
 - [ ] T028 [P] 检测+跟踪 stage：全帧 2fps 全画幅（切片只用于候选窗）；复用 `perception/`；轨迹 + 外观向量
 - [ ] T029 [P] 嵌入 stage：复用 004 索引；帧/场景嵌入进 `index_vectors`；记录索引代际
 - [ ] T030 [P] OCR stage：复用 `read_frame_text`；字幕带 + 文字候选帧；单帧失败不丢整批
-- [ ] T031 [P] ASR stage（需 D2 拍板）：faster-whisper 词级时间戳；无对白源标 unavailable
+- [ ] T031 [P] ASR stage（**移入 P2**；需先做 ASR-0 范围修订：033 增音频端口、040 首批从"无对白"改"可选对白"）：faster-whisper 词级时间戳；无对白源标 unavailable
 - [ ] T032 目录查询工具：`catalog` / `skim` / `timeline_query` / `graph_query` 读真实目录；返回候选+理由+覆盖等级
 - [ ] T033 `ready_for(goal)`：按目标声明所需 stage；缺 stage 返回"需补建什么"，不静默 direct（FR-049）
 - [ ] T034 前端/接口：`GET /api/catalog/{video_id}/coverage|quality`（只读，双语）
@@ -86,7 +90,7 @@
 - [X] T093 P0-5 聊天层三态：`legacy / shadow / investigation_only` + requested/actual/reason + CI 禁静默回退
 - [X] T094 能力目录与分发基线测试：`tests/unit/test_capability_catalogue.py`、`test_dispatch_baseline.py`
 - [X] T095 `panoptes doctor agent`：`agent/doctor.py` + 四态输出（网关/SSRF/视觉/权重/索引/缓存/检索桩/ASR/内核开关）
-- [ ] T096 四条 T-* 真实对话验收（回合/铁路/电影/多视频）：只评观看行为，不评行业召回
+- [ ] T096 四条 T-* 真实对话验收（回合/铁路/电影/多视频）：只评观看行为，不评行业召回；**依赖 T035–T037 工具接线完成**（未接就跑会假失败）
 - [X] T097 聊天接续（提前到 P1）：V27 `investigations.conversation_id` + `store.load_latest` + `loop/fingerprint.py` 七项指纹判定；`_investigation_reply` 传 `initial_state` 并在 `plan.inheritance` 声明 inherited/refused 与原因；**不继承预算与推理链**（余额投影留 T058）
 - [ ] T098 聊天长任务 202：`investigation_only` + 单视频超阈值时不阻塞请求；依赖前端轮询契约（`run_id` 兼容）与消息最终态回写，**未接前端前不得假装已异步**
 
@@ -191,6 +195,40 @@
 
 ---
 
+## Phase 10 · 分析缺口补口（`/speckit-analyze` 2026-11-10）
+
+**Purpose**：把 analyze 报出的"有 MUST、无任务"缺口落成可执行任务。编号从 T099 起；
+Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
+`- [ ] T### [P?] [US#] 描述 + 文件路径` 格式。
+
+### 10A · US1 加能力不改分发
+
+- [ ] T099 [P] [US1] 登记能力目录契约 `specs/033-agent-capability-system/contracts/capability-catalog.json`（op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因），并加 `tests/unit/test_capability_contract.py` 断言 `agent/loop/catalogue.py::catalog()` 的投影与契约逐字段一致（FR-006/007/008）
+- [ ] T100 [US1] 032 修订记录：在 `specs/032-analyst-agent-core/`（032 现行目录）追加"原语 12→13（复合 `trace`）"与 claim 三元组落点，同批更新 action schema 枚举/角色子集/`agent/loop/catalogue.py`；**必须先于 T051**（FR-111）
+- [ ] T101 [P] [US1] 知识单元契约：`src/panoptes/agent/knowledge/units.py` + `contracts/knowledge-unit.json`（id/版本/生效范围/停用状态/正文哈希）；`tests/unit/test_knowledge_units.py` 断言注入只进提示与策略参数、不改分发指纹（FR-090/091/094）
+- [ ] T102 [US1] 知识注入裁剪与回滚：`src/panoptes/agent/knowledge/inject.py` 长度上限 + 裁剪声明进轨迹与回答；`disable/rollback` 回到出厂；`tests/unit/test_knowledge_rollback.py` 三条（停用/回滚/裁剪声明）（FR-092/093）
+- [ ] T112 [US1] 进度 SSE 前端接线：前端按显式 `Accept: text/event-stream` 消费 `GET /api/agent/runs/{id}/events`，普通请求回 JSON 快照；`tests/contract/test_chat_api.py` 补对应用例（T020 的遗留项）
+
+### 10B · US6 多视频
+
+- [ ] T103 [US6] A4 过渡标注：`src/panoptes/agent/investigation.py` 的 dossier 产物与 `src/panoptes/platform/agent_api.py` 的 A4 响应写 `execution_consistency="bypass_pending_migration"` + 双语说明；`specs/033-agent-capability-system/design.md` 登记待消除；`tests/unit/test_a4_consistency_label.py`（FR-076）
+
+### 10C · US8 越用越快、但可审计
+
+- [ ] T104 [US8] 跨视频记忆检索：`src/panoptes/agent/memory_recall.py`（`agent/memory.py` 已是模块，不改成包） + 只读端点（或 CLI `panoptes agent memory-search`）；覆盖事件/实体/时间线/负结论四类，租户+属主隔离，召回复用 004 嵌入而非纯词面（FR-059）
+- [ ] T105 [US8] 记忆出处与撤回传播：`src/panoptes/agent/memory_provenance.py`；撤回后检索/后续勘查/报告同步失效并留痕；`tests/unit/test_memory_recall.py` 三条（出处缺失不落库/撤回传播/跨租户同形 404）（FR-060/061）
+- [ ] T106 [US8] 按能力的成本报表：`src/panoptes/agent/loop/cost.py` 增 `by_capability()`；`GET /api/investigations/{id}/cost`（只读、双语字段）；`tests/unit/test_cost_report.py` 断言 ≥90% 已用预算可归因（FR-096，SC-012）
+- [ ] T107 [P] [US8] 能力独立开关：`src/panoptes/platform/config.py` + `src/panoptes/agent/loop/catalogue.py` 读 `PANOPTES_CAP_<OP>`；开关状态写进产物；测试开/关各一条（FR-099）
+
+### 10D · Polish（跨故事门禁）
+
+- [ ] T108 [P] 性能基准：`scripts/bench_60s.py` 同素材同配置跑 3 次取中位数，写 `docs/upgrade-v2/benchmarks/2026-11.md`；对比改造前基线给出墙钟增幅（SC-016）
+- [ ] T109 [P] 双语文案门禁：`scripts/check_i18n.py` 扫描新增用户可见键，缺 en 即非零；进 CI（FR-100，SC-011）
+- [ ] T110 抽检协议：`docs/upgrade-v2/spotcheck-protocol.md` + `scripts/spotcheck.py`（样本、记录、判定人、结果 JSON），覆盖 SC-021/023/024/025/027 五类抽检（FR-105）
+- [ ] T111 [P] 文档同步：`plan.md` Storage 增 V26/V27；`spec.md` 素材缺口假设改为"040 电影可用于长视频场景"；`tasks.md` T031 标 ASR-0 前置（口径修正，无 FR）
+
+---
+
 ## Dependencies & Execution Order
 
 - **Phase 0** 已完成；P0-6（T017/T018）与 P0-7（T019–T022）并入 P1，且 T017 必须先于任何多角色调用。
@@ -202,6 +240,8 @@
 - **P6/P7** 依赖 P5 的合并口径。
 - **P8** 依赖 P1–P7 的产物稳定；每步只减分支。
 - **P9** 与所有阶段并行，但对外口径必须等消融。
+- **Phase 10（缺口补口）**：T099/T101/T107/T108/T109/T111 可并行；T100 必须先于 T051；
+  T104→T105 有先后（先检索、再撤回传播）；T106 依赖 T017；T112 依赖 T020；T103 先于 T073。
 
 ## Parallel Example（P1 第一周）
 
@@ -226,18 +266,18 @@ T035 measure 收敛 + T036 track + T037 read_text
 
 | 主题 | FR（逐个） | 承接任务 |
 |---|---|---|
-| 判据与架构 | FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013 | T013–T016, T041–T043, T082–T087 |
+| 判据与架构 | FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013 | T013–T016, T041–T043, T082–T087, T099, T100 |
 | 看（感知） | FR-014, FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-023, FR-024, FR-025, FR-026, FR-027, FR-028 | T035–T040, T041–T043, T058 |
 | 追（跨时） | FR-029, FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050, FR-051, FR-052 | T044–T055 |
-| 记（三级记忆） | FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061 | T056–T060, T080 |
+| 记（三级记忆） | FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061 | T056–T060, T080, T104, T105 |
 | 想（复核与纠错） | FR-062, FR-063, FR-064, FR-065, FR-066 | T061–T066 |
 | 学（学习闭环） | FR-067, FR-068, FR-069, FR-070, FR-071, FR-072, FR-073, FR-074, FR-075 | T078–T081 |
-| 并行（多视频） | FR-076, FR-077, FR-078, FR-079, FR-080, FR-081, FR-082, FR-083 | T067–T073 |
+| 并行（多视频） | FR-076, FR-077, FR-078, FR-079, FR-080, FR-081, FR-082, FR-083 | T067–T073, T103 |
 | 参照（跨视频差异） | FR-084, FR-085, FR-086, FR-087, FR-088, FR-089 | T074–T077 |
-| 知识注入 | FR-090, FR-091, FR-092, FR-093, FR-094 | T074–T081 |
-| 证据、成本与可观测 | FR-095, FR-096, FR-097, FR-098, FR-099, FR-100, FR-101 | T017–T022, T032, T041, T090 |
+| 知识注入 | FR-090, FR-091, FR-092, FR-093, FR-094 | T101, T102 |
+| 证据、成本与可观测 | FR-095, FR-096, FR-097, FR-098, FR-099, FR-100, FR-101 | T017–T022, T032, T041, T090, T106, T107, T109 |
 | 抽样与否定闸门 | FR-102, FR-103, FR-104, FR-105, FR-106, FR-107, FR-108 | T041–T043, T008, T033 |
-| 兼容与迁移 | FR-109, FR-110, FR-111, FR-112 | T082–T087, T013 |
+| 兼容与迁移 | FR-109, FR-110, FR-111, FR-112 | T082–T087, T013, T100 |
 
-**SC 明细**：SC-001→T015；SC-002→T082–T087；SC-003→T059；SC-004→T061–T066；SC-005→T061–T066；SC-006→T068, T072；SC-007→T076；SC-008→T078–T081；SC-009→T041–T043；SC-010→T008, T041；SC-011→T090；SC-012→T017, T018；SC-013→T082–T087；SC-014→T078–T081；SC-015→T078–T081；SC-016→T034, T090；SC-017→T076, T089；SC-018→T052–T055；SC-019→T050–T055；SC-020→T049–T055；SC-021→T049–T055；SC-022→T050–T055；SC-023→T059；SC-024→T052, T064；SC-025→T041–T043；SC-026→T033, T042；SC-027→T041–T043
+**SC 明细**：SC-001→T015；SC-002→T082–T087；SC-003→T059；SC-004→T061–T066；SC-005→T061–T066；SC-006→T068, T072；SC-007→T076；SC-008→T078–T081；SC-009→T041–T043；SC-010→T008, T041；SC-011→T090, T109；SC-012→T017, T018；SC-013→T082–T087；SC-014→T078–T081；SC-015→T078–T081；SC-016→T034, T090, T108；SC-017→T076, T089；SC-018→T052–T055；SC-019→T050–T055；SC-020→T049–T055；SC-021→T049–T055, T110；SC-022→T050–T055；SC-023→T059, T110；SC-024→T052, T064, T110；SC-025→T041–T043, T110；SC-026→T033, T042；SC-027→T041–T043, T110
 
