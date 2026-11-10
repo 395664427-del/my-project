@@ -1313,6 +1313,17 @@ def apply(db: "Database") -> dict:
         _record(db, 26, "investigation jobs: params/state snapshots, lease, cancel, error")
         applied.append(26)
 
+    if _needs(db, 28):
+        # 033 T105：记忆撤回留痕（只增不改；检索侧用 NOT EXISTS 过滤）。
+        for stmt in V28_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V28_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 28, "memory withdrawals: append-only withdrawal ledger")
+        applied.append(28)
+
     if _needs(db, 27):
         # 033 P1（T097）：聊天层接续必须能按"视频 + 会话"找到上一轮账本，
         # 只按 video_id 查会把同一视频的两个会话串味。
@@ -1974,5 +1985,29 @@ V27_COLUMNS: list[tuple[str, str, str]] = [
 V27_INDEXES: list[str] = [
     "CREATE INDEX IF NOT EXISTS idx_investigations_conversation"
     " ON investigations(tenant_id, user_id, video_id, conversation_id, updated_at)",
+]
+
+# ---------------------------------------------------------------------------
+# V28（033 T105）：记忆撤回表——撤回必须留痕、可传播、可审计
+# ---------------------------------------------------------------------------
+_V28_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS memory_withdrawals (
+  withdrawal_id TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  record_kind   TEXT NOT NULL,
+  record_id     TEXT NOT NULL,
+  reason        TEXT NOT NULL DEFAULT '',
+  withdrawn_at  TEXT NOT NULL,
+  UNIQUE (tenant_id, user_id, record_kind, record_id)
+)""",
+]
+V28_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V28_SQLITE),
+    "postgresql": [stmt.replace("TEXT", "TEXT") for stmt in _V28_SQLITE],
+}
+V28_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_memory_withdrawals_lookup"
+    " ON memory_withdrawals(tenant_id, user_id, record_kind, record_id)",
 ]
 
