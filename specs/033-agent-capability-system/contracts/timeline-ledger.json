@@ -1,0 +1,135 @@
+{
+  "payload": {
+    "version": "1.0.0",
+    "schema": "panoptes.timeline-ledger/v1",
+    "title_zh": "实体时间线与持有/交接/实例台账契约",
+    "title_en": "Entity timeline and holding/handover/instance ledger contract",
+    "enums": {
+      "timeline_states": [
+        "appearing",
+        "visible",
+        "occluded",
+        "offscreen",
+        "reappeared",
+        "lost"
+      ],
+      "sources": [
+        "observed",
+        "inferred"
+      ],
+      "inferred_only_states": [
+        "occluded",
+        "offscreen",
+        "reappeared"
+      ],
+      "measurement_validities": [
+        "valid",
+        "invalid"
+      ],
+      "holder_kinds": [
+        "entity",
+        "region"
+      ]
+    },
+    "constraints": {
+      "inferred_required_for": [
+        "occluded",
+        "offscreen",
+        "reappeared"
+      ],
+      "inferred_confidence_must_drop": true,
+      "merge_must_keep_before_after": true,
+      "no_silent_stitch": true,
+      "count_requires_measurement": true,
+      "unknown_holder_allowed": true,
+      "duration_uncertainty_s": 3.0,
+      "duration_rules": "at_least <= at_most, interrupted span must declare not_continuous"
+    },
+    "objects": {
+      "Transition": {
+        "fields": [
+          "state",
+          "t",
+          "evidence",
+          "confidence",
+          "source",
+          "base_confidence",
+          "cross_shot",
+          "note_zh",
+          "note_en"
+        ]
+      },
+      "MergeRecord": {
+        "fields": [
+          "rule",
+          "merge_score",
+          "confidence",
+          "at",
+          "evidence",
+          "before",
+          "after",
+          "source_tracks",
+          "cross_shot",
+          "merge_id",
+          "note_zh",
+          "note_en"
+        ]
+      },
+      "Measurement": {
+        "fields": [
+          "value",
+          "unit",
+          "method",
+          "validity",
+          "reason"
+        ]
+      },
+      "Holding": {
+        "fields": [
+          "object_entity_id",
+          "t_start",
+          "t_end",
+          "evidence",
+          "confidence",
+          "holder_entity_id",
+          "region_id",
+          "holding_id",
+          "note_zh",
+          "note_en"
+        ]
+      },
+      "Handover": {
+        "fields": [
+          "object_entity_id",
+          "t",
+          "evidence",
+          "confidence",
+          "from_holder_id",
+          "to_holder_id",
+          "holding_id",
+          "unknown_holder",
+          "candidates",
+          "handover_id",
+          "note_zh",
+          "note_en"
+        ]
+      },
+      "Instance": {
+        "fields": [
+          "instance_id",
+          "kind",
+          "t_start",
+          "t_end",
+          "method",
+          "measurement",
+          "evidence",
+          "merged_from",
+          "split_reason",
+          "boundary"
+        ]
+      }
+    }
+  },
+  "sha256": "f45d4b7076bb8d50f477f6a71bef115d79cfd88ccf6c9dd59fd43adedc63d955",
+  "how_to_update": "改契约必须同步代码 dataclass/enums 并重算 sha256（测试会核对）"
+}
