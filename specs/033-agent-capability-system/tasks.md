@@ -49,7 +49,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T017 [P] `agent/loop/cost.py` 成本账本 + planner/synthesis/observation 全量入账（原计划 `llm/invocation.py` 收敛到此）：make_plan/next_action/revise/vision/verifier/synthesis/merge/tool 全写 `CostEntry`；`run.used=Σ`；失败/迟到标状态（FR；SC-012）
 - [X] T018 [P] `tests/unit/test_cost_ledger.py` + `test_planner_cost.py`：与 `evidence/90s/calls.jsonl` 的 57 条/133,777 token 逐笔对账；未知不得写 0
 - [X] T019 `agent/jobs/runner.py`：受理即持久化 queued run，202；worker lease；每步同事务写 observation/coverage/cost/snapshot/outbox（FR-053/055/057）
-- [X] T020 取消/恢复端点与 202 受理（受理持久化见 T019）；SSE 只留后端契约：仅显式 `Accept: text/event-stream` 开流，快照 JSON 兜底；**前端接线移到 T112**
+- [X] T020 取消/恢复端点与 202 受理（受理持久化见 T019）；SSE 只留后端契约：仅显式 `Accept: text/event-stream` 开流，快照 JSON 兜底；**前端 EventSource 接线见 T112（已完成）**
 - [X] T021 取消 token：decide/tool/merge/verify/answer 各阶段可中断；迟到响应不改已取消状态（FR-056）
 - [X] T022 `tests/unit/test_job_runner.py` + 集成 async 轮询：5 阶段 kill/cancel/重启；观察/成本/事件无重复
 
@@ -70,11 +70,11 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ### 1D 工具接线
 
-- [ ] T035 [P] `measure` 唯一口径：以 `signals/gap_scan.scan_gap` 为"归零"主子；`perception/geometry`、`p4_measure`、`features` 标 `cross_check`（FR-014/015/016）
-- [ ] T036 [P] `track`：窗口内建轨 + 身份连续性；断裂/跨镜返回标记与合并建议，不静默拼接（FR-017/018）
-- [ ] T037 [P] `read_text`：批量窗口；文本/时间/置信/可读性；不可读如实返回（FR-019/020）
+- [X] T035 [P] `measure` 唯一口径：`tools/measure.py` 以 `signals/gap_scan.scan_gap` 为唯一主子（`METHOD_OWNER`/`METHOD` 常量），框间距只进 `cross_check`；像素扫描退化且框重叠 → `invalid(box_overlap_unverified)`，不报接触；18 条测试。**`RealPorts.measure` 未接，运行时仍 unavailable（T113）**（FR-014/015/016）
+- [X] T036 [P] `track`：`tools/track.py` 窗口建轨（复用 `perception/mot`），断档/窗口末/场景切换出 break，合并只给建议、跨切进 `merge_rejected`；无检测器 → `available=False` + 双语原因；14 条测试。**`RealPorts.track` 未接（T113）**（FR-017/018）
+- [X] T037 [P] `read_text`：`tools/read_text.py` 批量窗口 OCR（`ocr_fn` 注入），单窗失败不影响其他窗，三档 readability；无后端 → `available=False`；12 条测试。**`RealPorts.read_text` 未接（T113）**（FR-019/020）
 - [ ] T038 [P] `search_speech`：可插拔；未交付时明确"不可用"，不以空结果冒充"没有"（FR-022）
-- [ ] T039 `measure` 覆盖语义：密度 ≥2fps 且 validity=valid 才写 `measured`；否则 `failed` 带原因
+- [X] T039 `measure` 覆盖语义：`tools/measure.coverage_partition/coverage_delta`（valid+≥2fps → measured，否则 failed 带原因，半覆盖按采样点切段）；**loop 覆盖写入随 T113 接线**
 - [ ] T040 测试：`tests/unit/test_tool_measure_owner.py`（同一素材四实现对比）、`test_track_identity.py`、`test_read_text_batch.py`
 
 ### 1E 否定闸门与回归
@@ -205,9 +205,13 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 
 - [X] T099 [P] [US1] 登记能力目录契约 `specs/033-agent-capability-system/contracts/capability-catalog.json`（op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因），并加 `tests/unit/test_capability_contract.py` 断言 `agent/loop/catalogue.py::catalog()` 的投影与契约逐字段一致（FR-006/007/008）
 - [X] T100 [US1] 032 修订记录：`specs/032-analyst-agent-core/revisions/2026-11-09-primitive-13-and-claim-triplet.md` 已提交（原语 12→13 + claim 三元组）；**三处同步（action schema 枚举/角色子集/`agent/loop/catalogue.py`）并入 T051 的 DoD**，不得先行声明 `trace` 可用（FR-111）
-- [ ] T101 [P] [US1] 知识单元契约：`src/panoptes/agent/knowledge/units.py` + `contracts/knowledge-unit.json`（id/版本/生效范围/停用状态/正文哈希）；`tests/unit/test_knowledge_units.py` 断言注入只进提示与策略参数、不改分发指纹（FR-090/091/094）
-- [ ] T102 [US1] 知识注入裁剪与回滚：`src/panoptes/agent/knowledge/inject.py` 长度上限 + 裁剪声明进轨迹与回答；`disable/rollback` 回到出厂；`tests/unit/test_knowledge_rollback.py` 三条（停用/回滚/裁剪声明）（FR-092/093）
-- [ ] T112 [US1] 进度 SSE 前端接线：前端按显式 `Accept: text/event-stream` 消费 `GET /api/agent/runs/{id}/events`，普通请求回 JSON 快照；`tests/contract/test_chat_api.py` 补对应用例（T020 的遗留项）
+- [X] T101 [P] [US1] 知识单元契约：`src/panoptes/agent/knowledge/units.py` + `contracts/knowledge-unit.json`（id/版本/生效范围/停用状态/正文哈希）；`tests/unit/test_knowledge_units.py` 断言注入只进提示与策略参数、不改分发指纹（FR-090/091/094）
+- [X] T102 [US1] 知识注入裁剪与回滚：`src/panoptes/agent/knowledge/inject.py` 长度上限 + `Injection.declaration()/note(lang)` 裁剪声明 API；`disable/rollback` 回到出厂（含持久化历史）；测试并入 `tests/unit/test_knowledge_injection.py` 13 条。**轨迹/回答接线待首个真实知识单元（P7）**，当前不假装已注入（FR-092/093）
+- [X] T112 [US1] 进度 SSE 前端接线：前端 EventSource 已在 011/012 落地（`web/app/reasoning-workbench.js` connect() 自动带 `Accept: text/event-stream`）；本轮补契约验证：普通 Accept 回 JSON 快照 + EventSource 静态接线断言（`tests/contract/test_chat_api.py` 2 条），关闭 T020 遗留
+
+### 10A2 · US1 工具端口接线（T035–T037 的运行时半边）
+
+- [ ] T113 [US1] `RealPorts.{measure,track,read_text}` 接 `tools/{measure,track,read_text}.py`：measure 解码窗口帧 + 检测框（无权重→`unavailable` 带原因）；track 用检测器逐帧喂 `track_window`；read_text 用视觉档案/OCR 后端；接线后把 `registry.STATUS` 三者翻为 `degraded`、更新 `MISSING_REASON` 与 `tests/integration/test_investigations_api.py::test_capabilities_are_honest`，并改掉 `loop/adapters.py` 过时文案；`coverage_delta` 写进观察覆盖。**T096 的真实对话验收以本任务为前置。**
 
 ### 10B · US6 多视频
 
@@ -222,10 +226,10 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 
 ### 10D · Polish（跨故事门禁）
 
-- [ ] T108 [P] 性能基准：`scripts/bench_60s.py` 同素材同配置跑 3 次取中位数，写 `docs/upgrade-v2/benchmarks/2026-11.md`；对比改造前基线给出墙钟增幅（SC-016）
-- [ ] T109 [P] 双语文案门禁：`scripts/check_i18n.py` 扫描新增用户可见键，缺 en 即非零；进 CI（FR-100，SC-011）
-- [ ] T110 抽检协议：`docs/upgrade-v2/spotcheck-protocol.md` + `scripts/spotcheck.py`（样本、记录、判定人、结果 JSON），覆盖 SC-021/023/024/025/027 五类抽检（FR-105）
-- [ ] T111 [P] 文档同步：`plan.md` Storage 增 V26/V27；`spec.md` 素材缺口假设改为"040 电影可用于长视频场景"；`tasks.md` T031 标 ASR-0 前置（口径修正，无 FR）
+- [X] T108 [P] 性能基准：`scripts/bench_60s.py` 同素材同配置跑 3 次取中位数并写 `docs/upgrade-v2/benchmarks/2026-11.md` + json；本机已跑 48s 视频/model=off（median 0.013s）。**改造前基线缺失，SC-016 仍未判定**，观测值不得当通过证据
+- [X] T109 [P] 双语文案门禁：`scripts/check_i18n.py` 校验 `STRINGS`（508 keys，tuple 形态）+ 17 个 `*_ZH/*_EN` 成对表（75 keys），空串/结构不符即缺失，`--check` 非零；本机实跑 missing=0（pairs_checked=1166）（FR-100，SC-011）
+- [X] T110 抽检协议：`docs/upgrade-v2/spotcheck-protocol.md` + `scripts/spotcheck.py`（确定性分层抽样/seed、样本表、判定人、结果 JSON；未测/不可审计不计通过），覆盖 SC-021/023/024/025/027。**五类 SC 尚无真实 cases/人工判定，仍为未测**（FR-105）
+- [X] T111 [P] 文档同步：`plan.md` Storage 增 V26/V27；`spec.md` 素材缺口假设改为"040 电影可用于长视频场景"；`tasks.md` T031 标 ASR-0 前置（口径修正，无 FR）
 
 ---
 
@@ -241,7 +245,7 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 - **P8** 依赖 P1–P7 的产物稳定；每步只减分支。
 - **P9** 与所有阶段并行，但对外口径必须等消融。
 - **Phase 10（缺口补口）**：T099/T101/T107/T108/T109/T111 可并行；T100 必须先于 T051；
-  T104→T105 有先后（先检索、再撤回传播）；T106 依赖 T017；T112 依赖 T020；T103 先于 T073。
+  T104→T105 有先后（先检索、再撤回传播）；T106 依赖 T017；T112 依赖 T020；T103 先于 T073；T113 是 T096 的前置，依赖 T035–T037 的适配层（已完成）。
 
 ## Parallel Example（P1 第一周）
 

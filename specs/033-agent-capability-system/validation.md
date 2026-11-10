@@ -85,3 +85,30 @@
 | T100 032 修订记录 | `specs/032-analyst-agent-core/revisions/2026-11-09-primitive-13-and-claim-triplet.md` 已存在并覆盖原语 12→13 + claim 三元组；三处同步（schema/角色/目录）并入 T051 | ✅（记录层） |
 
 **未验证**：契约未覆盖 `runtime_snapshot()` 的 `blocked_by` 分支（属 T016/T034）；三领域是运行时注入，不是真实新能力端到端；`trace` 仍未实现，目录里不含它（符合 FR-111）。
+
+---
+
+## Phase 10 增量验证（第二批，2026-11-10）
+
+| 任务 | 证据 | 结论 |
+|---|---|---|
+| T035 measure 口径 | `tools/measure.py`：唯一主子 `gap_scan.scan_gap`（`METHOD/METHOD_OWNER` 常量），框间距只进 `cross_check`；退化像素+框重叠 → `invalid(box_overlap_unverified)`；`tests/unit/test_tool_measure.py` 18 条 | ✅ 适配层 |
+| T036 track | `tools/track.py` 复用 `perception/mot`；断档/窗口末/场景切换出 `breaks`，合并只给建议、跨切 `merge_rejected`；无检测器 `available=False`；`test_track_window.py` 14 条 | ✅ 适配层 |
+| T037 read_text | `tools/read_text.py` 批量窗口 + `ocr_fn` 注入，单窗失败隔离、三档 readability；`test_read_text_batch.py` 12 条 | ✅ 适配层 |
+| T039 覆盖语义 | `coverage_partition/coverage_delta`：valid+≥2fps→measured，否则 failed 带原因，半覆盖按采样点切段 | ✅ helper |
+| T101 知识单元 | `agent/knowledge/{units,registry}.py` + `contracts/knowledge-unit.json`；双语/版本/scope/哈希/停用/回滚；`test_knowledge_units.py` 31 条 | ✅ |
+| T102 注入裁剪 | `agent/knowledge/inject.py`：确定性排序、单条/总预算裁剪、`declaration()` 五字段与双语 `note()`；`test_knowledge_injection.py` 13 条；AST 断言不 import 分发模块 | ✅ 注入层 |
+| T108 性能基准 | `scripts/bench_60s.py` + `docs/upgrade-v2/benchmarks/2026-11.{md,json}`（48s / model=off / 3 次 median 0.013s）；`test_bench_stats.py` 9 条 | ✅ 脚本；**SC-016 未判定** |
+| T109 双语门禁 | `scripts/check_i18n.py --check` → missing=0（STRINGS 508 keys + 17 对表/75 keys，pairs_checked=1166）；`test_check_i18n.py` 10 条 | ✅ |
+| T110 抽检协议 | `docs/upgrade-v2/spotcheck-protocol.md` + `scripts/spotcheck.py`（seed 可复现、未测不计通过）；`test_spotcheck.py` 9 条 | ✅ 协议/脚本；**五类 SC 未测** |
+| T112 SSE 前端 | `reasoning-workbench.js` 已用 EventSource（011/012 落地，本轮加契约注释）；`tests/contract/test_chat_api.py` 新增"普通 Accept 回 JSON 快照"与 EventSource 静态接线断言 | ✅ 关闭 T020 遗留 |
+
+**测试**：本批新增 44（工具）+44（知识）+28（门禁）+2（SSE 契约）=118 条；`tests/unit + contract + property` 全绿。
+
+**未验证 / 不得宣称**：
+
+1. **T113 未做**：`RealPorts.{measure,track,read_text}` 仍返回 `unavailable`，`registry.STATUS` 保持 `missing`。三个工具是**适配层**，不是"运行时已可用"；T096 以 T113 为前置。
+2. **知识注入未接 core/轨迹**：`Injection.declaration()/note()` 已可用，但没有真实知识单元，也没有写进回答；FR-093 的"声明进轨迹与回答"待 P7/首个单元。
+3. **SC-016 未判定**：无 60s 素材、无改造前基线；48s / model=off 的观测值（median 0.013s）不是通过证据。
+4. **SC-021/023/024/025/027 未执行**：没有真实 `cases.jsonl` 与人工判定，抽检脚本只证明流程可复现、未测算通过。
+5. **T096 未跑**：真实对话验收需要 T113 + 真实网关；本轮不写成绩。

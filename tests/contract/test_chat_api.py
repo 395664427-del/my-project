@@ -156,6 +156,34 @@ def test_sse_replays_finished_event(client: TestClient) -> None:
                 break
 
 
+def test_events_plain_accept_returns_json_snapshot(client: TestClient) -> None:
+    """默认 Accept（*/*）必须回 JSON 快照，不能落到永不结束的 SSE。
+
+    EventSource 会自动带 `Accept: text/event-stream`，所以前端 live 更新不受影响；
+    这条守的是 fetch/Promise.all 场景（2026-11-01 工作台空白的根因）。
+    """
+    login_admin(client)
+    data = client.post("/api/agent/chat", headers=H, json={"text": "你好"}).json()
+    run_id = data["result"]["run"]["run_id"]
+    r = client.get(f"/api/agent/runs/{run_id}/events", headers=H)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("application/json")
+    body = r.json()
+    assert {"run_id", "items", "next_after_seq", "execution_status", "terminal"} <= set(body)
+    assert isinstance(body["items"], list)
+    assert isinstance(body["terminal"], bool)
+
+
+def test_workbench_consumes_sse_with_event_source() -> None:
+    """T112：前端 live 更新走 EventSource（它按规范自动带 Accept: text/event-stream）。
+
+    只做静态接线断言：真正的回放/心跳由上面的 SSE 契约用例覆盖。
+    """
+    text = (REPO / "web/app/reasoning-workbench.js").read_text(encoding="utf-8")
+    assert "new EventSource(" in text
+    assert "/events" in text
+
+
 def test_parity_matrix_declares_unavailable_surfaces(client: TestClient) -> None:
     login_admin(client)
     r = client.get("/api/agent/parity", headers=H)

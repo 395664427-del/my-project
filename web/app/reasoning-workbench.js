@@ -236,6 +236,9 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
   }
 
   function connect() {
+    // 契约（T112）：EventSource 按规范自动带 Accept: text/event-stream；
+    // 普通 fetch 不带该头会拿到 JSON 快照（agent_api 的 /events 分支），
+    // 所以这里不要改成 fetch + 自定义头。
     source?.close();
     source = new EventSource(`/api/agent/runs/${encodeURIComponent(runId)}/events`);
     const queueRefresh = () => {

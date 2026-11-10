@@ -23,7 +23,7 @@
 
 **Primary Dependencies**: 不新增核心依赖。复用 `pydantic>=2.6`、`jsonschema`、`opencv-python`、`faster-whisper`（可选，ASR 端口）、`onnxruntime`（可选，检测/姿态）。时间/空间使用本仓 `panoptes.units` / `timebase` / `intervals` / `geo`，不引入 pint/geopandas 作为运行时硬依赖。
 
-**Storage**: SQLite + 迁移体系。已用 V22（investigations/findings/entities 等）、V24（film 六表）、**V25（timebases / spatial_assertions）**。本规格新增：目标模板/时间线/持有/交接/实例台账（优先落 JSON 状态 + 必要索引列；需要跨 run 查询时再升表）；`memory_summaries`/`negative_findings` 沿用。
+**Storage**: SQLite + 迁移体系。已用 V22（investigations/findings/entities 等）、V24（film 六表）、**V25（timebases / spatial_assertions）**、**V26（investigation_jobs 作业化列）**、**V27（investigations.conversation_id + 会话接续索引）**。本规格新增：目标模板/时间线/持有/交接/实例台账（优先落 JSON 状态 + 必要索引列；需要跨 run 查询时再升表）；`memory_summaries`/`negative_findings` 沿用。
 
 **Testing**: pytest（unit / contract / integration / property）。新增：①六分区平账属性测试（已落地）；②时基/区间属性测试（已落地）；③证伪集（假观察/假记忆/无效测量/错误窗口/迟到响应）；④GT 回归（交接/重复计数/时长/电影/音频）；⑤分发指纹零增长测试。
 
