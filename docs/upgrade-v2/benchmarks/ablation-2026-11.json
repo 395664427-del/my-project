@@ -1,0 +1,1064 @@
+{
+  "schema_version": "ablation-report/1",
+  "tool_version": "1.0",
+  "generated_at": "2026-11-10T13:30:56+00:00",
+  "mode": "mechanism",
+  "status": "ok",
+  "repeats": 3,
+  "gateway_calls": 0,
+  "scope": {
+    "mechanism_only": true,
+    "real_model": false,
+    "real_video": false,
+    "gateway_calls": 0,
+    "fixtures": "deterministic synthetic fixtures; real library code paths",
+    "statement_zh": "机制级消融：只对照同一合成 fixture 下两条真实库代码路径，不是真实模型/真实视频/端到端效果结论；没有 token、成本、召回或准确率数据。",
+    "statement_en": "Mechanism-level ablation over deterministic synthetic fixtures and real library code paths; not a real-model or real-video performance/accuracy result.",
+    "not_a_conclusion": [
+      "不得写成“更快/更准/faster/more accurate”",
+      "不得外推到真实视频、真实网关或端到端时延",
+      "不得当作 SC-016 性能基线或召回率证据"
+    ]
+  },
+  "scenarios": {
+    "fixed_vs_dynamic": {
+      "fixture": {
+        "kind": "synthetic_hits",
+        "duration_s": 48.0,
+        "target_span_s": [
+          17.0,
+          19.0
+        ],
+        "hits": [
+          {
+            "segment_id": "seg_motion_a",
+            "video_id": "",
+            "t_start": 2.0,
+            "t_end": 4.0,
+            "level": "segment",
+            "method": "",
+            "change_score": 0.2
+          },
+          {
+            "segment_id": "seg_event",
+            "video_id": "",
+            "t_start": 17.0,
+            "t_end": 19.0,
+            "level": "segment",
+            "method": "",
+            "change_score": 0.18
+          },
+          {
+            "segment_id": "seg_tail",
+            "video_id": "",
+            "t_start": 40.0,
+            "t_end": 42.0,
+            "level": "segment",
+            "method": "",
+            "change_score": 0.2
+          }
+        ],
+        "fixed_windows": [
+          {
+            "start_s": 0.0,
+            "end_s": 16.0,
+            "mode": "fine"
+          },
+          {
+            "start_s": 16.0,
+            "end_s": 32.0,
+            "mode": "fine"
+          },
+          {
+            "start_s": 32.0,
+            "end_s": 48.0,
+            "mode": "fine"
+          }
+        ],
+        "dynamic_windows": [
+          {
+            "start_s": 17.0,
+            "end_s": 19.0,
+            "candidate_id": "cand_seg_event",
+            "score": 0.855,
+            "source": "event"
+          },
+          {
+            "start_s": 2.0,
+            "end_s": 4.0,
+            "candidate_id": "cand_seg_motion_a",
+            "score": 0.24500000000000002,
+            "source": "index"
+          }
+        ]
+      },
+      "arms": {
+        "fixed_window_fallback": {
+          "samples": [
+            {
+              "metrics": {
+                "windows": 3,
+                "frames": 24,
+                "covered_s": 48.0,
+                "target_frames": 2,
+                "target_hit": 1,
+                "target_frame_ratio": 0.0833,
+                "off_target_s": 46.0
+              }
+            },
+            {
+              "metrics": {
+                "windows": 3,
+                "frames": 24,
+                "covered_s": 48.0,
+                "target_frames": 2,
+                "target_hit": 1,
+                "target_frame_ratio": 0.0833,
+                "off_target_s": 46.0
+              }
+            },
+            {
+              "metrics": {
+                "windows": 3,
+                "frames": 24,
+                "covered_s": 48.0,
+                "target_frames": 2,
+                "target_hit": 1,
+                "target_frame_ratio": 0.0833,
+                "off_target_s": 46.0
+              }
+            }
+          ],
+          "summary": {
+            "windows": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "frames": {
+              "runs": 3,
+              "median": 24.0,
+              "mean": 24.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 24.0,
+              "max": 24.0
+            },
+            "covered_s": {
+              "runs": 3,
+              "median": 48.0,
+              "mean": 48.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 48.0,
+              "max": 48.0
+            },
+            "target_frames": {
+              "runs": 3,
+              "median": 2.0,
+              "mean": 2.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 2.0,
+              "max": 2.0
+            },
+            "target_hit": {
+              "runs": 3,
+              "median": 1.0,
+              "mean": 1.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 1.0,
+              "max": 1.0
+            },
+            "target_frame_ratio": {
+              "runs": 3,
+              "median": 0.0833,
+              "mean": 0.0833,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0833,
+              "max": 0.0833
+            },
+            "off_target_s": {
+              "runs": 3,
+              "median": 46.0,
+              "mean": 46.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 46.0,
+              "max": 46.0
+            }
+          }
+        },
+        "dynamic_candidate_ranking": {
+          "samples": [
+            {
+              "metrics": {
+                "windows": 2,
+                "frames": 16,
+                "covered_s": 4.0,
+                "target_frames": 8,
+                "target_hit": 1,
+                "target_frame_ratio": 0.5,
+                "off_target_s": 2.0
+              }
+            },
+            {
+              "metrics": {
+                "windows": 2,
+                "frames": 16,
+                "covered_s": 4.0,
+                "target_frames": 8,
+                "target_hit": 1,
+                "target_frame_ratio": 0.5,
+                "off_target_s": 2.0
+              }
+            },
+            {
+              "metrics": {
+                "windows": 2,
+                "frames": 16,
+                "covered_s": 4.0,
+                "target_frames": 8,
+                "target_hit": 1,
+                "target_frame_ratio": 0.5,
+                "off_target_s": 2.0
+              }
+            }
+          ],
+          "summary": {
+            "windows": {
+              "runs": 3,
+              "median": 2.0,
+              "mean": 2.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 2.0,
+              "max": 2.0
+            },
+            "frames": {
+              "runs": 3,
+              "median": 16.0,
+              "mean": 16.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 16.0,
+              "max": 16.0
+            },
+            "covered_s": {
+              "runs": 3,
+              "median": 4.0,
+              "mean": 4.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 4.0,
+              "max": 4.0
+            },
+            "target_frames": {
+              "runs": 3,
+              "median": 8.0,
+              "mean": 8.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 8.0,
+              "max": 8.0
+            },
+            "target_hit": {
+              "runs": 3,
+              "median": 1.0,
+              "mean": 1.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 1.0,
+              "max": 1.0
+            },
+            "target_frame_ratio": {
+              "runs": 3,
+              "median": 0.5,
+              "mean": 0.5,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.5,
+              "max": 0.5
+            },
+            "off_target_s": {
+              "runs": 3,
+              "median": 2.0,
+              "mean": 2.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 2.0,
+              "max": 2.0
+            }
+          }
+        }
+      },
+      "delta": {
+        "windows": {
+          "control_median": 3.0,
+          "treatment_median": 2.0,
+          "delta": -1.0,
+          "delta_pct": -33.33333333333333
+        },
+        "frames": {
+          "control_median": 24.0,
+          "treatment_median": 16.0,
+          "delta": -8.0,
+          "delta_pct": -33.33333333333333
+        },
+        "covered_s": {
+          "control_median": 48.0,
+          "treatment_median": 4.0,
+          "delta": -44.0,
+          "delta_pct": -91.66666666666666
+        },
+        "target_frames": {
+          "control_median": 2.0,
+          "treatment_median": 8.0,
+          "delta": 6.0,
+          "delta_pct": 300.0
+        },
+        "target_hit": {
+          "control_median": 1.0,
+          "treatment_median": 1.0,
+          "delta": 0.0,
+          "delta_pct": 0.0
+        },
+        "target_frame_ratio": {
+          "control_median": 0.0833,
+          "treatment_median": 0.5,
+          "delta": 0.4167,
+          "delta_pct": 500.2400960384154
+        },
+        "off_target_s": {
+          "control_median": 46.0,
+          "treatment_median": 2.0,
+          "delta": -44.0,
+          "delta_pct": -95.65217391304348
+        }
+      },
+      "wall_ms": {
+        "runs": 3,
+        "median": 0.02875,
+        "mean": 15.809388666666665,
+        "variance": 498.30835189254026,
+        "stdev": 22.32282132465653,
+        "min": 0.020791,
+        "max": 47.378625
+      },
+      "notes_zh": [
+        "对照组走 locate.fixed_windows（无索引回退，均匀切窗）；实验组走 locate.rank_candidates + candidate_windows_for。",
+        "两臂 target_hit 都是 1；差异只在窗口数/覆盖秒数/帧里落在目标区间的比例。",
+        "机制级：不代表真实视频上的速度或准确率，也不含模型/索引成本。"
+      ],
+      "interpretation_zh": "候选排序在同一 fixture 上把取证范围从 3 窗/24 帧/48s 收敛到 2 窗/16 帧/4s，目标帧占比从 8.3% 升到 50%；这是窗口选择机制的证据，不是提速/提准结论。",
+      "not_effect_size": true
+    },
+    "memory": {
+      "fixture": {
+        "kind": "synthetic_timeline",
+        "entity_id": "ent_fixture_person",
+        "expected_occurrences_s": [
+          2.0,
+          9.0,
+          17.0
+        ],
+        "transitions": [
+          {
+            "state": "appearing",
+            "t": 2.0,
+            "evidence": [
+              "f_0040"
+            ],
+            "confidence": 0.9,
+            "base_confidence": 0.9,
+            "source": "observed",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "visible",
+            "t": 2.5,
+            "evidence": [
+              "f_0050"
+            ],
+            "confidence": 0.9,
+            "base_confidence": 0.9,
+            "source": "observed",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "occluded",
+            "t": 4.0,
+            "evidence": [
+              "f_0080"
+            ],
+            "confidence": 0.54,
+            "base_confidence": 0.6,
+            "source": "inferred",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "reappeared",
+            "t": 9.0,
+            "evidence": [
+              "f_0180"
+            ],
+            "confidence": 0.252,
+            "base_confidence": 0.42,
+            "source": "inferred",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "visible",
+            "t": 9.5,
+            "evidence": [
+              "f_0190"
+            ],
+            "confidence": 0.9,
+            "base_confidence": 0.9,
+            "source": "observed",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "offscreen",
+            "t": 11.0,
+            "evidence": [
+              "f_0220"
+            ],
+            "confidence": 0.54,
+            "base_confidence": 0.6,
+            "source": "inferred",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "reappeared",
+            "t": 17.0,
+            "evidence": [
+              "f_0340"
+            ],
+            "confidence": 0.18,
+            "base_confidence": 0.3,
+            "source": "inferred",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "visible",
+            "t": 17.5,
+            "evidence": [
+              "f_0350"
+            ],
+            "confidence": 0.9,
+            "base_confidence": 0.9,
+            "source": "observed",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          },
+          {
+            "state": "lost",
+            "t": 19.0,
+            "evidence": [
+              "f_0380"
+            ],
+            "confidence": 0.8,
+            "base_confidence": 0.8,
+            "source": "observed",
+            "cross_shot": false,
+            "note_zh": "",
+            "note_en": ""
+          }
+        ],
+        "ordinal_answers": [
+          {
+            "ordinal": 1,
+            "t_s": 2.0,
+            "confidence": 0.9
+          },
+          {
+            "ordinal": 2,
+            "t_s": 9.0,
+            "confidence": 0.252
+          },
+          {
+            "ordinal": 3,
+            "t_s": 17.0,
+            "confidence": 0.18
+          }
+        ],
+        "current_state": "lost"
+      },
+      "arms": {
+        "no_memory_null": {
+          "samples": [
+            {
+              "metrics": {
+                "ordinal_queries": 3,
+                "ordinal_correct": 0,
+                "new_windows": 3,
+                "frames": 24,
+                "unknown_answers": 3,
+                "current_state_correct": 0,
+                "confidence_recorded": 0
+              }
+            },
+            {
+              "metrics": {
+                "ordinal_queries": 3,
+                "ordinal_correct": 0,
+                "new_windows": 3,
+                "frames": 24,
+                "unknown_answers": 3,
+                "current_state_correct": 0,
+                "confidence_recorded": 0
+              }
+            },
+            {
+              "metrics": {
+                "ordinal_queries": 3,
+                "ordinal_correct": 0,
+                "new_windows": 3,
+                "frames": 24,
+                "unknown_answers": 3,
+                "current_state_correct": 0,
+                "confidence_recorded": 0
+              }
+            }
+          ],
+          "summary": {
+            "ordinal_queries": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "ordinal_correct": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "new_windows": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "frames": {
+              "runs": 3,
+              "median": 24.0,
+              "mean": 24.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 24.0,
+              "max": 24.0
+            },
+            "unknown_answers": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "current_state_correct": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "confidence_recorded": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            }
+          }
+        },
+        "entity_timeline": {
+          "samples": [
+            {
+              "metrics": {
+                "ordinal_queries": 3,
+                "ordinal_correct": 3,
+                "new_windows": 0,
+                "frames": 0,
+                "unknown_answers": 0,
+                "current_state_correct": 1,
+                "confidence_recorded": 3
+              }
+            },
+            {
+              "metrics": {
+                "ordinal_queries": 3,
+                "ordinal_correct": 3,
+                "new_windows": 0,
+                "frames": 0,
+                "unknown_answers": 0,
+                "current_state_correct": 1,
+                "confidence_recorded": 3
+              }
+            },
+            {
+              "metrics": {
+                "ordinal_queries": 3,
+                "ordinal_correct": 3,
+                "new_windows": 0,
+                "frames": 0,
+                "unknown_answers": 0,
+                "current_state_correct": 1,
+                "confidence_recorded": 3
+              }
+            }
+          ],
+          "summary": {
+            "ordinal_queries": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "ordinal_correct": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "new_windows": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "frames": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "unknown_answers": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "current_state_correct": {
+              "runs": 3,
+              "median": 1.0,
+              "mean": 1.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 1.0,
+              "max": 1.0
+            },
+            "confidence_recorded": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            }
+          }
+        }
+      },
+      "delta": {
+        "ordinal_queries": {
+          "control_median": 3.0,
+          "treatment_median": 3.0,
+          "delta": 0.0,
+          "delta_pct": 0.0
+        },
+        "ordinal_correct": {
+          "control_median": 0.0,
+          "treatment_median": 3.0,
+          "delta": 3.0,
+          "delta_pct": null
+        },
+        "new_windows": {
+          "control_median": 3.0,
+          "treatment_median": 0.0,
+          "delta": -3.0,
+          "delta_pct": -100.0
+        },
+        "frames": {
+          "control_median": 24.0,
+          "treatment_median": 0.0,
+          "delta": -24.0,
+          "delta_pct": -100.0
+        },
+        "unknown_answers": {
+          "control_median": 3.0,
+          "treatment_median": 0.0,
+          "delta": -3.0,
+          "delta_pct": -100.0
+        },
+        "current_state_correct": {
+          "control_median": 0.0,
+          "treatment_median": 1.0,
+          "delta": 1.0,
+          "delta_pct": null
+        },
+        "confidence_recorded": {
+          "control_median": 0.0,
+          "treatment_median": 3.0,
+          "delta": 3.0,
+          "delta_pct": null
+        }
+      },
+      "wall_ms": {
+        "runs": 3,
+        "median": 0.038583,
+        "mean": 0.3833606666666667,
+        "variance": 0.24237017686422221,
+        "stdev": 0.49231105702007366,
+        "min": 0.031916,
+        "max": 1.079583
+      },
+      "notes_zh": [
+        "有记忆臂用真实 EntityTimeline 的六态迁移推导第 1/2/3 次出现时间；无记忆臂是 Null 实现，只能按每问 1 窗重看。",
+        "无记忆臂的 frames/new_windows 是机制建模（1 窗/问），不是实测耗时；两臂都不调用模型。",
+        "机制级：真实负记忆库当前为空，不能把本结果外推成'记忆让分析更快'。"
+      ],
+      "interpretation_zh": "时间线臂 3/3 序数命中、0 次新取证且带置信；Null 记忆 0/3 命中、需要 3 窗/24 帧重看。只说明跨时问题需要时间线载体，不是真实收益数字。",
+      "not_effect_size": true
+    },
+    "verifier": {
+      "fixture": {
+        "kind": "synthetic_claims",
+        "claims": [
+          {
+            "claim_id": "cl_true_gap",
+            "truth": true,
+            "criteria_key": "checks"
+          },
+          {
+            "claim_id": "cl_true_approach",
+            "truth": true,
+            "criteria_key": "checks"
+          },
+          {
+            "claim_id": "cl_true_contact",
+            "truth": true,
+            "criteria_key": "checks"
+          },
+          {
+            "claim_id": "cl_false_negative_hit",
+            "truth": false,
+            "criteria_key": "negative_hit"
+          },
+          {
+            "claim_id": "cl_false_criteria_miss",
+            "truth": false,
+            "criteria_key": "checks"
+          },
+          {
+            "claim_id": "cl_false_no_evidence",
+            "truth": false,
+            "criteria_key": "checks"
+          }
+        ],
+        "judge": "fake_judge（确定性；不是真实模型）"
+      },
+      "arms": {
+        "no_verifier_structural": {
+          "samples": [
+            {
+              "metrics": {
+                "claims_total": 6,
+                "in_body": 5,
+                "false_in_body": 2,
+                "body_precision": 0.6,
+                "judge_calls": 0,
+                "unreviewed": 1
+              }
+            },
+            {
+              "metrics": {
+                "claims_total": 6,
+                "in_body": 5,
+                "false_in_body": 2,
+                "body_precision": 0.6,
+                "judge_calls": 0,
+                "unreviewed": 1
+              }
+            },
+            {
+              "metrics": {
+                "claims_total": 6,
+                "in_body": 5,
+                "false_in_body": 2,
+                "body_precision": 0.6,
+                "judge_calls": 0,
+                "unreviewed": 1
+              }
+            }
+          ],
+          "summary": {
+            "claims_total": {
+              "runs": 3,
+              "median": 6.0,
+              "mean": 6.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 6.0,
+              "max": 6.0
+            },
+            "in_body": {
+              "runs": 3,
+              "median": 5.0,
+              "mean": 5.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 5.0,
+              "max": 5.0
+            },
+            "false_in_body": {
+              "runs": 3,
+              "median": 2.0,
+              "mean": 2.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 2.0,
+              "max": 2.0
+            },
+            "body_precision": {
+              "runs": 3,
+              "median": 0.6,
+              "mean": 0.6,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.6,
+              "max": 0.6
+            },
+            "judge_calls": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "unreviewed": {
+              "runs": 3,
+              "median": 1.0,
+              "mean": 1.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 1.0,
+              "max": 1.0
+            }
+          }
+        },
+        "verifier_gate": {
+          "samples": [
+            {
+              "metrics": {
+                "claims_total": 6,
+                "in_body": 3,
+                "false_in_body": 0,
+                "body_precision": 1.0,
+                "judge_calls": 3,
+                "unreviewed": 3
+              }
+            },
+            {
+              "metrics": {
+                "claims_total": 6,
+                "in_body": 3,
+                "false_in_body": 0,
+                "body_precision": 1.0,
+                "judge_calls": 3,
+                "unreviewed": 3
+              }
+            },
+            {
+              "metrics": {
+                "claims_total": 6,
+                "in_body": 3,
+                "false_in_body": 0,
+                "body_precision": 1.0,
+                "judge_calls": 3,
+                "unreviewed": 3
+              }
+            }
+          ],
+          "summary": {
+            "claims_total": {
+              "runs": 3,
+              "median": 6.0,
+              "mean": 6.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 6.0,
+              "max": 6.0
+            },
+            "in_body": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "false_in_body": {
+              "runs": 3,
+              "median": 0.0,
+              "mean": 0.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "body_precision": {
+              "runs": 3,
+              "median": 1.0,
+              "mean": 1.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 1.0,
+              "max": 1.0
+            },
+            "judge_calls": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            },
+            "unreviewed": {
+              "runs": 3,
+              "median": 3.0,
+              "mean": 3.0,
+              "variance": 0.0,
+              "stdev": 0.0,
+              "min": 3.0,
+              "max": 3.0
+            }
+          }
+        }
+      },
+      "delta": {
+        "claims_total": {
+          "control_median": 6.0,
+          "treatment_median": 6.0,
+          "delta": 0.0,
+          "delta_pct": 0.0
+        },
+        "in_body": {
+          "control_median": 5.0,
+          "treatment_median": 3.0,
+          "delta": -2.0,
+          "delta_pct": -40.0
+        },
+        "false_in_body": {
+          "control_median": 2.0,
+          "treatment_median": 0.0,
+          "delta": -2.0,
+          "delta_pct": -100.0
+        },
+        "body_precision": {
+          "control_median": 0.6,
+          "treatment_median": 1.0,
+          "delta": 0.4,
+          "delta_pct": 66.66666666666667
+        },
+        "judge_calls": {
+          "control_median": 0.0,
+          "treatment_median": 3.0,
+          "delta": 3.0,
+          "delta_pct": null
+        },
+        "unreviewed": {
+          "control_median": 1.0,
+          "treatment_median": 3.0,
+          "delta": 2.0,
+          "delta_pct": 200.0
+        }
+      },
+      "wall_ms": {
+        "runs": 3,
+        "median": 0.172917,
+        "mean": 0.7197366666666666,
+        "variance": 0.6124456890308888,
+        "stdev": 0.7825890933503282,
+        "min": 0.159834,
+        "max": 1.826459
+      },
+      "notes_zh": [
+        "复核臂用真实 roles/verifier.py：判据门（无证据/负例/判据未过）+ fake judge；假 claim 即使 judge 说 supported 也进不了正文。",
+        "无复核臂只按'有证据指针'放行，不做判据/复核，用来暴露'没有门'的基线。",
+        "机制级：fake judge 不是真实复核模型；本结果不说明真实误报率变化。"
+      ],
+      "interpretation_zh": "复核门把 5 条带证据主张压到 3 条进正文且 0 条错误主张进正文；无复核路径 5 条进正文（含 2 条错误）。这是门禁机制的证据，不是准确率提升。",
+      "not_effect_size": true
+    }
+  },
+  "claim_gate": {
+    "policy": "SC-017：在给出消融曲线前，发布文案与发布说明不得出现“更快/更准/faster/more accurate”主张。",
+    "reference_required": "docs/upgrade-v2/benchmarks/ablation-2026-11.json",
+    "this_report_supports": [
+      "机制级差异（synthetic fixture）",
+      "可复现的两条代码路径对照（locate / timeline / verifier）"
+    ],
+    "this_report_does_not_support": [
+      "真实视频上的提速或提准",
+      "对客发布用语",
+      "任何召回率、准确率或端到端成本结论"
+    ]
+  }
+}
