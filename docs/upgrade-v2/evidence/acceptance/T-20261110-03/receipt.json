@@ -1,0 +1,164 @@
+{
+  "task_id": "T-20261110-03",
+  "exit_code": 0,
+  "changed_files": [
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/README.md",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/pytest-final.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/pytest-integration-targeted.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/run-film.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/run-multi.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/run-rail.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/run-road.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-film.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-multi.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-rail.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-road.json",
+    "scripts/t20261110_03_trace.py",
+    "specs/033-agent-capability-system/plan.md",
+    "specs/033-agent-capability-system/spec.md",
+    "specs/033-agent-capability-system/tasks.md",
+    "specs/033-agent-capability-system/validation.md",
+    "src/panoptes/agent/assistant.py",
+    "src/panoptes/agent/core.py",
+    "src/panoptes/agent/investigation.py",
+    "src/panoptes/agent/loop/runtime.py",
+    "src/panoptes/agent/multi_video.py",
+    "src/panoptes/agent/routing.py",
+    "src/panoptes/platform/agent_api.py",
+    "tests/e2e/test_multi_source.py",
+    "tests/integration/test_multi_video_loop.py",
+    "tests/unit/test_agent_loop_runtime.py",
+    "tests/unit/test_multi_video_executor.py",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-03/receipt.json"
+  ],
+  "duration_ms": 1714000,
+  "log_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/README.md",
+  "summary": "多视频自然语言目标默认走 A4 外层 for-each：每个视频由同一条 Video Agent Loop 真实执行（覆盖/工具轨迹/未看/成本/未知态 claim），investigation 只做三态合并+统一时间线+dossier。T-multi 两段同路口素材真实通过（A4 a4_for_each、两 child 各 5 条工具轨迹、4 个时间线窗口、6 条外观相似候选、merge=insufficient_evidence、重复媒体声明非独立佐证）；T-road/T-rail/T-film 仍为 agent_loop 并列出未看区间。分发指纹保持 80c45d79c6392f61。",
+  "pytest_full_output_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/pytest-final.log",
+  "pytest_summary": "2667 passed, 2 skipped in 178.55s (exit 0)",
+  "pytest_exit_code": 0,
+  "pytest_integration_output_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/pytest-integration-targeted.log",
+  "pytest_integration_summary": "21 passed in 6.65s (exit 0)",
+  "traces": {
+    "T-multi": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-multi.json",
+      "result": "passed",
+      "status": "degraded",
+      "duration_ms": 93794.2,
+      "executed": "a4_for_each",
+      "checks": {
+        "a4_executed": true,
+        "not_plan_pending": true,
+        "real_executor": true,
+        "children": 2,
+        "children_completed": 2,
+        "children_with_trace": 2,
+        "child_checks": [
+          {
+            "video_id": "v_e1e5e5eb40c13eca",
+            "status": "completed",
+            "tool_calls": 5,
+            "has_coarse": true,
+            "has_locate_or_fine": true,
+            "has_unseen": true,
+            "error_zh": ""
+          },
+          {
+            "video_id": "v_b27051955b5b1a4d",
+            "status": "completed",
+            "tool_calls": 5,
+            "has_coarse": true,
+            "has_locate_or_fine": true,
+            "has_unseen": true,
+            "error_zh": ""
+          }
+        ],
+        "joint_timeline": true,
+        "candidate_links": 6,
+        "merge_tristate": "insufficient_evidence",
+        "lists_unseen": true,
+        "lists_candidate": true,
+        "not_identity": true,
+        "duplicate_media_declared": true,
+        "tool_calls": 10
+      }
+    },
+    "T-road": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-road.json",
+      "result": "passed",
+      "status": "answered",
+      "duration_ms": 35904.9,
+      "executed": "agent_loop",
+      "checks": {
+        "agent_loop": true,
+        "has_motion_map": true,
+        "has_coarse_scan": true,
+        "has_locate_or_fine": true,
+        "lists_unseen": true,
+        "no_traffic_report": true,
+        "not_identity": true
+      }
+    },
+    "T-rail": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-rail.json",
+      "result": "passed",
+      "status": "answered",
+      "duration_ms": 27166.3,
+      "executed": "agent_loop",
+      "checks": {
+        "agent_loop": true,
+        "has_motion_map": true,
+        "has_coarse_scan": true,
+        "has_locate_or_fine": true,
+        "lists_unseen": true,
+        "no_traffic_report": true,
+        "not_identity": true
+      }
+    },
+    "T-film": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-film.json",
+      "result": "passed",
+      "status": "answered",
+      "duration_ms": 95865.6,
+      "executed": "agent_loop",
+      "checks": {
+        "agent_loop": true,
+        "has_motion_map": true,
+        "has_coarse_scan": true,
+        "has_locate_or_fine": true,
+        "lists_unseen": true,
+        "no_traffic_report": true,
+        "not_identity": true
+      }
+    }
+  },
+  "dispatch_fingerprint": {
+    "combined": "80c45d79c6392f61",
+    "check": "OK",
+    "baseline_unchanged": true
+  },
+  "commits": [
+    "f4546a2911a5461d436cf7f273dfbe00ff800555 feat(agent): 多视频 A4 真实 for-each 子执行器与四条轨迹 (T-20261110-03)",
+    "docs(receipt): T-20261110-03 收据与证据索引"
+  ],
+  "sdd": {
+    "order": [
+      "constitution",
+      "specify/revise FR-076a",
+      "plan increment + Constitution Check",
+      "tasks T114/T115",
+      "analyze (cross-artifact)",
+      "implement"
+    ],
+    "spec_revision": "specs/033-agent-capability-system/spec.md FR-076a",
+    "plan_increment": "specs/033-agent-capability-system/plan.md Increment 2026-11-10",
+    "tasks": "specs/033-agent-capability-system/tasks.md T114/T115（真实通过后才勾选）"
+  },
+  "boundaries": [
+    "T-multi 两段媒体 SHA-256 相同，候选关联不是跨机位独立证据；不给身份/责任结论。",
+    "结论是观察级，不是事件定性；没有多机位 GT，不宣称准确率/召回率。",
+    "T096 原有 road+rail 混合多视频用例未重跑，不把 T096 写成全通过。",
+    "T-multi status=degraded 是重复媒体独立性降级，不是 child 执行失败；trace result=passed 基于显式 checks。",
+    "未 push；未改 .env/凭证；未 add/commit 无关 film/studio/var_v2 脏文件。"
+  ]
+}
