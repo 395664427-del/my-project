@@ -1,7 +1,6 @@
-"""多视频/多摄像头调查（011 FR-045–049；033 T073 A4 迁移骨架）。
+"""多视频/多摄像头调查（011 FR-045–049；033 T073 A4 迁移 + T-20261110-03 真实执行器）。
 
-**T073 迁移状态（如实）**：`investigate` 已从"独立执行体"改为
-**外层 for-each + 三态合并 + dossier 视图**：
+**迁移状态（如实）**：`investigate` 是 **外层 for-each + 三态合并 + dossier 视图**：
 
 ```
 videos ──for each──▶ child（单视频账本/覆盖/claims）
@@ -11,14 +10,11 @@ videos ──for each──▶ child（单视频账本/覆盖/claims）
                               └─ compose_dossier（只作输出格式，不再产生判断）
 ```
 
-每条 child 的账本/覆盖/claims 由 `agent/loop/multisource.ChildRun` 承载；合并与覆盖
-并集由 `multisource.merge_sources` / `union_coverage` 负责（不再在本文件里重新实现）。
-真正的单视频执行体（`loop.service.run_once`，会调用模型）**尚未接线**：默认执行器只读
-既有分析产物（`artifacts_only_skeleton`），测试可注入 `run_child` 跑合成子勘查。
-
-因此 `execution_consistency="bypass_pending_migration"` 标注**暂时保留**（contract 测试
-也要求它）；`migration.status="for_each_skeleton"` 明确说明"for-each + merge 已完成、
-真实执行器未完成"，不得对外说"A4 已完全迁移"。
+生产路径由 `core.handle_turn` / `agent_api` 注入真实 `run_child`
+（`multi_video.child_view_from_reply`，内部调用与单视频相同的 Video Agent Loop），
+`executor_name="video_agent_loop"`；此时产物标 `unified_video_loop`。
+默认执行器仍只读既有分析产物（`artifacts_only_skeleton`）——那是模型/运行时不可用
+时的诚实回退，必须保留 `bypass_pending_migration` 标注，不得说成"真实子勘查已执行"。
 
 **边界**：不做身份确认或责任认定；没有已分析产物时如实写"没有已分析事件"，不把
 "没有分析"当成"没有异常"。
@@ -26,6 +22,7 @@ videos ──for each──▶ child（单视频账本/覆盖/claims）
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -43,38 +40,92 @@ def _localized(zh: str, en: str) -> dict:
     return {"zh": zh, "en": en}
 
 
-#: T103/FR-076：A4 迁移完成前，所有 A4 产物必须自带口径标注。
-#: T073 只完成了 for-each + 三态合并 + dossier 视图；单视频真实执行器未接线，
-#: 所以标注保留（contract 测试 `test_a4_consistency_label` 也依赖该值）。
+#: T103/FR-076：A4 迁移完成前，只读产物回退必须自带口径标注。
+#: T-20261110-03 起，真实子执行器已接同一 Video Agent Loop；只有回退到
+#: `artifacts_only_skeleton` 时才保留这个标注（contract 测试也依赖该常量）。
 EXECUTION_CONSISTENCY = "bypass_pending_migration"
 EXECUTION_CONSISTENCY_NOTE = _localized(
-    "A4 已改为外层 for-each + 三态合并（dossier 仅作输出格式），但单视频执行体尚未接"
-    "同一循环的 run_once 真实执行：执行口径仍不一致，迁移完成前保留此标注。",
+    "A4 已改为外层 for-each + 三态合并（dossier 仅作输出格式），但本轮没有真实子执行器"
+    "（模型/运行时不可用），只读既有分析产物：迁移未完成，执行口径仍不一致，保留此标注。",
     "A4 now runs as an outer for-each plus tri-state merge (dossier is output only), but "
-    "the per-video executor is not yet wired to the same loop's run_once: the execution "
-    "semantics still differ, so this migration label remains until that wiring is done.",
+    "this run had no real child executor (model/runtime unavailable) and only read existing "
+    "artifacts: migration is not complete, the execution semantics still differ, so this "
+    "label remains.",
 )
 
-#: T073 迁移状态（与 execution_consistency 分开：一个说"口径仍不一致"，一个说"做到哪"）。
+#: T-20261110-03：真实子执行器已接同一循环时的口径标注。
+EXECUTION_CONSISTENCY_UNIFIED = "unified_video_loop"
+EXECUTION_CONSISTENCY_UNIFIED_NOTE = _localized(
+    "A4 的每个子勘查都由同一条 Video Agent Loop 真实执行（粗看→定位→精看），"
+    "父级只做三态合并、统一时间线与 dossier 输出；不再保留第二套执行体。",
+    "Every A4 child run is executed by the same Video Agent Loop (coarse → locate → "
+    "fine), and the parent only performs tri-state merge, a unified timeline and dossier "
+    "output; there is no second executor.",
+)
+
+#: T073 迁移状态（与 execution_consistency 分开：一个说“口径是否一致”，一个说“做到哪”）。
 MIGRATION_STATUS = "for_each_skeleton"
+MIGRATION_STATUS_WIRED = "for_each_loop_wired"
 MIGRATION_MERGE_IMPL = "loop.multisource.merge_sources"
 
 #: 默认单视频执行器名（只读既有产物，不调模型）。
 EXECUTOR_ARTIFACTS = "artifacts_only_skeleton"
-#: 注入执行器名（测试/上层自定义）。
+#: 注入执行器名（测试/上层自定义，未必是真实循环）。
 EXECUTOR_INJECTED = "injected"
+#: T-20261110-03：真实子执行器（同一 Video Agent Loop）。
+EXECUTOR_AGENT_LOOP = "video_agent_loop"
 
 
-def consistency_label() -> dict:
+def consistency_label(*, real_executor: bool = False) -> dict:
     """A4 口径标注（T103/FR-076）：调用方原样并入响应/产物，不得只写在文档里。"""
+    if real_executor:
+        return {
+            "execution_consistency": EXECUTION_CONSISTENCY_UNIFIED,
+            "execution_consistency_note": dict(EXECUTION_CONSISTENCY_UNIFIED_NOTE),
+        }
     return {
         "execution_consistency": EXECUTION_CONSISTENCY,
         "execution_consistency_note": dict(EXECUTION_CONSISTENCY_NOTE),
     }
 
 
-def migration_block(*, executor: str, submitted: int, skipped: int) -> dict:
+def migration_block(*, executor: str, submitted: int, skipped: int,
+                    real_executor_wired: bool = False) -> dict:
     """T073 迁移完成度（诚实的骨架声明，不是"已迁移完成"）。"""
+    if real_executor_wired:
+        return {
+            "status": MIGRATION_STATUS_WIRED,
+            "execution_mode": "for_each_video_agent_loop",
+            "merge_impl": MIGRATION_MERGE_IMPL,
+            "executor": executor,
+            "for_each_wired": True,
+            "merge_wired": True,
+            "real_executor_wired": True,
+            "children_submitted": submitted,
+            "children_skipped": skipped,
+            "done_zh": [
+                "外层 for-each：每个视频一条 ChildRun（独立账本/覆盖/claims/verifier_ref）",
+                "每个 child 由同一条 Video Agent Loop 真实执行（工具轨迹 + 覆盖图 + 成本）",
+                "三态合并与覆盖并集由 multisource 提供（本文件不重实现）",
+                "dossier 只作输出格式，不再产生新判断",
+            ],
+            "pending_zh": [
+                "没有多机位 GT；候选关联只做外观相似与时间线并列，不确认身份",
+                "媒体内容哈希相同的副本会被标成非独立佐证，不据此宣称跨机位一致",
+            ],
+            "done_en": [
+                "outer for-each: one ChildRun per video (independent ledger/coverage/claims/verifier_ref)",
+                "each child is really executed by the same Video Agent Loop (tool trace + coverage + cost)",
+                "tri-state merge and coverage union come from multisource (not re-implemented here)",
+                "dossier is only an output format; it no longer produces new judgements",
+            ],
+            "pending_en": [
+                "no multi-camera GT; candidate links only juxtapose appearance similarity and "
+                "time, never identity",
+                "byte-identical media copies are declared as non-independent evidence, so they "
+                "cannot be used as cross-camera agreement",
+            ],
+        }
     return {
         "status": MIGRATION_STATUS,
         "execution_mode": "for_each_dossier_view",
@@ -91,8 +142,8 @@ def migration_block(*, executor: str, submitted: int, skipped: int) -> dict:
             "dossier 只作输出格式，不再产生新判断",
         ],
         "pending_zh": [
-            "单视频执行器未接 loop.service.run_once 的真实模型执行（默认只读既有产物）",
-            "因此 execution_consistency 标注仍保留为 bypass_pending_migration",
+            "真实子执行器未接：默认只读既有产物，或注入的是非生产执行器",
+            "因此 execution_consistency 标注保留为 bypass_pending_migration",
             "未接真实多机位素材/GT；多源 e2e 为合成输入",
         ],
         "done_en": [
@@ -101,8 +152,8 @@ def migration_block(*, executor: str, submitted: int, skipped: int) -> dict:
             "dossier is only an output format; it no longer produces new judgements",
         ],
         "pending_en": [
-            "per-video executor not yet wired to loop.service.run_once real model execution "
-            "(default reads existing artifacts only)",
+            "the real child executor is not wired: the default reads existing artifacts, or "
+            "the injected executor is not the production loop",
             "therefore execution_consistency stays bypass_pending_migration",
             "no real multi-camera material/GT; the multi-source e2e uses synthetic inputs",
         ],
@@ -203,12 +254,74 @@ def _child_run_from_view(view: Mapping[str, Any], *, video: Mapping[str, Any],
     )
 
 
+def _video_content_hash(settings: PlatformSettings, video: Mapping[str, Any]) -> str:
+    """媒体内容哈希：优先用 DB 已存值，缺失时读文件计算；失败返回空串（不编造）。
+
+    大文件（>256MB）且 DB 没有哈希时不在这里整文件扫描：A4 请求不应为了
+    重复检测读几 GB 媒体；返回空串，重复声明就不会出现（不会反向断言“不重复”）。
+    """
+    stored = str(video.get("sha256") or "").strip()
+    if stored:
+        return stored
+    rel = str(video.get("rel_path") or "").strip()
+    if not rel:
+        return ""
+    path = Path(str(getattr(settings, "var_dir", ""))) / rel
+    if not path.is_file():
+        return ""
+    try:
+        if path.stat().st_size > 256 * 1024 * 1024:
+            return ""
+    except OSError:
+        return ""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+def _duplicate_media_block(videos: Sequence[Mapping[str, Any]],
+                           hashes: Mapping[str, str]) -> dict | None:
+    """同一内容多份副本：候选关联不能当独立佐证（宪法 V）。"""
+    groups: dict[str, list[str]] = {}
+    for video in videos:
+        video_id = str(video.get("id") or "")
+        digest = str(hashes.get(video_id) or "")
+        if video_id and digest:
+            groups.setdefault(digest, []).append(video_id)
+    duplicates = [
+        {"sha256": digest, "video_ids": sorted(ids)}
+        for digest, ids in groups.items() if len(ids) >= 2
+    ]
+    if not duplicates:
+        return None
+    duplicates.sort(key=lambda row: row["video_ids"])
+    return {
+        "duplicate_groups": duplicates,
+        "independent_evidence": False,
+        "declarations_zh": [
+            "检测到媒体内容哈希相同的副本：这些视频不是相互独立的机位。" +
+            "外观相似/时间线一致只能说明副本相同，不能作为跨机位一致或独立佐证。"
+        ],
+        "declarations_en": [
+            "Byte-identical media copies were detected: these videos are not independent "
+            "cameras. Appearance similarity or timeline agreement only reflects the copies "
+            "and cannot be used as cross-camera agreement or independent evidence."
+        ],
+    }
+
+
 def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: str,
                 user_id: str, video_ids: list[str], query: str = "", lang: str = "zh",
                 time_range: dict | None = None,
                 videos: Sequence[Mapping[str, Any]] | None = None,
                 run_child: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], Mapping]
                 | None = None,
+                executor_name: str = "",
                 max_children: int | None = None,
                 merge_cost: Mapping[str, Any] | None = None,
                 review_cost: Mapping[str, Any] | None = None) -> dict:
@@ -217,7 +330,9 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
     参数（新增的都是**可选**、平台 API 不传）：
     - `videos`：调用方已鉴权/已筛选的视频行；不传时按 `repo.list_videos` 读取；
     - `run_child(video, tasks) -> child_view`：单视频执行器；不传时用只读产物的
-      `artifact` 执行器（迁移未完成的部分，不能宣称已接真实执行）；
+      `artifact` 执行器（模型/运行时不可用时的诚实回退）；
+    - `executor_name`：执行器口径。生产真实循环传 `video_agent_loop`；测试注入
+      合成执行器时留空（按 `injected` 记，仍标口径不一致）；
     - `max_children`：并发上限（默认 `multisource.MAX_CHILDREN=8`），超出部分按
       "未提交"计入覆盖并集（FR-077/080）；
     - `merge_cost` / `review_cost`：父成本分列输入。
@@ -252,7 +367,15 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
 
     submitted = list(videos[:cap])
     skipped = list(videos[cap:])
-    executor = EXECUTOR_INJECTED if run_child is not None else EXECUTOR_ARTIFACTS
+    executor = str(executor_name or "").strip() or (
+        EXECUTOR_INJECTED if run_child is not None else EXECUTOR_ARTIFACTS)
+    real_executor_wired = (run_child is not None and executor == EXECUTOR_AGENT_LOOP)
+    consistency = consistency_label(real_executor=real_executor_wired)
+    media_hashes = {
+        str(video.get("id") or ""): _video_content_hash(settings, video)
+        for video in videos
+    }
+    duplicate_media = _duplicate_media_block(videos, media_hashes)
     children: list[multisource_mod.ChildRun] = []
     child_views: list[dict] = []
     events_by_video: dict[str, list[dict]] = {}
@@ -330,6 +453,8 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
         limitations.append("没有检索到跨视频外观相似候选；这不等于不存在关联。")
     if search_status == "unavailable":
         limitations.append("检索服务不可用；候选关联为空是因为不可用，不是没有结果。")
+    if duplicate_media:
+        limitations.extend(duplicate_media["declarations_zh"])
     for child in failed_children:
         limitations.append(
             f"子勘查 {child.video_id} 失败（{child.error_zh or '未给原因'}）；"
@@ -337,9 +462,14 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
     if skipped_specs:
         limitations.append(
             f"另有 {len(skipped_specs)} 段视频因并发/预算上限未提交，已计入未看覆盖。")
-    limitations.append(
-        "A4 迁移状态：外层 for-each 与三态合并已完成；单视频执行器仍为"
-        f"{'注入执行器' if run_child is not None else '只读产物骨架'}，未接 run_once 真实执行。")
+    if real_executor_wired:
+        limitations.append(
+            "A4 迁移状态：每个子勘查都由同一条 Video Agent Loop 真实执行"
+            "（覆盖图 + 工具轨迹 + 未看区间），父级只做三态合并与 dossier 输出。")
+    else:
+        limitations.append(
+            "A4 迁移状态：外层 for-each 与三态合并已完成；本轮没有真实子执行器，"
+            "只读既有产物或注入了非生产执行器，保留口径不一致标注。")
 
     dossier = composer.compose_dossier(
         timeline=timeline.get("entries") or [],
@@ -357,11 +487,16 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
     dossier["search_status"] = search_status or "not_requested"
     dossier["children"] = merged.get("children") or [child.to_dict() for child in children]
     dossier["merge"] = merged
-    dossier["migration"] = migration_block(executor=executor, submitted=len(submitted),
-                                           skipped=len(skipped_specs))
-    dossier["execution_mode"] = "for_each_dossier_view"
-    # T103/FR-076：标注跟着产物走；T073 迁移未完成（真实执行器未接线），保留该标注。
-    dossier.update(consistency_label())
+    dossier["migration"] = migration_block(
+        executor=executor, submitted=len(submitted), skipped=len(skipped_specs),
+        real_executor_wired=real_executor_wired)
+    dossier["execution_mode"] = (
+        "for_each_video_agent_loop" if real_executor_wired else "for_each_dossier_view")
+    if duplicate_media:
+        dossier["media_duplicates"] = duplicate_media
+    dossier["media_hashes"] = {k: v for k, v in media_hashes.items() if v}
+    # T103/FR-076：标注跟着产物走；真实循环已接时换成统一口径，回退时保留不一致标注。
+    dossier.update(consistency)
     dossier["videos"] = [{
         "video_id": v.get("id"), "name": v.get("name"),
         "duration_s": v.get("duration_s"), "camera_id": v.get("camera_id") or "",
@@ -380,8 +515,10 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
         "dossier": dossier,
         "timeline": timeline,
         "children": merged.get("children") or [child.to_dict() for child in children],
+        "child_views": child_views,
         "merge": merged,
         "migration": dossier["migration"],
-        "execution_mode": "for_each_dossier_view",
-        **consistency_label(),
+        "execution_mode": (
+            "for_each_video_agent_loop" if real_executor_wired else "for_each_dossier_view"),
+        **consistency,
     }

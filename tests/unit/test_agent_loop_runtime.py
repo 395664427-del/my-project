@@ -2,7 +2,7 @@
 
 这里只测纯逻辑（不碰 DB/网络/模型）：
 
-1. 有视频默认进 agent_loop；无视频/纯检索/元数据/显式报告/多视频才留在 A0/A1/A3。
+1. 有视频默认进 agent_loop；多视频走 A4 外层 for-each；无视频/纯检索/元数据/显式报告仍留在 A0/A1/A3。
 2. 取证预算按「视频时长比例 × 档位」，下限保证 1 次全片 motion_map + 若干次 scan。
 3. 每次工具调用写 coverage；未看区间必须能进回答，且“没看”不得当“没有”。
 """
@@ -47,7 +47,7 @@ def test_no_video_and_pure_retrieval_stay_out_of_loop() -> None:
     for kwargs, expected in (
         (dict(intent="analyze", video_ids=[]), "no_single_video"),
         (dict(intent="search", video_ids=["v1"]), "pure_retrieval"),
-        (dict(intent="analyze", video_ids=["v1", "v2"]), "multi_video"),
+        (dict(intent="act", video_ids=["v1", "v2"]), "intent_act"),
         (dict(intent="analyze", video_ids=["v1"], metadata_question=True),
          "no_frames_needed"),
         (dict(intent="analyze", video_ids=["v1"], general_question=True),
@@ -184,3 +184,39 @@ def test_motion_map_alone_cannot_support_a_negative_claim() -> None:
     cov = runtime.note_coverage(cov, tool="dense_frames", start_s=0, end_s=30,
                                 frames=240, fps=8.0)
     assert _can_deny(cov), "全片逐帧细看后才允许否定性结论"
+
+
+# -- 多视频：A4 外层 for-each（T-20261110-03） -----------------------------
+
+
+def test_multi_video_defaults_to_for_each_and_keeps_explicit_report_out() -> None:
+    ok, reason = runtime.should_use_agent_loop(
+        intent="compare", query="两段里那辆白车是不是同一线索",
+        video_ids=["v1", "v2"], settings=_settings())
+    assert ok and reason == "multi_video_for_each"
+
+    for kwargs, expected in (
+        (dict(video_ids=[], intent="compare"), "no_single_video"),
+        (dict(video_ids=["v1", "v2"], intent="search"), "pure_retrieval"),
+        (dict(video_ids=["v1", "v2"], requested_ladder="A3"), "explicit_ladder"),
+        (dict(video_ids=["v1", "v2"], explicit_report=True), "explicit_report"),
+        (dict(video_ids=["v1", "v2"], metadata_question=True), "no_frames_needed"),
+        (dict(video_ids=["v1", "v2"], intent="act"), "intent_act"),
+    ):
+        values = {"intent": "compare", "video_ids": ["v1", "v2"]}
+        values.update(kwargs)
+        ok, reason = runtime.should_use_agent_loop(
+            query="q", settings=_settings(), **values)
+        assert not ok, values
+        assert reason == expected, (values, reason)
+
+
+def test_multi_video_can_be_disabled_or_lack_observer() -> None:
+    assert runtime.should_use_agent_loop(
+        intent="compare", query="q", video_ids=["v1", "v2"],
+        settings=_settings(agent_loop_enabled=False)) == (
+            False, "agent_loop_disabled")
+    assert runtime.should_use_agent_loop(
+        intent="compare", query="q", video_ids=["v1", "v2"],
+        settings=_settings(), observe_available=False) == (
+            False, "observe_unavailable")

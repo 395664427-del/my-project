@@ -216,6 +216,8 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 ### 10B · US6 多视频
 
 - [X] T103 [US6] A4 过渡标注：`investigation.investigate` dossier 与 `/api/agent/chat` A4 响应写 `execution_consistency="bypass_pending_migration"` + 双语 note；4 条契约测试；T073 完成前一直保留
+- [X] T114 [US6] A4 真实子执行器（FR-076a）：`investigation.investigate` 接受真实 `run_child` + `executor_name=video_agent_loop`，每个视频调用与单视频相同的 Video Agent Loop，落独立覆盖/工具轨迹/未看/成本/未知态 claim；`core.handle_turn` 多视频默认走 A4 外层 for-each（不再停在待确认计划）；只读产物回退保留 `bypass_pending_migration`。证据：`docs/upgrade-v2/evidence/acceptance/T-20261110-03/`（T-multi 两 child 各 5 条工具轨迹，A4 `a4_for_each`，`unified_video_loop`；分发指纹保持 `80c45d79c6392f61`）。
+- [X] T115 [US6] T-multi 真实轨迹 + 回归（FR-076a/FR-080/FR-082）：两段同路口视频自然语言目标一次执行出真实 child 轨迹、统一时间线、候选关联、合并三态与未看区间；T-road/T-rail/T-film 仍为默认 agent_loop；完整 unit+contract+property pytest 日志 exit 0；证据目录 `docs/upgrade-v2/evidence/acceptance/T-20261110-03/`。证据：`docs/upgrade-v2/evidence/acceptance/T-20261110-03/`（multi/road/rail/film 四条 `result=passed`；完整 pytest `2667 passed, 2 skipped`，exit 0，日志 `pytest-final.log`）。
 
 ### 10C · US8 越用越快、但可审计
 

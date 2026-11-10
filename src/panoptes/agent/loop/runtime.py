@@ -171,22 +171,25 @@ def should_use_agent_loop(
 ) -> tuple[bool, str]:
     """这一轮是否进同一条视频循环。返回 `(是否, 理由码)`，纯函数。
 
-    允许 A0/A1 的条件只有：无视频 / 多视频（本卡不合并 A4）/ 纯检索 /
-    元数据或平台能力问题 / 用户显式档位 / 显式要报告产物。
+    单视频返回 `agent_loop` / `agent_explore`；多视频返回 `multi_video_for_each`
+    （同一循环的外层 for-each + 三态合并，不是第二套引擎）。允许留在 A0/A1/A3
+    的条件仍是：无视频 / 纯检索 / 元数据或平台能力问题 / 用户显式档位 /
+    显式要报告产物；多视频的 compare/开放问法不再被挡在 A4 计划外。
     """
     if not bool(getattr(settings, "agent_loop_enabled", True)):
         return False, "agent_loop_disabled"
     if not observe_available:
         return False, "observe_unavailable"
     ids = [str(v) for v in (video_ids or []) if str(v)]
-    if len(ids) != 1:
-        return False, "no_single_video" if not ids else "multi_video"
+    if not ids:
+        return False, "no_single_video"
+    multi = len(ids) > 1
     ladder = str(requested_ladder or "").strip().upper()
-    if ladder in ("A0", "A1", "A3", "A4"):
+    if ladder in ("A0", "A1", "A3") or (ladder == "A4" and not multi):
         return False, "explicit_ladder"
     if intent in RETRIEVAL_INTENTS:
         return False, "pure_retrieval"
-    if intent in NON_LOOP_INTENTS:
+    if intent in NON_LOOP_INTENTS and not (multi and intent == "compare"):
         return False, f"intent_{intent}"
     if general_question or metadata_question:
         return False, "no_frames_needed"
@@ -198,6 +201,8 @@ def should_use_agent_loop(
         # 显式「视频分析」仍走同一循环，只是用 fast 预算；这里保留开关，
         # 让需要严格单轮输出的部署可以关掉（默认不关）。
         pass
+    if multi:
+        return True, "multi_video_for_each"
     return True, ("agent_explore" if open_question else "agent_loop")
 
 

@@ -106,6 +106,11 @@ REASONS: dict[str, tuple[str, str]] = {
         "多视频/多摄像头调查需要统一时间线：走 A4。",
         "A multi-video/multi-camera investigation needs a unified timeline: running A4.",
     ),
+    "multi_video_for_each": (
+        "多视频：对每段视频调用同一条 Video Agent Loop，再按三态合并与统一时间线输出。",
+        "Multiple videos: the same Video Agent Loop runs once per video, then results are "
+        "merged as tri-state with a unified timeline.",
+    ),
     "out_of_scope": (
         "超出平台能力范围：直接说明边界，不空跑管线。",
         "Outside the platform's capabilities: state the boundary instead of running a pipeline.",

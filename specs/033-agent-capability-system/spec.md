@@ -473,6 +473,7 @@
 ### 并行（多视频）
 
 - **FR-076**: 多视频 MUST 由同一循环的外层 for-each 执行，MUST NOT 新增档位；现有 A4 旁路（`investigation.investigate` + dossier）MUST **迁移**到该口径，dossier 降级为**输出格式**（用户看到的报告结构不变），MUST NOT 保留两套执行口径。迁移完成前，A4 旁路 MUST 在产物中标注“口径不一致”并在 `design.md` 登记为待消除。
+- **FR-076a（2026-11-10 T-20261110-03 补口）**: 多视频自然语言入口 MUST 默认由同一 Video Agent Loop 为每个视频执行一次子勘查，MUST NOT 停在“A4 计划待确认”而没有任何子执行；每个子勘查 MUST 落账独立覆盖图、工具轨迹、未看/未细看区间与成本，父级 MUST 只做三态合并、统一时间线与 dossier 输出。真实子执行器可用时，A4 产物 MUST 标 `execution_consistency=unified_video_loop`；模型/运行时不可用而退回只读产物时，MUST 保留 `bypass_pending_migration` 并点名“真实子勘查未执行”。**验收**：T-multi 的真实轨迹必须同时含两个子勘查的工具调用、各自未看区间、合并三态与候选关联；计划字段不得被当成执行结果。
 - **FR-077**: 多视频预算 MUST 派生并预留合并与复核成本；超限时 MUST 先减视频数、再减单路预算，并 MUST 声明抽样。
 - **FR-078**: 每个子勘查 MUST 使用独立账本；父级 MUST 能列出每个子勘查的状态（含失败原因）。
 - **FR-079**: 合并 MUST 输出**合并三态**（`agree` / `conflict` / `insufficient_evidence`）；冲突 MUST 并列保留，MUST NOT 平均或投票消解。

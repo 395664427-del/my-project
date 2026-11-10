@@ -1,0 +1,273 @@
+"""多视频 for-each 的真实子执行器（T-20261110-03 / 033 FR-076a）。
+
+外层控制面仍是 `core.handle_turn`：多视频自然语言目标不再只生成一张 A4
+待确认计划，而是对每个视频调用**与单视频相同的 Video Agent Loop**（`observe_agent`
+/ ReAct），再由 `investigation.investigate` 做三态合并、统一时间线与 dossier 输出。
+
+本模块只做两件事：
+
+1. 把一次单视频 `Reply` 落成 A4 child view（覆盖图、工具轨迹、未看区间、成本、
+   未知态 claim、观察窗口）；不产生身份或事件定性。
+2. 用平台运行时构造 `run_child`（HTTP A4 确认 / `/api/agent/investigate` 使用），
+   保证和聊天主路径是同一个循环。
+
+边界：
+
+- child claim 一律 `unknown`：单段外观观察不能证明“同一辆车/同一个人”，合并层
+  因此会如实落到 `insufficient_evidence`，不会假装一致。
+- 覆盖图来自工具逐次写入；未看/未细看区间由确定性代码给出，不依赖模型记忆。
+- 失败 child 保留双语原因；父级不拿其它 child 的成功抵消它。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping
+
+from .loop import coverage as coverage_mod
+from .loop import runtime as loop_runtime
+
+#: 子勘查 claim 的公共键：同一条目标在每段视频上各提交一条未知态观察。
+CLAIM_KEY = "cross_video_observation"
+CLAIM_STATE = "unknown"
+
+#: 真实执行器名字（与 `investigation.EXECUTOR_AGENT_LOOP` 对齐，避免循环导入）。
+EXECUTOR_AGENT_LOOP = "video_agent_loop"
+
+_REASON_ZH = {
+    "no_model": "没有可用模型，本轮没有执行真实子勘查",
+    "timeout": "取证循环超时，本轮没有完成真实子勘查",
+    "budget_exceeded": "取证预算耗尽，本轮没有完成真实子勘查",
+    "sdk_unavailable": "ReAct 运行时不可用，本轮没有执行真实子勘查",
+    "disabled": "Agent 运行时已关闭，本轮没有执行真实子勘查",
+    "failed": "取证循环失败，本轮没有完成真实子勘查",
+}
+_REASON_EN = {
+    "no_model": "no usable model; the real child investigation did not run",
+    "timeout": "the evidence loop timed out; the real child investigation did not finish",
+    "budget_exceeded": "the evidence budget was exhausted; the child investigation did not finish",
+    "sdk_unavailable": "the ReAct runtime is unavailable; no real child investigation ran",
+    "disabled": "the agent runtime is disabled; no real child investigation ran",
+    "failed": "the evidence loop failed; the child investigation did not finish",
+}
+
+
+def child_goal(query: str, video: Mapping[str, Any], *, lang: str = "zh") -> str:
+    """给单个 child 的目标：保留用户原话，但明确只看这一段。"""
+    video_id = str(video.get("id") or "")
+    duration = float(video.get("duration_s") or 0.0)
+    if str(lang).lower().startswith("en"):
+        return (
+            "Multi-video joint investigation. Overall goal: "
+            f"{query or '(not stated)'}\n"
+            f"You are responsible ONLY for video {video_id} ({duration:.1f}s). "
+            "First scan the whole video (motion_map/scan), then locate and closely inspect "
+            "suspicious windows (zoom/dense_frames). Your answer must state the seconds you "
+            "inspected and the spans you did NOT inspect/see closely. Do not infer what "
+            "another video shows and do not confirm identity."
+        )
+    return (
+        "多视频联合调查。总目标："
+        f"{query or '（未说明）'}\n"
+        f"你只负责视频 {video_id}（{duration:.1f}s）。先粗看全片（motion_map/scan），"
+        "再定位并精看可疑窗口（zoom/dense_frames）。"
+        "回答必须写出你看过的秒数区间，以及没有看/没有细看的区间；"
+        "不要推断其它视频的内容，也不要确认身份。"
+    )
+
+
+def _span_list(cov: Mapping[str, Any], *lanes: str) -> list[dict[str, float]]:
+    spans: list[dict[str, float]] = []
+    for lane in lanes:
+        for item in cov.get(lane) or []:
+            try:
+                start = float(item.get("t_start") or 0.0)
+                end = float(item.get("t_end") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if end > start:
+                spans.append({"t_start": round(start, 3), "t_end": round(end, 3)})
+    spans.sort(key=lambda row: (row["t_start"], row["t_end"]))
+    merged: list[dict[str, float]] = []
+    for row in spans:
+        if merged and row["t_start"] <= merged[-1]["t_end"] + 1e-6:
+            merged[-1]["t_end"] = max(merged[-1]["t_end"], row["t_end"])
+        else:
+            merged.append(dict(row))
+    return merged
+
+
+def _observation_events(video: Mapping[str, Any], cov: Mapping[str, Any]) -> list[dict]:
+    """把实际取证窗口落成时间线条目：它们是“看过哪里”，不是“发生了什么”。
+
+    只用 `inspected/measured`（真的看了/量了）；没有时退回 `sampled`，避免把
+    一次全片 scan 说成“全片都看过了”。
+    """
+    video_id = str(video.get("id") or "")
+    windows = _span_list(cov, "inspected", "measured") or _span_list(cov, "sampled")
+    events: list[dict] = []
+    for index, window in enumerate(windows):
+        events.append({
+            "event_id": f"obs_{video_id}_{index + 1}",
+            "type": "observation",
+            "name_zh": "取证窗口（未定性）",
+            "name_en": "Evidence window (no determination)",
+            "severity": "info",
+            "state": "observed",
+            "t_start": window["t_start"],
+            "t_end": window["t_end"],
+        })
+    return events
+
+
+def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
+           fine_spans: list[dict[str, float]], lang: str) -> dict:
+    video_id = str(video.get("id") or "")
+    answer = str(getattr(reply, "text", "") or "").strip()
+    span_zh = "、".join(f"{s['t_start']:.1f}–{s['t_end']:.1f}s" for s in fine_spans[:6]) or "无细看窗口"
+    evidence = [
+        {"video_id": video_id, "t_start": s["t_start"], "t_end": s["t_end"],
+         "tool": "video_agent_loop", "kind": "observed_window"}
+        for s in fine_spans[:6]
+    ]
+    statement_zh = (
+        f"视频 {video_id} 的独立观察：{answer[:500] or '（模型未返回文字）'}"
+        " 仅凭本段不能确认跨视频同一对象。"
+    )
+    statement_en = (
+        f"Independent observation on video {video_id}: {len(fine_spans)} fine-inspected "
+        f"window(s) ({span_zh}); the original model wording is in Chinese. This does not "
+        "confirm that an object in another video is the same one."
+    )
+    return {
+        "claim_id": f"claim_{video_id}_obs",
+        "claim_key": CLAIM_KEY,
+        "state": CLAIM_STATE,
+        "statement_zh": statement_zh,
+        "statement_en": statement_en,
+        "evidence": evidence,
+        "quote_zh": answer[:500],
+        "quote_en": "",
+        "t_start": (fine_spans[0]["t_start"] if fine_spans else None),
+        "t_end": (fine_spans[-1]["t_end"] if fine_spans else None),
+        "goal": str(goal or ""),
+    }
+
+
+def child_view_from_reply(reply: Any, video: Mapping[str, Any], *,
+                          goal: str = "", lang: str = "zh") -> dict:
+    """把一次单视频循环的结果落成 `investigation.investigate` 的 child view。"""
+    video_id = str(video.get("id") or "")
+    duration = float(video.get("duration_s") or 0.0)
+    trace = list(getattr(reply, "tool_trace", []) or [])
+    text = str(getattr(reply, "text", "") or "").strip()
+    ok = bool(getattr(reply, "ok", False)) and bool(text)
+    cov = dict(getattr(reply, "coverage", {}) or {})
+    if not cov and duration > 0:
+        cov = coverage_mod.empty(duration)
+    unseen = list(getattr(reply, "unseen", []) or []) or (
+        loop_runtime.unseen(cov) if cov else [])
+    not_fine = loop_runtime.not_fine(cov) if cov else []
+    fine_spans = _span_list(cov, "inspected", "measured")
+    sampled_spans = _span_list(cov, "sampled")
+    reason = str(getattr(reply, "reason", "") or "")
+    error_zh = "" if ok else _REASON_ZH.get(reason, _REASON_ZH["failed"])
+    error_en = "" if ok else _REASON_EN.get(reason, _REASON_EN["failed"])
+    view: dict[str, Any] = {
+        "video_id": video_id,
+        "status": "completed" if ok else "failed",
+        "duration_s": duration,
+        "coverage": cov,
+        "unseen": unseen,
+        "not_fine": not_fine,
+        "observed_windows": [*fine_spans, *sampled_spans],
+        "fine_windows": fine_spans,
+        "claims": ([_claim(video, reply, goal=goal, fine_spans=fine_spans, lang=lang)]
+                   if ok else []),
+        "cost": {
+            "calls": len(trace) + 1,
+            "input_tokens": int(getattr(reply, "input_tokens", 0) or 0),
+            "output_tokens": int(getattr(reply, "output_tokens", 0) or 0),
+            "amount": 0.0,
+            "wall_ms": int(getattr(reply, "latency_ms", 0) or 0),
+        },
+        "events": _observation_events(video, cov),
+        "reason_code": "" if ok else reason,
+        "error_zh": error_zh,
+        "error_en": error_en,
+        "answer_zh": text,
+        "answer_en": ("" if not text else
+                      f"Original answer (Chinese) from the child run; {len(trace)} tool "
+                      f"call(s), {len(fine_spans)} fine-inspected window(s)."),
+        "tool_trace": trace,
+        "engine": str(getattr(reply, "engine", "") or ""),
+        "model": str(getattr(reply, "model", "") or ""),
+        "evidence_budget": dict(getattr(reply, "evidence_budget", {}) or {}),
+        "note_zh": "同一 Video Agent Loop 的真实子勘查；只声明本段看过的窗口。",
+        "note_en": ("A real child investigation in the same Video Agent Loop; only the "
+                    "windows actually inspected in this video are declared."),
+    }
+    return view
+
+
+def runtime_child_runner(
+    runtime: Any,
+    db: Any,
+    settings: Any,
+    box: Any,
+    *,
+    tenant_id: str,
+    user_id: str,
+    conversation_id: str,
+    profile_id: str = "",
+    lang: str = "zh",
+    query: str = "",
+    tier: str = "standard",
+) -> Callable[[Mapping[str, Any], Any], Mapping[str, Any]]:
+    """构造 HTTP/CLI A4 使用的真实 child 执行器（同一个 ReAct 运行时）。"""
+
+    def run_child(video: Mapping[str, Any], tasks: Any = None) -> Mapping[str, Any]:
+        video_id = str(video.get("id") or "")
+        goal = child_goal(query, video, lang=lang)
+        context = {
+            "reasoning": "auto",
+            "requested_mode": "auto",
+            "video_ids": [video_id],
+            "video_id": video_id,
+            "video_duration_s": float(video.get("duration_s") or 0.0),
+            "budget_tier": tier,
+            "goal": goal,
+            "allow_open_exploration": True,
+        }
+        try:
+            reply = runtime.run(
+                db, settings, box,
+                tenant_id=tenant_id, user_id=user_id, profile_id=profile_id,
+                lang=lang, text=goal, history=[], context=context,
+                conversation_id=conversation_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - 单路异常不能拖垮整个 A4 请求
+            duration = float(video.get("duration_s") or 0.0)
+            return {
+                "video_id": video_id,
+                "status": "failed",
+                "duration_s": duration,
+                "coverage": coverage_mod.empty(duration),
+                "events": [], "claims": [],
+                "error_zh": f"取证循环异常：{type(exc).__name__}",
+                "error_en": f"evidence loop error: {type(exc).__name__}",
+                "reason_code": "exception",
+                "note_zh": "真实子勘查未完成。",
+                "note_en": "The real child investigation did not finish.",
+            }
+        return child_view_from_reply(reply, video, goal=query, lang=lang)
+
+    return run_child
+
+
+__all__ = [
+    "CLAIM_KEY",
+    "EXECUTOR_AGENT_LOOP",
+    "child_goal",
+    "child_view_from_reply",
+    "runtime_child_runner",
+]

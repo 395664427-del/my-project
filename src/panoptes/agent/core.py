@@ -721,6 +721,12 @@ def _tool_windows(trace: list[dict] | None) -> tuple[list[dict], int]:
 def _a2_answer_from_react(reply, *, intent, lang: str,
                           degraded: bool = False, video: dict | None = None) -> tuple[dict, dict, list[dict], dict]:
     """把一次 ReAct / 勘查内核取证结果落成 A2 回答：只声明看过的窗口，不冒充全片。"""
+    multi = dict(getattr(reply, "multi_answer", {}) or {})
+    if multi:
+        # 多视频的 A4 答案由同一个循环的 for-each 产生，已经带 level/coverage/
+        # dossier；不要再套 A2 的窗口声明（否则会把 A4 误标成 A2）。
+        return (dict(multi.get("answer") or {}), dict(multi.get("cost") or {}),
+                list(multi.get("steps") or []), reply.meta())
     trace = list(getattr(reply, "tool_trace", []) or [])
     windows, watched = _tool_windows(trace)
     text = str(getattr(reply, "text", "") or "").strip()
@@ -790,7 +796,256 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
 
 #: 可被 A2 回答契约接受的观察引擎。新增执行体必须在这里显式登记，否则它的
 #: 答复会被当成失败丢弃——2026-11-10 之前勘查内核正是这样被静默丢掉的。
-_OBSERVE_ENGINES = ("openjiuwen.ReActAgent", "panoptes.InvestigationLoop")
+_OBSERVE_ENGINES = ("openjiuwen.ReActAgent", "panoptes.InvestigationLoop",
+                    "panoptes.VideoAgentLoop.for_each")
+
+
+def _span_text(items: list[dict], limit: int = 6) -> str:
+    return "、".join(
+        f"{float(item.get('t_start') or 0.0):.1f}–{float(item.get('t_end') or 0.0):.1f}s"
+        for item in (items or [])[:limit]) or "无"
+
+
+def _run_multi_video_loop(
+    db: Database,
+    settings: PlatformSettings,
+    *,
+    tenant_id: str,
+    user_id: str,
+    conversation_id: str,
+    text: str,
+    lang: str,
+    videos: list[dict],
+    observe_agent: Callable[..., object],
+    tier: str,
+) -> dict:
+    """A4 外层 for-each：每个视频走同一个 Video Agent Loop，再做三态合并。
+
+    不产生事件定性/身份；child claim 一律是未知态观察。返回的 `answer` 里同时带
+    子勘查轨迹、未看区间、联合时间线、候选关联与合并三态，供工作台/收据复核。
+    """
+    from . import investigation as investigation_mod
+    from . import multi_video
+
+    def run_child(video: dict, tasks) -> dict:
+        goal = multi_video.child_goal(text, video, lang=lang)
+        try:
+            reply = observe_agent(
+                text=goal, video_id=str(video.get("id") or ""), lang=lang,
+                tier=tier, duration_s=float(video.get("duration_s") or 0.0))
+        except Exception as exc:  # noqa: BLE001 - 单路失败不拖垮其它子勘查
+            return {
+                "status": "failed",
+                "duration_s": float(video.get("duration_s") or 0.0),
+                "coverage": agent_loop_runtime.empty_coverage(
+                    float(video.get("duration_s") or 0.0)),
+                "events": [], "claims": [],
+                "error_zh": f"取证循环异常：{type(exc).__name__}",
+                "error_en": f"evidence loop error: {type(exc).__name__}",
+                "reason_code": "exception",
+            }
+        return multi_video.child_view_from_reply(reply, video, goal=text, lang=lang)
+
+    result = investigation_mod.investigate(
+        db, settings, tenant_id=tenant_id, user_id=user_id,
+        video_ids=[str(v.get("id")) for v in videos], query=text, lang=lang,
+        videos=videos, run_child=run_child,
+        executor_name=investigation_mod.EXECUTOR_AGENT_LOOP,
+    )
+    dossier = result.get("dossier") or {}
+    merge = result.get("merge") or {}
+    timeline = result.get("timeline") or {}
+    links = list(dossier.get("candidate_links") or [])
+    child_views = list(result.get("child_views") or [])
+    duplicate = dossier.get("media_duplicates") or {}
+    coverage_union = merge.get("coverage") or {}
+    merge_state = str(merge.get("overall_state") or "insufficient_evidence")
+    merge_zh = {"agree": "一致", "conflict": "冲突",
+                "insufficient_evidence": "证据不足"}.get(merge_state, merge_state)
+    merge_en = {"agree": "agree", "conflict": "conflict",
+                "insufficient_evidence": "insufficient evidence"}.get(merge_state, merge_state)
+
+    lines_zh = [
+        f"两段视频（共 {len(videos)} 段、"
+        f"{sum(float(v.get('duration_s') or 0) for v in videos):.1f}s）各自进入同一条 "
+        "Video Agent Loop（外层 for-each），再做三态合并与统一时间线。",
+    ]
+    lines_en = [
+        f"{len(videos)} videos "
+        f"({sum(float(v.get('duration_s') or 0) for v in videos):.1f}s total) each ran the "
+        "same Video Agent Loop (outer for-each), followed by a tri-state merge and a "
+        "unified timeline.",
+    ]
+    traced = 0
+    for view in child_views:
+        vid = str(view.get("video_id") or "")
+        trace = list(view.get("tool_trace") or [])
+        traced += len(trace)
+        calls = int((view.get("cost") or {}).get("calls") or 0)
+        fine = _span_text(list(view.get("fine_windows") or []), 4)
+        unseen = _span_text(list(view.get("unseen") or []), 4)
+        lines_zh.append(
+            f"- {vid}：{view.get('status')}；取证 {calls} 次（工具轨迹 {len(trace)} 条）；"
+            f"细看 {fine}；未看/未细看 {unseen}。")
+        lines_en.append(
+            f"- {vid}: {view.get('status')}; {calls} evidence call(s) "
+            f"({len(trace)} tool trace rows); fine-inspected {fine}; "
+            f"unseen/not closely inspected {unseen}.")
+    lines_zh.append(
+        f"联合时间线：{len(timeline.get('entries') or [])} 个实际取证窗口"
+        f"（对齐={timeline.get('alignment') or 'unknown'}）。")
+    lines_en.append(
+        f"Unified timeline: {len(timeline.get('entries') or [])} actually inspected "
+        f"window(s) (alignment={timeline.get('alignment') or 'unknown'}).")
+    if links:
+        sample = "；".join(
+            f"{item.get('video_id')} {float(item.get('t_start') or 0):.1f}–"
+            f"{float(item.get('t_end') or 0):.1f}s"
+            for item in links[:6])
+        lines_zh.append(
+            f"外观相似候选：{len(links)} 条（{sample}）。这是检索/外观相似线索，"
+            "不是同一车辆或身份结论，需人工核对原始片段。")
+        lines_en.append(
+            f"Appearance-similarity candidates: {len(links)} ({sample}). These are "
+            "retrieval/appearance leads, not a same-vehicle or identity conclusion; "
+            "manual verification of the source clips is required.")
+    else:
+        lines_zh.append(
+            "外观相似候选：0 条（检索不可用或无命中，不代表不存在关联）。")
+        lines_en.append(
+            "Appearance-similarity candidates: 0 (retrieval unavailable or no hit; "
+            "this is not evidence of no relation).")
+    lines_zh.append(
+        f"合并三态：{merge_zh}（一致 {merge['counts'].get('agree', 0)} / 冲突 "
+        f"{merge['counts'].get('conflict', 0)} / 证据不足 "
+        f"{merge['counts'].get('insufficient_evidence', 0)}）。冲突并列保留，不投票、不平均。")
+    lines_en.append(
+        f"Merge tri-state: {merge_en} (agree {merge['counts'].get('agree', 0)} / "
+        f"conflict {merge['counts'].get('conflict', 0)} / insufficient evidence "
+        f"{merge['counts'].get('insufficient_evidence', 0)}). Conflicts are kept side by "
+        "side; no voting or averaging.")
+    if duplicate.get("duplicate_groups"):
+        lines_zh.append(
+            "媒体内容哈希相同：两段是同一素材的副本，外观相似/时间线一致不能作为独立佐证。")
+        lines_en.append(
+            "Byte-identical media: the videos are copies of the same source, so appearance "
+            "or timeline agreement is not independent evidence.")
+    lines_zh.append(
+        "结论：单段观察不能确认是同一辆车或同一对象；本回答不给身份/责任结论，建议人工核对。")
+    lines_en.append(
+        "Conclusion: a single-video observation cannot confirm that it is the same vehicle or "
+        "object across videos; this answer gives no identity/fault conclusion and requires "
+        "human review.")
+    text_zh = "\n".join(lines_zh)
+    text_en = "\n".join(lines_en)
+
+    unseen_union: list[dict] = []
+    observed_windows: list[dict] = []
+    for view in child_views:
+        vid = str(view.get("video_id") or "")
+        for item in view.get("unseen") or []:
+            unseen_union.append({**item, "video_id": vid})
+        for item in view.get("observed_windows") or []:
+            observed_windows.append({**item, "video_id": vid,
+                                     "start_s": item.get("t_start"),
+                                     "end_s": item.get("t_end")})
+    agg_trace: list[dict] = []
+    for view in child_views:
+        vid = str(view.get("video_id") or "")
+        for item in view.get("tool_trace") or []:
+            agg_trace.append({**item, "child_video_id": vid,
+                              "summary": f"[{vid}] {item.get('summary') or ''}"})
+    cost = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "amount": 0.0}
+    for view in child_views:
+        child_cost = view.get("cost") or {}
+        cost["calls"] += int(child_cost.get("calls") or 0)
+        cost["input_tokens"] += int(child_cost.get("input_tokens") or 0)
+        cost["output_tokens"] += int(child_cost.get("output_tokens") or 0)
+        cost["amount"] += float(child_cost.get("amount") or 0.0)
+    degradations: list[dict] = []
+    for view in child_views:
+        if str(view.get("status") or "") == "failed":
+            degradations.append(degradation(
+                "child_failed", str(view.get("reason_code") or "failed"),
+                step=f"child:{view.get('video_id')}",
+                capability="agent.evidence_loop"))
+    if str(dossier.get("search_status") or "") in ("unavailable", "degraded"):
+        degradations.append(degradation(
+            "retrieval_degraded", str(dossier.get("search_status") or ""),
+            step="candidate_links", capability="retrieval.crossmodal"))
+    if duplicate.get("duplicate_groups"):
+        degradations.append(degradation(
+            "duplicate_media_evidence",
+            "byte-identical media copies are not independent evidence",
+            step="merge", capability="multisource.independence"))
+
+    limitations = list(dossier.get("limitations") or [])
+    if duplicate.get("duplicate_groups") and not any(
+            "媒体内容哈希相同" in item for item in limitations):
+        limitations.extend(duplicate.get("declarations_zh") or [])
+    if unseen_union:
+        limitations.append(
+            "未看/未细看区间（按视频）：" + "；".join(
+                f"{item.get('video_id')} {float(item.get('t_start') or 0):.1f}–"
+                f"{float(item.get('t_end') or 0):.1f}s"
+                for item in unseen_union[:8]) + "；这些区间不能当作“没有”。")
+    # 同一句可能同时来自 dossier 与子勘查声明；去重但不隐藏。
+    seen_limitations: set[str] = set()
+    limitations = [item for item in limitations
+                   if not (item in seen_limitations or seen_limitations.add(item))]
+    answer = composer.compose_answer(
+        level="A4", zh=text_zh, en=text_en,
+        evidence_coverage=composer.coverage(
+            level="A4",
+            scope={"video_ids": [str(v.get("id")) for v in videos], "query": text},
+            watched_frames=traced,
+            observed_windows=observed_windows,
+            searched_scope={"video_ids": [str(v.get("id")) for v in videos],
+                            "query": text},
+            unseen=unseen_union,
+            coverage_map={"union": coverage_union,
+                          "videos": [{"video_id": v.get("video_id"),
+                                      "unseen": v.get("unseen") or [],
+                                      "coverage": v.get("coverage") or {}}
+                                     for v in child_views]},
+        ),
+        limitations=limitations,
+        engine="panoptes.VideoAgentLoop.for_each",
+    )
+    answer.update({
+        "tool_trace": agg_trace,
+        "children": child_views,
+        "claims": list(merge.get("claims") or []),
+        "merge": merge,
+        "timeline": timeline,
+        "candidate_links": links,
+        "dossier": dossier,
+        "unseen": unseen_union,
+        "media_duplicates": duplicate,
+        "coverage_union": coverage_union,
+        "execution_mode": result.get("execution_mode"),
+        "migration": result.get("migration"),
+        "execution_consistency": result.get("execution_consistency"),
+        "execution_consistency_note": result.get("execution_consistency_note"),
+    })
+    steps = [{
+        "step_id": f"child_{index + 1}",
+        "use": "agent.evidence_loop",
+        "status": "succeeded" if view.get("status") == "completed" else "failed",
+        "video_id": view.get("video_id"),
+    } for index, view in enumerate(child_views)]
+    steps.extend([
+        {"step_id": "merge", "use": "multisource.merge_sources", "status": "succeeded"},
+        {"step_id": "dossier", "use": "dossier.compose", "status": "succeeded"},
+    ])
+    completed = any(view.get("status") == "completed" for view in child_views)
+    return {
+        "status": "answered" if completed else "degraded",
+        "answer": answer,
+        "cost": cost,
+        "steps": steps,
+        "degradations": degradations,
+    }
 
 
 def _observe_reply_route(reply, *, investigation_only: bool) -> str:
@@ -1272,6 +1527,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 try:
                     react_reply = observe_agent(
                         text=text, video_id=video_id, lang=lang,
+                        video_ids=list(intent.slots.video_ids or video_scope),
                         prior_coverage=dict(context.get("prior_coverage") or {}),
                         duration_s=float(video.get("duration_s") or 0.0),
                         tier=agent_loop_runtime.tier_for_context(
@@ -1375,6 +1631,18 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                     {"step_id": "observe", "use": "vlm.frame_qa",
                      "status": "succeeded" if observations else "failed",
                      "latency_ms": 0.0, "observation_ids": evidence_ids}]
+    # T-20261110-03：API 的 observe_agent 在多视频时返回同一循环的 A4 for-each
+    # 结果；这里只把展示档位与执行形态改成 A4（不在分发层新增 if 分支）。
+    multi_reply = getattr(locals().get("react_reply"), "multi_answer", None)
+    degradations = [*degradations,
+                    *((multi_reply or {}).get("degradations") or [])]
+    decision = (planning.LadderDecision(
+        "A4",
+        planning.localized(
+            "多视频：对每段调用同一条 Video Agent Loop，再做三态合并与统一时间线",
+            "Multiple videos: the same Video Agent Loop runs per video, then a "
+            "tri-state merge and a unified timeline"),
+        8, 0.02, 180.0, 0) if multi_reply else decision)
     if not deep_reason:
         deep_reason = routing.reason_for_level(
             decision.level, intent=intent.intent, has_task=bool(task_id))
@@ -1391,6 +1659,8 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         prompt_requests_depth=bool(intent.slots.deep_reasoning),
         vision_ok=vision_ok,
     )
+    routing_record["executed"] = (
+        "a4_for_each" if multi_reply else routing_record["executed"])
     # 028 补口：A2 观察档可以**提议**升到 A3，但绝不静默执行（宪法 IX）。
     # 提议落进 answer.suggested_next（可点/可读）与 routing.escalation（可审计）。
     hint = _escalation_hint(intent, text=text, level=decision.level,

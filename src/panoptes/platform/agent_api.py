@@ -566,6 +566,27 @@ def mount_agent_api(
             db, settings, box, user_id=p.user_id, lang=lang, profile_id=profile_id)
         return _snapshot(resolved), resolved
 
+    def _multi_child_runner(p, *, lang: str, query: str, profile_id: str = "",
+                            conversation_id: str = ""):
+        """T-20261110-03：A4 的真实 child 执行器（与聊天同一条 Video Agent Loop）。
+
+        运行时关闭/不可用时返回 None，让 `investigation` 走只读产物回退，并保留
+        `bypass_pending_migration` 标注——不把“没跑”说成“跑过了”。
+        """
+        runtime = getattr(app.state, "agent_runtime", None)
+        if runtime is None or getattr(runtime, "mode", "off") == "off":
+            return None
+        if not bool(getattr(settings, "agent_loop_enabled", True)):
+            return None
+        from ..agent import multi_video
+
+        return multi_video.runtime_child_runner(
+            runtime, db, settings, box,
+            tenant_id=p.tenant_id, user_id=p.user_id,
+            conversation_id=conversation_id, profile_id=profile_id,
+            lang=lang, query=query, tier="standard",
+        )
+
 
     # ------------------------------------------------------------------
     # Chat
@@ -972,9 +993,47 @@ def mount_agent_api(
 
             def observe_agent(*, text: str, video_id: str, lang: str,
                               tier: str = "standard",
+                              video_ids: list[str] | None = None,
                               prior_coverage: dict | None = None,
                               duration_s: float = 0.0):
                 from ..agent import agent_runtime as agent_runtime_mod
+
+                # T-20261110-03：多视频走同一循环的外层 for-each（A4），
+                # 每个 child 递归回本函数（此时 video_ids 只有一条）执行单视频循环。
+                ids = [str(v) for v in (video_ids or []) if str(v)] or [video_id]
+                if len(ids) > 1:
+                    from ..agent.assistant import Reply as _Reply
+
+                    multi_videos = []
+                    for vid in ids:
+                        row = repo.get_video(db, p.tenant_id, vid, p.user_id)
+                        if row:
+                            multi_videos.append(row)
+                    if not multi_videos:
+                        return _Reply(ok=False, reason="not_found",
+                                      engine="panoptes.VideoAgentLoop.for_each",
+                                      error="no owned videos")
+                    multi = core._run_multi_video_loop(
+                        db, settings, tenant_id=p.tenant_id, user_id=p.user_id,
+                        conversation_id=conversation_id, text=text, lang=lang,
+                        videos=multi_videos,
+                        observe_agent=observe_agent, tier=tier or "standard",
+                    )
+                    answer = multi.get("answer") or {}
+                    cost = multi.get("cost") or {}
+                    return _Reply(
+                        ok=True,
+                        text=str((answer.get("text") or {}).get(lang)
+                                 or (answer.get("text") or {}).get("zh") or ""),
+                        engine="panoptes.VideoAgentLoop.for_each",
+                        tool_trace=list(answer.get("tool_trace") or []),
+                        coverage=dict(answer.get("coverage_union") or {}),
+                        unseen=list(answer.get("unseen") or []),
+                        evidence_budget={"multi": True},
+                        input_tokens=int(cost.get("input_tokens") or 0),
+                        output_tokens=int(cost.get("output_tokens") or 0),
+                        multi_answer=multi,
+                    )
 
                 ctx = {**react_context, "video_ids": [video_id], "video_id": video_id}
                 # T-20261110-02：下一轮只带覆盖图 + 目标；档位只改预算，不改引擎。
@@ -1101,13 +1160,20 @@ def mount_agent_api(
             "routing": routing,
             "dispatch_shadow": result.get("dispatch_shadow"),
         }
-        # T103/FR-076：A4 计划响应本身就要声明"这次执行走未迁移的旁路"；
-        # 确认后的执行响应（plans/confirm）会再标一次，dossier 产物里也有。
+        # T103/FR-076：A4 的真实执行结果自带口径标注；只有没有执行（计划/旧回退）
+        # 才补默认的“未迁移”标注。
         a4_label: dict[str, Any] = {}
         if level == "A4":
-            from ..agent import investigation
+            if answer.get("execution_consistency"):
+                a4_label = {
+                    "execution_consistency": answer.get("execution_consistency"),
+                    "execution_consistency_note": answer.get(
+                        "execution_consistency_note") or {},
+                }
+            else:
+                from ..agent import investigation
 
-            a4_label = investigation.consistency_label()
+                a4_label = investigation.consistency_label()
             payload.update(a4_label)
         # 025：走 ReAct 取证的 A2 把工具轨迹带给 Web，复用既有 agent-trace 折叠块。
         if result.get("chat"):
@@ -1263,43 +1329,66 @@ def mount_agent_api(
             from ..agent import investigation
 
             scope = plan.get("scope") or {}
+            query = str(scope.get("query") or "")
+            child_runner = _multi_child_runner(
+                p, lang=lang, query=query,
+                profile_id=str(body.get("model_profile_id") or ""),
+                conversation_id=str(plan.get("conversation_id") or ""))
             investigation_result = await run_in_threadpool(
                 investigation.investigate, db, settings,
                 tenant_id=p.tenant_id, user_id=p.user_id,
                 video_ids=[str(v) for v in (scope.get("video_ids") or [])],
-                query=str(scope.get("query") or ""), lang=lang,
+                query=query, lang=lang,
                 time_range=scope.get("time_range") if isinstance(scope.get("time_range"), dict) else None,
+                run_child=child_runner,
+                executor_name=(investigation.EXECUTOR_AGENT_LOOP if child_runner else ""),
             )
-            if investigation_result.get("status") != "ok":
+            if (investigation_result.get("status") not in ("ok", "degraded")
+                    or not investigation_result.get("child_views")):
                 return lang_response(request, {
                     "plan": plan,
                     "execution": {
                         "status": "unavailable",
                         "code": "capability_unavailable",
                         "reason": investigation_result.get("reason") or "no_videos",
-                        # T103/FR-076：失败也是 A4 旁路的一次执行，口径标注不能只在成功时给。
-                        **investigation.consistency_label(),
+                        # T103/FR-076：失败也是一次 A4 执行，口径标注不能只在成功时给。
+                        **{
+                            key: investigation_result.get(key)
+                            for key in ("execution_consistency",
+                                        "execution_consistency_note")
+                        },
                     },
                 }, p)
-            plan = {**plan, "status": "completed", "updated_at": now_iso()}
+            execution_status = ("completed"
+                                if investigation_result.get("status") == "ok"
+                                else "degraded")
+            plan = {**plan, "status": execution_status, "updated_at": now_iso()}
             with db.tx() as cur:
                 cur.execute(
-                    "UPDATE agent_plans SET status = 'completed', plan_json = ?, updated_at = ?"
+                    "UPDATE agent_plans SET status = ?, plan_json = ?, updated_at = ?"
                     " WHERE plan_id = ? AND tenant_id = ? AND user_id = ?",
-                    (json.dumps(plan, ensure_ascii=False, default=str), now_iso(),
+                    (execution_status,
+                     json.dumps(plan, ensure_ascii=False, default=str), now_iso(),
                      plan_id, p.tenant_id, p.user_id),
                 )
             run_record.patch(
                 db, p.tenant_id, p.user_id, str(plan.get("run_id") or ""),
-                plan=plan, status="completed")
+                plan=plan, status=execution_status)
             audit(request, "agent_plan_confirm", p=p, target=plan_id,
-                  detail="A4 dossier completed")
+                  detail=f"A4 for-each {execution_status}")
             return lang_response(request, {
                 "plan": plan,
-                "execution": {"status": "completed", "dossier": investigation_result["dossier"],
+                "execution": {"status": execution_status,
+                              "dossier": investigation_result["dossier"],
                               "timeline": investigation_result["timeline"],
+                              "children": investigation_result.get("child_views") or [],
+                              "merge": investigation_result.get("merge"),
                               # T103/FR-076：A4 旁路的响应字段上再显式标一次（dossier 里也有）。
-                              **investigation.consistency_label()},
+                              **{
+                                  key: investigation_result.get(key)
+                                  for key in ("execution_consistency",
+                                              "execution_consistency_note")
+                              }},
             }, p, status=202)
         submit_payload = {
             "video_id": video_ids[0],
@@ -2314,11 +2403,17 @@ def mount_agent_api(
                 raise api_error("not_found", 404, lang, detail="video_id")
         from ..agent import investigation
 
+        query = str(body.get("query") or "")
+        child_runner = _multi_child_runner(
+            p, lang=lang, query=query,
+            profile_id=str(body.get("model_profile_id") or ""))
         result = await run_in_threadpool(
             investigation.investigate, db, settings,
             tenant_id=p.tenant_id, user_id=p.user_id, video_ids=video_ids,
-            query=str(body.get("query") or ""), lang=lang,
+            query=query, lang=lang,
             time_range=body.get("time_range") if isinstance(body.get("time_range"), dict) else None,
+            run_child=child_runner,
+            executor_name=(investigation.EXECUTOR_AGENT_LOOP if child_runner else ""),
         )
         run_id = gen_id("run_")
         record = run_record.build_record(

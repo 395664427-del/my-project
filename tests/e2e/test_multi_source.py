@@ -208,7 +208,7 @@ def test_for_each_runs_once_per_video_and_migration_is_honest() -> None:
     assert migration["for_each_wired"] is True and migration["merge_wired"] is True
     assert migration["executor"] == "injected"
     assert migration["pending_zh"], "未完成部分必须明说"
-    assert any("run_once" in item for item in migration["pending_zh"])
+    assert any("真实子执行器未接" in item for item in migration["pending_zh"])
     assert answer["dossier"]["execution_consistency"] == "bypass_pending_migration"
     assert "for-each" in answer["execution_consistency_note"]["zh"]
     assert "migration" in answer["execution_consistency_note"]["en"].lower()

@@ -366,6 +366,22 @@
 
 ---
 
+## T-20261110-03 A4 真实子执行器（2026-11-11）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 真实 child 执行器 | `agent/multi_video.py` + `investigation.investigate(executor_name=video_agent_loop)`：每个视频调用与单视频相同的 ReAct 循环，落覆盖/工具轨迹/未看/成本/未知态 claim | ✅ |
+| 多视频默认执行 | `should_use_agent_loop` 对多视频返回 `multi_video_for_each`；`core.handle_turn` 走 A4 外层 for-each，不再停在计划待确认；分发指纹保持 `80c45d79c6392f61` | ✅ |
+| T-multi 真实轨迹 | 两段同路口 42.58s 素材：A4 `executed=a4_for_each`，两个 child 各 5 条工具轨迹（motion_map/scan/zoom/dense_frames），4 个联合时间线窗口，6 条外观相似候选，merge=`insufficient_evidence`，重复媒体已声明非独立佐证 | ✅ 观察级 |
+| 三条回归 | T-road 35.9s / T-rail 27.2s / T-film 95.9s，均 `executed=agent_loop`，含 motion_map+scan+zoom/dense，回答列未看区间 | ✅ |
+| 完整测试 | `tests/unit tests/contract tests/property`：2667 passed, 2 skipped, exit 0；定向 integration/e2e 21 passed | ✅ |
+
+**证据目录**：`docs/upgrade-v2/evidence/acceptance/T-20261110-03/`（四条 trace + 完整 pytest 日志 + receipt）。
+
+**边界**：T-multi 的两段媒体 SHA-256 相同，是同一素材的两个副本；候选关联只能说明副本相似，不能作为跨机位独立证据。结论是观察级，不含身份/责任认定，也没有多机位 GT；不得写成准确率或“A4 全场景迁移完成”。T096 原有的 road+rail 混合多视频用例未重跑，不据此把 T096 写成全通过。
+
+---
+
 ## 消融与发布口径（T088–T090，2026-11-10）
 
 **一句话**：本轮交付的是**机制级**消融与发布门禁；没有任何真实模型/真实视频效果数字。
@@ -437,4 +453,4 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 | 任务 | 阻塞条件 | 证据 |
 |---|---|---|
 | T086 产物零差异 | 已完成（影子口径）：14 条真实对话 level 14/14 一致；运行时已接影子 `dispatch_shadow`（`applied=false`，3 条真实 A0/A2/A3 全 match）；dispatch 未替换运行时，产物不变 | `dispatch-compare` / `shadow-runtime-2026-11-10.json` |
-| T096 四条 T-* 真实对话验收 | 已跑：回合/铁路/电影可用；**多视频验收不通过**（A4 骨架重复事件、真实子执行器未接） | `docs/upgrade-v2/evidence/acceptance/README.md` |
+| T096 四条 T-* 真实对话验收 | 回合/铁路/电影可用；多视频同路口两段用例已由 T-20261110-03 真实验收通过（A4 for-each），原 road+rail 混合用例未重跑；不写成 T096 全通过 | `docs/upgrade-v2/evidence/acceptance/T-20261110-03/` |

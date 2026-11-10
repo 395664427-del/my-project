@@ -1,0 +1,623 @@
+{
+  "task_id": "T-20261110-03",
+  "case": "film",
+  "expect": "T-film：10min 切片；先 scan/索引；无对白不编台词；关系=同场共现不是身份",
+  "video_ids": [
+    "v_2b40980048c87e75"
+  ],
+  "question": "这段片子的主要人物和关系是什么？先粗看再细看，没有对白就不要编台词。",
+  "duration_ms": 95865.6,
+  "status": "answered",
+  "ladder": {
+    "level": "A2",
+    "reason": {
+      "zh": "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
+      "en": "Video attached: the same Video Agent Loop (coarse → locate → fine), not an engine switch by question type"
+    },
+    "estimated_calls": 4,
+    "estimated_cost_usd": 0.03,
+    "estimated_duration_s": 120.0,
+    "watched_frames": 24
+  },
+  "routing": {
+    "schema_version": "routing@1",
+    "requested": "auto",
+    "policy": "auto",
+    "level": "A2",
+    "executed": "agent_loop",
+    "reason_code": "agent_loop",
+    "reason": {
+      "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+      "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+    },
+    "signals": {
+      "intent": "analyze",
+      "question_type": "T8",
+      "video_count": 1,
+      "has_index": false,
+      "prompt_requests_depth": false,
+      "vision_available": true
+    }
+  },
+  "run_id": "run_a56f71577cf4766a",
+  "answer_zh": "粗看 + 细看已做（1 次零 token 运动曲线 + 全片 16 帧扫描 + 13 次窗口精看/OCR），下面是画面能支持的内容。\n\n一、这是什么片子\n左上/右上水印为「老电影频道 / bilibili」，554s 处有字幕条「本片由《老电影频道》独家高清彩色修复，欢迎收看」，所以这是一段老电影的修复版片段，不是监控或现场拍摄。全片没有对白字幕；唯一像字幕的一行出现在 270s 附近（读作「眉鴻張------秀 戴 妹」，OCR 可能不准，应是片头/片中的字幕条，含义无法确认）。因此我不写任何台词，只描述看到的动作。\n\n二、主要人物（共 3 个可辨识人物，另有 1 个远处背景人影）\n- 女性主角：深色长袖连身裙/旗袍、短发或盘发，全片出现最多。36–42s 提编织篮（篮里是干草状植物）走过草地，旁有残破砖墙；238s 站木栏杆后；318–324s 在室内深色书桌前，捧着浅色书本/纸张，桌上有盆栽、白色小摆件；396–402s 在斑驳墙边端着深色编织筐；476–482s 在草丛里弯腰捡起一个白色不规则团块，随后捧在手里低头看；554–560s 面部特写，眉头微蹙、表情严肃克制。\n- 男性主角：深色中式立领对襟上衣、长裤，年纪较大（228s 侧脸可见胡须）。118–124s 在室内木格窗前，伸手去扶/拉左侧带条纹靠背的椅子；158s 前后独立站在破土墙前；196–202s 前倾、张嘴像在说话或呼喊；358s 弯腰在废墟里搬动砖块；276s 前后坐在石阶上。\n- 男性配角：深色外套 + 帽子，戏份少。76–82s 沿白墙旁土路快走，低头双手摆弄一个浅色小物件；78s 侧身进门。\n- 背景人影：276–282s 远处废墟前有一个穿迷彩状衣物的人影，被植物遮挡，看不清动作，无法确认是否为同一批角色。\n\n三、能看出的关系（只说到证据为止）\n- 0–1.8s 三人一起沿土路走向远处，背对镜头：左侧两人靠得近、像是并肩（手似乎相牵或挨着），右侧一人稍靠后跟随。这是全片唯一三人同框的镜头。\n- 438s 与 514–520s 男女主角两次面对面站立交谈：两人始终留有一定距离，男性双手背在身后、微微低头，女性侧身看他；514–520s 男性张嘴说话、女性低头听。两次窗口内都没有肢体接触、没有递交物品、没有拉扯，氛围是严肃平静的对话，不是冲突。\n- 554–560s 女性特写时视线朝向画面右前方（画面外），说明她在看镜头外的某人或某处，但那一帧里看不到对方。\n- 其余大量段落是两人各自的单人镜头（搬砖、捡东西、捧书本、提篮子），画面内彼此不同框，也没有可见互动。\n\n四、看不清、不能断言的\n- 三人之间是亲属、恋人、邻里还是主雇关系，画面没有交代；男女主角的对白内容、以及 514–520s 那场对话在剧情上的性质（商量、告别、质问）都无法从画面确定。\n- 476s 女性手里的白色团块是纸、布还是土块，看不清；77s 配角手里的浅色物件也看不清。\n- 迷彩人影的身份、以及 0s 那三人是否就是后文的三位主角（服装相近但看不清细节，无法确认同一性）。\n\n五、覆盖情况\n细看 78 秒（0–6、36–42、76–82、118–124、196–202、276–282、318–324、396–402、434–440、476–482、514–520、554–560、570–576 各约 2 秒窗口），其余 522 秒仅按 0.4fps 抽样过 16–10 帧，未做逐段细看。未细看区间：6–36、42–76、82–118、124–196、202–276、282–318、324–396、402–434、440–476、482–514、520–554、560–570、576–600 秒。这些区间里可能还有人物互动（尤其 202–276、324–396、440–476、482–514、520–554 这几段较长），需要的话我按段继续放大看，或直接对指定秒数做逐帧检查。\n\n【覆盖声明】已细看 78.2s、测量 0.0s、抽样 521.8s、仅运动索引 0.0s，未知 0.0s（全片 600.0s）。\n未看/未细看区间：6.0–36.0s、42.0–76.0s、82.0–118.0s、124.0–196.0s、202.0–270.0s、270.0–276.0s、282.0–318.0s、324.0–396.0s；这些区间不能当作“没有”。",
+  "answer_limitations": [
+    "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+    "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+    "未看/取证失败区间：6.0–36.0s、42.0–76.0s、82.0–118.0s、124.0–196.0s、202.0–270.0s、270.0–276.0s、282.0–318.0s、324.0–396.0s；这些区间不能当作“没有”。"
+  ],
+  "tool_trace": [
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 373.6,
+      "ok": true,
+      "summary": "motion_map 0.0-600.0s 0 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 6318.2,
+      "ok": true,
+      "summary": "scan 0.0-600.0s 16 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 2976.9,
+      "ok": true,
+      "summary": "zoom 0.0-6.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3820.5,
+      "ok": true,
+      "summary": "zoom 434.0-440.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 2408.3,
+      "ok": true,
+      "summary": "zoom 514.0-520.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 2522.9,
+      "ok": true,
+      "summary": "zoom 196.0-202.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3944.0,
+      "ok": true,
+      "summary": "zoom 476.0-482.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3176.8,
+      "ok": true,
+      "summary": "zoom 76.0-82.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3965.9,
+      "ok": true,
+      "summary": "zoom 118.0-124.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 2743.5,
+      "ok": true,
+      "summary": "zoom 318.0-324.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4060.0,
+      "ok": true,
+      "summary": "zoom 554.0-560.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3803.7,
+      "ok": true,
+      "summary": "zoom 36.0-42.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 2310.4,
+      "ok": true,
+      "summary": "zoom 276.0-282.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3689.7,
+      "ok": true,
+      "summary": "zoom 396.0-402.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4857.6,
+      "ok": true,
+      "summary": "scan 200.0-330.0s 10 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 1971.0,
+      "ok": true,
+      "summary": "zoom 570.0-576.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "read_frame_text",
+      "latency_ms": 1529.0,
+      "ok": true,
+      "summary": "ocr text",
+      "stage": "P2",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "read_frame_text",
+      "latency_ms": 1108.6,
+      "ok": true,
+      "summary": "ocr text",
+      "stage": "P2",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "read_frame_text",
+      "latency_ms": 1343.5,
+      "ok": true,
+      "summary": "ocr text",
+      "stage": "P2",
+      "cost_kind": "model"
+    }
+  ],
+  "tools": [
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "read_frame_text",
+    "read_frame_text",
+    "read_frame_text"
+  ],
+  "coverage": {
+    "duration_s": 600.0,
+    "accounted_s": 600.0,
+    "inspected": [
+      {
+        "t_start": 0.0,
+        "t_end": 6.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 36.0,
+        "t_end": 42.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 76.0,
+        "t_end": 82.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 118.0,
+        "t_end": 124.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 196.0,
+        "t_end": 202.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 269.96,
+        "t_end": 270.04,
+        "precision": "frame"
+      },
+      {
+        "t_start": 276.0,
+        "t_end": 282.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 318.0,
+        "t_end": 324.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 396.0,
+        "t_end": 402.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 434.0,
+        "t_end": 440.04,
+        "precision": "fine"
+      },
+      {
+        "t_start": 476.0,
+        "t_end": 482.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 514.0,
+        "t_end": 520.04,
+        "precision": "fine"
+      },
+      {
+        "t_start": 554.0,
+        "t_end": 560.0,
+        "precision": "fine"
+      },
+      {
+        "t_start": 570.0,
+        "t_end": 576.0,
+        "precision": "fine"
+      }
+    ],
+    "measured": [],
+    "sampled": [
+      {
+        "t_start": 6.0,
+        "t_end": 36.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 42.0,
+        "t_end": 76.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 82.0,
+        "t_end": 118.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 124.0,
+        "t_end": 196.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 202.0,
+        "t_end": 269.96,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 270.04,
+        "t_end": 276.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 282.0,
+        "t_end": 318.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 324.0,
+        "t_end": 396.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 402.0,
+        "t_end": 434.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 440.04,
+        "t_end": 476.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 482.0,
+        "t_end": 514.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 520.04,
+        "t_end": 554.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 560.0,
+        "t_end": 570.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 576.0,
+        "t_end": 600.0,
+        "density": {
+          "count": 16,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      }
+    ],
+    "indexed": [],
+    "unknown": [],
+    "failed": [],
+    "failed_history": []
+  },
+  "unseen": [
+    {
+      "t_start": 6.0,
+      "t_end": 36.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 42.0,
+      "t_end": 76.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 82.0,
+      "t_end": 118.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 124.0,
+      "t_end": 196.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 202.0,
+      "t_end": 269.96,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 270.04,
+      "t_end": 276.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 282.0,
+      "t_end": 318.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 324.0,
+      "t_end": 396.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 402.0,
+      "t_end": 434.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 440.04,
+      "t_end": 476.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 482.0,
+      "t_end": 514.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 520.04,
+      "t_end": 554.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 560.0,
+      "t_end": 570.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 576.0,
+      "t_end": 600.0,
+      "kind": "not_fine"
+    }
+  ],
+  "not_fine": [
+    {
+      "t_start": 6.0,
+      "t_end": 36.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 42.0,
+      "t_end": 76.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 82.0,
+      "t_end": 118.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 124.0,
+      "t_end": 196.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 202.0,
+      "t_end": 269.96,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 270.04,
+      "t_end": 276.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 282.0,
+      "t_end": 318.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 324.0,
+      "t_end": 396.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 402.0,
+      "t_end": 434.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 440.04,
+      "t_end": 476.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 482.0,
+      "t_end": 514.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 520.04,
+      "t_end": 554.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 560.0,
+      "t_end": 570.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 576.0,
+      "t_end": 600.0,
+      "kind": "not_fine"
+    }
+  ],
+  "evidence_budget": {
+    "duration_s": 600.0,
+    "tier": "standard",
+    "calls": 24,
+    "frames_per_call": 12,
+    "frames": 288,
+    "floor_calls": 4,
+    "per_minute": 6.0,
+    "cap": 24,
+    "raw_calls": 60.0,
+    "scans_after_map": 23,
+    "motion_map_covered": true,
+    "source": "duration_ratio+tier"
+  },
+  "degradations": [],
+  "execution_consistency": null,
+  "migration": null,
+  "timeline": {},
+  "candidate_links": [],
+  "merge": {},
+  "children": [],
+  "media_duplicates": {},
+  "coverage_partition_s": {
+    "duration_s": 600.0,
+    "accounted_s": 600.0,
+    "ratio": 1.0,
+    "partition_s": {
+      "inspected": 78.16,
+      "measured": 0,
+      "sampled": 521.84,
+      "indexed": 0,
+      "failed": 0,
+      "unknown": 0
+    },
+    "statement": "覆盖 100%：细看 78.2s，测量 0.0s，抽样 521.8s（224 帧 / 521.8s / 0.43fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+  },
+  "checks": {
+    "agent_loop": true,
+    "has_motion_map": true,
+    "has_coarse_scan": true,
+    "has_locate_or_fine": true,
+    "lists_unseen": true,
+    "no_traffic_report": true,
+    "not_identity": true
+  },
+  "result": "passed"
+}

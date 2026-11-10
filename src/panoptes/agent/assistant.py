@@ -48,6 +48,9 @@ class Reply:
     unseen: list = field(default_factory=list)
     working_set: dict = field(default_factory=dict)
     evidence_budget: dict = field(default_factory=dict)
+    #: T-20261110-03：多视频 for-each 的完整 A4 结果（answer/cost/steps）。
+    #: 由 API 的 observe_agent 包装层填入；core 直接采用，不再套 A2 契约。
+    multi_answer: dict = field(default_factory=dict)
 
     def meta(self) -> dict:
         return {

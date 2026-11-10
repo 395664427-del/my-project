@@ -69,6 +69,44 @@ P1 产出（能力目录 + 分发基线 + 六分区契约 + 时基/空间）后�
 | XI | 时间线/台账 schema 进契约；摘要字段加 `not_evidence` 标记 |
 | XII | `CostEntry` 覆盖 make_plan/next_action/revise/vision/verifier/synthesis/merge/tool |
 
+## Increment 2026-11-10 · T-20261110-03（A4 真实子执行器）
+
+**为什么现在做**：T-20261110-02 已让单视频默认进入同一条 Video Agent Loop；033 的 T073/T085
+仍把 A4 标为 `for_each_skeleton`——外层 for-each/三态合并已接线，但默认 child 执行器只读既有
+产物。FR-076a 补口要求多视频自然语言入口默认对每个视频跑同一循环，否则 T-multi 只能得到
+“A4 计划待确认”，不是联合勘查。
+
+**实现边界**：
+
+- `investigation.investigate` 增加 `executor_name` 与真实 `run_child` 注入；生产路径传
+  `executor_name=video_agent_loop`，每个 child 调用与单视频相同的 `observe_agent`/ReAct 运行时，
+  返回独立覆盖图、工具轨迹、未看区间、成本与未知态 claim（不确认身份）。
+- `core.handle_turn` 的多视频默认分支改为 A4 for-each 直接执行（不再只生成待确认计划）；
+  显式报告/A3 与 `agent_loop_enabled=false` 的部署保持原路径。
+- `investigation` 仍负责 `multisource.merge_sources`、统一时间线与 dossier；A4 不新增第二套引擎。
+- 媒体内容哈希相同（同一素材多份副本）时，候选关联 MUST 标注“非独立佐证”，不得把相似度
+  当成跨机位一致性。
+
+**Constitution Check（本增量）**：
+
+| 原则 | 判定 | 依据 |
+|---|---|---|
+| I 证据链 | ✅ | child claim 只给“未知/未确认”，候选关联带视频+时间点；不把检索相似写成身份 |
+| II 免费信号 | ✅ | child 仍先 motion_map/scan；检索失败如实降级，不声称“没有关联” |
+| III 分层 | ✅ | A4 只编排观察与合并，不给测量值；身份/责任不在本增量 |
+| IV 双语 | ✅ | 新增理由码、迁移标注、失败原因、候选标签均中英同批 |
+| V 诚实降级 | ✅ | 失败 child 点名；真实执行器未接时保留 `bypass_pending_migration`；重复媒体单独声明 |
+| VI 回归 | ✅ | T-road/T-rail/T-film 真实轨迹回归；不宣称准确率 |
+| VII 场景包 | ✅ | 不新增管线/场景包；多视频只是循环外层 |
+| VIII 凭证 | ✅ | 轨迹脚本只读验收密钥副本，不打印密钥 |
+| IX 不以档位拒绝 | ✅ | 自然语言多视频默认执行，不停在计划；显式 A3 报告仍按确认执行 |
+| X 决策权 | ⚠️ 条件通过 | 本增量新增的是**循环外层组合**，不按题型新增引擎分支；分发指纹需保持零增长 |
+| XI 记忆/时间线 | ✅ | 每个 child 独立覆盖图；统一时间线来自实际观察窗口；未看按视频列出 |
+| XII 轨迹单一事实源 | ✅ | child 工具轨迹、合并三态、成本进 answer/dossier；planned 与 executed 分开 |
+
+**验收落点**：T114（代码/单测/契约）、T115（真实网关 T-multi + 三回归 + 完整 pytest 日志）。
+未跑完 T115 前不得把 tasks.md 勾选当作 A4 已验收。
+
 ## Project Structure
 
 ### Documentation (this feature)

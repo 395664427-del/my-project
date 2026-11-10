@@ -1,0 +1,38 @@
+{
+ "case": "road",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-road.json",
+ "duration_ms": 35904.9,
+ "status": "answered",
+ "ladder": "A2",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A2",
+  "executed": "agent_loop",
+  "reason_code": "agent_loop",
+  "reason": {
+   "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+   "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+  },
+  "signals": {
+   "intent": "clarify",
+   "question_type": "",
+   "video_count": 1,
+   "has_index": true,
+   "prompt_requests_depth": false,
+   "vision_available": true
+  }
+ },
+ "checks": {
+  "agent_loop": true,
+  "has_motion_map": true,
+  "has_coarse_scan": true,
+  "has_locate_or_fine": true,
+  "lists_unseen": true,
+  "no_traffic_report": true,
+  "not_identity": true
+ },
+ "result": "passed",
+ "answer_head": "**结论：没有看到接触。** 平台已有的分析任务也把它定性为“险情”，不是碰撞。\n\n平台事实（task_088c9154df72b97f，traffic 包，已成功）\n- 事件 evt_001「险情 Near miss」，区间 00:02.50–00:42.58，severity low，confidence 0.9，state confirmed，evidence_complete true\n- 测量方法 pixel_scan，verdict = near_miss，**t_contact_est 为空**（没有接触时刻），终点间隙 9.8px\n- ROI 裁决原文要点：银色SUV向右变道时与深灰色轿车距离极近，**两车未发生物理接触**，随后各自驶离\n- 该任务自己也标注了两条限制：事件区间过宽（2.5–42.6s 被合并成一个候选）；2 条 L4 轨迹未能绑定到具体实体描述。另外“最小间隙 0.0px”是像素框几何启发式，遮挡或框重叠也会给 0，不能当碰撞证据。\n\n我这轮自己看的画面（共 5 次取证，预算已用满）\n- 运动曲线：全片峰值 23.29s（0.247），次高 28.67s、30.46s、21.5s、39.42s\n- 21.0–25.25s（12 帧，4fps）：无接触，车辆正常行驶或静止\n- 27.5–31.25s（12 帧）：左侧白色SUV驶离画面，无接触、无刮蹭、无人摔倒\n- 37.5–42.25s（12 帧）：白色面包车驶过路口，无接触\n- 0–21s（12 帧抽样，仅 0.57fps）：一名穿浅色外套、戴口罩的行人从右往左走，出租车驶过，无接触\n\n还看不清的地方（不能当作“没有”）\n- 0–21s 只是 0.57fps 抽样，每秒约半帧，一瞬间的接触可能漏掉\n- 25.5–27.5s、31.5–37.5s、42.5–42.58s 完全没有细看，只被"
+}
