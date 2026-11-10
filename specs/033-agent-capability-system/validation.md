@@ -73,3 +73,15 @@
 **未验证**：真实网关下的三态对话（本机网关未跑）；继承后的追问是否真的少看（需 P3 的
 时间线/台账投影与重复取证指标）；`investigation_only` 下长视频仍同步阻塞（T098 未做）。
 **口径限定**：以上只证明"哪条路径执行、失败是否可见、指纹是否允许接续"，不构成回答质量结论。
+
+---
+
+## Phase 10 增量验证（T015 / T099 / T100，2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T099 能力目录契约 | `contracts/capability-catalog.json`（12 op 的域/层/覆盖/成本量纲 + runtime 字段与允许枚举）；`tests/unit/test_capability_contract.py` 5 条：op 顺序 == `PRIMITIVES`、静态事实逐字段一致、运行时字段齐备、status 落在允许集、六分区词表一致 | ✅ |
+| T015 分发零增长（三领域） | `tests/unit/test_dispatch_zero_growth.py` 3 条：注入 ocr_probe（读字）/ track_probe（跟踪）/ ref_probe（参照）后 `catalogue.assert_consistency()` 通过、目录出现条目、`combined` 指纹与基线一致（`9be3dfe98c5fed2b`） | ✅ |
+| T100 032 修订记录 | `specs/032-analyst-agent-core/revisions/2026-11-09-primitive-13-and-claim-triplet.md` 已存在并覆盖原语 12→13 + claim 三元组；三处同步（schema/角色/目录）并入 T051 | ✅（记录层） |
+
+**未验证**：契约未覆盖 `runtime_snapshot()` 的 `blocked_by` 分支（属 T016/T034）；三领域是运行时注入，不是真实新能力端到端；`trace` 仍未实现，目录里不含它（符合 FR-111）。

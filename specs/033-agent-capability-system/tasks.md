@@ -41,7 +41,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 - [X] T013 [P] 能力目录投影 `agent/loop/catalogue.py`：op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因（FR-006/007/008）
 - [X] T014 [P] 登记 `contracts/dispatch-baseline.json`：`core.handle_turn` 路径段、`planning.select_ladder`、关键词表的归一化 AST 指纹（FR-001..005）
-- [ ] T015 [P] 分发零增长测试：注册 read_text / track / reference **三领域**各一项能力后 `combined` 指纹不变、目录各出现条目；用例在 `tests/unit/test_dispatch_baseline.py`（SC-001，FR-013）
+- [X] T015 [P] 分发零增长测试：注册 read_text / track / reference **三领域**各一项能力后 `combined` 指纹不变、目录各出现条目；用例 `tests/unit/test_dispatch_zero_growth.py`（SC-001，FR-013）
 - [ ] T016 能力缺失结构化缺口：缺 op/端口/知识 + 一条可执行替代路径（FR-008/009，宪法 IX）
 
 ### 1B 成本与作业（P0-6 / P0-7）
@@ -203,8 +203,8 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 
 ### 10A · US1 加能力不改分发
 
-- [ ] T099 [P] [US1] 登记能力目录契约 `specs/033-agent-capability-system/contracts/capability-catalog.json`（op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因），并加 `tests/unit/test_capability_contract.py` 断言 `agent/loop/catalogue.py::catalog()` 的投影与契约逐字段一致（FR-006/007/008）
-- [ ] T100 [US1] 032 修订记录：在 `specs/032-analyst-agent-core/`（032 现行目录）追加"原语 12→13（复合 `trace`）"与 claim 三元组落点，同批更新 action schema 枚举/角色子集/`agent/loop/catalogue.py`；**必须先于 T051**（FR-111）
+- [X] T099 [P] [US1] 登记能力目录契约 `specs/033-agent-capability-system/contracts/capability-catalog.json`（op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因），并加 `tests/unit/test_capability_contract.py` 断言 `agent/loop/catalogue.py::catalog()` 的投影与契约逐字段一致（FR-006/007/008）
+- [X] T100 [US1] 032 修订记录：`specs/032-analyst-agent-core/revisions/2026-11-09-primitive-13-and-claim-triplet.md` 已提交（原语 12→13 + claim 三元组）；**三处同步（action schema 枚举/角色子集/`agent/loop/catalogue.py`）并入 T051 的 DoD**，不得先行声明 `trace` 可用（FR-111）
 - [ ] T101 [P] [US1] 知识单元契约：`src/panoptes/agent/knowledge/units.py` + `contracts/knowledge-unit.json`（id/版本/生效范围/停用状态/正文哈希）；`tests/unit/test_knowledge_units.py` 断言注入只进提示与策略参数、不改分发指纹（FR-090/091/094）
 - [ ] T102 [US1] 知识注入裁剪与回滚：`src/panoptes/agent/knowledge/inject.py` 长度上限 + 裁剪声明进轨迹与回答；`disable/rollback` 回到出厂；`tests/unit/test_knowledge_rollback.py` 三条（停用/回滚/裁剪声明）（FR-092/093）
 - [ ] T112 [US1] 进度 SSE 前端接线：前端按显式 `Accept: text/event-stream` 消费 `GET /api/agent/runs/{id}/events`，普通请求回 JSON 快照；`tests/contract/test_chat_api.py` 补对应用例（T020 的遗留项）
