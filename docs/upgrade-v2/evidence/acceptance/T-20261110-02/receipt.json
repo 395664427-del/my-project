@@ -37,10 +37,10 @@
     "tests/unit/test_dispatch_branch_growth.py",
     "tests/unit/test_eyes_tools.py"
   ],
-  "duration_ms": 1913000,
+  "duration_ms": 2215000,
   "log_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/README.md",
   "pytest_full_output_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-final.log",
-  "pytest_summary": "2660 passed, 2 skipped in 194.11s (exit 0)",
+  "pytest_summary": "2660 passed, 2 skipped in 194.27s (exit 0)",
   "pytest_integration_output_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-integration-targeted.log",
   "summary": "有视频默认进入同一条 Video Agent Loop；删除 handle_turn 按题型挑 deep/单轮/ReAct 的主路径；取证预算改为视频时长比例×用户档位（下限 1 次全片 motion_map + ≥3 次 scan）；每次工具调用写覆盖图，回答确定性列出未看/未细看区间；motion_map 不再被场景窗口截断；doctor 缺能力印 capability_gap。真实网关 T-road/T-rail/T-film 通过，T-multi blocked。",
   "traces": {
@@ -71,7 +71,8 @@
     "feat(agent): 单一 Video Agent Loop 主路径与覆盖/预算 (T-20261110-02)",
     "test(dispatch): 删除题型→引擎后重写分发基线 (T-20261110-02)",
     "docs(evidence): T-20261110-02 阶段 0 真实轨迹（road/rail/film 通过，multi blocked）",
-    "docs(receipt): T-20261110-02 完整测试日志与收据"
+    "docs(receipt): T-20261110-02 完整测试日志与收据",
+    "fix(agent): 覆盖图只承接同一条视频 (T-20261110-02)"
   ],
   "boundaries": [
     "结论是观察级，不是事件定性/准确率",

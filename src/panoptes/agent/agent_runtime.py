@@ -1417,7 +1417,17 @@ class PanoptesAgentRuntime:
         if isinstance(prior_coverage, dict) and prior_coverage.get("duration_s"):
             vid = str((scope.context or {}).get("video_id")
                       or ((scope.context or {}).get("video_ids") or [""])[0])
-            scope.coverage[str(vid)] = dict(prior_coverage)
+            # 只承接同一条视频的覆盖图：换视频后时长不同，旧地图必须作废，
+            # 否则会把上一段视频的「已看」错误地记到新视频上。
+            current = None
+            try:
+                current = repo.get_video(db, tenant_id, vid, user_id) if vid else None
+            except Exception:  # noqa: BLE001 - 读取失败按“不承接”处理
+                current = None
+            if (current is not None
+                    and abs(float(current.get("duration_s") or 0.0)
+                            - float(prior_coverage.get("duration_s") or 0.0)) <= 0.5):
+                scope.coverage[vid] = dict(prior_coverage)
         tools = _make_tools(scope, run_id, resolved=resolved, model=model)
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
         # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 130s。
