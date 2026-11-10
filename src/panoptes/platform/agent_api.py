@@ -483,6 +483,59 @@ def _finish_chat_investigation(db, settings, box, *, p, job: dict,
         return
 
 
+def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
+                             context: dict | None) -> dict:
+    """T086 运行时影子接线：每条真实对话都算一次 dispatch，只记录对比，不改执行。
+
+    与 `core.handle_turn` 的判定**并行**：dispatch 的 level 与 `routing.level` 不一致时
+    只写进 `dispatch_shadow.match=false` 与 reason，不改变 ladder/执行/回答。
+    任何异常都只降级成 `dispatch_shadow.error`，绝不影响本轮对话。
+    """
+    if not isinstance(result, dict):
+        return result
+    routing = result.get("routing") or {}
+    oracle = str(routing.get("level") or "")
+    if not oracle:
+        return result
+    signals = routing.get("signals") or {}
+    ctx = context or {}
+    try:
+        from ..agent.loop.dispatch import SHADOW_VERSION, TurnContext, dispatch
+
+        turn = TurnContext(
+            question=str(text or ""),
+            video_count=int(signals.get("video_count")
+                            if signals.get("video_count") is not None
+                            else len(video_ids)),
+            explicit_mode=str(ctx.get("requested_ladder") or ""),
+            reasoning=str(ctx.get("reasoning") or "auto"),
+            force_deep=bool(ctx.get("force_deep")),
+            observe_agent=bool(signals.get("vision_available")),
+            open_exploration=bool(ctx.get("allow_open_exploration", True)),
+            task_id=str(ctx.get("task_id") or ""),
+            has_index=signals.get("has_index"),
+            question_type=str(signals.get("question_type") or ""),
+        )
+        plan = dispatch(turn)
+        result["dispatch_shadow"] = {
+            "version": SHADOW_VERSION,
+            "level": plan.level,
+            "oracle_level": oracle,
+            "match": plan.level == oracle,
+            "requires_confirmation": bool(plan.requires_confirmation),
+            "reasons": list(plan.reasons),
+            "applied": False,
+        }
+    except Exception as exc:  # noqa: BLE001 - 影子失败不能影响真实回答
+        result["dispatch_shadow"] = {
+            "version": "dispatch.shadow@1",
+            "match": None,
+            "error": f"{type(exc).__name__}: {exc}"[:200],
+            "applied": False,
+        }
+    return result
+
+
 def mount_agent_api(
     app: FastAPI,
     *,
@@ -990,7 +1043,8 @@ def mount_agent_api(
                         fallback.plan = {**(fallback.plan or {}), "investigation": inv_trace}
                     except Exception:  # noqa: BLE001 - 元数据标注失败不影响回答
                         pass
-                return fallback
+                return _attach_dispatch_shadow(
+                    fallback, text=text, video_ids=video_ids, context=context)
 
         try:
             result = await run_in_threadpool(
@@ -1007,6 +1061,8 @@ def mount_agent_api(
         except Exception as exc:  # noqa: BLE001 - 统一映射为稳定错误码
             _error(api_error, exc, lang)
             raise
+        result = _attach_dispatch_shadow(
+            result, text=text, video_ids=video_ids, context=context)
         answer = result.get("answer") or {}
         level = str((result.get("ladder") or {}).get("level") or "")
         routing = result.get("routing") or {}
@@ -1029,6 +1085,7 @@ def mount_agent_api(
             "requested_mode": mode or "auto",
             "executed_mode": executed_mode,
             "routing": routing,
+            "dispatch_shadow": result.get("dispatch_shadow"),
         }
         # T103/FR-076：A4 计划响应本身就要声明"这次执行走未迁移的旁路"；
         # 确认后的执行响应（plans/confirm）会再标一次，dossier 产物里也有。
@@ -1089,6 +1146,7 @@ def mount_agent_api(
             "requested_mode": mode or "auto",
             "executed_mode": executed_mode,
             "routing": routing,
+            "dispatch_shadow": result.get("dispatch_shadow"),
             "result": result,
             **a4_label,
         }, p, status=201)
