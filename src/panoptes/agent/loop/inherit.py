@@ -52,6 +52,7 @@ INHERITED_FIELDS = (
     "open_questions",
     "revisit",
     "unwatched",
+    "budget_balance",
     "fingerprint",
 )
 
@@ -61,9 +62,9 @@ NOT_INHERITED: tuple[tuple[str, str, str, str], ...] = (
      "推理链只属于上一轮决策过程，新 run 从空轨迹开始。",
      "the reasoning chain belongs to the previous round; the new run starts with empty steps"),
     ("budget", "budget_usage_not_inherited",
-     "预算用量不继承（新 run 重新起账）；预设沿用上一轮，余额投影留 T058。",
-     "budget usage is not inherited (the new run starts a fresh ledger); the preset is kept, "
-     "balance projection is deferred to T058"),
+     "预算用量不继承（新 run 重新起账）；只投影余额，见 project_budget() / meta.budget。",
+     "budget usage is not inherited (the new run starts a fresh ledger); only the balance is "
+     "projected, see project_budget() / meta.budget"),
     ("cost_entries", "old_cost_not_recharged",
      "旧轮成本账不并入新账，否则本轮成本报表会把两轮算在一起。",
      "previous cost entries are not re-booked into the new ledger, or the report would merge rounds"),
@@ -204,6 +205,147 @@ def _dropped_entries(prev: InvestigationState) -> list[dict[str, Any]]:
     return out
 
 
+#: 预算四轴（与 `state.empty_budget` / `investigation-state@1` 一致）。
+BUDGET_AXES = ("tokens", "wall_s", "cpu_s", "frames")
+
+#: 预算轴 → 双语标签（投影声明用）。
+BUDGET_AXIS_LABELS: dict[str, tuple[str, str]] = {
+    "tokens": ("tokens", "tokens"),
+    "wall_s": ("墙钟秒", "wall seconds"),
+    "cpu_s": ("CPU 秒", "CPU seconds"),
+    "frames": ("帧数", "frames"),
+}
+
+#: 预算预设（与 schema enum 一致）。
+BUDGET_PRESETS = ("fast", "standard", "thorough", "unlimited")
+
+
+def project_budget(prev: InvestigationState | Mapping[str, Any], settings: Any) -> dict[str, Any]:
+    """只投影**余额**（`total - used`），不继承用量、扩展记录与停止状态（T058 / FR-058）。
+
+    口径（写进声明，便于审计）：
+
+    - `preset` 沿用上一轮；各轴总量按该 preset 从 `settings` **重新计算**（不复制旧数字，
+      避免 settings 改了以后仍按旧上限跑）。
+    - 上一轮跟踪过的轴（`total > 0`）：`余额 = max(0, total - used)`；新 run 的
+      `total` 就是这个余额、`used = 0`——**只带余额**，所以第 2/3 轮不会重置回满额。
+      若新 preset 的上限比余额更小，则取二者较小值（政策收紧不被旧余额绕过）。
+    - 上一轮未跟踪的轴（`total <= 0`）：按本轮 preset 给满额（没有旧用量可扣）。
+    - 用量归零；`extension_locked` / `expansions` / `acknowledgement` / `stopped_by_budget`
+      重置（这些是上一轮的运行状态，不是余额）。余额耗尽的轴会重新置
+      `stopped_by_budget=True` 并声明"已用尽"，**不得**把 0 余额当成"不限额度"。
+
+    返回 `{preset, budget, dims, preset_total, exhausted, declarations_zh/en, summary_zh/en}`；
+    `budget` 是可直接放进 `InvestigationState` 的 schema 形状字典。
+    """
+    prev = _as_state(prev)
+    prev_budget = dict(prev.raw.get("budget") or {})
+    preset = str(prev_budget.get("preset") or "standard")
+    if preset not in BUDGET_PRESETS:
+        preset = "standard"
+    from .service import budget_dims  # 局部导入：避免 loop 包内循环
+
+    fresh = budget_dims(settings, preset)
+    threshold = float(getattr(settings, "investigation_budget_warn_ratio", 0.8))
+    threshold = min(1.0, max(0.0, threshold))
+
+    dims: dict[str, dict[str, float]] = {}
+    details: dict[str, dict[str, Any]] = {}
+    exhausted_axes: list[str] = []
+    inherited_axes: list[str] = []
+    fresh_axes: list[str] = []
+    for axis in BUDGET_AXES:
+        source = dict((prev_budget.get("dims") or {}).get(axis) or {})
+        previous_total = max(0.0, float(source.get("total") or 0.0))
+        previous_used = max(0.0, float(source.get("used") or 0.0))
+        preset_total = round(float((fresh.get(axis) or {}).get("total") or 0.0), 6)
+        if previous_total > 0:
+            balance = round(max(0.0, previous_total - previous_used), 6)
+            inherited_axes.append(axis)
+            if preset_total > 0:
+                balance = round(min(balance, preset_total), 6)
+            if balance <= 0:
+                exhausted_axes.append(axis)
+            new_total = balance
+        else:
+            # 上一轮没跟踪该轴：没有余额可继承，按本轮 preset 重算满额。
+            fresh_axes.append(axis)
+            new_total = preset_total
+        dims[axis] = {"total": round(new_total, 6), "used": 0.0}
+        details[axis] = {
+            "total": round(new_total, 6),
+            "used": 0.0,
+            "balance": None if previous_total <= 0 else round(new_total, 6),
+            "previous_total": round(previous_total, 6),
+            "previous_used": round(previous_used, 6),
+            "preset_total": preset_total,
+            "tracked_previous": previous_total > 0,
+        }
+
+    budget = {
+        "preset": preset,
+        "dims": dims,
+        "used_ratio": 0.0,
+        "threshold": round(threshold, 6),
+        "extension_locked": False,
+        "expansions": [],
+        "acknowledgement": None,
+        "stopped_by_budget": bool(exhausted_axes),
+    }
+    if inherited_axes:
+        shown_zh = "、".join(
+            f"{BUDGET_AXIS_LABELS[axis][0]} {details[axis]['previous_total']:g}"
+            f"−{details[axis]['previous_used']:g}={details[axis]['total']:g}"
+            for axis in inherited_axes)
+        shown_en = ", ".join(
+            f"{BUDGET_AXIS_LABELS[axis][1]} {details[axis]['previous_total']:g}"
+            f"-{details[axis]['previous_used']:g}={details[axis]['total']:g}"
+            for axis in inherited_axes)
+    else:
+        shown_zh = shown_en = ""
+    declarations_zh = []
+    declarations_en = []
+    if inherited_axes:
+        declarations_zh.append(
+            f"预算只继承余额（{shown_zh}），用量归零；按 preset={preset} 重算上限，"
+            "不继承推理链与上一轮停止状态。")
+        declarations_en.append(
+            f"only budget balance is inherited ({shown_en}), usage resets to zero; caps are "
+            f"recomputed for preset={preset}; reasoning chain and previous stop state are not inherited.")
+    if fresh_axes:
+        labels_zh = "、".join(BUDGET_AXIS_LABELS[axis][0] for axis in fresh_axes)
+        labels_en = ", ".join(BUDGET_AXIS_LABELS[axis][1] for axis in fresh_axes)
+        declarations_zh.append(f"上一轮未跟踪 {labels_zh}，本轮按 preset 重算满额。")
+        declarations_en.append(f"{labels_en} were untracked last round; this round starts at the "
+                               f"recomputed preset caps.")
+    if exhausted_axes:
+        labels_zh = "、".join(BUDGET_AXIS_LABELS[axis][0] for axis in exhausted_axes)
+        labels_en = ", ".join(BUDGET_AXIS_LABELS[axis][1] for axis in exhausted_axes)
+        declarations_zh.append(f"{labels_zh} 上一轮已用尽（余额 0）：本轮按已耗尽处理，"
+                               "不得当成不限额度，需先申请扩张。")
+        declarations_en.append(f"{labels_en} were exhausted last round (zero balance); this round "
+                               "must be treated as exhausted, not unlimited, until an extension is granted.")
+    summary_zh = "预算投影：" + ("".join(declarations_zh) if declarations_zh
+                                 else "上一轮没有可用预算口径，本轮按 preset 重算满额。")
+    summary_en = "budget projection: " + (" ".join(declarations_en) if declarations_en
+                                          else "no usable previous budget; this round starts at "
+                                               "the recomputed preset caps.")
+    return {
+        "preset": preset,
+        "budget": budget,
+        "dims": details,
+        "preset_total": {axis: round(float((fresh.get(axis) or {}).get("total") or 0.0), 6)
+                         for axis in BUDGET_AXES},
+        "exhausted": bool(exhausted_axes),
+        "exhausted_axes": exhausted_axes,
+        "inherited_axes": inherited_axes,
+        "declarations_zh": declarations_zh,
+        "declarations_en": declarations_en,
+        "summary_zh": summary_zh,
+        "summary_en": summary_en,
+    }
+
+
 def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
                       question: str, lang: str, video: Mapping[str, Any] | None,
                       settings: Any, conversation_id: str) -> Projection:
@@ -239,11 +381,9 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
     fps = video.get("fps")
     fps = prev_fps if fps in (None, "") else float(fps)
 
-    preset = str((prev.raw.get("budget") or {}).get("preset") or "standard")
-    if preset not in ("fast", "standard", "thorough", "unlimited"):
-        preset = "standard"
-    from .service import budget_dims  # 局部导入：避免 loop 包内循环
-
+    # T058：只投影余额，不继承用量/扩展/停止状态；preset 总量按 settings 重算。
+    budget_projection = project_budget(prev, settings)
+    preset = str(budget_projection["preset"])
     state = InvestigationState.new(
         question=str(question or "").strip() or str(_text_field(prev.raw, "question", "text")),
         lang="en" if str(lang or "").lower().startswith("en") else "zh",
@@ -251,8 +391,9 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
         duration_s=float(duration),
         fps_measured=float(fps or 0.0),
         preset=preset,
-        budget_dims=budget_dims(settings, preset),
-        threshold=float(getattr(settings, "investigation_budget_warn_ratio", 0.8)),
+        budget_dims={axis: {"total": budget_projection["preset_total"][axis], "used": 0.0}
+                     for axis in BUDGET_AXES},
+        threshold=float(budget_projection["budget"]["threshold"]),
     )
 
     inherited_coverage = dict(prev.raw.get("coverage") or {})
@@ -273,6 +414,7 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
         "findings": copy.deepcopy(prev.raw.get("findings") or []),
         "falsified": copy.deepcopy(prev.raw.get("falsified") or []),
         "open_questions": inherited_open_questions,
+        "budget": copy.deepcopy(budget_projection["budget"]),
     }
     state = state.evolve(**patch)
 
@@ -308,6 +450,8 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
                     "open_questions": len(revisit["open_questions"])}},
         {"field": "unwatched", "count": len(unwatched_spans),
          "detail": {"total_s": unwatched["total_s"]}},
+        {"field": "budget_balance", "count": len(budget_projection["inherited_axes"]),
+         "detail": budget_projection["dims"]},
         {"field": "fingerprint", "present": bool(prev.raw.get("fingerprint")),
          "detail": copy.deepcopy(prev.raw.get("fingerprint"))},
     ]
@@ -329,16 +473,17 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
         "dropped": _dropped_entries(prev),
         "revisit": revisit,
         "unwatched": unwatched,
+        "budget": budget_projection,
         "fingerprint": copy.deepcopy(prev.raw.get("fingerprint")),
         "preconditions_zh": "调用方必须先通过 fingerprint.compare()；本函数不代替指纹判定，"
                             "也不把旧指纹洗成新指纹。",
         "preconditions_en": "the caller must pass fingerprint.compare() first; this function "
                             "neither judges fingerprints nor rewrites the old fingerprint",
-        "limits_zh": ["本版不做继承容量/压缩（FR-058 的压缩规则与声明在 T060）："
-                      "当前全量继承覆盖/观测/结论/被否证假设/待办问题，清单见 inherited。"],
-        "limits_en": ["capacity limits/compression (FR-058, T060) are not implemented here: "
-                      "coverage/observations/findings/falsified/open questions are inherited "
-                      "in full; see inherited."],
+        "limits_zh": ["本函数默认全量继承覆盖/观测/结论/被否证假设/待办问题（清单见 inherited）；"
+                      "需要容量上限时用 loop/compress.py（T060）压缩，并由它输出压缩声明。"],
+        "limits_en": ["this function inherits coverage/observations/findings/falsified/open "
+                      "questions in full (see inherited); for capacity limits use "
+                      "loop/compress.py (T060), which emits the compression declaration."],
     }
     meta["summary_zh"] = (
         f"继承上一轮 {prev.investigation_id}：覆盖 "
@@ -347,7 +492,8 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
         f"结论 {len(state.raw.get('findings') or [])} 条、"
         f"被否证假设 {len(state.raw.get('falsified') or [])} 条、"
         f"待回看 {len(revisit['failed_spans']) + len(inherited_open_questions)} 项、"
-        f"未看 {len(unwatched_spans)} 段；不继承推理链、预算用量、成本账与足迹。")
+        f"未看 {len(unwatched_spans)} 段；{budget_projection['summary_zh']}"
+        "不继承推理链、预算用量、成本账与足迹。")
     meta["summary_en"] = (
         f"inherited from {prev.investigation_id}: coverage "
         f"{_coverage_summary(inherited_coverage)['ratio'] * 100:.0f}%, "
@@ -355,8 +501,8 @@ def project_inherited(prev: InvestigationState | Mapping[str, Any], *,
         f"{len(state.raw.get('findings') or [])} finding(s), "
         f"{len(state.raw.get('falsified') or [])} falsified hypothesis(es), "
         f"{len(revisit['failed_spans']) + len(inherited_open_questions)} revisit item(s), "
-        f"{len(unwatched_spans)} unwatched span(s); reasoning chain, budget usage, cost ledger "
-        f"and footprints are not inherited.")
+        f"{len(unwatched_spans)} unwatched span(s); {budget_projection['summary_en']} "
+        f"reasoning chain, budget usage, cost ledger and footprints are not inherited.")
     return Projection(state=state, meta=meta)
 
 
@@ -755,12 +901,16 @@ def resume_projection(db, *, tenant_id: str, user_id: str, video_id: str,
 
 
 __all__ = [
+    "BUDGET_AXES",
+    "BUDGET_AXIS_LABELS",
+    "BUDGET_PRESETS",
     "INHERITED_FIELDS",
     "ITEM_LABELS",
     "NOT_INHERITED",
     "Projection",
     "ResumeResult",
     "interval_invalidation",
+    "project_budget",
     "project_inherited",
     "resume_projection",
 ]
