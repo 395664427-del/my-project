@@ -1,0 +1,39 @@
+{
+ "case": "multi",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-multi.json",
+ "duration_ms": 36.7,
+ "status": "awaiting_confirmation",
+ "ladder": "A4",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A4",
+  "executed": "plan_pending",
+  "reason_code": "multi_video",
+  "reason": {
+   "zh": "多视频/多摄像头调查需要统一时间线：走 A4。",
+   "en": "A multi-video/multi-camera investigation needs a unified timeline: running A4."
+  },
+  "signals": {
+   "intent": "compare",
+   "question_type": "T6",
+   "video_count": 2,
+   "has_index": null,
+   "prompt_requests_depth": false,
+   "vision_available": null
+  }
+ },
+ "tools": [],
+ "checks": {
+  "agent_loop": false,
+  "has_motion_map": false,
+  "has_coarse_scan": false,
+  "has_locate_or_fine": false,
+  "lists_unseen": false,
+  "no_traffic_report": false,
+  "not_identity": true
+ },
+ "answer_head": "已生成 A4 分析计划，确认后才会执行。预计 80 次调用、约 900s。"
+}
+EXIT:0
