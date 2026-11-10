@@ -60,10 +60,10 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T025 [P] `catalog/quality.py`：时基漂移 <1 帧、镜头覆盖 100%、轨迹连续率、OCR 置信中位数 + `gate()`（任一 fail 即失败，双语）；`tests/unit/test_catalog_quality.py`
 - [X] T026 [P] 时基 stage：`catalog/timebase_stage.py` 复用 `timebase.TimeBase`（有理 fps）；漂移 <1 帧质量门；`write_timebase_row()` 写 V25 `timebases`（`ON CONFLICT DO NOTHING`，幂等）；无 PTS 时声明恒定帧率、不称 VFR；`tests/unit/test_catalog_build_stages.py` 覆盖
 - [X] T027 [P] 分镜 stage：`catalog/shots_stage.py` 复用 `film.probe.detect_shots`；镜头覆盖 100% 质量门；空镜头/异常必 failed；`tests/unit/test_catalog_build_stages.py` 覆盖
-- [ ] T028 [P] 检测+跟踪 stage：全帧 2fps 全画幅（切片只用于候选窗）；复用 `perception/`；轨迹 + 外观向量
+- [X] T028 [P] 检测+跟踪 stage：`catalog/detect_stage.py` 分块 2fps 全画幅 YOLOX 检测 + 块内 `track_window`；块边界显式 `chunk_boundary` break（不做跨块拼接）；产物 `tracks.json`；检测覆盖 100% + 轨迹连续率 ≥0.5；缺权重/检测异常 → failed；15 条测试
 - [ ] T029 [P] 嵌入 stage：复用 004 索引；帧/场景嵌入进 `index_vectors`；记录索引代际
-- [ ] T030 [P] OCR stage：复用 `read_frame_text`；字幕带 + 文字候选帧；单帧失败不丢整批
-- [ ] T031 [P] ASR stage（**移入 P2**；需先做 ASR-0 范围修订：033 增音频端口、040 首批从"无对白"改"可选对白"）：faster-whisper 词级时间戳；无对白源标 unavailable
+- [X] T030 [P] OCR stage：`catalog/ocr_stage.py` 抽样帧 → `read_text_batch`（可注入 frames_fn/ocr_fn/describer）；单帧失败不丢整批；覆盖不足或失败 >30% → failed；无视觉档案 → `vision_unavailable` 不写 ready；`tests/unit/test_catalog_ocr_stage.py` 6 条
+- [ ] T031 [P] ASR stage（**blocked：需用户拍板 ASR-0 范围修订**——040 D8「首版无对白（用户已定）」不能由实现方单方面推翻；解阻后按 faster-whisper 词级时间戳实现，无对白源标 unavailable）
 - [X] T032 目录查询工具：`catalog/query.py`（`summary`/`timeline_query`/`skim`/`graph_query`）读 `ArtifactStore`；缺产物 → `catalog_missing`/`shots_missing`/`no_text_index`/`no_graph_artifact`，不用空结果冒充“没有”；结果带理由与 `coverage_level=indexed`；31 条测试
 - [X] T033 `ready_for(goal)`：`catalog/ready.py` 按目标声明所需 stage（locate/timeline/measure/count/read_text/speech/reference）；缺 stage 返回 missing + 双语提示 + `direct_pass` 替代路径，**不静默 direct**；未知 goal 抛 ValueError（FR-049）
 - [X] T034 前端/接口：`GET /api/catalog/{video_id}/coverage|quality`（只读、双语）；租户+属主 404 同形；目录损坏 409 `catalog_corrupt` 不折成空目录；`/api/catalog/goals` 列出可查询目标；`tests/contract/test_catalog_api.py` 6 条

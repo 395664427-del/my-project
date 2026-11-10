@@ -178,3 +178,27 @@
 | 契约测试 | `tests/contract/test_catalog_api.py` 6 条 | ✅ |
 
 **边界**：本机 `var/catalog/` 无真实 BUILD 产物，接口实际返回 `catalog_missing` 路径；未做真实视频 BUILD→查询端到端。
+
+---
+
+## T030 OCR stage / T031 ASR blocked（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T030 OCR | `catalog/ocr_stage.py`：抽样 → `read_text_batch`；单帧失败不丢整批；覆盖不足/失败>30% → failed；无视觉档案或无帧 → 不写 ready；`tests/unit/test_catalog_ocr_stage.py` 6 条 | ✅ |
+| T031 ASR | **blocked**：040 D8 明确「首版无对白（用户已定）」，033 也只承诺“缺失即声明”；改范围需用户拍板 ASR-0（033 增音频端口、040 由“无对白”改“可选对白”），实现方不得单方面推翻既有拍板 | ⏸ blocked（需用户决定） |
+
+**边界**：T030 的置信度门在 VLM 无 confidence 时显式标记“未参与通过判定”，不冒充达标；未跑真实视频 OCR。
+
+---
+
+## T028 检测+跟踪 stage（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 产物 | `catalog/detect_stage.py`：分块 2fps 全画幅检测 → 块内 `track_window` → `tracks.json`（chunks/tracks/breaks/coverage） | ✅ |
+| 边界 | 轨道 ID 带块前缀；块结束显式 `chunk_boundary` break，**不做跨块拼接**；`note_*` 声明烧录时间戳污染与 2fps 采样局限 | ✅ |
+| 质量门 | 检测覆盖 `processed/expected == 1.0` + 轨迹连续率 `1-breaks/detections ≥0.5`；0 轨迹不给连续率（failed），缺权重抛 `DetectUnavailable` | ✅ |
+| 测试 | `tests/unit/test_catalog_detect_stage.py` 15 条（ready/fake detector/块边界/覆盖率不足/异常 failed） | ✅ |
+
+**边界**：未跑真实视频与真实权重；2fps 只采样，不能用于接触级时序；跨块实体不声明连续（需 P2 时间线/台账）。
