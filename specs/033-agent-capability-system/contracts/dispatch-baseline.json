@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "algo": "ast-normalized-sha256-16",
+  "modules": {
+    "panoptes.agent.core": {
+      "_EVENT_TERMS": "9172f46c00d106b2",
+      "_LOOK_QUESTION_RE": "b8a53c8aaca742cb",
+      "_OPEN_PATTERNS": "8dc887be50f40625",
+      "_explicit_seconds": "e3b0c44298fc1c14",
+      "_open_exploration": "e4183752c7c9efc8",
+      "_scene_domain": "8211d53b14386427",
+      "_should_react_observe": "7ff95002901701f4",
+      "handle_turn": "703e3760bb489c20"
+    },
+    "panoptes.agent.planning": {
+      "_METADATA_TERMS": "e68151fd121c8918",
+      "_REPORT_TERMS": "8fb51af22bb43f1e",
+      "_is_explicit_report": "e3b0c44298fc1c14",
+      "is_metadata_question": "e3b0c44298fc1c14",
+      "select_ladder": "f32842230bea07b7"
+    },
+    "panoptes.agent.intent_rules": {
+      "_ACT": "dec43ecf21d9b526",
+      "_ANALYZE": "fba9947f992a0ca8",
+      "_CN_NUMBERS": "3905989e7788e60d",
+      "_COMPARE": "b954ada3b0025276",
+      "_DEEP": "56aa7c7b14b1fe64",
+      "_GREETING": "e0db0643df64351a",
+      "_HELP": "469615bfd0e1446a",
+      "_IDENTITY": "a94951f8f9195c9f",
+      "_LIABILITY": "e9bbfc69f16d1476",
+      "_METADATA": "fcea081a6990335f",
+      "_OBSERVE": "b4b4da7a8a6c7e85",
+      "_OBSERVE_STRONG": "1b82d480335f59fa",
+      "_PRODUCT_UI": "06d22db55e3826f3",
+      "_REPORT": "6e374f7153413040",
+      "_SEARCH": "a16ab2d0a391c61f",
+      "_THANKS": "d03ae6913c5f2f2c",
+      "_VIDEO_CONTENT": "d686d3ca18e653a6",
+      "_hits": "e3b0c44298fc1c14",
+      "_mentions_library": "e3b0c44298fc1c14",
+      "_video_scope": "b08860a3a0bcc656",
+      "product_ui_question": "6e1b2f3b2a1bfc75",
+      "rule_classify": "5fc4d48c94915dc4"
+    }
+  },
+  "combined": "de533fc3fd4b0a40",
+  "checked_at": "2026-11-10T07:33:36Z",
+  "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write"
+}
