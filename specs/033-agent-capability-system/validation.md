@@ -306,3 +306,48 @@
 | T062 词表映射 | `loop/verdict_map.py`：三套词表双向唯一映射，未知值报错；9 条测试 | ✅ |
 
 **边界**：T052–T054 与 T059 都是合成事实块/状态，不是真实视频验收；T061 未接真实模型复核调用（隔离库层）；T060 未接 state 落库。
+
+---
+
+## T074–T077 参照基线（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T074 口径 | `loop/baseline.build_baseline`：机位/场景/时段/密度四字段缺一即 ValueError；样本数 + 适用范围随基线保存 | ✅ |
+| T075 流程 | `compare_flow`：retrieve→scope_check→（可比才）measure→difference_hints→focus；不可比/样本不足短路，不造差异 | ✅ |
+| T076 只写提示 | `difference_hints` 输出方向/z/均值方差；`assert_hint_only` 拒绝“异常/违章/事故”等词 | ✅ |
+| T077 测试 | `tests/unit/test_baseline.py` 8 条（可比/口径不匹配/样本不足 + 短路顺序 + 措辞门禁） | ✅ |
+
+**边界**：库层纯函数，未接检索/测量端口真实调用；基线样本来自调用方，未做真实同机位分布估计；SC-007 的“统计偏离不写异常”是形式门禁，不是召回/准确率结论。
+
+---
+
+## T078–T081 学习闭环三队列（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T078 三队列 | `loop/learning.py`：负记忆/冲突样本/判据建议；propose 一律 `pending_review`，active() 只返回 approved | ✅ |
+| T079 人审/版本/回滚 | approve/disable/rollback 追加 history 与 version；停用即回出厂（active 不返回）；`rollback_pointer` 指回上一版；历史不删 | ✅ |
+| T080 出处 | run_id/investigation_id/evidence_ids/version 缺一即拒绝；claim_ids 只读 | ✅ |
+| T081 测试 | `tests/unit/test_learning_queues.py` 6 条（未审批不生效/三次操作/历史 Claim 不改写/出处） | ✅ |
+
+**边界**：库层 in-memory append-only，未落 DB、未接人审 UI、未接检索注入；"出厂判据"是状态语义，不是真实判据文件回滚。
+
+---
+
+## T064–T066 / T067–T073（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T064 错定位恢复 | `tests/falsification/test_error_localization_recovery.py` 20 例，两次动作内恢复 ≥18（合成） | ✅ 机制级 |
+| T065 复核隔离 | 20 条假 claim 经 verifier 100% 不进 confirmed；supported 硬门 | ✅ |
+| T066 stale revise | 旧观察+失败动作不得修订当前目标；断言拒绝/降级 | ✅ 机制级 |
+| T067 父子 Run | `multisource.py`：独立预算/覆盖/claims/verifier_ref；父成本 Σchild+merge+review 分列；12 条 | ✅ |
+| T068 三态合并 | agree/conflict/insufficient；冲突并列不投票；覆盖并集；确定性；14 条 | ✅ |
+| T069 取消恢复 | 传播到未完成 child；resume 不重跑 completed；child 失败进父 failed 不抵消；12 条 | ✅ |
+| T070 时钟偏移 | `camera_topology.py` offset_ms+confidence；未知扩窗；拓扑/通行时间门控；9 条 | ✅ |
+| T071 ReID 候选 | 外观+时空可达，只给候选与理由，不确认身份；9 条 | ✅ |
+| T072 多源 e2e | 一路命中/一路有效否定/一路损坏；失败不抵消；接力候选；8 条（合成） | ✅ 机制级 |
+| T073 A4 迁移 | `investigate` 外层 for-each + merge + dossier；默认 child 只读既有产物；`migration.status=for_each_skeleton`，标注保留 | ✅ 骨架级（真实执行器未接） |
+
+**边界**：T064/T065/T066/T072 是合成用例；T067–T071 是库层、未接平台多视频入口；T073 的真实 `run_once` 执行器未接，不能对外说“ A4 已完全迁移”。

@@ -136,9 +136,9 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T061 Verifier 角色：`roles/verifier.py` 隔离上下文（只读 claim+evidence+criteria，无工具）、≤5 条 claim、≤2 轮；supported/unsupported/undecidable + 理由 + evidence ids；假 claim 不得 confirmed（19 条测试）
 - [X] T062 三套词表唯一映射：`loop/verdict_map.py` confirmed/suspected/unreviewed ↔ supported/unsupported/undecidable ↔ 031 `VerdictStatus`；双向校验、未知值报错（9 条测试）
 - [X] T063 Claim 版本：`loop/claims.py` revise（revision+1、supersedes、旧记录封存不改写）/ correction（强制 basis_evidence + 双语理由）/ ClaimHistory.as_of 复现；answer claim schema 增 revision/supersedes/as_of 字段（运行时与 032 设计副本同步）；4 条测试
-- [ ] T064 错误定位恢复：20 个错窗/错目标对/测量冲突用例，两次动作内恢复 ≥18（§10）
-- [ ] T065 `tests/falsification/test_verifier_isolation.py`：注入假 claim 100% 不进 confirmed
-- [ ] T066 `tests/falsification/test_stale_revise.py`：旧观察 + 失败动作不得修订当前目标
+- [X] T064 错误定位恢复：`tests/falsification/test_error_localization_recovery.py` 20 例（错窗/错目标对/测量冲突），两次动作内恢复 ≥18——**合成用例**
+- [X] T065 `tests/falsification/test_verifier_isolation.py`：20 条假 claim 经 `roles/verifier.verify_claim`（judge 可注入）100% 不进 confirmed；覆盖 supported 硬门
+- [X] T066 `tests/falsification/test_stale_revise.py`：旧观察+失败动作不得修订当前目标；断言拒绝/降级（合成）
 
 **Checkpoint（G4）**：复核独立；错误定位恢复；无支撑否定=0。
 
@@ -146,13 +146,13 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ## Phase 5 · 并行（P5，W14–W15）
 
-- [ ] T067 Parent/Child Run：每源独立账本/预算/Verifier；父成本=Σ子+merge+复核（FR；design §11）
-- [ ] T068 三态 merge：agree/conflict/insufficient_evidence；冲突并列、不投票；覆盖并集
-- [ ] T069 父取消传播；恢复不重跑已完成 child；child 失败进父覆盖
-- [ ] T070 跨源时钟偏移 `offset_ms + confidence`；未知扩大窗；相机拓扑/通行时间门控（G3）
-- [ ] T071 跨源 ReID 候选：外观相似 + 时空可达；只输出候选与理由，不做身份确认
-- [ ] T072 `tests/e2e/test_multi_source.py`：一路命中/一路有效否定/一路损坏
-- [ ] T073 A4 迁移：`investigation.investigate` 降为 dossier 视图；不再作为执行体
+- [X] T067 Parent/Child Run：`loop/multisource.py` 每源独立 budget/coverage/claims/verifier_ref；父成本=Σchildren+merge+review 分列（缺测轴 None 不写 0）；12 条测试
+- [X] T068 三态 merge：agree/conflict/insufficient_evidence；冲突并列不投票；覆盖并集（六类求和+补集）；确定性排序；14 条测试
+- [X] T069 取消/恢复：cancel 传播到未完成 child；resume 不重跑 completed；child 失败进父覆盖 failed 且不抵消其它 child；12 条测试
+- [X] T070 跨源时钟偏移：`loop/camera_topology.py` offset_ms+confidence；未知 offset 扩大窗；拓扑/通行时间门控；9 条测试
+- [X] T071 跨源 ReID 候选：外观相似+时空可达，只输出候选/理由（candidate_only，不确认身份）；9 条测试
+- [X] T072 `tests/e2e/test_multi_source.py`：一路命中/一路有效否定/一路损坏（合成）；三态合并、失败不抵消、两机位接力候选；8 条
+- [X] T073 A4 迁移（**骨架级**）：`investigation.investigate` 改为外层 for-each + 三态合并 + dossier 视图；默认 child 执行器只读既有产物（`artifacts_only_skeleton`），**未接 `run_once` 真实执行**，因此 `execution_consistency=bypass_pending_migration` 保留并写 `migration.status=for_each_skeleton`；测试可注入合成 run_child
 
 **Checkpoint（G5）**：三态合并正确；失败不被抵消；两机位接力。
 
@@ -160,19 +160,19 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 
 ## Phase 6 · 参照（P6，W16）
 
-- [ ] T074 参照基线口径：同机位/同场景/同时段/同密度；样本数与适用范围声明
-- [ ] T075 差异提示：检索→口径校验→measure→focus；基线不足只说"无法建立可比基线"
-- [ ] T076 统计偏离只能写"差异提示"，不得直接写"异常"（FR；SC-007）
-- [ ] T077 测试：可比/口径不匹配/基线不足三组输入
+- [X] T074 参照基线口径：`loop/baseline.build_baseline` 强制四口径（机位/场景/时段/密度）+ 样本数 + 适用范围；缺一即 ValueError
+- [X] T075 差异提示：`baseline.compare_flow` 检索→口径校验→measure→focus；不可比/样本不足时**短路**，不进入测量与细看，只写“无法建立可比基线”
+- [X] T076 只写差异提示：`difference_hints` 仅输出方向/z/均值方差；`assert_hint_only` 拒绝“异常/违章/事故”等定性词（发布门禁）
+- [X] T077 测试：`tests/unit/test_baseline.py` 8 条——可比/口径不匹配/样本不足三组 + 短路与顺序 + 措辞门禁
 
 ---
 
 ## Phase 7 · 学（P7，W17）
 
-- [ ] T078 三队列：负记忆、冲突样本、判据建议；全部只产出候选，不自动生效
-- [ ] T079 人审 + 版本 + 适用范围 + 回滚指针；停用即回出厂判据
-- [ ] T080 记忆出处：哪次勘查/哪个证据指针/哪个版本；缺出处不落库
-- [ ] T081 测试：未审批不生效、启用/停用/回滚三次操作、历史 Claim 不改写
+- [X] T078 三队列：`loop/learning.py` negative_memory/conflict/criterion_suggestion；propose 只登记 `pending_review`，不自动生效；未知队列拒绝
+- [X] T079 人审+版本+范围+回滚：approve/disable/rollback 全留痕；每次状态变化 version+1，`rollback_pointer` 指回上一版；停用即回出厂（active() 不返回），历史不删
+- [X] T080 记忆出处：`REQUIRED_PROVENANCE`（run_id/investigation_id/evidence_ids/version）缺一即 LearningError；case 带 claim_ids（只读引用）
+- [X] T081 测试：`tests/unit/test_learning_queues.py` 6 条——未审批不生效/启用停用回滚三次/历史 Claim 不被改写/出处必填
 
 ---
 

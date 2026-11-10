@@ -449,7 +449,7 @@ python web/tools/smoke.py
 - 诊断入口：`panoptes doctor agent [--json] [--video ID]`（`agent/doctor.py`）只读检查
   模型网关/SSRF 白名单/视觉档案/本机权重/帧缓存/索引/ReAct 检索桩/ASR/内核开关；四态
   `ok/degraded/blocked/info`，`blocked` 非零退出。本机当前 8 ok / 1 degraded（检索桩）/ 0 blocked。
-- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；84/113 完成）。已落地：
+- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；102/113 完成）。已落地：
   能力目录 `agent/loop/catalogue.py`（投影 PRIMITIVES/registry/roles 规格，`assert_consistency()`）、
   分发基线 `specs/033-*/contracts/dispatch-baseline.json`（`scripts/dispatch_fingerprint.py --check`）、
   帧缓存 v0 `media/frame_cache.py`（frames/roi_focus 二次调用不再解码）、citation 真解析
@@ -462,7 +462,9 @@ python web/tools/smoke.py
   否定闸门进答案（覆盖密度声明 + 按最低证据等级订正措辞）；
   时间线六态/持有交接/实例台账/目标模板/对象到答案映射、继承投影与区间失效、
   trace 复合原语（12→13，分发指纹不变）、跨视频记忆检索与撤回传播、
-  追溯回答并列因果、预算投影/3 轮追问/压缩声明、Verifier 隔离与词表映射、Claim 版本/as_of；
+  追溯回答并列因果、预算投影/3 轮追问/压缩声明、Verifier 隔离与词表映射、Claim 版本/as_of、
+  参照基线差异提示、学习闭环三队列、父子 Run/三态合并/取消恢复、跨源时钟与 ReID 候选、
+  A4 外层 for-each + dossier 骨架（真实单视频执行器未接）；
   **T031 ASR blocked**（需用户拍板 ASR-0，040 D8 首版无对白为用户已定）；
   工具适配 `tools/{measure,track,read_text}.py`（measure 唯一口径 `gap_scan.v1`）且 **T113 已接
   `RealPorts`**（measure/track 需检测权重、read_text 需视觉档案；缺依赖仍 unavailable），
