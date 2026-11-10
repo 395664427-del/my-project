@@ -28,7 +28,7 @@ BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
 #: 冻结的分发指纹（033 T014/T087；任何变化都必须显式改 baseline + change_log）。
-FROZEN_COMBINED = "9be3dfe98c5fed2b"
+FROZEN_COMBINED = "80c45d79c6392f61"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
@@ -46,7 +46,7 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
 
 #: 每符号分支上限（2026-11-10 冻结；`structural` = if/while+分发调用+level 比较）。
 SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
-    ("panoptes.agent.core", "handle_turn"): {"ifs": 41, "whiles": 0, "calls": 10, "level_cmps": 7},
+    ("panoptes.agent.core", "handle_turn"): {"ifs": 37, "whiles": 0, "calls": 5, "level_cmps": 7},
     ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0, "calls": 2, "level_cmps": 0},
     ("panoptes.agent.core", "_open_exploration"): {"ifs": 3, "whiles": 0, "calls": 1, "level_cmps": 0},
     ("panoptes.agent.core", "_scene_domain"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
@@ -63,7 +63,7 @@ SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
 
 #: 模块级合计上限（同一口径汇总）。
 MODULE_CEILINGS: dict[str, dict[str, int]] = {
-    "panoptes.agent.core": {"ifs": 50, "whiles": 0, "calls": 13, "level_cmps": 7},
+    "panoptes.agent.core": {"ifs": 46, "whiles": 0, "calls": 8, "level_cmps": 7},
     "panoptes.agent.planning": {"ifs": 12, "whiles": 0, "calls": 4, "level_cmps": 1},
     "panoptes.agent.intent_rules": {"ifs": 22, "whiles": 0, "calls": 0, "level_cmps": 0},
 }

@@ -10,7 +10,7 @@
       "_open_exploration": "e4183752c7c9efc8",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "7ff95002901701f4",
-      "handle_turn": "661527f449fa4fc1"
+      "handle_turn": "70b30bf26aad38f6"
     },
     "panoptes.agent.planning": {
       "_METADATA_TERMS": "e68151fd121c8918",
@@ -44,18 +44,24 @@
       "rule_classify": "5fc4d48c94915dc4"
     }
   },
-  "combined": "9be3dfe98c5fed2b",
-  "checked_at": "2026-11-10T08:46:49Z",
+  "combined": "80c45d79c6392f61",
+  "checked_at": "2026-11-10T15:08:21Z",
+  "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
       "at": "2026-11-10",
-      "kind": "policy_change",
-      "issue": "033 P1-C / T093",
-      "reason_zh": "聊天层三态（P0-5）：handle_turn 原来只接受 openjiuwen.ReActAgent，内核答复会被当作失败丢弃再静默回退确定性抽帧。现在把“观察结果怎么落地”收敛为一条路由判定（accept / investigation_degraded / legacy fallback），并接受第二种引擎 panoptes.InvestigationLoop。这不是新增“问题类型→路径”的分发规则，而是失败策略；分支数不变（两分支），改动只在条件表达式。基线更新是为了让 CI 继续守住“不得新增关键词/类型分支”。",
-      "reason_en": "Chat three-state (P0-5): handle_turn previously accepted only openjiuwen.ReActAgent, so kernel answers were dropped and silently fell back to deterministic frame sampling. The change turns 'how an observation result lands' into one route decision (accept / investigation_degraded / legacy fallback) and accepts a second observe engine. This is a failure policy, not a new question-type dispatch rule; branch count is unchanged.",
-      "before": {"handle_turn": "703e3760bb489c20", "combined": "de533fc3fd4b0a40"},
-      "after": {"handle_turn": "661527f449fa4fc1", "combined": "9be3dfe98c5fed2b"}
+      "kind": "dispatch_deletion",
+      "issue": "T-20261110-02",
+      "reason_zh": "删除「题型 → 引擎」主路径：handle_turn 不再用 _deep_decision 在 deep/单轮/ReAct 之间按题型选择；有视频默认进入同一条 Video Agent Loop（A2 观察档标签），A0/A1 仅保留给无视频或纯检索，显式报告/多视频仍走 A3/A4。同时删除仅在聊天主路径使用的 _deep_decision/_deep_requested/_deep_reasoning 包装，预算改为「视频时长比例 × 用户档位」。这是分发删除而不是新增关键词/类型分支；分支计数从 41 降到 36、分发调用从 10 降到 5。 显式异步深推理端点（无 observe_agent）仍走 012 控制器以保持 trace@2 契约，默认聊天主路径不经过它。",
+      "reason_en": "Remove the question-type → engine main path: handle_turn no longer uses _deep_decision to choose deep/single-pass/ReAct by question type. Any single video defaults to the same Video Agent Loop (A2 observation label); A0/A1 remain only for no-video or pure retrieval; explicit reports and multi-video still use A3/A4. The chat-only _deep_decision/_deep_requested/_deep_reasoning wrappers were deleted and the evidence budget now scales with duration × tier. This is a dispatch deletion, not a new keyword/type branch: handle_turn ifs 41→36 and dispatch calls 10→5. The explicit async deep endpoint (no observe_agent) still uses the 012 controller to keep the trace@2 contract; the default chat path does not.",
+      "before": {
+        "handle_turn": "661527f449fa4fc1",
+        "combined": "9be3dfe98c5fed2b"
+      },
+      "after": {
+        "handle_turn": "70b30bf26aad38f6",
+        "combined": "80c45d79c6392f61"
+      }
     }
-  ],
-  "how_to_update": "仅在删除/迁移分发规则或显式 P0-5 策略变更时：python scripts/dispatch_fingerprint.py --write，并在 change_log 写明理由"
+  ]
 }
