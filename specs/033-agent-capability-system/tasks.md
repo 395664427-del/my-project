@@ -42,7 +42,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T013 [P] 能力目录投影 `agent/loop/catalogue.py`：op/层/成本量纲/覆盖语义/失效条件/状态/缺失原因（FR-006/007/008）
 - [X] T014 [P] 登记 `contracts/dispatch-baseline.json`：`core.handle_turn` 路径段、`planning.select_ladder`、关键词表的归一化 AST 指纹（FR-001..005）
 - [X] T015 [P] 分发零增长测试：注册 read_text / track / reference **三领域**各一项能力后 `combined` 指纹不变、目录各出现条目；用例 `tests/unit/test_dispatch_zero_growth.py`（SC-001，FR-013）
-- [ ] T016 能力缺失结构化缺口：缺 op/端口/知识 + 一条可执行替代路径（FR-008/009，宪法 IX）
+- [X] T016 能力缺失结构化缺口：`loop/gaps.py`（missing_op/port/knowledge + alternatives，双语）+ `service._catalog_fallback_plan()` 写入 `plan.capability_gap`（经 `/api/investigations` 返回）；`op_not_wired()` 复用 registry 唯一真相源；`tests/unit/test_loop_gaps.py` 4 条（FR-008/009，宪法 IX）
 
 ### 1B 成本与作业（P0-6 / P0-7）
 
