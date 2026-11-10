@@ -48,7 +48,8 @@ def test_runtime_snapshot_reports_gaps_not_silence() -> None:
     by = {e["op"]: e for e in snap["tools"]}
     assert by["skim"]["blocked_by"].startswith("未建索引")
     assert by["focus"]["blocked_by"].startswith("未配置视觉档案")
-    assert by["read_text"]["blocked_by"] == registry.MISSING_REASON["read_text"][0]
+    # read_text 已 degraded（T113），但本轮没有 OCR/视觉档案 → 仍要说明缺什么。
+    assert by["read_text"]["blocked_by"] == "OCR 未接入"
     assert by["search_speech"]["blocked_by"] == registry.MISSING_REASON["search_speech"][0]
     assert by["focus"]["available"] is False
     # missing 原语即使素材齐全也不可用

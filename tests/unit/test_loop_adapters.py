@@ -86,9 +86,11 @@ def test_skim_without_index_is_honest() -> None:
 
 
 @pytest.mark.parametrize("method,kwargs,needle", [
-    ("measure", {"span": {"t_start": 0, "t_end": 1}, "metric": "gap"}, "两套"),
-    ("track", {"span": {"t_start": 0, "t_end": 1}, "entity_id": "e1"}, "跟踪"),
-    ("read_text", {"span": {"t_start": 0, "t_end": 1}, "frames": 1}, "OCR"),
+    # T113：measure/track/read_text 已接线，缺的是"参数/实体表/视觉档案"，不再是"未接"。
+    ("measure", {"span": {"t_start": 0, "t_end": 1}, "entities": []}, "两个目标标签"),
+    ("track", {"span": {"t_start": 0, "t_end": 1}, "entity_id": "e1"}, "实体登记表"),
+    ("read_text", {"span": {"t_start": 0, "t_end": 1}, "frames": 1}, "视觉档案"),
+    # 仍未接线的两个原语保持原口径。
     ("search_speech", {"span": {"t_start": 0, "t_end": 1}, "query": "x"}, "音频"),
     ("review", {"finding_id": "fnd_1", "evidence_ids": ["obs_1"]}, "复核"),
 ])

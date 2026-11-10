@@ -89,8 +89,9 @@ def test_capabilities_are_honest(api: TestClient, tmp_path: Path) -> None:
     })
     caps = {c["op"]: c for c in r.json()["capabilities"]}
     assert caps["scan"]["status"] == "ready"
-    assert caps["measure"]["status"] == "missing"
-    assert caps["measure"]["note"], "缺能力必须给原因"
+    # T113：measure 已接执行路径，但仍依赖检测权重 → degraded，且必须给原因。
+    assert caps["measure"]["status"] == "degraded"
+    assert caps["measure"]["note"], "未就绪能力必须给原因"
 
 
 def test_unlimited_requires_acknowledgement(api: TestClient, tmp_path: Path) -> None:

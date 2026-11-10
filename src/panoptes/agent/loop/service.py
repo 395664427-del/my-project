@@ -265,7 +265,7 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
                         has_index=has_index)
     ports = RealPorts(path=path, db=db, tenant_id=tenant_id, user_id=user_id,
                       video_id=video_id, index=index, lang=lang,
-                      describer=describer, question=question)
+                      describer=describer, question=question, settings=settings)
     projection_tokens = int(getattr(settings, "investigation_projection_max_tokens", 6000))
     views = [render_mod.render(state, max_tokens=projection_tokens)]
 
@@ -472,7 +472,6 @@ def _should_stop(state: InvestigationState) -> bool:
     2. 连续两步没有新增覆盖 → 边际收益归零，再看不划算；
     3. 已拿到 6 条判读 → 成本护栏（触顶会在局限里写明）。
     """
-    from . import coverage as coverage_mod
 
     seen = _interpreted(state)
     if seen and _has_fine(state):

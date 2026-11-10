@@ -36,9 +36,9 @@ STATUS: dict[str, str] = {
     "skim": "degraded",         # 依赖检索索引
     "scan": "ready",
     "focus": "ready",
-    "track": "missing",         # 适配已落地（tools/track.py），端口未接
-    "measure": "missing",       # 适配已落地（tools/measure.py，口径 gap_scan），端口未接
-    "read_text": "missing",     # 适配已落地（tools/read_text.py），端口未接
+    "track": "degraded",        # T113 已接 RealPorts；运行时需要检测器
+    "measure": "degraded",      # T113 已接 RealPorts（口径 gap_scan）；运行时需要检测器
+    "read_text": "degraded",    # T113 已接 RealPorts；运行时需要视觉档案
     "search_speech": "missing", # 无音频管线
     "revisit": "ready",         # 复用 scan
     "ascend": "ready",          # 纯记账，不产生证据
@@ -49,22 +49,22 @@ STATUS: dict[str, str] = {
 #: 未接线原语的**具体原因**（双语）。缺能力时必须说得出来（宪法 IX 的精神）。
 MISSING_REASON: dict[str, tuple[str, str]] = {
     "track": (
-        "窗口跟踪适配已实现（tools/track.py，复用 perception/mot），"
-        "但未接入勘查循环执行路径；运行时还需要检测器",
-        "the window tracking adapter exists (tools/track.py over perception/mot) "
-        "but is not wired into the investigation loop, and it needs a detector at runtime",
+        "已接执行路径（tools/track.py，复用 perception/mot）；运行时需要检测权重，"
+        "缺权重时返回 unavailable（不等于没有目标）",
+        "wired into the loop (tools/track.py over perception/mot); needs detector "
+        "weights at runtime and returns unavailable when missing",
     ),
     "measure": (
-        "窗口测量适配已实现（tools/measure.py，唯一口径 gap_scan），"
-        "但未接入勘查循环执行路径",
-        "the window measurement adapter exists (tools/measure.py, canonical gap_scan) "
-        "but is not wired into the investigation loop",
+        "已接执行路径（tools/measure.py，唯一口径 gap_scan）；运行时需要检测权重，"
+        "缺权重时返回 unavailable（不等于没有接触）",
+        "wired into the loop (tools/measure.py, canonical gap_scan); needs detector "
+        "weights at runtime and returns unavailable when missing",
     ),
     "read_text": (
-        "批量 OCR 适配已实现（tools/read_text.py），但未接入勘查循环执行路径；"
-        "运行时需要 OCR 后端或视觉档案",
-        "the batch OCR adapter exists (tools/read_text.py) but is not wired into the "
-        "investigation loop, and it needs an OCR backend or a vision profile at runtime",
+        "已接执行路径（tools/read_text.py）；运行时需要视觉档案，缺档案时返回 unavailable"
+        "（不等于画面没有文字）",
+        "wired into the loop (tools/read_text.py); needs a vision profile at runtime and "
+        "returns unavailable when missing",
     ),
     "search_speech": ("本版本没有音频管线", "no audio pipeline in this version"),
     "review": ("复核员角色尚未接入模型", "the verifier role is not wired to a model"),
@@ -90,7 +90,8 @@ def describe(lang: str = "zh") -> list[dict[str, Any]]:
             "op": op,
             "status": status,
             "ready": status == "ready",
-            "note": (reason_zh if zh else reason_en) if status == "missing" else "",
+            # 未就绪就说明原因：missing 与 degraded 都不能让前端猜（宪法 V/IX）。
+            "note": (reason_zh if zh else reason_en) if status != "ready" else "",
         })
     return out
 

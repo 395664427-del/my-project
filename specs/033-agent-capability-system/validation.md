@@ -112,3 +112,18 @@
 3. **SC-016 未判定**：无 60s 素材、无改造前基线；48s / model=off 的观测值（median 0.013s）不是通过证据。
 4. **SC-021/023/024/025/027 未执行**：没有真实 `cases.jsonl` 与人工判定，抽检脚本只证明流程可复现、未测算通过。
 5. **T096 未跑**：真实对话验收需要 T113 + 真实网关；本轮不写成绩。
+
+---
+
+## T113 端口接线（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| measure 接线 | `RealPorts.measure`：`media.frames.extract`（2fps，复用缓存）→ YOLOX 检测 → 两标签逐帧框 → `tools/measure.measure_window`；不足两标签 `entities_required`；无效测量落 `failed` | ✅ 已接 |
+| track 接线 | `RealPorts.track`：检测 → `track_window`；`entity_id` 无登记表时拒绝（改用 `classes`）；断档/合并建议透传 | ✅ 已接 |
+| read_text 接线 | `RealPorts.read_text`：`VisionDescriber` 单/双帧读字 → `read_text_batch`；无视觉档案 `vision_unavailable` | ✅ 已接 |
+| registry 口径 | `measure/track/read_text` → `degraded`；`describe()` 对非 ready 给双语 note；集成 `test_capabilities_are_honest` 断言 degraded + note | ✅ |
+| 单测 | `tests/unit/test_ports_wired.py` 9 条（缺依赖/无效测量/轨迹映射/读字/目录口径） | ✅ |
+| 真实素材冒烟 | `smoke_clip.mp4`（4s，本机权重）：measure → `invalid(no_target_boxes)` + failed 覆盖；track → ok/0 轨迹；read_text → `vision_unavailable` | ✅ 机制 |
+
+**未验证 / 边界**：真实长视频上的检测质量、OCR 准确性、gateway 下的读字未测；无检测权重/视觉档案时三者仍如实 `unavailable`；`track` 的 `entity_id` 需实体登记表（P2/T044 才有）。

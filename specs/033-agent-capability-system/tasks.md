@@ -211,7 +211,7 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 
 ### 10A2 · US1 工具端口接线（T035–T037 的运行时半边）
 
-- [ ] T113 [US1] `RealPorts.{measure,track,read_text}` 接 `tools/{measure,track,read_text}.py`：measure 解码窗口帧 + 检测框（无权重→`unavailable` 带原因）；track 用检测器逐帧喂 `track_window`；read_text 用视觉档案/OCR 后端；接线后把 `registry.STATUS` 三者翻为 `degraded`、更新 `MISSING_REASON` 与 `tests/integration/test_investigations_api.py::test_capabilities_are_honest`，并改掉 `loop/adapters.py` 过时文案；`coverage_delta` 写进观察覆盖。**T096 的真实对话验收以本任务为前置。**
+- [X] T113 [US1] `RealPorts.{measure,track,read_text}` 已接 `tools/*`：measure 抽帧+检测→`measure_window`（两标签，缺一即 `entities_required`）；track 检测→`track_window`（`entity_id` 无登记表时拒绝，改用 `classes`）；read_text 经 `VisionDescriber` 读字；三者缺依赖返回 `unavailable` 双语原因。`registry.STATUS` 翻为 `degraded` 且 `describe()` 对非 ready 给 note；集成断言更新；`tests/unit/test_ports_wired.py` 9 条。**运行时仍需检测权重/视觉档案**；T096 仍受真实网关与真实对话素材约束。
 
 ### 10B · US6 多视频
 
