@@ -66,7 +66,7 @@ class Ports(Protocol):
     def measure(self, *, span: dict[str, float], metric: str, entities: list[str],
                 lang: str = "zh") -> PortResult: ...
 
-    def read_text(self, *, span: dict[str, float], frames: int,
+    def read_text(self, *, span: dict[str, float], frames: list[int],
                   roi: dict[str, float] | None, lang: str = "zh") -> PortResult: ...
 
     def search_speech(self, *, span: dict[str, float], query: str, max_hits: int,
@@ -120,7 +120,7 @@ class NullPorts:
     def measure(self, *, span=None, metric="gap", entities=None, lang="zh") -> PortResult:  # noqa: ARG002
         return self._null("测量", "measure")
 
-    def read_text(self, *, span=None, frames=0, roi=None, lang="zh") -> PortResult:  # noqa: ARG002
+    def read_text(self, *, span=None, frames=None, roi=None, lang="zh") -> PortResult:  # noqa: ARG002
         return self._null("读字", "ocr")
 
     def search_speech(self, *, span=None, query="", max_hits=5, lang="zh") -> PortResult:  # noqa: ARG002

@@ -25,16 +25,16 @@ from .state import InvestigationState, budget_remaining
 MAX_TOKENS = 400
 
 _OPS_HELP: dict[str, str] = {
-    "catalog": 'args: {"span":{t_start,t_end}} —— 读全片目录（零 token）',
-    "skim": 'args: {"span":{...},"cue":{text,lang},"max_candidates":3} —— 找候选窗口（零 token）',
-    "scan": 'args: {"span":{...}} —— 粗看一段（可覆盖全片）',
-    "focus": 'args: {"span":{...},"fps":8} —— 高帧率细看短区间',
-    "revisit": 'args: {"span":{...},"note":"为什么再看"} —— 回到某段复核',
-    "ascend": 'args: {"from_span":{...},"parent_span":{...},"reason_code":"no_new_evidence"} —— 由细回粗',
-    "measure": 'args: {"span":{...},"metric":"gap","entities":["car"]} —— 确定性测量',
-    "track": 'args: {"span":{...},"entity_id":"e1","classes":["car"]} —— 实体轨迹',
-    "read_text": 'args: {"span":{...},"frames":1} —— 读画面文字',
-    "answer": 'args: {"decision":"finish"} —— 证据够了，收尾作答',
+    "catalog": 'args: {"span":{"t_start":0,"t_end":600}} —— 读全片目录（零 token）',
+    "skim": 'args: {"span":{"t_start":0,"t_end":600},"cue":{"text":"找黑色的包","lang":"zh"},"max_candidates":3} —— 找候选窗口（零 token）',
+    "scan": 'args: {"span":{"t_start":0,"t_end":600}} —— 粗看一段（可覆盖全片）',
+    "focus": 'args: {"span":{"t_start":10,"t_end":16},"fps":8,"roi":[x,y,w,h],"question":{"text":"他在做什么","lang":"zh"}} —— 高帧率细看短区间',
+    "revisit": 'args: {"span":{"t_start":10,"t_end":16},"note":{"text":"复核接触瞬间","lang":"zh"}} —— 回到某段复核',
+    "ascend": 'args: {"from_span":{"t_start":10,"t_end":16},"parent_span":{"t_start":0,"t_end":60},"reason_code":"insufficient"} —— 由细回粗',
+    "measure": 'args: {"span":{"t_start":10,"t_end":16},"metric":"gap","entities":["car"]} —— 确定性测量',
+    "track": 'args: {"span":{"t_start":0,"t_end":60},"entity_id":"ent_1","classes":["person"]} —— 实体轨迹',
+    "read_text": 'args: {"span":{"t_start":10,"t_end":16},"frames":[10,12,14]} —— 读画面文字（帧号数组）',
+    "answer": 'args: {"decision":"finish"} 或 {"decision":"request_extension","requested":{"tokens":50000,"wall_s":120,"cpu_s":30,"frames":100},"why_zh":"还需补看交接瞬间","why_en":"need the handover moment"} —— 证据够了收尾，或申请扩张',
 }
 
 

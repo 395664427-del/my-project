@@ -138,6 +138,24 @@ def build_describer(resolved: Any, *, lang: str = "zh", timeout_s: float = 90.0,
                            max_tokens=max_tokens)
 
 
+def _index_port(db: Any, settings: Any, *, tenant_id: str, user_id: str,
+                has_index: bool) -> Any:
+    """按真实索引状态注入检索端口（P0-2）。
+
+    没有索引时返回 ``None``，让 ``skim`` 明确说"未建索引"，而不是拿空候选
+    冒充"没有相关片段"（宪法 V）。适配器自身失败也只降级、不中断勘查。
+    """
+    if db is None or not has_index:
+        return None
+    try:
+        from ..reasoning.adapters import SegmentIndexAdapter
+
+        return SegmentIndexAdapter(
+            db, tenant_id=tenant_id, user_id=user_id, settings=settings)
+    except Exception:  # noqa: BLE001 - 索引端口不可用不应让勘查起不来
+        return None
+
+
 def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str,
              video: dict[str, Any], question: str, preset: str = "standard",
              lang: str = "zh", max_steps: int = 0,
@@ -189,8 +207,10 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     snaps = snapshot_mod.Snapshots()
     snaps.push(state)
     describer = build_describer(resolved, lang=lang)
+    index = _index_port(db, settings, tenant_id=tenant_id, user_id=user_id,
+                        has_index=has_index)
     ports = RealPorts(path=path, db=db, tenant_id=tenant_id, user_id=user_id,
-                      video_id=video_id, index=None, lang=lang,
+                      video_id=video_id, index=index, lang=lang,
                       describer=describer, question=question)
     projection_tokens = int(getattr(settings, "investigation_projection_max_tokens", 6000))
     views = [render_mod.render(state, max_tokens=projection_tokens)]
@@ -199,14 +219,14 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
 
     whole = {"t_start": 0.0, "t_end": math.floor(float(duration) * 1000.0) / 1000.0}
     planner = build_planner(resolved, lang=lang)
-    if planner is None:
-        plan = {**plan, "planner": "heuristic"}
+    plan = {**plan, "planner": "model" if planner is not None else "heuristic"}
 
     state, failure = _drive(state, ports, planner, question=question, lang=lang,
                             projected=projection_tokens, views=views, max_steps=max_steps,
                             whole=whole, snaps=snaps)
     if failure:
         raise RuntimeError(f"invariant_or_rollback_failed:{failure}")
+    plan = {**plan, "index_port": "ready" if index is not None else "missing"}
     result = RunResult(state=state, views=views, plan=plan)
     result.answer = _finish(state, lang=lang, plan=plan,
                             synthesis=_synthesize(resolved, state, question=question,
@@ -273,6 +293,11 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
                 focus_goal=str((target or {}).get("question_zh") or ""))
             if action is None:
                 action = _heuristic_action(state, whole, state.duration_s)
+                # P0-5：模型没给出动作是"可归因的降级"，不是"什么都没发生"。
+                state = state.add_step(
+                    phase="check", op="planner", decision="fallback",
+                    why={"text": "模型 planner 未给出动作，退回脚本策略",
+                         "lang": "en" if str(lang).startswith("en") else "zh"})
         else:
             action = _heuristic_action(state, whole, state.duration_s)
         if action is None:
@@ -293,6 +318,12 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
                 break
             continue
         executed = execute_mod.execute(decision.action, state, ports)
+        # P0-8：修订必须绑定**本次**动作的观察；失败/非解释性观察不得借用旧视觉内容。
+        this_obs = executed.observation
+        revise_observation = ""
+        if not this_obs.get("degraded"):
+            revise_observation = str(
+                ((this_obs.get("payload") or {}).get("fields") or {}).get("summary_zh") or "")
         state = execute_mod.merge_observation(state, executed, decision.action)
         if state.status == "created":
             state = state.start(first_op=str(decision.action.get("op") or "catalog"),
@@ -303,7 +334,8 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
         views.append(render_mod.render(state, max_tokens=projected))
         # 动态工作流的第二步：每看到一段就复核子目标，允许加/减/关
         if planner is not None and target is not None:
-            state = _revise(state, planner, target, lang=lang)
+            state = _revise(state, planner, target, lang=lang,
+                            observation=revise_observation)
         # 只有真的拆出了子目标时，'子目标全关'才算收尾理由；
         # 没拆出计划时不能因为 _open_goal 为空就停（会把循环退化成一步）。
         if _should_stop(state) or (planned and not _open_goal(state)):
@@ -319,14 +351,15 @@ def _open_goal(state: InvestigationState) -> dict[str, Any] | None:
 
 
 def _revise(state: InvestigationState, planner: Any, target: dict[str, Any],
-            *, lang: str = "zh") -> InvestigationState:
-    """把"这个子目标完了没 / 要不要加一个"的结论写回状态。失败即跳过。"""
-    seen = _interpreted(state)
-    latest = (str(((seen[-1].get("payload") or {}).get("fields") or {}).get("summary_zh") or "")
-              if seen else "")
+            *, lang: str = "zh", observation: str = "") -> InvestigationState:
+    """把"这个子目标完了没 / 要不要加一个"的结论写回状态。失败即跳过。
+
+    ``observation`` 必须由调用方传入**刚执行动作**的观察摘要；空字符串表示
+    本次动作没有产生可用观察（失败/非解释性），此时不得回退到历史观察（P0-8）。
+    """
     goal = str(target.get("question_zh") or "")
     subs = [str(q.get("question_zh") or "") for q in (state.raw.get("open_questions") or [])]
-    rev = planner.revise(current=goal, observation=latest, subgoals=subs)
+    rev = planner.revise(current=goal, observation=observation, subgoals=subs)
     if not isinstance(rev, dict):
         return state
     goals = [dict(q) for q in (state.raw.get("open_questions") or [])]
@@ -494,8 +527,18 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             confidence="low"))
     if not claims:
         raise RuntimeError("no_observations")
-    limits_zh.append("本次为脚本策略 + 真实取样；不是全片结论")
-    limits_en.append("scripted policy with real sampling; not a whole-video conclusion")
+    if str(plan.get("planner") or "heuristic") == "model":
+        limits_zh.append("本次由模型 planner 决策 + 真实取样；不是全片结论")
+        limits_en.append("model-planned with real sampling; not a whole-video conclusion")
+    else:
+        limits_zh.append("本次为脚本策略 + 真实取样（模型 planner 未启用）；不是全片结论")
+        limits_en.append("scripted policy with real sampling (model planner off); "
+                         "not a whole-video conclusion")
+    if any(str(step.get("decision") or "") == "fallback"
+           and str(step.get("op") or "") == "planner" for step in state.steps):
+        limits_zh.append("有步骤因模型未给出动作而退回脚本策略（已在轨迹留痕）")
+        limits_en.append("some steps fell back to the scripted policy because the model "
+                         "returned no action (traced)")
     if plan.get("mode") == "direct":
         limits_zh.append(plan.get("reason_zh") or "")
         limits_en.append(plan.get("reason_en") or "")

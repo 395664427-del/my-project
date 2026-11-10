@@ -88,7 +88,7 @@ class RealPorts:
                           "the measurement port has no single implementation yet "
                           "(two exist in the repo and must be reconciled first)")
 
-    def read_text(self, *, span: dict[str, float], frames: int = 1,
+    def read_text(self, *, span: dict[str, float], frames: list[int] | None = None,
                   roi: dict[str, float] | None = None, lang: str = "zh") -> PortResult:
         return self._todo("read_text", "OCR 未接到勘查循环（既有 read_frame_text 需模型档案）",
                           "OCR is not wired into the loop yet (it needs a vision profile)",

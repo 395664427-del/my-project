@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import schema as contract
+from .normalize import normalize_args
 from .ports import PortResult, Ports, elapsed_ms
 from .state import InvestigationState, budget_remaining
 
@@ -63,7 +64,8 @@ def normalize_action(action: dict[str, Any]) -> dict[str, Any]:
 
 
 def _span(args: dict[str, Any], state: InvestigationState) -> dict[str, float]:
-    span = args.get("span") or {}
+    # ascend 的形状是 from_span/parent_span；其它原语是 span（P0-1）。
+    span = args.get("span") or args.get("from_span") or {}
     t0 = float(span.get("t_start", 0.0) or 0.0)
     t1 = float(span.get("t_end", state.duration_s) or state.duration_s)
     scope = state.raw.get("scope") or {}
@@ -101,7 +103,7 @@ def _call(ports: Ports, op: str, args: dict[str, Any], span: dict[str, float],
             return ports.measure(span=span, metric=str(args.get("metric") or "gap"),
                                  entities=list(args.get("entities") or []), lang=lang)
         if op == "read_text":
-            return ports.read_text(span=span, frames=int(args.get("frames") or 1),
+            return ports.read_text(span=span, frames=list(args.get("frames") or []),
                                    roi=args.get("roi"), lang=lang)
         if op == "search_speech":
             return ports.search_speech(span=span, query=str(args.get("query") or ""),
@@ -112,7 +114,8 @@ def _call(ports: Ports, op: str, args: dict[str, Any], span: dict[str, float],
                                      args.get("previous_observation_id") or ""), lang=lang)
         if op == "ascend":
             parent = args.get("parent_span") or span
-            return ports.ascend(from_span=span,
+            from_span = args.get("from_span") or span
+            return ports.ascend(from_span=from_span,
                                 parent_span={"t_start": float(parent.get("t_start", 0.0)),
                                              "t_end": float(parent.get("t_end", state.duration_s))},
                                 reason_code=str(args.get("reason_code") or "no_new_evidence"),
@@ -188,9 +191,11 @@ def build_observation(*, state: InvestigationState, action: dict[str, Any],
 def execute(action: dict[str, Any], state: InvestigationState, ports: Ports) -> Executed:
     """执行一个已通过契约的动作。**不修改传入状态**，返回观察与成本。"""
     lang = str((state.raw.get("question") or {}).get("lang") or "zh")
-    args = dict(action.get("args") or {})
+    op = str(action.get("op") or "")
+    # 轨迹里保留 schema 形态；只有真正下发端口时转成端口形态（P0-1）。
+    args = normalize_args(op, action.get("args") or {})
     span = _span(args, state)
-    result = _call(ports, str(action.get("op") or ""), args, span, state, lang)
+    result = _call(ports, op, args, span, state, lang)
     if not result.cost:
         result.cost = {"tokens": 0, "wall_ms": float(getattr(_call, "last_ms", 0.0) or 0.0),
                        "cpu_s": 0.0, "frames": int(result.frames or 0)}
