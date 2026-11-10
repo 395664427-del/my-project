@@ -17,6 +17,19 @@ from .. import eyes
 from ..loop.ports import PortResult
 
 
+def _coverage_delta(kind: str, span: dict[str, float], count: int,
+                    fps: float | None) -> dict[str, list[dict[str, Any]]]:
+    """scan=抽样（带密度），focus=细看；绝不把抽样写成"已看"（P0-3）。"""
+    t0 = float(span.get("t_start") or 0.0)
+    t1 = float(span.get("t_end") or 0.0)
+    rate = round(float(fps or 0.0), 6)
+    if kind == "scan":
+        return {"sampled": [{"t_start": t0, "t_end": t1,
+                             "density": {"count": max(1, int(count or 1)), "fps": rate}}]}
+    return {"inspected": [{"t_start": t0, "t_end": t1, "precision": "fine",
+                           **({"fps": rate} if rate else {})}]}
+
+
 def sample(path: str | Path, *, kind: str, span: dict[str, float], frames: int,
            fps: float, lang: str = "zh", roi: dict[str, float] | None = None,
            describer: Any = None, question: str = "") -> PortResult:
@@ -74,11 +87,8 @@ def sample(path: str | Path, *, kind: str, span: dict[str, float], frames: int,
                     "bilingual": bool(reading.text_en)},
             cost={"tokens": reading.input_tokens + reading.output_tokens,
                   "wall_ms": 0.0, "cpu_s": 0.0, "frames": count},
-            coverage_delta={"inspected": [{"t_start": float(span.get("t_start") or 0.0),
-                                           "t_end": float(span.get("t_end") or 0.0),
-                                           "precision": "coarse" if kind == "scan" else "fine",
-                                           **({"fps": float(evidence.meta.get("fps") or 0.0)}
-                                              if evidence.meta.get("fps") else {})}]},
+            coverage_delta=_coverage_delta(
+                kind, span, count, evidence.meta.get("fps")),
         )
 
     summary = (
@@ -94,11 +104,7 @@ def sample(path: str | Path, *, kind: str, span: dict[str, float], frames: int,
                 "timestamps": [round(float(t), 3) for t in stamps[:24]],
                 "interpreted": False, "tool": evidence.tool},
         cost={"tokens": 0, "wall_ms": 0.0, "cpu_s": 0.0, "frames": count},
-        coverage_delta={"inspected": [{"t_start": float(span.get("t_start") or 0.0),
-                                       "t_end": float(span.get("t_end") or 0.0),
-                                       "precision": "coarse" if kind == "scan" else "fine",
-                                       **({"fps": float(evidence.meta.get("fps") or 0.0)}
-                                          if evidence.meta.get("fps") else {})}]},
+        coverage_delta=_coverage_delta(kind, span, count, evidence.meta.get("fps")),
     )
 
 

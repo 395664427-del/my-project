@@ -41,7 +41,7 @@ def _state(duration: float) -> InvestigationState:
         first_op="catalog", coverage_ratio=1.0)
 
 
-def test_scan_samples_real_frames_and_marks_inspected(tmp_path: Path) -> None:
+def test_scan_samples_real_frames_and_marks_sampled(tmp_path: Path) -> None:
     path = _video(tmp_path)
     state = _state(4.0)
     ports = RealPorts(path=path)
@@ -55,7 +55,9 @@ def test_scan_samples_real_frames_and_marks_inspected(tmp_path: Path) -> None:
     assert obs["payload"]["fields"]["interpreted"] is False
     assert "未做语义解读" in obs["payload"]["summary"]["text"]
     merged = execute_mod.merge_observation(state, executed, action)
-    assert merged.coverage["inspected"], merged.coverage
+    assert not merged.coverage["inspected"], merged.coverage
+    assert merged.coverage["sampled"], merged.coverage
+    assert merged.coverage["sampled"][0]["density"]["count"] >= 2
 
 
 def test_focus_honours_requested_frame_count(tmp_path: Path) -> None:
@@ -129,7 +131,8 @@ def test_decide_accepts_scan_on_whole_video(tmp_path: Path) -> None:
     assert decision.accepted, decision.detail_zh
     executed = execute_mod.execute(decision.action, decision.state, RealPorts(path=path))
     merged = execute_mod.merge_observation(decision.state, executed, decision.action)
-    assert merged.coverage["inspected"], merged.coverage
+    assert not merged.coverage["inspected"], merged.coverage
+    assert merged.coverage["sampled"], merged.coverage
     span = executed.observation["span"]
     assert span["t_end"] == pytest.approx(20.0)
 

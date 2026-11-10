@@ -143,6 +143,8 @@ def build_observation(*, state: InvestigationState, action: dict[str, Any],
     lang = "en" if str(lang).startswith("en") else "zh"
     delta = {
         "inspected": list((result.coverage_delta or {}).get("inspected") or []),
+        "measured": list((result.coverage_delta or {}).get("measured") or []),
+        "sampled": list((result.coverage_delta or {}).get("sampled") or []),
         "indexed": list((result.coverage_delta or {}).get("indexed") or []),
         "failed": list((result.coverage_delta or {}).get("failed") or []),
     }

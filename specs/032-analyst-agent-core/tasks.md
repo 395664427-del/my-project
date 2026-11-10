@@ -92,7 +92,7 @@
 - [X] T038 [P] [US1] `focus` 原语：接受 fps 或帧数，成本按「时长 × fps」表达在 `src/panoptes/agent/tools/focus.py`（FR-020）
 - [X] T039 [US1] 原语注册表：12 值封闭枚举、角色 → 可用子集、未注册原语返回 `tool_not_allowed` 在 `src/panoptes/agent/tools/registry.py`（FR-016）
 - [X] T040 [US1] `answer` 原语与证据闸门：证据为空拒绝、`gaps` 由覆盖导出、三态校验在 `src/panoptes/agent/tools/answer.py`（FR-028/029/039）
-- [ ] T041 [US1] 覆盖四分区与平账更新（`inspected`/`indexed`/`unknown`/`failed`，每次 merge 后恒等）在 `src/panoptes/agent/loop/coverage.py`（FR-038/039/040）
+- [X] T041 [US1] 覆盖**六分区**与平账更新（`inspected`/`measured`/`sampled`/`indexed`/`failed`/`unknown`，每次 merge 后恒等）在 `src/panoptes/agent/loop/coverage.py`（FR-038/039/040；六分区见 `revisions/2026-11-10-coverage-six-partitions.md`）
 - [X] T042 [US1] 勘查受理与估算端点 `POST /api/investigations`、`POST /api/investigations/estimate` 在 `src/panoptes/platform/investigations_api.py`（api.md §1/§2）
 - [X] T043 [US1] 状态快照与取答案端点 `GET /api/investigations/{id}`、`GET /{id}/answer` 在 `src/panoptes/platform/investigations_api.py`（api.md §3/§5）
 - [ ] T044 [US1] 路由接入：`core.handle_turn` 的开放问题分支改走 `loop`（保留 `reason_code=agent_explore`）在 `src/panoptes/agent/core.py` — **未做**：会动 A0–A4 现有分支，风险大于本轮收益；当前产品入口是 `/api/investigations`

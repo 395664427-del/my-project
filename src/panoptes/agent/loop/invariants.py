@@ -47,6 +47,13 @@ def check_coverage(state: InvestigationState) -> list[dict[str, str]]:
             path="coverage"))
     # 必须先合并再比较：`inspected` 里同一段可能被多个原语覆盖多次，
     # 原始求和会把"看过两遍"算成"看过两段"，误报成重复计数。
+    parts = coverage_mod.partition(cov)
+    if abs(sum(parts.values()) - duration) > EPS:
+        issues.append(_violation(
+            "I1_coverage_six_partitions",
+            zh=f"六分区之和 {sum(parts.values()):.3f}s ≠ 时长 {duration:.3f}s",
+            en=f"six coverage lanes sum to {sum(parts.values()):.3f}s, duration {duration:.3f}s",
+            path="coverage"))
     inspected = coverage_mod._lane_seconds(cov, "inspected", duration)
     if accounted + EPS < inspected:
         issues.append(_violation(

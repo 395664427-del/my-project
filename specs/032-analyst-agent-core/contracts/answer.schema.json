@@ -1244,6 +1244,58 @@
             }
           }
         },
+        "measured": {
+          "type": "array",
+          "description": "已测量：有有效测量值（数值 + 方法 + 有效性）",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "metric", "method", "validity"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "metric": { "type": "string", "minLength": 1 },
+              "method": { "type": "string", "minLength": 1 },
+              "validity": { "enum": ["valid", "invalid", "unknown"] }
+            }
+          }
+        },
+        "sampled": {
+          "type": "array",
+          "description": "抽样：看了少量帧，必须带密度；不得当作已细看",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "density"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "density": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["count", "fps"],
+                "properties": {
+                  "count": { "type": "integer", "minimum": 1 },
+                  "fps": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "failed_history": {
+          "type": "array",
+          "description": "追加式失败历史：成功重试可恢复资格，但不得删除失败记录",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "reason_code"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "reason_code": { "enum": ["timeout", "unavailable", "model_error", "tool_denied", "too_large", "budget_exhausted", "index_stale"] }
+            }
+          }
+        },
         "failed": {
           "type": "array",
           "items": {

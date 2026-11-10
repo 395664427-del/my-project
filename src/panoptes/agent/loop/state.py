@@ -299,6 +299,8 @@ class InvestigationState(Mapping[str, Any]):
         # 避免每个调用点各写一份默认值。
         normalized_delta = {
             "inspected": list((delta or {}).get("inspected") or []),
+            "measured": list((delta or {}).get("measured") or []),
+            "sampled": list((delta or {}).get("sampled") or []),
             "indexed": list((delta or {}).get("indexed") or []),
             "failed": list((delta or {}).get("failed") or []),
         }

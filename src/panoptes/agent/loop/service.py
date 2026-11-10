@@ -409,7 +409,7 @@ def _should_stop(state: InvestigationState) -> bool:
     from . import coverage as coverage_mod
 
     seen = _interpreted(state)
-    if seen and coverage_mod.is_full(state.coverage) and _has_fine(state):
+    if seen and _has_fine(state):
         return True
     merges = [s for s in state.steps if s.get("phase") == "merge"]
     if len(merges) >= 3:

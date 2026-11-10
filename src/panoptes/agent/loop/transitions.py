@@ -205,7 +205,7 @@ def check(state: InvestigationState) -> dict[str, Any]:
         return {"verdict": "insufficient", "missing": open_subs, "conflicts": [], "premise": ""}
 
     if not state.findings:
-        if coverage_mod.is_full(state.coverage):
+        if coverage_mod.is_negative_ready(state.coverage):
             # 看全了也确实没有可下的结论：这是合法的"未发现异常"路径，
             # 但由 `answer` 的 kind=no_anomaly 承担准入条件。
             return {"verdict": "sufficient", "missing": [], "conflicts": [], "premise": ""}
@@ -273,7 +273,7 @@ def answer(state: InvestigationState, *, claims: list[dict[str, Any]] | None = N
     for claim in claims:
         if not claim.get("evidence"):
             raise ValueError("evidence_required: claim without evidence pointer")
-        if claim.get("kind") == "no_anomaly" and not coverage_mod.is_full(cov):
+        if claim.get("kind") == "no_anomaly" and not coverage_mod.is_negative_ready(cov):
             raise ValueError("no_anomaly_requires_full_coverage")
 
     if not claims and decision == "finish":

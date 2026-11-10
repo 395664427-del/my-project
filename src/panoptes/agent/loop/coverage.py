@@ -1,16 +1,24 @@
-"""覆盖四分区（032 · T041 提前落地，供内核与不变量共用）。
+"""覆盖六分区（032 · T041；033 §判据 D8/FI-023；P0-3）。
 
-时间轴被切成四个互斥集合：
+时间轴被切成六个互斥集合：
 
 | 区 | 含义 | 能支撑什么结论 |
 |---|---|---|
-| `inspected` | 真的看过画面（附精度 coarse/fine/frame） | 可以下观察级结论 |
-| `indexed` | 只读过目录/字幕，没看画面 | 只能说"索引显示…"，不能说"我看到…" |
-| `unknown` | 什么都没做 | **不能有任何结论** |
+| `inspected` | 真的逐帧看过画面（precision=coarse/fine/frame） | 观察级结论 |
+| `measured` | 有**有效**测量值（数值+方法+有效性） | 定量结论（接触/间隙/停留） |
+| `sampled` | 稀疏抽样（必须带密度 count/fps） | 只能说"抽样未发现"，不能说"没有" |
+| `indexed` | 只读过目录/字幕/检索，没看画面 | 只能说"索引显示…" |
 | `failed` | 试过，工具失败/超时 | **不能当"没有"**（宪法 V） |
+| `unknown` | 什么都没做（由其余五区补集导出） | **不能有任何结论** |
 
-不变量：四者之和恒等于时长（`accounted_s + unknown == duration_s`）。
-这条恒等式就是"诚实"的形式化——答案里的 `gaps` 必须等于 `unknown ∪ failed`。
+两条不变量：
+
+1. **平账**：五区 + unknown 的并集 = `[0, duration]`，且两两不相交；
+2. **失败不朽**：成功重试可以把 `failed` 投影掉，但 `failed_history` 只增不减，
+   审计时仍能看到"这段曾经失败过"。
+
+优先级（同一段被多次覆盖时保留最高档）：
+`inspected > measured > sampled > indexed > failed`。
 """
 
 from __future__ import annotations
@@ -19,8 +27,20 @@ from typing import Any, Iterable
 
 Span = tuple[float, float]
 
-#: 浮点比较容差（秒）。取 1e-6 是因为时间戳保留三位小数。
+#: 浮点比较容差（秒）。时间戳保留三位小数。
 EPS = 1e-6
+
+#: 五个可写分区（unknown 是导出量，不可直接写）。
+LANES: tuple[str, ...] = ("inspected", "measured", "sampled", "indexed", "failed")
+
+#: 每个分区保留的条目字段（其余字段丢弃，避免把任意 payload 带进账本）。
+_LANE_FIELDS: dict[str, tuple[str, ...]] = {
+    "inspected": ("precision", "fps"),
+    "measured": ("metric", "method", "validity"),
+    "sampled": ("density", "tool"),
+    "indexed": ("source",),
+    "failed": ("reason_code",),
+}
 
 
 def _clip(spans: Iterable[Span], duration: float) -> list[Span]:
@@ -49,12 +69,7 @@ def total_seconds(spans: Iterable[Span]) -> float:
 
 
 def subtract(spans: Iterable[Span], remove: Iterable[Span], duration: float) -> list[Span]:
-    """`spans - remove`，按区间切分。
-
-    为什么需要它：同一段可能先"取证失败"、后"真的看到了"。如果失败记录一直留着，
-    答案会把已经看过的区间又报成缺口——那是比"漏报"更难解释的自相矛盾。
-    视觉证据优先于失败记录。
-    """
+    """`spans - remove`，按区间切分。"""
     keep = normalize(spans, duration)
     cut = normalize(remove, duration)
     out: list[Span] = []
@@ -94,9 +109,12 @@ def empty(duration: float) -> dict[str, Any]:
         "duration_s": d,
         "accounted_s": 0.0,
         "inspected": [],
+        "measured": [],
+        "sampled": [],
         "indexed": [],
         "unknown": [{"t_start": 0.0, "t_end": d}] if d > EPS else [],
         "failed": [],
+        "failed_history": [],
     }
 
 
@@ -108,94 +126,143 @@ def _bucket_spans(cov: dict[str, Any], key: str) -> list[Span]:
     return out
 
 
-def _rebuild(entries: list[dict[str, Any]], spans: list[Span], key: str,
-             default: str) -> list[dict[str, Any]]:
-    """按切分后的区间重建条目，尽量沿用原条目的分类字段（source / reason_code）。"""
+def _normalize_entry(lane: str, item: dict[str, Any], duration: float) -> dict[str, Any] | None:
+    t0 = max(0.0, float(item.get("t_start", 0.0)))
+    t1 = min(duration, float(item.get("t_end", 0.0)))
+    if t1 - t0 <= EPS:
+        return None
+    entry: dict[str, Any] = {"t_start": round(t0, 6), "t_end": round(t1, 6)}
+    for field in _LANE_FIELDS.get(lane, ()):
+        if field not in item:
+            continue
+        value = item[field]
+        if field == "density":
+            try:
+                count = int((value or {}).get("count") or 0)
+                fps = float((value or {}).get("fps") or 0.0)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if count > 0:
+                entry["density"] = {"count": count, "fps": round(max(0.0, fps), 6)}
+        elif field == "fps":
+            try:
+                entry["fps"] = float(value)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+        elif field == "precision":
+            precision = str(value or "coarse")
+            entry["precision"] = precision if precision in ("coarse", "fine", "frame") else "coarse"
+        else:
+            entry[field] = str(value)
+    # 分区必填字段的兜底（schema 要求 required；缺了会让契约测试失败）。
+    if lane == "inspected" and "precision" not in entry:
+        entry["precision"] = "coarse"
+    if lane == "measured":
+        entry.setdefault("metric", "gap")
+        entry.setdefault("method", "unknown")
+        entry.setdefault("validity", "unknown")
+    if lane == "sampled" and "density" not in entry:
+        entry["density"] = {"count": 1, "fps": 0.0}
+    if lane == "indexed":
+        entry.setdefault("source", "catalog")
+    if lane == "failed":
+        entry.setdefault("reason_code", "unavailable")
+    return entry
+
+
+def _rebuild_lane(entries: list[dict[str, Any]], spans: list[Span], lane: str) -> list[dict[str, Any]]:
+    """按切分后的区间重建条目，尽量沿用原条目的分区字段。"""
     out: list[dict[str, Any]] = []
     for t0, t1 in spans:
-        value = default
+        item: dict[str, Any] = {"t_start": round(t0, 6), "t_end": round(t1, 6)}
         for entry in entries:
             e0, e1 = float(entry.get("t_start", 0.0)), float(entry.get("t_end", 0.0))
             if e1 > t0 + EPS and e0 < t1 - EPS:
-                value = str(entry.get(key) or default)
+                for field in _LANE_FIELDS.get(lane, ()):
+                    if field in entry:
+                        item[field] = entry[field]
                 break
-        item = {"t_start": round(t0, 6), "t_end": round(t1, 6)}
-        item[key] = value
+        # 兜底同 `_normalize_entry`
+        if lane == "inspected" and "precision" not in item:
+            item["precision"] = "coarse"
+        if lane == "measured":
+            item.setdefault("metric", "gap")
+            item.setdefault("method", "unknown")
+            item.setdefault("validity", "unknown")
+        if lane == "sampled" and "density" not in item:
+            item["density"] = {"count": 1, "fps": 0.0}
+        if lane == "indexed":
+            item.setdefault("source", "catalog")
+        if lane == "failed":
+            item.setdefault("reason_code", "unavailable")
         out.append(item)
     return out
 
 
 def merge(cov: dict[str, Any], delta: dict[str, Any] | None) -> dict[str, Any]:
-    """把一步的 `coverage_delta` 并入覆盖。返回新对象（不就地修改）。
-
-    `delta` 形如 `{"inspected": [{t_start,t_end,precision,fps?}], "indexed": [...],
-    "failed": [...]}`；缺省键视为不变。
-    """
+    """把一步的 `coverage_delta` 并入覆盖。返回新对象（不就地修改）。"""
     delta = delta or {}
     duration = float(cov.get("duration_s") or 0.0)
     lanes: dict[str, list[dict[str, Any]]] = {
-        "inspected": list(cov.get("inspected") or []),
-        "indexed": list(cov.get("indexed") or []),
-        "failed": list(cov.get("failed") or []),
+        lane: list(cov.get(lane) or []) for lane in LANES
     }
-    for key in lanes:
-        for item in delta.get(key) or []:
+    history: list[dict[str, Any]] = list(cov.get("failed_history") or [])
+    for lane in LANES:
+        for item in delta.get(lane) or []:
             if not isinstance(item, dict):
                 continue
-            t0 = max(0.0, float(item.get("t_start", 0.0)))
-            t1 = min(duration, float(item.get("t_end", 0.0)))
-            if t1 - t0 <= EPS:
+            entry = _normalize_entry(lane, item, duration)
+            if entry is None:
                 continue
-            entry = {"t_start": round(t0, 6), "t_end": round(t1, 6)}
-            if key == "inspected":
-                entry["precision"] = str(item.get("precision") or "coarse")
-                if item.get("fps") is not None:
-                    entry["fps"] = float(item["fps"])
-            elif key == "indexed":
-                entry["source"] = str(item.get("source") or "catalog")
-            else:
-                entry["reason_code"] = str(item.get("reason_code") or "unavailable")
-            lanes[key].append(entry)
+            lanes[lane].append(entry)
+            if lane == "failed":
+                history.append(dict(entry))
 
-    # 细看优先：同一段既 inspected 又 indexed 时只保留 inspected（避免重复计数）。
-    inspected_spans = normalize(_bucket_spans({"inspected": lanes["inspected"]}, "inspected"), duration)
-    failed_spans = normalize(_bucket_spans({"failed": lanes["failed"]}, "failed"), duration)
-    indexed_spans = normalize(_bucket_spans({"indexed": lanes["indexed"]}, "indexed"), duration)
-    # 细看优先：同一段既"失败/仅索引"又"真的看过"时，以看过为准。
-    # 注意：**必须用切分后的区间重建条目**，否则原始条目被整体丢弃后，
-    # 剩下的部分既不进 failed 也不进 unknown，账本会静默少一段。
-    indexed_spans = subtract(indexed_spans, inspected_spans, duration)
-    failed_spans = subtract(failed_spans, inspected_spans, duration)
-    lanes["indexed"] = _rebuild(lanes["indexed"], indexed_spans, "source", "catalog")
-    lanes["failed"] = _rebuild(lanes["failed"], failed_spans, "reason_code", "unavailable")
-    covered = normalize([*inspected_spans, *indexed_spans, *failed_spans], duration)
-    unknown = complement(covered, duration)
+    # 优先级：inspected > measured > sampled > indexed > failed。
+    inspected = normalize(_bucket_spans({"inspected": lanes["inspected"]}, "inspected"), duration)
+    measured = subtract(
+        normalize(_bucket_spans({"measured": lanes["measured"]}, "measured"), duration),
+        inspected, duration)
+    sampled = subtract(
+        normalize(_bucket_spans({"sampled": lanes["sampled"]}, "sampled"), duration),
+        [*inspected, *measured], duration)
+    indexed = subtract(
+        normalize(_bucket_spans({"indexed": lanes["indexed"]}, "indexed"), duration),
+        [*inspected, *measured, *sampled], duration)
+    failed = subtract(
+        normalize(_bucket_spans({"failed": lanes["failed"]}, "failed"), duration),
+        [*inspected, *measured, *sampled, *indexed], duration)
+
+    lanes["inspected"] = _rebuild_lane(lanes["inspected"], inspected, "inspected")
+    lanes["measured"] = _rebuild_lane(lanes["measured"], measured, "measured")
+    lanes["sampled"] = _rebuild_lane(lanes["sampled"], sampled, "sampled")
+    lanes["indexed"] = _rebuild_lane(lanes["indexed"], indexed, "indexed")
+    lanes["failed"] = _rebuild_lane(lanes["failed"], failed, "failed")
+
+    unknown = complement(
+        [*inspected, *measured, *sampled, *indexed, *failed], duration)
     accounted = round(duration - total_seconds(unknown), 6)
     return {
         "duration_s": round(duration, 6),
         "accounted_s": accounted,
         "inspected": lanes["inspected"],
+        "measured": lanes["measured"],
+        "sampled": lanes["sampled"],
         "indexed": lanes["indexed"],
         "unknown": [{"t_start": round(a, 6), "t_end": round(b, 6)} for a, b in unknown],
         "failed": lanes["failed"],
+        "failed_history": history,
     }
 
 
 def gaps(cov: dict[str, Any]) -> list[dict[str, Any]]:
-    """答案里的 `gaps`：**未看 ∪ 取证失败**，按时间排序。
-
-    FR-039：这两类必须全部披露，不能只报"未看"而漏掉"失败"——后者更危险，
-    因为它看起来像"看过但没问题"。
-    """
+    """答案里的 `gaps`：**未看 ∪ 取证失败**，按时间排序。"""
     out: list[dict[str, Any]] = []
     for item in cov.get("unknown") or []:
         t0 = float(item.get("t_start", 0.0)) if isinstance(item, dict) else float(item[0])
         t1 = float(item.get("t_end", 0.0)) if isinstance(item, dict) else float(item[1])
         out.append({"t_start": round(t0, 3), "t_end": round(t1, 3),
                     "kind": "unknown", "reason_zh": "未看", "reason_en": "not watched"})
-    # 失败段可能被多个原语重复覆盖（同一窗口先 catalog 失败、再 skim 失败），
-    # 必须先合并再输出，否则答案里的"未覆盖秒数"会超过视频时长——那是最刺眼的
-    # 一类自相矛盾。
     duration = float(cov.get("duration_s") or 0.0)
     failed_spans: list[Span] = []
     reasons: dict[tuple[float, float], str] = {}
@@ -222,8 +289,23 @@ def gaps_total_seconds(cov: dict[str, Any]) -> float:
 
 
 def is_full(cov: dict[str, Any]) -> bool:
-    """`unknown` 与 `failed` 都为空 —— 只有这时才允许说"未发现异常"（FR-040）。"""
+    """分区平账（没有 unknown / failed）——不等于"可以否定"，见 `is_negative_ready`。"""
     return not (cov.get("unknown") or cov.get("failed"))
+
+
+def is_negative_ready(cov: dict[str, Any]) -> bool:
+    """**否定性结论（没有/未发现）的准入条件**（P0-3）。
+
+    只有全片都达到"已细看/已测量"，才允许说"没有"；只有索引或抽样时，
+    最多只能说"抽样未发现 / 索引未见"。
+    """
+    if not is_full(cov):
+        return False
+    duration = float(cov.get("duration_s") or 0.0)
+    for lane in ("sampled", "indexed"):
+        if _lane_seconds(cov, lane, duration) > EPS:
+            return False
+    return True
 
 
 def ratio(cov: dict[str, Any]) -> float:
@@ -233,37 +315,60 @@ def ratio(cov: dict[str, Any]) -> float:
     return round(min(1.0, float(cov.get("accounted_s") or 0.0) / duration), 6)
 
 
+def evidence_ratio(cov: dict[str, Any]) -> float:
+    """已细看 + 已测量的占比；用于"还能不能继续推进"的判断，不用于否定。"""
+    duration = float(cov.get("duration_s") or 0.0)
+    if duration <= EPS:
+        return 0.0
+    value = _lane_seconds(cov, "inspected", duration) + _lane_seconds(cov, "measured", duration)
+    return round(min(1.0, value / duration), 6)
+
+
 def _lane_seconds(cov: dict[str, Any], key: str, duration: float) -> float:
-    """分区时长必须**先合并再求和**，否则同一段被两个原语覆盖时会被重复计数。"""
+    """分区时长必须**先合并再求和**，否则同一段被多个原语覆盖时会被重复计数。"""
     return total_seconds(normalize(_bucket_spans(cov, key), duration))
+
+
+def partition(cov: dict[str, Any]) -> dict[str, float]:
+    """六分区秒数（含 unknown），用于属性测试与账本展示。"""
+    duration = float(cov.get("duration_s") or 0.0)
+    out = {lane: _lane_seconds(cov, lane, duration) for lane in LANES}
+    out["unknown"] = _lane_seconds(cov, "unknown", duration)
+    return out
 
 
 def describe(cov: dict[str, Any], lang: str = "zh") -> str:
     """一句话覆盖声明（进提示词与答案）。"""
     zh = lang != "en"
     duration = float(cov.get("duration_s") or 0.0)
-    unknown_s = _lane_seconds(cov, "unknown", duration)
+    s = partition(cov)
     if zh:
-        return (f"覆盖 {ratio(cov) * 100:.0f}%：细看 {_lane_seconds(cov, 'inspected', duration):.1f}s，"
-                f"仅索引 {_lane_seconds(cov, 'indexed', duration):.1f}s，"
-                f"未看 {unknown_s:.1f}s，失败 {_lane_seconds(cov, 'failed', duration):.1f}s")
-    return (f"coverage {ratio(cov) * 100:.0f}%: fine {_lane_seconds(cov, 'inspected', duration):.1f}s, "
-            f"indexed {_lane_seconds(cov, 'indexed', duration):.1f}s, "
-            f"unwatched {unknown_s:.1f}s, failed {_lane_seconds(cov, 'failed', duration):.1f}s")
+        return (f"覆盖 {ratio(cov) * 100:.0f}%：细看 {s['inspected']:.1f}s，"
+                f"测量 {s['measured']:.1f}s，抽样 {s['sampled']:.1f}s，"
+                f"仅索引 {s['indexed']:.1f}s，未看 {s['unknown']:.1f}s，"
+                f"失败 {s['failed']:.1f}s")
+    return (f"coverage {ratio(cov) * 100:.0f}%: fine {s['inspected']:.1f}s, "
+            f"measured {s['measured']:.1f}s, sampled {s['sampled']:.1f}s, "
+            f"indexed {s['indexed']:.1f}s, unwatched {s['unknown']:.1f}s, "
+            f"failed {s['failed']:.1f}s")
 
 
 __all__ = [
     "EPS",
+    "LANES",
     "complement",
     "describe",
+    "evidence_ratio",
     "_lane_seconds",
     "empty",
     "gaps",
     "gaps_total_seconds",
     "is_full",
+    "is_negative_ready",
     "merge",
     "normalize",
-    "subtract",
+    "partition",
     "ratio",
+    "subtract",
     "total_seconds",
 ]

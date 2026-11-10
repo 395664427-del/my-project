@@ -115,9 +115,7 @@ class RealPorts:
                     "parent": [float(parent_span.get("t_start") or 0.0),
                                float(parent_span.get("t_end") or 0.0)],
                     "reason_code": reason_code, "interpreted": False},
-            coverage_delta={"indexed": [{"t_start": float(parent_span.get("t_start") or 0.0),
-                                         "t_end": float(parent_span.get("t_end") or 0.0),
-                                         "source": "ascend"}]},
+            coverage_delta={},
         )
 
     def review(self, *, finding_id: str = "", evidence_ids: list[str] | None = None,
