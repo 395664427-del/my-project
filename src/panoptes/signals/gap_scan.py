@@ -31,6 +31,15 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+#: 本模块的**口径标识**（033 T035 / FR-014/015）。agent 层的窗口测量适配
+#: `agent/tools/measure.py` 直接引用这两个常量，不得另写字面量——否则改口径时
+#: 两处会再次漂移。`METHOD_OWNER` 是"谁是主子"的显式声明：其余几何实现
+#: （`perception/geometry.bbox_gap`、`p4_measure._box_gap`、`features`）只能作
+#: cross_check 参考值，不得被当成接触判据。
+#: # method-owner: gap_scan
+METHOD = "gap_scan.v1"
+METHOD_OWNER = "gap_scan"
+
 # 采样线数量与垂直展布（相对目标较小边长）
 _N_SAMPLE_ROWS = 5
 _ROW_SPREAD = 0.10
