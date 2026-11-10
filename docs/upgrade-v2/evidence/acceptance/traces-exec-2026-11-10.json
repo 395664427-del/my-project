@@ -1,0 +1,2022 @@
+{
+  "started_at": "2026-11-10T22:20:42+0800",
+  "steps": [
+    {
+      "tag": "a4-confirm",
+      "status_code": 202,
+      "payload": {
+        "plan": {
+          "plan_id": "plan_4012ba35c0e2661c",
+          "run_id": "run_8e49d6db9ef4d651",
+          "conversation_id": "c_7f10172e48a7150f",
+          "level": "A4",
+          "intent": "compare",
+          "goal": {
+            "zh": "建立多视频时间线并列出候选关联",
+            "en": "Build a multi-video timeline and candidate links"
+          },
+          "success_criteria": [
+            {
+              "zh": "每条结论都能点回证据",
+              "en": "Every conclusion resolves to evidence"
+            },
+            {
+              "zh": "失败/降级如实标注",
+              "en": "Failures/degradations are stated honestly"
+            }
+          ],
+          "scope": {
+            "video_ids": [
+              "v_e1e5e5eb40c13eca",
+              "v_12b77175b49fe537"
+            ],
+            "task_id": "",
+            "scope": "video",
+            "time_range": null,
+            "camera_id": "",
+            "site_id": "",
+            "targets": [],
+            "query": "这两段视频里分别有没有人进入危险区域？"
+          },
+          "steps": [
+            {
+              "id": "align",
+              "use": "timeline.align",
+              "needs": [],
+              "status": "pending",
+              "checkpoint": true,
+              "on_failure": "degrade"
+            },
+            {
+              "id": "search",
+              "use": "retrieval.search",
+              "needs": [
+                "align"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "stop"
+            },
+            {
+              "id": "analyze",
+              "use": "analysis.deep",
+              "needs": [
+                "search"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "stop"
+            },
+            {
+              "id": "link",
+              "use": "investigation.link",
+              "needs": [
+                "analyze"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "stop"
+            },
+            {
+              "id": "dossier",
+              "use": "dossier.compose",
+              "needs": [
+                "link"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "stop"
+            }
+          ],
+          "estimated_cost": {
+            "calls": 80,
+            "amount": 3.0,
+            "currency": "USD"
+          },
+          "estimated_duration_s": 900.0,
+          "data_boundary": {
+            "leaves_tenant": false,
+            "leaves_region": false,
+            "external_model_calls": true,
+            "notes": {
+              "zh": "证据帧/片段仅在本租户对象存储内；模型调用按已配置网关发送必要的文本/图像帧。",
+              "en": "Evidence frames/clips stay in tenant object storage; model calls send only necessary text/frames to the configured gateway."
+            }
+          },
+          "degradation_risks": [
+            {
+              "zh": "模型/测量可能因预算、超时或解析失败而降级；降级会写入报告局限。",
+              "en": "Model/measurement may degrade due to budget, timeout or parse failure; degradations are reported as limitations."
+            },
+            {
+              "zh": "事件结论只到“疑似/已确认”的证据门槛，不做责任认定。",
+              "en": "Event conclusions stop at the suspected/confirmed evidence threshold; no fault determination."
+            }
+          ],
+          "evidence_plan": {
+            "level": "A4",
+            "watched_frames": 0,
+            "searched_scope": null,
+            "recipe_id": "investigation.multi_video.v1"
+          },
+          "pack_id": "traffic",
+          "pack_version": "1.0.0",
+          "recipe_id": "investigation.multi_video.v1",
+          "recipe_version": "1.0.0",
+          "capability_gap": null,
+          "status": "completed",
+          "version": 1,
+          "confirm_required": true,
+          "created_at": "2026-11-10T22:19:42+08:00",
+          "updated_at": "2026-11-10T22:20:46+08:00",
+          "reasoning_budget": {
+            "enabled": true,
+            "question_type": "T6",
+            "rounds": 3,
+            "windows_per_round": 3,
+            "max_frames": 120,
+            "max_vision_calls": 12,
+            "max_input_tokens": 80000,
+            "wall_s": 300.0,
+            "estimated_calls": 80,
+            "estimated_cost_usd": 3.0
+          },
+          "confirmed_at": "2026-11-10T22:20:42+08:00"
+        },
+        "execution": {
+          "status": "completed",
+          "dossier": {
+            "dossier_id": "dos_d7a86b35fb27103e",
+            "level": "A4",
+            "timeline": [
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 0.0,
+                "t_end": 4.42,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 0.0,
+                "t_end": 4.42,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 1.5,
+                "t_end": 8.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 1.5,
+                "t_end": 8.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 7.92,
+                "t_end": 14.92,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 7.92,
+                "t_end": 14.92,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_004",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 10.5,
+                "t_end": 17.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_004",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 10.5,
+                "t_end": 17.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_005",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 11.5,
+                "t_end": 18.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_005",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 11.5,
+                "t_end": 18.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_006",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 12.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_006",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 12.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_007",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 13.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_007",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 13.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_008",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 14.14,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_008",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 14.14,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_009",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 15.75,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_009",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 15.75,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              }
+            ],
+            "candidate_links": [],
+            "coverage_gaps": [
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "reason": "no_camera_metadata",
+                "start_s": 0.0,
+                "end_s": 0.0,
+                "note": {
+                  "zh": "没有摄像头/点位元数据；不显示空白地图。",
+                  "en": "No camera/site metadata; no blank map is shown."
+                }
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "reason": "no_camera_metadata",
+                "start_s": 0.0,
+                "end_s": 0.0,
+                "note": {
+                  "zh": "没有摄像头/点位元数据；不显示空白地图。",
+                  "en": "No camera/site metadata; no blank map is shown."
+                }
+              }
+            ],
+            "unexplained_periods": [],
+            "evidence_coverage": {
+              "level": "A4",
+              "scope": {
+                "video_ids": [
+                  "v_12b77175b49fe537",
+                  "v_e1e5e5eb40c13eca"
+                ],
+                "time_range": null,
+                "query": "这两段视频里分别有没有人进入危险区域？"
+              },
+              "watched_frames": 0,
+              "observed_frames": [],
+              "observed_windows": [],
+              "searched_scope": {
+                "video_ids": [
+                  "v_12b77175b49fe537",
+                  "v_e1e5e5eb40c13eca"
+                ],
+                "time_range": null,
+                "query": "这两段视频里分别有没有人进入危险区域？"
+              },
+              "recipe": "",
+              "not_analyzed": [
+                "部分视频没有拍摄时间；时间线未做墙钟对齐。",
+                "没有检索到跨视频外观相似候选；这不等于不存在关联。",
+                "A4 迁移状态：外层 for-each 与三态合并已完成；单视频执行器仍为只读产物骨架，未接 run_once 真实执行。"
+              ],
+              "statement": {
+                "zh": "本次建立多视频时间线并做候选关联；不代表身份确认。",
+                "en": "This run built a multi-video timeline and candidate links; it is not an identity determination."
+              }
+            },
+            "limitations": [
+              "部分视频没有拍摄时间；时间线未做墙钟对齐。",
+              "没有检索到跨视频外观相似候选；这不等于不存在关联。",
+              "A4 迁移状态：外层 for-each 与三态合并已完成；单视频执行器仍为只读产物骨架，未接 run_once 真实执行。"
+            ],
+            "next_steps": [
+              {
+                "zh": "人工核对候选关联的原始片段。",
+                "en": "Manually verify candidate links against source clips."
+              },
+              {
+                "zh": "补齐覆盖缺口时段的视频或点位记录。",
+                "en": "Fill coverage gaps with missing video or site records."
+              }
+            ],
+            "report": {
+              "zh": "# 多视频调查简报\n> 只提供外观相似线索，不做身份确认或责任认定。\n- 视频数：2\n- 候选关联：0\n- 覆盖缺口：2",
+              "en": "# Multi-video investigation brief\n> Appearance-similarity leads only; no identity or fault determination.\n- Videos: 2\n- Candidate links: 0\n- Coverage gaps: 2"
+            },
+            "alignment": {
+              "status": "unknown",
+              "assumptions": [
+                {
+                  "video_id": "v_12b77175b49fe537",
+                  "timezone": "UTC",
+                  "capture_time": "",
+                  "alignment": "unknown",
+                  "note": {
+                    "zh": "没有拍摄时间，按视频内秒与上传顺序排列，未与其它视频做墙钟对齐",
+                    "en": "No capture time; ordered by in-video seconds and upload order, not wall-clock aligned"
+                  }
+                },
+                {
+                  "video_id": "v_e1e5e5eb40c13eca",
+                  "timezone": "UTC",
+                  "capture_time": "",
+                  "alignment": "unknown",
+                  "note": {
+                    "zh": "没有拍摄时间，按视频内秒与上传顺序排列，未与其它视频做墙钟对齐",
+                    "en": "No capture time; ordered by in-video seconds and upload order, not wall-clock aligned"
+                  }
+                }
+              ]
+            },
+            "search_status": "degraded",
+            "children": [
+              {
+                "video_id": "v_12b77175b49fe537",
+                "status": "completed",
+                "verifier_ref": "verifier:t_4595b265729b0b22:v_12b77175b49fe537",
+                "claims": 0,
+                "error_zh": "",
+                "error_en": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "status": "completed",
+                "verifier_ref": "verifier:t_4595b265729b0b22:v_e1e5e5eb40c13eca",
+                "claims": 0,
+                "error_zh": "",
+                "error_en": ""
+              }
+            ],
+            "merge": {
+              "overall_state": "insufficient_evidence",
+              "counts": {
+                "agree": 0,
+                "conflict": 0,
+                "insufficient_evidence": 0
+              },
+              "verdicts": [],
+              "claims": [],
+              "children": [
+                {
+                  "video_id": "v_12b77175b49fe537",
+                  "status": "completed",
+                  "verifier_ref": "verifier:t_4595b265729b0b22:v_12b77175b49fe537",
+                  "claims": 0,
+                  "error_zh": "",
+                  "error_en": ""
+                },
+                {
+                  "video_id": "v_e1e5e5eb40c13eca",
+                  "status": "completed",
+                  "verifier_ref": "verifier:t_4595b265729b0b22:v_e1e5e5eb40c13eca",
+                  "claims": 0,
+                  "error_zh": "",
+                  "error_en": ""
+                }
+              ],
+              "coverage": {
+                "duration_s": 61.873766,
+                "accounted_s": 0.0,
+                "inspected_s": 0.0,
+                "measured_s": 0.0,
+                "sampled_s": 0.0,
+                "indexed_s": 0.0,
+                "failed_s": 0.0,
+                "unwatched_s": 61.873766,
+                "balanced": true,
+                "videos": [
+                  {
+                    "video_id": "v_12b77175b49fe537",
+                    "status": "completed",
+                    "duration_s": 19.290433,
+                    "inspected_s": 0,
+                    "measured_s": 0,
+                    "sampled_s": 0,
+                    "indexed_s": 0,
+                    "failed_s": 0,
+                    "unwatched_s": 19.290433,
+                    "failure_reason_zh": "",
+                    "failure_reason_en": ""
+                  },
+                  {
+                    "video_id": "v_e1e5e5eb40c13eca",
+                    "status": "completed",
+                    "duration_s": 42.583333,
+                    "inspected_s": 0,
+                    "measured_s": 0,
+                    "sampled_s": 0,
+                    "indexed_s": 0,
+                    "failed_s": 0,
+                    "unwatched_s": 42.583333,
+                    "failure_reason_zh": "",
+                    "failure_reason_en": ""
+                  }
+                ],
+                "declarations_zh": [
+                  "覆盖按并集声明：总时长 61.87s；细看 0.00s；测量 0.00s；抽样 0.00s；仅索引 0.00s；失败 0.00s；未看 61.87s。",
+                  "不提供平均覆盖率——它会把某一段完全没看掩盖掉。"
+                ],
+                "declarations_en": [
+                  "coverage declared as a union: total 61.87s; inspected 0.00s; measured 0.00s; sampled 0.00s; indexed 0.00s; failed 0.00s; unwatched 61.87s.",
+                  "average coverage is deliberately not reported: it hides a video that was never watched."
+                ],
+                "notes_zh": [
+                  "失败与未看分开列：失败是「试过但没拿到」，未看是「根本没试」。",
+                  "取消的子勘查：已看部分保留，未看部分计入未看（不是失败）。",
+                  "未提交的视频按未看计入总时长。"
+                ],
+                "notes_en": [
+                  "failed and unwatched are listed separately: failed means tried without a usable result; unwatched means never attempted.",
+                  "cancelled children keep what was watched; the rest counts as unwatched, not failed.",
+                  "videos that were never submitted count as unwatched in the total duration."
+                ]
+              },
+              "cost": {
+                "children": {
+                  "v_12b77175b49fe537": {
+                    "tokens": null,
+                    "wall_ms": null,
+                    "cpu_s": null,
+                    "frames": null,
+                    "amount": null,
+                    "unknown_axes": [
+                      "tokens",
+                      "wall_ms",
+                      "cpu_s",
+                      "frames",
+                      "amount"
+                    ]
+                  },
+                  "v_e1e5e5eb40c13eca": {
+                    "tokens": null,
+                    "wall_ms": null,
+                    "cpu_s": null,
+                    "frames": null,
+                    "amount": null,
+                    "unknown_axes": [
+                      "tokens",
+                      "wall_ms",
+                      "cpu_s",
+                      "frames",
+                      "amount"
+                    ]
+                  }
+                },
+                "children_total": {
+                  "tokens": 0.0,
+                  "wall_ms": 0.0,
+                  "cpu_s": 0.0,
+                  "frames": 0.0,
+                  "amount": 0.0,
+                  "unknown_axes": [
+                    "amount",
+                    "cpu_s",
+                    "frames",
+                    "tokens",
+                    "wall_ms"
+                  ]
+                },
+                "merge": {
+                  "tokens": null,
+                  "wall_ms": null,
+                  "cpu_s": null,
+                  "frames": null,
+                  "amount": null,
+                  "unknown_axes": [
+                    "tokens",
+                    "wall_ms",
+                    "cpu_s",
+                    "frames",
+                    "amount"
+                  ]
+                },
+                "review": {
+                  "tokens": null,
+                  "wall_ms": null,
+                  "cpu_s": null,
+                  "frames": null,
+                  "amount": null,
+                  "unknown_axes": [
+                    "tokens",
+                    "wall_ms",
+                    "cpu_s",
+                    "frames",
+                    "amount"
+                  ]
+                },
+                "total": {
+                  "tokens": 0.0,
+                  "wall_ms": 0.0,
+                  "cpu_s": 0.0,
+                  "frames": 0.0,
+                  "amount": 0.0,
+                  "unknown_axes": [
+                    "amount",
+                    "cpu_s",
+                    "frames",
+                    "tokens",
+                    "wall_ms"
+                  ],
+                  "formula": "sum(children) + merge + review"
+                },
+                "fields_separate": true,
+                "note_zh": "父成本分列：子勘查合计 / 合并 / 复核；合计=三者之和，不把公共成本摊进子预算。",
+                "note_en": "parent cost is split into children total / merge / review; total is their sum and common cost is never folded into child budgets."
+              },
+              "declarations_zh": [
+                "合并三态：一致 0 项、冲突 0 项、证据不足 0 项（整体：证据不足）。",
+                "冲突并列保留，不投票、不平均；证据不足不得写成「都没有」。",
+                "覆盖按并集声明：总时长 61.87s；细看 0.00s；测量 0.00s；抽样 0.00s；仅索引 0.00s；失败 0.00s；未看 61.87s。",
+                "不提供平均覆盖率——它会把某一段完全没看掩盖掉。"
+              ],
+              "declarations_en": [
+                "merge tri-state: agree 0, conflict 0, insufficient_evidence 0 (overall: insufficient evidence).",
+                "conflicts are kept side by side with no voting or averaging; insufficient evidence is never written as 'neither'.",
+                "coverage declared as a union: total 61.87s; inspected 0.00s; measured 0.00s; sampled 0.00s; indexed 0.00s; failed 0.00s; unwatched 61.87s.",
+                "average coverage is deliberately not reported: it hides a video that was never watched."
+              ],
+              "notes_zh": [
+                "合并只排序与并列，不做「多数票」或「取平均」。",
+                "每条一致/冲突结论都带来源视频与时间点（引用可回查）。"
+              ],
+              "notes_en": [
+                "merging only orders and juxtaposes claims; no majority vote and no averaging.",
+                "every agreed/conflicting claim carries its source video and time point for citation."
+              ],
+              "merge_impl": "loop.multisource.merge_sources"
+            },
+            "migration": {
+              "status": "for_each_skeleton",
+              "execution_mode": "for_each_dossier_view",
+              "merge_impl": "loop.multisource.merge_sources",
+              "executor": "artifacts_only_skeleton",
+              "for_each_wired": true,
+              "merge_wired": true,
+              "real_executor_wired": false,
+              "children_submitted": 2,
+              "children_skipped": 0,
+              "done_zh": [
+                "外层 for-each：每个视频一条 ChildRun（独立账本/覆盖/claims/verifier_ref）",
+                "三态合并与覆盖并集由 multisource 提供（本文件不重实现）",
+                "dossier 只作输出格式，不再产生新判断"
+              ],
+              "pending_zh": [
+                "单视频执行器未接 loop.service.run_once 的真实模型执行（默认只读既有产物）",
+                "因此 execution_consistency 标注仍保留为 bypass_pending_migration",
+                "未接真实多机位素材/GT；多源 e2e 为合成输入"
+              ],
+              "done_en": [
+                "outer for-each: one ChildRun per video (independent ledger/coverage/claims/verifier_ref)",
+                "tri-state merge and coverage union come from multisource (not re-implemented here)",
+                "dossier is only an output format; it no longer produces new judgements"
+              ],
+              "pending_en": [
+                "per-video executor not yet wired to loop.service.run_once real model execution (default reads existing artifacts only)",
+                "therefore execution_consistency stays bypass_pending_migration",
+                "no real multi-camera material/GT; the multi-source e2e uses synthetic inputs"
+              ]
+            },
+            "execution_mode": "for_each_dossier_view",
+            "execution_consistency": "bypass_pending_migration",
+            "execution_consistency_note": {
+              "zh": "A4 已改为外层 for-each + 三态合并（dossier 仅作输出格式），但单视频执行体尚未接同一循环的 run_once 真实执行：执行口径仍不一致，迁移完成前保留此标注。",
+              "en": "A4 now runs as an outer for-each plus tri-state merge (dossier is output only), but the per-video executor is not yet wired to the same loop's run_once: the execution semantics still differ, so this migration label remains until that wiring is done."
+            },
+            "videos": [
+              {
+                "video_id": "v_12b77175b49fe537",
+                "name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "duration_s": 19.290433333333333,
+                "camera_id": "",
+                "site_id": "",
+                "capture_time": "",
+                "submitted": true
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "name": "jilin_tonghua_rear_end.mp4",
+                "duration_s": 42.583333333333336,
+                "camera_id": "",
+                "site_id": "",
+                "capture_time": "",
+                "submitted": true
+              }
+            ]
+          },
+          "timeline": {
+            "timezone": "UTC",
+            "alignment": "unknown",
+            "assumptions": [
+              {
+                "video_id": "v_12b77175b49fe537",
+                "timezone": "UTC",
+                "capture_time": "",
+                "alignment": "unknown",
+                "note": {
+                  "zh": "没有拍摄时间，按视频内秒与上传顺序排列，未与其它视频做墙钟对齐",
+                  "en": "No capture time; ordered by in-video seconds and upload order, not wall-clock aligned"
+                }
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "timezone": "UTC",
+                "capture_time": "",
+                "alignment": "unknown",
+                "note": {
+                  "zh": "没有拍摄时间，按视频内秒与上传顺序排列，未与其它视频做墙钟对齐",
+                  "en": "No capture time; ordered by in-video seconds and upload order, not wall-clock aligned"
+                }
+              }
+            ],
+            "entries": [
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 0.0,
+                "t_end": 4.42,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 0.0,
+                "t_end": 4.42,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 1.5,
+                "t_end": 8.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 1.5,
+                "t_end": 8.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 7.92,
+                "t_end": 14.92,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 7.92,
+                "t_end": 14.92,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_004",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 10.5,
+                "t_end": 17.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_004",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 10.5,
+                "t_end": 17.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_005",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 11.5,
+                "t_end": 18.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_005",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 11.5,
+                "t_end": 18.5,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_006",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 12.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_006",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 12.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_007",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 13.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_007",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 13.5,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_008",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 14.14,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_008",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 14.14,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_009",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 15.75,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_12b77175b49fe537",
+                "video_name": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+                "event_id": "evt_009",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 15.75,
+                "t_end": 19.29,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_001",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 2.5,
+                "t_end": 12.0,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_002",
+                "label": {
+                  "zh": "碰撞",
+                  "en": "Collision"
+                },
+                "severity": "high",
+                "state": "confirmed",
+                "t_start": 16.5,
+                "t_end": 33.08,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "video_name": "jilin_tonghua_rear_end.mp4",
+                "event_id": "evt_003",
+                "label": {
+                  "zh": "险情",
+                  "en": "Near miss"
+                },
+                "severity": "low",
+                "state": "suspected",
+                "t_start": 35.08,
+                "t_end": 42.58,
+                "wall_clock": "",
+                "alignment": "unknown",
+                "camera_id": "",
+                "site_id": ""
+              }
+            ],
+            "counts": {
+              "videos": 2,
+              "events": 36,
+              "unaligned_videos": 2
+            }
+          },
+          "execution_consistency": "bypass_pending_migration",
+          "execution_consistency_note": {
+            "zh": "A4 已改为外层 for-each + 三态合并（dossier 仅作输出格式），但单视频执行体尚未接同一循环的 run_once 真实执行：执行口径仍不一致，迁移完成前保留此标注。",
+            "en": "A4 now runs as an outer for-each plus tri-state merge (dossier is output only), but the per-video executor is not yet wired to the same loop's run_once: the execution semantics still differ, so this migration label remains until that wiring is done."
+          }
+        },
+        "lang": "zh"
+      },
+      "plan_id": "plan_4012ba35c0e2661c"
+    },
+    {
+      "tag": "film-ask",
+      "status_code": 200,
+      "payload": {
+        "ok": false,
+        "answer": "",
+        "citations": [],
+        "evidence": [],
+        "model": "",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "context_scenes": 0,
+        "degraded": "index_missing",
+        "error": "索引里没有场景，无法回答（先完成 BUILD）。",
+        "error_zh": "索引里没有场景，无法回答（先完成 BUILD）。",
+        "error_en": "The index has no scenes yet (run BUILD first).",
+        "video_id": "v_xcw",
+        "lang": "zh"
+      }
+    },
+    {
+      "tag": "a3-confirm",
+      "status_code": 202,
+      "payload": {
+        "plan": {
+          "plan_id": "plan_b0b59cc3d8bde36a",
+          "run_id": "run_ca8bfb8b9d071c4f",
+          "conversation_id": "c_5a8ae15270ee84c6",
+          "level": "A3",
+          "intent": "analyze",
+          "goal": {
+            "zh": "判断是否存在事件级风险并给出证据",
+            "en": "Determine event-level risk with evidence"
+          },
+          "success_criteria": [
+            {
+              "zh": "每条结论都能点回证据",
+              "en": "Every conclusion resolves to evidence"
+            },
+            {
+              "zh": "失败/降级如实标注",
+              "en": "Failures/degradations are stated honestly"
+            }
+          ],
+          "scope": {
+            "video_ids": [
+              "v_e1e5e5eb40c13eca"
+            ],
+            "task_id": "",
+            "scope": "video",
+            "time_range": null,
+            "camera_id": "",
+            "site_id": "",
+            "targets": [
+              "事故",
+              "交通事故"
+            ],
+            "query": "这个视频里到底有没有发生交通事故？"
+          },
+          "steps": [
+            {
+              "id": "l0",
+              "use": "signal.free.l0",
+              "needs": [],
+              "status": "pending",
+              "checkpoint": true,
+              "on_failure": "stop"
+            },
+            {
+              "id": "detect",
+              "use": "detector.candidates",
+              "needs": [
+                "l0"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "retry"
+            },
+            {
+              "id": "review",
+              "use": "vlm.review",
+              "needs": [
+                "detect"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "retry"
+            },
+            {
+              "id": "measure",
+              "use": "cv.measure",
+              "needs": [
+                "review"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "degrade"
+            },
+            {
+              "id": "evidence",
+              "use": "evidence.bind",
+              "needs": [
+                "measure"
+              ],
+              "status": "pending",
+              "checkpoint": true,
+              "on_failure": "stop"
+            },
+            {
+              "id": "report",
+              "use": "report.compose",
+              "needs": [
+                "evidence"
+              ],
+              "status": "pending",
+              "checkpoint": false,
+              "on_failure": "degrade"
+            }
+          ],
+          "estimated_cost": {
+            "calls": 40,
+            "amount": 1.0,
+            "currency": "USD"
+          },
+          "estimated_duration_s": 600.0,
+          "data_boundary": {
+            "leaves_tenant": false,
+            "leaves_region": false,
+            "external_model_calls": true,
+            "notes": {
+              "zh": "证据帧/片段仅在本租户对象存储内；模型调用按已配置网关发送必要的文本/图像帧。",
+              "en": "Evidence frames/clips stay in tenant object storage; model calls send only necessary text/frames to the configured gateway."
+            }
+          },
+          "degradation_risks": [
+            {
+              "zh": "模型/测量可能因预算、超时或解析失败而降级；降级会写入报告局限。",
+              "en": "Model/measurement may degrade due to budget, timeout or parse failure; degradations are reported as limitations."
+            },
+            {
+              "zh": "事件结论只到“疑似/已确认”的证据门槛，不做责任认定。",
+              "en": "Event conclusions stop at the suspected/confirmed evidence threshold; no fault determination."
+            }
+          ],
+          "evidence_plan": {
+            "level": "A3",
+            "watched_frames": 0,
+            "searched_scope": null,
+            "recipe_id": "traffic.deep_anomaly.v1"
+          },
+          "pack_id": "traffic",
+          "pack_version": "1.0.0",
+          "recipe_id": "traffic.deep_anomaly.v1",
+          "recipe_version": "1.0.0",
+          "capability_gap": null,
+          "status": "running",
+          "version": 1,
+          "confirm_required": true,
+          "created_at": "2026-11-10T22:19:35+08:00",
+          "updated_at": "2026-11-10T22:20:46+08:00",
+          "reasoning_budget": {
+            "enabled": true,
+            "question_type": "T6",
+            "rounds": 3,
+            "windows_per_round": 3,
+            "max_frames": 120,
+            "max_vision_calls": 12,
+            "max_input_tokens": 80000,
+            "wall_s": 300.0,
+            "estimated_calls": 40,
+            "estimated_cost_usd": 1.0
+          },
+          "confirmed_at": "2026-11-10T22:20:46+08:00",
+          "task_id": "task_088c9154df72b97f"
+        },
+        "task": {
+          "id": "task_088c9154df72b97f",
+          "tenant_id": "t_4595b265729b0b22",
+          "user_id": "u_aea06b77ab58b4e2",
+          "video_id": "v_e1e5e5eb40c13eca",
+          "mode": "analyze",
+          "concern": "这个视频里到底有没有发生交通事故？",
+          "pack": "traffic",
+          "strictness": "normal",
+          "lang": "zh",
+          "status": "queued",
+          "error": "",
+          "exit_code": null,
+          "run_dir": "",
+          "model_source": "system",
+          "model_label": "火山方舟（火山云）",
+          "model_fast": "deepseek-v4.1-flash",
+          "model_strong": "deepseek-v4.1-flash",
+          "cancel_requested": 0,
+          "calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "created_at": "2026-11-10T22:20:46+08:00",
+          "started_at": null,
+          "ended_at": null,
+          "model_profile_id": "mp_mc_de55532291332706",
+          "deleted_at": null,
+          "storage_prefix": "",
+          "artifacts_manifest_json": "{}",
+          "quota_overrun": 0,
+          "idempotency_key": "",
+          "dedupe_hash": "946c270da9216af3a152c6f8cc54d64bb3843d8904f82476c49053d2b3e5962b",
+          "attempts": 0,
+          "lease_owner": "",
+          "lease_until": null,
+          "heartbeat_at": null,
+          "params": ""
+        },
+        "meta": {
+          "replayed": false,
+          "deduplicated": false
+        },
+        "lang": "zh"
+      },
+      "plan_id": "plan_b0b59cc3d8bde36a"
+    }
+  ],
+  "login_status": 200,
+  "a3_task_id": "",
+  "finished_at": "2026-11-10T22:20:47+0800"
+}
