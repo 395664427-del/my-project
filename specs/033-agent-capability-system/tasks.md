@@ -58,14 +58,14 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [X] T023 [P] `catalog/stages.py`：幂等键 `(content_hash, stage, stage_version, params_hash, upstream_hash)`；断点续跑；`should_run`（ready+同键跳过 / failed 重试 / stale 重跑）；`run_stage` 失败必落 failed 并留 error；`tests/unit/test_catalog_stages.py`
 - [X] T024 [P] `catalog/store.py`：`CatalogStore` 原子写（tmp+replace）、`catalog_version`、逐 stage 状态、质量报告、coverage；坏 JSON 抛错不覆盖；`tests/unit/test_catalog_store.py`
 - [X] T025 [P] `catalog/quality.py`：时基漂移 <1 帧、镜头覆盖 100%、轨迹连续率、OCR 置信中位数 + `gate()`（任一 fail 即失败，双语）；`tests/unit/test_catalog_quality.py`
-- [ ] T026 [P] 时基 stage：复用 `timebase.TimeBase`；写 `timebases` 表（V25）；VFR 帧表
-- [ ] T027 [P] 分镜 stage：复用 `film/probe` 与 `shot_split`；输出镜头/场景表
+- [X] T026 [P] 时基 stage：`catalog/timebase_stage.py` 复用 `timebase.TimeBase`（有理 fps）；漂移 <1 帧质量门；`write_timebase_row()` 写 V25 `timebases`（`ON CONFLICT DO NOTHING`，幂等）；无 PTS 时声明恒定帧率、不称 VFR；`tests/unit/test_catalog_build_stages.py` 覆盖
+- [X] T027 [P] 分镜 stage：`catalog/shots_stage.py` 复用 `film.probe.detect_shots`；镜头覆盖 100% 质量门；空镜头/异常必 failed；`tests/unit/test_catalog_build_stages.py` 覆盖
 - [ ] T028 [P] 检测+跟踪 stage：全帧 2fps 全画幅（切片只用于候选窗）；复用 `perception/`；轨迹 + 外观向量
 - [ ] T029 [P] 嵌入 stage：复用 004 索引；帧/场景嵌入进 `index_vectors`；记录索引代际
 - [ ] T030 [P] OCR stage：复用 `read_frame_text`；字幕带 + 文字候选帧；单帧失败不丢整批
 - [ ] T031 [P] ASR stage（**移入 P2**；需先做 ASR-0 范围修订：033 增音频端口、040 首批从"无对白"改"可选对白"）：faster-whisper 词级时间戳；无对白源标 unavailable
-- [ ] T032 目录查询工具：`catalog` / `skim` / `timeline_query` / `graph_query` 读真实目录；返回候选+理由+覆盖等级
-- [ ] T033 `ready_for(goal)`：按目标声明所需 stage；缺 stage 返回"需补建什么"，不静默 direct（FR-049）
+- [X] T032 目录查询工具：`catalog/query.py`（`summary`/`timeline_query`/`skim`/`graph_query`）读 `ArtifactStore`；缺产物 → `catalog_missing`/`shots_missing`/`no_text_index`/`no_graph_artifact`，不用空结果冒充“没有”；结果带理由与 `coverage_level=indexed`；31 条测试
+- [X] T033 `ready_for(goal)`：`catalog/ready.py` 按目标声明所需 stage（locate/timeline/measure/count/read_text/speech/reference）；缺 stage 返回 missing + 双语提示 + `direct_pass` 替代路径，**不静默 direct**；未知 goal 抛 ValueError（FR-049）
 - [ ] T034 前端/接口：`GET /api/catalog/{video_id}/coverage|quality`（只读，双语）
 
 ### 1D 工具接线

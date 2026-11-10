@@ -151,3 +151,17 @@
 | T040 测量对比 | `test_tool_measure_owner.py`（主子 gap_scan vs geometry/p4/features 参考实现；框重叠但无像素接触不得报接触）+ `test_track_identity.py`（断档/场景切换/无检测器）；17 条 | ✅ |
 
 **边界**：T023–T025 只是框架，**没有** ffmpeg/检测/跟踪/OCR/ASR stage（T026–T031 待接）；T040 是测试，不证明真实素材上的测量一致性。
+
+---
+
+## T026/T027/T032/T033 目录查询闭环（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| T026 时基 stage | `catalog/timebase_stage.py`：`TimeBase.constant_fps` 有理 fps、`drift_ms < 1 帧` 质量门、`write_timebase_row()` 写 V25（唯一约束幂等）；无 PTS 时只声明恒定帧率 | ✅ |
+| T027 分镜 stage | `catalog/shots_stage.py`：复用 `film.probe.detect_shots`，覆盖 100% 与“至少 1 镜”两道门；空列表/异常一律 failed | ✅ |
+| T032 目录查询 | `catalog/query.py`：`summary/timeline_query/skim/graph_query`；缺产物给 `catalog_missing/shots_missing/no_text_index/no_graph_artifact`，空结果不冒充“没有”；`coverage_level=indexed` | ✅ |
+| T033 ready_for | `catalog/ready.py`：目标→所需 stage 映射；缺 stage 列 missing + 双语 + direct_pass 替代；未知 goal 抛错，不静默 direct | ✅ |
+
+**测试**：`test_catalog_build_stages.py` 7 条 + `test_catalog_query.py`/`test_catalog_ready.py` 31 条。
+**边界**：分镜/时基只在合成 profile 上测过（真实 ffmpeg 未跑）；`graph_query` 必然不可用（T044 才有 scenes/relations）；`skim` 只在有 OCR 产物时可用（T030 未接）。
