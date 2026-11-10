@@ -16,5 +16,5 @@ __all__ = ["PRIMITIVES"]
 #: search_speech / review 用的是既有代码的叫法）。改这里必须同步改 schema。
 PRIMITIVES = (
     "catalog", "skim", "scan", "focus", "track", "measure",
-    "read_text", "search_speech", "revisit", "ascend", "review", "answer",
+    "read_text", "search_speech", "revisit", "ascend", "review", "answer", "trace",
 )

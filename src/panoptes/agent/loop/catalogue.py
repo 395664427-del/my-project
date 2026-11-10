@@ -30,7 +30,7 @@ DOMAIN: dict[str, str] = {
     "track": "track", "measure": "see",
     "read_text": "see", "search_speech": "find",
     "revisit": "think", "ascend": "think",
-    "review": "think", "answer": "manage",
+    "review": "think", "answer": "manage", "trace": "track",
 }
 
 #: 原语 → 层（宪法 III：测量 / 语义 / 免费信号 / 编排）。
@@ -40,7 +40,7 @@ LAYER: dict[str, str] = {
     "track": "measurement", "measure": "measurement",
     "read_text": "semantic", "search_speech": "semantic",
     "revisit": "semantic", "ascend": "free_signal",
-    "review": "semantic", "answer": "orchestration",
+    "review": "semantic", "answer": "orchestration", "trace": "orchestration",
 }
 
 #: 原语 → 它会写哪些覆盖分区（FR-011/023/102）。
@@ -50,7 +50,7 @@ COVERAGE: dict[str, tuple[str, ...]] = {
     "track": ("measured",), "measure": ("measured",),
     "read_text": ("sampled",), "search_speech": ("indexed",),
     "revisit": ("inspected",), "ascend": (),
-    "review": (), "answer": (),
+    "review": (), "answer": (), "trace": ("sampled", "measured", "inspected"),
 }
 
 

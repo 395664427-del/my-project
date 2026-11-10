@@ -105,6 +105,17 @@ def _call(ports: Ports, op: str, args: dict[str, Any], span: dict[str, float],
         if op == "read_text":
             return ports.read_text(span=span, frames=list(args.get("frames") or []),
                                    roi=args.get("roi"), lang=lang)
+        if op == "trace":
+            from ..tools import trace as trace_tool
+
+            cue = args.get("cue")
+            cue_text = str(cue.get("text") or "") if isinstance(cue, dict) else str(cue or "")
+            return trace_tool.run_trace(
+                ports, span=span, cue=cue_text,
+                classes=list(args.get("classes") or []),
+                metric=str(args.get("metric") or "gap"),
+                entities=list(args.get("entities") or []),
+                max_candidates=int(args.get("max_candidates") or 5), lang=lang)
         if op == "search_speech":
             return ports.search_speech(span=span, query=str(args.get("query") or ""),
                                        max_hits=int(args.get("max_hits") or 5), lang=lang)

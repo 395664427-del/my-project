@@ -5,7 +5,13 @@
   "description": "T1 决定的输出：一个原语调用。op 是封闭的 12 个原语（FR-016），每个 op 的必填参数由 if/then 分支收紧，且 args 在分支里一律 additionalProperties:false —— 这使“复核不得携带推理链”（FR-027/052）、“全片粗看不得带窗口上限”（FR-019）成为 schema 级硬约束而不是口头约定。The output of the decide transition: exactly one primitive invocation (FR-016).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["op", "args", "why", "expect", "purpose"],
+  "required": [
+    "op",
+    "args",
+    "why",
+    "expect",
+    "purpose"
+  ],
   "properties": {
     "op": {
       "enum": [
@@ -20,7 +26,8 @@
         "revisit",
         "ascend",
         "review",
-        "answer"
+        "answer",
+        "trace"
       ],
       "description": "12 个原语（FR-016）：全片目录 / 候选检索 / 全片粗看 / 精看 / 实体跟踪 / 测量 / 读字 / 语音检索 / 回看 / 回粗 / 复核 / 作答。注意：预算分支（收尾 / 申请扩张）不是第 13、14 个原语，而是 answer.args.decision 的取值（FR-046）"
     },
@@ -31,25 +38,53 @@
     "why": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["text", "lang"],
+      "required": [
+        "text",
+        "lang"
+      ],
       "description": "为什么现在做这一步（模型原话，单语 + lang）。进轨迹；用户界面按引文处理，不机器翻译（FR-064 的例外条款只适用于引文）",
       "properties": {
-        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
-        "lang": { "enum": ["zh", "en"] }
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "lang": {
+          "enum": [
+            "zh",
+            "en"
+          ]
+        }
       }
     },
     "expect": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["text", "lang"],
+      "required": [
+        "text",
+        "lang"
+      ],
       "description": "预期获得什么证据（模型原话）。执行后由 T4 判定“预期是否达成”，是自纠正的触发点（US5）",
       "properties": {
-        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
-        "lang": { "enum": ["zh", "en"] }
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "lang": {
+          "enum": [
+            "zh",
+            "en"
+          ]
+        }
       }
     },
     "purpose": {
-      "enum": ["explore", "verify", "fill_gap"],
+      "enum": [
+        "explore",
+        "verify",
+        "fill_gap"
+      ],
       "description": "本步目的：探索 / 复核 / 补看（FR-013/025）。verify 是唯一允许对同一 (span, op) 重复执行的目的；其余重复必须被拒绝并留痕"
     },
     "cost_hint": {
@@ -57,99 +92,213 @@
       "additionalProperties": false,
       "description": "可选成本预估（由模型自己给出，便于界面在受理前展示“这一步大概多贵”）",
       "properties": {
-        "tokens": { "type": "integer", "minimum": 0 },
-        "wall_s": { "type": "number", "minimum": 0 },
-        "cpu_s": { "type": "number", "minimum": 0 },
-        "frames": { "type": "integer", "minimum": 0 }
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wall_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cpu_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "advice": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["advice_id", "followed"],
+      "required": [
+        "advice_id",
+        "followed"
+      ],
       "description": "系统建议的可审计痕迹（FR-009）：系统可以建议下一步，但不得替代模型决定；建议被跳过时 followed=false 必须让轨迹可见",
       "properties": {
-        "advice_id": { "type": "string", "minLength": 1 },
-        "followed": { "type": "boolean" }
+        "advice_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "followed": {
+          "type": "boolean"
+        }
       }
     }
   },
   "allOf": [
     {
-      "if": { "properties": { "op": { "const": "catalog" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "catalog"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span"],
+            "required": [
+              "span"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
-              "include_entities": { "type": "boolean", "description": "是否要实体清单（默认 true）" }
+              "span": {
+                "$ref": "#/$defs/span"
+              },
+              "include_entities": {
+                "type": "boolean",
+                "description": "是否要实体清单（默认 true）"
+              }
             }
           }
         }
       }
     },
     {
-      "if": { "properties": { "op": { "const": "skim" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "skim"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "候选检索必须给提示词与上限，返回的是“带分数与理由的候选窗口”而不是帧（FR-018）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span", "cue", "max_candidates"],
+            "required": [
+              "span",
+              "cue",
+              "max_candidates"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
               "cue": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["text", "lang"],
+                "required": [
+                  "text",
+                  "lang"
+                ],
                 "properties": {
-                  "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-                  "lang": { "enum": ["zh", "en"] }
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  }
                 }
               },
-              "max_candidates": { "type": "integer", "minimum": 1, "maximum": 50 }
+              "max_candidates": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              }
             }
           }
         }
       }
     },
     {
-      "if": { "properties": { "op": { "const": "scan" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "scan"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "全片粗看只接受区间，不接受任何帧数 / 窗口上限（FR-019：任何窗口上限不得适用于全片粗看）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span"],
+            "required": [
+              "span"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" }
+              "span": {
+                "$ref": "#/$defs/span"
+              }
             }
           }
         }
       }
     },
     {
-      "if": { "properties": { "op": { "const": "focus" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "focus"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "精看按“时长 × 帧率”表达成本，fps 与 frames 至少给一个，不得以固定帧数封顶（FR-020）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span"],
-            "anyOf": [{ "required": ["fps"] }, { "required": ["frames"] }],
+            "required": [
+              "span"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "fps"
+                ]
+              },
+              {
+                "required": [
+                  "frames"
+                ]
+              }
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
-              "fps": { "type": "number", "minimum": 0.2, "maximum": 30 },
-              "frames": { "type": "integer", "minimum": 1, "maximum": 600 },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
+              "fps": {
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 30
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600
+              },
               "roi": {
                 "type": "array",
-                "items": { "type": "number" },
+                "items": {
+                  "type": "number"
+                },
                 "minItems": 4,
                 "maxItems": 4,
                 "description": "可选 ROI（源像素 x,y,w,h），用于放大细看"
@@ -157,11 +306,23 @@
               "question": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["text", "lang"],
+                "required": [
+                  "text",
+                  "lang"
+                ],
                 "description": "可选：只针对这一段的问句",
                 "properties": {
-                  "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-                  "lang": { "enum": ["zh", "en"] }
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  }
                 }
               }
             }
@@ -170,22 +331,59 @@
       }
     },
     {
-      "if": { "properties": { "op": { "const": "track" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "track"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "实体跟踪给 entity_id 或类别集合；不具备跨镜头能力时必须返回“不可用”，不得以单帧检测冒充（FR-021）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span"],
-            "anyOf": [{ "required": ["entity_id"] }, { "required": ["classes"] }],
+            "required": [
+              "span"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "entity_id"
+                ]
+              },
+              {
+                "required": [
+                  "classes"
+                ]
+              }
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
-              "entity_id": { "type": "string", "minLength": 1, "pattern": "^ent_[A-Za-z0-9_-]+$" },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
+              "entity_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^ent_[A-Za-z0-9_-]+$"
+              },
               "classes": {
                 "type": "array",
                 "minItems": 1,
-                "items": { "enum": ["person", "vehicle", "bicycle", "motorcycle", "animal", "object"] }
+                "items": {
+                  "enum": [
+                    "person",
+                    "vehicle",
+                    "bicycle",
+                    "motorcycle",
+                    "animal",
+                    "object"
+                  ]
+                }
               }
             }
           }
@@ -193,22 +391,49 @@
       }
     },
     {
-      "if": { "properties": { "op": { "const": "measure" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "measure"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "测量只走平台唯一实现（FR-022），结果必须带有效性标记；本 schema 不提供“自己算”的口子",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span", "metric", "entities"],
+            "required": [
+              "span",
+              "metric",
+              "entities"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
-              "metric": { "enum": ["gap", "contact", "dwell", "speed", "count", "area_ratio"] },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
+              "metric": {
+                "enum": [
+                  "gap",
+                  "contact",
+                  "dwell",
+                  "speed",
+                  "count",
+                  "area_ratio"
+                ]
+              },
               "entities": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 8,
-                "items": { "type": "string", "minLength": 1 },
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "description": "参与测量的实体标识（gap/contact 通常需要两个）"
               }
             }
@@ -217,25 +442,44 @@
       }
     },
     {
-      "if": { "properties": { "op": { "const": "read_text" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "read_text"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "读字：不可读区域或图片不可用时如实返回不可用并说明原因（FR-023）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span", "frames"],
+            "required": [
+              "span",
+              "frames"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
               "frames": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 8,
-                "items": { "type": "integer", "minimum": 0 }
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
               },
               "roi": {
                 "type": "array",
-                "items": { "type": "number" },
+                "items": {
+                  "type": "number"
+                },
                 "minItems": 4,
                 "maxItems": 4
               }
@@ -245,101 +489,215 @@
       }
     },
     {
-      "if": { "properties": { "op": { "const": "search_speech" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "search_speech"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "语音检索：转写不可用时必须返回不可用，不得返回空结果冒充“没有相关语音”（FR-024）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span", "query"],
+            "required": [
+              "span",
+              "query"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
               "query": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["text", "lang"],
+                "required": [
+                  "text",
+                  "lang"
+                ],
                 "properties": {
-                  "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-                  "lang": { "enum": ["zh", "en"] }
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  }
                 }
               },
-              "max_hits": { "type": "integer", "minimum": 1, "maximum": 20 }
+              "max_hits": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
             }
           }
         }
       }
     },
     {
-      "if": { "properties": { "op": { "const": "revisit" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "revisit"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "回看：必须记录目的（purpose 字段）与理由，受足迹约束（FR-025）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["span", "note"],
+            "required": [
+              "span",
+              "note"
+            ],
             "properties": {
-              "span": { "$ref": "#/$defs/span" },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
               "note": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["text", "lang"],
+                "required": [
+                  "text",
+                  "lang"
+                ],
                 "description": "为什么重看（如“复核接触瞬间”“补看被遮挡段”）",
                 "properties": {
-                  "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-                  "lang": { "enum": ["zh", "en"] }
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  }
                 }
               },
-              "previous_observation_id": { "type": "string", "minLength": 1 }
+              "previous_observation_id": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         }
       }
     },
     {
-      "if": { "properties": { "op": { "const": "ascend" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "ascend"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "回粗（由细回粗）：必须给父窗口与回退原因；这是历史实现完全缺失的一步（FR-012/026，US5）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["from_span", "parent_span", "reason_code"],
+            "required": [
+              "from_span",
+              "parent_span",
+              "reason_code"
+            ],
             "properties": {
-              "from_span": { "$ref": "#/$defs/span" },
-              "parent_span": { "$ref": "#/$defs/span" },
-              "reason_code": { "enum": ["insufficient", "contradiction", "premise_false", "repeated_no_gain"] }
+              "from_span": {
+                "$ref": "#/$defs/span"
+              },
+              "parent_span": {
+                "$ref": "#/$defs/span"
+              },
+              "reason_code": {
+                "enum": [
+                  "insufficient",
+                  "contradiction",
+                  "premise_false",
+                  "repeated_no_gain"
+                ]
+              }
             }
           }
         }
       }
     },
     {
-      "if": { "properties": { "op": { "const": "review" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "review"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "复核：输入只含结论与证据（FR-027/052）。args 关闭任意扩展，因此轨迹、思考、完整 state 都无法被塞进来 —— 这是“独立上下文”的机械保证",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["finding_id", "evidence_ids"],
+            "required": [
+              "finding_id",
+              "evidence_ids"
+            ],
             "properties": {
-              "finding_id": { "type": "string", "minLength": 1, "pattern": "^fnd_[A-Za-z0-9_-]+$" },
+              "finding_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^fnd_[A-Za-z0-9_-]+$"
+              },
               "evidence_ids": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 20,
-                "items": { "type": "string", "minLength": 1 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               },
               "question": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["text", "lang"],
+                "required": [
+                  "text",
+                  "lang"
+                ],
                 "description": "可选：要复核的具体主张（默认为 finding.statement）",
                 "properties": {
-                  "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-                  "lang": { "enum": ["zh", "en"] }
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  }
                 }
               }
             }
@@ -348,50 +706,187 @@
       }
     },
     {
-      "if": { "properties": { "op": { "const": "answer" } }, "required": ["op"] },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "answer"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
       "then": {
         "description": "作答：decision 显式声明“收尾”还是“申请扩张”（FR-046），系统不得静默停止；申请扩张必须带理由与四维增量（FR-047）",
         "properties": {
           "args": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["decision"],
+            "required": [
+              "decision"
+            ],
             "properties": {
-              "decision": { "enum": ["finish", "request_extension"] },
+              "decision": {
+                "enum": [
+                  "finish",
+                  "request_extension"
+                ]
+              },
               "claim_ids": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1 },
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "description": "可选：本次作答要纳入的结论；缺省按 state.findings 全量"
               },
               "requested": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["tokens", "wall_s", "cpu_s", "frames"],
+                "required": [
+                  "tokens",
+                  "wall_s",
+                  "cpu_s",
+                  "frames"
+                ],
                 "description": "申请扩张的增量（四维，FR-044）",
                 "properties": {
-                  "tokens": { "type": "integer", "minimum": 0 },
-                  "wall_s": { "type": "number", "minimum": 0 },
-                  "cpu_s": { "type": "number", "minimum": 0 },
-                  "frames": { "type": "integer", "minimum": 0 }
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "wall_s": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "cpu_s": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frames": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
                 }
               },
-              "why_zh": { "type": "string", "minLength": 1, "maxLength": 300 },
-              "why_en": { "type": "string", "minLength": 1, "maxLength": 300 }
+              "why_zh": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "why_en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
             }
           }
         },
         "if": {
           "properties": {
             "args": {
-              "required": ["decision"],
-              "properties": { "decision": { "const": "request_extension" } }
+              "required": [
+                "decision"
+              ],
+              "properties": {
+                "decision": {
+                  "const": "request_extension"
+                }
+              }
             }
           },
-          "required": ["args"]
+          "required": [
+            "args"
+          ]
         },
         "then": {
           "properties": {
-            "args": { "required": ["requested", "why_zh", "why_en"] }
+            "args": {
+              "required": [
+                "requested",
+                "why_zh",
+                "why_en"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "trace"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "description": "复合原语：只编排既有原语（skim→track→measure→focus），每步必须可审计；不得引入分发分支（FR-052）",
+        "properties": {
+          "args": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "span"
+            ],
+            "properties": {
+              "span": {
+                "$ref": "#/$defs/span"
+              },
+              "cue": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "text",
+                  "lang"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  }
+                }
+              },
+              "classes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10
+              },
+              "metric": {
+                "enum": [
+                  "gap",
+                  "count",
+                  "dwell",
+                  "intrusion"
+                ]
+              },
+              "entities": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 8
+              },
+              "max_candidates": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              }
+            }
           }
         }
       }
@@ -401,10 +896,19 @@
     "span": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["t_start", "t_end"],
+      "required": [
+        "t_start",
+        "t_end"
+      ],
       "properties": {
-        "t_start": { "type": "number", "minimum": 0 },
-        "t_end": { "type": "number", "minimum": 0 }
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        }
       }
     }
   }

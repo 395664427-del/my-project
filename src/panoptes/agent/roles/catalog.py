@@ -106,6 +106,17 @@ PRIMITIVE_SPECS: dict[str, dict[str, str]] = {
         "cannot_zh": "看不到推理链（设计如此）；不支持就必须打回",
         "cannot_en": "Cannot see the reasoning chain by design; unsupported must be rejected",
     },
+    "trace": {
+        "capability_zh": "复合取证：粗找→跟踪→测量→细看→时间线草稿",
+        "capability_en": "Composite trace: skim → track → measure → focus → draft timeline",
+        "input_zh": "区间 + 线索（可选实体对）", "input_en": "span + cue (optional entity pair)",
+        "cost_unit": "frames",
+        "cannot_zh": "不是新算法：每一步仍是既有原语并各自计费（帧/CPU/token）；"
+                     "跨镜头身份与遮挡恢复不在本原语内判定",
+        "cannot_en": "Not a new algorithm: every step is an existing primitive and is billed "
+                     "on its own axis (frames/CPU/tokens); cross-shot identity and occlusion "
+                     "recovery are not decided here",
+    },
     "answer": {
         "capability_zh": "提交答案（必须带证据与缺口）",
         "capability_en": "Submit the answer (evidence and gaps required)",
@@ -121,7 +132,8 @@ ROLE_DEFS: dict[str, dict[str, Any]] = {
     "investigator": {
         "name_zh": "勘查员", "name_en": "Field investigator", "tier": "flagship",
         "ops": ("catalog", "skim", "scan", "focus", "track", "measure",
-                "read_text", "search_speech", "revisit", "ascend", "review", "answer"),
+                "read_text", "search_speech", "revisit", "ascend", "review", "answer",
+                "trace"),
         "claims_max": 3,
         "sections": {
             "role_zh": "你是一名现场勘查员。你不逐帧通读，而是先粗看建立印象，再定点细看，"

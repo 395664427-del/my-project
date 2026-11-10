@@ -11,8 +11,8 @@ from panoptes.agent.tools import registry
 def test_catalog_is_consistent() -> None:
     catalogue.assert_consistency()
     assert catalogue.health() == {
-        "declared": 12, "documented": 12, "status_known": 12,
-        "domain_known": 12, "layer_known": 12,
+        "declared": 13, "documented": 13, "status_known": 13,
+        "domain_known": 13, "layer_known": 13,
     }
 
 

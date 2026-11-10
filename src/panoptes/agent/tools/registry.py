@@ -44,6 +44,7 @@ STATUS: dict[str, str] = {
     "ascend": "ready",          # 纯记账，不产生证据
     "review": "missing",        # 需要模型
     "answer": "ready",
+    "trace": "degraded",       # 复合原语：依赖 skim/track/measure/focus 的运行时条件
 }
 
 #: 未接线原语的**具体原因**（双语）。缺能力时必须说得出来（宪法 IX 的精神）。
@@ -71,6 +72,11 @@ MISSING_REASON: dict[str, tuple[str, str]] = {
                        "speech search is pluggable but no backend is configured; "
                        "it returns unavailable, not evidence of absence"),
     "review": ("复核员角色尚未接入模型", "the verifier role is not wired to a model"),
+    "trace": (
+        "复合原语（skim→track→measure→focus）；任一步缺依赖会如实标 partial，"
+        "不代表目标不存在",
+        "composite primitive (skim→track→measure→focus); missing dependencies surface "
+        "as partial, never as absence"),
 }
 
 
