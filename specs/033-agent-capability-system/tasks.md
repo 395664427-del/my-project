@@ -66,7 +66,7 @@ US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#
 - [ ] T031 [P] ASR stage（**移入 P2**；需先做 ASR-0 范围修订：033 增音频端口、040 首批从"无对白"改"可选对白"）：faster-whisper 词级时间戳；无对白源标 unavailable
 - [X] T032 目录查询工具：`catalog/query.py`（`summary`/`timeline_query`/`skim`/`graph_query`）读 `ArtifactStore`；缺产物 → `catalog_missing`/`shots_missing`/`no_text_index`/`no_graph_artifact`，不用空结果冒充“没有”；结果带理由与 `coverage_level=indexed`；31 条测试
 - [X] T033 `ready_for(goal)`：`catalog/ready.py` 按目标声明所需 stage（locate/timeline/measure/count/read_text/speech/reference）；缺 stage 返回 missing + 双语提示 + `direct_pass` 替代路径，**不静默 direct**；未知 goal 抛 ValueError（FR-049）
-- [ ] T034 前端/接口：`GET /api/catalog/{video_id}/coverage|quality`（只读，双语）
+- [X] T034 前端/接口：`GET /api/catalog/{video_id}/coverage|quality`（只读、双语）；租户+属主 404 同形；目录损坏 409 `catalog_corrupt` 不折成空目录；`/api/catalog/goals` 列出可查询目标；`tests/contract/test_catalog_api.py` 6 条
 
 ### 1D 工具接线
 

@@ -165,3 +165,16 @@
 
 **测试**：`test_catalog_build_stages.py` 7 条 + `test_catalog_query.py`/`test_catalog_ready.py` 31 条。
 **边界**：分镜/时基只在合成 profile 上测过（真实 ffmpeg 未跑）；`graph_query` 必然不可用（T044 才有 scenes/relations）；`skim` 只在有 OCR 产物时可用（T030 未接）。
+
+---
+
+## T034 只读目录接口（2026-11-10）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| coverage | `GET /api/catalog/{video_id}/coverage`：catalog_version/stages/coverage/ready_for（7 目标）；空目录如实 `ready:false` + missing + direct_pass | ✅ |
+| quality | `GET /api/catalog/{video_id}/quality[?stage=]`：未建目录返回 `ok:false` + “未验证不等于通过” | ✅ |
+| 安全 | 跨用户与不存在同形 404；坏 `catalog.json` → 409 `catalog_corrupt` 且**不覆盖**坏文件 | ✅ |
+| 契约测试 | `tests/contract/test_catalog_api.py` 6 条 | ✅ |
+
+**边界**：本机 `var/catalog/` 无真实 BUILD 产物，接口实际返回 `catalog_missing` 路径；未做真实视频 BUILD→查询端到端。
