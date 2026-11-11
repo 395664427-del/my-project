@@ -34,6 +34,7 @@ from ..evidence import store as evidence_store
 from ..evidence.models import LocalizedText, Observation
 from . import (composer, intent as intent_mod, memory, planning, query_time,
                routing, run_record, search_tools)
+from .loop import deliverables as deliverables_mod
 from .loop import dispatch as dispatch_mod
 from .loop import runtime as agent_loop_runtime
 from .intent_rules import product_ui_question
@@ -791,6 +792,10 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
     )
     answer["tool_trace"] = trace
     answer["unseen"] = unseen
+    # v3（用户 2026-11-11）：用户要截图/报告/标注/HUD 时，回答必须兑现或说明缺什么，
+    # 不能"要报告只回一段话"。门禁只认实际产物，不认时间点。
+    deliverables_mod.apply(
+        answer, str(getattr(intent.slots, "query", "") or ""))
     answer["not_fine"] = not_fine
     answer["coverage_map"] = cov
     answer["evidence_budget"] = dict(getattr(reply, "evidence_budget", {}) or {})

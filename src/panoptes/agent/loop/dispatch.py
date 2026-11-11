@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Sequence
 
 from .. import intent as intent_mod
+from . import deliverables as deliverables_mod
 
 LEVELS: tuple[str, ...] = ("A0", "A1", "A2", "A3", "A4")
 SHADOW_VERSION = "dispatch.shadow@1"
@@ -142,6 +143,13 @@ class RunPlan:
 
     level: str
     ops: tuple[str, ...] = ()
+    #: v3：计划 = 工具计划。L1 阶段工具名与 `ops` 一一对应（name = op id），
+    #: L2 起换成真实工具名；`args`/`why` 供执行器与轨迹使用。
+    tools: tuple[Mapping[str, Any], ...] = ()
+    #: v3：用户显式要求的交付物（安全网下限；模型可追加）。见 `loop/deliverables.py`。
+    outputs: tuple[str, ...] = ()
+    #: v3：本轮启用的场景 skill（暂空，见 T157）。
+    skills: tuple[str, ...] = ()
     cost_hint: Mapping[str, Any] = field(default_factory=dict)
     reasons: tuple[Mapping[str, str], ...] = ()
     requires_confirmation: bool = False
@@ -153,6 +161,11 @@ class RunPlan:
             raise ValueError(f"level 必须是 {LEVELS}，收到 {self.level!r}")
         object.__setattr__(self, "level", level)
         object.__setattr__(self, "ops", tuple(str(item) for item in self.ops))
+        object.__setattr__(self, "tools", tuple(dict(item) for item in self.tools))
+        object.__setattr__(self, "outputs",
+                           tuple(dict.fromkeys(str(item) for item in self.outputs)))
+        object.__setattr__(self, "skills",
+                           tuple(dict.fromkeys(str(item) for item in self.skills)))
 
     @property
     def reason_codes(self) -> tuple[str, ...]:
@@ -163,6 +176,9 @@ class RunPlan:
             "version": self.version,
             "level": self.level,
             "ops": list(self.ops),
+            "tools": [dict(item) for item in self.tools],
+            "outputs": list(self.outputs),
+            "skills": list(self.skills),
             "cost_hint": dict(self.cost_hint),
             "reasons": [dict(item) for item in self.reasons],
             "reason_codes": list(self.reason_codes),
@@ -417,10 +433,19 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
     cost = dict(_DEEP_A2_COST if (level == "A2" and deep_budget)
                 else _LEVEL_COST[level])
     cost["level"] = level
+    ops = _ops_for(level, metadata=metadata, deep=deep,
+                   coverage=projection.coverage_level)
+    first_reason = dict(reasons[0]) if reasons else {"zh": "", "en": ""}
+    tools = tuple(
+        {"name": op, "args": {},
+         "why": {"zh": str(first_reason.get("zh") or ""),
+                 "en": str(first_reason.get("en") or "")}}
+        for op in ops)
     plan = RunPlan(
         level=level,
-        ops=_ops_for(level, metadata=metadata, deep=deep,
-                     coverage=projection.coverage_level),
+        ops=ops,
+        tools=tools,
+        outputs=deliverables_mod.requested(context.question),
         cost_hint=cost,
         reasons=tuple(reasons),
         requires_confirmation=level in ("A3", "A4"),
