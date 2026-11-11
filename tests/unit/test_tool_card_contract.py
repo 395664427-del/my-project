@@ -56,3 +56,39 @@ def test_cost_must_declare_small_model_and_non_negative() -> None:
 def test_not_capable_is_bilingual() -> None:
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({**CARD, "not_capable": {"zh": "不做身份认定"}}, SCHEMA)
+
+
+# -- 目录投影（T149）：工具卡不是第二份真相，而是既有目录的装配 -------------
+
+def test_every_primitive_projects_a_valid_card() -> None:
+    from panoptes.agent.loop import catalogue
+    from panoptes.agent.tools import PRIMITIVES
+
+    for op in PRIMITIVES:
+        card = catalogue.tool_card(op)
+        jsonschema.validate(card, SCHEMA)
+        assert card["name"] == op
+
+
+def test_catalog_entries_carry_the_same_card() -> None:
+    from panoptes.agent.loop import catalogue
+
+    for entry in catalogue.catalog():
+        assert entry["tool_card"]["name"] == entry["op"]
+        assert entry["tool_card"]["layer"] in {
+            "free_signal", "measurement", "semantics", "platform"}
+
+
+def test_zero_token_ops_declare_zero_tokens() -> None:
+    from panoptes.agent.loop import catalogue
+
+    for op in ("catalog", "skim", "ascend", "track", "measure"):
+        assert catalogue.tool_card(op)["cost"]["tokens"] == 0, op
+
+
+def test_local_measurement_ops_declare_small_model() -> None:
+    from panoptes.agent.loop import catalogue
+
+    assert catalogue.tool_card("measure")["cost"]["small_model"] is True
+    assert catalogue.tool_card("track")["cost"]["small_model"] is True
+    assert catalogue.tool_card("review")["cost"]["small_model"] is False

@@ -696,3 +696,17 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 **执行顺序决定（2026-11-11）**：Phase 12 按 T149 → T150 → T152 → L2/L3（T144/T145）→ T157 → T154；
 T150 先行是因为交付物门禁需要真实产物（截图/报告/标注），L2/L3 在工具注册后一次完成。
 这是工程排期，不是产品选择；唯一需要用户确认的是 T154 的真实模型开销。
+
+---
+
+## T149 / T150 第一批（2026-11-11，代码）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 工具卡（T149） | `catalogue.tool_card(op)` 从既有能力目录装配（**未新建第二份真相**）；13 个原语全部通过 `contracts/tool-card.json`；`catalog()` 每行带 `tool_card` | ✅ |
+| 成本/权限/证据 | `COST`（模型类按 42 token/帧；本地测量 tokens=0、`small_model=True`）、`PERMISSION=read`、`EVIDENCE` 形状与契约枚举对齐（补 `free_signal` / `none`） | ✅ |
+| 报告导出（T150 第一批） | `artifact_tools.report_export`：按语言选 primary，列 markdown/html；目录或报告缺失 → `ok=False` + 双语原因 | ✅ |
+| 截图包（T150 第一批） | `artifact_tools.screenshot_bundle`：收 `frames/` + 根目录图片，可选拷贝并写 `manifest.json`，超限显式 `truncated`；无帧 → `ok=False(no_frames)` | ✅ |
+| 回归 | `tests/unit + tests/contract` exit 0；分发指纹 `48239650f38cab5c` 不变 | ✅ |
+
+**未做**：工具尚未注册进 ReAct/执行器（agent 还不能主动调用）；`run_pipeline` / `run_stage` / `build_index` / `render_hud` / `bbox_overlay` / `crop` / `skim_fast` 待做；L2/L3 未动。

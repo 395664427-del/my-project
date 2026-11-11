@@ -54,6 +54,44 @@ COVERAGE: dict[str, tuple[str, ...]] = {
 }
 
 
+#: 原语 → 工具卡成本（**估算**，用于规划与确认阈值；不是报价）。
+#: 模型类按 42 token/帧（与 `loop/pipeline_tool` 同口径）；本地计算 tokens=0。
+TOKEN_PER_FRAME = 42
+COST: dict[str, dict[str, Any]] = {
+    "catalog": {"tokens": 0, "wall_s": 2.0, "frames": 0, "small_model": False},
+    "skim": {"tokens": 0, "wall_s": 2.0, "frames": 0, "small_model": False},
+    "scan": {"tokens": 12 * TOKEN_PER_FRAME, "wall_s": 8.0, "frames": 12, "small_model": False},
+    "focus": {"tokens": 8 * TOKEN_PER_FRAME, "wall_s": 6.0, "frames": 8, "small_model": False},
+    "track": {"tokens": 0, "wall_s": 10.0, "frames": 60, "small_model": True},
+    "measure": {"tokens": 0, "wall_s": 8.0, "frames": 60, "small_model": True},
+    "read_text": {"tokens": 4 * TOKEN_PER_FRAME, "wall_s": 12.0, "frames": 4, "small_model": False},
+    "search_speech": {"tokens": 0, "wall_s": 3.0, "frames": 0, "small_model": False},
+    "revisit": {"tokens": 8 * TOKEN_PER_FRAME, "wall_s": 6.0, "frames": 8, "small_model": False},
+    "ascend": {"tokens": 0, "wall_s": 0.0, "frames": 0, "small_model": False},
+    "review": {"tokens": 2000, "wall_s": 6.0, "frames": 0, "small_model": False},
+    "answer": {"tokens": 1200, "wall_s": 5.0, "frames": 0, "small_model": False},
+    "trace": {"tokens": 24 * TOKEN_PER_FRAME, "wall_s": 25.0, "frames": 24, "small_model": True},
+}
+
+#: 原语 → 工具卡权限（全部只读；生产类工具后续按 spend/write 登记）。
+PERMISSION: dict[str, str] = {op: "read" for op in PRIMITIVES}
+
+#: 原语 → 产出证据形状（工具卡契约枚举）。
+EVIDENCE: dict[str, str] = {
+    "catalog": "timeline", "skim": "frames", "scan": "frames", "focus": "frames",
+    "track": "timeline", "measure": "measurement", "read_text": "text",
+    "search_speech": "text", "revisit": "frames", "ascend": "none",
+    "review": "text", "answer": "text", "trace": "timeline",
+}
+
+#: 既有 `LAYER` 词汇 → 工具卡 `layer` 枚举（单一映射，不另造一套）。
+_CARD_LAYER: dict[str, str] = {
+    "free_signal": "free_signal",
+    "measurement": "measurement",
+    "semantic": "semantics",
+    "orchestration": "platform",
+}
+
 #: 独立开关前缀（FR-099）：`PANOPTES_CAP_<OP>`，原语名转大写。
 _SWITCH_PREFIX = "PANOPTES_CAP_"
 
@@ -146,8 +184,37 @@ def catalog(lang: str = "zh") -> list[dict[str, Any]]:
             "status": status,
             "ready": status == "ready",
             "missing_reason": (reason_zh if zh else reason_en) if status == "missing" else "",
+            "tool_card": tool_card(op, lang),
         })
     return out
+
+
+def tool_card(op: str, lang: str = "zh") -> dict[str, Any]:
+    """把既有事实投影成一张工具卡（v3 / FR-115 / SC-028）。
+
+    唯一真相仍是 `roles/catalog.PRIMITIVE_SPECS` + 本模块的层/覆盖/成本表；
+    本函数只是**装配**，不新增第二份能力描述。
+    """
+    zh = str(lang).lower() != "en"
+    spec = PRIMITIVE_SPECS.get(op, {})
+    coverage = COVERAGE.get(op, ())
+    missing = tools_registry.MISSING_REASON.get(op, ("", ""))
+    fallback = (missing[0] if zh else missing[1]) or (
+        "该能力当前不可用；可先用相邻能力获取近似证据" if zh
+        else "Unavailable; use an adjacent capability for approximate evidence")
+    return {
+        "name": op,
+        "layer": _CARD_LAYER.get(LAYER.get(op, "semantic"), "platform"),
+        "inputs": {"type": "object", "minProperties": 1},
+        "cost": dict(COST.get(op, {"tokens": 0, "wall_s": 0.0, "frames": 0,
+                                   "small_model": False})),
+        "permission": PERMISSION.get(op, "read"),
+        "coverage": {"lane": (coverage[0] if coverage else "none"), "density_fps": 0.0},
+        "failure": {"code": "unavailable", "fallback": fallback},
+        "evidence": {"shape": EVIDENCE.get(op, "none")},
+        "not_capable": {"zh": spec.get("cannot_zh", ""), "en": spec.get("cannot_en", "")},
+        "i18n": {"zh": spec.get("capability_zh", ""), "en": spec.get("capability_en", "")},
+    }
 
 
 def by_op(op: str, lang: str = "zh") -> dict[str, Any] | None:

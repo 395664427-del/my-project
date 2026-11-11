@@ -24,13 +24,13 @@
       "description": "工具名（小写下划线），全局唯一；与能力目录 op 一一对应"
     },
     "layer": {
-      "enum": ["measurement", "semantics", "platform"],
+      "enum": ["free_signal", "measurement", "semantics", "platform"],
       "description": "宪法 III：测量层只出数值，语义层只出判断，平台层做编排"
     },
     "inputs": {
       "type": "object",
       "description": "参数 JSON Schema（由调用方生成，不在此重复）",
-      "minimumProperties": 1
+      "minProperties": 1
     },
     "cost": {
       "type": "object",
@@ -71,7 +71,7 @@
       "required": ["shape"],
       "properties": {
         "shape": {
-          "enum": ["frames", "measurement", "instances", "text", "report", "annotation", "timeline"],
+          "enum": ["frames", "measurement", "instances", "text", "report", "annotation", "timeline", "none"],
           "description": "产出证据形状；与 FR-095 三元组对齐"
         }
       }
