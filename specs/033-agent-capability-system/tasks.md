@@ -305,7 +305,7 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 生产类能力（管线/阶段/索引/HUD/裁切/快放）全部变成 agent 可调用的工具。
 
 - [ ] T149 [US1] 工具卡契约：`contracts/tool-card.json` + `src/panoptes/agent/loop/toolcards.py`（name/layer/inputs/cost/permission/coverage/failure/evidence/not_capable，双语）；`loop/catalogue.py` 从工具卡投影；`tests/unit/test_tool_card_contract.py`（FR-115）
-- [ ] T150 [US1] 生产类工具：`run_pipeline`（复用 `pipeline_tool.plan_pipeline` 守卫）、`run_stage`（单阶段门面）、`build_index`、`render_hud`（AR 标注片段）、`crop`、`skim_fast`；每张卡声明成本/权限/缺依赖降级；`tests/unit/test_production_tools.py`（FR-115，宪法 VII）
+- [ ] T150 [US1] 生产类工具：`run_pipeline`（复用 `pipeline_tool.plan_pipeline` 守卫）、`run_stage`（单阶段门面）、`build_index`、`render_hud`（AR 标注片段）、`bbox_overlay`（CV 检测框标注）、`screenshot_bundle`（截图包）、`report_export`（报告导出）、`crop`、`skim_fast`；每张卡声明成本/权限/缺依赖降级；`tests/unit/test_production_tools.py`（FR-115/118，宪法 VII）
 - [ ] T151 [US8] 问题级证据单元：`src/panoptes/agent/loop/evidence_units.py` + 存储 + `status=match|mismatch|stale` + 幂等键 + 出处校验；回答前先查；`tests/contract/test_evidence_units.py`（FR-117）
 - [ ] T152 [US3] 计数工具：`count_instances`（COCO `sports ball` + 人框 + 球路方向反转；实例清单含 t0/t1/证据帧/判据；无判据只给候选）；`tests/unit/test_count_instances.py` + 网球/摔倒/车辆三例（FR-043/044/052）
 - [ ] T153 [US1] 场景包降级为知识：`agent/scene_guard.py` 不适配不再 422，改为声明"未使用领域判据"并走通用循环；`tests/integration/test_scene_no_gate.py`（FR-094，宪法 IX）
@@ -424,5 +424,7 @@ Phase 11 可并行：T118（撤回）× T128（GT）× T129（30 分钟基准）
 | T146 | FR-110, FR-114（routing@2） | A1/A10 |
 | T147 | FR-109（新口径） | A8 |
 | T148 | 治理/文档 | A11/A12 |
-| T149–T155 | FR-115/116/117, SC-002/020 | v3 |
+| T149–T155 | FR-115/116/117/118, SC-002/020/028/029/030/031 | v3 |
+| T156 | FR-118, SC-031（交付物门禁，已实现） | v3 |
+| T157 | FR-090/091/115（场景 skill） | v3 |
 

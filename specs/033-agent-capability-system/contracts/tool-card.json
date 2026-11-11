@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/tool-card.json",
+  "title": "ToolCard",
+  "description": "v3（2026-11-11）：能力 = 工具卡。新增能力只允许加卡，不得改循环/计划生成（FR-115、SC-001/028）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "layer",
+    "inputs",
+    "cost",
+    "permission",
+    "coverage",
+    "failure",
+    "evidence",
+    "not_capable",
+    "i18n"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{2,63}$",
+      "description": "工具名（小写下划线），全局唯一；与能力目录 op 一一对应"
+    },
+    "layer": {
+      "enum": ["measurement", "semantics", "platform"],
+      "description": "宪法 III：测量层只出数值，语义层只出判断，平台层做编排"
+    },
+    "inputs": {
+      "type": "object",
+      "description": "参数 JSON Schema（由调用方生成，不在此重复）",
+      "minimumProperties": 1
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens", "wall_s", "frames", "small_model"],
+      "properties": {
+        "tokens": {"type": "number", "minimum": 0, "description": "估算 token；零 token 的本地计算写 0"},
+        "wall_s": {"type": "number", "minimum": 0},
+        "frames": {"type": "integer", "minimum": 0},
+        "small_model": {"type": "boolean", "description": "是否会调用判别式/小模型（宪法 III）"}
+      }
+    },
+    "permission": {
+      "enum": ["read", "spend", "write"],
+      "description": "read=只读；spend=花 token/算力（可配置阈值确认）；write=产生外部副作用或写操作"
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lane", "density_fps"],
+      "properties": {
+        "lane": {"enum": ["inspected", "measured", "sampled", "indexed", "none"]},
+        "density_fps": {"type": "number", "minimum": 0}
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "fallback"],
+      "properties": {
+        "code": {"type": "string", "minLength": 1, "description": "失败原因码（落 failed 分区，不得写“未发现”）"},
+        "fallback": {"type": "string", "description": "可执行替代路径；指不出时不得拒绝执行（宪法 IX）"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape"],
+      "properties": {
+        "shape": {
+          "enum": ["frames", "measurement", "instances", "text", "report", "annotation", "timeline"],
+          "description": "产出证据形状；与 FR-095 三元组对齐"
+        }
+      }
+    },
+    "not_capable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      },
+      "description": "FR-097 四要素之一：不可做什么，必须进模型提示"
+    },
+    "i18n": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      },
+      "description": "能力描述双语（宪法 IV）"
+    }
+  }
+}

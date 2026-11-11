@@ -32,7 +32,7 @@ BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
 #: 冻结的分发指纹（033 T014/T087；任何变化都必须显式改 baseline + change_log）。
 #: 镜像 `contracts/dispatch-baseline.json` 的 `combined`：改 baseline 必须同步这里，
 #: 而改这里必须先有 change_log 记录（见模块 docstring 的三道门禁）。
-FROZEN_COMBINED = "2338ef81200f318a"
+FROZEN_COMBINED = "48239650f38cab5c"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
@@ -42,6 +42,13 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
         "_LOOK_QUESTION_RE", "_EVENT_TERMS", "_OPEN_PATTERNS",
     ),
     "panoptes.agent.intent_rules": ("*",),
+    # 2026-11-11 v3（analyze C2）：唯一执行循环的计划入口必须同样被冻结。
+    "panoptes.agent.loop.dispatch": (
+        "dispatch", "_ops_for", "explicit_from_wording",
+        "is_metadata_question", "is_explicit_report", "_normalized_explicit",
+        "LEVELS", "DEEP_KEYWORDS", "METADATA_TERMS", "REPORT_TERMS",
+        "_EVENT_TERMS", "_OPEN_PATTERNS", "_LEVEL_COST", "_DEEP_A2_COST",
+    ),
 }
 
 #: 每符号分支上限（2026-11-10 冻结；`structural` = if/while+分发调用+level 比较）。
@@ -59,12 +66,20 @@ SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
     ("panoptes.agent.intent_rules", "_video_scope"): {"ifs": 3, "whiles": 0, "calls": 0, "level_cmps": 0},
     ("panoptes.agent.intent_rules", "_hits"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
     ("panoptes.agent.intent_rules", "_mentions_library"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
+    # v3：入口纳入冻结。dispatch 的 19 个 if 正是 L3 要删的意图/档位分支，只减不增。
+    ("panoptes.agent.loop.dispatch", "dispatch"): {"ifs": 19, "whiles": 0, "calls": 2, "level_cmps": 10},
+    ("panoptes.agent.loop.dispatch", "_ops_for"): {"ifs": 5, "whiles": 0, "calls": 0, "level_cmps": 4},
+    ("panoptes.agent.loop.dispatch", "explicit_from_wording"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
+    ("panoptes.agent.loop.dispatch", "is_metadata_question"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
+    ("panoptes.agent.loop.dispatch", "is_explicit_report"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
+    ("panoptes.agent.loop.dispatch", "_normalized_explicit"): {"ifs": 2, "whiles": 0, "calls": 0, "level_cmps": 0},
 }
 
 #: 模块级合计上限（同一口径汇总）。
 MODULE_CEILINGS: dict[str, dict[str, int]] = {
     "panoptes.agent.core": {"ifs": 46, "whiles": 0, "calls": 8, "level_cmps": 7},
     "panoptes.agent.intent_rules": {"ifs": 22, "whiles": 0, "calls": 0, "level_cmps": 0},
+    "panoptes.agent.loop.dispatch": {"ifs": 27, "whiles": 0, "calls": 2, "level_cmps": 14},
 }
 
 
@@ -173,9 +188,14 @@ def test_dispatch_scope_has_not_expanded() -> None:
     module = _module()
     assert set(module.TARGETS) == set(EXPECTED_TARGETS)
     assert module.TARGETS == {name: list(names) for name, names in EXPECTED_TARGETS.items()}
-    # 影子层 / 新能力模块不得进分发指纹目标（否则"加东西不改分发"会被自己绕开）
-    assert not any("dispatch" in name or "multisource" in name
-                   or "camera_topology" in name for name in module.TARGETS)
+    # 能力模块不得进分发指纹目标（否则"加东西不改分发"会被自己绕开）。
+    # 2026-11-11 v3：`loop.dispatch` **是**入口，必须进入；其余 dispatch* 模块仍禁止。
+    allowed_entry = "panoptes.agent.loop.dispatch"
+    assert allowed_entry in module.TARGETS
+    assert not any(
+        name != allowed_entry and ("dispatch" in name or "multisource" in name
+                                   or "camera_topology" in name)
+        for name in module.TARGETS)
 
 
 # -- 机制自检：增长必须被抓到 -------------------------------------------

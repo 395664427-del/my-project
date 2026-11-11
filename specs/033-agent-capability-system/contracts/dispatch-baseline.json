@@ -35,10 +35,26 @@
       "_video_scope": "b08860a3a0bcc656",
       "product_ui_question": "6e1b2f3b2a1bfc75",
       "rule_classify": "5fc4d48c94915dc4"
+    },
+    "panoptes.agent.loop.dispatch": {
+      "DEEP_KEYWORDS": "a7a8eda55cf712aa",
+      "LEVELS": "4227a4516b67450a",
+      "METADATA_TERMS": "2716d4aec345733d",
+      "REPORT_TERMS": "dc9a88fbb19c5d82",
+      "_DEEP_A2_COST": "ef3eebc633c8cd75",
+      "_EVENT_TERMS": "9172f46c00d106b2",
+      "_LEVEL_COST": "b30c5cb816c28459",
+      "_OPEN_PATTERNS": "8dc887be50f40625",
+      "_normalized_explicit": "5fdc7c804b29111f",
+      "_ops_for": "ea140ebf41789656",
+      "dispatch": "bf62ff0006c77199",
+      "explicit_from_wording": "4174b394fad42535",
+      "is_explicit_report": "e3b0c44298fc1c14",
+      "is_metadata_question": "e3b0c44298fc1c14"
     }
   },
-  "combined": "2338ef81200f318a",
-  "checked_at": "2026-11-11T07:48:02Z",
+  "combined": "48239650f38cab5c",
+  "checked_at": "2026-11-11T09:07:43Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -92,6 +108,28 @@
         "combined": "2338ef81200f318a",
         "handle_turn": "a16b05a61bd21cd4",
         "planning": "removed_from_dispatch_surface"
+      }
+    },
+    {
+      "at": "2026-11-11",
+      "kind": "dispatch_scope_expansion",
+      "issue": "v3 / analyze C2",
+      "reason_zh": "把唯一执行循环的计划入口 `panoptes.agent.loop.dispatch` 纳入分发指纹（此前只冻结 core/intent_rules，真正的路由入口不受保护）。纳入了 dispatch/_ops_for/词表/代价表等 14 个符号；这是“让门禁覆盖真实入口”的治理修正，不是新增路由能力；同时新增 intent== 棘轮测试（当前 8 处，L3 必须降到 0）。",
+      "reason_en": "Add the single-loop planning entry point `panoptes.agent.loop.dispatch` to the dispatch fingerprint (previously only core/intent_rules were frozen, leaving the real router unprotected). Includes dispatch/_ops_for/word tables/cost tables (14 symbols). This is a governance fix so the gate covers the real entry, not a new routing capability; an intent== ratchet test is added (currently 8 occurrences, L3 must reach 0).",
+      "before": {
+        "combined": "2338ef81200f318a",
+        "modules": [
+          "panoptes.agent.core",
+          "panoptes.agent.intent_rules"
+        ]
+      },
+      "after": {
+        "combined": "48239650f38cab5c",
+        "modules": [
+          "panoptes.agent.core",
+          "panoptes.agent.intent_rules",
+          "panoptes.agent.loop.dispatch"
+        ]
       }
     }
   ]

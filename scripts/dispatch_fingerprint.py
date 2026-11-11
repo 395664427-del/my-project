@@ -37,6 +37,14 @@ TARGETS: dict[str, list[str]] = {
         "_LOOK_QUESTION_RE", "_EVENT_TERMS", "_OPEN_PATTERNS",
     ],
     "panoptes.agent.intent_rules": ["*"],
+    # 2026-11-11 v3（analyze C2）：`loop.dispatch` 是唯一执行循环的计划入口，
+    # 必须和 core 一样被冻结；否则“新增能力不改循环”无法判定。
+    "panoptes.agent.loop.dispatch": [
+        "dispatch", "_ops_for", "explicit_from_wording",
+        "is_metadata_question", "is_explicit_report", "_normalized_explicit",
+        "LEVELS", "DEEP_KEYWORDS", "METADATA_TERMS", "REPORT_TERMS",
+        "_EVENT_TERMS", "_OPEN_PATTERNS", "_LEVEL_COST", "_DEEP_A2_COST",
+    ],
 }
 
 

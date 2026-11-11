@@ -35,7 +35,7 @@
 | 分发入口 | 决定"这一轮走哪条路"的函数体与其常量表 |
 | 档位映射 | `level` / `preset` → `RunPlan` 的投影表（只允许三列：预算、工具子集、严格度） |
 | 意图→路径表 | 任何形如 `intent → ladder`、`keyword → tool` 的常量字典 |
-| **待消除登记** | ~~`_METADATA_TERMS` / `_REPORT_TERMS` / "深度分析/全流程"词表~~：**2026-11-11 T125 已删除**，词表唯一副本在 `loop/dispatch.py`（`METADATA_TERMS` / `REPORT_TERMS` / `DEEP_KEYWORDS`），`agent.planning` 退出分发面。仍待消除：`core` 的开放探索事件词表副本（`_EVENT_TERMS` / `_OPEN_PATTERNS`，与 dispatch 各一份，P8 前不判违规）。新增同类写法立即违规 |
+| **待消除登记** | ~~`_METADATA_TERMS` / `_REPORT_TERMS` / "深度分析/全流程"词表~~：**2026-11-11 T125 已删除**，词表唯一副本在 `loop/dispatch.py`（`METADATA_TERMS` / `REPORT_TERMS` / `DEEP_KEYWORDS`），`agent.planning` 退出分发面。仍待消除：`loop/dispatch.py` 的 5 张关键词表与 `intent → 档位` 分支（**L3 删除**；`tests/unit/test_dispatch_keyword_ratchet.py` 把数量钉死，只减不增），以及 `core` 的开放探索事件词表副本（`_EVENT_TERMS` / `_OPEN_PATTERNS`）。新增同类写法立即违规 |
 
 **可改（日常开发，不受冻结限制）**：
 
@@ -55,10 +55,14 @@
 1. **指纹**：对分发模块做归一化 AST 提取（函数名 + 参数名 + 分支常量集合 + 默认值），算 SHA-256，
    与仓库内登记值比对；不等即失败。
 2. **零增长**：测试里注册一个 dummy 能力，再算指纹，必须不变。
-3. **禁模式扫描**：AST 检查分发模块内不存在 `level == "A3"` 类常量等值链、
-   不存在 `in text` / `in question` 的关键词判断。
-4. **可证伪登记**：每条分发规则在 `contracts/dispatch-rules.json` 里登记其失败用例 id；
-   测试断言"登记的用例存在且当前通过"。
+3. **禁模式扫描（2026-11-11 实现）**：`tests/unit/test_dispatch_keyword_ratchet.py`
+   直接解析 `loop/dispatch.py`，把 `intent` 等值/成员判断与关键词表读取钉死为棘轮
+   （当前 9 处 / 5 处，**只减不增**；L3 必须清零）。不再要求单独的
+   `contracts/dispatch-rules.json` —— 规则清单与失败用例由指纹基线（含
+   `change_log`）与 `test_dispatch_contract.py` / `test_dispatch_deep.py` 承担，
+   避免"登记表"和真实断言两套事实。
+4. **入口同权**：`loop.dispatch` 与 `core` 一样进入指纹 `TARGETS`；新增能力若只改
+   这个入口，`--check` 必须失败（v3 / analyze C2）。
 
 > **红线**：允许在除冻结期以外的任何时间新增能力；**不允许**为了新增能力去动 1、2、3 里的任何一行。
 
@@ -590,7 +594,7 @@ TOOL_FOR_EVENT = {"fall": "posture", ...}           # DI-2
 
 | 步 | 做什么 | 验收 | 回滚 |
 |---|---|---|---|
-| **S1** | 新增 `dispatch(TurnContext, Projection) -> RunPlan`，把 19 处 `decision.level` 读取（7 处分支）的**结果**重算一遍，与旧路径影子对比。**2026-11-11 cutover（T123）+ 旧路由删除（T125）**：`handle_turn` 直接调用 `dispatch()`；`planning.select_ladder` 与元数据/报告/深析词表已删除，`planning` 退出分发面（基线 `2338ef81200f318a`，change_log 记 T125 删除） | parity：10 条真实对话路由/计划零差异（hard=0）；QA 漂移记 observational；T124 五题型同环 | 按用户决定**不回旧路由**（FR-112 开关未实现，见 validation 偏差） |
+| **S1** | 新增 `dispatch(TurnContext, Projection) -> RunPlan`，把 19 处 `decision.level` 读取（7 处分支）的**结果**重算一遍，与旧路径影子对比。**2026-11-11 cutover（T123）+ 旧路由删除（T125）**：`handle_turn` 直接调用 `dispatch()`；`planning.select_ladder` 与元数据/报告/深析词表已删除，`planning` 退出分发面（基线值与变更原因见 `contracts/dispatch-baseline.json` 的 `combined` / `change_log`；v3 起含 `loop.dispatch`） | parity：10 条真实对话路由/计划零差异（hard=0）；QA 漂移记 observational；T124 五题型同环 | 按用户决定**不回旧路由**（FR-112 开关未实现，见 validation 偏差） |
 | **S2** | A3 → `run_pipeline` 工具（含套餐门禁、代价、task 关联） | 计划确认前后产物同；无需选档位 | 工具隐藏，入口回旧 |
 | **S3** | A0/A1/A2 合并：澄清 = 缺槽位策略；检索 = 工具；观察 = 工具子集 | 五类典型问题产物零差异 | 同上 |
 | **S4** | A4 → 外层 for-each + 合并；dossier 降级为输出格式（**已拍板 Q7=A，必须迁移**，不保留双口径） | 三态合并与覆盖并集正确；dossier 结构不变 | 同上 |

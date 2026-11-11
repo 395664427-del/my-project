@@ -672,3 +672,23 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 | 回归 | `tests/unit + tests/contract` exit 0；五题型/多视频集成 8 passed；指纹 `2338ef81200f318a` 不变 | ✅ |
 
 **未做**：报告/标注/HUD 的真实产物（T150）、模型写入 `outputs`（L2）、A0/A1/A3 路径门禁、skill 机制（T157）。
+
+---
+
+## v3 门禁与规格对齐（2026-11-11，`/speckit-analyze` 后）
+
+**触发**：analyze 2026-11-11 报出 C2（入口不在指纹）与 H1–H7（规格/plan/契约未随 v3 同步）。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 入口进指纹 | `scripts/dispatch_fingerprint.py` 的 `TARGETS` 增 `panoptes.agent.loop.dispatch`（14 个符号）；基线 `2338ef81… → 48239650…`；`change_log` 记 v3（治理修正，非新增能力） | ✅ |
+| 禁回退棘轮 | `tests/unit/test_dispatch_keyword_ratchet.py`：`intent` 判断 9 处、词表读取 5 处，只减不增；L3 必须清零 | ✅ |
+| scope 断言修正 | `test_dispatch_branch_growth` 允许入口进目标，仍禁止 `multisource` / `camera_topology` 等能力模块 | ✅ |
+| 设计门禁 | `design.md §1.3` 第 3/4 条改为棘轮 + 入口同权；删除不存在的 `dispatch-rules.json` 要求 | ✅ |
+| 规格对齐 | FR-115 补 `screenshot_bundle`/`bbox_overlay`/`report_export`；新增 FR-118（交付物兑现）与 SC-028–031；P8 口径改 L3；FR-109 基线改"L1 前" | ✅ |
+| plan 对齐 | 宪法 v1.4.0、X 行、contracts（tool-card/evidence-unit/knowledge-unit）、V28/V29、Phase 10–12、源码树 | ✅ |
+| 契约 | 新增 `contracts/tool-card.json`、`contracts/evidence-unit.json` + 两份契约测试 | ✅ |
+| tasks 索引 | T149–T157 映射补全（含 T156/T157） | ✅ |
+
+**未做**：L2/L3 代码迁移、T150 生产类工具、T157 skill 机制、T154 真实网关验收（网球 101s）；
+因此仍不得宣称"已无档位"或"任何场景都能分析"。

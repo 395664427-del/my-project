@@ -23,7 +23,7 @@
 
 **Primary Dependencies**: 不新增核心依赖。复用 `pydantic>=2.6`、`jsonschema`、`opencv-python`、`faster-whisper`（可选，ASR 端口）、`onnxruntime`（可选，检测/姿态）。时间/空间使用本仓 `panoptes.units` / `timebase` / `intervals` / `geo`，不引入 pint/geopandas 作为运行时硬依赖。
 
-**Storage**: SQLite + 迁移体系。已用 V22（investigations/findings/entities 等）、V24（film 六表）、**V25（timebases / spatial_assertions）**、**V26（investigation_jobs 作业化列）**、**V27（investigations.conversation_id + 会话接续索引）**。本规格新增：目标模板/时间线/持有/交接/实例台账（优先落 JSON 状态 + 必要索引列；需要跨 run 查询时再升表）；`memory_summaries`/`negative_findings` 沿用。
+**Storage**: SQLite + 迁移体系。已用 V22（investigations/findings/entities 等）、V24（film 六表）、**V25（timebases / spatial_assertions）**、**V26（investigation_jobs 作业化列）**、**V27（investigations.conversation_id + 会话接续索引）**、**V28（memory_withdrawals，T105）**；v3 新增 **V29（evidence_units）**，可逆（只增表，不破坏既有查询）。本规格新增：目标模板/时间线/持有/交接/实例台账（优先落 JSON 状态 + 必要索引列；需要跨 run 查询时再升表）；`memory_summaries`/`negative_findings` 沿用。
 
 **Testing**: pytest（unit / contract / integration / property）。新增：①六分区平账属性测试（已落地）；②时基/区间属性测试（已落地）；③证伪集（假观察/假记忆/无效测量/错误窗口/迟到响应）；④GT 回归（交接/重复计数/时长/电影/音频）；⑤分发指纹零增长测试。
 
@@ -39,7 +39,7 @@
 
 ## Constitution Check
 
-*GATE: 按 v1.3.0（I–XII）逐条核对；P1 开工前复核一次。*
+*GATE: 按 **v1.4.0**（I–XII）逐条核对；P1 开工前复核一次。*
 
 | 原则 | 判定 | 依据 |
 |---|---|---|
@@ -49,10 +49,10 @@
 | **IV 双语完备** | ✅ PASS | 新增状态/缺口/能力原因全部走 i18n 双语键；契约枚举中英同批 |
 | **V 诚实降级** | ✅ PASS | 六分区 + `sampled` 密度 + `failed_history`；失败写 failed 不写"未发现"；缺能力返回结构化缺口 |
 | **VI 对照组与回归** | ⚠️ 条件通过 | 本规格不承诺准确率；**落地约束**：GT 最小集（交接 4 / 重复 4 / 时长 4 / 电影 2 / 音频 2）与证伪集先行；改动附三次方差；无 GT 只写"机制验证" |
-| **VII 场景包边界** | ✅ PASS | v1.3.0 允许阶段门面；包只注入词表/判据/阈值；`run_pipeline` 作为工具而非路径 |
+| **VII 场景包边界** | ✅ PASS | v1.4.0（沿用 v1.3.0 的 VII）允许阶段门面；包只降级为知识；`run_pipeline`/`run_stage` 作为工具而非路径 |
 | **VIII 凭证纪律** | ✅ PASS | 状态/轨迹不落提示词原文与密钥；ASR 权重与媒体不入库 |
 | **IX 不以档位拒绝** | ✅ PASS | 档位只投影预算/工具子集/严格度；缺能力返回 `capability_gap` 与替代路径 |
-| **X 决策权归属** | ⚠️ 条件通过 | 目标态：唯一分发入口 + 冻结指纹。**落地约束**：P1 登记 `contracts/dispatch-baseline.json`；S1–S4 只减不增；新增能力必须"分发零改动" |
+| **X 决策权归属** | ✅ PASS（v1.4.0） | 唯一执行循环、计划 = 工具计划；`loop.dispatch` 已纳入指纹；L1–L4 只减不增；新增能力必须"循环与计划生成零改动" |
 | **XI 记忆与时间线** | ⚠️ 条件通过 | 五对象尚未落地。**落地约束**：P2 先落时间线/台账再谈追问；摘要只进提示词，不作证据 |
 | **XII 轨迹单一事实源** | ⚠️ 条件通过 | 成本账本 P0-6 未完成；**落地约束**：统一 invocation wrapper 先于任何多角色调用上线；planned/executed 可区分 |
 
@@ -154,8 +154,11 @@ specs/033-agent-capability-system/
 ├── plan.md                 # 本文件
 ├── tasks.md                # 由本计划生成
 ├── contracts/
-│   ├── dispatch-baseline.json      # P1 登记（符号 + 归一化 AST 指纹）
+│   ├── dispatch-baseline.json      # P1 登记（v3 起含 loop.dispatch）
 │   ├── capability-catalog.json     # 能力目录投影（op/层/成本/覆盖/失效/状态）
+│   ├── knowledge-unit.json         # 知识单元（T101）
+│   ├── tool-card.json              # v3 工具卡（T149）
+│   ├── evidence-unit.json          # v3 问题级证据单元（T151）
 │   └── timeline-ledger.json        # 五对象契约（P2）
 ├── checklists/
 └── validation.md           # 每阶段追加实测与未测项
@@ -171,6 +174,9 @@ src/panoptes/
 │   ├── timeline.py         # P2：实体时间线六态状态机
 │   ├── ledger.py           # P2：持有/交接/实例台账
 │   ├── catalogue.py        # P1：能力目录投影（单一真相）
+│   ├── deliverables.py     # v3：交付物计划与门禁（截图/报告/标注/HUD/片段）
+│   ├── toolcards.py        # v3：工具卡契约（T149）
+│   ├── evidence_units.py   # v3：问题级证据单元（T151）
 │   └── cost.py             # P0-6：CostEntry + invocation wrapper
 ├── agent/tools/
 │   ├── measure.py track.py read_text.py speech.py   # P1 接线
@@ -180,8 +186,9 @@ src/panoptes/
 ├── memory/                 # P3：events/entities/compress/promote/recall
 ├── geo/video.py            # P4：相机位姿/单应/遥测摄取（G0–G3）
 ├── units.py timebase.py intervals.py   # 已完成：F0
+├── skills/                 # v3：场景 skill（SKILL.md + manifest，按需加载，不改循环）
 └── platform/
-    ├── migrations.py       # V25 已完成；后续按需
+    ├── migrations.py       # V25–V28 已用；V29 证据单元（T151）
     └── investigations_api.py  # P0-7 作业化
 ```
 
@@ -189,7 +196,7 @@ src/panoptes/
 
 | 阶段 | 周 | 目标 | 出口 |
 |---|---|---|---|
-| **Phase 0**（已完成） | W1–W3 | 基线冻结、宪法 v1.3.0、P0-1/2/3/4/8、F0 时基/区间/V25 | G1（除 P0-6/P0-7 外） |
+| **Phase 0**（已完成） | W1–W3 | 基线冻结、宪法 **v1.4.0**（v1.3.0 已由 2026-11-11 修订升级）、P0-1/2/3/4/8、F0 时基/区间/V25 | G1（除 P0-6/P0-7 外） |
 | **P1 看齐与接线** | W4–W7 | 目录 BUILD v1（分镜/2fps 检测跟踪/外观向量/嵌入/OCR/ASR/质量报告）；`measure/track/read_text` 接线；能力目录 + 分发基线；否定闸门进 CI | G2 |
 | **P2 追** | W8–W11 | TargetTemplate/EntityTimeline/Holding/Handover/InstanceLedger；`trace` 复合原语；计数与时长从台账查询 | G3 |
 | **P3 记** | W12 | L2 接续 + 七项指纹失效；时间线/台账继承 | 追问重复取证 ≤20% |
@@ -197,8 +204,9 @@ src/panoptes/
 | **P5 并行** | W14–W15 | 多视频 parent/children + 三态 merge + 跨源时钟偏移/拓扑 | G5 |
 | **P6 参照** | W16 | 参照基线口径 + 差异提示（不写"异常"） | 基线不足时明确不可比 |
 | **P7 学** | W17 | 三队列（负记忆/冲突样本/判据建议）+ 人审 + 停用回滚 | 未审批不生效 |
-| **P8 拆分发** | W17 | A0–A4 等价重构 S1–S5；产物零差异（FR-109 新口径） | 分发分支只减不增；前端不再显示档位 |
+| **P8 去档位（v3）** | W17 | **L1–L4**：工具计划等价 → A0/A1/A2 变工具 → 删 level/意图表/词表 → routing@2；产物零差异（FR-109 v3 口径） | 循环与计划生成只减不增；前端不再显示档位 |
 | **P9 消融** | 持续 | 开/关对照曲线；知识回流 | 无曲线不宣称收益 |
+| **Phase 10–12（v3 补口）** | 2026-11-11 | 证据/复核/撤回补口（T116–T127）、`/speckit-analyze` 对账（T128–T148）、通用能力（T149–T157） | 见 `tasks.md` Phase 10–12 |
 
 ## Complexity Tracking
 
@@ -223,7 +231,7 @@ src/panoptes/
 
 ## Dependencies
 
-- **前置（已完成）**：032 内核与契约；V25 时基/空间表；宪法 v1.3.0；六分区覆盖与否定闸门；90 秒证据回归。
+- **前置（已完成）**：032 内核与契约；V25 时基/空间表；宪法 **v1.4.0**；六分区覆盖与否定闸门；90 秒证据回归。
 - **并行**：040 film BUILD 收编为 CAT stages；017 在线在 G5 之后。
 - **阻塞 P1**：ASR 范围拍板（D2）与 `faster-whisper` 可选依赖；能力目录单一真相源。
 - **阻塞 P2**：`measure` 口径所有者收敛完成；OCR/ASR 端口至少一个可用（否则如实 unavailable）。
