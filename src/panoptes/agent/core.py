@@ -646,12 +646,25 @@ _OPEN_PATTERNS = (
 )
 
 
+def is_metadata_question(intent) -> bool:
+    """元数据问题判定：词表唯一来源是 `loop.dispatch`（T125 删除 core/planning 副本）。"""
+    return dispatch_mod.is_metadata_question(
+        str(getattr(intent.slots, "query", "") or ""),
+        list(getattr(intent.slots, "targets", ()) or ()))
+
+
+def is_explicit_report(intent) -> bool:
+    """显式报告/全流程措辞：词表唯一来源是 `loop.dispatch`（T125）。"""
+    return dispatch_mod.is_explicit_report(
+        str(getattr(intent.slots, "query", "") or ""))
+
+
 def _open_exploration(text: str, intent) -> bool:
     """开放问题（"到底有没有事故"）需要 agent 自己粗看→精看，而不是等用户给秒数。"""
     q = str(text or "").lower()
     if not q:
         return False
-    if getattr(intent.slots, "general_question", False) or planning.is_metadata_question(intent):
+    if getattr(intent.slots, "general_question", False) or is_metadata_question(intent):
         return False
     if not any(term in q for term in _EVENT_TERMS):
         return False
@@ -665,7 +678,7 @@ def _should_downgrade_open_exploration(
     """开放问题是否允许把 A3/A4 降成 A2（028 + 宪法 IX 的优先级）。
 
     显式更深请求**优先于**自动降档：用户点了 A3/A4，或说了「深度分析/全流程/完整报告」，
-    就不能被"开放问题"这条自动规则吃掉。`select_ladder` 本来就尊重显式档位，
+    就不能被"开放问题"这条自动规则吃掉。`dispatch` 本来就尊重显式档位，
     028 的降档分支此前绕过了它（2026-11-02 分析记为 G6）。
     """
     if str(decision_level or "").upper() not in ("A3", "A4"):
@@ -674,7 +687,7 @@ def _should_downgrade_open_exploration(
         return False
     if len(getattr(intent.slots, "video_ids", None) or []) != 1:
         return False
-    if planning._is_explicit_report(intent):
+    if is_explicit_report(intent):
         return False
     if not bool(getattr(settings, "agent_open_exploration", True)):
         return False
@@ -688,7 +701,7 @@ def _should_react_observe(text: str, intent, *, vision_ok: bool,
         return False
     if str((context or {}).get("reasoning") or "auto").lower() != "auto":
         return False
-    if getattr(intent.slots, "general_question", False) or planning.is_metadata_question(intent):
+    if getattr(intent.slots, "general_question", False) or is_metadata_question(intent):
         return False
     if _open_exploration(text, intent) and (context or {}).get(
             "allow_open_exploration", True):
@@ -1065,7 +1078,7 @@ def _observe_reply_route(reply, *, investigation_only: bool) -> str:
     return "legacy_fallback"
 
 
-#: A3 的估值（与 `planning.select_ladder` 的默认 A3 档一致，只用于"提议"，不是承诺）。
+#: A3 的估值（与 `loop.dispatch` 的 A3 cost_hint 一致，只用于"提议"，不是承诺）。
 _A3_ESTIMATE = {"calls": 40, "duration_s": 600.0}
 
 
@@ -1152,8 +1165,8 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     if (not requested_ladder and video_scope
             and str(context.get("reasoning") or "").lower() != "deep"):
         low = text.lower()
-        if any(k in low for k in ("深度分析", "全流程", "完整报告", "deep analysis",
-                                  "full analysis", "deep-dive")):
+        # 词表唯一来源：`loop.dispatch.DEEP_KEYWORDS`（T125 删除 core 副本）。
+        if any(k in low for k in dispatch_mod.DEEP_KEYWORDS):
             requested_ladder = "A3"
     context.update({
         "allow_open_exploration": bool(getattr(settings, "agent_open_exploration", True)),
@@ -1181,8 +1194,8 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         video_ids=list(intent.slots.video_ids or video_scope),
         requested_ladder=str(context.get("requested_ladder") or requested_ladder or ""),
         general_question=bool(getattr(intent.slots, "general_question", False)),
-        metadata_question=planning.is_metadata_question(intent),
-        explicit_report=planning._is_explicit_report(intent),
+        metadata_question=is_metadata_question(intent),
+        explicit_report=is_explicit_report(intent),
         context=context, settings=settings,
         observe_available=observe_agent is not None,
         open_question=_open_exploration(text, intent),
@@ -1285,7 +1298,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             and not _query_substantive()
             and not loop_candidate
             and not bool(getattr(intent.slots, "general_question", False))):
-        # force_deep + 单视频时 select_ladder 已把 clarify 判到 A2 深推理
+        # force_deep + 单视频时 dispatch 已把 clarify 判到 A2 深推理
         # （012：先看再回答），澄清闸门不得再把它拦回 A0。
         missing = "、".join(intent.missing_slots) or (
             "检查项" if (video_scope or intent.slots.video_ids) else "target")
@@ -1414,7 +1427,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 zh, en = _greeting(lang)
             else:
                 zh, en = _help_answer(registry)
-        elif intent.intent != "observe" or not planning.is_metadata_question(intent):
+        elif intent.intent != "observe" or not is_metadata_question(intent):
             # A0 只读元数据；事件/画面问题在这个档位没有证据，必须直说不回答，
             # 不能拿时长/分辨率冒充答案，也不能因为用户选了浅档就静默升档。
             zh = "当前档位不查看视频画面（A0），因此无法回答画面或事件内容；本次未查看视频。"

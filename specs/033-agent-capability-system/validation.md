@@ -580,13 +580,40 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 
 1. **FR-112 回滚开关未实现**：按用户决定「不回旧路由」，运行时不保留旧分支；回退靠 `git revert`。
    这偏离 FR-112 的 MUST，已登记，若合规评审要求需补开关或改规格。
-2. **词表仍在**：`_METADATA_TERMS`/`_REPORT_TERMS`/“深度分析”词表仍作为 `TurnContext` 的事实输入，
-   T125 才删除；`planning.select_ladder` 变死代码（T125 清理）。
+2. **词表仍在（已由 T125 关闭）**：本条目记录 cutover 当时的状态；T125 已删除
+   `_METADATA_TERMS`/`_REPORT_TERMS`/“深度分析”词表副本与 `planning.select_ladder`，
+   词表唯一副本改在 `loop/dispatch.py`（见下节）。
 3. **A3/A4 执行产物未进 parity**：只覆盖路由/计划/A0–A2 直接产物；任务报告与标注视频未重跑比对。
 4. **QA 路径天然不可逐字比对**：真实模型 + 模型 planner 每次动作不同；T122 基线的
    「回答文本/覆盖秒数零差异」在真实模型下不可达，parity 硬门限定为路由/计划（与 T123 的改动面一致）。
 5. **历史指纹**：`validation.md` 早前条目里的 `de533f…/9be3d…/80c45…` 是当时登记值；
    当前唯一事实源是 `contracts/dispatch-baseline.json`（T127 收口）。
+
+---
+
+## T125 删除旧路由与词表副本（2026-11-11）
+
+**动机**：T123 之后 `planning.select_ladder` 已是死代码，词表在 `core`/`planning`/`dispatch`
+三处各一份；重复副本在 cutover 后只会与唯一路由漂移（FR-002 / 宪法 X）。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 旧路由删除 | `planning.select_ladder` 删除；`planning` 从分发面（`scripts/dispatch_fingerprint.py` 的 `TARGETS`、上限表、基线模块列表）整体退出 | ✅ |
+| 词表单一来源 | `loop/dispatch.py` 公开 `METADATA_TERMS` / `REPORT_TERMS` / `DEEP_KEYWORDS` 与 `is_metadata_question()` / `is_explicit_report()` / `explicit_from_wording()`；`core` 四个调用点只读这里，判定点与分支数不变 | ✅ |
+| 四题型同环 | `tests/integration/test_five_question_loop.py` 6 条：四类单视频问题 level/reason/executed 完全一致，多视频 `a4_for_each`；证据 `docs/upgrade-v2/evidence/five-questions-2026-11-11/` | ✅ |
+| 测试迁移 | `test_dispatch_shadow.py` → `test_dispatch_contract.py`（oracle 随旧路由删除；保留结构不变量/具名回归/纯函数纪律/分类全函数）；`test_planning_deep.py` → `test_dispatch_deep.py`；`test_intent.py` 只断言意图事实 | ✅ |
+| 显式深推理预算修正 | 此前只按 `slots.deep_reasoning` 选预算表：用户点「深度推理」但问题无深析词 → 显示 2 次调用/4 帧；多视频 observe 也误用单视频深预算。现在 `force_deep` 也走深推理估值、多视频回到普通 A2 抽样 | ✅ |
+| 分发基线 | `4f1d8911… → 2338ef81…`；change_log 记 T125（**删除/迁移**，非新增能力）；`planning` 五个符号从基线消失 | ✅ |
+| 回归 | `tests/unit + tests/contract` exit 0；路由相关集成（答题阶梯/多视频/开放探索/五题型）**28 passed**；`scripts/dispatch_fingerprint.py --check` OK | ✅ |
+
+**边界 / 未做**：
+
+1. **词表仍有一份重复**：`core._EVENT_TERMS` / `_OPEN_PATTERNS` 与 `dispatch` 内副本仍在
+   （只参与「开放问题」这一条判断），P8 前按待消除登记处理，本轮不动。
+2. **oracle 消失**：960 条合成用例的逐条旧路对比随 `select_ladder` 删除；真实对话回归改由
+   parity 快照守（T122/T147），本轮未重跑 parity（T125 只改判定来源与预算提示，不改路由结果）。
+3. **A1/A8 之外的档位语义仍在**：`level` 仍作为执行标签存在（S5/T143–T146 才移除），
+   本轮不能宣称「已经没有档位」。
 
 ---
 

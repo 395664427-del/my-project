@@ -34,7 +34,7 @@
 | 分发入口 | 决定"这一轮走哪条路"的函数体与其常量表 |
 | 档位映射 | `level` / `preset` → `RunPlan` 的投影表（只允许三列：预算、工具子集、严格度） |
 | 意图→路径表 | 任何形如 `intent → ladder`、`keyword → tool` 的常量字典 |
-| **待消除登记** | 既有 `_METADATA_TERMS` / `_REPORT_TERMS` / "深度分析/全流程"词表 / 开放探索事件词表：P8 前不判违规，**MUST 在 P8 删除**；新增同类写法立即违规 |
+| **待消除登记** | ~~`_METADATA_TERMS` / `_REPORT_TERMS` / "深度分析/全流程"词表~~：**2026-11-11 T125 已删除**，词表唯一副本在 `loop/dispatch.py`（`METADATA_TERMS` / `REPORT_TERMS` / `DEEP_KEYWORDS`），`agent.planning` 退出分发面。仍待消除：`core` 的开放探索事件词表副本（`_EVENT_TERMS` / `_OPEN_PATTERNS`，与 dispatch 各一份，P8 前不判违规）。新增同类写法立即违规 |
 
 **可改（日常开发，不受冻结限制）**：
 
@@ -589,7 +589,7 @@ TOOL_FOR_EVENT = {"fall": "posture", ...}           # DI-2
 
 | 步 | 做什么 | 验收 | 回滚 |
 |---|---|---|---|
-| **S1** | 新增 `dispatch(TurnContext, Projection) -> RunPlan`，把 19 处 `decision.level` 读取（7 处分支）的**结果**重算一遍，与旧路径影子对比。**2026-11-11 已 cutover（T123）**：`handle_turn` 直接调用 `dispatch()`，`select_ladder` 与 core 内开放探索降档变死代码（T125 删） | parity：10 条真实对话路由/计划零差异（hard=0）；QA 漂移记 observational | 按用户决定**不回旧路由**（FR-112 开关未实现，见 validation 偏差） |
+| **S1** | 新增 `dispatch(TurnContext, Projection) -> RunPlan`，把 19 处 `decision.level` 读取（7 处分支）的**结果**重算一遍，与旧路径影子对比。**2026-11-11 cutover（T123）+ 旧路由删除（T125）**：`handle_turn` 直接调用 `dispatch()`；`planning.select_ladder` 与元数据/报告/深析词表已删除，`planning` 退出分发面（基线 `2338ef81200f318a`，change_log 记 T125 删除） | parity：10 条真实对话路由/计划零差异（hard=0）；QA 漂移记 observational；T124 五题型同环 | 按用户决定**不回旧路由**（FR-112 开关未实现，见 validation 偏差） |
 | **S2** | A3 → `run_pipeline` 工具（含套餐门禁、代价、task 关联） | 计划确认前后产物同；无需选档位 | 工具隐藏，入口回旧 |
 | **S3** | A0/A1/A2 合并：澄清 = 缺槽位策略；检索 = 工具；观察 = 工具子集 | 五类典型问题产物零差异 | 同上 |
 | **S4** | A4 → 外层 for-each + 合并；dossier 降级为输出格式（**已拍板 Q7=A，必须迁移**，不保留双口径） | 三态合并与覆盖并集正确；dossier 结构不变 | 同上 |

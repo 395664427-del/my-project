@@ -1,29 +1,23 @@
-"""T082：A0–A4 分发影子层与现有判定逐条对比（≥100 条合成用例）。
+"""T082 / T125：分发契约与结构不变量（A0–A4 唯一入口）。
 
-**影子不是替换**：这里只调用新增的 `agent/loop/dispatch.py` 与现有判定函数
-（`agent.intent.classify` 规则层、`planning.select_ladder`、`core._should_downgrade_open_exploration`、
-以及 `handle_turn` 里两处输入归一化/澄清闸门的**等价复述**），**不启动服务、不调模型、不读 DB**。
+**历史**：本文件原名 `test_dispatch_shadow.py`，在 cutover 前用
+`planning.select_ladder` 作 oracle 逐条对比 960 条合成用例（14/14 真实对话一致，
+见 `docs/upgrade-v2/evidence/acceptance/dispatch-compare-2026-11-10.json`）。
+T123 把 `handle_turn` 切到 `dispatch()` 之后，T125 删除了旧路由与词表副本，
+oracle 不再存在；**真实对话的回归改由 parity 快照守**（`scripts/parity_snapshot.py`
++ `tests/contract/test_parity_baseline.py`），本文件只保留：
 
-对标口径（旧路径）：
-1. `handle_turn` 的 deep 措辞自动提升：无显式档位 + 有视频 + 非 deep 模式 + 文本含深析词 → A3；
-2. `intent.classify(..., allow_model=False)`（L1 规则；模型层不参与）；
-3. `planning.select_ladder(intent, context)`；
-4. `core._should_downgrade_open_exploration(...)`（028 开放问题降 A2）；
-5. `handle_turn` 的澄清闸门（缺信息且非 A2 → A0；有视频且问题 ≥8 字才放行）。
-
-无法在本单测里直接调 `handle_turn`：它需要 DB/SecretBox/模型网关，且 A1–A4 会真实执行/
-落库。这里用上述**真实函数组合**复述它的判定点，并把"若不一致"的每条结论分类（不允许
-"未分类"）。合成用例全部来自本文件，不是线上对话样本。
+1. 结构不变量：level 合法、ops/cost/reasons 齐全、确认要求与 level 一致、
+   合成网格覆盖 A0–A4 全部档位；
+2. 具名回归：深析措辞、开放问题降档、显式档位优先、报告不降档、无视频只看元数据；
+3. 纯函数纪律：不 import core、不调 `handle_turn`、同输入两次结果一致；
+4. 不一致分类器仍是全函数（分类集合不能有空档）。
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from panoptes.agent import core, planning
-from panoptes.agent import intent as intent_mod
 from panoptes.agent.loop.dispatch import (
     LEVELS,
     MISMATCH_CATEGORIES,
@@ -34,13 +28,8 @@ from panoptes.agent.loop.dispatch import (
     dispatch,
 )
 
-SETTINGS = SimpleNamespace(agent_open_exploration=True)
-
-#: `handle_turn` 的显式深析措辞（旧路径输入归一化）。
-_DEEP_KEYWORDS = ("深度分析", "全流程", "完整报告", "deep analysis", "full analysis", "deep-dive")
-
 #: 合成问题模板：覆盖 A0–A4 各分支与边界（问候/元数据/检索/观察/事件/报告/对比/写操作/
-#: 免责/产品 UI/深析措辞/开放问题/澄清/空问题）。
+#: 免责/产品 UI/深析措辞/开放问题/澄清/空问题）。**不是线上对话样本。**
 TEMPLATES: tuple[str, ...] = (
     "",
     "你好",
@@ -65,38 +54,6 @@ TEMPLATES: tuple[str, ...] = (
 )
 
 
-def _oracle_level(text: str, video_count: int, explicit: str, reasoning: str,
-                  observe_agent: bool) -> tuple[str, object]:
-    """旧路径的判定结果（真实函数组合；见模块 docstring 的 1–5 步）。"""
-    video_ids = [f"v{index}" for index in range(video_count)]
-    context: dict = {"video_ids": video_ids, "reasoning": reasoning,
-                     "allow_open_exploration": True}
-    if reasoning == "deep":
-        context["force_deep"] = True
-    requested = explicit
-    if not requested and video_ids and reasoning != "deep":
-        low = text.lower()
-        if any(keyword in low for keyword in _DEEP_KEYWORDS):
-            requested = "A3"
-    context["requested_ladder"] = requested
-    intent = intent_mod.classify(
-        text, context=context, lang="zh", image_count=0, prior=None,
-        db=None, settings=None, box=None, allow_model=False)
-    decision = planning.select_ladder(intent, settings=SETTINGS, context=context)
-    level = decision.level
-    if observe_agent and core._should_downgrade_open_exploration(
-            text, intent, decision_level=level, requested_ladder=requested,
-            settings=SETTINGS):
-        level = "A2"
-    # handle_turn 的澄清闸门：有视频且问题 ≥8 字才放行；否则非 A2 的缺信息回答压回 A0。
-    query = str(intent.slots.query or "").strip()
-    substantive = len(intent.slots.video_ids) >= 1 and len(query) >= 8
-    if ((intent.need_clarification or intent.intent == "clarify") and level != "A2"
-            and not substantive and not bool(intent.slots.general_question)):
-        level = "A0"
-    return level, intent
-
-
 def _cases() -> list[tuple[str, int, str, str, bool]]:
     cases: list[tuple[str, int, str, str, bool]] = []
     for text in TEMPLATES:
@@ -108,10 +65,9 @@ def _cases() -> list[tuple[str, int, str, str, bool]]:
     return cases
 
 
-def test_shadow_parity_over_100_synthetic_cases() -> None:
+def test_dispatch_structure_over_synthetic_grid() -> None:
     cases = _cases()
     assert len(cases) >= 100
-    mismatches: list[dict] = []
     seen_levels: set[str] = set()
     for text, video_count, explicit, reasoning, observe_agent in cases:
         context = TurnContext(question=text, video_count=video_count,
@@ -119,10 +75,7 @@ def test_shadow_parity_over_100_synthetic_cases() -> None:
                               observe_agent=observe_agent)
         plan = dispatch(context, Projection(coverage_level="indexed",
                                             capacities=("vision", "index")))
-        expected, _intent = _oracle_level(text, video_count, explicit, reasoning,
-                                          observe_agent)
         seen_levels.add(plan.level)
-        # 影子计划自检：level 合法、ops/cost/reasons 结构齐全、确认要求与 level 一致。
         assert plan.level in LEVELS, (text, plan.level)
         assert plan.ops, (text, plan.level)
         assert plan.cost_hint.get("calls") is not None and plan.cost_hint["calls"] >= 0
@@ -131,24 +84,12 @@ def test_shadow_parity_over_100_synthetic_cases() -> None:
         for reason in plan.reasons:
             assert reason["zh"] and reason["en"], reason
         assert plan.requires_confirmation is (plan.level in ("A3", "A4"))
-        if plan.level != expected:
-            category = classify_mismatch(plan.level, expected, context)
-            assert category in MISMATCH_CATEGORIES and category != "unclassified", (
-                text, plan.level, expected, category)
-            mismatches.append({"question": text, "videos": video_count,
-                               "explicit": explicit, "reasoning": reasoning,
-                               "observe_agent": observe_agent,
-                               "plan": plan.level, "oracle": expected,
-                               "category": category})
     # A0–A4 全部被覆盖到（不是只测了容易的那几档）
     assert seen_levels == set(LEVELS), seen_levels
-    # 验收：A0–A4 level 必须一致；不一致必须已分类（这里期望为空）
-    assert mismatches == [], mismatches
-    assert 1.0 == (len(cases) - len(mismatches)) / len(cases)
 
 
 def test_dispatch_does_not_import_or_touch_core() -> None:
-    """影子层不得 import core / 调 handle_turn，否则就变成"影子替换主路径"。"""
+    """分发层不得 import core / 调 handle_turn，否则就变成"第二套主路径"。"""
     from pathlib import Path
 
     import ast
@@ -206,6 +147,19 @@ def test_named_regressions_deep_keyword_open_question_and_explicit_priority() ->
     assert no_video.level == "A0"
 
 
+def test_explicit_deep_mode_keeps_the_deep_budget_estimate() -> None:
+    """显式深推理的预算提示与 cutover 前一致（12 次调用 / 45 帧）。
+
+    2026-11-11 T125 修：此前只按 `slots.deep_reasoning` 选预算表，
+    用户显式点「深度推理」但问题里没有深析词时会显示 2 次调用/4 帧。
+    """
+    explicit = dispatch(TurnContext(question="这个视频有什么风险？",
+                                    video_count=1, force_deep=True))
+    assert explicit.level == "A2"
+    assert explicit.cost_hint["calls"] == 12
+    assert explicit.cost_hint["watched_frames"] == 45
+
+
 def test_projection_changes_ops_and_reasons_but_not_level() -> None:
     base = TurnContext(question="判断这个视频里有没有事故", video_count=1)
     ready = dispatch(base, Projection(coverage_level="indexed",
@@ -214,7 +168,7 @@ def test_projection_changes_ops_and_reasons_but_not_level() -> None:
     gap = dispatch(base, Projection(coverage_level="none",
                                     capacities=("index",),
                                     recipe_available=False))
-    assert ready.level == gap.level == "A3"  # 计划层降档不在影子层改 level
+    assert ready.level == gap.level == "A3"  # 计划层降档不在分发层改 level
     assert "recipe_gap_possible" in gap.reason_codes
     assert "vision_missing" in gap.reason_codes
     assert "retrieval.search" in ready.ops
@@ -233,7 +187,6 @@ def test_mismatch_classification_is_total_and_covers_categories() -> None:
     for category, (plan, oracle) in check.items():
         got = classify_mismatch(plan, oracle, context)
         assert got in MISMATCH_CATEGORIES and got != "unclassified", (category, got)
-    # 每个分类都必须能出现（分类集合不能有空档）——允许通过不同上下文组合命中
     hit = {classify_mismatch(plan, oracle, context)
            for plan, oracle in (("A4", "A0"), ("A0", "A2"), ("A3", "A2"))}
     assert hit <= set(MISMATCH_CATEGORIES)

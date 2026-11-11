@@ -1,4 +1,9 @@
-"""011 单元：三层意图（这里测 L1 规则与槽位）、Answer Ladder 与计划。"""
+"""011 单元：三层意图（这里测 L1 规则与槽位）与计划。
+
+T125：判档断言已迁到 `loop.dispatch`（`test_dispatch_contract.py` /
+`test_dispatch_deep.py`）。本文件只断言意图层产出的事实，不再调用已删除的
+`planning.select_ladder`。
+"""
 
 from __future__ import annotations
 
@@ -60,9 +65,7 @@ def test_explicit_deep_bypasses_target_clarification_for_vague_risk_question() -
         context={"video_ids": ["v1"]}, allow_model=False,
     )
     assert record.need_clarification is True  # 分析档确实缺具体 target
-    decision = planning.select_ladder(
-        record, context={"video_ids": ["v1"], "force_deep": True})
-    assert decision.level == "A2"
+    # 判档（force_deep + 单视频 → A2）见 test_dispatch_deep.py。
 
 
 @pytest.mark.parametrize("text", [
@@ -74,8 +77,6 @@ def test_specific_count_question_is_observation_not_deep_analysis(text) -> None:
     """“分析”不能盖过具体的计数目标；否则会误提交事件检测管线。"""
     record = intent_mod.classify(text, context={"video_ids": ["v1"]})
     assert record.intent == "observe"
-    decision = planning.select_ladder(record, context={"video_ids": ["v1"]})
-    assert decision.level == "A2"
 
 
 def test_vague_crowd_flow_request_still_asks_for_a_target() -> None:
@@ -83,7 +84,6 @@ def test_vague_crowd_flow_request_still_asks_for_a_target() -> None:
     assert record.intent == "analyze"
     assert "target" in record.missing_slots
     assert record.need_clarification is True
-    assert planning.select_ladder(record, context={"video_ids": ["v1"]}).level == "A0"
 
 
 def test_compare_needs_two_videos() -> None:
@@ -111,41 +111,26 @@ def test_prior_constraints_are_reused_but_new_video_wins() -> None:
     assert record.hard_constraints["pinned"] is True
 
 
-def test_ladder_honors_explicit_shallower_level() -> None:
-    """用户显式选 A2 就做观察，不被意图分类静默升档。"""
-    record = intent_mod.classify("有没有交通事故", context={"video_ids": ["v1"]})
-    decision = planning.select_ladder(record, context={"video_ids": ["v1"], "requested_ladder": "A2"})
-    assert decision.level == "A2"
-    assert decision.watched_frames == 4
+def test_explicit_ladder_is_not_reinterpreted_by_intent_layer() -> None:
+    """显式档位是事实输入，意图层不得改档（判档在 dispatch，见 test_dispatch_contract）。"""
+    record = intent_mod.classify(
+        "有没有交通事故", context={"video_ids": ["v1"], "requested_ladder": "A2"})
+    assert record.slots.video_ids == ["v1"]
+    assert record.intent == "analyze"
 
 
-def test_ladder_honors_explicit_deeper_level_for_observation() -> None:
-    """用户显式要 A3/A4 时不得按意图类型拒绝；缺 Recipe 由计划层报具体缺口。"""
-    record = intent_mod.classify("视频中有多少行人", context={"video_ids": ["v1"]})
-    decision = planning.select_ladder(
-        record, context={"video_ids": ["v1"], "requested_ladder": "A3"})
-    assert decision.level == "A3"
-    assert decision.estimated_calls == 40
-
-
-def test_ladder_allows_deeper_level_for_event_analysis() -> None:
-    record = intent_mod.classify("有没有交通事故", context={"video_ids": ["v1"]})
-    decision = planning.select_ladder(
-        record, context={"video_ids": ["v1"], "requested_ladder": "A4"})
-    assert decision.level == "A4"
-
-
-def test_metadata_question_is_a0_and_declares_no_frames() -> None:
+def test_metadata_question_is_observe_without_targets() -> None:
     record = intent_mod.classify("这段视频多长", context={"video_ids": ["v1"]})
-    decision = planning.select_ladder(record, context={"video_ids": ["v1"]})
-    assert decision.level == "A0"
-    assert decision.watched_frames == 0
+    assert record.intent == "observe"
+    assert record.need_clarification is False
 
 
 def test_plan_for_a3_is_declarative_and_requires_confirmation() -> None:
     settings = PlatformSettings(var_dir="/tmp/panoptes-test", repo_root="/tmp/panoptes-test")
     record = intent_mod.classify("有没有交通事故", context={"video_ids": ["v1"]})
-    decision = planning.select_ladder(record, context={"video_ids": ["v1"]})
+    decision = planning.LadderDecision(
+        "A3", planning.localized("事件级判断需要证据链", "event-level evidence chain"),
+        40, 1.0, 600.0, 0)
     pack = packs.load("traffic")
     plan = planning.plan_for(record, decision, pack=pack, settings=settings,
                              context={"video_ids": ["v1"]})

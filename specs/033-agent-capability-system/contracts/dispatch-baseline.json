@@ -7,17 +7,10 @@
       "_LOOK_QUESTION_RE": "b8a53c8aaca742cb",
       "_OPEN_PATTERNS": "8dc887be50f40625",
       "_explicit_seconds": "e3b0c44298fc1c14",
-      "_open_exploration": "e4183752c7c9efc8",
+      "_open_exploration": "8aff4fa392c52659",
       "_scene_domain": "8211d53b14386427",
-      "_should_react_observe": "7ff95002901701f4",
-      "handle_turn": "30939e8027f4fe70"
-    },
-    "panoptes.agent.planning": {
-      "_METADATA_TERMS": "e68151fd121c8918",
-      "_REPORT_TERMS": "8fb51af22bb43f1e",
-      "_is_explicit_report": "e3b0c44298fc1c14",
-      "is_metadata_question": "e3b0c44298fc1c14",
-      "select_ladder": "f32842230bea07b7"
+      "_should_react_observe": "5d3dc4913d02308a",
+      "handle_turn": "a16b05a61bd21cd4"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -44,16 +37,16 @@
       "rule_classify": "5fc4d48c94915dc4"
     }
   },
-  "combined": "4f1d8911d4fe970d",
-  "checked_at": "2026-11-11T06:21:35Z",
+  "combined": "2338ef81200f318a",
+  "checked_at": "2026-11-11T07:48:02Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
       "at": "2026-11-10",
       "kind": "dispatch_deletion",
       "issue": "T-20261110-02",
-      "reason_zh": "删除「题型 → 引擎」主路径：handle_turn 不再用 _deep_decision 在 deep/单轮/ReAct 之间按题型选择；有视频默认进入同一条 Video Agent Loop（A2 观察档标签），A0/A1 仅保留给无视频或纯检索，显式报告/多视频仍走 A3/A4。同时删除仅在聊天主路径使用的 _deep_decision/_deep_requested/_deep_reasoning 包装，预算改为「视频时长比例 × 用户档位」。这是分发删除而不是新增关键词/类型分支；分支计数从 41 降到 36、分发调用从 10 降到 5。 显式异步深推理端点（无 observe_agent）仍走 012 控制器以保持 trace@2 契约，默认聊天主路径不经过它。",
-      "reason_en": "Remove the question-type → engine main path: handle_turn no longer uses _deep_decision to choose deep/single-pass/ReAct by question type. Any single video defaults to the same Video Agent Loop (A2 observation label); A0/A1 remain only for no-video or pure retrieval; explicit reports and multi-video still use A3/A4. The chat-only _deep_decision/_deep_requested/_deep_reasoning wrappers were deleted and the evidence budget now scales with duration × tier. This is a dispatch deletion, not a new keyword/type branch: handle_turn ifs 41→36 and dispatch calls 10→5. The explicit async deep endpoint (no observe_agent) still uses the 012 controller to keep the trace@2 contract; the default chat path does not.",
+      "reason_zh": "删除「题型 → 引擎」主路径：handle_turn 不再用 _deep_decision 在 deep/单轮/ReAct 之间按题型选择；有视频默认进入同一条 Video Agent Loop（A2 观察档标签），A0/A1 仅保留给无视频或纯检索，显式报告/多视频仍走 A3/A4。这是分发删除而不是新增关键词/类型分支。",
+      "reason_en": "Remove the question-type → engine main path: handle_turn no longer chooses deep/single-pass/ReAct by question type; any single video defaults to the same Video Agent Loop, A0/A1 remain only for no-video or pure retrieval. A dispatch deletion, not a new keyword/type branch.",
       "before": {
         "handle_turn": "661527f449fa4fc1",
         "combined": "9be3dfe98c5fed2b"
@@ -67,8 +60,8 @@
       "at": "2026-11-11",
       "kind": "dispatch_cutover",
       "issue": "T123",
-      "reason_zh": "A0–A4 拆除第一步：handle_turn 不再调用 planning.select_ladder 自己算 level，改为把事实归一化成 TurnContext（问题/视频数/显式档位/推理模式/是否可观察/是否开放探索/单视频循环候选）后调用 loop.dispatch.dispatch()，恒等映射回 LadderDecision 供下游使用；同时删除 core 内「开放问题 → A2」的第二条降档规则（dispatch 内已有）。这是分发迁移而非新增能力/关键词：原有词表仍作为 TurnContext 的事实输入，T125 再删。",
-      "reason_en": "First step of the A0–A4 teardown: handle_turn no longer computes the level by calling planning.select_ladder; it normalizes the turn facts into TurnContext (question, video count, explicit level, reasoning mode, observe availability, open exploration, single-video loop candidate) and calls loop.dispatch.dispatch(), mapping the RunPlan back into LadderDecision for downstream code. The second open-exploration downgrade inside core was removed because dispatch already owns it. This is a dispatch migration, not a new capability or keyword table; the old word lists remain as TurnContext facts until T125.",
+      "reason_zh": "A0–A4 拆除第一步：handle_turn 不再调用 planning.select_ladder 自己算 level，改为归一化 TurnContext 后调用 loop.dispatch.dispatch()，恒等映射回 LadderDecision；删除 core 内「开放问题 → A2」的第二条降档规则。分发迁移而非新增能力。",
+      "reason_en": "First step of the A0–A4 teardown: handle_turn no longer computes the level itself; it normalizes TurnContext and calls loop.dispatch.dispatch(), mapping the RunPlan back to LadderDecision. A migration, not a new capability.",
       "before": {
         "combined": "80c45d79c6392f61",
         "handle_turn": "70b30bf26aad38f6"
@@ -76,6 +69,29 @@
       "after": {
         "combined": "4f1d8911d4fe970d",
         "handle_turn": "30939e8027f4fe70"
+      }
+    },
+    {
+      "at": "2026-11-11",
+      "kind": "dispatch_deletion",
+      "issue": "T125",
+      "reason_zh": "删除旧档位路由的最后一层：planning.select_ladder 与 _METADATA_TERMS / _REPORT_TERMS / _is_explicit_report / is_metadata_question 全部删除，planning 退出分发面；core 的元数据/报告/深析词判定改为读 loop.dispatch 的唯一副本（is_metadata_question / is_explicit_report / DEEP_KEYWORDS），判定点与分支数不变。同时修正显式深推理的预算提示（force_deep 也走深推理估值；多视频不再误用单视频深预算）。这是分发删除，不是新增关键词/类型分支。",
+      "reason_en": "Delete the last layer of the old ladder router: planning.select_ladder and its metadata/report/explicit-report word lists are removed and planning leaves the dispatch surface. core now reads the single copies in loop.dispatch (is_metadata_question / is_explicit_report / DEEP_KEYWORDS) with the same decision points and branch counts. Also fixes the explicit-deep budget hint (force_deep uses the deep estimate; multi-video no longer borrows the single-video deep budget). A dispatch deletion, not a new keyword/type branch.",
+      "before": {
+        "combined": "4f1d8911d4fe970d",
+        "handle_turn": "30939e8027f4fe70",
+        "planning": {
+          "select_ladder": "f32842230bea07b7",
+          "_METADATA_TERMS": "e68151fd121c8918",
+          "_REPORT_TERMS": "8fb51af22bb43f1e",
+          "_is_explicit_report": "e3b0c44298fc1c14",
+          "is_metadata_question": "e3b0c44298fc1c14"
+        }
+      },
+      "after": {
+        "combined": "2338ef81200f318a",
+        "handle_turn": "a16b05a61bd21cd4",
+        "planning": "removed_from_dispatch_surface"
       }
     }
   ]

@@ -27,16 +27,14 @@ SRC = REPO / "src"
 BASELINE = REPO / "specs" / "033-agent-capability-system" / "contracts" / "dispatch-baseline.json"
 
 #: 分发模块的范围（与 033 spec §"分发模块到底指哪些代码"一致）。
+#: 2026-11-11 T125：`panoptes.agent.planning` 已退场（旧档位路由与词表删除），
+#: 它不再参与任何路由判断，因此也不该继续占用分发面的门禁。
 #: `"*"` 表示"该模块全部模块级赋值与函数"（用于词表文件）。
 TARGETS: dict[str, list[str]] = {
     "panoptes.agent.core": [
         "handle_turn", "_should_react_observe", "_open_exploration",
         "_explicit_seconds", "_scene_domain",
         "_LOOK_QUESTION_RE", "_EVENT_TERMS", "_OPEN_PATTERNS",
-    ],
-    "panoptes.agent.planning": [
-        "select_ladder", "_is_explicit_report", "is_metadata_question",
-        "_METADATA_TERMS", "_REPORT_TERMS",
     ],
     "panoptes.agent.intent_rules": ["*"],
 }
@@ -56,7 +54,7 @@ def _strip_docstring(node: ast.AST) -> ast.AST:
 
 DISPATCH_CALLS = {
     "_should_react_observe", "_open_exploration", "_explicit_seconds",
-    "_scene_domain", "select_ladder", "is_metadata_question", "_is_explicit_report",
+    "_scene_domain", "is_metadata_question", "is_explicit_report",
 }
 
 

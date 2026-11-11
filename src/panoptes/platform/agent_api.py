@@ -690,7 +690,7 @@ def mount_agent_api(
             context["force_deep"] = True
         else:
             # 默认（含显式 auto）：Agent 自己判——题型、提示词、索引与视频内容可用性
-            # 决定快答还是多轮取证。`select_ladder` + `routing.deep_decision` 是唯一判定链，
+            # 决定快答还是多轮取证。`loop.dispatch.dispatch` 是唯一判定链，
             # 判定理由随本轮 `routing` 一起返回（界面显示为协同链第一步）。
             context["reasoning"] = "auto"
             context["force_deep"] = False

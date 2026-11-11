@@ -12,9 +12,10 @@
    observe agent）与 `Projection`（可用能力/覆盖/Recipe 是否就绪）；不读 DB、不调模型、
    不写任何状态。意图仍由既有 L1 规则（`agent.intent.classify(..., allow_model=False)`）
    给出——影子层重写的是 **intent → level 的路由**，不是 NLU。
-2. **不重造词表真相**：deep 关键词、元数据词、报告词、事件词、开放问法在本模块是
-   **独立副本**（故意不与 `core/planning` 共享常量）。这样词表漂移会被影子测试暴露，
-   而不是被共享引用掩盖；改词表应同时更新这里，否则影子对比会报不一致。
+2. **词表单一来源**：deep 关键词、元数据词、报告词在 2026-11-11（T125）后**只在本模块
+   存在一份**；`core` 通过本模块的公开函数读取，不再保留副本（旧设计让两端各持一份、
+   用影子测试暴露漂移；cutover 后 dispatch 是唯一路由，重复副本只会漂移）。
+   事件词/开放问法仍是本模块的副本（它们只参与"开放问题"这一条判断）。
 3. **计划层降档不在本层**：A3/A4 缺 Recipe 时 `planning.plan_for` 会改 A2（执行期
    capability_gap）。影子层只给 `recipe_available` 提示（reason `recipe_gap_possible`），
    **不擅自改 level**；该降档属 T083/T086 的计划层等价重构。
@@ -49,18 +50,18 @@ MISMATCH_CATEGORIES: tuple[str, ...] = (
 )
 
 # -- 词表副本（故意独立；见模块文档第 2 条） ---------------------------
-#: `core.handle_turn` 的显式深析措辞（用作 explicit_mode 的 caller 归一化副本）。
-_DEEP_KEYWORDS = (
+#: 显式深析措辞：`core.handle_turn` 与 `explicit_from_wording` 共用这一份。
+DEEP_KEYWORDS = (
     "深度分析", "全流程", "完整报告",
     "deep analysis", "full analysis", "deep-dive",
 )
-#: `planning._METADATA_TERMS` 的副本。
-_METADATA_TERMS = (
+#: 只问视频元数据（不需要看画面）的措辞；`agent.planning` 已不再持有副本。
+METADATA_TERMS = (
     "时长", "多长", "分辨率", "摄像头", "地点", "帧率", "什么时候拍",
     "duration", "resolution", "camera", "location", "when was",
 )
-#: `planning._REPORT_TERMS` 的副本。
-_REPORT_TERMS = (
+#: 明确要"产物/任务"而不是"回答问题"的措辞；`agent.planning` 已不再持有副本。
+REPORT_TERMS = (
     "报告", "简报", "全流程", "完整报告", "提交分析", "发起分析", "导出",
     "report", "dossier", "export", "full analysis",
 )
@@ -169,26 +170,40 @@ class RunPlan:
         }
 
 
-# -- 输入归一化 --------------------------------------------------------
+# -- 输入归一化（公开：core 也只读这里，不再各持一份词表） ----------------
+
+def explicit_from_wording(question: str, *, video_count: int = 0,
+                          reasoning: str = "auto") -> str:
+    """用户措辞里的显式深析请求 → "A3"；没有就返回空串。
+
+    与 `core.handle_turn` 的历史行为一致：只在"有视频 + 非显式 deep 模式"时生效。
+    """
+    if str(reasoning or "auto").lower() == "deep" or int(video_count or 0) <= 0:
+        return ""
+    low = str(question or "").lower()
+    return "A3" if any(keyword in low for keyword in DEEP_KEYWORDS) else ""
+
+
+def is_metadata_question(question: str, targets: Sequence[str] | None = None) -> bool:
+    """问题是否只涉及视频元数据（不需要看画面）。"""
+    text = (" ".join(str(item) for item in (targets or ())) + " " + str(question or "")).lower()
+    return any(term in text for term in METADATA_TERMS)
+
+
+def is_explicit_report(question: str) -> bool:
+    """是否明确要"报告/全流程/导出"这类产物，而不是回答问题。"""
+    return any(term in str(question or "").lower() for term in REPORT_TERMS)
+
 
 def _normalized_explicit(context: TurnContext) -> tuple[str, str]:
-    """显式档位 + 来源：用户给的优先；否则按 core 的深析措辞提升到 A3。"""
+    """显式档位 + 来源：用户给的优先；否则按深析措辞提升到 A3。"""
     if context.explicit_mode:
         return context.explicit_mode, "explicit_mode"
-    if context.reasoning != "deep" and context.video_count:
-        low = context.question.lower()
-        if any(keyword in low for keyword in _DEEP_KEYWORDS):
-            return "A3", "deep_keywords"
+    wording = explicit_from_wording(context.question, video_count=context.video_count,
+                                    reasoning=context.reasoning)
+    if wording:
+        return wording, "deep_keywords"
     return "", ""
-
-
-def _is_metadata(question: str, targets: Sequence[str] | None = None) -> bool:
-    text = (" ".join(targets or ()) + " " + question).lower()
-    return any(term in text for term in _METADATA_TERMS)
-
-
-def _is_report(question: str) -> bool:
-    return any(term in question.lower() for term in _REPORT_TERMS)
 
 
 def _is_open_question(text: str, *, intent: str, general_question: bool,
@@ -252,9 +267,9 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
     record = _intent_record(context)
     intent = str(record.intent or "")
     general = bool(record.slots.general_question)
-    metadata = _is_metadata(str(record.slots.query or context.question),
-                            list(record.slots.targets or ()))
-    report = _is_report(str(record.slots.query or context.question))
+    metadata = is_metadata_question(str(record.slots.query or context.question),
+                                    list(record.slots.targets or ()))
+    report = is_explicit_report(str(record.slots.query or context.question))
     deep = bool(record.slots.deep_reasoning)
     need_clarification = bool(record.need_clarification)
     scope = str(record.slots.scope or "")
@@ -272,8 +287,8 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
         return (video_count >= 1 and len(query) >= 8
                 and not general and not metadata)
 
-    # 顺序与 `planning.select_ladder` 一致；each branch 只改 level 一次。
-    early = False  # select_ladder 里的早返回分支：跳过末尾的显式档位覆盖
+    # 顺序沿用已删除的旧路由（`planning.select_ladder`，T125）；每个分支只改 level 一次。
+    early = False  # 旧路由的早返回分支语义：跳过末尾的显式档位覆盖
     if intent == "unsupported":
         level = "A0"
         early = True
@@ -369,7 +384,7 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
             "video attached: the same Video Agent Loop (coarse → locate → fine), "
             "not an engine switch by question type"))
 
-    # core 的澄清闸门：select_ladder 之后仍可能把非 A2 的"缺信息"回答压回 A0
+    # core 的澄清闸门：旧路由判档之后仍可能把非 A2 的"缺信息"回答压回 A0
     # （与 handle_turn 的 `_query_substantive` 条件一致：有视频且问题 ≥8 字才放行）。
     query_text = str(record.slots.query or "").strip()
     substantive_core = video_count >= 1 and len(query_text) >= 8
@@ -394,7 +409,13 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
             "vision_missing", "视觉能力不可用：画面观察将标未完成",
             "vision is unavailable: frame observation will be marked incomplete"))
 
-    cost = dict(_DEEP_A2_COST if (level == "A2" and deep) else _LEVEL_COST[level])
+    # 深推理预算只属于「单视频 + 深推理」：多视频走 A4 外层 for-each，不用这份估值。
+    # 2026-11-11 T125 对齐 cutover 前的 `select_ladder`：
+    #   ① 用户显式点「深度推理」（force_deep）但问题里没有深析词 → 也按深推理估；
+    #   ② 多视频的 observe 即便被意图层标了 deep，也只是普通 A2 抽样（2 次/4 帧）。
+    deep_budget = force_deep or (deep and context.video_count == 1)
+    cost = dict(_DEEP_A2_COST if (level == "A2" and deep_budget)
+                else _LEVEL_COST[level])
     cost["level"] = level
     plan = RunPlan(
         level=level,
@@ -450,6 +471,12 @@ __all__ = [
     "Projection",
     "RunPlan",
     "TurnContext",
+    "DEEP_KEYWORDS",
+    "METADATA_TERMS",
+    "REPORT_TERMS",
     "classify_mismatch",
     "dispatch",
+    "explicit_from_wording",
+    "is_explicit_report",
+    "is_metadata_question",
 ]

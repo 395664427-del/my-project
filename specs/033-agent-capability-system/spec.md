@@ -20,6 +20,8 @@
    （`planning.py:81/96/112/177` 直接返回，其余先算后返）。此外还有**关键词表**参与路由：
    `planning.py:53-69` 的 `_METADATA_TERMS` / `_REPORT_TERMS`、`core.py:849-853` 的"深度分析/全流程"词表、
    `core._open_exploration` 的事件词表。每加一类能力就多一条分支或一个词表。
+   （**2026-11-11 状态**：T123 已把路由收敛到 `loop.dispatch.dispatch()`，T125 已删除
+   `select_ladder` 与元数据/报告/深析词表副本；开放探索事件词表仍有两份，见待消除登记。）
 2. **原语没长齐**：12 个原语里 5 个状态是 `missing`（`tools/registry.py:20-27`：`track` / `measure` /
    `read_text` / `search_speech` / `review`），登记原因写着"两套测量实现需先收敛""复核员未接模型"。
    实测**同一个量有四套实现**：`perception/geometry.py:225`、`signals/gap_scan.py:146`、
@@ -87,10 +89,10 @@
 | 属于分发模块（冻结） | 不属于（可改） |
 |---|---|
 | `core.handle_turn` 的**路径决策段**（从意图产出到提交执行之间的分支） | 意图分类器的**输出定义**（`intent` / `slots` 的语义） |
-| `planning.select_ladder`（含其 13 个 `LadderDecision` 构造） | 工具实现与端口方法 |
+| `loop.dispatch.dispatch`（唯一路由入口；`planning.select_ladder` 已于 T125 删除） | 工具实现与端口方法 |
 | `core._should_react_observe`、`core._open_exploration` 的路径判定 | 提示词、判据、知识注入 |
-| 参与路由的关键词表：`_METADATA_TERMS`、`_REPORT_TERMS`、"深度分析/全流程"、开放探索事件词表 | 预算推导公式（数值可调） |
-| `planning._is_explicit_report`、`is_metadata_question` | 账本 schema、API 表面 |
+| 参与路由的关键词表：`loop.dispatch` 的 `METADATA_TERMS` / `REPORT_TERMS` / `DEEP_KEYWORDS`、开放探索事件词表 | 预算推导公式（数值可调） |
+| 元数据/显式报告的判定（T125 起为 `loop.dispatch.is_metadata_question` / `is_explicit_report`） | 账本 schema、API 表面 |
 
 **冻结基线**：P1 开工前登记 `contracts/dispatch-baseline.json`（上面这些符号的归一化 AST 指纹 + 分支常量集合）。
 **既有实现的处理**：P8 之前，关键词表与 `intent → ladder` 属于**待迁移资产**，其存在不判违规，

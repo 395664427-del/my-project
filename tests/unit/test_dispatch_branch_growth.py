@@ -5,7 +5,7 @@
 1. `scripts/dispatch_fingerprint.py --check` 必须 OK，且 `combined` 等于
    `contracts/dispatch-baseline.json` 里登记的值（**单点登记：文档/测试不另抄数值**；
    本文件 `FROZEN_COMBINED` 只是镜像 baseline 的断言锚点）；
-2. `core / planning / intent_rules` 的目标函数**分支计数**（if / while / 分发调用 /
+2. `core / intent_rules` 的目标函数**分支计数**（if / while / 分发调用 /
    level 比较）不得超过本文件记录的基线上限——只减不增；
 3. 机制自检：往 `handle_turn` 里加一个分支 / 往词表加一个词，指纹与分支数都会变；
    新增能力只能登记在能力目录，**不得**出现在这三个分发模块的目标集合里。
@@ -32,7 +32,7 @@ BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
 #: 冻结的分发指纹（033 T014/T087；任何变化都必须显式改 baseline + change_log）。
 #: 镜像 `contracts/dispatch-baseline.json` 的 `combined`：改 baseline 必须同步这里，
 #: 而改这里必须先有 change_log 记录（见模块 docstring 的三道门禁）。
-FROZEN_COMBINED = "4f1d8911d4fe970d"
+FROZEN_COMBINED = "2338ef81200f318a"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
@@ -41,24 +41,19 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
         "_explicit_seconds", "_scene_domain",
         "_LOOK_QUESTION_RE", "_EVENT_TERMS", "_OPEN_PATTERNS",
     ),
-    "panoptes.agent.planning": (
-        "select_ladder", "_is_explicit_report", "is_metadata_question",
-        "_METADATA_TERMS", "_REPORT_TERMS",
-    ),
     "panoptes.agent.intent_rules": ("*",),
 }
 
 #: 每符号分支上限（2026-11-10 冻结；`structural` = if/while+分发调用+level 比较）。
 SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
     # T123 cutover：core 不再调用 select_ladder，ifs 37→36、分发调用 5→4（唯一来源是 dispatch）。
+    # T125 删除旧路由：planning 整体退出分发面；core 的调用名由 `_is_explicit_report`
+    # 改为 `is_explicit_report`（同一处判定，计数不变）。
     ("panoptes.agent.core", "handle_turn"): {"ifs": 36, "whiles": 0, "calls": 4, "level_cmps": 7},
     ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0, "calls": 2, "level_cmps": 0},
     ("panoptes.agent.core", "_open_exploration"): {"ifs": 3, "whiles": 0, "calls": 1, "level_cmps": 0},
     ("panoptes.agent.core", "_scene_domain"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
     ("panoptes.agent.core", "_explicit_seconds"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.planning", "select_ladder"): {"ifs": 12, "whiles": 0, "calls": 4, "level_cmps": 1},
-    ("panoptes.agent.planning", "is_metadata_question"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.planning", "_is_explicit_report"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
     ("panoptes.agent.intent_rules", "rule_classify"): {"ifs": 18, "whiles": 0, "calls": 0, "level_cmps": 0},
     ("panoptes.agent.intent_rules", "product_ui_question"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
     ("panoptes.agent.intent_rules", "_video_scope"): {"ifs": 3, "whiles": 0, "calls": 0, "level_cmps": 0},
@@ -69,7 +64,6 @@ SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
 #: 模块级合计上限（同一口径汇总）。
 MODULE_CEILINGS: dict[str, dict[str, int]] = {
     "panoptes.agent.core": {"ifs": 46, "whiles": 0, "calls": 8, "level_cmps": 7},
-    "panoptes.agent.planning": {"ifs": 12, "whiles": 0, "calls": 4, "level_cmps": 1},
     "panoptes.agent.intent_rules": {"ifs": 22, "whiles": 0, "calls": 0, "level_cmps": 0},
 }
 
@@ -224,12 +218,12 @@ def test_injected_keyword_in_word_table_changes_fingerprint() -> None:
 
 def test_docstring_only_change_keeps_fingerprint() -> None:
     module = _module()
-    source = _source("panoptes.agent.planning")
+    source = _source("panoptes.agent.core")
     tree = ast.parse(source)
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "select_ladder":
+        if isinstance(node, ast.FunctionDef) and node.name == "handle_turn":
             node.body.insert(0, ast.Expr(value=ast.Constant("只改文档字符串")))
             break
     mutated = ast.unparse(tree)
-    assert (module.fingerprint_source(mutated, ["select_ladder"])["select_ladder"]
-            == module.fingerprint_source(source, ["select_ladder"])["select_ladder"])
+    assert (module.fingerprint_source(mutated, ["handle_turn"])["handle_turn"]
+            == module.fingerprint_source(source, ["handle_turn"])["handle_turn"])

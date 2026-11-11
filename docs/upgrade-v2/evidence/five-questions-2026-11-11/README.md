@@ -38,4 +38,5 @@
 - 不是「真实网关轨迹」：真实轨迹另见 `docs/upgrade-v2/evidence/parity-check-2026-11-11.json`
   与 `validation.md`；
 - 不改变分发基线：本测试只读、不新增分支，`scripts/dispatch_fingerprint.py --check`
-  仍为 `4f1d8911d4fe970d`（见 commit 记录）。
+  通过（指纹值以 `contracts/dispatch-baseline.json` 的 `combined` 为准；
+  T124 提交时未变，随后 T125 因删除旧路由重写，见该文件 change_log）。
