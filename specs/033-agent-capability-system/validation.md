@@ -371,7 +371,7 @@
 | 项 | 证据 | 结论 |
 |---|---|---|
 | 真实 child 执行器 | `agent/multi_video.py` + `investigation.investigate(executor_name=video_agent_loop)`：每个视频调用与单视频相同的 ReAct 循环，落覆盖/工具轨迹/未看/成本/未知态 claim | ✅ |
-| 多视频默认执行 | `should_use_agent_loop` 对多视频返回 `multi_video_for_each`；`core.handle_turn` 走 A4 外层 for-each，不再停在计划待确认；分发指纹保持 `80c45d79c6392f61` | ✅ |
+| 多视频默认执行 | `should_use_agent_loop` 对多视频返回 `multi_video_for_each`；`core.handle_turn` 走 A4 外层 for-each，不再停在计划待确认；分发指纹保持不变（当前值见 `contracts/dispatch-baseline.json` 的 `combined`，本文件不另抄） | ✅ |
 | T-multi 真实轨迹 | 两段同路口 42.58s 素材：A4 `executed=a4_for_each`，两个 child 各 5 条工具轨迹（motion_map/scan/zoom/dense_frames），4 个联合时间线窗口，6 条外观相似候选，merge=`insufficient_evidence`，重复媒体已声明非独立佐证 | ✅ 观察级 |
 | 三条回归 | T-road 35.9s / T-rail 27.2s / T-film 95.9s，均 `executed=agent_loop`，含 motion_map+scan+zoom/dense，回答列未看区间 | ✅ |
 | 完整测试 | `tests/unit tests/contract tests/property`：2667 passed, 2 skipped, exit 0；定向 integration/e2e 21 passed | ✅ |
@@ -571,7 +571,7 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 |---|---|---|
 | 唯一入口 | `core.handle_turn` 删除 `planning.select_ladder` 调用与 core 内“开放问题→A2”降档；改为 `TurnContext` → `loop.dispatch.dispatch()` → `LadderDecision` 恒等映射，下游执行代码不动 | ✅ |
 | 单视频循环策略 | `TurnContext.agent_loop_candidate` 承载 `should_use_agent_loop` 的纯函数结论；dispatch 在单视频且非 A0/A1 时给 A2 观察档标签（多视频仍 A4） | ✅ |
-| 分发基线 | `contracts/dispatch-baseline.json` `80c45d79c6392f61 → 4f1d8911d4fe970d`，change_log 记 T123（迁移非新增能力）；`handle_turn` ifs 37→36、分发调用 5→4，上限同步收紧 | ✅ |
+| 分发基线 | `contracts/dispatch-baseline.json` 更新（T123 迁移，**非新增能力**；change_log 有记录，`combined` 以该文件为准）；`handle_turn` ifs 37→36、分发调用 5→4，上限同步收紧 | ✅ |
 | parity 硬门 | `scripts/parity_snapshot.py --check`（真实模型，31 案例）：**hard=0 / zero_diff=True**；10 条对话的 level / reason_code / requires_confirmation / 计划步骤名**逐条零差异** | ✅ |
 | 漂移口径 | 9 条 QA 差异全部在 coverage/claims/limitations 数量（如 `sampled 20 → inspected 20`），根因是 QA 路径用**模型 planner** 选动作；已改为 `observational`，不计回归（证据 `docs/upgrade-v2/evidence/parity-check-2026-11-11.json`） | ✅ |
 | 回归 | `tests/unit + tests/contract` **2671 passed / 2 skipped** | ✅ |
@@ -600,6 +600,6 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 | A3 shadow 二次计算 | core 把 RunPlan 摘要写进 `routing.dispatch`；`_attach_dispatch_shadow` 优先读同源（`source=core, applied=true`），旧结果才回退重算 | 新增 `test_shadow_reuses_core_dispatch_when_recorded`；shadow 旧测试全绿 |
 | A11 过期注释 | `dispatch.py`/`routing.py` 头注释改为 cutover 后事实；`planning.select_ladder` 标 DEPRECATED | 全量测试绿 |
 | A1/A8/A9 规格冲突 | 修订 FR-109（硬门/软门）、FR-110（legacy_level + routing@2）、FR-112（代码级回退），新增 FR-114；记 `revisions/2026-11-11-no-ladder-contract.md`；plan/design 增 S5；tasks 增 T143–T148、T126 作废 | 本节 + 修订记录 |
-| 分支/指纹 | 删除 `if` 守卫后 `handle_turn` 结构计数不变，指纹仍 `4f1d8911d4fe970d` | `scripts/dispatch_fingerprint.py --check` OK |
+| 分支/指纹 | 删除 `if` 守卫后 `handle_turn` 结构计数不变，`scripts/dispatch_fingerprint.py --check` OK（指纹值见 baseline 的 `combined`） | `scripts/dispatch_fingerprint.py --check` OK |
 
 **未做**：S2/S3 接线、删 level 分支、routing@2 前端改版（T143–T146）；本轮不宣称"已无档位"。

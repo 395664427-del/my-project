@@ -2,15 +2,17 @@
 
 三道门禁：
 
-1. `scripts/dispatch_fingerprint.py --check` 必须 OK，且 `combined == 4f1d8911d4fe970d`
-   （与 `contracts/dispatch-baseline.json` 一致）；
+1. `scripts/dispatch_fingerprint.py --check` 必须 OK，且 `combined` 等于
+   `contracts/dispatch-baseline.json` 里登记的值（**单点登记：文档/测试不另抄数值**；
+   本文件 `FROZEN_COMBINED` 只是镜像 baseline 的断言锚点）；
 2. `core / planning / intent_rules` 的目标函数**分支计数**（if / while / 分发调用 /
    level 比较）不得超过本文件记录的基线上限——只减不增；
 3. 机制自检：往 `handle_turn` 里加一个分支 / 往词表加一个词，指纹与分支数都会变；
    新增能力只能登记在能力目录，**不得**出现在这三个分发模块的目标集合里。
 
-"上限"是 2026-11-10 冻结值（与 combined=4f1d8911d4fe970d 对应）。合法删除/迁移必须
-同时重写 baseline（`--write` + change_log）并更新本文件的上限，不能只改一边。
+"上限"是 2026-11-10 冻结值（与 baseline 的 `combined` 对应）。合法删除/迁移必须
+同时重写 baseline（`--write` + change_log）并更新本文件的 `FROZEN_COMBINED` 与上限，
+不能只改一边。
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
 #: 冻结的分发指纹（033 T014/T087；任何变化都必须显式改 baseline + change_log）。
+#: 镜像 `contracts/dispatch-baseline.json` 的 `combined`：改 baseline 必须同步这里，
+#: 而改这里必须先有 change_log 记录（见模块 docstring 的三道门禁）。
 FROZEN_COMBINED = "4f1d8911d4fe970d"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。

@@ -187,7 +187,7 @@ analyze 报出的 3 个 CRITICAL（C1/C2/C3）、7 个 HIGH 与可执行 MEDIUM�
 - [X] T084 S3：`loop/merge_paths.py` `merged_path`：direct/retrieval/observe 三路径 + 缺槽/降级原因；库层，未替换 core
 - [X] T085 S4：A4 外层 for-each + 三态 merge + dossier 降级为输出格式（由 T073 骨架实现：`investigation.investigate` 每视频一条 ChildRun、父 merge、dossier 只读输出）；**真实单视频执行器仍未接**（默认 artifacts_only_skeleton，与 T073 同一缺口）
 - [X] T086 产物零差异（**影子口径**）：`scripts/dispatch_compare.py` 对 14 条真实对话做 level 对比，**14/14 一致**；**已接运行时影子** `agent_api._attach_dispatch_shadow`（每条聊天写 `dispatch_shadow`、`applied=false`），3 条真实对话 A0/A2/A3 全 match；dispatch 未替换 `core.handle_turn`，产物不变，`level` 仍为展示标签；对比补了“无索引 T2→A2”规则；证据 `dispatch-compare` + `shadow-runtime` JSON
-- [X] T087 分发分支只减不增：`test_dispatch_branch_growth.py` 冻结指纹 9be3dfe98c5fed2b + 分支/分发调用上限 + 目标模块集合冻结；注入分支/加词即失败
+- [X] T087 分发分支只减不增：`test_dispatch_branch_growth.py` 冻结**分发指纹**（单点登记在 `contracts/dispatch-baseline.json` 的 `combined`，不在文档里另抄一份）+ 分支/分发调用上限 + 目标模块集合冻结；注入分支/加词即失败
 
 ---
 
@@ -264,7 +264,7 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [X] T124 [US1] 五题型同环证据：新增 `tests/integration/test_five_question_loop.py`（计数/接触/读字/差异/多视频）断言同一入口与同一循环、轨迹含工具/覆盖/未看声明，产物落 `docs/upgrade-v2/evidence/five-questions-2026-11-11/`（SC-002）。**实现（2026-11-11）**：6 条用例——四类单视频问题每轮只经 `dispatch()` 一次（测试临时计数）、`reason_codes[-1]==video_agent_loop`、`routing.executed==agent_loop`、`answer.tool_trace` 含 `scan`+该题型子工具（`detect_window`/`measure_gap_window`/`read_frame_text`/`dense_frames`）、`unseen` 非空且正文出现「未看」；第五类多视频 `dispatch.level=A4` 但执行 `a4_for_each`、两 child 同一循环且带各自工具轨迹/覆盖/未看。**边界**：`observe_agent` 用与真实 ReAct/勘查内核同形的确定性回复，**未调用真实模型**；证明的是「同一入口 + 同一契约」，不是五类问题的回答质量。证据 `docs/upgrade-v2/evidence/five-questions-2026-11-11/`（`five-questions.json` + `pytest.log` + README）
 - [ ] T125 [US1] 删除词表与更新待消除登记：删除 `src/panoptes/agent/core.py` 的 `_METADATA_TERMS` / `_REPORT_TERMS` / “深度分析/全流程”词表与 `planning` 对应分支，更新 `specs/033-agent-capability-system/design.md §15` 与 `contracts/dispatch-baseline.json` 的 change_log；`tests/unit/test_dispatch_branch_growth.py` 通过（FR-002，宪法 X）
 - [ ] ~~T126~~（**2026-11-11 作废**）迁移回滚开关：FR-112 已修订为"代码级回退（`git revert`）+ 可逆迁移"，不要求运行时回旧路由（用户决定）。本任务不再实施，保留编号以免引用断裂。**2026-11-11 用户决定：运行时不回旧路由**；旧路径代码保留但不可达（T125 删除），FR-112 的回滚开关记为偏差，未勾选
-- [ ] T127 [US1] 分发指纹单点登记：把 `tasks.md` T087、`validation.md` 的旧指纹改为引用 `contracts/dispatch-baseline.json`（当前 `80c45d79c6392f61`），同步 `tests/unit/test_dispatch_branch_growth.py` docstring；`scripts/dispatch_fingerprint.py --check` 通过（SC-001/I4）
+- [X] T127 [US1] 分发指纹单点登记：把 `tasks.md` T087、`validation.md` 的旧指纹改为引用 `contracts/dispatch-baseline.json`（当前 `combined` 值），同步 `tests/unit/test_dispatch_branch_growth.py` docstring；`scripts/dispatch_fingerprint.py --check` 通过（SC-001/I4）。**实现（2026-11-11）**：T087 的 `9be3dfe98c5fed2b`、validation.md 三处 `80c45d79…/4f1d8911…` 全部改为“以 baseline 的 `combined` 为准”；测试常量 `FROZEN_COMBINED` 注释说明它镜像 baseline、改基线必须走 `--write` + change_log。历史证据文件（`docs/upgrade-v2/evidence/acceptance/T-20261110-03/`）保留当日数值不retro-edit
 
 ### 11D · 评测与基线（G2、G3、A2）
 
