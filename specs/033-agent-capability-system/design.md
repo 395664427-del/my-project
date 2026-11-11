@@ -593,6 +593,7 @@ TOOL_FOR_EVENT = {"fall": "posture", ...}           # DI-2
 | **S2** | A3 → `run_pipeline` 工具（含套餐门禁、代价、task 关联） | 计划确认前后产物同；无需选档位 | 工具隐藏，入口回旧 |
 | **S3** | A0/A1/A2 合并：澄清 = 缺槽位策略；检索 = 工具；观察 = 工具子集 | 五类典型问题产物零差异 | 同上 |
 | **S4** | A4 → 外层 for-each + 合并；dossier 降级为输出格式（**已拍板 Q7=A，必须迁移**，不保留双口径） | 三态合并与覆盖并集正确；dossier 结构不变 | 同上 |
+| **S5**（2026-11-11 新增） | **对外契约去档位**：聊天返回 `routing@2`（engine / tools / budget / confirmation）；前端渲染"本轮取证计划"；执行只读 `plan.tools`，`level` 仅 `legacy_level`（FR-114） | 前端不再出现档位；FR-109 新口径 parity 硬门零差异 | 契约按版本共存；旧字段只读 |
 
 > **待消除登记（T103，2026-11-10）**：A4 旁路（`investigation.investigate` + dossier）
 > 在 P5/T073 迁移完成前仍是一条独立执行体。所有 A4 产物（`/api/agent/investigate`、

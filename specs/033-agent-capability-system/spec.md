@@ -521,11 +521,12 @@
 
 ### 兼容与迁移
 
-- **FR-109**: A0–A4 的拆除 MUST 用户可见产物等价：重构前后同一批用例的**回答文本、结论三态、覆盖声明、引用** MUST 零差异（允许时间戳、耗时、成本数值差异）；基线 MUST 是 P8 开工前的 `var/parity/baseline-<date>.json`（10 条真实对话 + 21 条 QA 的产物快照）。
-- **FR-110**: `level` MUST 继续作为展示标签返回给前端；其取值语义 MUST NOT 改变。
+- **FR-109**: A0–A4 的拆除 MUST 用户可见产物等价，判据分两档（2026-11-11 修订，见 `revisions/2026-11-11-no-ladder-contract.md`）：**硬门**——路由（level/executed/reason_code）、是否需确认、计划步骤名、结论三态与数量、覆盖六分区秒数、引用数量 MUST 零差异；**软门**——回答文本与模型措辞只做抽样比对，差异须人工判读是否语义等价，MUST NOT 作为 CI 硬门（真实模型 + 模型 planner 下逐字比对不可达，T123 实测 21 道 QA 中 9 条为动作漂移）。基线 MUST 是 P8 开工前的 `specs/033-agent-capability-system/parity/baseline-<date>.json`（10 条真实对话 + 21 条 QA 的产物快照）。
+- **FR-110**: 迁移期 `level` MAY 以 `legacy_level` 返回（仅调试/对照）；对外契约 MUST 以 `routing@2` 为准（`engine` / `plan.tools[]` / `plan.budget` / `plan.confirmation` / `reason_code` + 双语理由）。前端 MUST NOT 渲染档位，MUST 渲染"本轮取证计划"；执行层 MUST NOT 依据 `level` 分支（只读 `plan.tools`）。
 - **FR-111**: 既有 12 个原语与 3 个角色 MUST 保持可用；新增复合原语 MUST 先提交 032 的修订记录（原语清单 12 → 13）并同批更新能力目录、角色子集、action schema 枚举与 032 FR-016；未修订前 MUST NOT 实现。
-- **FR-112**: 迁移 MUST 提供回滚开关；关闭后 MUST 回到旧分发路径且不读取新表；数据结构变更 MUST 可逆，且 MUST NOT 破坏既有查询。
+- **FR-112**: 迁移回滚 MUST 可由代码级回退（`git revert`）完成；数据结构变更 MUST 可逆且 MUST NOT 破坏既有查询。**不要求**运行时保留旧分发路径（2026-11-11 用户决定：不回旧路由）；回退窗口与操作 MUST 写入发布说明。
 - **FR-113**: 音频/ASR MUST 保持可插拔（`PANOPTES_ASR_BACKEND` 或运行时注册）；未配置后端/权重时 MUST 返回 `unavailable` 并说明原因，MUST NOT 以空转写冒充“没有对白”。ASR 产物 MUST 带片段级时间戳与语音覆盖（covered_s/duration_s），沉默段 MUST NOT 被写成“没有对白”；确实无语音源（如默片）MUST 显式 `no_speech`。
+- **FR-114**: 对外契约 MUST NOT 依赖 `level`：聊天响应 MUST NOT 要求前端读取档位；MUST 提供 `routing@2`（engine / tools / budget / confirmation / reason）。档位 MAY 保留在运行记录与审计中并标记 `legacy`。新增能力 MUST 通过"工具 + 预算 + 知识"接入，MUST NOT 新增档位或按题型新增分支。
 
 ### Key Entities
 

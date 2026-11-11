@@ -263,7 +263,7 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [X] T123 [US1] A0–A4 拆除 cutover：`src/panoptes/agent/core.py` / `src/panoptes/agent/planning.py` 的路径分支改为 `src/panoptes/agent/loop/dispatch.py::decide`，`level` 只作展示；cutover 后跑 T122 基线零差异；`tests/unit/test_dispatch_cutover.py` 断言旧分支调用为 0、五类问题走同一入口（FR-001/FR-109，宪法 X）。**实现（2026-11-11）**：`core.handle_turn` 不再调用 `planning.select_ladder`，改为归一化 `TurnContext`（问题/视频数/显式档位/推理模式/可观察/开放探索/单视频循环候选）后调用 `loop.dispatch.dispatch()`，恒等映射回 `LadderDecision`；删除 core 内“开放问题→A2”第二条规则（dispatch 已有）；`TurnContext.agent_loop_candidate` 承载单视频循环策略。分发基线 `80c45d79…→4f1d8911…`（change_log 记录 T123 迁移，非新增能力）；分支上限 ifs 37→36 / calls 5→4。parity `--check`：**hard=0 / zero_diff=True**（10 条对话路由零差异；9 条 QA 差异为模型 planner 漂移，已改为 observational）。**偏差**：按用户决定不保留旧路由运行时开关（FR-112 未实现，登记待补）；词表仍作 TurnContext 事实输入，T125 删除
 - [ ] T124 [US1] 五题型同环证据：新增 `tests/integration/test_five_question_loop.py`（计数/接触/读字/差异/多视频）断言同一入口与同一循环、轨迹含工具/覆盖/未看声明，产物落 `docs/upgrade-v2/evidence/five-questions-2026-11-11/`（SC-002）
 - [ ] T125 [US1] 删除词表与更新待消除登记：删除 `src/panoptes/agent/core.py` 的 `_METADATA_TERMS` / `_REPORT_TERMS` / “深度分析/全流程”词表与 `planning` 对应分支，更新 `specs/033-agent-capability-system/design.md §15` 与 `contracts/dispatch-baseline.json` 的 change_log；`tests/unit/test_dispatch_branch_growth.py` 通过（FR-002，宪法 X）
-- [ ] T126 [US1] 迁移回滚开关：`src/panoptes/platform/config.py` 增 `PANOPTES_DISPATCH_LEGACY=1`；置位时回旧 `handle_turn` 且不读 V25–V28 新表；`tests/integration/test_migration_rollback.py`（FR-112）。**2026-11-11 用户决定：运行时不回旧路由**；旧路径代码保留但不可达（T125 删除），FR-112 的回滚开关记为偏差，未勾选
+- [ ] ~~T126~~（**2026-11-11 作废**）迁移回滚开关：FR-112 已修订为"代码级回退（`git revert`）+ 可逆迁移"，不要求运行时回旧路由（用户决定）。本任务不再实施，保留编号以免引用断裂。**2026-11-11 用户决定：运行时不回旧路由**；旧路径代码保留但不可达（T125 删除），FR-112 的回滚开关记为偏差，未勾选
 - [ ] T127 [US1] 分发指纹单点登记：把 `tasks.md` T087、`validation.md` 的旧指纹改为引用 `contracts/dispatch-baseline.json`（当前 `80c45d79c6392f61`），同步 `tests/unit/test_dispatch_branch_growth.py` docstring；`scripts/dispatch_fingerprint.py --check` 通过（SC-001/I4）
 
 ### 11D · 评测与基线（G2、G3、A2）
@@ -286,6 +286,15 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [ ] T140 [P] [US1] 知识注入声明进轨迹与回答：`src/panoptes/agent/knowledge/inject.py::declaration` 写入 run 事件与 answer limitations；用 fake knowledge unit 测 `tests/unit/test_knowledge_injection_trace.py`（FR-093）
 - [ ] T141 [P] 能力开关写入产物：`src/panoptes/agent/loop/catalogue.py` 的开关状态写入 plan/answer 产物（至少 capability snapshot + plan），`tests/unit/test_capability_switch_artifact.py`（FR-099）
 - [ ] T142 032 前置与 M-3 裁定：`specs/_registry/README.md` 的迁移计划把 M-3 置为完成或给出裁定记录（012 FR-064 与 032 FR-013 的重复观察：复核目的允许重看、成本单列）；`specs/032-analyst-agent-core/tasks.md` 的 T080/T085/T087 要么勾选并链证据、要么标 blocked 由 033 承接；`plan.md` 的前置声明改为“032 46/106，未完成项见登记”（G6）
+
+### 11F · 对外契约去档位（S5，2026-11-11 规格修订后新增）
+
+- [ ] T143 [US1] S2 接线：A3 计划确认改为 `run_pipeline` **工具调用**（确认对象是工具调用，不是档位）；`src/panoptes/agent/loop/pipeline_tool.py` 接 `core` 的计划分支，保留 task_id/成本/确认语义；`tests/integration/test_run_pipeline_tool.py`（确认前后产物同、轨迹含 `run_pipeline`）（FR-001/114）
+- [ ] T144 [US1] S3 接线：A0/A1/A2 合并到同一 loop ops（`answer/clarify/metadata/search/read_report/scan/focus/measure`），执行只读 `plan.tools`；出口 = T124 五题型同环证据（FR-001/114）
+- [ ] T145 [US1] 删执行期 level 分支：`core.py` 的 A0/A1/A2/A3/A4 分支（`:1235/1284/1318/1399/1402/1405`）改为按 ops 执行；删除 `planning.select_ladder` 与 `_METADATA_TERMS`/`_REPORT_TERMS`/深析词表（并入 T125）；`test_dispatch_branch_growth` 上限再收紧（FR-110）
+- [ ] T146 [US1] `routing@2` 契约与前端：聊天 payload 输出 `engine/plan.tools/plan.budget/plan.confirmation/reason` + `legacy_level`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"；`tests/contract/test_routing_v2.py`（FR-110/114）
+- [ ] T147 [US1] parity 重跑（FR-109 新口径）：硬门（路由/确认/计划步骤/结论三态与数量/覆盖秒数/引用数量）零差异，软门文本抽样人工判读；证据 `docs/upgrade-v2/evidence/parity-2026-11-11-s5.json`（FR-109）
+- [ ] T148 [US1] 文档收口：旧指纹统一引用 `contracts/dispatch-baseline.json`（并入 T127）；`dispatch.py`/`routing.py` 注释、`AGENTS.md` 033 段与 `validation.md` 计数同步（宪法 IV/治理）
 
 **Phase 11 依赖与并行**
 
@@ -389,4 +398,10 @@ Phase 11 可并行：T118（撤回）× T128（GT）× T129（30 分钟基准）
 | T140 | FR-093 | G7 |
 | T141 | FR-099 | G7 |
 | T142 | 治理/前置（032 46/106、M-3） | G6 |
+| T143 | FR-001, FR-114（S2 工具化） | A5 |
+| T144 | FR-001, FR-114（S3 合并） | A5 |
+| T145 | FR-110（删分支） | A5/A6 |
+| T146 | FR-110, FR-114（routing@2） | A1/A10 |
+| T147 | FR-109（新口径） | A8 |
+| T148 | 治理/文档 | A11/A12 |
 

@@ -587,3 +587,19 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
    「回答文本/覆盖秒数零差异」在真实模型下不可达，parity 硬门限定为路由/计划（与 T123 的改动面一致）。
 5. **历史指纹**：`validation.md` 早前条目里的 `de533f…/9be3d…/80c45…` 是当时登记值；
    当前唯一事实源是 `contracts/dispatch-baseline.json`（T127 收口）。
+
+---
+
+## 2026-11-11 规格修订（去档位 / 等价判据 / 回滚）
+
+**触发**：兄弟 agent 审计 A1/A8/A9 与 T123 实测冲突。本轮只改规格与死代码，不动执行语义。
+
+| 项 | 处置 | 证据 |
+|---|---|---|
+| A2 重复分发层 | 删除 `src/panoptes/agent/loop/turn.py`（13KB，全仓 0 引用、无测试）；其 `routing@2` 形状与 TOOLS/BUDGETS 表并入修订记录作为 S5 输入 | `git status` 无残留；`grep -rn 'loop.turn' src tests` 无命中 |
+| A3 shadow 二次计算 | core 把 RunPlan 摘要写进 `routing.dispatch`；`_attach_dispatch_shadow` 优先读同源（`source=core, applied=true`），旧结果才回退重算 | 新增 `test_shadow_reuses_core_dispatch_when_recorded`；shadow 旧测试全绿 |
+| A11 过期注释 | `dispatch.py`/`routing.py` 头注释改为 cutover 后事实；`planning.select_ladder` 标 DEPRECATED | 全量测试绿 |
+| A1/A8/A9 规格冲突 | 修订 FR-109（硬门/软门）、FR-110（legacy_level + routing@2）、FR-112（代码级回退），新增 FR-114；记 `revisions/2026-11-11-no-ladder-contract.md`；plan/design 增 S5；tasks 增 T143–T148、T126 作废 | 本节 + 修订记录 |
+| 分支/指纹 | 删除 `if` 守卫后 `handle_turn` 结构计数不变，指纹仍 `4f1d8911d4fe970d` | `scripts/dispatch_fingerprint.py --check` OK |
+
+**未做**：S2/S3 接线、删 level 分支、routing@2 前端改版（T143–T146）；本轮不宣称"已无档位"。
