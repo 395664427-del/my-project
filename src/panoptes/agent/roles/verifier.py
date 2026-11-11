@@ -42,7 +42,8 @@ ROLE_ID = "verifier"
 ROLE = role_payload(ROLE_ID)
 ROLE_TOOLS: tuple[str, ...] = tuple(ROLE["tools"])
 PROMPT_REF: dict[str, str] = dict(ROLE["prompt_ref"])
-PROMPT_VERSION = "v-verifier@1.0.0"
+#: 1.1.0：加入证据三元组（帧区间 / 测量有效性 / 模型原话）与"无效测量不得判支持"规则。
+PROMPT_VERSION = "v-verifier@1.1.0"
 
 #: FR-064 / design §9.2：单次勘查进正文的复核上限；超出的不进正文。
 MAX_CLAIMS = 5
@@ -52,9 +53,12 @@ MAX_ROUNDS = 2
 CLAIMS_PER_REVIEW = int(ROLE["output_contract"]["claims_max"])
 
 #: 复核员允许看到的 claim 字段（其余一律剥离）。
+#: 033 T116/T117：证据三元组属于"证据"，必须让复核员看到——否则它只能复核措辞，
+#: 复核不到"这个数值是否有效、有没有模型原话"。
 ALLOWED_CLAIM_FIELDS: tuple[str, ...] = (
     "claim_id", "kind", "statement_zh", "statement_en",
     "t_start", "t_end", "evidence", "confidence",
+    "frames", "measurement", "model_quotes", "coverage",
 )
 #: 证据指针允许字段（与 `answer.schema.json#/pointer` 一致；`quote` 可选）。
 ALLOWED_POINTER_FIELDS: tuple[str, ...] = (
@@ -277,11 +281,52 @@ def render_prompt(context: Mapping[str, Any], *, lang: str = "zh") -> str:
             f"- {_evidence_id(pointer) or '(no id)'} "
             f"{pointer.get('t_start')}–{pointer.get('t_end')}s"
             f" source={(pointer.get('source') or {}).get('kind', '')}")
+    lines.extend(_render_triplet(claim, zh))
     lines.append(("【判据】" if zh else "[CRITERIA]") + " " + str(
         criterion.get("text_zh" if zh else "text_en") or ""))
     lines.append(("只输出三态之一：supported / unsupported / undecidable。"
                   if zh else "Output exactly one of: supported / unsupported / undecidable."))
     return "\n".join(line for line in lines if line.strip())
+
+
+def _render_triplet(claim: Mapping[str, Any], zh: bool) -> list[str]:
+    """把证据三元组渲染进复核上下文（033 T116/T117）。
+
+    只呈现**已有**字段：缺三元组的旧记录不会被补出假值，复核员看到的就是残缺本身。
+    """
+    frames = claim.get("frames") or {}
+    measurement = claim.get("measurement") or {}
+    quotes = claim.get("model_quotes") or []
+    coverage = claim.get("coverage") or {}
+    lines: list[str] = [("【证据三元组】" if zh else "[EVIDENCE TRIPLET]")]
+    if isinstance(frames, Mapping) and frames:
+        lines.append(f"- frames: {frames.get('start')}–{frames.get('end')}")
+    if isinstance(measurement, Mapping) and measurement:
+        lines.append(
+            "- measurement: "
+            f"value={measurement.get('value')} unit={measurement.get('unit')} "
+            f"method={measurement.get('method')} validity={measurement.get('validity')}")
+        if str(measurement.get("validity") or "") != "valid":
+            reason = (measurement.get("reason_zh" if zh else "reason_en")
+                      or measurement.get("reason_zh") or measurement.get("reason_en") or "")
+            if reason:
+                lines.append(f"  reason: {reason}")
+    if isinstance(quotes, list):
+        for quote in quotes[:5]:
+            text = str(quote or "").strip()
+            if text:
+                lines.append(f"- quote: {text}")
+    if isinstance(coverage, Mapping) and coverage:
+        lines.append(
+            f"- coverage: scope={coverage.get('scope')} fps={coverage.get('fps')} "
+            f"frames={coverage.get('frames')} span_s={coverage.get('span_s')}")
+    if isinstance(measurement, Mapping) and str(measurement.get("validity") or "") not in ("", "valid"):
+        lines.append("该测量的有效性不是 valid：依赖该数值的结论不得判 supported，"
+                     "只能判 undecidable 或 unsupported。"
+                     if zh else
+                     "The measurement is not valid: a claim relying on its number must not be "
+                     "supported; answer undecidable or unsupported.")
+    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -465,6 +510,46 @@ def _run_judge(context: Mapping[str, Any],
     return "undecidable", "undecidable_by_reviewer"
 
 
+def _resolve_criteria(criteria: Any, claim: Mapping[str, Any]) -> Any:
+    """criteria 允许传映射，也允许传 `claim -> 映射`（不同 kind 的判据不同）。"""
+    if callable(criteria):
+        return criteria(deepcopy(dict(claim)))
+    return criteria
+
+
+def criteria_for_claim(claim: Mapping[str, Any]) -> dict[str, Any]:
+    """把证据三元组转成**可判定**的复核判据（033 T117）。
+
+    只检查证据形状，不代替领域判据：三元组缺失/测量无效时，复核模型也不能判支持；
+    领域阈值仍由场景包的 criteria 提供（本函数是底线，不是上限）。
+    """
+    kind = str(claim.get("kind") or "conclusion")
+    frames = claim.get("frames") or {}
+    measurement = claim.get("measurement") or {}
+    quotes = claim.get("model_quotes")
+    validity = str((measurement or {}).get("validity") or "")
+    coverage = claim.get("coverage") or {}
+    checks: dict[str, bool] = {
+        "frames_present": bool(frames),
+        "measurement_declared": validity in ("valid", "invalid", "not_applicable"),
+        "measurement_not_invalid": validity != "invalid",
+    }
+    if kind == "conclusion":
+        checks["quotes_present"] = bool(quotes)
+    if kind == "no_anomaly":
+        checks["coverage_present"] = str((coverage or {}).get("scope") or "") in (
+            "inspected", "measured", "sampled")
+    return {
+        "criteria_ref": f"evidence.triplet/{kind}",
+        "version": PROMPT_VERSION,
+        "text_zh": "证据三元组齐备：帧区间、测量有效性声明、模型原话（否定结论另需覆盖声明）；测量无效不得判支持。",
+        "text_en": "Evidence triplet complete: frames, measurement validity declaration, model "
+                   "quotes (negatives also need a coverage declaration); an invalid measurement "
+                   "must not be supported.",
+        "checks": checks,
+    }
+
+
 # ---------------------------------------------------------------------------
 # 批量：≤5 条、超出不进正文
 # ---------------------------------------------------------------------------
@@ -485,7 +570,8 @@ def review_claims(claims: Iterable[Mapping[str, Any]], evidence: Iterable[Any],
     reviewed: list[dict[str, Any]] = []
     for claim in items[:max_claims]:
         reviewed.append(verify_claim(
-            claim, evidence_list, criteria, judge=judge, at=timestamp))
+            claim, evidence_list, _resolve_criteria(criteria, claim),
+            judge=judge, at=timestamp))
 
     over_limit: list[dict[str, Any]] = []
     for claim in items[max_claims:]:
@@ -553,6 +639,82 @@ def claims_in_body(result: Mapping[str, Any]) -> list[str]:
             if item.get("in_body") is True]
 
 
+def apply_reviews(claims: Iterable[Mapping[str, Any]],
+                  result: Mapping[str, Any], *,
+                  keep_status: bool = True) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """把批量复核结果并回 claims（033 T117 / FR-064）。
+
+    规则：
+
+    - `supported` → `promotable=True` + `review`；`keep_status=True`（默认）时**不改**
+      claim 的 `status`——本仓库 answer 契约里 `confirmed/suspected` 等价于"晋升为事件卡"，
+      会强制要求 `convert_card`；复核结论先用 `review` + `promotable` 表达，晋升由报告/
+      任务层决定（`keep_status=False` 保留"直接改状态"的语义给调用方）；
+    - `unsupported` / `undecidable` → 原样返回状态映射与 `review`，`promotable=False`，
+      blockers 记原因码（**不删除结论**，让报告能说"这条被否了/没复核成"）；
+    - 超出上限 → 不编 `review`（没复核过不能冒充 undecidable），只标
+      `promotable=False` + `unreviewed_over_limit`；
+    - 既不在 reviewed 也不在 over_limit（不该发生）→ 保守标 `not_reviewed`，不放行。
+
+    返回 `(updated_claims, unreviewed_rows)`，后者便于调用方写局限声明。
+    """
+    reviewed = {str(item.get("claim_id") or ""): item
+                for item in (result.get("reviewed") or [])}
+    over = {str(item.get("claim_id") or ""): item
+            for item in (result.get("over_limit") or [])}
+    updated: list[dict[str, Any]] = []
+    unreviewed_rows: list[dict[str, Any]] = []
+    for claim in claims or []:
+        cid = str((claim or {}).get("claim_id") or "")
+        row = reviewed.get(cid)
+        if row is not None:
+            merged = apply_review(claim, row)
+            if keep_status:
+                merged["status"] = str(claim.get("status") or "unreviewed")
+            merged["promotable"] = bool(row.get("in_body"))
+            if not merged["promotable"]:
+                # 契约枚举只有四种（status_not_confirmed / review_unsupported /
+                # evidence_incomplete / version_missing）；具体原因码留在 unreviewed_rows。
+                merged["promotion_blockers"] = ["review_unsupported"]
+                unreviewed_rows.append(dict(row))
+            updated.append(merged)
+            continue
+        over_row = over.get(cid)
+        if over_row is not None:
+            merged = dict(claim)
+            merged["promotable"] = False
+            merged["promotion_blockers"] = ["status_not_confirmed"]
+            unreviewed_rows.append(dict(over_row))
+            updated.append(merged)
+            continue
+        # 防御：没走复核也没进超限清单的结论不得进正文。
+        merged = dict(claim)
+        merged["promotable"] = False
+        merged["promotion_blockers"] = ["status_not_confirmed"]
+        updated.append(merged)
+    return updated, unreviewed_rows
+
+
+def review_summary_lines(result: Mapping[str, Any]) -> tuple[str, str]:
+    """复核结果的用户可见声明（双语）；没有结果时不编数字。"""
+    counts = (result or {}).get("counts") or {}
+    reviewed = int(counts.get("reviewed") or 0)
+    supported = int(counts.get("supported") or 0)
+    unsupported = int(counts.get("unsupported") or 0)
+    undecidable = int(counts.get("undecidable") or 0)
+    over = int(counts.get("over_limit") or 0)
+    version = str((result or {}).get("prompt_version") or PROMPT_VERSION)
+    zh = (f"已独立复核 {reviewed} 条（支持 {supported} / 不支持 {unsupported} / "
+          f"无法判定 {undecidable}）；未复核超上限 {over} 条不进正文；复核提示版本 {version}。"
+          "复核员只看结论与证据，看不到推理过程；同一模型复核不构成第三方独立验证。")
+    en = (f"Independently reviewed {reviewed} claim(s): {supported} supported, "
+          f"{unsupported} unsupported, {undecidable} undecidable; {over} over the limit "
+          f"did not enter the body; reviewer prompt {version}. The reviewer sees only the "
+          "claim and its evidence, never the reasoning chain; same-model review is not "
+          "third-party validation.")
+    return zh, en
+
+
 __all__ = [
     "ALLOWED_CLAIM_FIELDS",
     "ALLOWED_CRITERIA_FIELDS",
@@ -567,10 +729,13 @@ __all__ = [
     "ROLE_TOOLS",
     "VerifierError",
     "apply_review",
+    "apply_reviews",
     "build_context",
     "claims_in_body",
+    "criteria_for_claim",
     "parse_judgement",
     "render_prompt",
     "review_claims",
+    "review_summary_lines",
     "verify_claim",
 ]

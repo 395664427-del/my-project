@@ -290,6 +290,7 @@ def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
     from ..agent.loop import fingerprint as fingerprint_mod
     from ..agent.loop import service as investigation_service
     from ..agent.loop import store as investigation_store
+    from ..agent.loop import transitions as loop_transitions
     from ..config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
     from . import modelconfig, repo
 
@@ -331,7 +332,7 @@ def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
             video=video, question=text, preset="standard", lang=lang,
             max_steps=5, resolved=resolved, initial_state=initial_state,
             conversation_id=conversation_id)
-        claims = result.answer.get("claims") or []
+        claims = loop_transitions.body_claims(result.answer)
         zh = "\n".join(str(c.get("statement_zh") or "") for c in claims).strip()
         en = "\n".join(str(c.get("statement_en") or "") for c in claims).strip()
         trace_steps = []
@@ -449,11 +450,13 @@ def _finish_chat_investigation(db, settings, box, *, p, job: dict,
         if status == "succeeded":
             state = inv_store.load(db, job["investigation_id"],
                                    tenant_id=p.tenant_id, user_id=p.user_id)
+            from ..agent.loop import transitions as loop_transitions
+
             answer = investigation_service._finish(
                 state, lang=lang,
                 plan={"mode": "direct", "planner": "heuristic",
                       "reason_zh": "", "reason_en": ""}) if state else {}
-            claims = answer.get("claims") or []
+            claims = loop_transitions.body_claims(answer)
             lines = [str(c.get("statement_en" if en else "statement_zh") or "")
                      for c in claims if str(c.get("statement_zh") or c.get("statement_en"))]
             body = "\n".join(line for line in lines if line).strip()

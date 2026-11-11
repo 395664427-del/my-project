@@ -432,4 +432,4 @@ def test_reviewer_limits_are_the_documented_ones() -> None:
     assert verifier.MAX_ROUNDS == 2
     assert verifier.CLAIMS_PER_REVIEW == 1
     assert verifier.ROLE_ID == "verifier"
-    assert verifier.PROMPT_VERSION == "v-verifier@1.0.0"
+    assert verifier.PROMPT_VERSION == "v-verifier@1.1.0"

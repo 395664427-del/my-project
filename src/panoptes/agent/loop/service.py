@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ...platform.db import Database
+from ..roles import verifier
 from ..tools import registry as tools_registry
 from . import bootstrap as bootstrap_mod
 from . import cost as cost_mod
@@ -26,6 +27,7 @@ from . import snapshot as snapshot_mod
 from . import store as store_mod
 from . import transitions as tr
 from . import triplet
+from . import verifier_judge
 from .adapters import RealPorts
 from .governor import parse_profiles
 from .state import InvestigationState
@@ -296,8 +298,18 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     plan = {**plan, "index_port": "ready" if index is not None else "missing"}
     synthesis = _synthesize(resolved, state, question=question, lang=lang)
     state = _record_synthesis(state, synthesis)
+    judge = verifier_judge.build_judge(resolved, lang=lang)
+    cost_entries: list[dict[str, Any]] = []
     result = RunResult(state=state, views=views, plan=plan)
-    result.answer = _finish(state, lang=lang, plan=plan, synthesis=synthesis)
+    result.answer = _finish(state, lang=lang, plan=plan, synthesis=synthesis,
+                            judge=judge, cost_sink=cost_entries)
+    # 复核成本也入账（FR-096/SC-012）：预算不足时仍保留记录，但不让"扣预算失败"
+    # 把已经算出来的答案吞掉（记账与产出分离）。
+    for entry in cost_entries:
+        try:
+            state = state.record_cost(entry)
+        except Exception:  # noqa: BLE001 - 扣预算失败不掩盖成本事实
+            state = state.record_cost(entry, charge=False)
     try:
         state = state.transition("answered")
     except ValueError:
@@ -597,12 +609,14 @@ def _apply_negative_guard(claims: list[dict[str, Any]],
 
 def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             synthesis: Any = None,
+            judge: Any = None,
+            cost_sink: list[dict[str, Any]] | None = None,
             ) -> dict[str, Any]:
     """收尾：把"看到了什么 / 没看到什么"如实写成结论。
 
     两种情形必须区分：
-    - **判读过**（`fields.interpreted=true`）：把模型原话作为结论陈述，标 `unreviewed`
-      （没有独立复核），并在局限里写明"未经复核"；
+    - **判读过**（`fields.interpreted=true`）：把模型原话作为结论陈述；
+      有复核模型时送独立复核，没有时如实写"未复核"；
     - **只采样**：明说"未做语义解读"，不得暗示看过内容。
     """
     obs = state.observations
@@ -634,8 +648,6 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             t_start=t0, t_end=t1, evidence=pts, kind="conclusion",
             status="unreviewed", confidence="medium",
             measurement=measurement, model_quotes=[q for q in quotes if q]))
-        limits_zh.append("结论由模型综合其观察得到，未经独立复核（verifier 未接入）")
-        limits_en.append("Conclusion synthesised from observations; not independently verified")
 
     if not claims and interpreted is not None:
         fields = ((interpreted.get("payload") or {}).get("fields") or {})
@@ -660,9 +672,6 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             evidence=[_pointer(interpreted)], kind="conclusion", status="unreviewed",
             confidence="low", measurement=measurement,
             model_quotes=[q for q in quotes if q]))
-        limits_zh.append("本次画面判读未经独立复核（verifier 未接入），只能作为观察线索")
-        limits_en.append("This reading was not independently verified (no verifier yet); "
-                         "treat it as an observation lead")
     elif not claims and sampled is not None:
         span = sampled.get("span") or {}
         count = int((sampled.get("frames") or {}).get("count") or 0)
@@ -711,6 +720,23 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
     if plan.get("mode") == "direct":
         limits_zh.append(plan.get("reason_zh") or "")
         limits_en.append(plan.get("reason_en") or "")
+    # 独立复核（033 T117 / FR-062–065）：只复核将进正文的结论，≤5 条；
+    # 不支持的不得进正文，超出上限的标"未复核-超出上限"且不进正文。
+    if judge is not None:
+        pool = [_pointer(o) for o in state.observations]
+        review = verifier.review_claims(claims, pool, judge=judge,
+                                        criteria=verifier.criteria_for_claim,
+                                        max_claims=verifier.MAX_CLAIMS)
+        claims, _ = verifier.apply_reviews(claims, review)
+        summary_zh, summary_en = verifier.review_summary_lines(review)
+        limits_zh.append(summary_zh)
+        limits_en.append(summary_en)
+        if cost_sink is not None:
+            cost_sink.extend(verifier_judge.cost_entries(judge))
+    else:
+        limits_zh.append("未配置复核模型：本次结论未经独立复核，只能作为观察线索")
+        limits_en.append("No reviewer model is configured: these conclusions were not "
+                         "independently reviewed; treat them as observation leads")
     return tr.answer(state, claims=claims, decision="finish",
                      limitations_zh=[x for x in limits_zh if x],
                      limitations_en=[x for x in limits_en if x])

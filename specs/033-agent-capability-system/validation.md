@@ -477,3 +477,30 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 运行时 `triplet.missing()` 对所有 kind 都要求帧区间；schema 是较弱的一道网，运行时更严。
 **口径**：三元组齐备只证明"可追溯"，不证明判断正确；复核质量要等 T117（真实 judge）。
 
+
+---
+
+## T117 复核接线（2026-11-11）
+
+**动机**：analyze 报 C1 的配套缺口（G1）——复核模块写好了但没接进回答流程，
+回答里仍写着“未经独立复核（verifier 未接入）”。复核用的模型 = **DeepSeek V4.1 Flash**
+（用户确认：实际生产只有这一档，GLM 5.3 Flash 的 strong 标签不准确）。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| judge 适配器 | `src/panoptes/agent/loop/verifier_judge.py::build_judge`：从已解析模型档案造 judge；无档案返回 `None`（不假装）；`cost_entries()` 把每次调用转 `CostEntry(role=verifier)` | ✅ |
+| 复核员看得到证据 | `verifier.ALLOWED_CLAIM_FIELDS` 增 `frames/measurement/model_quotes/coverage`；`_render_triplet()` 渲染进提示；**无效测量显式提示“不得判 supported”**；提示版本升 `v-verifier@1.1.0` | ✅ |
+| 可判定判据 | `verifier.criteria_for_claim()`：三元组齐备、测量有效性声明、否定结论要覆盖声明；`review_claims` 支持 `criteria=claim->判据`（不同 kind 不同底线） | ✅ |
+| 正文门禁 | `service._finish` 在收尾前复核 ≤5 条 → `apply_reviews` 打 `promotable`/`promotion_blockers`；`transitions.body_claims()` 过滤；`agent_api` 两处正文渲染改用该过滤（不解 `promotable=False` 的结论） | ✅ |
+| 诚实降级 | 无 judge → 局限写“未配置复核模型”，claim 保持 `unreviewed` 且无 `review`；超上限 → 不编 `review`，只标 `status_not_confirmed` | ✅ |
+| 成本 | 复核调用逐笔记账（role=verifier）；扣预算失败时保留记录但不吞答案 | ✅ |
+| 测试 | `tests/integration/test_verifier_body_gate.py` 8 条（支持进正文 / 不支持被挡 / 无 judge 如实 / 8→5 / 三元组进提示 / 无效测量警示 / body 过滤 / 无档案返回 None）；`tests/unit + tests/contract` **2657 passed / 2 skipped** | ✅ |
+
+**契约边界（本轮决定，需后续确认）**：`answer.schema.json` 规定 claim 一旦是
+`confirmed/suspected` 就必须带 `convert_card`（FR-034 晋升为事件卡）。`_finish` 的观察级结论
+没有可填的卡，因此 `apply_reviews(keep_status=True)` **只记 `review` 与 `promotable`，不改
+`status`**；正文由 `body_claims()` 按 `promotable` 过滤。这偏离了 FR-063 的
+“supported→confirmed”字面映射，但避免了伪造 `convert_card`。**待 034 报告层或晋升流程确认**。
+
+**未验证 / 不得宣称**：真实网关 judge 未跑（本轮是 fake judge，只证明接线与门禁）；
+复核准确率、误杀率、额外延迟与 token 成本都没有真实数据；同模型复核**不是第三方独立验证**。

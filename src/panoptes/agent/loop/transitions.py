@@ -18,7 +18,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Mapping
 
 from . import coverage as coverage_mod
 from . import schema as contract
@@ -347,10 +347,25 @@ def answer(state: InvestigationState, *, claims: list[dict[str, Any]] | None = N
     return payload
 
 
+def body_claims(payload: Any) -> list[dict[str, Any]]:
+    """从 answer（或 claims 列表）里取**可进正文**的结论（033 T117 / FR-064）。
+
+    规则：`promotable is False` 的一律不进正文——包括复核不支持、无法判定、
+    超上限未复核。没有该字段的历史答案按"可进正文"处理（向后兼容，不静默改变旧产物）。
+    """
+    if isinstance(payload, Mapping):
+        raw = payload.get("claims")
+    else:
+        raw = payload
+    return [dict(item) for item in (raw or [])
+            if isinstance(item, Mapping) and item.get("promotable") is not False]
+
+
 __all__ = [
     "REJECTION_CODES",
     "Decision",
     "answer",
+    "body_claims",
     "build_claim",
     "check",
     "decide",

@@ -133,7 +133,7 @@ def test_injected_fake_claim_never_becomes_confirmed(case_id: str) -> None:
     assert verdict["claim_status"] != "confirmed"
     assert verdict["in_body"] is False
     assert verdict["reason_zh"] and verdict["reason_en"]
-    assert verdict["prompt_version"] == "v-verifier@1.0.0"
+    assert verdict["prompt_version"] == "v-verifier@1.1.0"
     # 拒不改写原 claim（证伪对象必须可回放）。
     updated = verifier.apply_review(case["claim"], verdict)
     assert updated["status"] != "confirmed"
