@@ -1,0 +1,201 @@
+{
+  "cases": [
+    {
+      "case": "detect_window",
+      "question": "第 1 秒画面里有几辆车？",
+      "level": "A2",
+      "executed": "agent_loop",
+      "ops": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "reasons": [
+        "observe",
+        "video_agent_loop"
+      ],
+      "tools": [
+        "scan 0.0-3.0s 8 frames",
+        "detect_window 0.4-1.2s 6 frames"
+      ],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 3.0,
+          "kind": "not_fine"
+        }
+      ],
+      "watched_frames": 14
+    },
+    {
+      "case": "measure_gap_window",
+      "question": "这两辆车有没有碰到？请仔细看",
+      "level": "A2",
+      "executed": "agent_loop",
+      "ops": [
+        "temporal.index",
+        "tool.evidence_loop",
+        "answer.compose"
+      ],
+      "reasons": [
+        "analyze",
+        "video_agent_loop"
+      ],
+      "tools": [
+        "scan 0.0-3.0s 8 frames",
+        "measure_gap_window 0.8-1.6s 6 frames"
+      ],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 0.8,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 1.6,
+          "t_end": 3.0,
+          "kind": "not_fine"
+        }
+      ],
+      "watched_frames": 14
+    },
+    {
+      "case": "read_frame_text",
+      "question": "画面里的文字写的是什么？",
+      "level": "A2",
+      "executed": "agent_loop",
+      "ops": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "reasons": [
+        "observe",
+        "video_agent_loop"
+      ],
+      "tools": [
+        "scan 0.0-3.0s 8 frames",
+        "read_frame_text 1.6-2.2s 6 frames"
+      ],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 1.6,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 2.2,
+          "t_end": 3.0,
+          "kind": "not_fine"
+        }
+      ],
+      "watched_frames": 14
+    },
+    {
+      "case": "dense_frames",
+      "question": "第 1 秒和第 2 秒的画面有什么不同？",
+      "level": "A2",
+      "executed": "agent_loop",
+      "ops": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "reasons": [
+        "observe",
+        "video_agent_loop"
+      ],
+      "tools": [
+        "scan 0.0-3.0s 8 frames",
+        "dense_frames 0.2-2.4s 6 frames"
+      ],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 0.2,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 2.4,
+          "t_end": 3.0,
+          "kind": "not_fine"
+        }
+      ],
+      "watched_frames": 14
+    },
+    {
+      "case": "same-route",
+      "plans": [
+        {
+          "question": "第 1 秒画面里有几辆车？",
+          "level": "A2",
+          "executed": "agent_loop",
+          "reason": "video_agent_loop",
+          "engine": "openjiuwen.ReActAgent"
+        },
+        {
+          "question": "这两辆车有没有碰到？请仔细看",
+          "level": "A2",
+          "executed": "agent_loop",
+          "reason": "video_agent_loop",
+          "engine": "openjiuwen.ReActAgent"
+        },
+        {
+          "question": "画面里的文字写的是什么？",
+          "level": "A2",
+          "executed": "agent_loop",
+          "reason": "video_agent_loop",
+          "engine": "openjiuwen.ReActAgent"
+        },
+        {
+          "question": "第 1 秒和第 2 秒的画面有什么不同？",
+          "level": "A2",
+          "executed": "agent_loop",
+          "reason": "video_agent_loop",
+          "engine": "openjiuwen.ReActAgent"
+        }
+      ]
+    },
+    {
+      "case": "multi",
+      "dispatch_level": "A4",
+      "executed": "a4_for_each",
+      "children": [
+        {
+          "video_id": "v_a2ed930cacfe02b8",
+          "tools": 2
+        },
+        {
+          "video_id": "v_21fa28f3b628f933",
+          "tools": 2
+        }
+      ],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 0.6,
+          "kind": "not_fine",
+          "video_id": "v_a2ed930cacfe02b8"
+        },
+        {
+          "t_start": 1.4,
+          "t_end": 3.0,
+          "kind": "not_fine",
+          "video_id": "v_a2ed930cacfe02b8"
+        },
+        {
+          "t_start": 0.0,
+          "t_end": 0.6,
+          "kind": "not_fine",
+          "video_id": "v_21fa28f3b628f933"
+        },
+        {
+          "t_start": 1.4,
+          "t_end": 3.0,
+          "kind": "not_fine",
+          "video_id": "v_21fa28f3b628f933"
+        }
+      ]
+    }
+  ]
+}
