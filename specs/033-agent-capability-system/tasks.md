@@ -314,6 +314,13 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [ ] T157 [US1] 场景 skill 机制（Claude Code/DSH 形态）：`skills/<name>/SKILL.md` + `manifest.json`（when_to_use / SOP 步骤 / 所需工具 / 每步模型档案 / 报告模板 / 交付物 / 评测集），按需加载进上下文、**不改循环与计划分支**；`/api/agent/status` 列可用 skill；`tests/unit/test_skills_manifest.py`（FR-090/091/115）
 - [ ] T155 [US1] 防回退门禁：`scripts/check_no_ladder.py` + `tests/unit/test_no_ladder_reintroduction.py`（执行与计划代码禁止 `level ==`/`A3` 分支、禁止 dispatch 关键词表）；`AGENTS.md` 033 段改为"一个循环"（FR-110，宪法 X）
 
+**Phase 12 执行顺序（2026-11-11 由 Lead 定，不再作为用户决策）**：
+
+> T149（工具卡）→ **T150（生产类工具：截图/报告/标注/HUD 先行）** → T152（计数）→
+> **L2/L3（T144/T145，删档位）** → T157（skill）→ T154（真实网关验收）。
+> 理由：T150 纯新增、可当天验收，且交付物门禁需要真实产物；L2/L3 是换发动机，
+> 必须在新工具已注册后一次做完。**只有 T154 的真实模型开销需要用户点头。**
+
 **Phase 11 依赖与并行**
 
 - T116 → T117（复核门禁需要三元组字段）。
