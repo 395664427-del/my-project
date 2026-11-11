@@ -12,9 +12,9 @@
 US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#] 描述 + 文件路径`，
 既有 Phase 0–9 的 `[X]` 是仓库的完成标记。
 
-**Phase 11（2026-11-11 `/speckit-analyze` → `/speckit-tasks` 补口）**：T116–T142，只补
-analyze 报出的 3 个 CRITICAL（C1/C2/C3）、7 个 HIGH 与可执行 MEDIUM；**不改写** Phase 0–10
-的 `[X]` 历史，新增任务一律 `- [ ]`。分组见 11A–11E，依赖与并行见 Phase 11 末节。
+**Phase 11（2026-11-11 `/speckit-analyze` → `/speckit-tasks` 补口）**：T116–T148，补
+analyze 报出的 3 个 CRITICAL、7 个 HIGH 与可执行 MEDIUM；**不改写** Phase 0–10 的 `[X]` 历史，
+新增任务一律 `- [ ]`。11F 已按 v3「一个循环、没有 A0–A4」重定义（见 Phase 12）。
 
 ---
 
@@ -287,14 +287,30 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [ ] T141 [P] 能力开关写入产物：`src/panoptes/agent/loop/catalogue.py` 的开关状态写入 plan/answer 产物（至少 capability snapshot + plan），`tests/unit/test_capability_switch_artifact.py`（FR-099）
 - [ ] T142 032 前置与 M-3 裁定：`specs/_registry/README.md` 的迁移计划把 M-3 置为完成或给出裁定记录（012 FR-064 与 032 FR-013 的重复观察：复核目的允许重看、成本单列）；`specs/032-analyst-agent-core/tasks.md` 的 T080/T085/T087 要么勾选并链证据、要么标 blocked 由 033 承接；`plan.md` 的前置声明改为“032 46/106，未完成项见登记”（G6）
 
-### 11F · 对外契约去档位（S5，2026-11-11 规格修订后新增）
+### 11F · 去档位（**v3 重定义：一个循环，无 A0–A4**）
 
-- [ ] T143 [US1] S2 接线：A3 计划确认改为 `run_pipeline` **工具调用**（确认对象是工具调用，不是档位）；`src/panoptes/agent/loop/pipeline_tool.py` 接 `core` 的计划分支，保留 task_id/成本/确认语义；`tests/integration/test_run_pipeline_tool.py`（确认前后产物同、轨迹含 `run_pipeline`）（FR-001/114）
-- [ ] T144 [US1] S3 接线：A0/A1/A2 合并到同一 loop ops（`answer/clarify/metadata/search/read_report/scan/focus/measure`），执行只读 `plan.tools`；出口 = T124 五题型同环证据（FR-001/114）
-- [ ] T145 [US1] 删执行期 level 分支：`core.py` 的 A0/A1/A2/A3/A4 分支（`:1235/1284/1318/1399/1402/1405`）改为按 ops 执行；删除 `planning.select_ladder` 与 `_METADATA_TERMS`/`_REPORT_TERMS`/深析词表（并入 T125）；`test_dispatch_branch_growth` 上限再收紧（FR-110）
-- [ ] T146 [US1] `routing@2` 契约与前端：聊天 payload 输出 `engine/plan.tools/plan.budget/plan.confirmation/reason` + `legacy_level`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"；`tests/contract/test_routing_v2.py`（FR-110/114）
-- [ ] T147 [US1] parity 重跑（FR-109 新口径）：硬门（路由/确认/计划步骤/结论三态与数量/覆盖秒数/引用数量）零差异，软门文本抽样人工判读；证据 `docs/upgrade-v2/evidence/parity-2026-11-11-s5.json`（FR-109）
-- [ ] T148 [US1] 文档收口：旧指纹统一引用 `contracts/dispatch-baseline.json`（并入 T127）；`dispatch.py`/`routing.py` 注释、`AGENTS.md` 033 段与 `validation.md` 计数同步（宪法 IV/治理）
+> 2026-11-11 用户决定：未来没有 A0–A4，整体一个 agent loop。原 S2/S3/S5 按下表重定义为 L1–L4；
+> 编号不变，**以本节描述为准**（见 `revisions/2026-11-11-v3-one-loop.md`）。
+
+- [ ] T143 [US1] **L1 工具计划契约（行为等价）**：`loop/dispatch.py` 的 `RunPlan` 增 `tools[]`（工具名+参数+理由），`level` 降为 `legacy_label`；`core.py` 执行分支改为按 `tools` 调度（与旧 ops 一一对应，产物不变）；`tests/unit/test_tool_plan_contract.py` + `tests/integration/test_plan_equivalence.py`（FR-115/116）
+- [ ] T144 [US1] **L2 A0/A1/A2 执行体变工具**：`answer/clarify/metadata/search/read_report/scan/focus/measure` 注册为工具卡并走同一执行器；删除 `core.py` 的 A0/A1/A2 分支；`tests/integration/test_five_question_loop.py` 扩到"工具计划不同、路径相同"（FR-001/114）
+- [ ] T145 [US1] **L3 删 dispatch 的意图表/关键词表/level**：删除 `intent == → level` 分支与 `METADATA_TERMS/REPORT_TERMS/DEEP_KEYWORDS/_EVENT_TERMS/_OPEN_PATTERNS`；`requires_confirmation` 改由工具成本/阈值算；`loop/dispatch.py` 加入 `scripts/dispatch_fingerprint.py` 的 `TARGETS`；`tests/unit/test_dispatch_no_intent_routing.py`（FR-002/116，宪法 X）
+- [ ] T146 [US1] **L4 routing@2 与前端**：聊天 payload 输出 `engine/tools/budget/confirmation/reason` + `legacy_label`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"；`tests/contract/test_routing_v2.py`（FR-110/114）
+- [ ] T147 [US1] parity 重跑（v3 口径）：硬门 = 工具计划/确认/计划步骤/结论三态与数量/覆盖秒数/引用数量；软门 = 文本抽样；证据 `docs/upgrade-v2/evidence/parity-2026-11-11-v3.json`（FR-109）
+- [ ] T148 [US1] 文档收口：旧指纹统一引用 `contracts/dispatch-baseline.json`；`AGENTS.md` 033 段与 `validation.md` 计数同步；删除 A0–A4 文案（FR-110）
+
+## Phase 12 · v3 通用能力（2026-11-11 用户决定：视频领域 Claude Code）
+
+**Purpose**：把"通用"落到工具与证据对象上：任何场景都能分析，计数可核对，证据可复用，
+生产类能力（管线/阶段/索引/HUD/裁切/快放）全部变成 agent 可调用的工具。
+
+- [ ] T149 [US1] 工具卡契约：`contracts/tool-card.json` + `src/panoptes/agent/loop/toolcards.py`（name/layer/inputs/cost/permission/coverage/failure/evidence/not_capable，双语）；`loop/catalogue.py` 从工具卡投影；`tests/unit/test_tool_card_contract.py`（FR-115）
+- [ ] T150 [US1] 生产类工具：`run_pipeline`（复用 `pipeline_tool.plan_pipeline` 守卫）、`run_stage`（单阶段门面）、`build_index`、`render_hud`（AR 标注片段）、`crop`、`skim_fast`；每张卡声明成本/权限/缺依赖降级；`tests/unit/test_production_tools.py`（FR-115，宪法 VII）
+- [ ] T151 [US8] 问题级证据单元：`src/panoptes/agent/loop/evidence_units.py` + 存储 + `status=match|mismatch|stale` + 幂等键 + 出处校验；回答前先查；`tests/contract/test_evidence_units.py`（FR-117）
+- [ ] T152 [US3] 计数工具：`count_instances`（COCO `sports ball` + 人框 + 球路方向反转；实例清单含 t0/t1/证据帧/判据；无判据只给候选）；`tests/unit/test_count_instances.py` + 网球/摔倒/车辆三例（FR-043/044/052）
+- [ ] T153 [US1] 场景包降级为知识：`agent/scene_guard.py` 不适配不再 422，改为声明"未使用领域判据"并走通用循环；`tests/integration/test_scene_no_gate.py`（FR-094，宪法 IX）
+- [ ] T154 [US1] 通用场景验收（网球例）：`tennis.mp4`（101s）问"哪种球类运动、各自击打几次"→ 球类 + 逐次清单或候选次数 + 方法 + 未看；证据 `docs/upgrade-v2/evidence/general-tennis-2026-11-11/`；**未跑真实网关前不得判通过**（SC-002/SC-020）
+- [ ] T155 [US1] 防回退门禁：`scripts/check_no_ladder.py` + `tests/unit/test_no_ladder_reintroduction.py`（执行与计划代码禁止 `level ==`/`A3` 分支、禁止 dispatch 关键词表）；`AGENTS.md` 033 段改为"一个循环"（FR-110，宪法 X）
 
 **Phase 11 依赖与并行**
 
@@ -305,6 +321,7 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - 同改 `tasks.md` 的 T133 → T134 → T138 串行；T132 与 T134 同改 `specs/_registry/README.md`，串行；T134 与 T137 同改 `plan.md`，串行。
 - T142 依赖 T132/T134/T137（registry、032 tasks、plan 三处对账），排在其后。
 - 同改 `src/panoptes/agent/loop/service.py` 的 T119 与 T121 串行；同改 `src/panoptes/platform/config.py` 的 T120 与 T126 串行。
+- **v3（Phase 11F/12）**：T143(L1) → T144(L2) → T145(L3) → T146(L4) → T147；T149 先于 T150；T151 与 T152 可并行；T153 先于 T154；T155 最后。
 - 可并行：T118、T128、T129、T130、T139、T140、T141（不同文件、无未完成依赖）。
 
 ---
@@ -364,6 +381,7 @@ Phase 11 可并行：T118（撤回）× T128（GT）× T129（30 分钟基准）
 | 抽样与否定闸门 | FR-102, FR-103, FR-104, FR-105, FR-106, FR-107, FR-108 | T041–T043, T008, T033 |
 | 兼容与迁移 | FR-109, FR-110, FR-111, FR-112 | T082–T087, T013, T100 |
 | 音频/ASR（2026-11-11 补登） | FR-113 | T031, T133 |
+| **一个循环 / 工具计划 / 证据单元（v3）** | FR-115, FR-116, FR-117 | T143–T155 |
 
 **SC 明细**：SC-001→T015；SC-002→T082–T087；SC-003→T059；SC-004→T061–T066；SC-005→T061–T066；SC-006→T068, T072；SC-007→T076；SC-008→T078–T081；SC-009→T041–T043；SC-010→T008, T041；SC-011→T090, T109；SC-012→T017, T018；SC-013→T082–T087；SC-014→T078–T081；SC-015→T078–T081；SC-016→T034, T090, T108；SC-017→T076, T089；SC-018→T052–T055；SC-019→T050–T055；SC-020→T049–T055；SC-021→T049–T055, T110；SC-022→T050–T055；SC-023→T059, T110；SC-024→T052, T064, T110；SC-025→T041–T043, T110；SC-026→T033, T042；SC-027→T041–T043, T110
 
@@ -404,4 +422,5 @@ Phase 11 可并行：T118（撤回）× T128（GT）× T129（30 分钟基准）
 | T146 | FR-110, FR-114（routing@2） | A1/A10 |
 | T147 | FR-109（新口径） | A8 |
 | T148 | 治理/文档 | A11/A12 |
+| T149–T155 | FR-115/116/117, SC-002/020 | v3 |
 
