@@ -1,8 +1,10 @@
-"""A0–A4 分发影子层（033 T082 / 设计 §15 S1）：`dispatch(TurnContext, Projection) -> RunPlan`。
+"""A0–A4 唯一分发入口（033 T082 / T123 / 设计 §15 S1）：
+`dispatch(TurnContext, Projection) -> RunPlan`。
 
-**只读影子，不替换 `agent/core.py`**：本模块不接入 `handle_turn`、不改任何现有分发
-路径；它把"这一轮走哪条路/花多少/要不要确认"重新表达成一个纯函数，用影子测试与
-现有判定逐条对比（不一致必须被分类，不能靠"差不多"）。
+**2026-11-11 已 cutover**：`agent/core.py::handle_turn` 直接调用本模块，不再自己算 level；
+`planning.select_ladder` 与 core 内的开放探索降档已无调用方（T125 删除）。
+本模块是**纯函数**：只读 TurnContext/Projection，不读 DB、不调模型、不写状态；
+新增能力只能加入 TurnContext 的事实输入或 Projection，**不得**在这里加"问题类型 → 路径"分支。
 
 三条边界：
 

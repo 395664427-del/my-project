@@ -75,6 +75,12 @@ def is_metadata_question(intent: IntentRecord) -> bool:
 
 
 def select_ladder(intent: IntentRecord, *, settings=None, context: dict | None = None) -> LadderDecision:
+    """旧档位判定。**DEPRECATED（2026-11-11 T123 cutover）**：已无调用方。
+
+    唯一入口是 `agent.loop.dispatch.dispatch()`；本函数与 `_METADATA_TERMS` /
+    `_REPORT_TERMS` / 深推理词表一并留待 T125 删除。保留仅为让尚未迁移的注释与
+    dispatch 的影子对比有参照——**新代码不得调用**。
+    """
     context = dict(context or {})
     requested = str(intent.slots.requested_ladder or context.get("requested_ladder") or "").upper()
     if intent.intent == "unsupported":

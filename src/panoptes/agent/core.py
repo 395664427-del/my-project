@@ -1673,6 +1673,15 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     )
     routing_record["executed"] = (
         "a4_for_each" if multi_reply else routing_record["executed"])
+    # T123 同源事实：dispatch 是唯一分发入口，把本轮 RunPlan 摘要写进 routing，
+    # 供运行时 shadow / 审计直接读取，避免 API 再算一次（旧 shadow 会因输入不一致误报）。
+    # 早返回分支（unsupported/clarify）不经过这里，因此 `run_plan` 必定已定义。
+    routing_record["dispatch"] = {
+        "version": str(run_plan.version),
+        "level": str(run_plan.level),
+        "requires_confirmation": bool(run_plan.requires_confirmation),
+        "reason_codes": list(run_plan.reason_codes),
+    }
     # 028 补口：A2 观察档可以**提议**升到 A3，但绝不静默执行（宪法 IX）。
     # 提议落进 answer.suggested_next（可点/可读）与 routing.escalation（可审计）。
     hint = _escalation_hint(intent, text=text, level=decision.level,

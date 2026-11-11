@@ -52,3 +52,22 @@ def test_shadow_failure_does_not_raise_or_break_result() -> None:
     assert out["ladder"] == {"level": "A0"}
     assert out["dispatch_shadow"]["applied"] is False
     assert out["dispatch_shadow"]["match"] is None
+
+
+def test_shadow_reuses_core_dispatch_when_recorded() -> None:
+    """T123：core 已用 dispatch；routing.dispatch 同源时不再二次计算。"""
+    module = _module()
+    result = {
+        "ladder": {"level": "A2"},
+        "routing": {"level": "A2",
+                    "dispatch": {"version": "dispatch.shadow@1", "level": "A2",
+                                 "requires_confirmation": False,
+                                 "reason_codes": ["video_agent_loop"]},
+                    "signals": {"video_count": 1}},
+    }
+    out = module._attach_dispatch_shadow(
+        result, text="第 5 秒画面里有什么？", video_ids=["v1"], context={})
+    shadow = out["dispatch_shadow"]
+    assert shadow["source"] == "core" and shadow["applied"] is True
+    assert shadow["match"] is True
+    assert shadow["reason_codes"] == ["video_agent_loop"]

@@ -488,7 +488,7 @@ def _finish_chat_investigation(db, settings, box, *, p, job: dict,
 
 def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
                              context: dict | None) -> dict:
-    """T086 运行时影子接线：每条真实对话都算一次 dispatch，只记录对比，不改执行。
+    """T086/T123 运行时分发记录：优先读 core 的同源 RunPlan，旧结果才回退重算。
 
     与 `core.handle_turn` 的判定**并行**：dispatch 的 level 与 `routing.level` 不一致时
     只写进 `dispatch_shadow.match=false` 与 reason，不改变 ladder/执行/回答。
@@ -502,6 +502,22 @@ def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
         return result
     signals = routing.get("signals") or {}
     ctx = context or {}
+    # T123 同源：core 已用 dispatch 判定，并把 RunPlan 摘要写进 routing；
+    # 这里直接读，不再第二次计算（避免少传信号导致的假不一致）。
+    recorded = routing.get("dispatch") or {}
+    if isinstance(recorded, dict) and recorded.get("level"):
+        result["dispatch_shadow"] = {
+            "version": str(recorded.get("version") or "dispatch.shadow@1"),
+            "level": str(recorded.get("level") or ""),
+            "oracle_level": oracle,
+            "match": str(recorded.get("level") or "") == oracle,
+            "requires_confirmation": bool(recorded.get("requires_confirmation")),
+            "reason_codes": list(recorded.get("reason_codes") or []),
+            "reasons": [],
+            "source": "core",
+            "applied": True,
+        }
+        return result
     try:
         from ..agent.loop.dispatch import SHADOW_VERSION, TurnContext, dispatch
 
