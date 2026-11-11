@@ -201,13 +201,73 @@ def test_revise_of_legacy_claim_stays_legacy_unless_triplet_given() -> None:
 # 契约：两份 schema 必须同形
 # ---------------------------------------------------------------------------
 
-def test_schema_copies_are_identical_and_declare_triplet() -> None:
+def _schema() -> dict:
     runtime = REPO / "src/panoptes/agent/loop/schemas/answer.schema.json"
     design = REPO / "specs/032-analyst-agent-core/contracts/answer.schema.json"
     assert hashlib.sha256(runtime.read_bytes()).hexdigest() == \
         hashlib.sha256(design.read_bytes()).hexdigest()
-    claim = json.loads(runtime.read_text(encoding="utf-8"))["$defs"]["claim"]
+    return json.loads(runtime.read_text(encoding="utf-8"))
+
+
+def _validate_claim(claim: dict) -> None:
+    import jsonschema
+
+    schema = _schema()
+    wrapper = {"$schema": "https://json-schema.org/draft/2020-12/schema",
+               "$ref": "#/$defs/claim", "$defs": schema["$defs"]}
+    jsonschema.Draft202012Validator(wrapper).validate(claim)
+
+
+def _full_claim(**overrides) -> dict:
+    claim = {
+        "claim_id": "fnd_full", "kind": "conclusion",
+        "statement_zh": "一人倒地", "statement_en": "one person fell",
+        "t_start": 10.0, "t_end": 16.0, "status": "unreviewed",
+        "evidence": [_pointer()],
+        "frames": {"start": 100, "end": 160},
+        "measurement": triplet.not_applicable("不涉及测量", "no measurement"),
+        "model_quotes": ["画面左侧一人倒地"],
+    }
+    claim.update(overrides)
+    return claim
+
+
+def test_schema_copies_are_identical_and_declare_triplet() -> None:
+    claim = _schema()["$defs"]["claim"]
     for key in ("frames", "measurement", "model_quotes", "coverage", "legacy"):
         assert key in claim["properties"], key
-    # 本批只加可选字段；必填收紧留给 T116 的第二提交（见 tasks.md）。
-    assert "frames" not in claim["required"]
+    assert claim["allOf"], "条件必填必须写进契约，不能只靠运行时闸门"
+
+
+def test_schema_requires_triplet_for_body_claims() -> None:
+    import jsonschema
+
+    _validate_claim(_full_claim())
+    without_frames = _full_claim()
+    without_frames.pop("frames")
+    with pytest.raises(jsonschema.ValidationError):
+        _validate_claim(without_frames)
+    without_quotes = _full_claim()
+    without_quotes.pop("model_quotes")
+    with pytest.raises(jsonschema.ValidationError):
+        _validate_claim(without_quotes)
+
+
+def test_schema_requires_coverage_only_for_negative_claims() -> None:
+    import jsonschema
+
+    negative = _full_claim(kind="no_anomaly", model_quotes=[])
+    negative.pop("model_quotes")
+    with pytest.raises(jsonschema.ValidationError):
+        _validate_claim(negative)
+    negative["coverage"] = {"scope": "sampled", "fps": 0.1, "frames": 12,
+                            "span_s": DURATION}
+    _validate_claim(negative)
+
+
+def test_schema_exempts_legacy_claims() -> None:
+    legacy = {"claim_id": "fnd_old", "kind": "conclusion",
+              "statement_zh": "旧结论", "statement_en": "old claim",
+              "t_start": 0.0, "t_end": 1.0, "status": "unreviewed",
+              "evidence": [_pointer(0.0, 1.0, 0, 10)], "legacy": True}
+    _validate_claim(legacy)

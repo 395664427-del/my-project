@@ -298,7 +298,8 @@ def answer(state: InvestigationState, *, claims: list[dict[str, Any]] | None = N
             if not allow_legacy:
                 raise ValueError(
                     "legacy_claim_not_emittable: "
-                    f"{claim.get('claim_id')} 没有证据三元组，旧格式不得用于新正文")
+                    f"{claim.get('claim_id')} 无证据三元组，旧格式不得进入新正文 / "
+                    "legacy claim without an evidence triplet cannot enter a new answer")
             # 放行时也显式打标，避免下游把旧格式当新证据。
             claims[index] = triplet.mark_legacy(claim)
             continue

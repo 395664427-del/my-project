@@ -457,7 +457,7 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 
 ---
 
-## T116 证据三元组（commit 1，2026-11-11）
+## T116 证据三元组（两次提交，2026-11-11）
 
 **动机**：033 analyze 报 C1（CRITICAL，宪法 I）——claim 只有 `evidence[]` 指针，
 答不出"帧区间 / 测量值及有效性 / 模型原话"；旧格式无标记，可回流进新正文。
@@ -469,10 +469,11 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 | 闸门 | `transitions.answer()`：缺项抛 `evidence_triplet_missing:<字段>`；旧格式（无三元组或 `legacy=True`）抛 `legacy_claim_not_emittable`，仅 `allow_legacy=True` 的回放路径放行并打标 | ✅ |
 | 调用点 | `service._finish` 四处、`cli_bridge` 两处：测量取区间内 measure 观测投影，原话取 `payload.quotes`（无逐观测原话时用综合段原话），抽样/失败类带 coverage | ✅ |
 | 改判 | `claims.revise` 继承旧三元组；旧格式修订版标 `legacy=True`，不因"改判"洗白证据等级 | ✅ |
-| 契约 | `answer.schema.json` 两份副本（运行时 + `specs/032/.../contracts`）同批加 `frames/measurement/model_quotes/coverage/legacy` properties，哈希一致；`required` 未收紧（留 commit 2） | ✅ |
-| 测试 | 新增 `tests/unit/test_claim_triplet.py` 14 条；`tests/unit` + `tests/contract`：**2654 passed, 2 skipped**（exit 0） | ✅ |
+| 契约 | `answer.schema.json` 两份副本（运行时 + `specs/032/.../contracts`）同批加 `frames/measurement/model_quotes/coverage/legacy` properties，哈希一致 | ✅ commit 1 |
+| 条件必填（commit 2） | claim `allOf` 合并三条规则：`conclusion/no_anomaly` → `frames`+`measurement`；`conclusion` → `model_quotes`；`no_anomaly` → `coverage`；`legacy=true` 豁免（旧记录仍可回放，但不得进新正文） | ✅ |
+| 测试 | `tests/unit/test_claim_triplet.py` **17 条**（含 4 条 schema 契约：缺帧/缺原话/否定要覆盖/legacy 豁免）；`tests/unit` + `tests/contract`：**2657 passed, 2 skipped**（exit 0） | ✅ |
 
-**明确未做（commit 2）**：schema 条件必填（`if kind ∈ {conclusion,no_anomaly} then required [...]`）、
-8 处 `build_claim` 测试站点与 10 个字面 claim fixture 收紧、`test_investigation_schemas` 之外的契约快照更新。
+**边界（两处口径差，已登记）**：schema 只对 `conclusion/no_anomaly` 要求 `frames`，
+运行时 `triplet.missing()` 对所有 kind 都要求帧区间；schema 是较弱的一道网，运行时更严。
 **口径**：三元组齐备只证明"可追溯"，不证明判断正确；复核质量要等 T117（真实 judge）。
 

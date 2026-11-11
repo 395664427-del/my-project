@@ -1031,6 +1031,73 @@
       },
       "allOf": [
         {
+          "description": "FR-095：进正文的结论必须有帧区间与测量（不涉及测量时填 not_applicable + 双语理由）",
+          "if": {
+            "properties": {
+              "legacy": {
+                "const": false
+              },
+              "kind": {
+                "enum": [
+                  "conclusion",
+                  "no_anomaly"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "frames",
+              "measurement"
+            ]
+          }
+        },
+        {
+          "description": "FR-095：肯定性结论必须带模型原话（否定性结论按 FR-041 走覆盖声明）",
+          "if": {
+            "properties": {
+              "legacy": {
+                "const": false
+              },
+              "kind": {
+                "const": "conclusion"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "model_quotes"
+            ]
+          }
+        },
+        {
+          "description": "FR-041/105：否定性结论必须声明检索范围与抽样密度（截图不作要求）",
+          "if": {
+            "properties": {
+              "legacy": {
+                "const": false
+              },
+              "kind": {
+                "const": "no_anomaly"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "coverage"
+            ]
+          }
+        },
+        {
           "description": "FR-050：answer 里的 confirmed 必须已经复核通过 —— 未复核的“已确认”不得进入正文",
           "if": {
             "properties": {
