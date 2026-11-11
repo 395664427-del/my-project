@@ -530,3 +530,32 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
   用户暂时看到的是"文件还在、但已标记"；界面提示是后续任务。
 - **性能未测**：任务目录扫描按租户逐任务读文件，任务量大时的耗时与 IO 未测。
 - **权限失败路径**：只读目录的 `written=False` 分支未在真实只读挂载上测过。
+
+---
+
+## T122 parity 基线（2026-11-11，真实模型）
+
+**动机**：analyze 报 C3（CRITICAL，宪法 X）——A0–A4 拆除前必须先冻结"用户可见产物"，
+否则无法证明重构前后等价（FR-109 / SC-013）。用户选择**真实模型全跑**（方案 B）。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 快照脚本 | `scripts/parity_snapshot.py`：`--snapshot/--check`；会话走 `core.handle_turn`，QA 走 `agent.loop.service.run_once`；平台库复制到 `var/parity/parity.db` 再跑（不写生产库）；单例 `--case-timeout 240` | ✅ |
+| 会话基线 | 10 条真实对话（A0×3 / A1×1 / A2×2 / A3×3 / A4×1），记录 level/reason_code/requires_confirmation/计划步骤名/结论状态与覆盖摘要；**跳过 92 分钟电影用例**（`a2-film-chat` 单例超时风险），以 `round1-q1` 补足 10 条 | ✅ |
+| QA 基线 | 21 题全部真实模型跑通、**0 失败**；记录结论状态/覆盖六分区秒数/缺口与引用数量 | ✅ |
+| 基线文件 | `specs/033-agent-capability-system/parity/baseline-2026-11-11.json`（28KB，`mode=real`，`model=deepseek-v4.1-flash`）+ `var/parity/` 副本 | ✅ |
+| 对比口径 | 只比确定性字段；忽略 `elapsed_s`/`traceback`/`model_calls`/模型措辞/时间戳/token（`IGNORED`），防噪音误报 | ✅ |
+| 契约测试 | `tests/contract/test_parity_baseline.py` 6 条：31 案例齐备、无失败行、自洽零差异、能发现 level 回归、忽略耗时、缺/增用例可检出；`tests/unit + tests/contract` **2671 passed / 2 skipped** | ✅ |
+
+**顺手修掉的真实缺陷**：真实模型偶发写超 1000 字结论（`safety-01` / `cross-02`），
+`answer.schema.json` 的 `statement` maxLength=1000 直接 500。新增
+`transitions._clip_statement()`：按契约截断并显式标注「已截断，原文见 model_quotes」，
+完整原话保留在 `model_quotes`；复跑两条转绿，并加单测锁住。
+
+**边界 / 未验证**：
+
+- 基线里的会话只覆盖"路由 + 计划 + A0/A1/A2 直接产物"；A3/A4 的**执行产物**（任务报告、
+  标注视频）没有重跑入基线（成本与时长不可控），因此 parity 不等于"全部用户可见产物零差异"。
+- 模型措辞、时间戳、耗时、token 不在判据内：真实模型有随机性，逐字比对只会产生噪音。
+- 完整 `--check` 需要网关与约 6–10 分钟真实模型调用，属人工验收，不放进 CI；CI 只守基线形状与对比逻辑。
+- `a2-film-chat`（92 分钟电影）被跳过，未证明该路径不回归。

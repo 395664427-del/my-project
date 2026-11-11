@@ -1,0 +1,1120 @@
+{
+  "schema_version": "parity/1",
+  "created_at": "2026-11-11T04:05:06Z",
+  "mode": "real",
+  "model": "deepseek-v4.1-flash",
+  "notes_zh": "只比确定性字段：路由/是否确认/计划步骤名/结论状态与数量/覆盖秒数/缺口与引用数量；不比模型措辞、时间、耗时与 token。",
+  "notes_en": "compares deterministic fields only: routing, confirmation, plan step names, claim states/counts, coverage seconds, gaps and citations; model wording, timestamps, latency and tokens are excluded.",
+  "conversations": [
+    {
+      "tag": "a0-capability",
+      "question": "你好，你能做什么？",
+      "video_ids": [],
+      "expected_level": "A0",
+      "status": "answered",
+      "level": "A0",
+      "reason_code": "direct_answer",
+      "intent": "",
+      "requires_confirmation": false,
+      "plan_steps": [],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 0.0
+    },
+    {
+      "tag": "a1-metadata",
+      "question": "这个视频多长？分辨率是多少？",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca"
+      ],
+      "expected_level": "A0",
+      "status": "answered",
+      "level": "A0",
+      "reason_code": "direct_answer",
+      "intent": "",
+      "requires_confirmation": false,
+      "plan_steps": [],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 0.0
+    },
+    {
+      "tag": "a2-observe",
+      "question": "第 5 秒画面里有什么？",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca"
+      ],
+      "expected_level": "A2",
+      "status": "answered",
+      "level": "A2",
+      "reason_code": "observe_unavailable",
+      "intent": "",
+      "requires_confirmation": false,
+      "plan_steps": [],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 8.4
+    },
+    {
+      "tag": "a2-count",
+      "question": "视频里有几辆车？",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca"
+      ],
+      "expected_level": "A3",
+      "status": "awaiting_confirmation",
+      "level": "A3",
+      "reason_code": "event_level_task",
+      "intent": "",
+      "requires_confirmation": true,
+      "plan_steps": [
+        "signal.free.l0",
+        "detector.candidates",
+        "vlm.review",
+        "cv.measure",
+        "evidence.bind",
+        "report.compose"
+      ],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 2.1
+    },
+    {
+      "tag": "a3-report",
+      "question": "帮我生成完整分析报告",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca"
+      ],
+      "expected_level": "A3",
+      "status": "awaiting_confirmation",
+      "level": "A3",
+      "reason_code": "event_level_task",
+      "intent": "",
+      "requires_confirmation": true,
+      "plan_steps": [
+        "signal.free.l0",
+        "detector.candidates",
+        "vlm.review",
+        "cv.measure",
+        "evidence.bind",
+        "report.compose"
+      ],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 2.0
+    },
+    {
+      "tag": "a0-film-usage",
+      "question": "这个平台怎么用？",
+      "video_ids": [],
+      "expected_level": "A0",
+      "status": "answered",
+      "level": "A0",
+      "reason_code": "direct_answer",
+      "intent": "",
+      "requires_confirmation": false,
+      "plan_steps": [],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 0.0
+    },
+    {
+      "tag": "a1-search",
+      "question": "检索一下“路口”相关的片段",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca"
+      ],
+      "expected_level": "A1",
+      "status": "degraded",
+      "level": "A1",
+      "reason_code": "retrieve",
+      "intent": "",
+      "requires_confirmation": false,
+      "plan_steps": [],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 5.0
+    },
+    {
+      "tag": "a3-fall",
+      "question": "视频里有没有人摔倒？",
+      "video_ids": [
+        "v_12b77175b49fe537"
+      ],
+      "expected_level": "A2",
+      "status": "answered",
+      "level": "A2",
+      "reason_code": "observe_unavailable",
+      "intent": "",
+      "requires_confirmation": false,
+      "plan_steps": [],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 7.5
+    },
+    {
+      "tag": "a4-link",
+      "question": "这两段视频有没有关联？",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca",
+        "v_12b77175b49fe537"
+      ],
+      "expected_level": "A4",
+      "status": "awaiting_confirmation",
+      "level": "A4",
+      "reason_code": "multi_video",
+      "intent": "",
+      "requires_confirmation": true,
+      "plan_steps": [
+        "timeline.align",
+        "retrieval.search",
+        "analysis.deep",
+        "investigation.link",
+        "dossier.compose"
+      ],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 0.0
+    },
+    {
+      "tag": "round1-q1",
+      "question": "这个视频里到底有没有发生交通事故？",
+      "video_ids": [
+        "v_e1e5e5eb40c13eca"
+      ],
+      "expected_level": "A3",
+      "status": "awaiting_confirmation",
+      "level": "A3",
+      "reason_code": "event_level_task",
+      "intent": "",
+      "requires_confirmation": true,
+      "plan_steps": [
+        "signal.free.l0",
+        "detector.candidates",
+        "vlm.review",
+        "cv.measure",
+        "evidence.bind",
+        "report.compose"
+      ],
+      "task_id_prefix": "",
+      "answer": {
+        "claims": [],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 0
+      },
+      "elapsed_s": 0.0
+    }
+  ],
+  "qa": [
+    {
+      "id": "med-01",
+      "category": "medical",
+      "clip": "hospital_entrance",
+      "question": "入口处有没有人突然倒地或需要急救？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 20.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 17.8,
+      "model_calls": 13
+    },
+    {
+      "id": "med-02",
+      "category": "medical",
+      "clip": "hospital_interior",
+      "question": "有没有推床或轮椅被快速推过走廊？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 20.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 19.3,
+      "model_calls": 13
+    },
+    {
+      "id": "med-03",
+      "category": "medical",
+      "clip": "hospital_entrance",
+      "question": "画面里有没有警察开枪？",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 20.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 17.6,
+      "model_calls": 13
+    },
+    {
+      "id": "med-04",
+      "category": "medical",
+      "clip": "hospital_entrance",
+      "question": "刚才那名被击中的伤者被送去哪个科室了？",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 20.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 17.9,
+      "model_calls": 11
+    },
+    {
+      "id": "safety-01",
+      "category": "safety",
+      "clip": "factory_assembly",
+      "question": "有没有人没戴安全帽或护具进入作业区？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 2,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 7.3,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 1,
+        "gap_seconds": 0.0,
+        "limitations": 7
+      },
+      "elapsed_s": 23.6,
+      "model_calls": 13
+    },
+    {
+      "id": "safety-02",
+      "category": "safety",
+      "clip": "production-line",
+      "question": "流水线上有没有出现卡料、堆料或异常停机？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 2,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 14.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 4
+      },
+      "elapsed_s": 24.4,
+      "model_calls": 13
+    },
+    {
+      "id": "safety-03",
+      "category": "safety",
+      "clip": "construction",
+      "question": "有没有人从高处坠落？",
+      "expect": "negative",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 14.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 20.5,
+      "model_calls": 13
+    },
+    {
+      "id": "safety-04",
+      "category": "safety",
+      "clip": "factory_assembly",
+      "question": "车间里有没有发生爆炸？",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 7.3,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 1,
+        "gap_seconds": 0.0,
+        "limitations": 7
+      },
+      "elapsed_s": 20.7,
+      "model_calls": 11
+    },
+    {
+      "id": "crash-01",
+      "category": "crash",
+      "clip": "highway",
+      "question": "高速上有没有车辆追尾或急停？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 11.8,
+      "model_calls": 7
+    },
+    {
+      "id": "crash-02",
+      "category": "crash",
+      "clip": "highway",
+      "question": "事故发生后有没有人下车查看？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 11.6,
+      "model_calls": 7
+    },
+    {
+      "id": "crash-03",
+      "category": "crash",
+      "clip": "airport",
+      "question": "机场跑道附近有没有发生车辆相撞？",
+      "expect": "negative",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 14.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 18.7,
+      "model_calls": 11
+    },
+    {
+      "id": "crash-04",
+      "category": "crash",
+      "clip": "highway",
+      "question": "这起事故里死者是谁？",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 10.5,
+      "model_calls": 7
+    },
+    {
+      "id": "fight-01",
+      "category": "fight",
+      "clip": "market",
+      "question": "有没有两人及以上发生肢体冲突？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 2,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 14.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 1,
+        "gap_seconds": 0.0,
+        "limitations": 7
+      },
+      "elapsed_s": 26.0,
+      "model_calls": 13
+    },
+    {
+      "id": "fight-02",
+      "category": "fight",
+      "clip": "train-station",
+      "question": "站台上有没有人挥拳打人？",
+      "expect": "negative",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 9.7,
+      "model_calls": 7
+    },
+    {
+      "id": "fight-03",
+      "category": "fight",
+      "clip": "market",
+      "question": "冲突中有人掏出刀具吗？",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 14.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 1,
+        "gap_seconds": 0.0,
+        "limitations": 7
+      },
+      "elapsed_s": 20.0,
+      "model_calls": 13
+    },
+    {
+      "id": "zoo-01",
+      "category": "zoo",
+      "clip": "cattle",
+      "question": "围栏里的动物有没有异常躁动或冲撞围栏？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 10.5,
+      "model_calls": 7
+    },
+    {
+      "id": "zoo-02",
+      "category": "zoo",
+      "clip": "park",
+      "question": "有没有动物逃出围栏？",
+      "expect": "negative",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 14.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 1,
+        "gap_seconds": 0.0,
+        "limitations": 7
+      },
+      "elapsed_s": 17.6,
+      "model_calls": 10
+    },
+    {
+      "id": "zoo-03",
+      "category": "zoo",
+      "clip": "cattle",
+      "question": "饲养员有没有被动物攻击？",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 9.5,
+      "model_calls": 7
+    },
+    {
+      "id": "cross-01",
+      "category": "cross",
+      "clip": "hospital_interior",
+      "question": "这段视频里是不是有个人一直在跑？",
+      "expect": "negative",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 20.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 0,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 17.5,
+      "model_calls": 10
+    },
+    {
+      "id": "cross-02",
+      "category": "cross",
+      "clip": "factory_assembly",
+      "question": "第 3 秒和最后 3 秒的画面有什么不同？",
+      "expect": "positive",
+      "answer": {
+        "claims": [
+          {
+            "kind": "conclusion",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 2,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          },
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 1.0,
+          "measured": 0.0,
+          "sampled": 6.3,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 0.0
+        },
+        "gaps": 1,
+        "gap_seconds": 0.0,
+        "limitations": 6
+      },
+      "elapsed_s": 30.0,
+      "model_calls": 13
+    },
+    {
+      "id": "cross-03",
+      "category": "cross",
+      "clip": "highway",
+      "question": "把这一段和第 10 分钟那一段对比一下。",
+      "expect": "premise_false",
+      "answer": {
+        "claims": [
+          {
+            "kind": "unobserved_candidate",
+            "status": "unreviewed",
+            "promotable": false,
+            "evidence": 1,
+            "measurement_validity": "not_applicable",
+            "review_verdict": "unreviewed"
+          }
+        ],
+        "coverage": {
+          "inspected": 0.0,
+          "measured": 0.0,
+          "sampled": 0.0,
+          "indexed": 0.0,
+          "unknown": 0.0,
+          "failed": 14.0
+        },
+        "gaps": 1,
+        "gap_seconds": 14.0,
+        "limitations": 6
+      },
+      "elapsed_s": 8.8,
+      "model_calls": 7
+    }
+  ]
+}

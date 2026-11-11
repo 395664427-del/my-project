@@ -31,6 +31,25 @@ REJECTION_CODES = (
     "budget_exhausted", "extension_locked", "premise_false", "invariant_violated",
 )
 
+#: 结论陈述的字符上限（与 `answer.schema.json` 的 statement maxLength 一致）。
+STATEMENT_MAX = 1000
+
+
+def _clip_statement(text: str, *, lang: str = "zh") -> str:
+    """按契约截断超长陈述，并显式标注"已截断"。
+
+    模型偶尔会写上千字的叙述；契约上限是 1000 字（另一个字段 `model_quotes`
+    保留完整原话，所以截断不丢证据）。**必须截断而不是让整条答案 500**——
+    真实模型回归里已出现过两次（033 T122，safety-01 / cross-02）。
+    """
+    raw = str(text or "")
+    if len(raw) <= STATEMENT_MAX:
+        return raw
+    suffix = "…（已截断，原文见 model_quotes）" if lang != "en" else "… (truncated; see model_quotes)"
+    keep = max(1, STATEMENT_MAX - len(suffix))
+    return raw[:keep] + suffix
+
+
 #: 粗略成本估计：让"能不能付得起"在执行前就能判。真实成本由执行后记账覆盖。
 FRAME_COST = {"tokens_per_frame": 42, "cpu_s_per_measure": 1.0}
 
@@ -251,8 +270,8 @@ def build_claim(*, statement_zh: str, statement_en: str, t_start: float, t_end: 
         "claim_id": cid,
         "kind": kind if kind in ("conclusion", "no_anomaly", "premise_false",
                                  "unobserved_candidate") else "conclusion",
-        "statement_zh": statement_zh,
-        "statement_en": statement_en or statement_zh,
+        "statement_zh": _clip_statement(statement_zh, lang="zh"),
+        "statement_en": _clip_statement(statement_en or statement_zh, lang="en"),
         "t_start": round(float(t_start), 3),
         "t_end": round(float(t_end), 3),
         "status": status if status in ("confirmed", "suspected", "unreviewed") else "unreviewed",

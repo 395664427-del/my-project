@@ -197,6 +197,20 @@ def test_revise_of_legacy_claim_stays_legacy_unless_triplet_given() -> None:
     assert triplet.missing(upgraded["claim"]) == []
 
 
+def test_long_statement_is_clipped_and_original_quote_kept() -> None:
+    """真实模型会写上千字（T122 实测 safety-01 / cross-02）：契约上限 1000，
+    截断必须显式标注，完整原话留在 model_quotes 里。"""
+    long_text = "画面里有很多人在走动，" * 200
+    claim = tr.build_claim(statement_zh=long_text, statement_en=long_text,
+                           t_start=0.0, t_end=7.0, evidence=[_pointer(0.0, 7.0, 0, 175)],
+                           measurement=triplet.not_applicable("不涉及测量", "no measurement"),
+                           model_quotes=[long_text])
+    assert len(claim["statement_zh"]) <= 1000 and len(claim["statement_en"]) <= 1000
+    assert "截断" in claim["statement_zh"]
+    assert claim["model_quotes"][0] == long_text
+    triplet.validate(claim)
+
+
 # ---------------------------------------------------------------------------
 # 契约：两份 schema 必须同形
 # ---------------------------------------------------------------------------
