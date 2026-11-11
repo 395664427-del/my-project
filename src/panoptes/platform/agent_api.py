@@ -1982,6 +1982,30 @@ def mount_agent_api(
             settings=settings)
         return lang_response(request, result, p)
 
+    @app.post("/api/agent/memory/withdraw")
+    async def agent_memory_withdraw(request: Request):
+        """撤回一条记忆并传播到报告（T118）：ledger + 结构化报告 + 任务报告标记。"""
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        body = await _body(request)
+        kind = str(body.get("kind") or "").strip()
+        record_id = str(body.get("record_id") or "").strip()
+        if not record_id:
+            raise api_error("record_id_required", 422, lang, detail="record_id")
+        from ..platform import memory_withdraw
+
+        try:
+            out = memory_withdraw.withdraw_and_propagate(
+                db, settings, tenant_id=p.tenant_id, user_id=p.user_id,
+                kind=kind, record_id=record_id, reason=str(body.get("reason") or ""))
+        except ValueError as exc:
+            raise api_error(str(exc) or "invalid_withdrawal", 422, lang) from exc
+        audit(request, "memory_withdraw", p=p, target=f"{kind}:{record_id}",
+              detail=f"already={out.get('already')} "
+                     f"reports={len((out.get('propagation') or {}).get('reasoning_reports') or [])} "
+                     f"tasks={len((out.get('propagation') or {}).get('task_reports') or [])}")
+        return lang_response(request, out, p)
+
     @app.get("/api/agent/capabilities")
     async def agent_capabilities(request: Request):
         p = principal_of(request)

@@ -9,6 +9,11 @@
    由调用方按 `propagation` 执行——这里不假装已经改了历史报告。
 
 `withdraw()` 幂等：重复撤回返回 `already=True`，不产生第二条记录。
+
+**报告传播（033 T118）**：`affected_reports()` 找出 `reasoning_reports` 里引用了该记录
+的报告，`mark_reports_stale()` 把它们的 `status` 置为 `stale`（只改状态，不改写历史正文）。
+任务目录里的 `report*.md/html` 由平台层 `platform/memory_withdraw.py` 扫描并写
+`report.stale.json` 标记文件——**不伪造"已重渲染"**。
 """
 
 from __future__ import annotations
@@ -90,6 +95,44 @@ def withdraw(db: Any, *, tenant_id: str, user_id: str, kind: str, record_id: str
             "record_id": record_id, "propagation": _propagation()}
 
 
+def _like_escape(value: str) -> str:
+    """LIKE 转义：记录 id 里可能含 `%`/`_`，不转义会误伤别的报告。"""
+    return str(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def affected_reports(db: Any, *, tenant_id: str, user_id: str,
+                     record_id: str) -> list[dict[str, Any]]:
+    """`reasoning_reports` 里正文引用了该记录的报告（逐版本）。"""
+    needle = _like_escape(str(record_id or ""))
+    if not needle:
+        return []
+    rows = db.query(
+        "SELECT report_id, report_version, run_id, status FROM reasoning_reports"
+        " WHERE tenant_id = ? AND user_id = ? AND report_json LIKE ? ESCAPE '\\'"
+        " ORDER BY report_id, report_version",
+        (tenant_id, user_id, f"%{needle}%"))
+    return [dict(row) for row in rows]
+
+
+def mark_reports_stale(db: Any, *, tenant_id: str, user_id: str, record_id: str,
+                       reason: str = "") -> list[dict[str, Any]]:
+    """把引用该记录的报告标 `stale`；幂等（已是 stale 的不重复写）。"""
+    marked: list[dict[str, Any]] = []
+    for row in affected_reports(db, tenant_id=tenant_id, user_id=user_id,
+                                record_id=record_id):
+        already = str(row.get("status") or "") == "stale"
+        if not already:
+            with db.tx() as cur:
+                cur.execute(
+                    "UPDATE reasoning_reports SET status = 'stale'"
+                    " WHERE report_id = ? AND report_version = ?"
+                    " AND tenant_id = ? AND user_id = ?",
+                    (row["report_id"], int(row["report_version"]), tenant_id, user_id))
+        marked.append({**row, "status": "stale", "already_stale": already,
+                       "reason": str(reason or "")[:200]})
+    return marked
+
+
 def _propagation() -> dict[str, Any]:
     """撤回后的传播要求；平台报告不缓存状态，必须重渲染/重跑。"""
     return {
@@ -102,5 +145,5 @@ def _propagation() -> dict[str, Any]:
     }
 
 
-__all__ = ["KINDS", "REQUIRED_SOURCE_FIELDS", "is_withdrawn", "list_withdrawals",
-           "validate_source", "withdraw"]
+__all__ = ["KINDS", "REQUIRED_SOURCE_FIELDS", "affected_reports", "is_withdrawn",
+           "list_withdrawals", "mark_reports_stale", "validate_source", "withdraw"]

@@ -504,3 +504,29 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 
 **未验证 / 不得宣称**：真实网关 judge 未跑（本轮是 fake judge，只证明接线与门禁）；
 复核准确率、误杀率、额外延迟与 token 成本都没有真实数据；同模型复核**不是第三方独立验证**。
+
+---
+
+## T118 撤回传播（2026-11-11）
+
+**动机**：analyze 报 C2（CRITICAL，宪法 XI）——检索侧已过滤（T105），但撤回前生成的报告
+仍在原地，"撤回了但报告里还挂着"。本轮把传播补到**后续勘查**与**报告**两处。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 后续勘查读路径 | `evidence/memory.list_negative_findings` 增 `NOT EXISTS memory_withdrawals`（`record_kind='negative' AND record_id=finding_id`）；`recall()` 经由它取负记忆，同一个过滤生效 | ✅ |
+| 结构化报告 | `memory_provenance.affected_reports()` 按 `report_json LIKE`（转义 `%`/`_`）找引用；`mark_reports_stale()` 逐版本把 `status` 置 `stale`，只改状态不改正文，幂等 | ✅ |
+| 任务报告目录 | `platform/memory_withdraw.py` 扫描 `tasks.run_dir` 的 `report*.md/html`、`events.json`、`player_package.json`（单文件 ≤8MB）；命中写 `report.stale.json`（撤回 id/原因/双语说明/命中文件），**不改写正文**；只读目录返回 `written=False`，不假装成功 | ✅ |
+| 撤回入口 | `POST /api/agent/memory/withdraw`：401 未登录、`record_id` 缺失或未知 kind → 422、写审计；返回 ledger + 传播清单（`reasoning_reports` / `task_reports` / `rerun_required`） | ✅ |
+| 幂等 | 重复撤回 `already=True`；报告 `already_stale=True`；ledger 仍只有一条 | ✅ |
+| 租户隔离 | 报告与任务只扫本租户+属主；另一租户同形负记忆不受影响 | ✅ |
+| 测试 | `tests/contract/test_memory_withdrawal_propagation.py` **7 条**（检索过滤 / 跨租户 / 报告只标命中的 / 任务标记不改正文 / 幂等 / 端点鉴权 / 端点 422）；`tests/unit + tests/contract` **2664 passed / 2 skipped** | ✅ |
+
+**明确未做 / 未验证**：
+
+- **未做真实重渲染**：只标 `stale` + 写标记文件，`rerun_required=True` 如实交给调用方；
+  报告正文与产物不被改写（宪法 V：不伪造"已更新"）。
+- **前端未消费**：报告页尚未读取 `report.stale.json` 或 `reasoning_reports.status=stale`，
+  用户暂时看到的是"文件还在、但已标记"；界面提示是后续任务。
+- **性能未测**：任务目录扫描按租户逐任务读文件，任务量大时的耗时与 IO 未测。
+- **权限失败路径**：只读目录的 `written=False` 分支未在真实只读挂载上测过。

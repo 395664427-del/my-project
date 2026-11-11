@@ -245,6 +245,13 @@ def list_negative_findings(db: Database, tenant_id: str, user_id: str, *,
     if end_s is not None:
         clauses.append("t_start < ?")
         params.append(float(end_s))
+    # 033 T118：撤回过的负记忆不得再出现在后续勘查的读路径里（FR-061）。
+    clauses.append(
+        "NOT EXISTS (SELECT 1 FROM memory_withdrawals w"
+        " WHERE w.tenant_id = negative_findings.tenant_id"
+        " AND w.user_id = negative_findings.user_id"
+        " AND w.record_kind = 'negative'"
+        " AND w.record_id = negative_findings.finding_id)")
     params.append(max(1, min(int(limit or 100), 1000)))
     rows = db.query(
         f"SELECT * FROM negative_findings WHERE {' AND '.join(clauses)}"
