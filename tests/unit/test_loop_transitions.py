@@ -12,6 +12,7 @@ from panoptes.agent.loop import coverage as cov_mod
 from panoptes.agent.loop import execute as execute_mod
 from panoptes.agent.loop import schema as contract
 from panoptes.agent.loop import transitions as tr
+from panoptes.agent.loop import triplet
 from panoptes.agent.loop.ports import NullPorts
 from panoptes.agent.loop.state import InvestigationState
 
@@ -200,7 +201,10 @@ def test_answer_is_valid_and_gaps_match_coverage() -> None:
                            evidence=[{"t_start": 10.0, "t_end": 16.0,
                                       "observation_id": "obs_1",
                                       "source": {"kind": "vision", "ref": "focus"},
-                                      "frame_range": {"start": 100, "end": 160}}])
+                                      "frame_range": {"start": 100, "end": 160}}],
+                           measurement=triplet.not_applicable(
+                               "测试结论不涉及定量测量", "test claim carries no measurement"),
+                           model_quotes=["画面左侧一人倒地"])
     payload = tr.answer(state, claims=[claim], decision="finish")
     contract.validate(payload, "answer")
     assert payload["gaps_total_s"] == pytest.approx(cov_mod.gaps_total_seconds(state.coverage))

@@ -22,6 +22,7 @@ from typing import Any
 
 from . import coverage as coverage_mod
 from . import schema as contract
+from . import triplet
 from .state import FREE_SIGNAL_OPS, InvestigationState
 
 #: 与 `investigation-state.schema.json#/$defs/step.rejection_code` 一致。
@@ -226,17 +227,27 @@ def check(state: InvestigationState) -> dict[str, Any]:
 def build_claim(*, statement_zh: str, statement_en: str, t_start: float, t_end: float,
                 evidence: list[dict[str, Any]], kind: str = "conclusion",
                 status: str = "unreviewed", confidence: str = "medium",
-                claim_id: str = "", review: dict[str, Any] | None = None) -> dict[str, Any]:
+                claim_id: str = "", review: dict[str, Any] | None = None,
+                frames: dict[str, int] | None = None,
+                measurement: dict[str, Any] | None = None,
+                model_quotes: list[str] | None = None,
+                coverage: dict[str, Any] | None = None) -> dict[str, Any]:
     """一条结论。`claim_id` 必须以 `fnd_` 开头（契约 pattern）。
 
     **默认 `status="unreviewed"`**：没有跑过复核就说"已确认"是这套系统最不能犯的错，
     契约层也会拒（confirmed 必须带 `review.verdict=supported`）。要标 confirmed，
     调用方必须显式传入复核结果。
+
+    **证据三元组（033 T116 / FR-095）**：`frames` 缺省时从证据指针的 `frame_range`
+    并集推导；`measurement` / `model_quotes` **不自动补**——进正文的结论必须由调用方
+    显式声明测量有效性与模型原话，披露类（`unobserved_candidate` / `premise_false`）
+    由 `triplet.build()` 自动给"不涉及测量"的双语理由。缺项不在这里抛错，而是由
+    `answer()` 的闸门统一拒绝（避免半成品 claim 在中间态就把流程炸掉）。
     """
     cid = claim_id or f"fnd_{uuid.uuid4().hex[:12]}"
     if not cid.startswith("fnd_"):
         cid = f"fnd_{cid}"
-    return {
+    claim: dict[str, Any] = {
         "claim_id": cid,
         "kind": kind if kind in ("conclusion", "no_anomaly", "premise_false",
                                  "unobserved_candidate") else "conclusion",
@@ -249,6 +260,11 @@ def build_claim(*, statement_zh: str, statement_en: str, t_start: float, t_end: 
         "confidence": confidence if confidence in ("high", "medium", "low") else "low",
         **({"review": review} if review else {}),
     }
+    claim.update(triplet.build(
+        evidence=claim["evidence"], kind=claim["kind"], measurement=measurement,
+        model_quotes=model_quotes, coverage=coverage,
+        **({"frames": frames} if frames else {})))
+    return claim
 
 
 def answer(state: InvestigationState, *, claims: list[dict[str, Any]] | None = None,
@@ -256,12 +272,15 @@ def answer(state: InvestigationState, *, claims: list[dict[str, Any]] | None = N
            limitations_zh: list[str] | None = None,
            limitations_en: list[str] | None = None,
            decision: str = "finish",
-           stopped_by_budget: bool | None = None) -> dict[str, Any]:
+           stopped_by_budget: bool | None = None,
+           allow_legacy: bool = False) -> dict[str, Any]:
     """装成 `answer.schema.json`，并在这里执行证据闸门与缺口对账。
 
-    抛 `ValueError` 的两种情形：
+    抛 `ValueError` 的情形：
     - `decision=finish` 但没有任何 claim（没有结论不是"空答案"，是流程错误）；
-    - 声称 `no_anomaly` 但覆盖仍有未看/失败（宪法 V）。
+    - 声称 `no_anomaly` 但覆盖仍有未看/失败（宪法 V）；
+    - 结论缺证据三元组（033 FR-095），或旧格式 claim（无三元组）试图进入新正文
+      （`allow_legacy=True` 仅供回放/重渲染读取历史，不用于新产出）。
     """
     claims = list(claims or [])
     role = state.raw.get("role") or {}
@@ -270,11 +289,24 @@ def answer(state: InvestigationState, *, claims: list[dict[str, Any]] | None = N
     budget = state.budget
 
     # 证据闸门（FR-028）：没有证据指针的结论不予发布。
-    for claim in claims:
+    for index, claim in enumerate(claims):
         if not claim.get("evidence"):
             raise ValueError("evidence_required: claim without evidence pointer")
         if claim.get("kind") == "no_anomaly" and not coverage_mod.is_negative_ready(cov):
             raise ValueError("no_anomaly_requires_full_coverage")
+        if claim.get("legacy") is True or triplet.is_legacy(claim):
+            if not allow_legacy:
+                raise ValueError(
+                    "legacy_claim_not_emittable: "
+                    f"{claim.get('claim_id')} 没有证据三元组，旧格式不得用于新正文")
+            # 放行时也显式打标，避免下游把旧格式当新证据。
+            claims[index] = triplet.mark_legacy(claim)
+            continue
+        problems = triplet.missing(claim)
+        if problems:
+            raise ValueError(
+                "evidence_triplet_missing: "
+                f"{','.join(problems)}:{claim.get('claim_id')}")
 
     if not claims and decision == "finish":
         raise ValueError("empty_answer: finish requires at least one claim")

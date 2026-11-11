@@ -753,6 +753,111 @@
             "low"
           ]
         },
+        "frames": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ],
+          "description": "FR-095：结论所依据的帧区间（与证据指针 frame_range 同形），不是秒数",
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "measurement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "unit",
+            "method",
+            "validity"
+          ],
+          "description": "FR-095：量值 + 方法 + 有效性。不涉及测量时必须 validity=not_applicable 并给双语理由；测量无效时 validity=invalid 并给原因（不得省略成空）",
+          "properties": {
+            "value": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "unit": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string",
+              "minLength": 1
+            },
+            "validity": {
+              "enum": [
+                "valid",
+                "invalid",
+                "not_applicable"
+              ]
+            },
+            "reason_code": {
+              "type": "string"
+            },
+            "reason_zh": {
+              "type": "string"
+            },
+            "reason_en": {
+              "type": "string"
+            }
+          }
+        },
+        "model_quotes": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "FR-095：模型原话（逐条），用于人工核对；不得由报告改写",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope"
+          ],
+          "description": "FR-041/103：否定性结论要写检索范围与抽样密度；scope 反映本条实际达到的证据等级",
+          "properties": {
+            "scope": {
+              "enum": [
+                "inspected",
+                "measured",
+                "sampled"
+              ]
+            },
+            "fps": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "span_s": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "legacy": {
+          "type": "boolean",
+          "description": "旧格式标记：无证据三元组的历史记录。旧格式不得进入新的正文合成（FR-095）"
+        },
         "conflict": {
           "type": "object",
           "additionalProperties": false,

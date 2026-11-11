@@ -18,6 +18,7 @@ from . import execute as execute_mod
 from . import render as render_mod
 from . import snapshot as snapshot_mod
 from . import transitions as tr
+from . import triplet
 from .ports import NullPorts
 from .state import InvestigationState, budget_remaining
 
@@ -197,7 +198,7 @@ def run_investigation(*, video: str, question: str, preset: str = "standard",
                          "content was not judged.",
             t_start=float(span.get("t_start") or 0.0), t_end=float(span.get("t_end") or 0.0),
             evidence=[_pointer(seen)], kind="unobserved_candidate", status="unreviewed",
-            confidence="low"))
+            confidence="low", coverage=triplet.coverage_of(seen)))
     if failed is not None:
         span = failed.get("span") or {}
         code = str((failed.get("degraded") or {}).get("reason_code") or "unavailable")

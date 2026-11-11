@@ -25,6 +25,7 @@ from . import render as render_mod
 from . import snapshot as snapshot_mod
 from . import store as store_mod
 from . import transitions as tr
+from . import triplet
 from .adapters import RealPorts
 from .governor import parse_profiles
 from .state import InvestigationState
@@ -620,11 +621,19 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
         pts = [_pointer(o) for o in seen][:6]
         t0 = min(float((o.get("span") or {}).get("t_start") or 0) for o in seen)
         t1 = max(float((o.get("span") or {}).get("t_end") or 0) for o in seen)
+        quotes = triplet.model_quotes_of_many(seen)
+        if not quotes:
+            # 没有逐观测原话时，综合段本身就是模型的话；如实标为"综合段"而非编造。
+            quotes = [str(synthesis.text_zh or synthesis.text or "").strip()]
+        measurement = triplet.measurement_for(seen, t0, t1) or triplet.not_applicable(
+            "结论由模型综合观察得出；本条未绑定定量测量",
+            "conclusion synthesised from observations; no quantitative measurement attached")
         claims.append(tr.build_claim(
             statement_zh=str(synthesis.text_zh or synthesis.text or ""),
             statement_en=str(synthesis.text_en or synthesis.text or ""),
             t_start=t0, t_end=t1, evidence=pts, kind="conclusion",
-            status="unreviewed", confidence="medium"))
+            status="unreviewed", confidence="medium",
+            measurement=measurement, model_quotes=[q for q in quotes if q]))
         limits_zh.append("结论由模型综合其观察得到，未经独立复核（verifier 未接入）")
         limits_en.append("Conclusion synthesised from observations; not independently verified")
 
@@ -637,12 +646,20 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             limits_zh.append("英文为原文照录（模型未给出英文段落）")
             limits_en.append("English is the original text; the model returned no English part")
             text_en = text_zh
+        measurement = triplet.measurement_for([interpreted], float(span.get("t_start") or 0.0),
+                                              float(span.get("t_end") or 0.0))
+        if measurement is None:
+            measurement = triplet.not_applicable(
+                "本条为画面判读，未绑定定量测量",
+                "this is a visual reading with no quantitative measurement attached")
+        quotes = triplet.model_quotes_of(interpreted) or [text_zh or text_en]
         claims.append(tr.build_claim(
             statement_zh=text_zh or "模型未给出可用的画面描述。",
             statement_en=text_en or "The model returned no usable description.",
             t_start=float(span.get("t_start") or 0.0), t_end=float(span.get("t_end") or 0.0),
             evidence=[_pointer(interpreted)], kind="conclusion", status="unreviewed",
-            confidence="low"))
+            confidence="low", measurement=measurement,
+            model_quotes=[q for q in quotes if q]))
         limits_zh.append("本次画面判读未经独立复核（verifier 未接入），只能作为观察线索")
         limits_en.append("This reading was not independently verified (no verifier yet); "
                          "treat it as an observation lead")
@@ -658,7 +675,7 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
                           "content was not judged: pixels seen, nothing interpreted."),
             t_start=float(span.get("t_start") or 0.0), t_end=float(span.get("t_end") or 0.0),
             evidence=[_pointer(sampled)], kind="unobserved_candidate", status="unreviewed",
-            confidence="low"))
+            confidence="low", coverage=triplet.coverage_of(sampled)))
 
     if failed is not None:
         span = failed.get("span") or {}

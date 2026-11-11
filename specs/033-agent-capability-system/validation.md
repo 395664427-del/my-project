@@ -454,3 +454,25 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 |---|---|---|
 | T086 产物零差异 | 已完成（影子口径）：14 条真实对话 level 14/14 一致；运行时已接影子 `dispatch_shadow`（`applied=false`，3 条真实 A0/A2/A3 全 match）；dispatch 未替换运行时，产物不变 | `dispatch-compare` / `shadow-runtime-2026-11-10.json` |
 | T096 四条 T-* 真实对话验收 | 回合/铁路/电影可用；多视频同路口两段用例已由 T-20261110-03 真实验收通过（A4 for-each），原 road+rail 混合用例未重跑；不写成 T096 全通过 | `docs/upgrade-v2/evidence/acceptance/T-20261110-03/` |
+
+---
+
+## T116 证据三元组（commit 1，2026-11-11）
+
+**动机**：033 analyze 报 C1（CRITICAL，宪法 I）——claim 只有 `evidence[]` 指针，
+答不出"帧区间 / 测量值及有效性 / 模型原话"；旧格式无标记，可回流进新正文。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 投影模块 | `src/panoptes/agent/loop/triplet.py`：`frames_of`（证据指针并集，不编 0）、`measurement_of`（只搬 `tools/measure` 的 fields，不重算几何）、`measurement_for`（区间重叠）、`model_quotes_of`、`coverage_of` | ✅ |
+| 校验矩阵 | `conclusion`/`no_anomaly` 必填三元组；`premise_false`/`unobserved_candidate` 只要求帧（披露类强加原话会逼出"假装看过"）；`no_anomaly` 另要 `coverage`（FR-041/105）；`not_applicable` 必须双语理由 | ✅ |
+| 闸门 | `transitions.answer()`：缺项抛 `evidence_triplet_missing:<字段>`；旧格式（无三元组或 `legacy=True`）抛 `legacy_claim_not_emittable`，仅 `allow_legacy=True` 的回放路径放行并打标 | ✅ |
+| 调用点 | `service._finish` 四处、`cli_bridge` 两处：测量取区间内 measure 观测投影，原话取 `payload.quotes`（无逐观测原话时用综合段原话），抽样/失败类带 coverage | ✅ |
+| 改判 | `claims.revise` 继承旧三元组；旧格式修订版标 `legacy=True`，不因"改判"洗白证据等级 | ✅ |
+| 契约 | `answer.schema.json` 两份副本（运行时 + `specs/032/.../contracts`）同批加 `frames/measurement/model_quotes/coverage/legacy` properties，哈希一致；`required` 未收紧（留 commit 2） | ✅ |
+| 测试 | 新增 `tests/unit/test_claim_triplet.py` 14 条；`tests/unit` + `tests/contract`：**2654 passed, 2 skipped**（exit 0） | ✅ |
+
+**明确未做（commit 2）**：schema 条件必填（`if kind ∈ {conclusion,no_anomaly} then required [...]`）、
+8 处 `build_claim` 测试站点与 10 个字面 claim fixture 收紧、`test_investigation_schemas` 之外的契约快照更新。
+**口径**：三元组齐备只证明"可追溯"，不证明判断正确；复核质量要等 T117（真实 judge）。
+

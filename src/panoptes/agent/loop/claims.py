@@ -19,6 +19,7 @@ import hashlib
 import time
 from typing import Any, Iterable, Mapping
 
+from . import triplet
 from .transitions import build_claim
 
 
@@ -40,15 +41,41 @@ def _claim_id(value: Any) -> str:
 def revise(old: Mapping[str, Any], *, statement_zh: str, statement_en: str,
            t_start: float, t_end: float, evidence: Iterable[Mapping[str, Any]],
            status: str = "unreviewed", confidence: str = "medium",
-           as_of: str = "") -> dict[str, Any]:
-    """旧 claim → 新 revision；旧记录标 `superseded_by`（原地副本，不改历史对象）。"""
+           as_of: str = "",
+           frames: Mapping[str, Any] | None = None,
+           measurement: Mapping[str, Any] | None = None,
+           model_quotes: Iterable[str] | None = None,
+           coverage: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """旧 claim → 新 revision；旧记录标 `superseded_by`（原地副本，不改历史对象）。
+
+    证据三元组（033 FR-095）：新版本默认**继承**旧 claim 的三元组（帧区间、测量、
+    原话描述的是同一段证据）；要改测量/原话必须显式传入，不允许"改判时顺手换口径"。
+    旧 claim 是旧格式（无三元组）时，新版本标 `legacy=True`——`revise` 不能把一条
+    没有三元组的旧结论"洗白"成可进正文的新结论。
+    """
     old_id = _claim_id(old.get("claim_id"))
     revision = int(old.get("revision") or 1) + 1
+    inherited: dict[str, Any] = {key: old[key] for key in
+                                 ("frames", "measurement", "model_quotes", "coverage")
+                                 if key in old}
+    if frames is not None:
+        inherited["frames"] = dict(frames)
+    if measurement is not None:
+        inherited["measurement"] = dict(measurement)
+    if model_quotes is not None:
+        inherited["model_quotes"] = [str(item) for item in model_quotes]
+    if coverage is not None:
+        inherited["coverage"] = dict(coverage)
     newer = build_claim(
         statement_zh=statement_zh, statement_en=statement_en,
         t_start=t_start, t_end=t_end, evidence=[dict(item) for item in evidence],
         kind=str(old.get("kind") or "conclusion"), status=status,
-        confidence=confidence, claim_id=old_id + f"_r{revision}")
+        confidence=confidence, claim_id=old_id + f"_r{revision}",
+        frames=inherited.get("frames"), measurement=inherited.get("measurement"),
+        model_quotes=inherited.get("model_quotes"), coverage=inherited.get("coverage"))
+    if triplet.is_legacy(old) and "measurement" not in inherited:
+        # 旧结论没有三元组，修订版也不能凭空获得证据等级。
+        newer["legacy"] = True
     newer["revision"] = revision
     newer["supersedes"] = [old_id]
     newer["as_of"] = as_of or _now()
