@@ -8,9 +8,13 @@
 
 **范围**：P1–P9。Phase 0 只列已完成项，作为后续阶段的既成前提；不重复列 032 的 106 项。
 
-**Phase 10（2026-11-10 `/speckit-analyze` 后补口）**：T099–T112，按 spec 的
+**Phase 10（2026-11-10 `/speckit-analyze` 后补口）**：T099–T115，按 spec 的
 US1 / US6 / US8 / Polish 分组；新增任务严格使用 `- [ ] T### [P?] [US#] 描述 + 文件路径`，
 既有 Phase 0–9 的 `[X]` 是仓库的完成标记。
+
+**Phase 11（2026-11-11 `/speckit-analyze` → `/speckit-tasks` 补口）**：T116–T142，只补
+analyze 报出的 3 个 CRITICAL（C1/C2/C3）、7 个 HIGH 与可执行 MEDIUM；**不改写** Phase 0–10
+的 `[X]` 历史，新增任务一律 `- [ ]`。分组见 11A–11E，依赖与并行见 Phase 11 末节。
 
 ---
 
@@ -235,6 +239,67 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 
 ---
 
+## Phase 11 · `/speckit-analyze` 缺口补口（2026-11-11，`/speckit-tasks` 生成）
+
+**Purpose**：把 2026-11-11 analyze 报出的 3 个 CRITICAL（C1 claim 三元组 / C2 撤回进报告 /
+C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任务。**只追加**：Phase 0–10 的
+`[X]` 一律不改写；本阶段任务在证据落库前不得当作已验收。
+
+### 11A · 证据与复核（C1、G1）
+
+- [ ] T116 Claim 证据三元组落地：`src/panoptes/agent/loop/transitions.py::build_claim` 增 `frames{start,end}` / `measurement{value,unit,method,validity}` / `model_quotes[]`（`measurement` 允许 `not_applicable` 并带理由）；`src/panoptes/agent/loop/claims.py` 读取旧记录置 `legacy=true` 且不得用于新正文；`specs/032-analyst-agent-core/contracts/answer.schema.json` 的 claim required 同步；`tests/unit/test_claim_triplet.py` 断言缺任一项拒绝、`not_applicable` 分支、旧记录不进正文（FR-095/FR-111，宪法 I）。**进度 2026-11-11（commit 1 已落地）**：`loop/triplet.py` + `build_claim`/`answer` 闸门 + 六个调用点 + 两份 schema properties（哈希一致）+ 14 条测试；`tests/unit + tests/contract` 2654 passed / 2 skipped。**剩余（commit 2）**：schema 条件必填 `if kind ∈ {conclusion,no_anomaly}`、既有 fixture 收紧。证据见 `validation.md`「T116 证据三元组（commit 1）」
+- [ ] T117 [US5] Verifier 正文门禁接线：`src/panoptes/agent/loop/answer.py` + `src/panoptes/agent/loop/service.py` 在正文合成前调用 `roles/verifier.verify_claim`，≤5 条 claim，超出标“未复核-超出上限”且不进正文；删除“verifier 未接入”局限并输出 reviewed/unreviewed 统计；`tests/integration/test_verifier_body_gate.py`（8 条只 5 条进正文、假 claim 打回、无 verifier 时如实降级）（FR-062/064/065，SC-004）
+
+### 11B · 记忆撤回与学习治理（C2、G4）
+
+- [ ] T118 [P] [US8] 撤回传播到报告与后续勘查：`src/panoptes/agent/memory_provenance.py` + `src/panoptes/agent/memory_recall.py` + 报告渲染入口（`src/panoptes/pipeline/p6_report.py` 或 `src/panoptes/agent/loop/render.py`）在撤回后过滤记录并把历史报告标 `stale` + 重渲染；`tests/contract/test_memory_withdrawal_propagation.py` 断言检索/后续勘查/报告三处均不出现（FR-061，宪法 XI）
+- [ ] T119 [US8] 负记忆跳过声明：`src/panoptes/agent/loop/service.py` 在命中负记忆并跳过区间时写“因 X 次勘查（记录 id）确认无异常，跳过 a–b s”；`tests/integration/test_negative_memory_skip.py` 断言声明必现、无静默跳过（FR-068，SC-015）
+- [ ] T120 [US8] 学习产物整体/租户开关：`src/panoptes/platform/config.py` 增 `PANOPTES_LEARNING_OFF`（或 tenant 级设置）+ `src/panoptes/agent/loop/learning.py::active` 短路；关闭后全量查看且回答声明“未使用历史记忆”；`tests/unit/test_learning_off_switch.py`（FR-069）
+- [ ] T121 [US8] 冲突优先与待复核入队：`src/panoptes/agent/loop/service.py` 在负记忆与本次观察冲突时采信本轮，并调用 `learning.propose(kind="conflict")` 标待复核；`tests/unit/test_memory_conflict_precedence.py`（FR-070，SC-008）
+
+### 11C · 分发拆除与回滚（C3、G5、I4）
+
+- [ ] T122 [US1] parity 基线快照：新增 `scripts/parity_snapshot.py`（`--snapshot/--check` 两模式）生成 `var/parity/baseline-2026-11-11.json`（10 条真实对话 + 21 条 QA 的 answer 文本/三态/覆盖声明/引用）；`tests/contract/test_parity_baseline.py` 比对零差异（忽略时间戳/成本）（SC-013）
+- [ ] T123 [US1] A0–A4 拆除 cutover：`src/panoptes/agent/core.py` / `src/panoptes/agent/planning.py` 的路径分支改为 `src/panoptes/agent/loop/dispatch.py::decide`，`level` 只作展示；cutover 后跑 T122 基线零差异；`tests/unit/test_dispatch_cutover.py` 断言旧分支调用为 0、五类问题走同一入口（FR-001/FR-109，宪法 X）
+- [ ] T124 [US1] 五题型同环证据：新增 `tests/integration/test_five_question_loop.py`（计数/接触/读字/差异/多视频）断言同一入口与同一循环、轨迹含工具/覆盖/未看声明，产物落 `docs/upgrade-v2/evidence/five-questions-2026-11-11/`（SC-002）
+- [ ] T125 [US1] 删除词表与更新待消除登记：删除 `src/panoptes/agent/core.py` 的 `_METADATA_TERMS` / `_REPORT_TERMS` / “深度分析/全流程”词表与 `planning` 对应分支，更新 `specs/033-agent-capability-system/design.md §15` 与 `contracts/dispatch-baseline.json` 的 change_log；`tests/unit/test_dispatch_branch_growth.py` 通过（FR-002，宪法 X）
+- [ ] T126 [US1] 迁移回滚开关：`src/panoptes/platform/config.py` 增 `PANOPTES_DISPATCH_LEGACY=1`；置位时回旧 `handle_turn` 且不读 V25–V28 新表；`tests/integration/test_migration_rollback.py`（FR-112）
+- [ ] T127 [US1] 分发指纹单点登记：把 `tasks.md` T087、`validation.md` 的旧指纹改为引用 `contracts/dispatch-baseline.json`（当前 `80c45d79c6392f61`），同步 `tests/unit/test_dispatch_branch_growth.py` docstring；`scripts/dispatch_fingerprint.py --check` 通过（SC-001/I4）
+
+### 11D · 评测与基线（G2、G3、A2）
+
+- [ ] T128 [P] GT 最小集：新建 `specs/033-agent-capability-system/gt/`（交接 4 / 重复 4 / 时长 4 / 电影 2 / 音频 2）与 `scripts/eval_033_gt.py`；每个 case 带视频/区间/期望/来源，`tests/unit/test_gt_manifest.py` 校验 schema 与数量（宪法 VI，SC-018/021/023/024/025/027）
+- [ ] T129 [P] 30 分钟目录基准：`scripts/bench_catalog_30m.py` 在真实 30 分钟视频上测 BUILD 墙钟、`X 在哪` p95（零 VLM）、逐秒覆盖不变量；产物 `docs/upgrade-v2/benchmarks/catalog-30m-2026-11.json` + `tests/unit/test_bench_catalog.py`（G2 出口）
+- [ ] T130 [P] [US7] 基线样本阈值：在 `src/panoptes/scenario/packs/`（参照相关包）与 `src/panoptes/agent/loop/baseline.py` 定义 `min_baseline_samples`（数值 + owner），T074/T075 据阈值判定；`tests/unit/test_baseline.py` 加边界用例（FR-084/086，A2）
+- [ ] T131 [US8] 抽检执行：`scripts/spotcheck.py` 按 `docs/upgrade-v2/spotcheck-protocol.md` 跑 SC-021/023/024/025/027 的 20/30 样本，产物 `docs/upgrade-v2/spotcheck-2026-11/`；未测不计通过（关闭 T110 遗留，SC-021/023/024/025/027）
+
+### 11E · 契约、状态与可追溯性（I1–I7、D1/D2、A1/A3、U1、G7）
+
+- [ ] T132 迁移号登记：`specs/_registry/README.md` 登记 V25–V28（归属 033）与下一个可用号；plan Storage 的 V28 由 T137 同步（I1）
+- [ ] T133 [US1] FR-113 索引与 ASR 状态：覆盖索引已补 FR-113（本轮）；`src/panoptes/agent/loop/asr.py` / `src/panoptes/catalog/asr_stage.py` 区分 `unavailable`（无后端/权重）与 `no_speech`（默片），不再一律 failed；`tests/unit/test_asr_states.py`（I2）
+- [ ] T134 [US1] 分区命名统一：`src/panoptes/agent/loop/coverage.py`、`plan.md`、`tasks.md` 统一六分区规范名，`specs/_registry/README.md` 登记 `unknown` 为“未看”别名；`tests/unit/test_coverage_partition_names.py`（I3）
+- [ ] T135 规格去重与补链：`spec.md` 的 FR-021/024/062/064 改为引用 032（或显式标“交付 032 FR-xxx”）；FR-049 与 FR-108 合并为一条；FR-063 补 `unsupported→rejected`；FR-102 明确“逐帧看/抽样”的 fps 或间隔定义；同批写入 `specs/033-agent-capability-system/revisions/2026-11-11-v3.md`（D1/D2/A1/A3）
+- [ ] T136 spec v3 状态与计数：更新 `spec.md` 头 Status/版本、`validation.md` 的 112/112 与 113/113（按本轮实际 114 FR / 142 任务）、`AGENTS.md` 033 段的 FR/任务计数；与 T135 的修订记录同批（I5）
+- [ ] T137 plan 结构同步：按 tasks 反向更新 `plan.md` 的 contracts 清单（补 `knowledge-unit.json`）、源码树（6 个 stage、`ready.py`、`loop/asr.py`、`loop/speech.py`）、Phases（补 Phase 10/11）、Storage（V28）、Scale（8 段）与 Constitution Check 的 I/XII 行；`geo/video.py` 删除或补任务（I6）
+- [ ] T138 旧任务注记与 per-FR 追溯：`tasks.md` 中 T035–T037/T038/T073/T085 改为“历史注记，由 T113/T031/T114 关闭”；新增 `scripts/gen_task_traceability.py` 生成 `specs/033-agent-capability-system/traceability.json`，把 142 个任务映射到 FR/SC；`tests/unit/test_task_traceability.py` 校验无未映射 MUST（I7/U1）
+- [ ] T139 [P] [US1] 能力描述四要素与 API 兼容：`src/panoptes/agent/roles/catalog.py` 的 `PRIMITIVE_SPECS` 增加“能力/输入/成本量纲/不可做什么”断言，`tests/unit/test_capability_descriptor.py`；补一条 FR-101 契约测试（新增字段不破坏既有接口）（FR-097/101）
+- [ ] T140 [P] [US1] 知识注入声明进轨迹与回答：`src/panoptes/agent/knowledge/inject.py::declaration` 写入 run 事件与 answer limitations；用 fake knowledge unit 测 `tests/unit/test_knowledge_injection_trace.py`（FR-093）
+- [ ] T141 [P] 能力开关写入产物：`src/panoptes/agent/loop/catalogue.py` 的开关状态写入 plan/answer 产物（至少 capability snapshot + plan），`tests/unit/test_capability_switch_artifact.py`（FR-099）
+- [ ] T142 032 前置与 M-3 裁定：`specs/_registry/README.md` 的迁移计划把 M-3 置为完成或给出裁定记录（012 FR-064 与 032 FR-013 的重复观察：复核目的允许重看、成本单列）；`specs/032-analyst-agent-core/tasks.md` 的 T080/T085/T087 要么勾选并链证据、要么标 blocked 由 033 承接；`plan.md` 的前置声明改为“032 46/106，未完成项见登记”（G6）
+
+**Phase 11 依赖与并行**
+
+- T116 → T117（复核门禁需要三元组字段）。
+- T122 → T123 → {T124, T125, T126}：先有 parity 基线，再 cutover；删除词表与回滚开关都在 cutover 之后。
+- T128 → T131（抽检需要 GT case）。
+- T135 → T136（先改语义，再写 v3 记录）。
+- 同改 `tasks.md` 的 T133 → T134 → T138 串行；T132 与 T134 同改 `specs/_registry/README.md`，串行；T134 与 T137 同改 `plan.md`，串行。
+- T142 依赖 T132/T134/T137（registry、032 tasks、plan 三处对账），排在其后。
+- 同改 `src/panoptes/agent/loop/service.py` 的 T119 与 T121 串行；同改 `src/panoptes/platform/config.py` 的 T120 与 T126 串行。
+- 可并行：T118、T128、T129、T130、T139、T140、T141（不同文件、无未完成依赖）。
+
+---
+
 ## Dependencies & Execution Order
 
 - **Phase 0** 已完成；P0-6（T017/T018）与 P0-7（T019–T022）并入 P1，且 T017 必须先于任何多角色调用。
@@ -248,6 +313,8 @@ Phase 0–9 的 `[X]` 是仓库既有完成标记，本节新增任务一律用
 - **P9** 与所有阶段并行，但对外口径必须等消融。
 - **Phase 10（缺口补口）**：T099/T101/T107/T108/T109/T111 可并行；T100 必须先于 T051；
   T104→T105 有先后（先检索、再撤回传播）；T106 依赖 T017；T112 依赖 T020；T103 先于 T073；T113 是 T096 的前置，依赖 T035–T037 的适配层（已完成）。
+- **Phase 11（2026-11-11 补口）**：T116→T117；T122→T123→{T124,T125,T126}；T128→T131；T135→T136；
+  T133→T134→T138 串行（同改 `tasks.md`）；T132 可并行；其余见 Phase 11 末节。
 
 ## Parallel Example（P1 第一周）
 
@@ -257,12 +324,15 @@ T023 catalog stages + T026 时基 stage + T027 分镜 stage + T028 检测跟踪 
 T035 measure 收敛 + T036 track + T037 read_text
 ```
 
+Phase 11 可并行：T118（撤回）× T128（GT）× T129（30 分钟基准）× T130（基线阈值）× T139/T140（描述/知识）。
+
 ## Implementation Strategy
 
 1. **先真实**：T017/T018/T019–T022 把成本与作业语义补齐，再谈目录；
 2. **再目录**：T023–T034 让"查"先于"看"；
 3. **再追**：T044–T055 把跨时问题变成台账查询；
-4. **后拆分发**：T082–T087 等产物稳定后一次性收口。
+4. **后拆分发**：T082–T087 等产物稳定后一次性收口；
+5. **补口**：Phase 11 先补 3 个 CRITICAL（T116、T118、T122→T123），再补 G1–G6 与契约对账。
 
 **不得**：以 fixture 通过宣称真实效果；无 GT 时写"更快/更准"；把 `run_pipeline` 当默认路径。
 
@@ -284,6 +354,39 @@ T035 measure 收敛 + T036 track + T037 read_text
 | 证据、成本与可观测 | FR-095, FR-096, FR-097, FR-098, FR-099, FR-100, FR-101 | T017–T022, T032, T041, T090, T106, T107, T109 |
 | 抽样与否定闸门 | FR-102, FR-103, FR-104, FR-105, FR-106, FR-107, FR-108 | T041–T043, T008, T033 |
 | 兼容与迁移 | FR-109, FR-110, FR-111, FR-112 | T082–T087, T013, T100 |
+| 音频/ASR（2026-11-11 补登） | FR-113 | T031, T133 |
 
 **SC 明细**：SC-001→T015；SC-002→T082–T087；SC-003→T059；SC-004→T061–T066；SC-005→T061–T066；SC-006→T068, T072；SC-007→T076；SC-008→T078–T081；SC-009→T041–T043；SC-010→T008, T041；SC-011→T090, T109；SC-012→T017, T018；SC-013→T082–T087；SC-014→T078–T081；SC-015→T078–T081；SC-016→T034, T090, T108；SC-017→T076, T089；SC-018→T052–T055；SC-019→T050–T055；SC-020→T049–T055；SC-021→T049–T055, T110；SC-022→T050–T055；SC-023→T059, T110；SC-024→T052, T064, T110；SC-025→T041–T043, T110；SC-026→T033, T042；SC-027→T041–T043, T110
+
+### Phase 11 新增映射（2026-11-11）
+
+| 任务 | 承接 FR / SC | Analyze finding |
+|---|---|---|
+| T116 | FR-095, FR-111 | C1 |
+| T117 | FR-062, FR-064, FR-065, SC-004 | G1 |
+| T118 | FR-061 | C2 |
+| T119 | FR-068, SC-015 | G4 |
+| T120 | FR-069 | G4 |
+| T121 | FR-070, SC-008 | G4 |
+| T122 | SC-013 | C3 |
+| T123 | FR-001, FR-109 | C3 |
+| T124 | SC-002 | C3 |
+| T125 | FR-002 | C3 |
+| T126 | FR-112 | G5 |
+| T127 | SC-001 | I4 |
+| T128 | 宪法 VI, SC-018/021/023/024/025/027 | G2 |
+| T129 | G2 出口（性能） | G3 |
+| T130 | FR-084, FR-086 | A2 |
+| T131 | SC-021/023/024/025/027 | G2 |
+| T132 | 治理（迁移号） | I1 |
+| T133 | FR-113 | I2 |
+| T134 | FR-102/107（六分区命名） | I3 |
+| T135 | FR-021/024/049/062/063/064/102/108 | D1/D2/A1/A3 |
+| T136 | 状态/计数 | I5 |
+| T137 | plan 结构 | I6 |
+| T138 | 可追溯性 | I7/U1 |
+| T139 | FR-097, FR-101 | G7 |
+| T140 | FR-093 | G7 |
+| T141 | FR-099 | G7 |
+| T142 | 治理/前置（032 46/106、M-3） | G6 |
 
