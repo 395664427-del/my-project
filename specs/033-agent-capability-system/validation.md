@@ -710,3 +710,8 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 | 回归 | `tests/unit + tests/contract` exit 0；分发指纹 `48239650f38cab5c` 不变 | ✅ |
 
 **未做**：工具尚未注册进 ReAct/执行器（agent 还不能主动调用）；`run_pipeline` / `run_stage` / `build_index` / `render_hud` / `bbox_overlay` / `crop` / `skim_fast` 待做；L2/L3 未动。
+
+### T150 注册（2026-11-11 补）
+
+`report_export` / `screenshot_bundle` 已注册为 ReAct 工具：`harness/specs.py` 两个 ToolSpec（只读边界、`report_missing`/`no_frames` 语义）+ `ROLE_TOOLS["assistant"]` + `agent_runtime._make_tools` 装饰与工具表；`tests/unit/test_artifact_tools_registration.py` 4 条。回归：`tests/unit + tests/contract` exit 0。
+**未做**：其余生产类工具（管线/阶段/索引/HUD/bbox/裁切/快放）、L2/L3 去档位。

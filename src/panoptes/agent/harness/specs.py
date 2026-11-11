@@ -85,6 +85,34 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         boundary=_READ_ONLY + " Never present a truncated report as complete.",
     ),
+    "report_export": ToolSpec(
+        name="report_export",
+        description=(
+            "List/export the report artifacts of a task: primary file for the requested "
+            "language, plus every markdown/html report. If task_id is omitted, use the "
+            "current task. Use when the user asks for a report file or a downloadable report."
+        ),
+        boundary=(
+            _READ_ONLY + " Only reads files under this task's run directory; a missing report "
+            "is returned as report_missing with the reason, never fabricated."
+        ),
+        stage="P6",
+        idempotent=True,
+    ),
+    "screenshot_bundle": ToolSpec(
+        name="screenshot_bundle",
+        description=(
+            "Collect a task's evidence frames / annotated images into a screenshot bundle "
+            "with manifest.json. Args: task_id (optional), limit (default 20, max 200). "
+            "Use when the user asks for screenshots, evidence images or a frame bundle."
+        ),
+        boundary=(
+            _READ_ONLY + " Copies images under this task's run directory only; no frames "
+            "is returned as no_frames, never as an empty success."
+        ),
+        stage="P5",
+        idempotent=True,
+    ),
     "list_my_videos": ToolSpec(
         name="list_my_videos",
         description=(
@@ -544,6 +572,8 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "get_task_status",
         "get_task_events",
         "get_task_report",
+        "report_export",
+        "screenshot_bundle",
         "list_my_videos",
         "list_my_tasks",
         "list_scenario_packs",

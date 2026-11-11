@@ -37,6 +37,7 @@ from .assistant import Reply
 from .harness import (ContextBuilder, DbRunLog, HarnessBudget, HarnessRequest,
                       HarnessRuntime, PolicyContext)
 from .harness.specs import ROLE_TOOLS, TOOL_SPECS as TOOL_CATALOG
+from .loop import artifact_tools
 
 #: 兼容既有导入：对外仍暴露 `TOOL_SPECS` 的"名称 → 描述"映射；边界/成本/档位
 #: 等完整规格在 `harness.specs.TOOL_SPECS`，由 harness 的统一装配使用。
@@ -834,6 +835,65 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                    "report": text[:8000], "truncated": len(text) > 8000}
         return _record(scope, "get_task_report", t0, payload)
 
+    def _task_run_dir(task_id: str):
+        """解析任务与产物目录；错误载荷已按 scope.lang 写好。"""
+        task, err = _task_bundle(scope, task_id)
+        if err:
+            return None, None, err
+        task, _pkg, run_dir = conversations._task_and_package(
+            scope.db, scope.settings, task["id"], scope.tenant_id, scope.user_id)
+        if not task:
+            return None, None, {"error": "task_not_found",
+                                "hint": ("没有找到这个任务，或它不属于当前账号。"
+                                         if scope.lang != "en" else
+                                         "No such task, or it is not owned by this account.")}
+        if run_dir is None:
+            return task, None, {"error": "run_dir_missing",
+                                "hint": ("这个任务还没有产物目录（可能尚未开始或已被清理）。"
+                                         if scope.lang != "en" else
+                                         "This task has no artifact directory yet (not started or cleaned).")}
+        return task, run_dir, None
+
+    @_tag
+    @tool(name="report_export", description=TOOL_SPECS["report_export"])
+    def report_export(task_id: str = "") -> str:
+        t0 = time.time()
+        task, run_dir, err = _task_run_dir(task_id)
+        if err:
+            return _record(scope, "report_export", t0, err, ok=False)
+        result = artifact_tools.report_export(run_dir, lang=scope.lang)
+        payload = {"task_id": task["id"], **result}
+        if not result.get("ok"):
+            payload["hint"] = ("这个任务还没有可导出的报告；不要编造报告内容。"
+                               if scope.lang != "en" else
+                               "No exportable report for this task; do not fabricate report content.")
+            return _record(scope, "report_export", t0, payload, ok=False)
+        return _record(scope, "report_export", t0, payload,
+                       summary=f"report {','.join(result.get('formats') or [])}")
+
+    @_tag
+    @tool(name="screenshot_bundle", description=TOOL_SPECS["screenshot_bundle"])
+    def screenshot_bundle(task_id: str = "", limit: int = 20) -> str:
+        t0 = time.time()
+        task, run_dir, err = _task_run_dir(task_id)
+        if err:
+            return _record(scope, "screenshot_bundle", t0, err, ok=False)
+        try:
+            cap = max(1, min(int(limit or 20), 200))
+        except (TypeError, ValueError):
+            cap = 20
+        out_dir = (Path(str(getattr(scope.settings, "var_dir", "")))
+                   / "tasks" / str(task["id"]) / "exports" / "screenshots")
+        result = artifact_tools.screenshot_bundle(run_dir, out_dir=out_dir, limit=cap)
+        payload = {"task_id": task["id"], **result}
+        if not result.get("ok"):
+            payload["hint"] = ("这个任务没有留下证据帧；不要声称已经提供截图。"
+                               if scope.lang != "en" else
+                               "This task left no evidence frames; never claim screenshots were provided.")
+            return _record(scope, "screenshot_bundle", t0, payload, ok=False)
+        return _record(scope, "screenshot_bundle", t0, payload,
+                       summary=f"{result.get('count', 0)} images")
+
     @_tag
     @tool(name="list_my_videos", description=TOOL_SPECS["list_my_videos"])
     def list_my_videos(limit: int = 8) -> str:
@@ -1040,6 +1100,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         "get_task_status": get_task_status,
         "get_task_events": get_task_events,
         "get_task_report": get_task_report,
+        "report_export": report_export,
+        "screenshot_bundle": screenshot_bundle,
         "list_my_videos": list_my_videos,
         "list_my_tasks": list_my_tasks,
         "list_scenario_packs": list_scenario_packs,
