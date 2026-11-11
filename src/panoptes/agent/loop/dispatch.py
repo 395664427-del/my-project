@@ -99,6 +99,9 @@ class TurnContext:
     has_index: bool | None = None
     #: 既有意图层给出的题型码（T1..T8）；空/NONE 表示未知，不据此降档。
     question_type: str = ""
+    #: 单视频是否进同一条 Video Agent Loop（`should_use_agent_loop` 的纯函数结论）。
+    #: `None` = 调用方没有判定（影子对比/离线脚本），不应用该策略。
+    agent_loop_candidate: bool | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "question", str(self.question or "")[:4000])
@@ -112,6 +115,8 @@ class TurnContext:
         if self.has_index is not None:
             object.__setattr__(self, "has_index", bool(self.has_index))
         object.__setattr__(self, "question_type", str(self.question_type or "").strip().upper())
+        if self.agent_loop_candidate is not None:
+            object.__setattr__(self, "agent_loop_candidate", bool(self.agent_loop_candidate))
 
 
 @dataclass(frozen=True)
@@ -350,6 +355,17 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
         reasons.append(_reason(
             "open_exploration", "开放问题：先粗看再精看；回答只作观察",
             "open question: scan then look closer; the answer stays observational"))
+
+    # T-20261110-02 / T123：单视频默认进同一条 Video Agent Loop → A2 是"观察档"标签。
+    # 多视频不在此列（外层 for-each 仍走 A4 计划），无视频/纯检索早已在上游分流。
+    if (context.agent_loop_candidate is True and context.video_count == 1
+            and level not in ("A0", "A1")):
+        level = "A2"
+        reasons.append(_reason(
+            "video_agent_loop",
+            "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
+            "video attached: the same Video Agent Loop (coarse → locate → fine), "
+            "not an engine switch by question type"))
 
     # core 的澄清闸门：select_ladder 之后仍可能把非 A2 的"缺信息"回答压回 A0
     # （与 handle_turn 的 `_query_substantive` 条件一致：有视频且问题 ≥8 字才放行）。

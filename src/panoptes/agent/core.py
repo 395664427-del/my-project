@@ -34,6 +34,7 @@ from ..evidence import store as evidence_store
 from ..evidence.models import LocalizedText, Observation
 from . import (composer, intent as intent_mod, memory, planning, query_time,
                routing, run_record, search_tools)
+from .loop import dispatch as dispatch_mod
 from .loop import runtime as agent_loop_runtime
 from .intent_rules import product_ui_question
 from .harness.budget import BudgetExceeded, HarnessBudget
@@ -1172,7 +1173,6 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         text, context=context, lang=lang, image_count=1 if image_base64 else 0,
         prior=prior, db=db, settings=settings, box=box, profile_id=profile_id,
     )
-    decision = planning.select_ladder(intent, settings=settings, context=context)
     # T-20261110-02：唯一控制面判定——有视频、单视频、问题要画面/内容时，
     # 默认进同一条 Video Agent Loop；只有无视频/多视频/纯检索/元数据/显式报告
     # 才留在 A0/A1/A3。判定是纯函数，理由码随 `routing` 返回。
@@ -1187,21 +1187,33 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         observe_available=observe_agent is not None,
         open_question=_open_exploration(text, intent),
     )
-    # 028：开放问题（"到底有没有事故"）不先逼用户确认计划，交给 agent 观察探索；
-    # 回答只做观察（有/没有/疑似 + 时间 + 不确定），不冒充事件定性。
-    # 但显式更深请求（UI 档位 / 「深度分析」措辞）优先，不能被这条自动规则吃掉（宪法 IX）。
-    if (observe_agent is not None
-            and _should_downgrade_open_exploration(
-                text, intent, decision_level=decision.level,
-                requested_ladder=str(context.get("requested_ladder") or ""),
-                settings=settings)):
-        decision = planning.LadderDecision(
-            "A2",
-            planning.localized(
-                "开放问题：agent 自主先粗看再精看；回答只做观察，不做事件定性",
-                "Open question: the agent scans then looks closer on its own; the answer is "
-                "observational, not an event determination"),
-            4, 0.05, 60.0, 24)
+    # T123：路由唯一来源 = `loop.dispatch.dispatch()`（宪法 X）。
+    # core 只负责把"这一轮的事实"归一化成 TurnContext；不再自己算 level，
+    # 也不再维护"开放问题 → 降档"的第二条规则（dispatch 内已有，且理由码随轨迹返回）。
+    turn = dispatch_mod.TurnContext(
+        question=text,
+        video_count=len(intent.slots.video_ids or video_scope),
+        explicit_mode=str(context.get("requested_ladder") or requested_ladder or ""),
+        reasoning=str(context.get("reasoning") or "auto"),
+        force_deep=bool(context.get("force_deep")),
+        observe_agent=observe_agent is not None,
+        open_exploration=bool(getattr(settings, "agent_open_exploration", True)),
+        has_index=context.get("has_index"),
+        question_type=str(context.get("question_type") or ""),
+        agent_loop_candidate=loop_candidate,
+    )
+    run_plan = dispatch_mod.dispatch(turn)
+    first_reason = dict(run_plan.reasons[0]) if run_plan.reasons else {}
+    cost = dict(run_plan.cost_hint or {})
+    decision = planning.LadderDecision(
+        run_plan.level,
+        planning.localized(str(first_reason.get("zh") or ""),
+                           str(first_reason.get("en") or "")),
+        int(cost.get("calls") or 0),
+        float(cost.get("cost_usd") or 0.0),
+        float(cost.get("duration_s") or 0.0),
+        int(cost.get("watched_frames") or 0),
+    )
     pack = _pack_for(db, tenant_id, intent.slots.pack or context.get("pack") or "")
     resolved, model_error = _resolve_model(
         db, settings, box, user_id=user_id, lang=lang, profile_id=profile_id)

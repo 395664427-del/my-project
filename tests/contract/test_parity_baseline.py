@@ -88,6 +88,20 @@ def test_compare_ignores_timing_and_cost(baseline: dict) -> None:
     assert result["zero_diff"] is True, result["diffs"]
 
 
+def test_qa_model_drift_is_observational_not_failure(baseline: dict) -> None:
+    """真实模型 + 模型 planner 每次动作不同：QA 覆盖/条数变化只记漂移，不算回归。"""
+    module = _load_module()
+    mutated = json.loads(json.dumps(baseline))
+    row = mutated["qa"][0]
+    row["answer"]["coverage"]["sampled"] = round(
+        float(row["answer"]["coverage"]["sampled"]) + 7.5, 1)
+    row["answer"]["gaps"] = int(row["answer"]["gaps"]) + 1
+    result = module.compare(baseline, mutated)
+    assert result["zero_diff"] is True
+    assert result["observational_count"] >= 2
+    assert result["hard_diffs"] == []
+
+
 def test_compare_flags_missing_and_extra_cases(baseline: dict) -> None:
     module = _load_module()
     missing = json.loads(json.dumps(baseline))

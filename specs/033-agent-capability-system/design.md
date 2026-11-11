@@ -589,7 +589,7 @@ TOOL_FOR_EVENT = {"fall": "posture", ...}           # DI-2
 
 | 步 | 做什么 | 验收 | 回滚 |
 |---|---|---|---|
-| **S1** | 新增 `dispatch(TurnContext, Projection) -> RunPlan`，把 19 处 `decision.level` 读取（7 处分支）的**结果**重算一遍，与旧路径影子对比 | 100 条用例 `RunPlan` 与旧路径的（预算/工具集/严格度）一致；产物零差异 | 开关切回旧 `handle_turn` |
+| **S1** | 新增 `dispatch(TurnContext, Projection) -> RunPlan`，把 19 处 `decision.level` 读取（7 处分支）的**结果**重算一遍，与旧路径影子对比。**2026-11-11 已 cutover（T123）**：`handle_turn` 直接调用 `dispatch()`，`select_ladder` 与 core 内开放探索降档变死代码（T125 删） | parity：10 条真实对话路由/计划零差异（hard=0）；QA 漂移记 observational | 按用户决定**不回旧路由**（FR-112 开关未实现，见 validation 偏差） |
 | **S2** | A3 → `run_pipeline` 工具（含套餐门禁、代价、task 关联） | 计划确认前后产物同；无需选档位 | 工具隐藏，入口回旧 |
 | **S3** | A0/A1/A2 合并：澄清 = 缺槽位策略；检索 = 工具；观察 = 工具子集 | 五类典型问题产物零差异 | 同上 |
 | **S4** | A4 → 外层 for-each + 合并；dossier 降级为输出格式（**已拍板 Q7=A，必须迁移**，不保留双口径） | 三态合并与覆盖并集正确；dossier 结构不变 | 同上 |

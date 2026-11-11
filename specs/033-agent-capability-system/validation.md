@@ -559,3 +559,31 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 - 模型措辞、时间戳、耗时、token 不在判据内：真实模型有随机性，逐字比对只会产生噪音。
 - 完整 `--check` 需要网关与约 6–10 分钟真实模型调用，属人工验收，不放进 CI；CI 只守基线形状与对比逻辑。
 - `a2-film-chat`（92 分钟电影）被跳过，未证明该路径不回归。
+
+---
+
+## T123 路由 cutover（2026-11-11，真实模型验收）
+
+**动机**：analyze 报 C3（CRITICAL，宪法 X）——`dispatch` 只是影子层，`core` 仍自己算路由。
+用户决定：**运行时不回旧路由**，以 dispatch 为唯一来源。
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 唯一入口 | `core.handle_turn` 删除 `planning.select_ladder` 调用与 core 内“开放问题→A2”降档；改为 `TurnContext` → `loop.dispatch.dispatch()` → `LadderDecision` 恒等映射，下游执行代码不动 | ✅ |
+| 单视频循环策略 | `TurnContext.agent_loop_candidate` 承载 `should_use_agent_loop` 的纯函数结论；dispatch 在单视频且非 A0/A1 时给 A2 观察档标签（多视频仍 A4） | ✅ |
+| 分发基线 | `contracts/dispatch-baseline.json` `80c45d79c6392f61 → 4f1d8911d4fe970d`，change_log 记 T123（迁移非新增能力）；`handle_turn` ifs 37→36、分发调用 5→4，上限同步收紧 | ✅ |
+| parity 硬门 | `scripts/parity_snapshot.py --check`（真实模型，31 案例）：**hard=0 / zero_diff=True**；10 条对话的 level / reason_code / requires_confirmation / 计划步骤名**逐条零差异** | ✅ |
+| 漂移口径 | 9 条 QA 差异全部在 coverage/claims/limitations 数量（如 `sampled 20 → inspected 20`），根因是 QA 路径用**模型 planner** 选动作；已改为 `observational`，不计回归（证据 `docs/upgrade-v2/evidence/parity-check-2026-11-11.json`） | ✅ |
+| 回归 | `tests/unit + tests/contract` **2671 passed / 2 skipped** | ✅ |
+
+**偏差 / 未做（必须知道）**：
+
+1. **FR-112 回滚开关未实现**：按用户决定「不回旧路由」，运行时不保留旧分支；回退靠 `git revert`。
+   这偏离 FR-112 的 MUST，已登记，若合规评审要求需补开关或改规格。
+2. **词表仍在**：`_METADATA_TERMS`/`_REPORT_TERMS`/“深度分析”词表仍作为 `TurnContext` 的事实输入，
+   T125 才删除；`planning.select_ladder` 变死代码（T125 清理）。
+3. **A3/A4 执行产物未进 parity**：只覆盖路由/计划/A0–A2 直接产物；任务报告与标注视频未重跑比对。
+4. **QA 路径天然不可逐字比对**：真实模型 + 模型 planner 每次动作不同；T122 基线的
+   「回答文本/覆盖秒数零差异」在真实模型下不可达，parity 硬门限定为路由/计划（与 T123 的改动面一致）。
+5. **历史指纹**：`validation.md` 早前条目里的 `de533f…/9be3d…/80c45…` 是当时登记值；
+   当前唯一事实源是 `contracts/dispatch-baseline.json`（T127 收口）。

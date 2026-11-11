@@ -2,14 +2,14 @@
 
 三道门禁：
 
-1. `scripts/dispatch_fingerprint.py --check` 必须 OK，且 `combined == 9be3dfe98c5fed2b`
+1. `scripts/dispatch_fingerprint.py --check` 必须 OK，且 `combined == 4f1d8911d4fe970d`
    （与 `contracts/dispatch-baseline.json` 一致）；
 2. `core / planning / intent_rules` 的目标函数**分支计数**（if / while / 分发调用 /
    level 比较）不得超过本文件记录的基线上限——只减不增；
 3. 机制自检：往 `handle_turn` 里加一个分支 / 往词表加一个词，指纹与分支数都会变；
    新增能力只能登记在能力目录，**不得**出现在这三个分发模块的目标集合里。
 
-"上限"是 2026-11-10 冻结值（与 combined=9be3dfe98c5fed2b 对应）。合法删除/迁移必须
+"上限"是 2026-11-10 冻结值（与 combined=4f1d8911d4fe970d 对应）。合法删除/迁移必须
 同时重写 baseline（`--write` + change_log）并更新本文件的上限，不能只改一边。
 """
 
@@ -28,7 +28,7 @@ BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
 #: 冻结的分发指纹（033 T014/T087；任何变化都必须显式改 baseline + change_log）。
-FROZEN_COMBINED = "80c45d79c6392f61"
+FROZEN_COMBINED = "4f1d8911d4fe970d"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
@@ -46,7 +46,8 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
 
 #: 每符号分支上限（2026-11-10 冻结；`structural` = if/while+分发调用+level 比较）。
 SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
-    ("panoptes.agent.core", "handle_turn"): {"ifs": 37, "whiles": 0, "calls": 5, "level_cmps": 7},
+    # T123 cutover：core 不再调用 select_ladder，ifs 37→36、分发调用 5→4（唯一来源是 dispatch）。
+    ("panoptes.agent.core", "handle_turn"): {"ifs": 36, "whiles": 0, "calls": 4, "level_cmps": 7},
     ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0, "calls": 2, "level_cmps": 0},
     ("panoptes.agent.core", "_open_exploration"): {"ifs": 3, "whiles": 0, "calls": 1, "level_cmps": 0},
     ("panoptes.agent.core", "_scene_domain"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},

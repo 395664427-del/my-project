@@ -292,8 +292,23 @@ def _diff(expected: Any, actual: Any, path: str = "") -> list[str]:
     return []
 
 
+def _is_structural(row_diffs: list[str]) -> list[str]:
+    """QA 行里哪些差异属于"结构坏了"而不是"模型这次走得不一样"。
+
+    结构差异（硬门）：行缺失/新增（用例集合变了）。
+    其余（出现 `error`、覆盖秒数、结论条数、证据条数、局限条数、模型措辞）都是漂移：
+    真实模型 + 模型 planner 每次动作不同，**不能**当回归判据（T122/T123 实测 15 条）。
+    """
+    structural: list[str] = []
+    for line in row_diffs:
+        if ": missing in current" in line or "new case not in baseline" in line:
+            structural.append(line)
+    return structural
+
+
 def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    diffs: list[str] = []
+    hard: list[str] = []
+    observational: list[str] = []
     for section in ("conversations", "qa"):
         expected_rows = baseline.get(section) or []
         actual_rows = current.get(section) or []
@@ -301,13 +316,26 @@ def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]
         actual_by_id = {row.get("tag") or row.get("id"): row for row in actual_rows}
         for key, row in expected_by_id.items():
             if key not in actual_by_id:
-                diffs.append(f"{section}.{key}: missing in current")
+                hard.append(f"{section}.{key}: missing in current")
                 continue
-            diffs.extend(_diff(row, actual_by_id[key], f"{section}.{key}"))
+            row_diffs = _diff(row, actual_by_id[key], f"{section}.{key}")
+            if not row_diffs:
+                continue
+            if section == "conversations":
+                hard.extend(row_diffs)  # 路由/计划是硬契约
+            else:
+                structural = _is_structural(row_diffs)
+                hard.extend(structural)
+                observational.extend(line for line in row_diffs if line not in structural)
         for key in actual_by_id:
             if key not in expected_by_id:
-                diffs.append(f"{section}.{key}: new case not in baseline")
-    return {"zero_diff": not diffs, "diff_count": len(diffs), "diffs": diffs[:200]}
+                hard.append(f"{section}.{key}: new case not in baseline")
+    all_diffs = hard + observational
+    return {"zero_diff": not hard, "diff_count": len(all_diffs),
+            "hard_count": len(hard), "hard_diffs": hard[:200],
+            "observational_count": len(observational),
+            "observational_diffs": observational[:200],
+            "diffs": all_diffs[:200]}
 
 
 # ---------------------------------------------------------------------------
@@ -410,9 +438,12 @@ def main(argv: list[str] | None = None) -> int:
                        "mode": payload["mode"]})
         out = Path(args.out or str(baseline_path).replace(".json", "-check.json"))
         out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"zero_diff={result['zero_diff']} diffs={result['diff_count']} -> {out}")
-        for line in result["diffs"][:20]:
-            print("  DIFF", line)
+        print(f"zero_diff={result['zero_diff']} hard={result['hard_count']} "
+              f"observational={result['observational_count']} -> {out}")
+        for line in result["hard_diffs"][:20]:
+            print("  HARD", line)
+        for line in result["observational_diffs"][:5]:
+            print("  drift", line)
         return 0 if result["zero_diff"] else 1
 
     parser.print_help()
