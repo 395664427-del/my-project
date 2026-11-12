@@ -625,7 +625,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 end = min(duration, start + 2.0) if duration > 0 else start + 2.0
             span = max(0.2, end - start)
             rate = min(8.0, max(0.5, float(fps or 2.0)))
-            n = min(24, max(4, int(round(span * rate))))
+            # 计数需要比"看几帧"更密：上限 48 帧（≈2s 检测开销），低于 2fps 会自动声明。
+            n = min(48, max(6, int(round(span * rate))))
             cap = cv2.VideoCapture(str(path))
             if not cap.isOpened():
                 return _record(scope, "count_instances", t0, {
@@ -661,7 +662,9 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                                       start_s=start, end_s=end, frames=frames, fps=rate)
             result = counting.count_instances(
                 rows, label=label, criterion=criterion, window=[start, end],
-                unseen=(cov.get("unseen") or []))
+                unseen=(cov.get("unseen") or []),
+                sampling={"frames": frames, "fps": round(frames / max(0.2, end - start), 3),
+                          "window_s": round(end - start, 3)})
             payload = {"video_id": video.get("id"), "frames": frames,
                        "fps": round(rate, 2), **result,
                        "coverage": cov.get("coverage"),

@@ -777,3 +777,10 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 **未做/不得夸大**：只有 1 个示例 skill，没有真实模型下的 skill 效果评测；T154 网球真实网关未跑；
 `count_instances` 的方向反转/轨迹判据来自合成检测单测，**没有人工标注 GT**，不得宣称计数准确率；
 检测器缺权重时只返回 `detector_unavailable`。
+
+**2026-11-12 真实检测器冒烟（零 token，非准确率）**：`task_demo_report01/video_annotated.mp4`（20.4s）
+抽 12 帧得 120 条检测（car 99 / person 18 / bus 1 / bottle 1 / truck 1）；`count_instances(car, trajectory)`
+只得到 2 个实例、95 条碎片——因为 12 帧/20.4s（≈0.6fps）太稀，IoU/中心距关联不上。
+据此补了两处：① 工具采样上限 24→48 帧；② 计数载荷强制带 `sampling{frames,fps,window_s}`，
+低于 2fps 时写 `sampling_below_2fps` 并进回答措辞。**这不是准确率结论**，只证明接线与"稀采样会
+拆实例"的声明是真实的；网球/车辆召回仍需 T154 与人工 GT。

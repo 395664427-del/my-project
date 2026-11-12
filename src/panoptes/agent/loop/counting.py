@@ -268,13 +268,22 @@ def count_instances(
     min_dwell_s: float = DEFAULT_MIN_DWELL_S,
     min_dx_px: float = DEFAULT_MIN_DX_PX,
     axis: str = "x",
+    sampling: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """把检测列表变成实例清单（或候选）；返回可序列化载荷。"""
     rows = _normalize(detections, label)
     t0 = float(window[0]) if window else (rows[0]["t"] if rows else 0.0)
     t1 = float(window[1]) if window and len(window) > 1 else (rows[-1]["t"] if rows else 0.0)
+    sample = dict(sampling or {})
     base = {"label": str(label or ""), "window": [round(t0, 3), round(t1, 3)],
-            "detections": len(rows), "method": "coco_detection + iou_tracking"}
+            "detections": len(rows), "method": "coco_detection + iou_tracking",
+            "sampling": sample}
+    sample_fps = float(sample.get("fps") or 0.0)
+    sample_note_zh = (f"采样 {int(sample.get('frames') or 0)} 帧（约 {sample_fps:.1f} fps）；"
+                      "采样越稀，越容易把同一目标算成多个实例。" if sample else "")
+    sample_note_en = (f"Sampled {int(sample.get('frames') or 0)} frames (~{sample_fps:.1f} fps); "
+                      "sparser sampling is more likely to split one target into several instances."
+                      if sample else "")
     if not rows:
         return {**base, "ok": True, "count": None, "candidates": _candidates([], label=label),
                 "statement": _msg("窗口内没有检测到该目标；这不代表目标不存在。",
@@ -319,17 +328,18 @@ def count_instances(
         statement = _msg(
             f"窗口内观察到 {len(instances)} 次方向反转（每次反转计 1 次）；"
             f"判据：相邻位移符号翻转且累计 |dx| ≥ {min_dx_px:g}px。"
-            "只说明轨迹在该时刻反向，**不说明是谁击打的**。" + zh_extra,
+            "只说明轨迹在该时刻反向，**不说明是谁击打的**。" + sample_note_zh + zh_extra,
             f"Observed {len(instances)} direction reversals inside the window (each reversal "
             f"counts once); criterion: sign flip of consecutive dx with |dx| >= {min_dx_px:g}px. "
-            "It says the trajectory reversed, not who hit it." + en_extra)
+            "It says the trajectory reversed, not who hit it." + sample_note_en + en_extra)
         return {**base, "ok": True, "criterion": code, "count": len(instances),
                 "instances": instances, "merge": {"before": len(tracks), "after": len(merged),
                                                   "rule": "iou/center + fragment merge",
                                                   "log": merge_log,
                                                   "ordinal_map": ordinal_map},
                 "statement": statement, "unseen": spans,
-                "limitations": ["direction_only_no_actor", "uniform_sampling_misses_short_events"]}
+                "limitations": ["direction_only_no_actor", "uniform_sampling_misses_short_events"]
+                + (["sampling_below_2fps"] if sample_fps and sample_fps < 2.0 else [])}
 
     instances: list[dict[str, Any]] = []
     fragments: list[dict[str, Any]] = []
@@ -357,13 +367,13 @@ def count_instances(
     }[code]
     statement = _msg(
         f"窗口内观察到 {len(instances)} 个实例；判据：{criterion_text}。"
-        f"合并规则：断档 ≤{2 * max_gap_s:.1f}s 且中心距 ≤1.5 倍框高。"
+        f"合并规则：断档 ≤{2 * max_gap_s:.1f}s 且中心距 ≤1.5 倍框高。{sample_note_zh}"
         "检测器会漏检，遮挡时可能把同一目标拆成多个实例（已在 instances 中保留证据供复核）。"
         + zh_extra,
         f"Observed {len(instances)} instances inside the window; criterion: {criterion_text}. "
         f"Merge rule: gap <= {2 * max_gap_s:.1f}s and center distance <= 1.5x box height. "
-        "Detectors miss targets and occlusion can split one target into several instances "
-        "(evidence is kept for review)." + en_extra)
+        f"{sample_note_en}Detectors miss targets and occlusion can split one target into several "
+        "instances (evidence is kept for review)." + en_extra)
     return {**base, "ok": True, "criterion": code, "count": len(instances),
             "instances": instances, "fragments": fragments,
             "merge": {"before": len(tracks), "after": len(merged),
@@ -371,7 +381,8 @@ def count_instances(
                       "ordinal_map": ordinal_map},
             "statement": statement, "unseen": spans,
             "limitations": ["detector_miss_possible", "occlusion_can_split_instances",
-                            "uniform_sampling_misses_short_events"]}
+                            "uniform_sampling_misses_short_events"]
+            + (["sampling_below_2fps"] if sample_fps and sample_fps < 2.0 else [])}
 
 
 __all__ = [
