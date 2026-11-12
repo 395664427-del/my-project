@@ -10,6 +10,7 @@ A0 明确“未查看视频”；A1 区分“服务不可用”和“无结果�
 
 from __future__ import annotations
 
+from dataclasses import replace
 import base64
 import json
 import re
@@ -35,6 +36,7 @@ from ..evidence.models import LocalizedText, Observation
 from . import (composer, intent as intent_mod, memory, planning, query_time,
                routing, run_record, search_tools)
 from .loop import deliverables as deliverables_mod
+from . import skills as skills_mod
 from .loop import dispatch as dispatch_mod
 from .loop import question_facts
 from .loop import runtime as agent_loop_runtime
@@ -1181,6 +1183,13 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         agent_loop_candidate=loop_candidate,
     )
     run_plan = dispatch_mod.dispatch(turn)
+    # T157：命中的场景 skill 只挂进计划（供提示/审计），不改变工具集与执行分支。
+    try:
+        matched_skills = skills_mod.match(text)
+    except Exception:  # noqa: BLE001 - skill 目录坏了不能阻断对话
+        matched_skills = []
+    if matched_skills:
+        run_plan = replace(run_plan, skills=tuple(skill.ref for skill in matched_skills))
     legacy = run_plan.legacy_label  # 旧标签：只用于旧记录/旧计划接口，不参与执行分支
     first_reason = dict(run_plan.reasons[0]) if run_plan.reasons else {}
     cost = dict(run_plan.cost_hint or {})
@@ -1652,6 +1661,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         "legacy_label": legacy,
         "tools": list(run_plan.ops),
         "outputs": list(run_plan.outputs),
+        "skills": list(run_plan.skills),
         "budget": dict(run_plan.cost_hint),
         "requires_confirmation": bool(run_plan.requires_confirmation),
         "reason_codes": list(run_plan.reason_codes),

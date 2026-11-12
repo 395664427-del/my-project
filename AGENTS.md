@@ -480,7 +480,9 @@ python web/tools/smoke.py
   `core.handle_turn` 的执行分支改为读 `run_plan.shape`/`run_plan.ops`，不再按档位分支；
   `requires_confirmation` 只由工具成本阈值与 SPEND_OPS 决定。生产类工具 9/9 已注册给 agent
   （裁切/快看/检测框标注/AR HUD/建索引/单阶段/整段管线+确认）。
-  **未做**：routing@2 前端、parity 重跑（T147）、T152 计数、T157 skill、T154 真实网关验收。
+  **2026-11-12 新增**：`count_instances`（实例清单+测量判据，无判据只给候选）与场景 skill 机制
+  （`agent/skills.py` + 仓库根 `skills/<name>/`，命中只注入提示并挂进 `RunPlan.skills`，不改循环）。
+  **未做**：routing@2 前端、parity 重跑（T147）、T154 真实网关验收；skill 只有 1 个示例、无真实模型效果评测。
 - 040 电影叙事索引：**任务 9 完成 / 12 部分 / 43 未动**（工具口径见 `tasks.md`）。**已有真实产物**：
   小城之春 1948（92min，229 镜头/177 场景/8 角色/9 幕）、青春之歌 1959（2:36:58，648/483/20/9，卡片实测
   429,387 in + 40,952 out、墙钟 356s）、刘三姐 1960（113min，过切修复后 **861 镜头/641 场景/26 角色/9 幕**）。

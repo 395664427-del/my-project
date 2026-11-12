@@ -1,0 +1,113 @@
+"""T152：计数 = 实例清单 + 测量判据（FR-043/044/045），不是一个数字。"""
+
+from __future__ import annotations
+
+from panoptes.agent.loop import counting as c
+
+
+def _det(t: float, label: str, box: list[float], conf: float = 0.8) -> dict:
+    return {"t": t, "label": label, "bbox": box, "confidence": conf}
+
+
+def _person_track(times, x=100.0, y=100.0, w=40.0, h=80.0):
+    return [_det(t, "person", [x, y, w, h]) for t in times]
+
+
+def test_without_criterion_only_candidates_no_count() -> None:
+    got = c.count_instances(_person_track([0.0, 0.5, 1.0]), label="person")
+    assert got["ok"] is True
+    assert got["count"] is None and "count" in got
+    assert got["candidates"]["frames_with_hits"] == 3
+    assert "criterion_missing" in got["limitations"]
+    assert got["statement"]["zh"] and got["statement"]["en"]
+
+
+def test_invalid_criterion_is_refused_with_choices() -> None:
+    got = c.count_instances(_person_track([0.0, 0.5]), label="person",
+                            criterion="vibes")
+    assert got["ok"] is False and got["reason"] == "criterion_invalid"
+    assert got["supported"] == list(c.CRITERIA)
+
+
+def test_two_people_are_two_instances_and_listed() -> None:
+    rows = _person_track([0.0, 0.5, 1.0], x=100) + _person_track([0.0, 0.5, 1.0], x=400)
+    got = c.count_instances(rows, label="person", criterion="trajectory")
+    assert got["ok"] is True and got["count"] == 2
+    assert [i["instance_id"] for i in got["instances"]] == ["inst_001", "inst_002"]
+    for instance in got["instances"]:
+        assert instance["measurement"]["method"] == "track_continuity_v1"
+        assert instance["measurement"]["validity"] == "valid"
+        assert instance["evidence"], instance
+        assert instance["t_start"] <= instance["t_end"]
+
+
+def test_fragments_across_a_detection_gap_are_merged_and_logged() -> None:
+    # 关联断档 1.0s > max_gap(0.8) → 先成两条；合并规则（≤2×max_gap）再收成一条。
+    rows = (_person_track([0.0, 0.5]) + _person_track([1.5, 2.0]))
+    got = c.count_instances(rows, label="person", criterion="trajectory",
+                            max_gap_s=0.8)
+    assert got["count"] == 1
+    merge = got["merge"]
+    assert merge["before"] == 2 and merge["after"] == 1
+    assert merge["log"] and merge["ordinal_map"]
+
+
+def test_short_track_is_fragment_not_instance() -> None:
+    rows = _person_track([0.0]) + _person_track([2.0, 2.5, 3.0], x=400)
+    got = c.count_instances(rows, label="person", criterion="trajectory", min_hits=2)
+    assert got["count"] == 1
+    assert len(got["fragments"]) == 1
+
+
+def test_dwell_uses_duration_and_reports_seconds() -> None:
+    rows = _person_track([0.0, 1.0, 2.0, 3.0])
+    got = c.count_instances(rows, label="person", criterion="dwell", min_dwell_s=2.0)
+    assert got["count"] == 1
+    measurement = got["instances"][0]["measurement"]
+    assert measurement["unit"] == "s" and measurement["value"] == 3.0
+    assert measurement["method"] == "dwell_duration_v1"
+
+
+def test_direction_reversal_counts_hits_without_attributing_actor() -> None:
+    ball = [_det(0.0, "sports ball", [100, 100, 12, 12]),
+            _det(0.5, "sports ball", [160, 100, 12, 12]),
+            _det(1.0, "sports ball", [100, 100, 12, 12])]
+    got = c.count_instances(ball, label="sports ball", criterion="direction_reversal",
+                            min_dx_px=20)
+    assert got["ok"] is True and got["count"] == 1
+    hit = got["instances"][0]
+    assert hit["measurement"]["method"] == "direction_reversal_v1"
+    assert hit["from"] == "right" and hit["to"] == "left"
+    assert "不说明是谁击打" in got["statement"]["zh"]
+    assert "not who hit it" in got["statement"]["en"]
+
+
+def test_unseen_spans_are_named_and_never_say_total() -> None:
+    got = c.count_instances(_person_track([0.0, 0.5, 1.0]), label="person",
+                            criterion="trajectory",
+                            unseen=[{"t_start": 1.0, "t_end": 3.0}])
+    assert got["unseen"] == ["1.0–3.0s"]
+    assert "未看区间" in got["statement"]["zh"]
+    assert "不能当作“没有”" in got["statement"]["zh"]
+    assert "共 " not in got["statement"]["zh"] and "共1" not in got["statement"]["zh"]
+
+
+def test_no_detections_is_not_absence() -> None:
+    got = c.count_instances([], label="person", criterion="trajectory")
+    assert got["ok"] is True and got["count"] is None
+    assert "不代表" in got["statement"]["zh"]
+    assert "detector_miss_possible" in got["limitations"]
+
+
+def test_count_tool_is_registered_for_the_assistant() -> None:
+    from pathlib import Path
+
+    from panoptes.agent.harness.specs import ROLE_TOOLS, TOOL_SPECS
+
+    spec = TOOL_SPECS["count_instances"]
+    assert spec.boundary.strip() and spec.description.strip()
+    assert "count_instances" in ROLE_TOOLS["assistant"]
+    source = (Path(__file__).resolve().parents[2]
+              / "src/panoptes/agent/agent_runtime.py").read_text(encoding="utf-8")
+    assert '@tool(name="count_instances"' in source
+    assert 'tools["count_instances"] = count_instances' in source

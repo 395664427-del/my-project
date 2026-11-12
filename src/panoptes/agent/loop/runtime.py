@@ -218,6 +218,7 @@ _TOOL_LANES = {
     "zoom": "inspected",
     "posture": "sampled",
     "detect_window": "sampled",
+    "count_instances": "sampled",
     "read_frame_text": "inspected",
     "measure_gap_window": "measured",
 }

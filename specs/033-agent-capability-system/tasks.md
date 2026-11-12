@@ -325,11 +325,11 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
     `test_harness_policy.py` 自证写工具 1；`tests/unit + tests/contract` exit 0；分发指纹 `48239650f38cab5c` 不变
     （FR-115/116/118，宪法 VII/X）
 - [ ] T151 [US8] 问题级证据单元：`src/panoptes/agent/loop/evidence_units.py` + 存储 + `status=match|mismatch|stale` + 幂等键 + 出处校验；回答前先查；`tests/contract/test_evidence_units.py`（FR-117）
-- [ ] T152 [US3] 计数工具：`count_instances`（COCO `sports ball` + 人框 + 球路方向反转；实例清单含 t0/t1/证据帧/判据；无判据只给候选）；`tests/unit/test_count_instances.py` + 网球/摔倒/车辆三例（FR-043/044/052）
+- [X] T152 [US3] 计数工具（2026-11-12）：`count_instances`（COCO `sports ball` + 人框 + 球路方向反转；实例清单含 t0/t1/证据帧/判据；无判据只给候选）；`tests/unit/test_count_instances.py` 10 条（无判据只给候选/实例清单/碎片合并/停留时长/球路反转/未看声明/无检测≠没有；FR-043/044/045），并注册为 ReAct 工具 `count_instances`（`harness/specs.py` + assistant 角色 + 覆盖率采样分区）
 - [ ] T153 [US1] 场景包降级为知识：`agent/scene_guard.py` 不适配不再 422，改为声明"未使用领域判据"并走通用循环；`tests/integration/test_scene_no_gate.py`（FR-094，宪法 IX）
 - [ ] T154 [US1] 通用场景验收（网球例）：`tennis.mp4`（101s）问"哪种球类运动、各自击打几次"→ 球类 + 逐次清单或候选次数 + 方法 + 未看；证据 `docs/upgrade-v2/evidence/general-tennis-2026-11-11/`；**未跑真实网关前不得判通过**（SC-002/SC-020）
 - [X] T156 [US1] 交付物计划与门禁（v3 第一步，2026-11-11）：`loop/deliverables.py`（截图/报告/bbox/AR HUD/片段/清单/卷宗；`requested()` 只做安全网，`apply()` 只认实际产物）；`RunPlan` 增 `tools[]`/`outputs[]`/`skills[]`（L1 工具与 ops 一一对应，行为等价）；A2 回答接入门禁：缺项写 limitations + 双语 `deliverables` + 可执行替代（run_pipeline 等），禁止“要报告只回一段话”。`tests/unit/test_deliverables.py` 8 条 + `tests/unit/test_tool_plan_contract.py` 5 条；`tests/unit + tests/contract` exit 0；五题型/多视频集成 8 passed；分发指纹 `2338ef81200f318a` 不变。**未做**：报告/标注/HUD 的真实产物（T150）、模型写入 `outputs`（L2）、A0/A1/A3 路径门禁
-- [ ] T157 [US1] 场景 skill 机制（Claude Code/DSH 形态）：`skills/<name>/SKILL.md` + `manifest.json`（when_to_use / SOP 步骤 / 所需工具 / 每步模型档案 / 报告模板 / 交付物 / 评测集），按需加载进上下文、**不改循环与计划分支**；`/api/agent/status` 列可用 skill；`tests/unit/test_skills_manifest.py`（FR-090/091/115）
+- [X] T157 [US1] 场景 skill 机制（Claude Code/DSH 形态，2026-11-12）：`src/panoptes/agent/skills.py`（加载/校验/匹配/按需注入/裁剪声明）+ 仓库根 `skills/sports_count/`（manifest + SKILL.md + report_template）；命中只挂进 `RunPlan.skills` 与系统提示，不改工具集/执行分支；`/api/agent/status` 返回技能目录与坏文件原因；`tests/unit/test_skills_manifest.py` 9 条（FR-090/091/093/115）。**边界**：只有 1 个示例 skill，无真实模型下的 skill 效果评测
 - [ ] T155 [US1] 防回退门禁：`scripts/check_no_ladder.py` + `tests/unit/test_no_ladder_reintroduction.py`（执行与计划代码禁止 `level ==`/`A3` 分支、禁止 dispatch 关键词表）；`AGENTS.md` 033 段改为"一个循环"（FR-110，宪法 X）
 
 **Phase 12 执行顺序（2026-11-11 由 Lead 定，不再作为用户决策）**：

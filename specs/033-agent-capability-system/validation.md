@@ -758,3 +758,22 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 - `legacy_label` 与 `answer.level` 仍是旧输出（前端/旧记录继续读），**T146 routing@2/前端**与 **T147 parity 重跑**未做；
 - `scripts/dispatch_compare.py` 改为比较 `legacy_label` 与旧 trace（历史对比），不再参与路由；
 - 真实网关未跑（T154 需用户批准 token）；因此仍不得宣称“任何场景都能分析”。
+
+
+---
+
+## T152 / T157（2026-11-12，代码）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 计数 = 实例清单（T152） | `loop/counting.py`：无判据 → 只给候选（`count=None`）；有判据 → 实例清单（`instance_id/t_start/t_end/measurement{value,unit,method,validity}/evidence`）；碎片合并保留 `before/after/log/ordinal_map`；球路方向反转单独计数并声明“不说明是谁击打”；有未看区间时措辞为“窗口内观察到 N 次”，并列出未看区间 | ✅ |
+| 计数工具注册 | `harness/specs.py` `count_instances`（零 token、P2/L1）+ assistant 角色 + `agent_runtime` 装饰与工具表；覆盖率按 `sampled` 记账；`detect_window`/`count_instances` 共用本机 YOLOX；缺权重 → `detector_unavailable`（不编造数量） | ✅ |
+| 计数测试 | `tests/unit/test_count_instances.py` 10 条（候选/非法判据/两人两实例/断档合并/短轨碎片/停留时长/方向反转/未看声明/无检测≠没有/注册） | ✅ |
+| skill 机制（T157） | `agent/skills.py`：`load_skills`/`load_skill` 校验（名字、semver、双语 title/when_to_use、工具必须是已注册工具、steps.tool 必须在 tools 内、report_template 必须存在、SKILL.md 非空）；`match()` 词面匹配；`render_block()` 带 `name@version`、步骤、交付物、正文裁剪声明；`prompt_section()` 先列可用清单、命中才展开（≤2 个）；`catalog()` 暴露坏文件原因 | ✅ |
+| 示例 skill | 仓库根 `skills/sports_count/`：manifest（5 个已注册工具、6 步 SOP、交付物、模板、eval_ref）+ `SKILL.md`（判据/步骤/不许做的事）+ `report_template.md` | ✅ |
+| 接线与边界 | `core.handle_turn` 把命中 skill 挂进 `RunPlan.skills`（不改工具集/分支）；`agent_runtime` 追加系统提示并记录 `scope.context.skills_used`；`/api/agent/status` 返回技能目录；坏目录不阻断对话 | ✅ |
+| 回归 | `tests/unit + tests/contract` exit 0（新增 19 条）；5 个 agent 集成文件 15 passed；指纹重算 `846d5202bb08076e`（change_log 记“能力接入，非路由变化”） | ✅ |
+
+**未做/不得夸大**：只有 1 个示例 skill，没有真实模型下的 skill 效果评测；T154 网球真实网关未跑；
+`count_instances` 的方向反转/轨迹判据来自合成检测单测，**没有人工标注 GT**，不得宣称计数准确率；
+检测器缺权重时只返回 `detector_unavailable`。

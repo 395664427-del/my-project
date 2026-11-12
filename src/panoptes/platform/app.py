@@ -564,6 +564,11 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         lang = _lang(request, p)
         status = app.state.agent_runtime.status(
             probe=True, db=app.state.db, tenant_id=p.tenant_id, user_id=p.user_id)
+        from ..agent import skills as skills_mod
+
+        skill_catalog = skills_mod.catalog(lang=lang)
+        status = {**status, "skills": skill_catalog["skills"],
+                  "skills_errors": skill_catalog["errors"]}
         notes = [
             "对话自由提问优先走 openjiuwen ReActAgent；Opsis 目前只把 P2 三选一裁决接入 "
             "harness，P0–P6 其余阶段仍是确定性规则。",

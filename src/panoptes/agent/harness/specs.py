@@ -341,6 +341,27 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         tier="L1",
         idempotent=True,
     ),
+    "count_instances": ToolSpec(
+        name="count_instances",
+        description=(
+            "Count instances of one detected label in a window with a measurement criterion, and "
+            "return an instance list (not a bare number). criterion: trajectory = continuously "
+            "detected and linked; direction_reversal = ball/trajectory changes direction (each "
+            "reversal counts as a hit); dwell = visible for at least dwell_s. Without a criterion "
+            "it returns candidates only. Args: label, start_s, end_s, criterion, fps, video_id."
+        ),
+        boundary=(
+            "Never returns a bare number: no criterion means candidates only. The detector can "
+            "miss targets and occlusion can split one target into several instances; the count is "
+            "'observed inside this window', not a unique full-video total. Unseen spans are "
+            "declared and must not be treated as absence. Direction reversals say the trajectory "
+            "reversed, not who hit it."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P2",
+        tier="L1",
+        idempotent=True,
+    ),
     "measure_gap_window": ToolSpec(
         name="measure_gap_window",
         description=(
@@ -698,6 +719,7 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "inspect_video_window",
         "probe_scene",
         "detect_window",
+        "count_instances",
         "measure_gap_window",
         "read_frame_text",
     ),

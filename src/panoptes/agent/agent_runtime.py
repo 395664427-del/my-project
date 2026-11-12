@@ -37,7 +37,7 @@ from .assistant import Reply
 from .harness import (ContextBuilder, DbRunLog, HarnessBudget, HarnessRequest,
                       HarnessRuntime, PolicyContext)
 from .harness.specs import ROLE_TOOLS, TOOL_SPECS as TOOL_CATALOG
-from .loop import artifact_tools, media_tools, platform_tools
+from .loop import artifact_tools, counting, media_tools, platform_tools
 
 #: 兼容既有导入：对外仍暴露 `TOOL_SPECS` 的"名称 → 描述"映射；边界/成本/档位
 #: 等完整规格在 `harness.specs.TOOL_SPECS`，由 harness 的统一装配使用。
@@ -132,6 +132,18 @@ def _record(scope: _Scope, name: str, t0: float, payload: dict, *,
         "summary": (summary or _summary(payload, name))[:200],
     })
     return _json(payload)
+
+
+def _local_detector():
+    """本机 YOLOX 检测器；缺权重返回 None（不得把"没权重"说成"没有目标"）。"""
+    from ..smallmodel.detector import YoloXDetector, resolve_model_path
+
+    path = resolve_model_path("var/models/yolox_s.onnx")
+    if not path.is_file():
+        return None
+    detector = YoloXDetector("var/models/yolox_s.onnx", conf_threshold=0.25,
+                             vehicles_only=False)
+    return detector if detector.available else None
 
 
 def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
@@ -570,6 +582,98 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 frames=len(frames))
             return _record(scope, "detect_window", t0, payload,
                            summary=f"{sum(counts.values())} objects")
+
+        @_tag
+        @tool(name="count_instances", description=TOOL_SPECS["count_instances"])
+        def count_instances(label: str = "", start_s: float = 0, end_s: float = 0,
+                            criterion: str = "", fps: float = 2,
+                            video_id: str = "") -> str:
+            t0 = time.time()
+            zh = scope.lang != "en"
+            video = _owned_video(video_id)
+            if video is None:
+                return _record(scope, "count_instances", t0,
+                               _video_missing_payload(zh), ok=False)
+            if not str(label or "").strip():
+                return _record(scope, "count_instances", t0, {
+                    "error": "label_missing",
+                    "hint": ("要计数就先说清数什么（COCO 标签，如 person / sports ball / car）。"
+                             if zh else
+                             "Say what to count first (a COCO label such as person / sports ball / car)."),
+                }, ok=False)
+            path = platform_tools.media_path(scope.settings, video)
+            if path is None:
+                return _record(scope, "count_instances", t0, {
+                    "error": "media_missing",
+                    "hint": ("这条视频的文件不在本机，无法计数。" if zh
+                             else "The media file is not on this host; cannot count."),
+                }, ok=False)
+            detector = _local_detector()
+            if detector is None:
+                return _record(scope, "count_instances", t0, {
+                    "error": "detector_unavailable",
+                    "hint": ("本地检测器不可用（缺权重）；不要编造数量。" if zh
+                             else "The local detector is unavailable (missing weights); "
+                                  "do not invent counts."),
+                }, ok=False)
+            import cv2
+
+            duration = float(video.get("duration_s") or 0.0)
+            start = max(0.0, min(float(start_s or 0.0), max(0.0, duration - 0.1)))
+            end = min(duration, float(end_s or duration)) if duration > 0 else float(end_s or 0.0)
+            if end <= start:
+                end = min(duration, start + 2.0) if duration > 0 else start + 2.0
+            span = max(0.2, end - start)
+            rate = min(8.0, max(0.5, float(fps or 2.0)))
+            n = min(24, max(4, int(round(span * rate))))
+            cap = cv2.VideoCapture(str(path))
+            if not cap.isOpened():
+                return _record(scope, "count_instances", t0, {
+                    "error": "media_unreadable",
+                    "hint": ("视频无法解码。" if zh else "The video cannot be decoded."),
+                }, ok=False)
+            rows: list[dict] = []
+            frames = 0
+            try:
+                for index in range(n):
+                    at = start + span * index / max(1, n - 1)
+                    cap.set(cv2.CAP_PROP_POS_MSEC, at * 1000.0)
+                    ok, frame = cap.read()
+                    if not ok or frame is None:
+                        continue
+                    frames += 1
+                    for det in detector.detect(frame, t_s=at, frame_index=index):
+                        name = str(getattr(det, "label", "") or "")
+                        box = [float(v) for v in (getattr(det, "bbox", None) or ())]
+                        if not name or len(box) != 4:
+                            continue
+                        rows.append({"t": round(at, 3), "label": name, "bbox": box,
+                                     "confidence": float(getattr(det, "confidence", 0) or 0)})
+            finally:
+                cap.release()
+            if frames == 0:
+                return _record(scope, "count_instances", t0, {
+                    "error": "no_frames",
+                    "hint": ("这个窗口没有解出帧；不代表目标不存在。" if zh
+                             else "No frame decoded in this window; that is not evidence of absence."),
+                }, ok=False)
+            cov = _note_tool_coverage(scope, video, tool="count_instances",
+                                      start_s=start, end_s=end, frames=frames, fps=rate)
+            result = counting.count_instances(
+                rows, label=label, criterion=criterion, window=[start, end],
+                unseen=(cov.get("unseen") or []))
+            payload = {"video_id": video.get("id"), "frames": frames,
+                       "fps": round(rate, 2), **result,
+                       "coverage": cov.get("coverage"),
+                       "working_set": {k: cov.get(k) for k in ("coverage", "unseen", "not_fine")}}
+            if not result.get("ok"):
+                payload["hint"] = ("计数没完成；如实说明原因，不要给数字。" if zh
+                                   else "Counting did not complete; state the reason instead "
+                                        "of giving a number.")
+                return _record(scope, "count_instances", t0, payload, ok=False)
+            summary = (f"{result.get('count')} instances" if result.get("count") is not None
+                       else "candidates only")
+            return _record(scope, "count_instances", t0, payload, summary=summary)
 
         @_tag
         @tool(name="measure_gap_window", description=TOOL_SPECS["measure_gap_window"])
@@ -1425,6 +1529,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     if eyes_video is not None and eyes_policy is not None:
         # 本地检测/测量不依赖视觉模型；有视觉档案时才注册"看图"工具。
         tools["detect_window"] = detect_window
+        tools["count_instances"] = count_instances
         tools["measure_gap_window"] = measure_gap_window
         if has_vision:
             tools["inspect_video_window"] = inspect_video_window
@@ -1810,6 +1915,13 @@ class PanoptesAgentRuntime:
                      if eyes_available else None)
         system_prompt = _system_prompt(scope, scope.lang, history,
                                        eyes_available=eyes_available)
+        # T157：场景 skill 只追加"步骤与判据"，不改工具权限/计划分支；按需加载（命中才展开）。
+        from . import skills as skills_mod
+
+        skill_section = skills_mod.prompt_section(text, scope.lang)
+        if skill_section.get("text"):
+            system_prompt += "\n\n" + skill_section["text"]
+        scope.context["skills_used"] = list(skill_section.get("used") or [])
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))

@@ -8,7 +8,7 @@
       "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "c3e9558c1a66a2dc"
+      "handle_turn": "410d874268e01c12"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -45,8 +45,8 @@
       "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "748e157fe476c8c5",
-  "checked_at": "2026-11-12T01:04:57Z",
+  "combined": "846d5202bb08076e",
+  "checked_at": "2026-11-12T01:29:34Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -145,6 +145,19 @@
           "panoptes.agent.intent_rules",
           "panoptes.agent.loop.dispatch"
         ]
+      }
+    },
+    {
+      "at": "2026-11-12",
+      "kind": "capability_attach",
+      "issue": "T157 / skill 注入",
+      "reason_zh": "在 handle_turn 中把命中的场景 skill 挂进 RunPlan.skills（只供提示与审计，不改变工具集/执行分支）。这是一次能力接入而非路由变化；combined 随 core 源码变化重算。",
+      "reason_en": "Attach matched scenario skills to RunPlan.skills inside handle_turn (prompt/audit only; it does not change tools or execution branches). This is capability attachment, not a routing change; combined is recomputed because core source changed.",
+      "before": {
+        "combined": "748e157fe476c8c5"
+      },
+      "after": {
+        "combined": "846d5202bb08076e"
       }
     }
   ]
