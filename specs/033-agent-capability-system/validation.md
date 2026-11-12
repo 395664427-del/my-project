@@ -738,3 +738,23 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 `_make_tools` 冒烟返回 19 个工具（含全部 7 个新工具）；分发指纹 `48239650f38cab5c` 不变。
 **未验证/未做**：真实网关下的工具选择与口语确认（需 T154）；`run_stage` 重阶段在长视频上的墙钟；
 `build_index` 长视频耗时；L2/L3 去档位、T152 计数、T157 skill。
+
+---
+
+## L2 / L3：去档位（2026-11-12，代码）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 分发 = 工具计划（T143/T145） | `loop/dispatch.py` 重写：`RunPlan` 只有 `tools[] / outputs / skills / cost_hint / reasons / requires_confirmation`；`level` 不再存在，`legacy_label` 由计划形状反推（只给旧记录/旧界面）；`LEVELS/_LEVEL_COST/_DEEP_A2_COST/_ops_for` 删除 | ✅ |
+| 词表离开分发（T145） | `DEEP_KEYWORDS/METADATA_TERMS/REPORT_TERMS/EVENT_TERMS/OPEN_PATTERNS` 迁到 NLU 层 `loop/question_facts.py`（新建）；`dispatch.py` AST 检查 0 处词表读取、0 处 `level` 比较（`coverage_level` 属性除外） | ✅ |
+| 执行器只读工具（T144） | `core.handle_turn` 的 5 处执行分支改为 `run_plan.shape` / `run_plan.ops`（answer / clarify / search / observe / multi_loop / pipeline / multi）；`decision.level` 引用 0 处；`_record_route` 按 `cost_hint.calls` 是否 >0 决定 | ✅ |
+| 确认按工具（FR-116 / SC-029） | `requires_confirmation = calls ≥ 20 或 (SPEND_OPS 且 shape ∈ pipeline/multi)`；单测在合成网格上逐条断言该等式 | ✅ |
+| 策略层自证写工具（FR-116） | `ToolSpec.self_gated`：`write+self_gated`（run_pipeline）放行、普通 `write` 仍 `write_not_allowed`；`test_harness_policy.py` 覆盖 | ✅ |
+| 指纹与棘轮 | `dispatch-baseline.json` 重定基线 `748e157fe476c8c5`（change_log 记 L3 重写）；`dispatch` 的 `level` 比较 10→0，core 7→0；词表读取 0；`if` 上限按重写后登记（19→23，工具选择替代了档位选择） | ✅ |
+| 回归 | `tests/unit + tests/contract` exit 0；`tests/integration/test_five_question_loop.py`（单视频 4 类 + 同路 + 多视频 for-each）与 58 条 agent 相关集成通过；`dispatch_fingerprint --check` OK | ✅ |
+
+**边界（不得夸大）**：
+- `answer/clarify/metadata/search/read_report` 仍是既有执行函数，**未**注册成模型可调用的 harness 工具（模型不直接调用它们）；`scan/focus/measure` 等取证原语已有工具卡；
+- `legacy_label` 与 `answer.level` 仍是旧输出（前端/旧记录继续读），**T146 routing@2/前端**与 **T147 parity 重跑**未做；
+- `scripts/dispatch_compare.py` 改为比较 `legacy_label` 与旧 trace（历史对比），不再参与路由；
+- 真实网关未跑（T154 需用户批准 token）；因此仍不得宣称“任何场景都能分析”。

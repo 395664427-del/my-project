@@ -44,7 +44,7 @@ def context_from_trace(trace: dict[str, Any]) -> TurnContext | None:
     video_ids = [str(v) for v in (trace.get("video_ids") or []) if str(v)]
     question = str(trace.get("question") or "")
     explicit = str(payload.get("requested_mode") or "")
-    if explicit in ("auto", ""):
+    if explicit not in ("A0", "A1", "A2", "A3", "A4"):
         explicit = ""
     signals = trace.get("_signals") or {}
     if signals:
@@ -61,7 +61,7 @@ def context_from_trace(trace: dict[str, Any]) -> TurnContext | None:
     return TurnContext(
         question=question,
         video_count=video_count,
-        explicit_mode=explicit,
+        requested=explicit,
         reasoning="auto",
         force_deep=False,
         observe_agent=observe_agent,
@@ -106,19 +106,19 @@ def compare_traces(traces: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         oracle = str((trace.get("payload") or {}).get("routing", {}).get("level") or "")
         plan = dispatch(context)
-        ok = plan.level == oracle
+        ok = plan.legacy_label == oracle
         matched += int(ok)
         row = {
             "tag": trace.get("tag") or "",
             "question": trace.get("question") or "",
             "video_count": context.video_count,
             "oracle_level": oracle,
-            "plan_level": plan.level,
+            "plan_level": plan.legacy_label,
             "match": ok,
             "reasons": plan.reasons,
         }
         if not ok:
-            row["mismatch_category"] = classify_mismatch(plan.level, oracle, context)
+            row["mismatch_category"] = classify_mismatch(plan.legacy_label, oracle, context)
         rows.append(row)
     considered = len(rows)
     return {

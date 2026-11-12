@@ -34,7 +34,7 @@ def test_context_preserves_video_count_and_level() -> None:
     })
     assert context.video_count == 2
     plan = dispatch_mod.dispatch(context)
-    assert plan.level == "A4"
+    assert plan.legacy_label == "A4"
 
 
 def test_compare_counts_match_and_mismatch_category() -> None:

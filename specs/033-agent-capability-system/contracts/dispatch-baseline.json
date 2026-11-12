@@ -3,14 +3,12 @@
   "algo": "ast-normalized-sha256-16",
   "modules": {
     "panoptes.agent.core": {
-      "_EVENT_TERMS": "9172f46c00d106b2",
       "_LOOK_QUESTION_RE": "b8a53c8aaca742cb",
-      "_OPEN_PATTERNS": "8dc887be50f40625",
       "_explicit_seconds": "e3b0c44298fc1c14",
-      "_open_exploration": "8aff4fa392c52659",
+      "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "a16b05a61bd21cd4"
+      "handle_turn": "c3e9558c1a66a2dc"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -37,24 +35,18 @@
       "rule_classify": "5fc4d48c94915dc4"
     },
     "panoptes.agent.loop.dispatch": {
-      "DEEP_KEYWORDS": "a7a8eda55cf712aa",
-      "LEVELS": "4227a4516b67450a",
-      "METADATA_TERMS": "2716d4aec345733d",
-      "REPORT_TERMS": "dc9a88fbb19c5d82",
-      "_DEEP_A2_COST": "ef3eebc633c8cd75",
-      "_EVENT_TERMS": "9172f46c00d106b2",
-      "_LEVEL_COST": "b30c5cb816c28459",
-      "_OPEN_PATTERNS": "8dc887be50f40625",
-      "_normalized_explicit": "5fdc7c804b29111f",
-      "_ops_for": "ea140ebf41789656",
-      "dispatch": "bf62ff0006c77199",
-      "explicit_from_wording": "4174b394fad42535",
-      "is_explicit_report": "e3b0c44298fc1c14",
-      "is_metadata_question": "e3b0c44298fc1c14"
+      "CONFIRM_CALL_THRESHOLD": "8678e7ae143c4c33",
+      "OPS": "3fe829e930b913f9",
+      "SPEND_OPS": "bd86f1166a1d9400",
+      "_observe_ops": "025340edfa4037fd",
+      "_selector_ops": "59183bec3d28bd77",
+      "classify_mismatch": "ba72e4c89fde1bbd",
+      "dispatch": "8a6aac0960a6b279",
+      "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "48239650f38cab5c",
-  "checked_at": "2026-11-11T09:07:43Z",
+  "combined": "748e157fe476c8c5",
+  "checked_at": "2026-11-12T01:04:57Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -125,6 +117,29 @@
       },
       "after": {
         "combined": "48239650f38cab5c",
+        "modules": [
+          "panoptes.agent.core",
+          "panoptes.agent.intent_rules",
+          "panoptes.agent.loop.dispatch"
+        ]
+      }
+    },
+    {
+      "at": "2026-11-12",
+      "kind": "no_ladder_rewrite",
+      "issue": "v3 / T145（L3）",
+      "reason_zh": "删除档位与意图词表：dispatch 不再计算 level，改为产出工具计划（tools/预算/确认/理由）；`METADATA_TERMS/REPORT_TERMS/_EVENT_TERMS/_OPEN_PATTERNS` 迁到 NLU 层 `loop/question_facts.py`，`LEVELS/_LEVEL_COST/_DEEP_A2_COST/_ops_for` 删除。指纹符号改为 dispatch/_observe_ops/_selector_ops/legacy_label_for_shape/classify_mismatch/OPS/SPEND_OPS/CONFIRM_CALL_THRESHOLD；core 删除 _EVENT_TERMS/_OPEN_PATTERNS 两个旧符号。",
+      "reason_en": "Remove ladders and intent word tables: dispatch no longer computes a level; it emits a tool plan (tools/budget/confirmation/reasons). METADATA_TERMS/REPORT_TERMS/_EVENT_TERMS/_OPEN_PATTERNS moved to the NLU layer `loop/question_facts.py`; LEVELS/_LEVEL_COST/_DEEP_A2_COST/_ops_for deleted. Fingerprint symbols now dispatch/_observe_ops/_selector_ops/legacy_label_for_shape/classify_mismatch/OPS/SPEND_OPS/CONFIRM_CALL_THRESHOLD; core drops _EVENT_TERMS/_OPEN_PATTERNS.",
+      "before": {
+        "combined": "48239650f38cab5c",
+        "modules": [
+          "panoptes.agent.core",
+          "panoptes.agent.intent_rules",
+          "panoptes.agent.loop.dispatch"
+        ]
+      },
+      "after": {
+        "combined": "748e157fe476c8c5",
         "modules": [
           "panoptes.agent.core",
           "panoptes.agent.intent_rules",

@@ -153,7 +153,7 @@ def test_single_video_questions_share_one_entry(loop_client, tmp_path, monkeypat
 
     def counting_dispatch(context, projection=None):
         plan = real_dispatch(context, projection)
-        calls.append({"level": plan.level, "ops": list(plan.ops),
+        calls.append({"legacy": plan.legacy_label, "ops": list(plan.ops),
                       "reasons": list(plan.reason_codes)})
         return plan
 
@@ -171,10 +171,11 @@ def test_single_video_questions_share_one_entry(loop_client, tmp_path, monkeypat
 
     # 1）入口：这一轮只经过 dispatch 一次，且 level/理由码由它给出。
     assert len(calls) == 1, "本轮的 level 必须且只能由 dispatch() 决定"
-    assert calls[0]["level"] == "A2"
+    assert calls[0]["legacy"] == "A2"
     assert calls[0]["reasons"][-1] == "video_agent_loop"
     assert routing["dispatch"]["version"] == dispatch_mod.SHADOW_VERSION
-    assert routing["dispatch"]["level"] == "A2"
+    assert routing["dispatch"]["legacy_label"] == "A2"
+    assert set(routing["dispatch"]["tools"]) & {"video.select_frames", "tool.evidence_loop"}
     # 2）执行：四类问题同一个执行标签，不存在「按题型换引擎」。
     assert routing["executed"] == "agent_loop"
     assert result["plan"] is None and result["requires_confirmation"] is False
@@ -189,7 +190,8 @@ def test_single_video_questions_share_one_entry(loop_client, tmp_path, monkeypat
     assert [step["capability_id"] for step in result["run"]["steps"]] == [
         "agent.evidence_loop"]
     EVIDENCE.append({
-        "case": tool, "question": question, "level": routing["dispatch"]["level"],
+        "case": tool, "question": question,
+        "legacy": routing["dispatch"]["legacy_label"],
         "executed": routing["executed"], "ops": calls[0]["ops"],
         "reasons": calls[0]["reasons"], "tools": trace_tools,
         "unseen": answer["unseen"], "watched_frames":
@@ -217,13 +219,13 @@ def test_all_single_video_cases_are_the_same_route(loop_client, tmp_path) -> Non
                             video_ids=[video["id"]], observe_agent=observe_agent)
         plans.append({
             "question": question,
-            "level": result["routing"]["dispatch"]["level"],
+            "legacy": result["routing"]["dispatch"]["legacy_label"],
             "executed": result["routing"]["executed"],
             "reason": result["routing"]["dispatch"]["reason_codes"][-1],
             "engine": result["answer"].get("engine") or "",
         })
 
-    assert {p["level"] for p in plans} == {"A2"}
+    assert {p["legacy"] for p in plans} == {"A2"}
     assert {p["executed"] for p in plans} == {"agent_loop"}
     assert {p["reason"] for p in plans} == {"video_agent_loop"}
     assert len({p["engine"] for p in plans}) == 1, plans
@@ -284,7 +286,7 @@ def test_multi_video_runs_same_loop_per_child(loop_client, tmp_path) -> None:
     assert result["plan"] is None
     assert result["routing"]["executed"] == "a4_for_each"
     # 分发层看到的事实是「两段视频」（A4），执行层仍是同一条循环的 for-each。
-    assert result["routing"]["dispatch"]["level"] == "A4"
+    assert result["routing"]["dispatch"]["legacy_label"] == "A4"
     assert answer["level"] == "A4"
     assert answer["execution_consistency"] == "unified_video_loop"
     assert len(answer["children"]) == 2
@@ -294,7 +296,7 @@ def test_multi_video_runs_same_loop_per_child(loop_client, tmp_path) -> None:
     assert {item["child_video_id"] for item in answer["tool_trace"]} == {
         first["id"], second["id"]}
     EVIDENCE.append({
-        "case": "multi", "dispatch_level": result["routing"]["dispatch"]["level"],
+        "case": "multi", "dispatch_level": result["routing"]["dispatch"]["legacy_label"],
         "executed": result["routing"]["executed"],
         "children": [{"video_id": c["video_id"], "tools": len(c["tool_trace"])}
                      for c in answer["children"]],

@@ -292,9 +292,9 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 > 2026-11-11 用户决定：未来没有 A0–A4，整体一个 agent loop。原 S2/S3/S5 按下表重定义为 L1–L4；
 > 编号不变，**以本节描述为准**（见 `revisions/2026-11-11-v3-one-loop.md`）。
 
-- [ ] T143 [US1] **L1 工具计划契约（行为等价）**：`loop/dispatch.py` 的 `RunPlan` 增 `tools[]`（工具名+参数+理由），`level` 降为 `legacy_label`；`core.py` 执行分支改为按 `tools` 调度（与旧 ops 一一对应，产物不变）；`tests/unit/test_tool_plan_contract.py` + `tests/integration/test_plan_equivalence.py`（FR-115/116）
-- [ ] T144 [US1] **L2 A0/A1/A2 执行体变工具**：`answer/clarify/metadata/search/read_report/scan/focus/measure` 注册为工具卡并走同一执行器；删除 `core.py` 的 A0/A1/A2 分支；`tests/integration/test_five_question_loop.py` 扩到"工具计划不同、路径相同"（FR-001/114）
-- [ ] T145 [US1] **L3 删 dispatch 的意图表/关键词表/level**：删除 `intent == → level` 分支与 `METADATA_TERMS/REPORT_TERMS/DEEP_KEYWORDS/_EVENT_TERMS/_OPEN_PATTERNS`；`requires_confirmation` 改由工具成本/阈值算；`loop/dispatch.py` 加入 `scripts/dispatch_fingerprint.py` 的 `TARGETS`；`tests/unit/test_dispatch_no_intent_routing.py`（FR-002/116，宪法 X）
+- [X] T143 [US1] **L1 工具计划契约（行为等价）**：`loop/dispatch.py` 的 `RunPlan` 增 `tools[]`（工具名+参数+理由），`level` 降为 `legacy_label`；`core.py` 执行分支改为按 `tools` 调度（与旧 ops 一一对应，产物不变）；`tests/unit/test_tool_plan_contract.py` + `tests/integration/test_five_question_loop.py`（FR-115/116）
+- [X] T144 [US1] **L2 A0/A1/A2 执行体变工具**（2026-11-12）：一轮的计划是工具集（answer/clarify/metadata/search/read_report/scan/focus/measure/pipeline/multi），执行分支改为读 `run_plan.shape` / `run_plan.ops`，不再读档位；`tests/integration/test_five_question_loop.py` 断言"工具计划不同、路径相同"（FR-001/114）。**边界（如实）**：`answer/clarify/metadata/search/read_report` 仍是既有执行函数，**未**注册成模型可调用的 harness 工具（模型不直接调用它们）；`scan/focus/measure` 等取证原语已有工具卡
+- [X] T145 [US1] **L3 删 dispatch 的意图表/关键词表/level**（2026-11-12）：删除 `intent == → level` 分支与 `METADATA_TERMS/REPORT_TERMS/DEEP_KEYWORDS/_EVENT_TERMS/_OPEN_PATTERNS`；`requires_confirmation` 改由工具成本/阈值算；`loop/dispatch.py` 加入 `scripts/dispatch_fingerprint.py` 的 `TARGETS`；`tests/unit/test_dispatch_keyword_ratchet.py` + `test_dispatch_branch_growth.py`（FR-002/116，宪法 X）；`level` 比较 core 7→0、dispatch 10→0；`requires_confirmation` 只由调用数阈值 + SPEND_OPS 决定
 - [ ] T146 [US1] **L4 routing@2 与前端**：聊天 payload 输出 `engine/tools/budget/confirmation/reason` + `legacy_label`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"；`tests/contract/test_routing_v2.py`（FR-110/114）
 - [ ] T147 [US1] parity 重跑（v3 口径）：硬门 = 工具计划/确认/计划步骤/结论三态与数量/覆盖秒数/引用数量；软门 = 文本抽样；证据 `docs/upgrade-v2/evidence/parity-2026-11-11-v3.json`（FR-109）
 - [ ] T148 [US1] 文档收口：旧指纹统一引用 `contracts/dispatch-baseline.json`；`AGENTS.md` 033 段与 `validation.md` 计数同步；删除 A0–A4 文案（FR-110）

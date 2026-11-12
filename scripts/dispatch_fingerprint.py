@@ -34,16 +34,16 @@ TARGETS: dict[str, list[str]] = {
     "panoptes.agent.core": [
         "handle_turn", "_should_react_observe", "_open_exploration",
         "_explicit_seconds", "_scene_domain",
-        "_LOOK_QUESTION_RE", "_EVENT_TERMS", "_OPEN_PATTERNS",
+        "_LOOK_QUESTION_RE",
     ],
     "panoptes.agent.intent_rules": ["*"],
     # 2026-11-11 v3（analyze C2）：`loop.dispatch` 是唯一执行循环的计划入口，
     # 必须和 core 一样被冻结；否则“新增能力不改循环”无法判定。
+    # 2026-11-12 v3 / T145：词表与 level 已删除；冻结的是"工具计划选择"本身。
     "panoptes.agent.loop.dispatch": [
-        "dispatch", "_ops_for", "explicit_from_wording",
-        "is_metadata_question", "is_explicit_report", "_normalized_explicit",
-        "LEVELS", "DEEP_KEYWORDS", "METADATA_TERMS", "REPORT_TERMS",
-        "_EVENT_TERMS", "_OPEN_PATTERNS", "_LEVEL_COST", "_DEEP_A2_COST",
+        "dispatch", "_observe_ops", "_selector_ops",
+        "legacy_label_for_shape", "classify_mismatch",
+        "OPS", "SPEND_OPS", "CONFIRM_CALL_THRESHOLD",
     ],
 }
 
@@ -192,7 +192,18 @@ def main(argv: list[str] | None = None) -> int:
     data = fingerprint()
     if args.write:
         BASELINE.parent.mkdir(parents=True, exist_ok=True)
-        BASELINE.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        # 保留人工维护的 change_log / how_to_update：--write 只重算指纹，不该抹掉
+        # 「为什么改」的证据（此前会整文件覆盖，导致每次都要手工补回）。
+        metadata: dict[str, object] = {}
+        if BASELINE.is_file():
+            try:
+                old = json.loads(BASELINE.read_text(encoding="utf-8"))
+            except ValueError:
+                old = {}
+            for key in ("how_to_update", "change_log"):
+                if old.get(key):
+                    metadata[key] = old[key]
+        BASELINE.write_text(json.dumps({**data, **metadata}, ensure_ascii=False, indent=2) + "\n",
                             encoding="utf-8")
         print(f"wrote {BASELINE} combined={data['combined']}")
         return 0

@@ -35,15 +35,11 @@ def test_outputs_and_tools_are_serialised() -> None:
     assert data["skills"] == []
 
 
-def test_runplan_rejects_invalid_level_but_accepts_empty_tools() -> None:
-    plan = RunPlan(level="A2")
-    assert plan.tools == () and plan.outputs == ()
-    try:
-        RunPlan(level="A9")
-    except ValueError:
-        pass
-    else:  # pragma: no cover
-        raise AssertionError("非法 level 必须拒绝")
+def test_runplan_accepts_empty_tools_and_derives_a_legacy_label() -> None:
+    plan = RunPlan()
+    assert plan.tools == () and plan.outputs == () and plan.ops == ()
+    assert plan.legacy_label == "A2"  # 空计划按最保守的旧标签输出
+    assert "level" not in plan.to_dict()
 
 
 def test_projection_does_not_change_outputs_or_tools_identity() -> None:

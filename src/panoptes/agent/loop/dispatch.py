@@ -1,85 +1,92 @@
-"""A0–A4 唯一分发入口（033 T082 / T123 / 设计 §15 S1）：
-`dispatch(TurnContext, Projection) -> RunPlan`。
+"""唯一分发入口（033 T082 / T143–T145）：`dispatch(TurnContext, Projection) -> RunPlan`。
 
-**2026-11-11 已 cutover**：`agent/core.py::handle_turn` 直接调用本模块，不再自己算 level；
-`planning.select_ladder` 与 core 内的开放探索降档已无调用方（T125 删除）。
-本模块是**纯函数**：只读 TurnContext/Projection，不读 DB、不调模型、不写状态；
-新增能力只能加入 TurnContext 的事实输入或 Projection，**不得**在这里加"问题类型 → 路径"分支。
+**v3（2026-11-11）起这里不再有档位**：一轮对话的产物是**工具计划**（`tools[]` +
+预算 + 确认要求 + 理由），不是"A 几"。执行器只读 `plan.tools` / `plan.cost_hint` /
+`plan.requires_confirmation`，不读档位。
 
 三条边界：
 
-1. **输入封闭（DI-2）**：只看 `TurnContext`（问题/视频数/显式档位/推理模式/是否有
-   observe agent）与 `Projection`（可用能力/覆盖/Recipe 是否就绪）；不读 DB、不调模型、
-   不写任何状态。意图仍由既有 L1 规则（`agent.intent.classify(..., allow_model=False)`）
-   给出——影子层重写的是 **intent → level 的路由**，不是 NLU。
-2. **词表单一来源**：deep 关键词、元数据词、报告词在 2026-11-11（T125）后**只在本模块
-   存在一份**；`core` 通过本模块的公开函数读取，不再保留副本（旧设计让两端各持一份、
-   用影子测试暴露漂移；cutover 后 dispatch 是唯一路由，重复副本只会漂移）。
-   事件词/开放问法仍是本模块的副本（它们只参与"开放问题"这一条判断）。
-3. **计划层降档不在本层**：A3/A4 缺 Recipe 时 `planning.plan_for` 会改 A2（执行期
-   capability_gap）。影子层只给 `recipe_available` 提示（reason `recipe_gap_possible`），
-   **不擅自改 level**；该降档属 T083/T086 的计划层等价重构。
+1. **输入封闭（DI-2）**：只看 `TurnContext`（问题事实/视频数/显式选择器/推理模式/
+   是否有 observe agent）与 `Projection`（可用能力/覆盖/Recipe 是否就绪）；不读 DB、
+   不调模型、不写状态。问题事实（意图/元数据/报告/开放问法）来自 NLU 层
+   （`agent.intent` + `loop.question_facts`），本模块不持有词表。
+2. **纯函数**：同一输入两次结果完全一致；不依赖时间/随机/环境。
+3. **计划层降档不在本层**：A3/A4 缺 Recipe 时 `planning.plan_for` 会在计划层给
+   `capability_gap`；本层只给 `recipe_gap_possible` 提示，不改工具集。
 
-`classify_mismatch(plan_level, oracle_level, context)` 给不一致分类（影子测试用），
-分类集合见 `MISMATCH_CATEGORIES`。
+`legacy_label` 只给旧记录/旧界面读（FR-110）：它由工具集反推，是**输出标签**，
+不是输入分支。新代码不得再以它为条件做执行决策。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from .. import intent as intent_mod
 from . import deliverables as deliverables_mod
+from . import question_facts
 
-LEVELS: tuple[str, ...] = ("A0", "A1", "A2", "A3", "A4")
-SHADOW_VERSION = "dispatch.shadow@1"
+SHADOW_VERSION = "dispatch.toolplan@2"
 
-#: 不一致分类（影子测试必须把每条不一致归入其一，不允许"未分类"）。
-MISMATCH_CATEGORIES: tuple[str, ...] = (
-    "explicit_level_priority",
-    "deep_keyword_promotion",
-    "force_deep_priority",
-    "clarify_gate",
-    "metadata_question",
-    "general_question",
-    "report_or_task",
-    "open_exploration_downgrade",
-    "intent_branch",
-    "capability_gap_downgrade",
-    "unclassified",
+#: 计划里出现过的全部 op（工具名）；`RunPlan.tools[].name` 必须落在这个集合里。
+OPS: tuple[str, ...] = (
+    "answer.direct",
+    "answer.clarify",
+    "answer.compose",
+    "video.metadata.read",
+    "video.select_frames",
+    "vlm.frame_qa",
+    "retrieval.search",
+    "report.read",
+    "temporal.index",
+    "tool.evidence_loop",
+    "signal.free.l0",
+    "analysis.deep",
+    "evidence.bind",
+    "report.compose",
+    "timeline.align",
+    "investigation.link",
+    "dossier.compose",
 )
 
-# -- 词表副本（故意独立；见模块文档第 2 条） ---------------------------
-#: 显式深析措辞：`core.handle_turn` 与 `explicit_from_wording` 共用这一份。
-DEEP_KEYWORDS = (
-    "深度分析", "全流程", "完整报告",
-    "deep analysis", "full analysis", "deep-dive",
-)
-#: 只问视频元数据（不需要看画面）的措辞；`agent.planning` 已不再持有副本。
-METADATA_TERMS = (
-    "时长", "多长", "分辨率", "摄像头", "地点", "帧率", "什么时候拍",
-    "duration", "resolution", "camera", "location", "when was",
-)
-#: 明确要"产物/任务"而不是"回答问题"的措辞；`agent.planning` 已不再持有副本。
-REPORT_TERMS = (
-    "报告", "简报", "全流程", "完整报告", "提交分析", "发起分析", "导出",
-    "report", "dossier", "export", "full analysis",
-)
-#: `core._EVENT_TERMS` 的副本（开放问题里"事件词"的那一半）。
-_EVENT_TERMS = (
-    "事故", "碰撞", "追尾", "撞车", "撞人", "相撞", "刮蹭", "剐蹭", "翻车", "侧翻",
-    "摔倒", "倒地", "跌倒", "闯入", "侵入", "横穿", "进入轨道", "上轨道",
-    "打架", "斗殴", "火灾", "冒烟", "起火", "异常", "危险", "违规", "逆行",
-    "抛洒", "遗撒", "遗留物", "拥堵", "滞留", "积水", "塌方",
-    "accident", "collision", "crash", "intrusion", "trespass", "fall", "fight", "fire",
-)
-#: `core._OPEN_PATTERNS` 的副本（开放问法的那一半）。
-_OPEN_PATTERNS = (
-    "有没有", "是否有", "是否发生", "有没有发生", "是否出现", "到底", "检查", "排查",
-    "发生了什么", "什么问题", "什么异常", "有没有人", "有没有车", "有无",
-    "is there", "did anything", "any accident", "check for", "any anomaly",
-)
+#: 会花钱/耗时的工具（确认阈值之外的第二道判据，SC-029）。
+SPEND_OPS: frozenset[str] = frozenset({"analysis.deep", "timeline.align",
+                                       "signal.free.l0", "report.compose", "evidence.bind"})
+
+#: 估算调用数达到这个阈值就要求人工确认（FR-116：按工具成本，不按档位）。
+CONFIRM_CALL_THRESHOLD = 20
+
+#: 旧界面选择器 → 工具集（兼容输入；只映射，不参与执行分支）。
+_SELECTOR_OPS: dict[str, tuple[str, ...]] = {
+    "A0": ("answer.direct",),
+    "A1": ("retrieval.search", "answer.compose"),
+    "A2": ("video.select_frames", "vlm.frame_qa", "answer.compose"),
+    "A3": ("signal.free.l0", "analysis.deep", "evidence.bind", "report.compose"),
+    "A4": ("timeline.align", "retrieval.search", "investigation.link", "dossier.compose"),
+}
+
+#: 计划形状 → 启发式代价（与旧 `_LEVEL_COST` 的口径一致，便于对比旧记录）。
+_SHAPE_COST: dict[str, dict[str, Any]] = {
+    "answer": {"calls": 0, "cost_usd": 0.0, "duration_s": 1.0, "watched_frames": 0},
+    "clarify": {"calls": 0, "cost_usd": 0.0, "duration_s": 1.0, "watched_frames": 0},
+    "search": {"calls": 1, "cost_usd": 0.002, "duration_s": 6.0, "watched_frames": 0},
+    "observe": {"calls": 2, "cost_usd": 0.02, "duration_s": 20.0, "watched_frames": 4},
+    "observe_deep": {"calls": 12, "cost_usd": 0.08, "duration_s": 180.0,
+                     "watched_frames": 45},
+    "loop": {"calls": 4, "cost_usd": 0.03, "duration_s": 120.0, "watched_frames": 24},
+    "multi_loop": {"calls": 8, "cost_usd": 0.03, "duration_s": 180.0,
+                   "watched_frames": 24},
+    "pipeline": {"calls": 40, "cost_usd": 1.0, "duration_s": 600.0, "watched_frames": 0},
+    "multi": {"calls": 80, "cost_usd": 3.0, "duration_s": 900.0, "watched_frames": 0},
+}
+
+#: 旧记录的标签（只用于 `legacy_label` 输出，不得作为执行条件）。
+_LEGACY_BY_SHAPE: dict[str, str] = {
+    "answer": "A0", "clarify": "A0", "search": "A1", "observe": "A2",
+    "observe_deep": "A2", "loop": "A2", "multi_loop": "A4",
+    "pipeline": "A3", "multi": "A4",
+}
 
 
 def _reason(code: str, zh: str, en: str) -> dict[str, str]:
@@ -88,12 +95,13 @@ def _reason(code: str, zh: str, en: str) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class TurnContext:
-    """一轮对话里影响分发的事实（全部由调用方/既有 NLU 归一化后给入）。"""
+    """一轮对话里影响分发的**事实**（由调用方归一化后给入）。"""
 
     question: str = ""
     video_count: int = 0
-    explicit_mode: str = ""
-    reasoning: str = "auto"  # auto|deep（"deep" 时等价于 core 的 context.reasoning=deep）
+    #: 旧界面的显式选择器（"A2"/"A3"/"A4"）：只映射到工具集，不参与执行分支。
+    requested: str = ""
+    reasoning: str = "auto"  # auto|deep
     force_deep: bool = False
     observe_agent: bool = False
     open_exploration: bool = True
@@ -104,16 +112,16 @@ class TurnContext:
     #: 既有意图层给出的题型码（T1..T8）；空/NONE 表示未知，不据此降档。
     question_type: str = ""
     #: 单视频是否进同一条 Video Agent Loop（`should_use_agent_loop` 的纯函数结论）。
-    #: `None` = 调用方没有判定（影子对比/离线脚本），不应用该策略。
     agent_loop_candidate: bool | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "question", str(self.question or "")[:4000])
         object.__setattr__(self, "video_count", max(0, int(self.video_count)))
-        explicit = str(self.explicit_mode or "").strip().upper()
-        if explicit and explicit not in LEVELS:
-            raise ValueError(f"explicit_mode 必须是空或 {LEVELS}，收到 {self.explicit_mode!r}")
-        object.__setattr__(self, "explicit_mode", explicit)
+        requested = str(self.requested or "").strip().upper()
+        if requested and requested not in _SELECTOR_OPS:
+            raise ValueError(
+                f"requested 必须是空或旧选择器之一 {tuple(_SELECTOR_OPS)}，收到 {self.requested!r}")
+        object.__setattr__(self, "requested", requested)
         object.__setattr__(self, "reasoning", str(self.reasoning or "auto").lower())
         object.__setattr__(self, "task_id", str(self.task_id or ""))
         if self.has_index is not None:
@@ -125,7 +133,7 @@ class TurnContext:
 
 @dataclass(frozen=True)
 class Projection:
-    """能力投影（DI-2 的"可用工具目录/素材状态"部分）；不参与 level，只影响 ops/声明。"""
+    """能力投影（DI-2 的"可用工具目录/素材状态"部分）；只影响 ops/声明。"""
 
     capacities: tuple[str, ...] = ()
     coverage_level: str = ""
@@ -139,16 +147,12 @@ class Projection:
 
 @dataclass(frozen=True)
 class RunPlan:
-    """影子层的运行计划（level/ops/cost_hint/reasons），不含执行。"""
+    """一轮的工具计划（不含执行）：tools + 预算 + 确认 + 理由。"""
 
-    level: str
-    ops: tuple[str, ...] = ()
-    #: v3：计划 = 工具计划。L1 阶段工具名与 `ops` 一一对应（name = op id），
-    #: L2 起换成真实工具名；`args`/`why` 供执行器与轨迹使用。
     tools: tuple[Mapping[str, Any], ...] = ()
-    #: v3：用户显式要求的交付物（安全网下限；模型可追加）。见 `loop/deliverables.py`。
+    #: 用户显式要求的交付物（安全网下限；模型可追加）。见 `loop/deliverables.py`。
     outputs: tuple[str, ...] = ()
-    #: v3：本轮启用的场景 skill（暂空，见 T157）。
+    #: 本轮启用的场景 skill（见 T157）。
     skills: tuple[str, ...] = ()
     cost_hint: Mapping[str, Any] = field(default_factory=dict)
     reasons: tuple[Mapping[str, str], ...] = ()
@@ -156,16 +160,25 @@ class RunPlan:
     version: str = SHADOW_VERSION
 
     def __post_init__(self) -> None:
-        level = str(self.level or "").upper()
-        if level not in LEVELS:
-            raise ValueError(f"level 必须是 {LEVELS}，收到 {self.level!r}")
-        object.__setattr__(self, "level", level)
-        object.__setattr__(self, "ops", tuple(str(item) for item in self.ops))
         object.__setattr__(self, "tools", tuple(dict(item) for item in self.tools))
         object.__setattr__(self, "outputs",
                            tuple(dict.fromkeys(str(item) for item in self.outputs)))
         object.__setattr__(self, "skills",
                            tuple(dict.fromkeys(str(item) for item in self.skills)))
+
+    @property
+    def ops(self) -> tuple[str, ...]:
+        """工具名序列（兼容旧调用点；等价于 `tools[].name`）。"""
+        return tuple(str(item.get("name") or "") for item in self.tools)
+
+    @property
+    def shape(self) -> str:
+        return str((self.cost_hint or {}).get("shape") or "")
+
+    @property
+    def legacy_label(self) -> str:
+        """旧标签（A0–A4）：只给旧记录/旧界面读，**不是**执行条件。"""
+        return _LEGACY_BY_SHAPE.get(self.shape, "A2")
 
     @property
     def reason_codes(self) -> tuple[str, ...]:
@@ -174,65 +187,32 @@ class RunPlan:
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
-            "level": self.level,
-            "ops": list(self.ops),
             "tools": [dict(item) for item in self.tools],
+            "ops": list(self.ops),
             "outputs": list(self.outputs),
             "skills": list(self.skills),
             "cost_hint": dict(self.cost_hint),
             "reasons": [dict(item) for item in self.reasons],
             "reason_codes": list(self.reason_codes),
             "requires_confirmation": self.requires_confirmation,
+            "legacy_label": self.legacy_label,
         }
 
 
-# -- 输入归一化（公开：core 也只读这里，不再各持一份词表） ----------------
-
-def explicit_from_wording(question: str, *, video_count: int = 0,
-                          reasoning: str = "auto") -> str:
-    """用户措辞里的显式深析请求 → "A3"；没有就返回空串。
-
-    与 `core.handle_turn` 的历史行为一致：只在"有视频 + 非显式 deep 模式"时生效。
-    """
-    if str(reasoning or "auto").lower() == "deep" or int(video_count or 0) <= 0:
-        return ""
-    low = str(question or "").lower()
-    return "A3" if any(keyword in low for keyword in DEEP_KEYWORDS) else ""
+def _tool(name: str, reason: Mapping[str, str]) -> dict[str, Any]:
+    return {"name": name, "args": {},
+            "why": {"zh": str(reason.get("zh") or ""), "en": str(reason.get("en") or "")}}
 
 
-def is_metadata_question(question: str, targets: Sequence[str] | None = None) -> bool:
-    """问题是否只涉及视频元数据（不需要看画面）。"""
-    text = (" ".join(str(item) for item in (targets or ())) + " " + str(question or "")).lower()
-    return any(term in text for term in METADATA_TERMS)
+def _shape_cost(shape: str) -> dict[str, Any]:
+    cost = dict(_SHAPE_COST.get(shape) or _SHAPE_COST["observe"])
+    cost["shape"] = shape
+    return cost
 
 
-def is_explicit_report(question: str) -> bool:
-    """是否明确要"报告/全流程/导出"这类产物，而不是回答问题。"""
-    return any(term in str(question or "").lower() for term in REPORT_TERMS)
-
-
-def _normalized_explicit(context: TurnContext) -> tuple[str, str]:
-    """显式档位 + 来源：用户给的优先；否则按深析措辞提升到 A3。"""
-    if context.explicit_mode:
-        return context.explicit_mode, "explicit_mode"
-    wording = explicit_from_wording(context.question, video_count=context.video_count,
-                                    reasoning=context.reasoning)
-    if wording:
-        return wording, "deep_keywords"
-    return "", ""
-
-
-def _is_open_question(text: str, *, intent: str, general_question: bool,
-                      metadata_question: bool) -> bool:
-    query = str(text or "").lower()
-    if not query:
-        return False
-    if general_question or metadata_question:
-        return False
-    if not any(term in query for term in _EVENT_TERMS):
-        return False
-    return (any(pattern in query for pattern in _OPEN_PATTERNS)
-            or str(intent or "") == "analyze")
+def legacy_label_for_shape(shape: str) -> str:
+    """计划形状 → 旧标签；只给兼容层用。"""
+    return _LEGACY_BY_SHAPE.get(str(shape), "A2")
 
 
 def _intent_record(context: TurnContext):
@@ -245,240 +225,252 @@ def _intent_record(context: TurnContext):
     )
 
 
-# -- 计划表 ------------------------------------------------------------
-
-_LEVEL_COST: dict[str, dict[str, Any]] = {
-    "A0": {"calls": 0, "cost_usd": 0.0, "duration_s": 1.0, "watched_frames": 0},
-    "A1": {"calls": 1, "cost_usd": 0.002, "duration_s": 6.0, "watched_frames": 0},
-    "A2": {"calls": 2, "cost_usd": 0.02, "duration_s": 20.0, "watched_frames": 4},
-    "A3": {"calls": 40, "cost_usd": 1.0, "duration_s": 600.0, "watched_frames": 0},
-    "A4": {"calls": 80, "cost_usd": 3.0, "duration_s": 900.0, "watched_frames": 0},
-}
-
-_DEEP_A2_COST = {"calls": 12, "cost_usd": 0.08, "duration_s": 180.0, "watched_frames": 45}
+def _observe_ops(*, deep: bool, general: bool, metadata: bool) -> tuple[str, ...]:
+    if general:
+        return ("answer.direct",)
+    if metadata:
+        return ("video.metadata.read", "answer.direct")
+    if deep:
+        return ("temporal.index", "tool.evidence_loop", "answer.compose")
+    return ("video.select_frames", "vlm.frame_qa", "answer.compose")
 
 
-def _ops_for(level: str, *, metadata: bool, deep: bool,
-             coverage: str) -> tuple[str, ...]:
-    if level == "A0":
-        return ("video.metadata.read", "answer.direct") if metadata else ("answer.direct",)
-    if level == "A1":
-        return ("retrieval.search", "answer.compose")
-    if level == "A2":
-        if deep:
-            return ("temporal.index", "tool.evidence_loop", "answer.compose")
-        return ("video.select_frames", "vlm.frame_qa", "answer.compose")
-    if level == "A3":
-        ops = ["retrieval.search"] if coverage in ("indexed", "sampled") else []
-        return tuple(ops + ["signal.free.l0", "analysis.deep",
-                            "evidence.bind", "report.compose"])
-    return ("timeline.align", "retrieval.search", "investigation.link", "dossier.compose")
+def _selector_ops(selector: str, *, deep: bool, general: bool, metadata: bool,
+                  task_id: str) -> tuple[str, ...]:
+    """旧选择器 → 工具集。选择器只是"用户想要哪种工具组合"的快捷方式。"""
+    if selector == "A0":
+        return _observe_ops(deep=False, general=general, metadata=metadata)
+    if selector == "A1":
+        return ("report.read", "answer.compose") if task_id else _SELECTOR_OPS["A1"]
+    if selector == "A2":
+        return _observe_ops(deep=deep, general=False, metadata=metadata)
+    return _SELECTOR_OPS[selector]
 
-
-# -- 影子分发 ----------------------------------------------------------
 
 def dispatch(context: TurnContext, projection: Projection | None = None) -> RunPlan:
-    """影子分发：只读、确定性、无副作用。返回 `RunPlan`（不是回答、不执行任何 op）。"""
+    """一轮的工具计划：只读、确定性、无副作用。"""
     projection = projection or Projection()
     record = _intent_record(context)
     intent = str(record.intent or "")
-    general = bool(record.slots.general_question)
-    metadata = is_metadata_question(str(record.slots.query or context.question),
-                                    list(record.slots.targets or ()))
-    report = is_explicit_report(str(record.slots.query or context.question))
-    deep = bool(record.slots.deep_reasoning)
+    slots = record.slots
+    query = str(slots.query or context.question)
+    general = bool(slots.general_question)
+    metadata = question_facts.asks_metadata(query, list(slots.targets or ()))
+    report = question_facts.requests_report(query)
+    deep = bool(slots.deep_reasoning)
     need_clarification = bool(record.need_clarification)
-    scope = str(record.slots.scope or "")
-    task_id = str(record.slots.task_id or "")
+    scope = str(slots.scope or "")
+    task_id = str(slots.task_id or context.task_id or "")
     video_count = context.video_count
-    open_question = _is_open_question(
-        context.question, intent=intent, general_question=general,
-        metadata_question=metadata)
-    explicit, explicit_source = _normalized_explicit(context)
+    open_question = question_facts.asks_open_question(
+        context.question, intent=intent, general_question=general, metadata_question=metadata)
     force_deep = bool(context.force_deep or context.reasoning == "deep")
     reasons: list[dict[str, str]] = []
 
     def substantive() -> bool:
-        query = str(record.slots.query or "").strip()
-        return (video_count >= 1 and len(query) >= 8
+        return (video_count >= 1 and len(query.strip()) >= 8
                 and not general and not metadata)
 
-    # 顺序沿用已删除的旧路由（`planning.select_ladder`，T125）；每个分支只改 level 一次。
-    early = False  # 旧路由的早返回分支语义：跳过末尾的显式档位覆盖
+    shape = "observe"
+    ops: tuple[str, ...] = ()
+    early = False  # 早返回分支：跳过末尾的显式选择器覆盖
+
     if intent == "unsupported":
-        level = "A0"
-        early = True
+        ops, shape, early = ("answer.direct",), "answer", True
         reasons.append(_reason(
             "unsupported", "请求超出平台能力范围（先说明边界）",
             "the request is outside the platform's capability boundary"))
     elif (force_deep and video_count == 1 and intent in ("observe", "analyze", "clarify")
           and not general and not metadata and not report):
-        level = "A2"
-        early = True
+        ops, shape, early = ("temporal.index", "tool.evidence_loop", "answer.compose"), \
+            "observe_deep", True
         reasons.append(_reason(
             "force_deep", "用户显式选择深推理：分层时间索引 + 有界取证（仍不做事件定性）",
             "deep reasoning explicitly selected: temporal index plus a bounded evidence loop "
             "(still not an event determination)"))
     elif (intent == "clarify" or need_clarification) and not substantive():
-        level = "A0"
-        early = True
+        ops, shape, early = ("answer.clarify",), "clarify", True
         reasons.append(_reason(
             "clarify", "信息不足，先澄清（未查看视频）",
             "insufficient information; clarify first (no frames viewed)"))
     elif intent == "search":
-        level = "A1"
+        ops, shape = ("retrieval.search", "answer.compose"), "search"
         reasons.append(_reason(
             "search", "检索已有视频与产物，不启动深析",
             "retrieve existing videos/artifacts without deep analysis"))
     elif intent == "observe":
         if general or scope == "none":
-            level = "A0"
+            ops, shape = ("answer.direct",), "answer"
             reasons.append(_reason(
                 "general_question", "未查看视频，基于平台能力/元数据回答",
                 "answer from platform capability/metadata without viewing video"))
         elif metadata:
-            level = "A0"
+            ops, shape = ("video.metadata.read", "answer.direct"), "answer"
             reasons.append(_reason(
                 "metadata", "只读取视频元数据，未查看画面",
                 "read video metadata only; no frames viewed"))
         elif deep and video_count == 1:
-            level = "A2"
+            ops, shape = ("temporal.index", "tool.evidence_loop", "answer.compose"), \
+                "observe_deep"
             reasons.append(_reason(
                 "deep_reasoning_observe", "深推理：分层索引 + 有界取证；仍是观察档",
                 "deep reasoning: temporal index plus a bounded evidence loop; still observation"))
         else:
-            level = "A2"
+            ops, shape = ("video.select_frames", "vlm.frame_qa", "answer.compose"), "observe"
             reasons.append(_reason(
                 "observe", "只看指定帧/短片段，不做事件定性",
                 "inspect specified frames/short clips only; no event determination"))
     elif intent == "compare":
-        level = "A4"
+        ops, shape = ("timeline.align", "retrieval.search", "investigation.link",
+                      "dossier.compose"), "multi"
         reasons.append(_reason(
             "compare", "多视频/多摄像头调查需要统一时间线",
             "multi-video/multi-camera investigation needs a unified timeline"))
     elif intent == "act":
-        level = "A3"
+        ops, shape = ("signal.free.l0", "analysis.deep", "evidence.bind", "report.compose"), \
+            "pipeline"
         reasons.append(_reason(
             "act", "写操作提案，需用户确认后执行",
             "propose a write action; execute only after confirmation"))
     elif intent == "report" and task_id:
-        level = "A1"
+        ops, shape = ("report.read", "answer.compose"), "search"
         reasons.append(_reason(
             "report_existing", "读取已有报告与证据，不重新分析",
             "read the existing report/evidence without re-analysis"))
     else:
-        level = "A3"
+        ops, shape = ("signal.free.l0", "analysis.deep", "evidence.bind", "report.compose"), \
+            "pipeline"
         reasons.append(_reason(
             "analyze", "事件级判断需要 L0 + 测量 + 证据链",
             "event-level determination requires L0 + measurement + evidence chain"))
 
-    if not early and explicit and explicit != level:
-        level = explicit
-        reasons.append(_reason(
-            f"explicit_{explicit.lower()}",
-            f"用户显式选择 {explicit} 档（覆盖自动判档）",
-            f"user explicitly selected level {explicit} (overrides auto decision)"))
+    # 旧选择器（兼容输入）：用户想指定工具组合时覆盖自动选择。A3/A4 显式请求优先于
+    # 开放问题降档（宪法 IX：显式请求不能被自动规则吃掉）。
+    selector = context.requested
+    if not early and selector:
+        override = _selector_ops(selector, deep=deep, general=general,
+                                 metadata=metadata, task_id=task_id)
+        if override != ops:
+            ops = override
+            shape = {"A0": "answer", "A1": "search", "A2": "observe_deep" if deep else "observe",
+                     "A3": "pipeline", "A4": "multi"}[selector]
+            reasons.append(_reason(
+                "explicit_selector",
+                f"用户显式选择旧选择器 {selector}（只映射到工具集，不参与执行分支）",
+                f"user selected legacy selector {selector} (mapped to tools only)"))
 
-    # 028：开放问题可把 A3/A4 降为 A2；显式更深请求优先（宪法 IX）。
-    if (context.observe_agent and level in ("A3", "A4")
-            and explicit not in ("A3", "A4")
+    # 028：开放问题可把管线/多视频计划降为一次有界取证（仍如实说明只看了一部分）。
+    if (context.observe_agent and shape in ("pipeline", "multi")
+            and selector not in ("A3", "A4")
             and video_count == 1 and not report and context.open_exploration
             and open_question):
-        level = "A2"
+        ops = _observe_ops(deep=deep, general=False, metadata=False)
+        shape = "observe_deep" if deep else "observe"
         reasons.append(_reason(
             "open_exploration", "开放问题：先粗看再精看；回答只作观察",
             "open question: scan then look closer; the answer stays observational"))
 
-    # T-20261110-02 / T123：单视频默认进同一条 Video Agent Loop → A2 是"观察档"标签。
-    # 多视频不在此列（外层 for-each 仍走 A4 计划），无视频/纯检索早已在上游分流。
-    if (context.agent_loop_candidate is True and context.video_count == 1
-            and level not in ("A0", "A1")):
-        level = "A2"
+    # T-20261110-02：有视频就进同一条 Video Agent Loop（粗看→定位→精看）；
+    # 多视频时它是同一条循环的 for-each（A4 口径），不是第二套引擎。
+    # 旧 core 的等价时序：有视频进同一条循环时，**覆盖**澄清早返回（T-20261110-02
+    # 修的就是"缺 targets 槽就弹回追问"）。所以这条不受 `early` 限制。
+    if context.agent_loop_candidate is True:
+        ops = _observe_ops(deep=deep, general=False, metadata=metadata)
+        shape = "multi_loop" if video_count > 1 else "loop"
         reasons.append(_reason(
             "video_agent_loop",
             "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
             "video attached: the same Video Agent Loop (coarse → locate → fine), "
             "not an engine switch by question type"))
 
-    # core 的澄清闸门：旧路由判档之后仍可能把非 A2 的"缺信息"回答压回 A0
-    # （与 handle_turn 的 `_query_substantive` 条件一致：有视频且问题 ≥8 字才放行）。
-    query_text = str(record.slots.query or "").strip()
-    substantive_core = video_count >= 1 and len(query_text) >= 8
-    if ((need_clarification or intent == "clarify") and level != "A2"
-            and not substantive_core and not general):
-        if level != "A0":
-            level = "A0"
+    # core 的澄清闸门：缺关键信息、问题又不成句时先追问（与旧条件一致）。
+    substantive_core = video_count >= 1 and len(query.strip()) >= 8
+    if ((need_clarification or intent == "clarify") and shape != "observe"
+            and not substantive_core and not general
+            and shape not in ("loop", "multi_loop")):
+        if shape != "answer":
+            ops, shape = ("answer.clarify",), "clarify"
             reasons.append(_reason(
-                "clarify_gate", "core 澄清闸门：缺关键信息，先追问（未查看视频）",
-                "core clarification gate: a key slot is missing; ask first (no frames viewed)"))
+                "clarify_gate", "缺关键信息，先追问（未查看视频）",
+                "a key slot is missing; ask first (no frames viewed)"))
 
-    # 投影只影响 ops/声明，不改 level（计划层降档属 T083/T086）。
-    if level in ("A3", "A4") and not projection.recipe_available:
+    # 投影只影响工具集/声明：有索引就先把检索放进计划，没有就不声称先检索。
+    if shape in ("pipeline", "multi"):
+        indexed = projection.coverage_level in ("indexed", "sampled")
+        has = "retrieval.search" in ops
+        if indexed and not has:
+            ops = ("retrieval.search", *ops)
+        elif not indexed and has:
+            ops = tuple(op for op in ops if op != "retrieval.search")
+            reasons.append(_reason(
+                "index_missing", "没有可用索引：本轮不声称先检索",
+                "no usable index: the plan does not claim retrieval first"))
+    if shape in ("pipeline", "multi") and not projection.recipe_available:
         reasons.append(_reason(
             "recipe_gap_possible",
-            "投影显示 Recipe 未就绪：计划层可能按 capability_gap 改 A2（影子层不改 level）",
-            "projection says the recipe is not ready: the plan layer may downgrade to A2 "
-            "via capability_gap (the shadow layer does not change the level)"))
-    if level in ("A2", "A3", "A4") and projection.capacities \
-            and "vision" not in projection.capacities:
+            "投影显示 Recipe 未就绪：计划层可能按 capability_gap 降为单轮观察（本层不改工具集）",
+            "projection says the recipe is not ready: the plan layer may fall back to a single "
+            "observation pass via capability_gap (this layer does not change the tools)"))
+    if shape in ("observe", "observe_deep", "loop", "multi_loop", "pipeline", "multi") \
+            and projection.capacities and "vision" not in projection.capacities:
         reasons.append(_reason(
             "vision_missing", "视觉能力不可用：画面观察将标未完成",
             "vision is unavailable: frame observation will be marked incomplete"))
 
-    # 深推理预算只属于「单视频 + 深推理」：多视频走 A4 外层 for-each，不用这份估值。
-    # 2026-11-11 T125 对齐 cutover 前的 `select_ladder`：
-    #   ① 用户显式点「深度推理」（force_deep）但问题里没有深析词 → 也按深推理估；
-    #   ② 多视频的 observe 即便被意图层标了 deep，也只是普通 A2 抽样（2 次/4 帧）。
-    deep_budget = force_deep or (deep and context.video_count == 1)
-    cost = dict(_DEEP_A2_COST if (level == "A2" and deep_budget)
-                else _LEVEL_COST[level])
-    cost["level"] = level
-    ops = _ops_for(level, metadata=metadata, deep=deep,
-                   coverage=projection.coverage_level)
-    first_reason = dict(reasons[0]) if reasons else {"zh": "", "en": ""}
-    tools = tuple(
-        {"name": op, "args": {},
-         "why": {"zh": str(first_reason.get("zh") or ""),
-                 "en": str(first_reason.get("en") or "")}}
-        for op in ops)
-    plan = RunPlan(
-        level=level,
-        ops=ops,
+    # T086：没有分段索引 + "某实体何时出现"（T2）时，先用单轮观察，不硬做管线。
+    if (shape in ("pipeline", "multi") and context.has_index is False
+            and context.question_type == "T2" and video_count == 1):
+        ops = _observe_ops(deep=deep, general=False, metadata=False)
+        shape = "observe_deep" if deep else "observe"
+        reasons.append(_reason(
+            "capability_gap_downgrade",
+            "该视频还没有分段索引：本轮降为单轮抽帧观察",
+            "no segment index for this video: downgraded to a single observation pass"))
+
+    cost = _shape_cost(shape)
+    requires_confirmation = (cost["calls"] >= CONFIRM_CALL_THRESHOLD
+                             or bool(set(ops) & SPEND_OPS and cost["calls"] >= 1
+                                     and shape in ("pipeline", "multi")))
+    tools = tuple(_tool(op, dict(reasons[0]) if reasons else {}) for op in ops)
+    return RunPlan(
         tools=tools,
         outputs=deliverables_mod.requested(context.question),
         cost_hint=cost,
         reasons=tuple(reasons),
-        requires_confirmation=level in ("A3", "A4"),
+        requires_confirmation=requires_confirmation,
     )
-    # T086（真实对话）：没有分段索引 + 题型是"某实体第一次/何时出现"（T2）时，
-    # 既有运行时是"先单轮抽帧观察"（A2, index_missing），而不是硬做 A3 深推理。
-    # 这是计划层降档的影子表达；has_index=None（未查询）时不猜、不降档。
-    if (plan.level in ("A3", "A4") and context.has_index is False
-            and context.question_type == "T2" and context.video_count == 1):
-        plan = replace(
-            plan, level="A2", requires_confirmation=False,
-            reasons=(*plan.reasons, _reason(
-                "capability_gap_downgrade",
-                "该视频还没有分段索引：本轮降为单轮抽帧观察（A2）",
-                "no segment index for this video: downgraded to a single observation pass (A2)")))
-    return plan
 
 
-def classify_mismatch(plan_level: str, oracle_level: str, context: TurnContext) -> str:
-    """影子对比的不一致分类；一致时返回空串。分类必须落进 `MISMATCH_CATEGORIES`。"""
-    plan = str(plan_level or "").upper()
-    oracle = str(oracle_level or "").upper()
+#: 不一致分类（旧影子对比脚本用；集合必须覆盖所有取值）。
+MISMATCH_CATEGORIES: tuple[str, ...] = (
+    "explicit_selector_priority",
+    "deep_priority",
+    "clarify_gate",
+    "metadata_question",
+    "general_question",
+    "report_or_task",
+    "open_exploration_downgrade",
+    "intent_branch",
+    "capability_gap_downgrade",
+    "unclassified",
+)
+
+
+def classify_mismatch(plan_label: str, oracle_label: str, context: TurnContext) -> str:
+    """旧记录对比：把两个**标签**的差异归入类别；一致返回空串。
+
+    新代码不用它做路由；它只服务于 `scripts/dispatch_compare.py` 的历史对比。
+    """
+    plan = str(plan_label or "").upper()
+    oracle = str(oracle_label or "").upper()
     if plan == oracle:
         return ""
-    explicit, _ = _normalized_explicit(context)
-    if explicit and ((plan == explicit) or (oracle == explicit)):
-        return "explicit_level_priority"
+    if context.requested and (plan == context.requested or oracle == context.requested):
+        return "explicit_selector_priority"
     if context.reasoning == "deep" or context.force_deep:
-        return "force_deep_priority"
+        return "deep_priority"
     if {plan, oracle} == {"A2", "A3"} and context.observe_agent:
         return "open_exploration_downgrade"
-    if {plan, oracle} == {"A2", "A3"} and context.explicit_mode == "A3":
-        return "capability_gap_downgrade"
     if (plan in ("A3", "A4") and oracle == "A2"
             and context.has_index is False and context.question_type == "T2"):
         return "capability_gap_downgrade"
@@ -490,18 +482,15 @@ def classify_mismatch(plan_level: str, oracle_level: str, context: TurnContext) 
 
 
 __all__ = [
-    "LEVELS",
+    "CONFIRM_CALL_THRESHOLD",
     "MISMATCH_CATEGORIES",
-    "SHADOW_VERSION",
+    "OPS",
     "Projection",
     "RunPlan",
+    "SHADOW_VERSION",
+    "SPEND_OPS",
     "TurnContext",
-    "DEEP_KEYWORDS",
-    "METADATA_TERMS",
-    "REPORT_TERMS",
     "classify_mismatch",
     "dispatch",
-    "explicit_from_wording",
-    "is_explicit_report",
-    "is_metadata_question",
+    "legacy_label_for_shape",
 ]

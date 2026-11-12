@@ -1,73 +1,74 @@
-"""v3 / analyze C2：`loop.dispatch` 的意图分支与关键词表**只减不增**。
+"""T145 / L3：`loop.dispatch` **不得**再持有档位或意图词表。
 
-为什么需要这一条：指纹只能证明"源码变了"，不能告诉评审"变的是不是又一条
-`intent == ...` 或一张新词表"。L3（T145）要求把这两类都降到 0；在完成前，
-本测试把当前数量**钉死**，任何新增都会失败，并给出"应该做成工具/知识"的提示。
+这条测试是"删干净"的证据，不是数量棘轮：
+
+1. dispatch 里没有 `LEVELS` / `_LEVEL_COST` / `_DEEP_A2_COST` / `_ops_for`；
+2. dispatch 不直接读取任何意图词表（`DEEP_KEYWORDS/METADATA_TERMS/REPORT_TERMS/
+   EVENT_TERMS/OPEN_PATTERNS`）；词表唯一位置是 NLU 层 `loop/question_facts.py`；
+3. dispatch 的 `Compare` 里不出现 `level` 变量（`coverage_level` 属性除外）；
+4. 分发入口仍在指纹冻结范围内。
 """
 
 from __future__ import annotations
 
 import ast
+import importlib.util
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 DISPATCH = REPO / "src" / "panoptes" / "agent" / "loop" / "dispatch.py"
-
-#: 2026-11-11 v3 冻结值（L3 必须降到 0；只允许变小）。
-MAX_INTENT_BRANCHES = 9  # 8 处 `intent ==` + 1 处 `intent in (...)`
-MAX_WORD_TABLE_USES = 5
+FACTS = REPO / "src" / "panoptes" / "agent" / "loop" / "question_facts.py"
 
 WORD_TABLES = {
     "DEEP_KEYWORDS", "METADATA_TERMS", "REPORT_TERMS",
-    "_EVENT_TERMS", "_OPEN_PATTERNS",
+    "EVENT_TERMS", "_EVENT_TERMS", "OPEN_PATTERNS", "_OPEN_PATTERNS",
 }
+LEGACY_CONSTANTS = {"LEVELS", "_LEVEL_COST", "_DEEP_A2_COST"}
 
 
 def _tree() -> ast.Module:
     return ast.parse(DISPATCH.read_text(encoding="utf-8"))
 
 
-def _intent_branches(tree: ast.Module) -> list[int]:
-    """`intent == "..."` / `intent != "..."` 形式的等值判断链（含 elif）。"""
-    lines: list[int] = []
-    for node in ast.walk(tree):
+def test_no_legacy_level_constants_in_dispatch() -> None:
+    defined = {node.name for node in _tree().body
+               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    defined |= {target.id for node in _tree().body if isinstance(node, ast.Assign)
+                for target in node.targets if isinstance(target, ast.Name)}
+    assert not (defined & LEGACY_CONSTANTS), defined & LEGACY_CONSTANTS
+    names = {node.id for node in ast.walk(_tree()) if isinstance(node, ast.Name)}
+    assert "LEVELS" not in names
+
+
+def test_dispatch_does_not_read_intent_word_tables() -> None:
+    used: list[str] = []
+    for node in ast.walk(_tree()):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) \
+                and node.id in WORD_TABLES:
+            used.append(f"{node.id}@{getattr(node, 'lineno', 0)}")
+    assert used == [], f"dispatch 仍在读词表：{used}；词表只允许在 loop/question_facts.py"
+
+
+def test_word_tables_live_in_the_nlu_layer() -> None:
+    source = FACTS.read_text(encoding="utf-8")
+    for name in ("DEEP_KEYWORDS", "METADATA_TERMS", "REPORT_TERMS",
+                 "EVENT_TERMS", "OPEN_PATTERNS"):
+        assert f"{name} = (" in source, name
+
+
+def test_no_level_comparisons_in_dispatch() -> None:
+    bad: list[int] = []
+    for node in ast.walk(_tree()):
         if not isinstance(node, ast.Compare):
             continue
-        left = node.left
-        if isinstance(left, ast.Name) and left.id == "intent":
-            lines.append(getattr(node, "lineno", 0))
-    return sorted(lines)
-
-
-def _word_table_uses(tree: ast.Module) -> list[str]:
-    """直接读取词表常量（DEEP_KEYWORDS / METADATA_TERMS / ...）的位置。"""
-    used: list[str] = []
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-                and node.id in WORD_TABLES):
-            used.append(f"{node.id}@{getattr(node, 'lineno', 0)}")
-    return sorted(set(used))
-
-
-def test_intent_branches_do_not_grow() -> None:
-    found = _intent_branches(_tree())
-    assert len(found) <= MAX_INTENT_BRANCHES, (
-        f"dispatch.py 的 intent== 分支从 {MAX_INTENT_BRANCHES} 涨到 {len(found)}"
-        f"（行 {found}）。v3 的 L3 要求降到 0：新增能力应做成工具/知识，"
-        "不得按意图选择路径。")
-
-
-def test_word_table_uses_do_not_grow() -> None:
-    used = _word_table_uses(_tree())
-    assert len(used) <= MAX_WORD_TABLE_USES, (
-        f"dispatch.py 直接读取关键词表的次数从 {MAX_WORD_TABLE_USES} 涨到 {len(used)}"
-        f"（{used}）。关键词只允许出现在工具描述、场景知识与提示中。")
+        dump = ast.dump(node)
+        if "id='level'" in dump or "attr='level'" in dump:
+            bad.append(getattr(node, "lineno", 0))
+    assert bad == [], f"dispatch 仍按 level 比较：{bad}"
 
 
 def test_dispatch_is_in_the_fingerprint_scope() -> None:
     """入口必须被冻结：否则这里删完，明天还能被加回来。"""
-    import importlib.util
-
     spec = importlib.util.spec_from_file_location(
         "fingerprint_scope", REPO / "scripts" / "dispatch_fingerprint.py")
     module = importlib.util.module_from_spec(spec)
@@ -75,3 +76,5 @@ def test_dispatch_is_in_the_fingerprint_scope() -> None:
     spec.loader.exec_module(module)
     assert "panoptes.agent.loop.dispatch" in module.TARGETS
     assert "dispatch" in module.TARGETS["panoptes.agent.loop.dispatch"]
+    # NLU 词表不属于分发面：加词不该改路由代码。
+    assert "panoptes.agent.loop.question_facts" not in module.TARGETS

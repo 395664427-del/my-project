@@ -36,6 +36,7 @@ from . import (composer, intent as intent_mod, memory, planning, query_time,
                routing, run_record, search_tools)
 from .loop import deliverables as deliverables_mod
 from .loop import dispatch as dispatch_mod
+from .loop import question_facts
 from .loop import runtime as agent_loop_runtime
 from .intent_rules import product_ui_question
 from .harness.budget import BudgetExceeded, HarnessBudget
@@ -633,66 +634,25 @@ def _explicit_seconds(text: str) -> list[float]:
     return query_time.explicit_seconds(text)
 
 
-_EVENT_TERMS = (
-    "事故", "碰撞", "追尾", "撞车", "撞人", "相撞", "刮蹭", "剐蹭", "翻车", "侧翻",
-    "摔倒", "倒地", "跌倒", "闯入", "侵入", "横穿", "进入轨道", "上轨道",
-    "打架", "斗殴", "火灾", "冒烟", "起火", "异常", "危险", "违规", "逆行",
-    "抛洒", "遗撒", "遗留物", "拥堵", "滞留", "积水", "塌方",
-    "accident", "collision", "crash", "intrusion", "trespass", "fall", "fight", "fire",
-)
-_OPEN_PATTERNS = (
-    "有没有", "是否有", "是否发生", "有没有发生", "是否出现", "到底", "检查", "排查",
-    "发生了什么", "什么问题", "什么异常", "有没有人", "有没有车", "有无",
-    "is there", "did anything", "any accident", "check for", "any anomaly",
-)
-
-
 def is_metadata_question(intent) -> bool:
-    """元数据问题判定：词表唯一来源是 `loop.dispatch`（T125 删除 core/planning 副本）。"""
-    return dispatch_mod.is_metadata_question(
+    """元数据问题判定：词表在 NLU 层（`loop.question_facts`），分发不持有词表。"""
+    return question_facts.asks_metadata(
         str(getattr(intent.slots, "query", "") or ""),
         list(getattr(intent.slots, "targets", ()) or ()))
 
 
 def is_explicit_report(intent) -> bool:
-    """显式报告/全流程措辞：词表唯一来源是 `loop.dispatch`（T125）。"""
-    return dispatch_mod.is_explicit_report(
+    """显式报告/全流程措辞：词表在 NLU 层（`loop.question_facts`）。"""
+    return question_facts.requests_report(
         str(getattr(intent.slots, "query", "") or ""))
 
 
 def _open_exploration(text: str, intent) -> bool:
     """开放问题（"到底有没有事故"）需要 agent 自己粗看→精看，而不是等用户给秒数。"""
-    q = str(text or "").lower()
-    if not q:
-        return False
-    if getattr(intent.slots, "general_question", False) or is_metadata_question(intent):
-        return False
-    if not any(term in q for term in _EVENT_TERMS):
-        return False
-    return (any(p in q for p in _OPEN_PATTERNS)
-            or str(getattr(intent, "intent", "") or "") == "analyze")
-
-
-def _should_downgrade_open_exploration(
-        text: str, intent, *, decision_level: str, requested_ladder: str = "",
-        settings=None) -> bool:
-    """开放问题是否允许把 A3/A4 降成 A2（028 + 宪法 IX 的优先级）。
-
-    显式更深请求**优先于**自动降档：用户点了 A3/A4，或说了「深度分析/全流程/完整报告」，
-    就不能被"开放问题"这条自动规则吃掉。`dispatch` 本来就尊重显式档位，
-    028 的降档分支此前绕过了它（2026-11-02 分析记为 G6）。
-    """
-    if str(decision_level or "").upper() not in ("A3", "A4"):
-        return False
-    if str(requested_ladder or "").strip().upper() in ("A3", "A4"):
-        return False
-    if len(getattr(intent.slots, "video_ids", None) or []) != 1:
-        return False
-    if is_explicit_report(intent):
-        return False
-    if not bool(getattr(settings, "agent_open_exploration", True)):
-        return False
-    return _open_exploration(text, intent)
+    return question_facts.asks_open_question(
+        text, intent=str(getattr(intent, "intent", "") or ""),
+        general_question=bool(getattr(intent.slots, "general_question", False)),
+        metadata_question=is_metadata_question(intent))
 
 
 def _should_react_observe(text: str, intent, *, vision_ok: bool,
@@ -1093,10 +1053,10 @@ def _wants_event_level(text: str, intent) -> bool:
         return True
     q = str(text or "").lower()
     return (str(getattr(intent, "intent", "") or "") == "analyze"
-            and any(term in q for term in _EVENT_TERMS))
+            and question_facts.mentions_event(q))
 
 
-def _escalation_hint(intent, *, text: str, level: str, video_count: int,
+def _escalation_hint(intent, *, text: str, observation_only: bool, video_count: int,
                      task: dict | None) -> dict | None:
     """A2 观察档可以**提议**升到 A3，但绝不静默执行（宪法 IX）。
 
@@ -1104,7 +1064,7 @@ def _escalation_hint(intent, *, text: str, level: str, video_count: int,
     "这到底是不是一起事故"，而 P0–P6 的测量收口才答得出。已有成功任务时回答
     能引用已确认事件，此时该建议人工复核，而不是再跑一遍管线。
     """
-    if str(level or "") != "A2" or int(video_count or 0) != 1:
+    if not observation_only or int(video_count or 0) != 1:
         return None
     if task and str(task.get("status") or "") == "succeeded":
         return None
@@ -1170,8 +1130,8 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     if (not requested_ladder and video_scope
             and str(context.get("reasoning") or "").lower() != "deep"):
         low = text.lower()
-        # 词表唯一来源：`loop.dispatch.DEEP_KEYWORDS`（T125 删除 core 副本）。
-        if any(k in low for k in dispatch_mod.DEEP_KEYWORDS):
+        # 词表唯一来源：NLU 层 `loop.question_facts`（dispatch 不再持有词表）。
+        if any(k in low for k in question_facts.DEEP_KEYWORDS):
             requested_ladder = "A3"
     context.update({
         "allow_open_exploration": bool(getattr(settings, "agent_open_exploration", True)),
@@ -1211,7 +1171,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     turn = dispatch_mod.TurnContext(
         question=text,
         video_count=len(intent.slots.video_ids or video_scope),
-        explicit_mode=str(context.get("requested_ladder") or requested_ladder or ""),
+        requested=str(context.get("requested_ladder") or requested_ladder or ""),
         reasoning=str(context.get("reasoning") or "auto"),
         force_deep=bool(context.get("force_deep")),
         observe_agent=observe_agent is not None,
@@ -1221,10 +1181,11 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         agent_loop_candidate=loop_candidate,
     )
     run_plan = dispatch_mod.dispatch(turn)
+    legacy = run_plan.legacy_label  # 旧标签：只用于旧记录/旧计划接口，不参与执行分支
     first_reason = dict(run_plan.reasons[0]) if run_plan.reasons else {}
     cost = dict(run_plan.cost_hint or {})
     decision = planning.LadderDecision(
-        run_plan.level,
+        legacy,
         planning.localized(str(first_reason.get("zh") or ""),
                            str(first_reason.get("en") or "")),
         int(cost.get("calls") or 0),
@@ -1236,21 +1197,13 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     resolved, model_error = _resolve_model(
         db, settings, box, user_id=user_id, lang=lang, profile_id=profile_id)
     registry = build_registry(settings, model=_snapshot(resolved), db=db, tenant_id=tenant_id)
-    # 有视频 → A2 只是「观察档」的标签，执行统一走 agent_loop；A3/A4 只留给
-    # 显式报告/多视频/写操作（上面的纯函数判定已经排除）。
-    if loop_candidate:
-        decision = planning.LadderDecision(
-            "A2",
-            planning.localized(
-                "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
-                "Video attached: the same Video Agent Loop (coarse → locate → fine), "
-                "not an engine switch by question type"),
-            4, 0.03, 120.0, 24)
+    # 有视频的默认路径由 `dispatch(agent_loop_candidate=...)` 给出工具集；
+    # 这里不再用第二个标签覆盖它（执行分支只读 `run_plan`）。
     run_id = run_id or gen_id("run_")
     routings: list[dict] = []
 
     def _record_route(task: str, kind: str, modality: str = "") -> None:
-        if decision.level == "A0":
+        if int(run_plan.cost_hint.get("calls") or 0) <= 0:
             return
         route = registry.route(task=task, kind=kind, modality=modality,
                                deployment=str(getattr(settings, "deployment_profile", "on_prem")),
@@ -1299,7 +1252,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     # T-20261110-02：只要单视频会进 Agent Loop，就不因「没填 target」澄清；
     # T-rail 的「有没有人上轨」正是这条要保护的场景。
     if ((intent.need_clarification or intent.intent == "clarify")
-            and decision.level != "A2"
+            and run_plan.shape not in ("observe", "observe_deep", "loop", "multi_loop")
             and not _query_substantive()
             and not loop_candidate
             and not bool(getattr(intent.slots, "general_question", False))):
@@ -1333,7 +1286,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                     video_count=len(intent.slots.video_ids))}
 
     gap_note = None
-    if decision.level in ("A3", "A4"):
+    if run_plan.shape in ("pipeline", "multi"):
         plan = planning.plan_for(intent, decision, pack=pack, settings=settings,
                                  registry=registry, context=context)
         if plan.get("capability_gap"):
@@ -1359,21 +1312,21 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 evidence_ids=[], claim_ids=[], cost={}, degradations=[],
                 input_hashes=[])
             answer = composer.compose_answer(
-                level=decision.level,
-                zh=f"已生成 {decision.level} 分析计划，确认后才会执行。预计 {decision.estimated_calls} 次调用、"
+                level=legacy,
+                zh=f"已生成 {legacy} 分析计划，确认后才会执行。预计 {decision.estimated_calls} 次调用、"
                    f"约 {decision.estimated_duration_s:.0f}s。",
-                en=f"A {decision.level} analysis plan is ready; nothing runs until you confirm. "
+                en=f"A {legacy} analysis plan is ready; nothing runs until you confirm. "
                    f"Estimated {decision.estimated_calls} calls and about {decision.estimated_duration_s:.0f}s.",
                 evidence_coverage=composer.coverage(
-                    level=decision.level, scope=plan.get("scope") or {},
+                    level=legacy, scope=plan.get("scope") or {},
                     watched_frames=0, recipe=plan.get("recipe_id") or ""),
                 limitations=[r.get("zh") for r in plan.get("degradation_risks") or [] if r.get("zh")],
             )
             plan_routing = routing.record(
                 requested=_requested_mode(context),
-                level=decision.level, executed="plan_pending",
+                level=legacy, executed="plan_pending",
                 reason_code=routing.reason_for_level(
-                    decision.level, intent=intent.intent),
+                    legacy, intent=intent.intent),
                 intent=intent.intent,
                 question_type=str(intent.slots.question_type or ""),
                 video_count=len(intent.slots.video_ids),
@@ -1414,13 +1367,13 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     vision_ok: bool | None = None
     has_index: bool | None = None
 
-    if decision.level == "A1":
+    if "retrieval.search" in run_plan.ops or "report.read" in run_plan.ops:
         _record_route("search_text" if intent.slots.modality != "image" else "search_image",
                       "retrieval", "text" if intent.slots.modality != "image" else "image")
-    elif decision.level == "A2":
+    elif run_plan.shape in ("observe", "observe_deep", "loop", "multi_loop"):
         _record_route("observe_frame", "vlm", "image")
 
-    if decision.level == "A0":
+    if run_plan.shape == "answer":
         if intent.unsupported_reason:
             zh, en = intent.unsupported_reason.zh, intent.unsupported_reason.en
         elif intent.slots.general_question:
@@ -1454,7 +1407,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         )
         step_rows = [{"step_id": "answer", "use": "answer.direct", "status": "succeeded",
                       "latency_ms": (time.monotonic() - started) * 1000}]
-    elif decision.level == "A1":
+    elif run_plan.shape == "search":
         if task_id:
             task = repo.get_task(db, tenant_id, task_id, user_id)
             if not task:
@@ -1675,12 +1628,12 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         8, 0.02, 180.0, 0) if multi_reply else decision)
     if not deep_reason:
         deep_reason = routing.reason_for_level(
-            decision.level, intent=intent.intent, has_task=bool(task_id))
+            legacy, intent=intent.intent, has_task=bool(task_id))
     routing_record = routing.record(
         requested=_requested_mode(context),
-        level=decision.level,
+        level=legacy,
         executed=routing.executed_for_level(
-            decision.level, deep=deep_mode, loop=bool(loop_candidate)),
+            legacy, deep=deep_mode, loop=bool(loop_candidate)),
         reason_code=deep_reason,
         intent=intent.intent,
         question_type=str(intent.slots.question_type or ""),
@@ -1696,14 +1649,19 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     # 早返回分支（unsupported/clarify）不经过这里，因此 `run_plan` 必定已定义。
     routing_record["dispatch"] = {
         "version": str(run_plan.version),
-        "level": str(run_plan.level),
+        "legacy_label": legacy,
+        "tools": list(run_plan.ops),
+        "outputs": list(run_plan.outputs),
+        "budget": dict(run_plan.cost_hint),
         "requires_confirmation": bool(run_plan.requires_confirmation),
         "reason_codes": list(run_plan.reason_codes),
     }
     # 028 补口：A2 观察档可以**提议**升到 A3，但绝不静默执行（宪法 IX）。
     # 提议落进 answer.suggested_next（可点/可读）与 routing.escalation（可审计）。
-    hint = _escalation_hint(intent, text=text, level=decision.level,
-                            video_count=len(intent.slots.video_ids), task=task)
+    hint = _escalation_hint(
+        intent, text=text,
+        observation_only=run_plan.shape in ("observe", "observe_deep", "loop", "multi_loop"),
+        video_count=len(intent.slots.video_ids), task=task)
     if hint:
         answer["suggested_next"] = [hint, *(answer.get("suggested_next") or [])]
         routing_record["escalation"] = {
@@ -1715,7 +1673,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     record = _finish_run(
         db, settings, run_id=run_id, tenant_id=tenant_id, user_id=user_id,
         conversation_id=conversation_id, intent=intent_dict,
-        plan=_pseudo_plan(decision.level, status="completed", steps=step_rows),
+        plan=_pseudo_plan(legacy, status="completed", steps=step_rows),
         steps=step_rows, versions=versions, evidence_ids=evidence_ids,
         claim_ids=claim_ids, cost=cost, degradations=degradations,
         input_hashes=input_hashes, task_id=task_id,

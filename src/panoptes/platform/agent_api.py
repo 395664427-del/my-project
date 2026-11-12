@@ -505,12 +505,15 @@ def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
     # T123 同源：core 已用 dispatch 判定，并把 RunPlan 摘要写进 routing；
     # 这里直接读，不再第二次计算（避免少传信号导致的假不一致）。
     recorded = routing.get("dispatch") or {}
-    if isinstance(recorded, dict) and recorded.get("level"):
+    if isinstance(recorded, dict) and (recorded.get("legacy_label") or recorded.get("level")):
+        label = str(recorded.get("legacy_label") or recorded.get("level") or "")
         result["dispatch_shadow"] = {
-            "version": str(recorded.get("version") or "dispatch.shadow@1"),
-            "level": str(recorded.get("level") or ""),
+            "version": str(recorded.get("version") or "dispatch.toolplan@2"),
+            "legacy_label": label,
+            "tools": list(recorded.get("tools") or []),
+            "budget": dict(recorded.get("budget") or {}),
             "oracle_level": oracle,
-            "match": str(recorded.get("level") or "") == oracle,
+            "match": label == oracle,
             "requires_confirmation": bool(recorded.get("requires_confirmation")),
             "reason_codes": list(recorded.get("reason_codes") or []),
             "reasons": [],
@@ -526,7 +529,7 @@ def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
             video_count=int(signals.get("video_count")
                             if signals.get("video_count") is not None
                             else len(video_ids)),
-            explicit_mode=str(ctx.get("requested_ladder") or ""),
+            requested=str(ctx.get("requested_ladder") or ""),
             reasoning=str(ctx.get("reasoning") or "auto"),
             force_deep=bool(ctx.get("force_deep")),
             observe_agent=bool(signals.get("vision_available")),
@@ -538,9 +541,11 @@ def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
         plan = dispatch(turn)
         result["dispatch_shadow"] = {
             "version": SHADOW_VERSION,
-            "level": plan.level,
+            "legacy_label": plan.legacy_label,
+            "tools": list(plan.ops),
+            "budget": dict(plan.cost_hint),
             "oracle_level": oracle,
-            "match": plan.level == oracle,
+            "match": plan.legacy_label == oracle,
             "requires_confirmation": bool(plan.requires_confirmation),
             "reasons": list(plan.reasons),
             "applied": False,

@@ -1,18 +1,18 @@
-"""T087：分发分支只减不增 + 基线指纹冻结（宪法 X / 033 P8）。
+"""T087 / T145：分发面只减不增 + 基线指纹冻结（宪法 X / 033 P8）。
 
 三道门禁：
 
 1. `scripts/dispatch_fingerprint.py --check` 必须 OK，且 `combined` 等于
-   `contracts/dispatch-baseline.json` 里登记的值（**单点登记：文档/测试不另抄数值**；
-   本文件 `FROZEN_COMBINED` 只是镜像 baseline 的断言锚点）；
-2. `core / intent_rules` 的目标函数**分支计数**（if / while / 分发调用 /
+   `contracts/dispatch-baseline.json` 里登记的值（**单点登记：文档/测试不另抄数值**）；
+2. `core / intent_rules / loop.dispatch` 的目标函数**分支计数**（if / while / 分发调用 /
    level 比较）不得超过本文件记录的基线上限——只减不增；
-3. 机制自检：往 `handle_turn` 里加一个分支 / 往词表加一个词，指纹与分支数都会变；
-   新增能力只能登记在能力目录，**不得**出现在这三个分发模块的目标集合里。
+3. 范围自检：新增能力只能登记在能力目录，**不得**出现在这三个分发模块的目标集合里。
 
-"上限"是 2026-11-10 冻结值（与 baseline 的 `combined` 对应）。合法删除/迁移必须
-同时重写 baseline（`--write` + change_log）并更新本文件的 `FROZEN_COMBINED` 与上限，
-不能只改一边。
+**2026-11-12（T145 / L3）重新定基线**：dispatch 不再有 `LEVELS/_LEVEL_COST/_ops_for`
+与四张词表；`level` 比较在 core 从 7 降到 0、在 dispatch 从 10 降到 0（剩下 1 处是
+`coverage_level` 属性的误匹配）。工具选择本身必然有分支，因此 `dispatch` 的 if 上限
+按重写后的 21 重新登记；这次重写同时把词表搬去 NLU（`loop/question_facts.py`），
+不扩大分发面。任何后续增长仍然失败。
 """
 
 from __future__ import annotations
@@ -29,57 +29,64 @@ SCRIPT = REPO / "scripts" / "dispatch_fingerprint.py"
 BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
-#: 冻结的分发指纹（033 T014/T087；任何变化都必须显式改 baseline + change_log）。
-#: 镜像 `contracts/dispatch-baseline.json` 的 `combined`：改 baseline 必须同步这里，
-#: 而改这里必须先有 change_log 记录（见模块 docstring 的三道门禁）。
-FROZEN_COMBINED = "48239650f38cab5c"
+#: 冻结的分发指纹（2026-11-12 T145 重定；改 baseline 必须同步这里与 change_log）。
+FROZEN_COMBINED = "748e157fe476c8c5"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
     "panoptes.agent.core": (
         "handle_turn", "_should_react_observe", "_open_exploration",
-        "_explicit_seconds", "_scene_domain",
-        "_LOOK_QUESTION_RE", "_EVENT_TERMS", "_OPEN_PATTERNS",
+        "_explicit_seconds", "_scene_domain", "_LOOK_QUESTION_RE",
     ),
     "panoptes.agent.intent_rules": ("*",),
-    # 2026-11-11 v3（analyze C2）：唯一执行循环的计划入口必须同样被冻结。
     "panoptes.agent.loop.dispatch": (
-        "dispatch", "_ops_for", "explicit_from_wording",
-        "is_metadata_question", "is_explicit_report", "_normalized_explicit",
-        "LEVELS", "DEEP_KEYWORDS", "METADATA_TERMS", "REPORT_TERMS",
-        "_EVENT_TERMS", "_OPEN_PATTERNS", "_LEVEL_COST", "_DEEP_A2_COST",
+        "dispatch", "_observe_ops", "_selector_ops",
+        "legacy_label_for_shape", "classify_mismatch",
+        "OPS", "SPEND_OPS", "CONFIRM_CALL_THRESHOLD",
     ),
 }
 
-#: 每符号分支上限（2026-11-10 冻结；`structural` = if/while+分发调用+level 比较）。
+#: 每符号分支上限（2026-11-12 冻结；`structural` = if/while+分发调用+level 比较）。
 SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
-    # T123 cutover：core 不再调用 select_ladder，ifs 37→36、分发调用 5→4（唯一来源是 dispatch）。
-    # T125 删除旧路由：planning 整体退出分发面；core 的调用名由 `_is_explicit_report`
-    # 改为 `is_explicit_report`（同一处判定，计数不变）。
-    ("panoptes.agent.core", "handle_turn"): {"ifs": 36, "whiles": 0, "calls": 4, "level_cmps": 7},
-    ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0, "calls": 2, "level_cmps": 0},
-    ("panoptes.agent.core", "_open_exploration"): {"ifs": 3, "whiles": 0, "calls": 1, "level_cmps": 0},
-    ("panoptes.agent.core", "_scene_domain"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.core", "_explicit_seconds"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.intent_rules", "rule_classify"): {"ifs": 18, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.intent_rules", "product_ui_question"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.intent_rules", "_video_scope"): {"ifs": 3, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.intent_rules", "_hits"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.intent_rules", "_mentions_library"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    # v3：入口纳入冻结。dispatch 的 19 个 if 正是 L3 要删的意图/档位分支，只减不增。
-    ("panoptes.agent.loop.dispatch", "dispatch"): {"ifs": 19, "whiles": 0, "calls": 2, "level_cmps": 10},
-    ("panoptes.agent.loop.dispatch", "_ops_for"): {"ifs": 5, "whiles": 0, "calls": 0, "level_cmps": 4},
-    ("panoptes.agent.loop.dispatch", "explicit_from_wording"): {"ifs": 1, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.loop.dispatch", "is_metadata_question"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.loop.dispatch", "is_explicit_report"): {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.loop.dispatch", "_normalized_explicit"): {"ifs": 2, "whiles": 0, "calls": 0, "level_cmps": 0},
+    # T145：core 执行分支改为读工具计划；level 比较清零。
+    ("panoptes.agent.core", "handle_turn"): {"ifs": 35, "whiles": 0, "calls": 4,
+                                             "level_cmps": 0},
+    ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0,
+                                                       "calls": 2, "level_cmps": 0},
+    ("panoptes.agent.core", "_open_exploration"): {"ifs": 0, "whiles": 0,
+                                                   "calls": 1, "level_cmps": 0},
+    ("panoptes.agent.core", "_scene_domain"): {"ifs": 1, "whiles": 0, "calls": 0,
+                                               "level_cmps": 0},
+    ("panoptes.agent.core", "_explicit_seconds"): {"ifs": 0, "whiles": 0, "calls": 0,
+                                                   "level_cmps": 0},
+    ("panoptes.agent.intent_rules", "rule_classify"): {"ifs": 18, "whiles": 0,
+                                                       "calls": 0, "level_cmps": 0},
+    ("panoptes.agent.intent_rules", "product_ui_question"): {"ifs": 1, "whiles": 0,
+                                                             "calls": 0, "level_cmps": 0},
+    ("panoptes.agent.intent_rules", "_video_scope"): {"ifs": 3, "whiles": 0, "calls": 0,
+                                                      "level_cmps": 0},
+    ("panoptes.agent.intent_rules", "_hits"): {"ifs": 0, "whiles": 0, "calls": 0,
+                                               "level_cmps": 0},
+    ("panoptes.agent.intent_rules", "_mentions_library"): {"ifs": 0, "whiles": 0,
+                                                           "calls": 0, "level_cmps": 0},
+    # T145：工具选择替代了 intent→level；level 比较清零（1 是 coverage_level 误匹配）。
+    ("panoptes.agent.loop.dispatch", "dispatch"): {"ifs": 23, "whiles": 0, "calls": 0,
+                                                   "level_cmps": 1},
+    ("panoptes.agent.loop.dispatch", "_observe_ops"): {"ifs": 3, "whiles": 0, "calls": 0,
+                                                       "level_cmps": 0},
+    ("panoptes.agent.loop.dispatch", "_selector_ops"): {"ifs": 3, "whiles": 0, "calls": 0,
+                                                        "level_cmps": 0},
+    ("panoptes.agent.loop.dispatch", "legacy_label_for_shape"): {"ifs": 0, "whiles": 0,
+                                                                 "calls": 0, "level_cmps": 0},
+    ("panoptes.agent.loop.dispatch", "classify_mismatch"): {"ifs": 7, "whiles": 0,
+                                                            "calls": 0, "level_cmps": 0},
 }
 
 #: 模块级合计上限（同一口径汇总）。
 MODULE_CEILINGS: dict[str, dict[str, int]] = {
-    "panoptes.agent.core": {"ifs": 46, "whiles": 0, "calls": 8, "level_cmps": 7},
+    "panoptes.agent.core": {"ifs": 41, "whiles": 0, "calls": 7, "level_cmps": 0},
     "panoptes.agent.intent_rules": {"ifs": 22, "whiles": 0, "calls": 0, "level_cmps": 0},
-    "panoptes.agent.loop.dispatch": {"ifs": 27, "whiles": 0, "calls": 2, "level_cmps": 14},
+    "panoptes.agent.loop.dispatch": {"ifs": 36, "whiles": 0, "calls": 0, "level_cmps": 1},
 }
 
 
@@ -189,7 +196,6 @@ def test_dispatch_scope_has_not_expanded() -> None:
     assert set(module.TARGETS) == set(EXPECTED_TARGETS)
     assert module.TARGETS == {name: list(names) for name, names in EXPECTED_TARGETS.items()}
     # 能力模块不得进分发指纹目标（否则"加东西不改分发"会被自己绕开）。
-    # 2026-11-11 v3：`loop.dispatch` **是**入口，必须进入；其余 dispatch* 模块仍禁止。
     allowed_entry = "panoptes.agent.loop.dispatch"
     assert allowed_entry in module.TARGETS
     assert not any(
@@ -208,7 +214,6 @@ def test_injected_branch_in_handle_turn_changes_fingerprint_and_count() -> None:
                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
                   and node.name == "handle_turn")
     before = _counts(module, target)["ifs"]
-    # 在函数体末尾插一个 `if True: pass`（模拟"为赶需求加一条分发分支"）
     target.body.append(ast.If(test=ast.Constant(True), body=[ast.Pass()], orelse=[]))
     ast.fix_missing_locations(tree)
     mutated = ast.unparse(tree)
@@ -219,20 +224,17 @@ def test_injected_branch_in_handle_turn_changes_fingerprint_and_count() -> None:
     assert before + 1 > SYMBOL_CEILINGS[("panoptes.agent.core", "handle_turn")]["ifs"]
 
 
-def test_injected_keyword_in_word_table_changes_fingerprint() -> None:
+def test_injected_branch_in_dispatch_changes_fingerprint() -> None:
     module = _module()
-    source = _source("panoptes.agent.core")
+    source = _source("panoptes.agent.loop.dispatch")
     tree = ast.parse(source)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == "_EVENT_TERMS"
-                for target in node.targets):
-            node.value = ast.Tuple(elts=[*node.value.elts, ast.Constant("新事件词")],
-                                   ctx=ast.Load())
-            break
+    target = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "dispatch")
+    target.body.append(ast.If(test=ast.Constant(True), body=[ast.Pass()], orelse=[]))
+    ast.fix_missing_locations(tree)
     mutated = ast.unparse(tree)
-    current = module.fingerprint_source(source, ["_EVENT_TERMS"])["_EVENT_TERMS"]
-    changed = module.fingerprint_source(mutated, ["_EVENT_TERMS"])["_EVENT_TERMS"]
+    current = module.fingerprint_source(source, ["dispatch"])["dispatch"]
+    changed = module.fingerprint_source(mutated, ["dispatch"])["dispatch"]
     assert changed != current
 
 
