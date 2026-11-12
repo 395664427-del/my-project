@@ -690,7 +690,7 @@ fixture 为确定性合成数据；三组对照都复用真实库代码路径（
 | 契约 | 新增 `contracts/tool-card.json`、`contracts/evidence-unit.json` + 两份契约测试 | ✅ |
 | tasks 索引 | T149–T157 映射补全（含 T156/T157） | ✅ |
 
-**未做**：L2/L3 代码迁移、T150 生产类工具、T157 skill 机制、T154 真实网关验收（网球 101s）；
+**未做**：L2/L3 代码迁移、T157 skill 机制、T154 真实网关验收（网球 101s）；
 因此仍不得宣称"已无档位"或"任何场景都能分析"。
 
 **执行顺序决定（2026-11-11）**：Phase 12 按 T149 → T150 → T152 → L2/L3（T144/T145）→ T157 → T154；
@@ -715,3 +715,26 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 
 `report_export` / `screenshot_bundle` 已注册为 ReAct 工具：`harness/specs.py` 两个 ToolSpec（只读边界、`report_missing`/`no_frames` 语义）+ `ROLE_TOOLS["assistant"]` + `agent_runtime._make_tools` 装饰与工具表；`tests/unit/test_artifact_tools_registration.py` 4 条。回归：`tests/unit + tests/contract` exit 0。
 **未做**：其余生产类工具（管线/阶段/索引/HUD/bbox/裁切/快放）、L2/L3 去档位。
+
+
+---
+
+## T150 第二批：生产类工具全部注册（2026-11-12）
+
+| 工具 | 落点 | 关键边界（工具卡与代码同源） | 结论 |
+|---|---|---|---|
+| `crop_window` | `loop/media_tools.py` | 只裁像素不判读；区域钳到画面内并对齐偶数；ffmpeg 失败删除半截文件 | ✅ |
+| `skim_fast` | 同上 | 快放片段无音轨；拼版均匀抽样会漏短事件，不得据此断言"没有" | ✅ |
+| `bbox_overlay` | 同上 | **不新增检测**；`detections` 由 `detect_window` 给出；无框 → `no_detections`；像素框不是测量 | ✅ |
+| `render_hud` | 同上 | 复用 `p5_annotate.render_annotated_video`；无事件 → `no_events`；窗口 ≤300s；窗口内事件平移并标 `time_base=window_relative` | ✅ |
+| `build_index` | `loop/platform_tools.py` | `segment_service.build_index` 幂等（ready 同版本 → skipped）；媒体不在本机 → `media_missing` | ✅ |
+| `run_stage` | 同上 | `catalog` 五阶段；重阶段需 `heavy=true` 且视频 ≤600s，否则 `heavy_opt_in_required`/`too_long_for_tool`；失败留 `failed` | ✅ |
+| `run_pipeline` | 同上 | 规划只返回 `plan_id` + 代价；提交需同一会话 + 用户本轮原话确认 + 非规划轮 + ≤30min + 未提交；无队列不建孤儿任务 | ✅ |
+| 注册 | `harness/specs.py` / `agent_runtime.py` | 7 个 ToolSpec + assistant 角色 + `_make_tools` 装饰；`run_pipeline` 为唯一 `write+self_gated`，策略层放行自证写工具、其余写工具仍拒 | ✅ |
+| 工具卡 | `loop/catalogue.py` | `PRODUCTION` 9 张卡全部通过 `contracts/tool-card.json`；成本/权限/覆盖/失败/不可做什么/i18n 齐全 | ✅ |
+| 队列 | `platform/tasks.py` / `app.py` / `worker.py` | 进程内 runner 注册表（不是第二份队列）；API 与 worker 启动时登记，关停清空 | ✅ |
+
+**验证**：`tests/unit + tests/contract` **exit 0**（新增 41 条：媒体 11 / 平台 14 / 注册 15 / 策略 1）；
+`_make_tools` 冒烟返回 19 个工具（含全部 7 个新工具）；分发指纹 `48239650f38cab5c` 不变。
+**未验证/未做**：真实网关下的工具选择与口语确认（需 T154）；`run_stage` 重阶段在长视频上的墙钟；
+`build_index` 长视频耗时；L2/L3 去档位、T152 计数、T157 skill。

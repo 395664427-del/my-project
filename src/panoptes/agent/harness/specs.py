@@ -6,7 +6,9 @@
 三条纪律写在类型里，而不是靠评审记得：
 - `cost` 只有 ``zero_token`` / ``model`` 两类——免费信号工具（L0/L4）永远是前者；
 - `boundary` 必填——工具描述必须告诉模型"它不能做什么"（宪法 Principle II）；
-- `write=True` 的工具永远不能被 ReAct 直接执行（FR-052），策略层会拒绝。
+- `write=True` 的工具永远不能被 ReAct 直接执行（FR-052），策略层会拒绝；
+  唯一例外是 `self_gated=True`：工具**自己**实现了「先计划、用户确认、再执行」的闸门
+  （FR-116 按工具确认），策略层允许调用，但确认证据必须来自用户原话而不是模型。
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ class ToolSpec:
     tier: str = "-"
     idempotent: bool = True
     write: bool = False
+    #: 工具内部自带确认闸门（FR-116）；只有这类 write 工具允许被 ReAct 直接调用。
+    self_gated: bool = False
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -112,6 +116,107 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         stage="P5",
         idempotent=True,
+    ),
+    # -- 生产类工具（T150 第二批；都声明成本/权限/降级）--------------------
+    "crop_window": ToolSpec(
+        name="crop_window",
+        description=(
+            "Cut a playable clip from one video: time window plus optional picture region "
+            "(x,y,w,h). Use when the user asks to cut/save a segment or zoom into a region. "
+            "Args: start_s, end_s, region (optional 4 ints), video_id (optional)."
+        ),
+        boundary=(
+            "Purely local transcode. It never judges content and never extends a window beyond "
+            "the source duration; a failed encode returns ffmpeg_failed and deletes the partial "
+            "file. Output is video-only (no audio track)."
+        ),
+        stage="P5",
+    ),
+    "skim_fast": ToolSpec(
+        name="skim_fast",
+        description=(
+            "Produce a fast-playback clip (Nx speed) plus a tiled contact sheet for one time "
+            "window. Use for \"flash through / jump around\" requests before looking closer. "
+            "Args: start_s, end_s, speed (default 4), frames (2-24), video_id (optional)."
+        ),
+        boundary=(
+            "Local transcode only; the fast clip has no audio. Frames are uniformly sampled, so "
+            "a short event can fall between them — the sheet is not evidence of absence."
+        ),
+        stage="P5",
+    ),
+    "bbox_overlay": ToolSpec(
+        name="bbox_overlay",
+        description=(
+            "Draw existing detection boxes onto their frames and write annotated jpgs plus a "
+            "manifest. Pass the detections from detect_window (t, label, bbox, confidence). "
+            "Use when the user asks for a boxed/annotated image. Args: detections, t_start, "
+            "t_end, video_id (optional)."
+        ),
+        boundary=(
+            "It does NOT detect anything: no boxes means no_detections. Pixel boxes are not "
+            "measurements; a box is not proof of identity or contact."
+        ),
+        stage="P5",
+    ),
+    "render_hud": ToolSpec(
+        name="render_hud",
+        description=(
+            "Render a task's confirmed events into an AR HUD clip with the P5 renderer. "
+            "Use when the user asks for an annotated/highlighted video. Args: task_id, t0, t1 "
+            "(window, ≤300s), width, render_fps."
+        ),
+        boundary=(
+            "Needs already-confirmed events; no events returns no_events instead of a fake HUD. "
+            "Windows are capped at 300s and event times inside a window are window-relative — "
+            "quote the absolute window to the user."
+        ),
+        stage="P5",
+    ),
+    "build_index": ToolSpec(
+        name="build_index",
+        description=(
+            "Build (or rebuild) the layered time index of one owned video so it can be searched "
+            "and skimmed. Idempotent: an up-to-date index returns skipped. Args: video_id "
+            "(optional), rebuild."
+        ),
+        boundary=(
+            "Writes only this user's local index/catalog; no task or model spend. A missing media "
+            "file returns media_missing — it never indexes metadata-only rows."
+        ),
+        stage="P1",
+    ),
+    "run_stage": ToolSpec(
+        name="run_stage",
+        description=(
+            "Run one BUILD stage on one owned video: timebase | shots | detect | ocr | embed. "
+            "Heavy stages (detect/ocr/embed) require heavy=true and are limited to ≤600s videos. "
+            "Args: stage, heavy, video_id (optional)."
+        ),
+        boundary=(
+            "Writes only this user's local catalog. A failed stage is recorded as failed with its "
+            "reason and is never rewritten as ready. Long videos must go through run_pipeline."
+        ),
+        stage="P1",
+    ),
+    "run_pipeline": ToolSpec(
+        name="run_pipeline",
+        description=(
+            "Two-step full-pipeline run (A3-class). Step 1: call with video_id/question/pack/preset "
+            "to get a plan, cost estimate and plan_id. Step 2: only after the user explicitly "
+            "confirms in a NEW turn, call again with plan_id and confirm=true to submit. "
+            "Use when the user wants event-level analysis, a report, AR HUD or a full run."
+        ),
+        boundary=(
+            "Never submits on the planning call. Submission requires: same conversation, an "
+            "explicit affirmative in the user's current message, a plan from an earlier turn, "
+            "not expired (30 min), and not already submitted. Without that it returns "
+            "confirmation_missing / confirmation_same_turn / plan_expired instead of spending."
+        ),
+        cost="model",
+        stage="P0-P6",
+        write=True,
+        self_gated=True,
     ),
     "list_my_videos": ToolSpec(
         name="list_my_videos",
@@ -574,6 +679,13 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "get_task_report",
         "report_export",
         "screenshot_bundle",
+        "crop_window",
+        "skim_fast",
+        "bbox_overlay",
+        "render_hud",
+        "build_index",
+        "run_stage",
+        "run_pipeline",
         "list_my_videos",
         "list_my_tasks",
         "list_scenario_packs",

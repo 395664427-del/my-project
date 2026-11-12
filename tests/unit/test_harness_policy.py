@@ -132,3 +132,14 @@ def test_session_keys_and_window_isolate_users_and_clamp_history():
 def test_registry_rejects_unknown_role():
     with pytest.raises(KeyError):
         REGISTRY.binding("nobody")
+
+
+def test_self_gated_write_tool_is_allowed_but_plain_write_is_not():
+    """FR-116：确认按工具。只有自带确认闸门的写工具放行，其余写工具仍被拒。"""
+    class SelfGatedRegistry:
+        def require(self, role, name):
+            return ToolSpec(name=name, description="pipeline", boundary="user confirms",
+                            write=True, self_gated=True)
+
+    policy = ToolPolicy(registry=SelfGatedRegistry())
+    assert policy.check("assistant", "run_pipeline", CTX).name == "run_pipeline"

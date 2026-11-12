@@ -35,10 +35,15 @@ def test_free_signal_tools_are_zero_token_and_state_their_boundary():
     assert "never" in l4.boundary.lower()
 
 
-def test_no_write_tool_is_exposed_to_any_role():
+def test_no_ungated_write_tool_is_exposed_to_any_role():
+    """FR-116：写工具可以被暴露，但必须自带「用户确认」闸门（self_gated）。
+
+    没有闸门的写工具仍然不允许出现在任何角色里——策略层会直接拒绝调用。
+    """
     for names in ROLE_TOOLS.values():
         for name in names:
-            assert TOOL_SPECS[name].write is False
+            spec = TOOL_SPECS[name]
+            assert (not spec.write) or spec.self_gated, name
 
 
 def test_roles_are_enumerable_with_honest_status():

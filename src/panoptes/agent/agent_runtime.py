@@ -37,7 +37,7 @@ from .assistant import Reply
 from .harness import (ContextBuilder, DbRunLog, HarnessBudget, HarnessRequest,
                       HarnessRuntime, PolicyContext)
 from .harness.specs import ROLE_TOOLS, TOOL_SPECS as TOOL_CATALOG
-from .loop import artifact_tools
+from .loop import artifact_tools, media_tools, platform_tools
 
 #: 兼容既有导入：对外仍暴露 `TOOL_SPECS` 的"名称 → 描述"映射；边界/成本/档位
 #: 等完整规格在 `harness.specs.TOOL_SPECS`，由 harness 的统一装配使用。
@@ -82,6 +82,10 @@ class _Scope:
     coverage: dict[str, dict] = field(default_factory=dict)
     #: 本轮按「时长比例 × 档位」算出的取证预算（≤与提示词共用同一个数）。
     evidence_budget: dict = field(default_factory=dict)
+    #: T150：提交计费任务要解析模型档案；没有 box 就如实说"未校验"。
+    box: Any = None
+    #: 本轮用户的**原话**（run_pipeline 的确认证据只能来自这里，不能来自模型）。
+    user_text: str = ""
 
 
 
@@ -310,6 +314,33 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 eyes_video = repo.get_video(scope.db, scope.tenant_id, video_id, scope.user_id)
             except Exception:
                 eyes_video = None
+    def _owned_video(video_id: str = "") -> dict[str, Any] | None:
+        """只解析当前账号自己的视频：显式 id > 会话附件；不多跳一次猜测。"""
+        vid = str(video_id or (eyes_video or {}).get("id") or "").strip()
+        if not vid or scope.db is None:
+            return None
+        if eyes_video is not None and str(eyes_video.get("id") or "") == vid:
+            return eyes_video
+        try:
+            return repo.get_video(scope.db, scope.tenant_id, vid, scope.user_id)
+        except Exception:  # noqa: BLE001 - 读取失败按"不存在"处理，不抛给对话
+            return None
+
+    def _video_missing_payload(zh: bool) -> dict[str, Any]:
+        return {
+            "error": "video_missing",
+            "hint": ("没有指定视频，或这条视频不属于当前账号。不要猜测视频内容。" if zh
+                     else "No video was given, or it is not owned by this account. "
+                          "Do not guess its content."),
+        }
+
+    def _exports_dir(video: dict[str, Any], kind: str) -> Path:
+        """本轮产物目录：`<var>/agent_exports/<video_id>/<kind>`（不写进任务目录）。"""
+        dest = (Path(str(getattr(scope.settings, "var_dir", "")))
+                / "agent_exports" / str(video.get("id") or "unknown") / str(kind))
+        dest.mkdir(parents=True, exist_ok=True)
+        return dest
+
     if eyes_video is not None:
         domain = "unknown"
         try:
@@ -894,6 +925,279 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         return _record(scope, "screenshot_bundle", t0, payload,
                        summary=f"{result.get('count', 0)} images")
 
+    # ---- 生产类工具（T150 第二批）：裁切 / 快看 / 标注 / HUD / 索引 / 阶段 / 管线 ----
+    def _parse_region(raw: str):
+        """`"x,y,w,h"` 或 JSON 数组；解析不出来返回 None（不猜）。"""
+        if isinstance(raw, (list, tuple)):
+            try:
+                values = [int(float(v)) for v in raw]
+            except (TypeError, ValueError):
+                return None
+            return values if len(values) == 4 else None
+        text = str(raw or "").strip()
+        if not text:
+            return None
+        try:
+            values = json.loads(text) if text.startswith("[") else [
+                part.strip() for part in text.split(",") if part.strip()]
+            if len(values) != 4:
+                return None
+            return [int(float(value)) for value in values]
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return None
+
+    def _parse_json_arg(raw: Any, default: Any):
+        if isinstance(raw, (list, dict)):
+            return raw
+        text = str(raw or "").strip()
+        if not text:
+            return default
+        try:
+            return json.loads(text)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return default
+
+    @_tag
+    @tool(name="crop_window", description=TOOL_SPECS["crop_window"])
+    def crop_window(start_s: float = 0, end_s: float = 0, region: str = "",
+                    video_id: str = "") -> str:
+        t0 = time.time()
+        zh = scope.lang != "en"
+        video = _owned_video(video_id)
+        if video is None:
+            return _record(scope, "crop_window", t0, _video_missing_payload(zh), ok=False)
+        path = platform_tools.media_path(scope.settings, video)
+        if path is None:
+            return _record(scope, "crop_window", t0, {
+                "error": "media_missing",
+                "hint": ("这条视频的文件不在本机，无法裁切；不要声称已经导出片段。" if zh
+                         else "The media file is not on this host; do not claim a clip was exported."),
+            }, ok=False)
+        box = _parse_region(region)
+        if str(region or "").strip() and box is None:
+            return _record(scope, "crop_window", t0, {
+                "error": "region_invalid",
+                "hint": ("region 要写成 \"x,y,w,h\" 或 JSON 数组 [x,y,w,h]；不给就是整幅画面。" if zh
+                         else "Pass region as \"x,y,w,h\" or [x,y,w,h]; omit it for the full frame."),
+            }, ok=False)
+        result = media_tools.crop_window(path, start_s, end_s, region=box,
+                                         out_dir=_exports_dir(video, "clips"))
+        payload = {"video_id": video.get("id"), **result}
+        if not result.get("ok"):
+            payload["hint"] = ("裁切失败；不要用别的片段冒充这一段的产出。" if zh
+                               else "The crop failed; never substitute another clip.")
+            return _record(scope, "crop_window", t0, payload, ok=False)
+        return _record(scope, "crop_window", t0, payload,
+                       summary=f"{result.get('duration_s')}s clip")
+
+    @_tag
+    @tool(name="skim_fast", description=TOOL_SPECS["skim_fast"])
+    def skim_fast(start_s: float = 0, end_s: float = 0, speed: float = 4,
+                  frames: int = 12, video_id: str = "") -> str:
+        t0 = time.time()
+        zh = scope.lang != "en"
+        video = _owned_video(video_id)
+        if video is None:
+            return _record(scope, "skim_fast", t0, _video_missing_payload(zh), ok=False)
+        path = platform_tools.media_path(scope.settings, video)
+        if path is None:
+            return _record(scope, "skim_fast", t0, {
+                "error": "media_missing",
+                "hint": ("这条视频的文件不在本机，无法快看。" if zh
+                         else "The media file is not on this host; cannot skim it."),
+            }, ok=False)
+        result = media_tools.skim_fast(path, start_s, end_s, out_dir=_exports_dir(video, "skim"),
+                                       speed=speed, frames=frames)
+        payload = {"video_id": video.get("id"), **result}
+        if not result.get("ok"):
+            payload["hint"] = ("快看产物没生成；不要用其他片段替代。" if zh
+                               else "Skim artifacts were not produced; do not substitute another clip.")
+            return _record(scope, "skim_fast", t0, payload, ok=False)
+        return _record(scope, "skim_fast", t0, payload,
+                       summary=f"{result.get('frames')} frames, x{result.get('speed')}")
+
+    @_tag
+    @tool(name="bbox_overlay", description=TOOL_SPECS["bbox_overlay"])
+    def bbox_overlay(detections: str = "", start_s: float = 0, end_s: float = 0,
+                     video_id: str = "") -> str:
+        t0 = time.time()
+        zh = scope.lang != "en"
+        video = _owned_video(video_id)
+        if video is None:
+            return _record(scope, "bbox_overlay", t0, _video_missing_payload(zh), ok=False)
+        rows = _parse_json_arg(detections, None)
+        if not isinstance(rows, list) or not rows:
+            return _record(scope, "bbox_overlay", t0, {
+                "error": "detections_missing",
+                "hint": ("需要已有检测框（先调 detect_window，再把 detections 原样传进来）；"
+                         "没有框就不要画标注图。" if zh
+                         else "Existing detection boxes are required (call detect_window first and "
+                              "pass its detections); never draw without them."),
+            }, ok=False)
+        path = platform_tools.media_path(scope.settings, video)
+        if path is None:
+            return _record(scope, "bbox_overlay", t0, {
+                "error": "media_missing",
+                "hint": ("这条视频的文件不在本机，无法画标注图。" if zh
+                         else "The media file is not on this host; cannot annotate frames."),
+            }, ok=False)
+        result = media_tools.bbox_overlay(path, rows, out_dir=_exports_dir(video, "bbox"),
+                                          t0=start_s, t1=end_s)
+        payload = {"video_id": video.get("id"), **result}
+        if not result.get("ok"):
+            payload["hint"] = ("没有可用的检测框或帧；不要用空白图当标注图。" if zh
+                               else "No usable detections/frames; never present a blank image.")
+            return _record(scope, "bbox_overlay", t0, payload, ok=False)
+        return _record(scope, "bbox_overlay", t0, payload,
+                       summary=f"{result.get('count')} annotated frames")
+
+    @_tag
+    @tool(name="render_hud", description=TOOL_SPECS["render_hud"])
+    def render_hud(task_id: str = "", t0: float = 0, t1: float = 0,
+                   width: int = 960, render_fps: int = 10, video_id: str = "") -> str:
+        started = time.time()
+        zh = scope.lang != "en"
+        task, run_dir, err = _task_run_dir(task_id)
+        if err:
+            return _record(scope, "render_hud", started, err, ok=False)
+        events_file = Path(run_dir) / "events.json"
+        if not events_file.is_file():
+            return _record(scope, "render_hud", started, {
+                "error": "no_events",
+                "hint": ("这个任务没有 events.json（可能只做了扫描/观察，或仍在运行）；"
+                         "没有已定型事件就不渲染 HUD。" if zh
+                         else "This task has no events.json (scan/observation only, or still running); "
+                              "no confirmed events means no HUD."),
+            }, ok=False)
+        try:
+            payload_events = json.loads(events_file.read_text(encoding="utf-8"))
+            events = payload_events.get("events") or []
+        except (OSError, ValueError) as exc:
+            return _record(scope, "render_hud", started, {
+                "error": "events_unreadable",
+                "hint": (f"events.json 读不出来：{type(exc).__name__}" if zh
+                         else f"events.json cannot be read: {type(exc).__name__}"),
+            }, ok=False)
+        video = _owned_video(str(video_id or task.get("video_id") or ""))
+        if video is None:
+            return _record(scope, "render_hud", started, _video_missing_payload(zh), ok=False)
+        path = platform_tools.media_path(scope.settings, video)
+        if path is None:
+            return _record(scope, "render_hud", started, {
+                "error": "media_missing",
+                "hint": ("这条视频的文件不在本机，无法渲染 HUD。" if zh
+                         else "The media file is not on this host; cannot render the HUD."),
+            }, ok=False)
+        result = media_tools.render_hud(
+            path, events, out_dir=_exports_dir(video, "hud"),
+            name=f"hud_{task['id']}_{int(t0)}-{int(t1) if t1 else 'end'}",
+            t0=t0, t1=t1, width=width, render_fps=render_fps)
+        payload = {"task_id": task["id"], "video_id": video.get("id"), **result}
+        if not result.get("ok"):
+            payload["hint"] = ("HUD 没有渲染成功；不要声称已经生成标注视频。" if zh
+                               else "The HUD did not render; never claim an annotated video exists.")
+            return _record(scope, "render_hud", started, payload, ok=False)
+        return _record(scope, "render_hud", started, payload,
+                       summary=f"{result.get('events')} events, {result.get('span_s')}s")
+
+    @_tag
+    @tool(name="build_index", description=TOOL_SPECS["build_index"])
+    def build_index(video_id: str = "", rebuild: bool = False) -> str:
+        t0 = time.time()
+        zh = scope.lang != "en"
+        video = _owned_video(video_id)
+        if video is None:
+            return _record(scope, "build_index", t0, _video_missing_payload(zh), ok=False)
+        result = platform_tools.build_index(
+            scope.db, scope.settings, tenant_id=scope.tenant_id, user_id=scope.user_id,
+            video=video, rebuild=bool(rebuild))
+        payload = {"video_id": video.get("id"), **result}
+        if not result.get("ok"):
+            payload["hint"] = ("索引没建成；不要声称这段视频已经可以检索/快看。" if zh
+                               else "The index was not built; never claim the video is searchable.")
+            return _record(scope, "build_index", t0, payload, ok=False)
+        return _record(scope, "build_index", t0, payload,
+                       summary=f"index {result.get('status')} {result.get('segments')} segments")
+
+    @_tag
+    @tool(name="run_stage", description=TOOL_SPECS["run_stage"])
+    def run_stage(stage: str = "", heavy: bool = False, video_id: str = "") -> str:
+        t0 = time.time()
+        zh = scope.lang != "en"
+        video = _owned_video(video_id)
+        if video is None:
+            return _record(scope, "run_stage", t0, _video_missing_payload(zh), ok=False)
+        result = platform_tools.run_stage(
+            scope.db, scope.settings, tenant_id=scope.tenant_id, user_id=scope.user_id,
+            video=video, stage=stage, heavy=bool(heavy), lang=scope.lang)
+        payload = {"video_id": video.get("id"), **result}
+        if not result.get("ok"):
+            payload.setdefault("hint", (
+                "阶段没有成功；如实说明失败原因，不要说成已完成。" if zh
+                else "The stage did not succeed; report the reason instead of claiming completion."))
+            return _record(scope, "run_stage", t0, payload, ok=False)
+        return _record(scope, "run_stage", t0, payload,
+                       summary=f"{result.get('stage')} {result.get('status')}")
+
+    @_tag
+    @tool(name="run_pipeline", description=TOOL_SPECS["run_pipeline"])
+    def run_pipeline(question: str = "", video_id: str = "", pack: str = "",
+                     mode: str = "", preset: str = "standard", params: str = "",
+                     task_id: str = "", plan_id: str = "", confirm: bool = False) -> str:
+        t0 = time.time()
+        zh = scope.lang != "en"
+        if confirm:
+            result = platform_tools.confirm_run(
+                scope.db, scope.settings, tenant_id=scope.tenant_id, user_id=scope.user_id,
+                plan_id=plan_id, user_text=scope.user_text,
+                conversation_id=scope.conversation_id, box=scope.box, lang=scope.lang)
+            if not result.get("ok"):
+                result["hint"] = (
+                    "还没有满足提交条件；把原因告诉用户并等待明确确认，不要重复提交。"
+                    if zh else
+                    "Submission conditions are not met; tell the user why and wait for explicit "
+                    "confirmation instead of retrying.")
+                return _record(scope, "run_pipeline", t0, result, ok=False)
+            return _record(scope, "run_pipeline", t0, result,
+                           summary=f"task {result.get('task_id')} submitted")
+        video = _owned_video(video_id)
+        if video is None:
+            return _record(scope, "run_pipeline", t0, _video_missing_payload(zh), ok=False)
+        params_obj = _parse_json_arg(params, {})
+        if not isinstance(params_obj, dict):
+            return _record(scope, "run_pipeline", t0, {
+                "error": "params_invalid",
+                "hint": ("params 需要是 JSON 对象（监测任务要给 zones）。" if zh
+                         else "params must be a JSON object (monitoring needs zones)."),
+            }, ok=False)
+        result = platform_tools.plan_run(
+            scope.db, scope.settings, tenant_id=scope.tenant_id, user_id=scope.user_id,
+            video=video, question=question, pack=pack, mode=mode, preset=preset,
+            params=params_obj, task_id=task_id, box=scope.box, lang=scope.lang)
+        if not result.get("ok"):
+            result["hint"] = (
+                "这次全流程分析现在不能执行；把具体缺口和替代方案告诉用户，不要假装已经跑过。"
+                if zh else
+                "This pipeline run cannot execute now; report the concrete gap and alternatives, "
+                "never pretend it ran.")
+            return _record(scope, "run_pipeline", t0, result, ok=False)
+        plan = result["plan"]
+        new_plan_id = platform_tools.save_plan(
+            scope.settings, plan, tenant_id=scope.tenant_id, user_id=scope.user_id,
+            conversation_id=scope.conversation_id, user_text=scope.user_text)
+        payload = {
+            **result,
+            "plan_id": new_plan_id,
+            "requires_confirmation": True,
+            "hint": ("把计划、预估调用/时长与是否用小模型讲清楚，等用户下一轮明确确认后，"
+                     "再调用 run_pipeline(plan_id=..., confirm=true)。" if zh else
+                     "Explain the plan, estimated calls/duration and small-model usage; only after "
+                     "the user explicitly confirms in a later turn call "
+                     "run_pipeline(plan_id=..., confirm=true)."),
+        }
+        return _record(scope, "run_pipeline", t0, payload,
+                       summary=f"plan {new_plan_id} awaiting confirmation")
+
     @_tag
     @tool(name="list_my_videos", description=TOOL_SPECS["list_my_videos"])
     def list_my_videos(limit: int = 8) -> str:
@@ -1102,6 +1406,13 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         "get_task_report": get_task_report,
         "report_export": report_export,
         "screenshot_bundle": screenshot_bundle,
+        "crop_window": crop_window,
+        "skim_fast": skim_fast,
+        "bbox_overlay": bbox_overlay,
+        "render_hud": render_hud,
+        "build_index": build_index,
+        "run_stage": run_stage,
+        "run_pipeline": run_pipeline,
         "list_my_videos": list_my_videos,
         "list_my_tasks": list_my_tasks,
         "list_scenario_packs": list_scenario_packs,
@@ -1472,7 +1783,7 @@ class PanoptesAgentRuntime:
         scope = _Scope(
             db=db, settings=settings, tenant_id=tenant_id, user_id=user_id,
             lang="en" if lang == "en" else "zh", context=dict(context or {}),
-            conversation_id=conversation_id,
+            conversation_id=conversation_id, box=box, user_text=str(text or ""),
         )
         # T-20261110-02：上一轮的覆盖图随上下文进来（只有 map，没有像素）。
         prior_coverage = (scope.context or {}).get("prior_coverage")

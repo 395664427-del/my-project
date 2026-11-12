@@ -114,7 +114,9 @@ class ToolPolicy:
         except ToolNotAllowed:
             raise PolicyDenied("tool_not_allowed",
                                f"role {role!r} may not call {name!r}") from None
-        if spec.write:
+        if spec.write and not getattr(spec, "self_gated", False):
+            # FR-116：确认按工具，而不是按档位。`self_gated` 的工具自己持有
+            # 「先计划 → 用户原话确认 → 再执行」的闸门（run_pipeline），策略层不重复拦。
             raise PolicyDenied("write_not_allowed",
                                f"write tool {name!r} requires user confirmation")
         return spec

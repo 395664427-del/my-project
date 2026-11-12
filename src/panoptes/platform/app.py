@@ -55,7 +55,8 @@ from .messages import negotiate_lang, t_error, t_notice
 from .secrets import SecretBox, SecretBoxError, mask
 from .storage import StorageError, image_key, make_storage, safe_name, video_key
 from . import superpod as superpod_index
-from .tasks import TaskRunner, recover_on_start
+from .tasks import (TaskRunner, clear_runner, recover_on_start,
+                    register_runner)
 
 VERSION = "1.0.0"
 
@@ -272,6 +273,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     app.state.db = db
     app.state.box = box
     app.state.runner = runner
+    register_runner(runner)
     app.state.agent_runtime = agent_runtime.PanoptesAgentRuntime(settings)
     app.state.run_events = RunEventBus()
     app.state.storage = storage
@@ -3273,6 +3275,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             if not job.done():
                 job.cancel()
         app.state.runner.shutdown()
+        clear_runner()
         app.state.agent_runtime.shutdown()
 
     return app

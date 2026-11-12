@@ -19,7 +19,7 @@ from . import health, repo
 from .config import PlatformSettings, get_settings
 from .db import Database
 from .secrets import SecretBox
-from .tasks import TaskRunner
+from .tasks import TaskRunner, register_runner
 
 
 class Worker:
@@ -33,6 +33,7 @@ class Worker:
         self.workers = max(1, int(workers))
         self.runner = TaskRunner(self.db, self.settings, self.box, workers=self.workers,
                                  worker_id=self.worker_id, embedded=False)
+        register_runner(self.runner)
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
 

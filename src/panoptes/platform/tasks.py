@@ -709,3 +709,29 @@ def recover_on_start(db: Database, *, lang: str = "zh",
             )
             repo.reconcile_tenant_calls(db, task["tenant_id"])
     return repo.mark_interrupted(db, t_error("restart_interrupted", lang))
+
+
+# -- 进程内 runner 注册表（033 T150） -------------------------------------
+#: 不是第二份队列，只是同一个 `app.state.runner` 的进程内引用：对话里的
+#: `run_pipeline` 工具需要把任务入队，而它拿不到 FastAPI 的 `request.app.state`。
+_RUNNER: TaskRunner | None = None
+_RUNNER_LOCK = threading.Lock()
+
+
+def register_runner(runner: TaskRunner) -> None:
+    """登记本进程的队列（启动时由 app / worker 调用）。"""
+    global _RUNNER
+    with _RUNNER_LOCK:
+        _RUNNER = runner
+
+
+def get_runner() -> TaskRunner | None:
+    """取本进程的队列；没有就返回 None（工具必须如实说"队列不在本进程"）。"""
+    with _RUNNER_LOCK:
+        return _RUNNER
+
+
+def clear_runner() -> None:
+    global _RUNNER
+    with _RUNNER_LOCK:
+        _RUNNER = None

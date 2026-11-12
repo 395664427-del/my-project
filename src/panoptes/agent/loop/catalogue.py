@@ -217,6 +217,122 @@ def tool_card(op: str, lang: str = "zh") -> dict[str, Any]:
     }
 
 
+#: 生产类工具（T150）：不在 `PRIMITIVES` 里，因为它们不是"看"的原语，而是
+#: "交付/执行"的动作。每张卡仍按 `contracts/tool-card.json` 生成，成本/权限/降级
+#: 三件事必须写全——模型据此决定要不要调用、要不要先确认。
+PRODUCTION: dict[str, dict[str, Any]] = {
+    "report_export": {
+        "layer": "platform", "permission": "read", "lane": "none", "shape": "report",
+        "cost": {"tokens": 0, "wall_s": 1.0, "frames": 0, "small_model": False},
+        "failure": ("report_missing", "先跑一次全流程分析生成报告；不要用回答正文冒充报告文件",
+                    "run the pipeline once to produce a report; never pass an answer off as a report file"),
+        "not_capable": ("不能编造报告内容；只能导出这次任务真实写过的文件",
+                        "cannot invent report content; only exports files this task really wrote"),
+        "i18n": ("列出一个任务真实存在的报告文件（中/英）", "List the report files a task really has (zh/en)"),
+    },
+    "screenshot_bundle": {
+        "layer": "platform", "permission": "read", "lane": "none", "shape": "frames",
+        "cost": {"tokens": 0, "wall_s": 2.0, "frames": 0, "small_model": False},
+        "failure": ("no_frames", "改用 run_pipeline 生成证据帧；不要用空白图充当截图",
+                    "run the pipeline to produce evidence frames; never pass blank images off as screenshots"),
+        "not_capable": ("只收任务目录里已有的证据帧，不新增取证、不生成新画面",
+                        "only collects evidence frames that already exist; it does not look or render new frames"),
+        "i18n": ("把任务的证据帧/标注图收成截图包并写 manifest", "Collect a task's evidence frames into a bundle with a manifest"),
+    },
+    "crop_window": {
+        "layer": "platform", "permission": "write", "lane": "none", "shape": "annotation",
+        "cost": {"tokens": 0, "wall_s": 8.0, "frames": 0, "small_model": False},
+        "failure": ("ffmpeg_failed", "缩短窗口或去掉 region 重试；失败时不要给别的片段",
+                    "retry with a shorter window or no region; never substitute another clip"),
+        "not_capable": ("不做判读：只裁画面，不告诉你裁出来是什么",
+                        "does not interpret: it only cuts pixels and cannot tell you what is in them"),
+        "i18n": ("按时间窗（和画面区域）裁出一段可播放片段", "Cut a playable clip by time window (and picture region)"),
+    },
+    "skim_fast": {
+        "layer": "free_signal", "permission": "write", "lane": "none", "shape": "frames",
+        "cost": {"tokens": 0, "wall_s": 10.0, "frames": 0, "small_model": False},
+        "failure": ("ffmpeg_failed", "改用 scan/zoom 逐帧看；不要用拼版断言没有事件",
+                    "fall back to scan/zoom; never claim absence from a contact sheet"),
+        "not_capable": ("均匀抽样会漏掉短事件；快放片段没有音轨",
+                        "uniform sampling can miss short events; the fast clip has no audio"),
+        "i18n": ("生成快放片段 + 缩略图拼版，用于快进/跳转", "Fast-playback clip plus a contact sheet for skimming"),
+    },
+    "bbox_overlay": {
+        "layer": "measurement", "permission": "write", "lane": "none", "shape": "annotation",
+        "cost": {"tokens": 0, "wall_s": 5.0, "frames": 0, "small_model": False},
+        "failure": ("no_detections", "先调 detect_window 取检测框；没有框就不画",
+                    "call detect_window first; without boxes there is nothing to draw"),
+        "not_capable": ("不新增检测；像素框不是测量，也不证明身份或接触",
+                        "adds no detections; pixel boxes are not measurements and prove neither identity nor contact"),
+        "i18n": ("把已有检测框画到对应帧，产出标注图与 manifest", "Draw existing detection boxes onto frames, with a manifest"),
+    },
+    "render_hud": {
+        "layer": "platform", "permission": "write", "lane": "none", "shape": "annotation",
+        "cost": {"tokens": 0, "wall_s": 30.0, "frames": 0, "small_model": False},
+        "failure": ("no_events", "先跑全流程分析得到已定型事件；没有事件不渲染 HUD",
+                    "run the pipeline to get confirmed events; no events means no HUD"),
+        "not_capable": ("只画已有事件；窗口内时间戳是片内时间，必须同时给绝对窗口",
+                        "only draws existing events; window timestamps are window-relative, so quote the absolute window"),
+        "i18n": ("把已定型事件渲染成 AR HUD 标注片段（P5 渲染器）", "Render confirmed events into an AR HUD clip (P5 renderer)"),
+    },
+    "build_index": {
+        "layer": "platform", "permission": "write", "lane": "indexed", "shape": "timeline",
+        "cost": {"tokens": 0, "wall_s": 30.0, "frames": 0, "small_model": False},
+        "failure": ("media_missing", "先把视频文件放回本机或重新上传；不要假装已索引",
+                    "restore the media file or re-upload; never pretend it is indexed"),
+        "not_capable": ("只建时间索引，不做事件定性；索引就绪不等于看过内容",
+                        "builds a time index only, not event conclusions; indexed is not inspected"),
+        "i18n": ("为一条视频建分层时间索引（幂等，已就绪则跳过）", "Build a layered time index for one video (idempotent)"),
+    },
+    "run_stage": {
+        "layer": "platform", "permission": "write", "lane": "indexed", "shape": "timeline",
+        "cost": {"tokens": 0, "wall_s": 60.0, "frames": 0, "small_model": True},
+        "failure": ("stage_error", "缺依赖时说明缺什么；换 run_pipeline 或先补权重",
+                    "state the missing dependency; use run_pipeline or install the weights"),
+        "not_capable": ("只跑一个阶段；失败留 failed，不会写成 ready",
+                        "runs one stage only; failures stay failed and are never rewritten as ready"),
+        "i18n": ("跑单个 BUILD 阶段（时基/分镜/检测/OCR/嵌入）", "Run one BUILD stage (timebase/shots/detect/OCR/embed)"),
+    },
+    "run_pipeline": {
+        "layer": "platform", "permission": "spend", "lane": "none", "shape": "report",
+        "cost": {"tokens": 336, "wall_s": 120.0, "frames": 8, "small_model": True},
+        "failure": ("capability_gap", "按缺口给替代：换包/缩范围/只观察；不要拿默认管线顶替",
+                    "offer alternatives per gap: another pack, a narrower scope, observation only"),
+        "not_capable": ("不会在规划那一步提交；必须用户下一轮明确确认后才会计费执行",
+                        "does not submit during planning; billing requires explicit user confirmation in a later turn"),
+        "i18n": ("规划并（经用户确认后）提交整段分析任务", "Plan and (after user confirmation) submit a full pipeline task"),
+    },
+}
+
+
+def production_card(name: str, lang: str = "zh") -> dict[str, Any] | None:
+    """生产类工具卡（与 `contracts/tool-card.json` 同形）。"""
+    meta = PRODUCTION.get(str(name))
+    if meta is None:
+        return None
+    zh = str(lang).lower() != "en"
+    failure, fallback_zh, fallback_en = meta["failure"]
+    not_zh, not_en = meta["not_capable"]
+    i18n_zh, i18n_en = meta["i18n"]
+    return {
+        "name": str(name),
+        "layer": meta["layer"],
+        "inputs": {"type": "object", "minProperties": 1},
+        "cost": dict(meta["cost"]),
+        "permission": meta["permission"],
+        "coverage": {"lane": meta["lane"], "density_fps": 0.0},
+        "failure": {"code": failure, "fallback": fallback_zh if zh else fallback_en},
+        "evidence": {"shape": meta["shape"]},
+        "not_capable": {"zh": not_zh, "en": not_en},
+        "i18n": {"zh": i18n_zh, "en": i18n_en},
+    }
+
+
+def production_catalog(lang: str = "zh") -> list[dict[str, Any]]:
+    """全部生产类工具卡（顺序固定，便于产物对比）。"""
+    return [card for name in PRODUCTION if (card := production_card(name, lang)) is not None]
+
+
 def by_op(op: str, lang: str = "zh") -> dict[str, Any] | None:
     for entry in catalog(lang):
         if entry["op"] == str(op):
@@ -296,6 +412,9 @@ __all__ = [
     "disabled_ops",
     "enabled",
     "health",
+    "PRODUCTION",
+    "production_card",
+    "production_catalog",
     "projection",
     "runtime_snapshot",
 ]
