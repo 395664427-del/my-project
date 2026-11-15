@@ -800,3 +800,17 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 
 **未验证/边界**：routing@2 只做了源码与契约断言，**未在真实浏览器点开验证**；证据单元的“复用后跳过取证”
 未做（本轮只是先查+标注，仍重新取证）；场景降级只做通用 scan，不产出领域结论。
+
+
+---
+
+## T119 / T120 / T121（2026-11-15，学习闭环）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| 负记忆跳过声明（T119） | `ReasoningController._negative_skips` 记录 `record_id/start_s/end_s`；`_memory_limitations()` 写“因 N 条负记忆（记录 id）已跳过 a–b s；负记忆不替代本轮证据”；全部候选被覆盖时不空转并保留窗口 | ✅ |
+| 学习开关（T120） | `learning.enabled(settings)`：`PANOPTES_LEARNING_OFF` / `settings.learning_off`，显式关闭值 0/false/off，拼错不关闭；关闭时 controller 不读摘要/负记忆，回答声明“未使用历史记忆”；`active_cases()` 返回空 | ✅ |
+| 冲突优先（T121） | 用户点名负记忆区间 → 本轮重新取证（不跳过）并记冲突；有证据时 `propose(kind="conflict")` 入 `pending_review`，无证据记 `learning_conflict_unproven`（不编造证据） | ✅ |
+| 回归 | `tests/unit` 新增 13 条；`unit+contract` exit 0 | ✅ |
+
+**边界**：学习队列是内存 `LearningStore`，未接入 DB 人审 UI；冲突入队只在深推理控制器路径（聊天 ReAct 路径未接）。

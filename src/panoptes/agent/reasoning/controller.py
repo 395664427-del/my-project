@@ -118,6 +118,12 @@ class ReasoningController:
         self.scene = str(scene or "")
         self.memory_records: list[dict] = []
         self._negatives: list[dict] = []
+        #: T119：被负记忆跳过的区间与记录 id（必须写进回答，不能静默跳过）。
+        self._negative_skips: list[dict] = []
+        #: T121：负记忆与本次问题冲突（用户点名了负记忆区间）→ 本轮优先并候选入队。
+        self._conflicts: list[dict] = []
+        #: T120：学习关闭时不注入历史记忆。
+        self._memory_disabled = False
         self.plan_history: list[dict] = []
         self.prior_scanned = list(prior_scanned or [])
         self.prior_claim_id = str(prior_claim_id or "")
@@ -526,9 +532,13 @@ class ReasoningController:
                 answer["text"] = text
             else:
                 answer["text"] = {"zh": joined, "en": joined}
+        limitations = list(answer.get("limitations") or []) + self._memory_limitations()
+        answer["limitations"] = limitations
         if self._count_result is not None:
             answer["count"] = self._count_result.as_dict()
         claim_id = self._write_claim(answer, final_report, assessment)
+        if self._conflicts:
+            self._queue_conflicts(claim_id)
         if claim_id and self.db is not None:
             claim = evidence_store.get_claim(
                 self.db, self.tenant_id, self.user_id, claim_id)
@@ -568,6 +578,63 @@ class ReasoningController:
             answer=answer, state=state, observations=self.observations,
             claim_id=claim_id, degradations=self.degradations, trace_v2_data=trace)
 
+    def _memory_limitations(self) -> list[str]:
+        """T119/T120：负记忆跳过与学习关闭必须写进回答，不能静默。"""
+        out: list[str] = []
+        if self._memory_disabled:
+            out.append("未使用历史记忆（学习已关闭，PANOPTES_LEARNING_OFF）。"
+                       if self.lang == "zh" else
+                       "Historical memory was not used (learning is disabled).")
+        if self._negative_skips:
+            spans = "、".join(f"{float(item['start_s']):.1f}–{float(item['end_s']):.1f}s"
+                              for item in self._negative_skips[:6])
+            ids = "、".join(sorted({item["record_id"] for item in self._negative_skips
+                                    if item["record_id"]})[:4]) or "未记录"
+            out.append(
+                f"因 {len(self._negative_skips)} 条负记忆（记录 {ids}）确认这些区间无异常，"
+                f"已跳过 {spans}；负记忆不替代本轮证据。"
+                if self.lang == "zh" else
+                f"Skipped {spans} based on {len(self._negative_skips)} negative-memory "
+                f"record(s) [{ids}]; negative memory is not evidence for this turn.")
+        if self._conflicts:
+            out.append(
+                "负记忆与本次提问冲突：本轮以重新取证为准（冲突样本已入待复核队列）。"
+                if self.lang == "zh" else
+                "Negative memory conflicts with this question: this turn re-collects evidence "
+                "and the conflict is queued for review.")
+        return out
+
+    def _queue_conflicts(self, claim_id: str) -> None:
+        """T121：冲突只进候选队列（待复核），绝不自动改判据。"""
+        from ..loop import learning as learning_mod
+
+        evidence_ids = [item.observation_id for item in self.observations[:6]]
+        if not evidence_ids:
+            self._event("learning_conflict_unproven", {"count": len(self._conflicts)})
+            return
+        for item in self._conflicts[:4]:
+            try:
+                case = learning_mod.propose(
+                    "conflict",
+                    payload={"window": item["window"], "records": item["records"]},
+                    provenance={
+                        "run_id": self.run_id,
+                        "investigation_id": "inv_" + str(self.run_id).replace("run_", ""),
+                        "evidence_ids": evidence_ids,
+                        "version": 1,
+                    },
+                    scope={"video_id": self.video_id, "tenant_id": self.tenant_id},
+                    reason_zh="负记忆与本次取证冲突：本轮证据优先，待人工复核。",
+                    reason_en="Negative memory conflicts with this turn's evidence; "
+                              "the current turn wins and is queued for review.",
+                    claims=[{"claim_id": claim_id}] if claim_id else [],
+                )
+                self._event("learning_conflict_queued", {"case_id": case["case_id"],
+                                                         "window": item["window"]})
+            except Exception as exc:  # noqa: BLE001 - 学习入队失败不得阻断回答
+                self._event("learning_conflict_queue_failed",
+                            {"error": type(exc).__name__})
+
     # -- internals ------------------------------------------------------
     def _event(self, event_type: str, payload: dict | None = None,
                round_index: int | None = None) -> None:
@@ -579,7 +646,15 @@ class ReasoningController:
                           payload=payload or {}, round_index=round_index)
 
     def _load_memory(self) -> None:
-        """读同视频摘要与负记忆；负记忆必须过索引版本校验。"""
+        """读同视频摘要与负记忆；负记忆必须过索引版本校验（学习关闭时不读）。"""
+        from ..loop import learning as learning_mod
+
+        if not learning_mod.enabled():
+            self._memory_disabled = True
+            self.memory_records = []
+            self._negatives = []
+            self._event("memory_disabled", {"reason": "PANOPTES_LEARNING_OFF"})
+            return
         try:
             self.memory_records = list(self.memory.recall(
                 video_id=self.video_id, question=self.question, limit=8))
@@ -650,13 +725,35 @@ class ReasoningController:
                     hit = True
                     break
             if hit:
+                hint = self.plan.time_hint or {}
+                hint_start = float(hint.get("start_s") or 0.0)
+                hint_end = float(hint.get("end_s") or 0.0)
+                if hint and end >= hint_start and start <= hint_end:
+                    # 用户点名了负记忆覆盖的区间：本轮证据优先，不跳过，记冲突候选。
+                    kept.append(window)
+                    self._conflicts.append({
+                        "window": {"start_s": start, "end_s": end},
+                        "records": [str(item.get("record_id") or item.get("id") or "")
+                                    for item in self._negatives],
+                        "reason": "user_asked_about_negative_window",
+                    })
+                    continue
+                record = next((item for item in self._negatives
+                               if end >= float((item.get("scope") or {}).get("time", {}).get("start_s") or 0.0)
+                               and start <= float((item.get("scope") or {}).get("time", {}).get("end_s") or 0.0)),
+                              {})
+                self._negative_skips.append({
+                    "record_id": str(record.get("record_id") or record.get("id") or ""),
+                    "start_s": start, "end_s": end,
+                })
                 dropped += 1
             else:
                 kept.append(window)
         if dropped:
             self._event("memory_reuse", {
                 "dropped_windows": dropped, "kept_windows": len(kept),
-                "reason": "negative_finding_current_index"})
+                "reason": "negative_finding_current_index",
+                "skips": [dict(item) for item in self._negative_skips]})
         if not kept:
             return windows
         return kept

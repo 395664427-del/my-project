@@ -253,9 +253,9 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 ### 11B · 记忆撤回与学习治理（C2、G4）
 
 - [X] T118 [US8] 撤回传播到报告与后续勘查：`src/panoptes/agent/memory_provenance.py` + `src/panoptes/agent/memory_recall.py` + 报告渲染入口（`src/panoptes/pipeline/p6_report.py` 或 `src/panoptes/agent/loop/render.py`）在撤回后过滤记录并把历史报告标 `stale` + 重渲染；`tests/contract/test_memory_withdrawal_propagation.py` 断言检索/后续勘查/报告三处均不出现（FR-061，宪法 XI）。**实现（2026-11-11）**：`platform/memory_withdraw.py`（撤回+传播+幂等）、`memory_provenance.affected_reports/mark_reports_stale`（LIKE 转义、逐版本只改 status）、`evidence/memory.list_negative_findings` 读路径过滤撤回、`POST /api/agent/memory/withdraw`（401/422/审计）；`tests/contract/test_memory_withdrawal_propagation.py` 7 条；`tests/unit + tests/contract` 2664 passed / 2 skipped。**未做**：真实重渲染（只标 stale + 写 `report.stale.json`）、前端消费该标记、任务目录扫描性能未测
-- [ ] T119 [US8] 负记忆跳过声明：`src/panoptes/agent/loop/service.py` 在命中负记忆并跳过区间时写“因 X 次勘查（记录 id）确认无异常，跳过 a–b s”；`tests/integration/test_negative_memory_skip.py` 断言声明必现、无静默跳过（FR-068，SC-015）
-- [ ] T120 [US8] 学习产物整体/租户开关：`src/panoptes/platform/config.py` 增 `PANOPTES_LEARNING_OFF`（或 tenant 级设置）+ `src/panoptes/agent/loop/learning.py::active` 短路；关闭后全量查看且回答声明“未使用历史记忆”；`tests/unit/test_learning_off_switch.py`（FR-069）
-- [ ] T121 [US8] 冲突优先与待复核入队：`src/panoptes/agent/loop/service.py` 在负记忆与本次观察冲突时采信本轮，并调用 `learning.propose(kind="conflict")` 标待复核；`tests/unit/test_memory_conflict_precedence.py`（FR-070，SC-008）
+- [X] T119 [US8] 负记忆跳过声明（2026-11-15）：`src/panoptes/agent/loop/service.py` 在命中负记忆并跳过区间时写“因 X 次勘查（记录 id）确认无异常，跳过 a–b s”；controller `_negative_skips` + `_memory_limitations()` 写入回答（记录 id + 区间 + “负记忆不替代本轮证据”）；`tests/unit/test_memory_skip_declaration.py` 4 条（FR-068，SC-015）
+- [X] T120 [US8] 学习产物整体/租户开关（2026-11-15）：`src/panoptes/platform/config.py` 增 `PANOPTES_LEARNING_OFF`（或 tenant 级设置）+ `src/panoptes/agent/loop/learning.py::active` 短路；关闭后全量查看且回答声明“未使用历史记忆”；`learning.enabled(settings)`（env `PANOPTES_LEARNING_OFF` / `settings.learning_off`；拼错不静默关闭）+ `active_cases` 关闭时返回空；controller `_load_memory` 跳过读取并在回答声明“未使用历史记忆”；`tests/unit/test_learning_off_switch.py` 6 条（FR-069）
+- [X] T121 [US8] 冲突优先与待复核入队（2026-11-15）：`src/panoptes/agent/loop/service.py` 在负记忆与本次观察冲突时采信本轮，并调用 `learning.propose(kind="conflict")` 标待复核；用户点名负记忆区间 → 本轮不跳过并记冲突；有证据时 `learning.propose(kind="conflict")` 入待复核队列，无证据记 `learning_conflict_unproven`；`tests/unit/test_memory_conflict_precedence.py` 3 条（FR-070，SC-008）
 
 ### 11C · 分发拆除与回滚（C3、G5、I4）
 
