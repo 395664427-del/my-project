@@ -20,6 +20,11 @@ from ..schema import ScenarioPack, SmallModelSpec, ZoneIntrusionSpec
 
 ZONE = ZoneIntrusionSpec()
 
+#: 参照基线最少样本数（T130）：数值 + owner 写在同一处，回答必须带它。
+MIN_BASELINE_SAMPLES = 3  # owner: zone_intrusion pack
+BASELINE_OWNER = "zone_intrusion"
+BASELINE_NOTE_ZH = "区域闯入按事件稀疏：至少 3 段同口径样本才谈偏离"
+
 PACK = ScenarioPack(
     id="zone_intrusion",
     version="1.0",

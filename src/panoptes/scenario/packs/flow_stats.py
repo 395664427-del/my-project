@@ -30,6 +30,11 @@ STATS = StatisticsSpec(
     max_duration_min=30.0,
 )
 
+#: 参照基线最少样本数（T130）：数值 + owner 写在同一处，回答必须带它。
+MIN_BASELINE_SAMPLES = 3  # owner: flow_stats pack
+BASELINE_OWNER = "flow_stats"
+BASELINE_NOTE_ZH = "短窗计数波动大：至少 3 段同机位/同时段样本才谈偏离"
+
 PACK = ScenarioPack(
     id="flow_stats",
     version="1.0",

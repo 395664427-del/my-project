@@ -398,6 +398,14 @@ def assert_consistency() -> None:
     for key, value in h.items():
         if key != "declared" and value != h["declared"]:
             problems.append(f"{key}={value} != declared={h['declared']}")
+    # T139：每个原语必须写全“能力/输入/成本量纲/不可做什么”四要素（双语）。
+    required = ("capability_zh", "capability_en", "input_zh", "input_en",
+                "cost_unit", "cannot_zh", "cannot_en")
+    for op in PRIMITIVES:
+        spec = PRIMITIVE_SPECS.get(op, {})
+        missing = [key for key in required if not str(spec.get(key) or "").strip()]
+        if missing:
+            problems.append(f"{op} missing descriptor fields: {missing}")
     if problems:
         raise ValueError("capability catalog inconsistent: " + "; ".join(problems))
 

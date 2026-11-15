@@ -8,7 +8,7 @@
       "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "5f579bd645af0ba6"
+      "handle_turn": "ffebe0ae1a92fb63"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -44,8 +44,8 @@
       "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "cbbca17b59d65f09",
-  "checked_at": "2026-11-15T03:10:20Z",
+  "combined": "928e682bd8324023",
+  "checked_at": "2026-11-15T03:38:44Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -170,6 +170,19 @@
       },
       "after": {
         "combined": "cbbca17b59d65f09"
+      }
+    },
+    {
+      "at": "2026-11-15",
+      "kind": "capability_artifacts",
+      "issue": "T140/T141",
+      "reason_zh": "core 在回答收口处写知识注入声明（answer.knowledge + limitations）与能力开关快照（routing.capabilities）；不新增档位分支。",
+      "reason_en": "core writes the knowledge-injection declaration and capability-switch snapshot at answer finalisation; no ladder branches added.",
+      "before": {
+        "combined": "cbbca17b59d65f09"
+      },
+      "after": {
+        "combined": "928e682bd8324023"
       }
     }
   ]

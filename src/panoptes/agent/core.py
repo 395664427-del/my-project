@@ -1117,6 +1117,37 @@ def _accepted_escalation(db: Database, conversation_id: str) -> dict | None:
     return None
 
 
+def _apply_knowledge(context: dict, answer: dict, lang: str) -> dict | None:
+    """T140：注入知识的版本/裁剪声明写进回答（有注入才写，空输入不写）。
+
+    注入本身由调用方完成（`context["knowledge_units"]` 传 KnowledgeUnit 列表）；
+    这里只负责把 `Injection.declaration/note` 落到产物，避免“注入了但不可追溯”。
+    """
+    units = (context or {}).get("knowledge_units")
+    if not units:
+        return None
+    from .knowledge.inject import inject as run_injection
+
+    injection = run_injection(units, lang="en" if lang == "en" else "zh")
+    declaration = injection.declaration()
+    answer["knowledge"] = declaration
+    note = injection.note("en" if lang == "en" else "zh")
+    if declaration.get("used_ids") or declaration.get("truncated"):
+        limitations = list(answer.get("limitations") or [])
+        limitations.append(note)
+        answer["limitations"] = limitations
+    return declaration
+
+
+def _capability_snapshot(settings) -> dict:
+    """T141：能力开关状态进产物（关闭即声明，不静默）。"""
+    from .loop import catalogue as catalogue_mod
+
+    disabled = catalogue_mod.disabled_ops(settings)
+    return {"disabled": disabled, "switches": sorted(
+        {"PANOPTES_CAP_" + op.upper(): False for op in disabled}.items())}
+
+
 def _reuse_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
                          video_id: str, question: str) -> dict | None:
     """回答前先查（FR-117）：同题已有 match 单元时返回它；查询失败按“没有”处理。"""
@@ -1405,6 +1436,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                     watched_frames=0, recipe=plan.get("recipe_id") or ""),
                 limitations=[r.get("zh") for r in plan.get("degradation_risks") or [] if r.get("zh")],
             )
+            plan_capabilities = _capability_snapshot(settings)
             plan_routing = routing.record(
                 requested=_requested_mode(context),
                 level=legacy, executed="plan_pending",
@@ -1417,6 +1449,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
                 confirmation=True, engine="pipeline_plan",
                 skills=list(run_plan.skills), legacy_label=legacy)
+            plan_routing["capabilities"] = plan_capabilities
             # 上一轮 A2 提议过升档、这一轮真的走到 A3：如实记 accepted（不是"我们会建议"）。
             prior_hint = _accepted_escalation(db, conversation_id)
             if prior_hint:
@@ -1738,6 +1771,11 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     # T123 同源事实：dispatch 是唯一分发入口，把本轮 RunPlan 摘要写进 routing，
     # 供运行时 shadow / 审计直接读取，避免 API 再算一次（旧 shadow 会因输入不一致误报）。
     # 早返回分支（unsupported/clarify）不经过这里，因此 `run_plan` 必定已定义。
+    knowledge_decl = _apply_knowledge(context, answer, lang)
+    capability_snapshot = _capability_snapshot(settings)
+    routing_record["capabilities"] = capability_snapshot
+    if knowledge_decl:
+        routing_record["knowledge"] = knowledge_decl
     routing_record["dispatch"] = {
         "version": str(run_plan.version),
         "legacy_label": legacy,
@@ -1762,6 +1800,11 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             "accepted": None,
             "reason": {"zh": hint["zh"], "en": hint["en"]},
         }
+    if capability_snapshot["disabled"]:
+        answer.setdefault("limitations", []).append(
+            "本次关闭的能力：" + "、".join(capability_snapshot["disabled"])
+            if lang == "zh" else
+            "Disabled capabilities this turn: " + ", ".join(capability_snapshot["disabled"]))
     if reused_evidence and str(reused_evidence.get("status")) == "match":
         answer["evidence_reuse"] = {
             "unit_id": str((reused_evidence.get("unit") or {}).get("unit_id") or ""),

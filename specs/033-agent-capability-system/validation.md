@@ -836,3 +836,21 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
   取 `max(10, min(16, evidence_limit+4))`。第二次运行正常收口。
 - **边界**：没有人工标注 GT，3 次反转只是该判据下的观察，不是“真实击打次数”的准确率结论；
   两名球员各自击打次数**无法归因**（工具只判轨迹反向，不关联球员），回答已如实说明。
+
+
+---
+
+## T128 / T130 / T133 / T139 / T140 / T141 / T147（2026-11-15）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| GT 最小集（T128） | `gt/manifest.json` 16 例（handover/repeat/duration 各 4、film 2、audio 2），每例带视频/区间/期望/来源/状态；12 例 `unannotated`（素材缺口）；`eval_033_gt.py` 结构+可用性，`--score` 明确未接 | ✅（草稿级） |
+| 基线阈值（T130） | flow_stats / zone_intrusion 登记 `MIN_BASELINE_SAMPLES=3` + owner + 说明；不足只输出“样本不够” | ✅ |
+| ASR 状态（T133） | 三态 + `asr_unavailable` / `asr_no_speech_source` 区分；`test_catalog_asr_stage.py` 7 条 | ✅（无新代码） |
+| 四要素（T139） | `assert_consistency()` 校验 7 字段；`test_capability_descriptor.py` 4 条 | ✅ |
+| 知识声明（T140） | `_apply_knowledge` 写 `answer.knowledge` 与 limitations；空输入不写 | ✅（seam：`context.knowledge_units`） |
+| 开关产物（T141） | `_capability_snapshot` 写 `routing.capabilities`（计划/回答） | ✅ |
+| parity v3（T147） | conversations：`hard=0`、1 个新增用例（a2-film-chat）observational；QA：`hard=0`、11 条 observational（覆盖分区 inspected↔sampled、证据条数随模型工具选择漂移） | ✅（硬门 0 差异；软门有漂移，已登记） |
+| 回归 | `tests/unit + tests/contract` exit 0（新增 16 条） | ✅ |
+
+**边界**：GT 12 例未标注、不能评分；parity 的覆盖分区漂移需要人工确认是否接受；知识注入尚无自动装配入口。
