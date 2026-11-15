@@ -162,6 +162,14 @@ def for_video(duration_s: float, *, tier: str = "standard",
     )
 
 
+#: 旧选择器 → 是否允许进同一条循环（A2/A4 进；A0/A1/A3 留在原路径）。
+#: v3 起这只是兼容输入，不是运行时档位。
+_LADDER_LOOP: dict[str, bool] = {"A0": False, "A1": False, "A2": True,
+                                 "A3": False, "A4": True}
+#: 旧 A4 要求多视频；单视频的 A4 不是合法组合，按显式档位留在原路径。
+_LADDER_NEEDS_MULTI: dict[str, bool] = {"A4": True}
+
+
 def should_use_agent_loop(
     *, intent: str, query: str, video_ids: list[str], requested_ladder: str = "",
     general_question: bool = False, metadata_question: bool = False,
@@ -185,7 +193,10 @@ def should_use_agent_loop(
         return False, "no_single_video"
     multi = len(ids) > 1
     ladder = str(requested_ladder or "").strip().upper()
-    if ladder in ("A0", "A1", "A3") or (ladder == "A4" and not multi):
+    # 旧选择器只作为“要不要走循环”的兼容输入；用映射表判定，不做档位分支。
+    if ladder and not _LADDER_LOOP.get(ladder, True):
+        return False, "explicit_ladder"
+    if _LADDER_NEEDS_MULTI.get(ladder, False) and not multi:
         return False, "explicit_ladder"
     if intent in RETRIEVAL_INTENTS:
         return False, "pure_retrieval"

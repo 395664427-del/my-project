@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 #: 一道题的"证据顺序"题型：单帧答不了，需要跨时间取证。
 SEQUENCE_QUESTION_TYPES = ("T2", "T3", "T4", "T5", "T6", "T7")
 
@@ -158,7 +160,11 @@ def deep_decision(*, reasoning_mode: str, settings_enabled: bool, vision_ok: boo
 def record(*, requested: str, level: str, executed: str, reason_code: str,
            intent: str = "", question_type: str = "", video_count: int = 0,
            has_index: bool | None = None, prompt_requests_depth: bool = False,
-           vision_ok: bool | None = None) -> dict:
+           vision_ok: bool | None = None, tools: Sequence[str] | None = None,
+           budget: Mapping[str, object] | None = None,
+           confirmation: bool | None = None, engine: str = "",
+           skills: Sequence[str] | None = None,
+           legacy_label: str = "") -> dict:
     """本轮路由事实（写进聊天 payload / 运行记录，报告与工作台都能复核）。
 
     `signals` 只放**本轮真正用到**的判定输入；没用到的（例如 A0 不查索引）留 None，
@@ -168,9 +174,21 @@ def record(*, requested: str, level: str, executed: str, reason_code: str,
     policy = ("forced_deep" if requested == "deep"
               else "forced_fast" if requested in ("analysis", "off") else "auto")
     return {
-        "schema_version": "routing@1",
+        # routing@2（T146）：对外只需 engine/tools/budget/confirmation/reason；
+        # `level` 保留为迁移期别名，等价于 `legacy_label`，前端不得据此分支。
+        "schema_version": "routing@2",
         "requested": requested,
         "policy": policy,
+        "engine": str(engine or executed or ""),
+        "tools": [str(item) for item in (tools or [])],
+        "budget": dict(budget or {}),
+        "confirmation": {
+            "required": bool(confirmation),
+            "by": "tool_cost",
+            "threshold_calls": 20,
+        },
+        "skills": [str(item) for item in (skills or [])],
+        "legacy_label": str(legacy_label or level or ""),
         "level": level,
         "executed": executed,
         "reason_code": reason_code,

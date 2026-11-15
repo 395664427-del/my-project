@@ -71,7 +71,8 @@ registerDict({
     "chat.reactMeta": "ReAct · {model} · {s}s · {n} 次工具调用",
     "chat.trace": "Agent 轨迹 · {n} 步",
     "chat.chain.route": "路由判定",
-    "chat.chain.ladder": "意图与判档",
+    "chat.chain.plan": "本轮取证计划",
+    "chat.chain.confirm": "需确认",
     "chat.chain.budget": "取证预算",
     "chat.chain.evidence": "实际取证",
     "chat.chain.answer": "回答",
@@ -154,7 +155,8 @@ registerDict({
     "chat.reactMeta": "ReAct · {model} · {s}s · {n} tool calls",
     "chat.trace": "Agent trace · {n} steps",
     "chat.chain.route": "Routing",
-    "chat.chain.ladder": "Intent & ladder",
+    "chat.chain.plan": "Evidence plan",
+    "chat.chain.confirm": "needs confirmation",
     "chat.chain.budget": "Evidence budget",
     "chat.chain.evidence": "Evidence taken",
     "chat.chain.answer": "Answer",
@@ -557,25 +559,26 @@ export async function view(ctx) {
     const routing = payload?.routing || {};
     if (routing.reason_code) {
       const policy = routing.policy === "auto"
-        ? `${t("chat.mode.auto")} → ${routing.executed || routing.level || ""}`
+        ? `${t("chat.mode.auto")} → ${routing.executed || (routing.tools || []).join("+")}`
         : `${t(`chat.mode.${routing.requested}`) === `chat.mode.${routing.requested}`
           ? routing.requested : t(`chat.mode.${routing.requested}`)} → ${routing.executed || ""}`;
       const why = (routing.reason && (routing.reason[LANG] || routing.reason.zh)) || "";
       steps.push([t("chat.chain.route"), [policy, why].filter(Boolean).join(" · ")]);
     }
-    if (ladder.level) {
-      const bits = [String(ladder.level)];
-      if (intent.intent) bits.push(String(intent.intent));
-      if (reasoning.question_type) bits.push(String(reasoning.question_type));
-      steps.push([t("chat.chain.ladder"), bits.join(" · ")]);
+    const plan = (routing.tools && routing.tools.length)
+      ? routing.tools : ((routing.dispatch && routing.dispatch.tools) || []);
+    if (plan.length) {
+      const bits = plan.join(" · ");
+      const needsConfirm = routing.confirmation && routing.confirmation.required
+        ? t("chat.chain.confirm") : "";
+      steps.push([t("chat.chain.plan"), [bits, needsConfirm].filter(Boolean).join(" · ")]);
     }
     const budget = [];
-    if (ladder.watched_frames) {
-      budget.push(t("chat.chain.frames", { n: ladder.watched_frames }));
-    }
-    if (ladder.estimated_calls) {
-      budget.push(t("chat.chain.estCalls", { n: ladder.estimated_calls }));
-    }
+    const planBudget = routing.budget || {};
+    const frames = planBudget.watched_frames || planBudget.frames || ladder.watched_frames;
+    const calls = planBudget.calls || ladder.estimated_calls;
+    if (frames) budget.push(t("chat.chain.frames", { n: frames }));
+    if (calls) budget.push(t("chat.chain.estCalls", { n: calls }));
     if (budget.length) steps.push([t("chat.chain.budget"), budget.join(" · ")]);
     const scanned = coverage.scanned_ranges || [];
     if (coverage.level) {
@@ -683,11 +686,13 @@ export async function view(ctx) {
     const citeSeek = { citeSeek: !!runId };
     const answerPayload = m.payload?.answer;
     const structuredAnswer = !m.payload?.ui_spec && answerPayload
-      && (answerPayload.reasoning_trace || answerPayload.level === "A2")
+      && (answerPayload.reasoning_trace || answerPayload.coverage_map
+          || answerPayload.observed_windows)
       ? answerCard({
         ...answerPayload,
         type: "answer",
-        level: answerPayload.level || m.payload?.ladder?.level || "A2",
+        // legacy_label 只给旧卡片样式用；新代码不按档位分支（T146）。
+        level: m.payload?.routing?.legacy_label || "A2",
       }, citeSeek)
       : "";
     const cardHtmls = m.payload?.ui_spec ? renderUISpec(m.payload.ui_spec, citeSeek) : cards

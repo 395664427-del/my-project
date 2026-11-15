@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import base64
+import hashlib
 import json
 import re
 import time
@@ -1108,10 +1109,72 @@ def _accepted_escalation(db: Database, conversation_id: str) -> dict | None:
             except (TypeError, ValueError):
                 payload = {}
         for item in (payload.get("suggested_next") or []) if isinstance(payload, dict) else []:
-            if isinstance(item, dict) and str(item.get("level") or "") in ("A3", "A4"):
+            # 只看“这是要跑全流程”的动作，不读旧档位标签（v3 起档位不再是概念）。
+            if (isinstance(item, dict)
+                    and str(item.get("action") or "") == "submit_full_analysis"):
                 return item
         return None
     return None
+
+
+def _reuse_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
+                         video_id: str, question: str) -> dict | None:
+    """回答前先查（FR-117）：同题已有 match 单元时返回它；查询失败按“没有”处理。"""
+    if not video_id:
+        return None
+    try:
+        from .loop import evidence_units
+
+        return evidence_units.lookup(db, tenant_id=tenant_id, user_id=user_id,
+                                     video_id=video_id, question=question)
+    except Exception:  # noqa: BLE001 - 证据复用不能阻断回答
+        return None
+
+
+def _remember_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
+                            video_id: str, question: str, lang: str,
+                            answer: dict, run_id: str) -> str:
+    """A2 观察后把“问题 → 答案 → 证据帧”落成单元；缺出处则不写（返回空串）。"""
+    if not video_id:
+        return ""
+    windows = answer.get("observed_windows") or []
+    citations = answer.get("citations") or []
+    frames: list[dict] = []
+    evidence_ids: list[str] = []
+    for citation in citations[:6]:
+        locator = citation.get("locator") or {}
+        ref = str(locator.get("frame_path") or locator.get("ref") or "")
+        time_s = locator.get("time")
+        if ref and time_s is not None:
+            frames.append({"t": float(time_s), "ref": ref})
+        identifier = str(citation.get("citation_id") or citation.get("observation_id") or "")
+        if identifier:
+            evidence_ids.append(identifier)
+    if not frames or not evidence_ids:
+        return ""
+    try:
+        from .loop import evidence_units
+
+        t0 = float(windows[0].get("t_start") or 0.0) if windows else 0.0
+        t1 = float(windows[0].get("t_end") or (t0 + 0.5)) if windows else t0 + 0.5
+        if t1 <= t0:
+            t1 = t0 + 0.5
+        text_zh = str((answer.get("text") or {}).get("zh") or "")
+        text_en = str((answer.get("text") or {}).get("en") or "")
+        seed = f"{video_id}:{evidence_units.question_hash(question)}:{t0}:{t1}:{run_id}"
+        unit = evidence_units.build_unit(
+            unit_id="eu_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20],
+            question=question, lang=lang, t_start=t0, t_end=t1,
+            parent_segment_id="seg_auto", method="agent_loop",
+            valid=True, reason="", status="match", evidence_frames=frames,
+            answer_zh=text_zh, answer_en=text_en, answer_kind="description",
+            investigation_id="inv_" + str(run_id).replace("run_", ""),
+            evidence_ids=evidence_ids, run_id=run_id)
+        stored = evidence_units.store(db, unit, tenant_id=tenant_id, user_id=user_id,
+                                      video_id=video_id)
+        return unit["unit_id"] if stored.get("ok") else ""
+    except Exception:  # noqa: BLE001 - 记忆写入失败不能影响本轮回答
+        return ""
 
 
 def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
@@ -1247,7 +1310,10 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                     requested=_requested_mode(context),
                     level="A0", executed="answer", reason_code="out_of_scope",
                     intent=intent.intent,
-                    video_count=len(intent.slots.video_ids))}
+                    video_count=len(intent.slots.video_ids),
+                    tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
+                    confirmation=False, engine="deterministic",
+                    legacy_label=legacy)}
 
     # 带视频 + 一句说得清的问题，不再为"没填 targets 槽"反复反问。
     # 反例（2026-11-01 实测）：「铁轨上的行人有没有进入危险区域？请完整分析」已带视频、
@@ -1292,9 +1358,17 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                     requested=_requested_mode(context),
                     level="A0", executed="answer", reason_code="need_clarification",
                     intent=intent.intent,
-                    video_count=len(intent.slots.video_ids))}
+                    video_count=len(intent.slots.video_ids),
+                    tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
+                    confirmation=False, engine="deterministic",
+                    legacy_label=legacy)}
 
     gap_note = None
+    _reuse_video = (intent.slots.video_ids[0] if intent.slots.video_ids
+                    else (video_scope[0] if video_scope else ""))
+    reused_evidence = _reuse_evidence_unit(
+        db, tenant_id=tenant_id, user_id=user_id, video_id=str(_reuse_video or ""),
+        question=text)
     if run_plan.shape in ("pipeline", "multi"):
         plan = planning.plan_for(intent, decision, pack=pack, settings=settings,
                                  registry=registry, context=context)
@@ -1339,7 +1413,10 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 intent=intent.intent,
                 question_type=str(intent.slots.question_type or ""),
                 video_count=len(intent.slots.video_ids),
-                prompt_requests_depth=bool(intent.slots.deep_reasoning))
+                prompt_requests_depth=bool(intent.slots.deep_reasoning),
+                tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
+                confirmation=True, engine="pipeline_plan",
+                skills=list(run_plan.skills), legacy_label=legacy)
             # 上一轮 A2 提议过升档、这一轮真的走到 A3：如实记 accepted（不是"我们会建议"）。
             prior_hint = _accepted_escalation(db, conversation_id)
             if prior_hint:
@@ -1650,6 +1727,11 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         has_index=has_index,
         prompt_requests_depth=bool(intent.slots.deep_reasoning),
         vision_ok=vision_ok,
+        tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
+        confirmation=bool(run_plan.requires_confirmation),
+        engine=("agent_loop" if loop_candidate else "multi_video" if multi_reply
+                else "deterministic"),
+        skills=list(run_plan.skills), legacy_label=legacy,
     )
     routing_record["executed"] = (
         "a4_for_each" if multi_reply else routing_record["executed"])
@@ -1680,6 +1762,19 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             "accepted": None,
             "reason": {"zh": hint["zh"], "en": hint["en"]},
         }
+    if reused_evidence and str(reused_evidence.get("status")) == "match":
+        answer["evidence_reuse"] = {
+            "unit_id": str((reused_evidence.get("unit") or {}).get("unit_id") or ""),
+            "status": "match",
+            "note": {"zh": "同题已有可复用证据单元；本轮仍重新取证，结论以本轮为准。",
+                     "en": "A reusable evidence unit exists for this question; this turn "
+                           "re-collected evidence and the current turn is authoritative."},
+        }
+    stored_unit = _remember_evidence_unit(
+        db, tenant_id=tenant_id, user_id=user_id, video_id=str(_reuse_video or ""),
+        question=text, lang=lang, answer=answer, run_id=run_id)
+    if stored_unit:
+        answer["evidence_unit_id"] = stored_unit
     record = _finish_run(
         db, settings, run_id=run_id, tenant_id=tenant_id, user_id=user_id,
         conversation_id=conversation_id, intent=intent_dict,

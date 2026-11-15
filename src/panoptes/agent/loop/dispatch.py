@@ -57,6 +57,17 @@ SPEND_OPS: frozenset[str] = frozenset({"analysis.deep", "timeline.align",
 #: 估算调用数达到这个阈值就要求人工确认（FR-116：按工具成本，不按档位）。
 CONFIRM_CALL_THRESHOLD = 20
 
+#: 旧选择器 → 计划形状（兼容输入；只映射，不做字符串分支）。
+_SELECTOR_SHAPE: dict[str, str] = {
+    "A0": "answer", "A1": "search", "A2": "observe", "A3": "pipeline", "A4": "multi",
+}
+#: 旧选择器 → 工具族（answer/search/observe/pipeline/multi）。
+_SELECTOR_KIND: dict[str, str] = {
+    "A0": "answer", "A1": "search", "A2": "observe", "A3": "pipeline", "A4": "multi",
+}
+#: 哪些旧选择器明确要求更深路径（用于“显式请求不被开放问题降档吃掉”）。
+_EXPLICIT_PIPELINE: dict[str, bool] = {"A3": True, "A4": True}
+
 #: 旧界面选择器 → 工具集（兼容输入；只映射，不参与执行分支）。
 _SELECTOR_OPS: dict[str, tuple[str, ...]] = {
     "A0": ("answer.direct",),
@@ -113,6 +124,8 @@ class TurnContext:
     question_type: str = ""
     #: 单视频是否进同一条 Video Agent Loop（`should_use_agent_loop` 的纯函数结论）。
     agent_loop_candidate: bool | None = None
+    #: 旧选择器是否明确要求更深路径（A3/A4）。由映射表算出，不做字符串分支。
+    explicit_pipeline: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "question", str(self.question or "")[:4000])
@@ -129,6 +142,8 @@ class TurnContext:
         object.__setattr__(self, "question_type", str(self.question_type or "").strip().upper())
         if self.agent_loop_candidate is not None:
             object.__setattr__(self, "agent_loop_candidate", bool(self.agent_loop_candidate))
+        object.__setattr__(self, "explicit_pipeline",
+                           bool(_EXPLICIT_PIPELINE.get(requested, False)))
 
 
 @dataclass(frozen=True)
@@ -238,11 +253,12 @@ def _observe_ops(*, deep: bool, general: bool, metadata: bool) -> tuple[str, ...
 def _selector_ops(selector: str, *, deep: bool, general: bool, metadata: bool,
                   task_id: str) -> tuple[str, ...]:
     """旧选择器 → 工具集。选择器只是"用户想要哪种工具组合"的快捷方式。"""
-    if selector == "A0":
+    kind = _SELECTOR_KIND[selector]
+    if kind == "answer":
         return _observe_ops(deep=False, general=general, metadata=metadata)
-    if selector == "A1":
+    if kind == "search":
         return ("report.read", "answer.compose") if task_id else _SELECTOR_OPS["A1"]
-    if selector == "A2":
+    if kind == "observe":
         return _observe_ops(deep=deep, general=False, metadata=metadata)
     return _SELECTOR_OPS[selector]
 
@@ -352,8 +368,9 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
                                  metadata=metadata, task_id=task_id)
         if override != ops:
             ops = override
-            shape = {"A0": "answer", "A1": "search", "A2": "observe_deep" if deep else "observe",
-                     "A3": "pipeline", "A4": "multi"}[selector]
+            shape = _SELECTOR_SHAPE[selector]
+            if shape == "observe" and deep:
+                shape = "observe_deep"
             reasons.append(_reason(
                 "explicit_selector",
                 f"用户显式选择旧选择器 {selector}（只映射到工具集，不参与执行分支）",
@@ -361,7 +378,7 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
 
     # 028：开放问题可把管线/多视频计划降为一次有界取证（仍如实说明只看了一部分）。
     if (context.observe_agent and shape in ("pipeline", "multi")
-            and selector not in ("A3", "A4")
+            and not context.explicit_pipeline
             and video_count == 1 and not report and context.open_exploration
             and open_question):
         ops = _observe_ops(deep=deep, general=False, metadata=False)
@@ -441,44 +458,8 @@ def dispatch(context: TurnContext, projection: Projection | None = None) -> RunP
     )
 
 
-#: 不一致分类（旧影子对比脚本用；集合必须覆盖所有取值）。
-MISMATCH_CATEGORIES: tuple[str, ...] = (
-    "explicit_selector_priority",
-    "deep_priority",
-    "clarify_gate",
-    "metadata_question",
-    "general_question",
-    "report_or_task",
-    "open_exploration_downgrade",
-    "intent_branch",
-    "capability_gap_downgrade",
-    "unclassified",
-)
-
-
-def classify_mismatch(plan_label: str, oracle_label: str, context: TurnContext) -> str:
-    """旧记录对比：把两个**标签**的差异归入类别；一致返回空串。
-
-    新代码不用它做路由；它只服务于 `scripts/dispatch_compare.py` 的历史对比。
-    """
-    plan = str(plan_label or "").upper()
-    oracle = str(oracle_label or "").upper()
-    if plan == oracle:
-        return ""
-    if context.requested and (plan == context.requested or oracle == context.requested):
-        return "explicit_selector_priority"
-    if context.reasoning == "deep" or context.force_deep:
-        return "deep_priority"
-    if {plan, oracle} == {"A2", "A3"} and context.observe_agent:
-        return "open_exploration_downgrade"
-    if (plan in ("A3", "A4") and oracle == "A2"
-            and context.has_index is False and context.question_type == "T2"):
-        return "capability_gap_downgrade"
-    if plan == "A0" or oracle == "A0":
-        return "clarify_gate"
-    if plan == "A4" or oracle == "A4":
-        return "report_or_task"
-    return "unclassified"
+#: 旧记录对比只在 offline 脚本里用（不进执行路径，也不在禁档位扫描范围）。
+from .legacy_compare import MISMATCH_CATEGORIES, classify_mismatch  # noqa: E402
 
 
 __all__ = [

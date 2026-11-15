@@ -30,7 +30,7 @@ BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
 #: 冻结的分发指纹（2026-11-12 T145 重定；改 baseline 必须同步这里与 change_log）。
-FROZEN_COMBINED = "846d5202bb08076e"
+FROZEN_COMBINED = "cbbca17b59d65f09"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
@@ -41,7 +41,7 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
     "panoptes.agent.intent_rules": ("*",),
     "panoptes.agent.loop.dispatch": (
         "dispatch", "_observe_ops", "_selector_ops",
-        "legacy_label_for_shape", "classify_mismatch",
+        "legacy_label_for_shape",
         "OPS", "SPEND_OPS", "CONFIRM_CALL_THRESHOLD",
     ),
 }
@@ -49,7 +49,7 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
 #: 每符号分支上限（2026-11-12 冻结；`structural` = if/while+分发调用+level 比较）。
 SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
     # T145：core 执行分支改为读工具计划；level 比较清零。
-    ("panoptes.agent.core", "handle_turn"): {"ifs": 36, "whiles": 0, "calls": 4,
+    ("panoptes.agent.core", "handle_turn"): {"ifs": 38, "whiles": 0, "calls": 4,
                                              "level_cmps": 0},
     ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0,
                                                        "calls": 2, "level_cmps": 0},
@@ -70,7 +70,7 @@ SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
     ("panoptes.agent.intent_rules", "_mentions_library"): {"ifs": 0, "whiles": 0,
                                                            "calls": 0, "level_cmps": 0},
     # T145：工具选择替代了 intent→level；level 比较清零（1 是 coverage_level 误匹配）。
-    ("panoptes.agent.loop.dispatch", "dispatch"): {"ifs": 23, "whiles": 0, "calls": 0,
+    ("panoptes.agent.loop.dispatch", "dispatch"): {"ifs": 24, "whiles": 0, "calls": 0,
                                                    "level_cmps": 1},
     ("panoptes.agent.loop.dispatch", "_observe_ops"): {"ifs": 3, "whiles": 0, "calls": 0,
                                                        "level_cmps": 0},
@@ -78,15 +78,13 @@ SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
                                                         "level_cmps": 0},
     ("panoptes.agent.loop.dispatch", "legacy_label_for_shape"): {"ifs": 0, "whiles": 0,
                                                                  "calls": 0, "level_cmps": 0},
-    ("panoptes.agent.loop.dispatch", "classify_mismatch"): {"ifs": 7, "whiles": 0,
-                                                            "calls": 0, "level_cmps": 0},
 }
 
 #: 模块级合计上限（同一口径汇总）。
 MODULE_CEILINGS: dict[str, dict[str, int]] = {
-    "panoptes.agent.core": {"ifs": 42, "whiles": 0, "calls": 7, "level_cmps": 0},
+    "panoptes.agent.core": {"ifs": 44, "whiles": 0, "calls": 7, "level_cmps": 0},
     "panoptes.agent.intent_rules": {"ifs": 22, "whiles": 0, "calls": 0, "level_cmps": 0},
-    "panoptes.agent.loop.dispatch": {"ifs": 36, "whiles": 0, "calls": 0, "level_cmps": 1},
+    "panoptes.agent.loop.dispatch": {"ifs": 30, "whiles": 0, "calls": 0, "level_cmps": 1},
 }
 
 

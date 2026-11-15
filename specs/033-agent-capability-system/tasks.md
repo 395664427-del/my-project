@@ -295,7 +295,7 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [X] T143 [US1] **L1 工具计划契约（行为等价）**：`loop/dispatch.py` 的 `RunPlan` 增 `tools[]`（工具名+参数+理由），`level` 降为 `legacy_label`；`core.py` 执行分支改为按 `tools` 调度（与旧 ops 一一对应，产物不变）；`tests/unit/test_tool_plan_contract.py` + `tests/integration/test_five_question_loop.py`（FR-115/116）
 - [X] T144 [US1] **L2 A0/A1/A2 执行体变工具**（2026-11-12）：一轮的计划是工具集（answer/clarify/metadata/search/read_report/scan/focus/measure/pipeline/multi），执行分支改为读 `run_plan.shape` / `run_plan.ops`，不再读档位；`tests/integration/test_five_question_loop.py` 断言"工具计划不同、路径相同"（FR-001/114）。**边界（如实）**：`answer/clarify/metadata/search/read_report` 仍是既有执行函数，**未**注册成模型可调用的 harness 工具（模型不直接调用它们）；`scan/focus/measure` 等取证原语已有工具卡
 - [X] T145 [US1] **L3 删 dispatch 的意图表/关键词表/level**（2026-11-12）：删除 `intent == → level` 分支与 `METADATA_TERMS/REPORT_TERMS/DEEP_KEYWORDS/_EVENT_TERMS/_OPEN_PATTERNS`；`requires_confirmation` 改由工具成本/阈值算；`loop/dispatch.py` 加入 `scripts/dispatch_fingerprint.py` 的 `TARGETS`；`tests/unit/test_dispatch_keyword_ratchet.py` + `test_dispatch_branch_growth.py`（FR-002/116，宪法 X）；`level` 比较 core 7→0、dispatch 10→0；`requires_confirmation` 只由调用数阈值 + SPEND_OPS 决定
-- [ ] T146 [US1] **L4 routing@2 与前端**：聊天 payload 输出 `engine/tools/budget/confirmation/reason` + `legacy_label`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"；`tests/contract/test_routing_v2.py`（FR-110/114）
+- [X] T146 [US1] **L4 routing@2 与前端**（2026-11-15）：聊天 payload 输出 `engine/tools/budget/confirmation/reason` + `legacy_label`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"（tools + budget + 需确认），不再渲染 ladder；`tests/contract/test_routing_v2.py` + `test_chat_api.py`（FR-110/114）。**未验证**：真实浏览器渲染（无浏览器会话）
 - [ ] T147 [US1] parity 重跑（v3 口径）：硬门 = 工具计划/确认/计划步骤/结论三态与数量/覆盖秒数/引用数量；软门 = 文本抽样；证据 `docs/upgrade-v2/evidence/parity-2026-11-11-v3.json`（FR-109）
 - [ ] T148 [US1] 文档收口：旧指纹统一引用 `contracts/dispatch-baseline.json`；`AGENTS.md` 033 段与 `validation.md` 计数同步；删除 A0–A4 文案（FR-110）
 
@@ -324,13 +324,13 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
   - 测试：`test_media_tools.py` 11、`test_platform_tools.py` 14、`test_production_tools_registration.py` 15、
     `test_harness_policy.py` 自证写工具 1；`tests/unit + tests/contract` exit 0；分发指纹 `48239650f38cab5c` 不变
     （FR-115/116/118，宪法 VII/X）
-- [ ] T151 [US8] 问题级证据单元：`src/panoptes/agent/loop/evidence_units.py` + 存储 + `status=match|mismatch|stale` + 幂等键 + 出处校验；回答前先查；`tests/contract/test_evidence_units.py`（FR-117）
+- [X] T151 [US8] 问题级证据单元（2026-11-15）：`src/panoptes/agent/loop/evidence_units.py` + 存储 + `status=match|mismatch|stale` + 幂等键 + 出处校验；回答前先查；V29 `evidence_units` 表；`build_unit`/`store`（幂等）/`lookup`（match|mismatch|stale + 指纹失效）/`mark_stale`；core A2 回答前 `lookup`、观察后 `store`（缺出处不写）；`tests/contract/test_evidence_units.py` 13 条（FR-117）
 - [X] T152 [US3] 计数工具（2026-11-12）：`count_instances`（COCO `sports ball` + 人框 + 球路方向反转；实例清单含 t0/t1/证据帧/判据；无判据只给候选）；`tests/unit/test_count_instances.py` 10 条（无判据只给候选/实例清单/碎片合并/停留时长/球路反转/未看声明/无检测≠没有；FR-043/044/045），并注册为 ReAct 工具 `count_instances`（`harness/specs.py` + assistant 角色 + 覆盖率采样分区）
-- [ ] T153 [US1] 场景包降级为知识：`agent/scene_guard.py` 不适配不再 422，改为声明"未使用领域判据"并走通用循环；`tests/integration/test_scene_no_gate.py`（FR-094，宪法 IX）
+- [X] T153 [US1] 场景包降级为知识（2026-11-15）：`agent/scene_guard.py` 不适配不再 422，改为声明"未使用领域判据"并走通用循环；`scene_guard.generic_fallback`：不适配不再 422，声明"未使用领域判据"并提交 `mode=scan` 通用扫描；`tests/unit/test_scene_demotion.py`（FR-094，宪法 IX）
 - [ ] T154 [US1] 通用场景验收（网球例）：`tennis.mp4`（101s）问"哪种球类运动、各自击打几次"→ 球类 + 逐次清单或候选次数 + 方法 + 未看；证据 `docs/upgrade-v2/evidence/general-tennis-2026-11-11/`；**未跑真实网关前不得判通过**（SC-002/SC-020）
 - [X] T156 [US1] 交付物计划与门禁（v3 第一步，2026-11-11）：`loop/deliverables.py`（截图/报告/bbox/AR HUD/片段/清单/卷宗；`requested()` 只做安全网，`apply()` 只认实际产物）；`RunPlan` 增 `tools[]`/`outputs[]`/`skills[]`（L1 工具与 ops 一一对应，行为等价）；A2 回答接入门禁：缺项写 limitations + 双语 `deliverables` + 可执行替代（run_pipeline 等），禁止“要报告只回一段话”。`tests/unit/test_deliverables.py` 8 条 + `tests/unit/test_tool_plan_contract.py` 5 条；`tests/unit + tests/contract` exit 0；五题型/多视频集成 8 passed；分发指纹 `2338ef81200f318a` 不变。**未做**：报告/标注/HUD 的真实产物（T150）、模型写入 `outputs`（L2）、A0/A1/A3 路径门禁
 - [X] T157 [US1] 场景 skill 机制（Claude Code/DSH 形态，2026-11-12）：`src/panoptes/agent/skills.py`（加载/校验/匹配/按需注入/裁剪声明）+ 仓库根 `skills/sports_count/`（manifest + SKILL.md + report_template）；命中只挂进 `RunPlan.skills` 与系统提示，不改工具集/执行分支；`/api/agent/status` 返回技能目录与坏文件原因；`tests/unit/test_skills_manifest.py` 9 条（FR-090/091/093/115）。**边界**：只有 1 个示例 skill，无真实模型下的 skill 效果评测
-- [ ] T155 [US1] 防回退门禁：`scripts/check_no_ladder.py` + `tests/unit/test_no_ladder_reintroduction.py`（执行与计划代码禁止 `level ==`/`A3` 分支、禁止 dispatch 关键词表）；`AGENTS.md` 033 段改为"一个循环"（FR-110，宪法 X）
+- [X] T155 [US1] 防回退门禁（2026-11-15）：`scripts/check_no_ladder.py` + `tests/unit/test_no_ladder_reintroduction.py`（执行与计划代码禁止 `level ==`/`A3` 分支、禁止 dispatch 关键词表）；`scripts/check_no_ladder.py`（level 比较/档位字面量分支/LEVELS 导入；9 个执行文件 0 findings）+ `tests/unit/test_no_ladder_reintroduction.py` 8 条；`AGENTS.md` 033 段已写"一个循环"（FR-110，宪法 X）
 
 **Phase 12 执行顺序（2026-11-11 由 Lead 定，不再作为用户决策）**：
 

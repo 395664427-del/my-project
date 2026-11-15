@@ -784,3 +784,19 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 据此补了两处：① 工具采样上限 24→48 帧；② 计数载荷强制带 `sampling{frames,fps,window_s}`，
 低于 2fps 时写 `sampling_below_2fps` 并进回答措辞。**这不是准确率结论**，只证明接线与"稀采样会
 拆实例"的声明是真实的；网球/车辆召回仍需 T154 与人工 GT。
+
+
+---
+
+## T146 / T151 / T153 / T155（2026-11-15）
+
+| 项 | 证据 | 结论 |
+|---|---|---|
+| routing@2（T146） | `routing.record` 输出 `schema_version=routing@2` + `engine/tools/budget/confirmation/reason/legacy_label`；`confirmation.by=tool_cost`；core 四条返回路径都带 tools/budget；chat.js 的“意图与判档”改为“本轮取证计划”（tools + 预算 + 需确认），删除 ladder 渲染 | ✅ |
+| 证据单元（T151） | V29 `evidence_units`；`build_unit` 校验 12 个必填字段/出处/窗口/三态；`store` 幂等（重复 → `stored=False`）；`lookup` 支持问题归一化、method/window mismatch、指纹变化自动 `stale`；core A2 回答前查、观察后写（缺证据帧/引用不写） | ✅ |
+| 场景降级（T153） | `scene_guard.generic_fallback`：fit=False 时声明“未使用领域判据”，提交 `mode=scan/pack=generic`；确认端点删除旧 422 文案；`tests/unit/test_scene_demotion.py` | ✅ |
+| 防回退门禁（T155） | `scripts/check_no_ladder.py`：执行/计划 9 文件禁止 `level` 比较、档位字面量分支、`LEVELS` 导入；仓库 0 findings；注入用例逐类被抓；AGENTS 033 段记为“一个循环” | ✅ |
+| 回归 | `tests/unit + tests/contract` exit 0（新增 25 条）；指纹重算 `cbbca17b59d65f09`（change_log 记 T146/T151/T155） | ✅ |
+
+**未验证/边界**：routing@2 只做了源码与契约断言，**未在真实浏览器点开验证**；证据单元的“复用后跳过取证”
+未做（本轮只是先查+标注，仍重新取证）；场景降级只做通用 scan，不产出领域结论。

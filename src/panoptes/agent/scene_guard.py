@@ -151,3 +151,29 @@ def fit(pack_id: str, domain: str) -> bool:
     if allowed is None:
         return True
     return str(domain or "") in allowed
+
+
+def generic_fallback(probe: dict) -> dict:
+    """场景包不适配时的降级（T153 / FR-094）：不拒绝用户，改走通用观察。
+
+    返回结构直接进 plan 的 `scene_guard` 字段，并给提交层一个**不产生领域结论**
+    的任务参数（`mode=scan`）。措辞必须说明"未使用领域判据"，不能假装分析过。
+    """
+    domain = str((probe or {}).get("domain") or "other")
+    label_zh, label_en = DOMAIN_LABEL.get(domain, ("其他场景", "other"))
+    return {
+        "fit": False,
+        "domain": domain,
+        "label_zh": label_zh,
+        "label_en": label_en,
+        "evidence": str((probe or {}).get("evidence") or ""),
+        "used_domain_criteria": False,
+        "task": {"mode": "scan", "pack": "generic"},
+        "note": {
+            "zh": (f"该视频判定为「{label_zh}」，当前场景包不适用。本次**未使用领域判据**，"
+                   "改为通用扫描观察；需要领域结论请换用对应场景包。"),
+            "en": (f"This video looks like {label_en}, so the selected scenario pack does not "
+                   "apply. **No domain criteria were used**: this run falls back to a generic "
+                   "scan. Choose a matching pack for domain conclusions."),
+        },
+    }

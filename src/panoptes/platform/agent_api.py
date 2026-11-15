@@ -1279,6 +1279,7 @@ def mount_agent_api(
         if not existing:
             raise api_error("not_found", 404, lang, detail="plan_id")
         scope = existing.get("scope") or {}
+        plan_scene: dict | None = None
         video_ids = [str(v) for v in (scope.get("video_ids") or []) if str(v)]
         if not video_ids:
             raise api_error("clarification_required", 200, lang, detail="video_ids")
@@ -1326,18 +1327,12 @@ def mount_agent_api(
                         }
                         reroute_note = f"scene={probe['domain']} pack=traffic->rail_intrusion evidence={probe['evidence']}"
                     elif probe and not scene_guard.fit(pack_id, probe["domain"]):
-                        from .app import ApiError as _ApiError
-
-                        raise _ApiError(
-                            "capability_gap", 422, lang,
-                            detail_zh=(f"该视频判定为「{probe['label_zh']}」，而场景包 {pack_id} "
-                                       f"只适用于道路交通；继续执行会给出不适用的结论。"
-                                       f"（依据：{probe['evidence']}）"),
-                            detail_en=(f"This video looks like {probe['label_en']}, but scenario pack "
-                                       f"'{pack_id}' only covers road traffic; running it would produce "
-                                       f"inapplicable conclusions. Evidence: {probe['evidence']}"),
-                            alternatives=[{"pack": "zone_intrusion"}, {"pack": "flow_stats"}],
-                        )
+                        # T153：不再 422。声明"未使用领域判据"，改走通用扫描观察；
+                        # 领域结论仍需要匹配的场景包（在 note 里说清楚）。
+                        plan_scene = scene_guard.generic_fallback(probe)
+                        submit_override = {"mode": "scan", "pack": "generic"}
+                        reroute_note = (f"scene={probe['domain']} domain_criteria=off "
+                                        "generic_scan")
             except Exception as exc:  # noqa: BLE001
                 # 门禁自身故障不得阻塞确认；只有能力缺口要向上抛。
                 if type(exc).__name__ == "ApiError":
@@ -1427,6 +1422,8 @@ def mount_agent_api(
         submit_payload.update(locals().get("submit_override") or {})
         task, _video, meta = submit_task(request, p, submit_payload, lang)
         plan = {**plan, "status": "running", "task_id": task["id"], "updated_at": now_iso()}
+        if plan_scene is not None:
+            plan["scene_guard"] = plan_scene
         with db.tx() as cur:
             cur.execute(
                 "UPDATE agent_plans SET status = 'running', plan_json = ?, updated_at = ?"

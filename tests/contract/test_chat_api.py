@@ -72,9 +72,14 @@ def test_auto_mode_is_the_default_and_explains_its_routing(client: TestClient) -
     data = r.json()
     assert data["requested_mode"] == "auto"
     routing = data["routing"]
-    assert routing["schema_version"] == "routing@1"
-    assert routing["policy"] == "auto" and routing["level"] == "A0"
+    assert routing["schema_version"] == "routing@2"
+    assert routing["policy"] == "auto" and routing["legacy_label"] == "A0"
     assert routing["reason_code"] and routing["reason"]["zh"] and routing["reason"]["en"]
+    # routing@2：前端读工具计划/预算/确认，不读档位（level 仅迁移期别名）。
+    assert routing["tools"] == ["answer.direct"]
+    assert routing["confirmation"]["required"] is False
+    assert routing["confirmation"]["by"] == "tool_cost"
+    assert routing["engine"]
     # 同一份事实也落在消息 payload 里：刷新会话仍能显示"为什么这么快"
     assert data["messages"][1]["payload"]["routing"]["reason_code"] == routing["reason_code"]
 

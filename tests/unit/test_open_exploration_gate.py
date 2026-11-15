@@ -87,7 +87,7 @@ def test_accepted_escalation_reads_prior_assistant_suggestion(monkeypatch) -> No
     rows = [
         {"role": "user", "payload": {}},
         {"role": "assistant", "payload": {"suggested_next": [
-            {"level": "A3", "reason_code": "observation_only", "zh": "建议全流程", "en": "run full"}]}},
+            {"level": "A3", "action": "submit_full_analysis", "reason_code": "observation_only", "zh": "建议全流程", "en": "run full"}]}},
         {"role": "user", "payload": {}},
     ]
     monkeypatch.setattr(core.repo, "list_recent_messages", lambda *a, **k: rows)

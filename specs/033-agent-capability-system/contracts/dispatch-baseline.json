@@ -8,7 +8,7 @@
       "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "410d874268e01c12"
+      "handle_turn": "5f579bd645af0ba6"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -39,14 +39,13 @@
       "OPS": "3fe829e930b913f9",
       "SPEND_OPS": "bd86f1166a1d9400",
       "_observe_ops": "025340edfa4037fd",
-      "_selector_ops": "59183bec3d28bd77",
-      "classify_mismatch": "ba72e4c89fde1bbd",
-      "dispatch": "8a6aac0960a6b279",
+      "_selector_ops": "016a5da1c7e0b08a",
+      "dispatch": "da2d0f00a53b5b90",
       "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "846d5202bb08076e",
-  "checked_at": "2026-11-12T01:29:34Z",
+  "combined": "cbbca17b59d65f09",
+  "checked_at": "2026-11-15T03:10:20Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -158,6 +157,19 @@
       },
       "after": {
         "combined": "846d5202bb08076e"
+      }
+    },
+    {
+      "at": "2026-11-15",
+      "kind": "evidence_reuse_and_routing_v2",
+      "issue": "T146/T151/T155",
+      "reason_zh": "core 增加问题级证据单元复用查询/写入，routing 升级 routing@2（tools/budget/confirmation）；dispatch 把旧标签对比器移出执行文件。均不新增档位分支（禁档位门禁 0 findings）。",
+      "reason_en": "core adds evidence-unit lookup/store and routing@2 (tools/budget/confirmation); dispatch moves the legacy label comparator out of the execution file. No ladder branches are added (no-ladder gate: 0 findings).",
+      "before": {
+        "combined": "846d5202bb08076e"
+      },
+      "after": {
+        "combined": "cbbca17b59d65f09"
       }
     }
   ]

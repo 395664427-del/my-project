@@ -1324,6 +1324,17 @@ def apply(db: "Database") -> dict:
         _record(db, 28, "memory withdrawals: append-only withdrawal ledger")
         applied.append(28)
 
+    if _needs(db, 29):
+        # 033 T151：问题级证据单元（同题先查、写入幂等、缺出处不落库）。
+        for stmt in V29_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V29_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 29, "evidence units: question-level reusable evidence (tenant+user scoped)")
+        applied.append(29)
+
     if _needs(db, 27):
         # 033 P1（T097）：聊天层接续必须能按"视频 + 会话"找到上一轮账本，
         # 只按 video_id 查会把同一视频的两个会话串味。
@@ -2009,5 +2020,42 @@ V28_TABLES: dict[str, list[str]] = {
 V28_INDEXES: list[str] = [
     "CREATE INDEX IF NOT EXISTS idx_memory_withdrawals_lookup"
     " ON memory_withdrawals(tenant_id, user_id, record_kind, record_id)",
+]
+
+_V29_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS evidence_units (
+  unit_id          TEXT PRIMARY KEY,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  video_id         TEXT NOT NULL,
+  question_hash    TEXT NOT NULL,
+  question_text    TEXT NOT NULL,
+  lang             TEXT NOT NULL,
+  t_start          REAL NOT NULL,
+  t_end            REAL NOT NULL,
+  parent_segment_id TEXT NOT NULL,
+  method           TEXT NOT NULL,
+  validity_json    TEXT NOT NULL DEFAULT '{}',
+  status           TEXT NOT NULL,
+  evidence_json    TEXT NOT NULL DEFAULT '[]',
+  answer_json      TEXT NOT NULL DEFAULT '{}',
+  idempotency_key  TEXT NOT NULL,
+  version          TEXT NOT NULL,
+  provenance_json  TEXT NOT NULL DEFAULT '{}',
+  fingerprint_json TEXT NOT NULL DEFAULT '{}',
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  UNIQUE (tenant_id, user_id, idempotency_key)
+)""",
+]
+V29_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V29_SQLITE),
+    "postgresql": [stmt.replace("TEXT", "TEXT") for stmt in _V29_SQLITE],
+}
+V29_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_evidence_units_lookup"
+    " ON evidence_units(tenant_id, user_id, video_id, question_hash, status)",
+    "CREATE INDEX IF NOT EXISTS idx_evidence_units_window"
+    " ON evidence_units(tenant_id, user_id, video_id, t_start, t_end)",
 ]
 
