@@ -1,0 +1,17 @@
+{
+  "zero_diff": true,
+  "diff_count": 1,
+  "hard_count": 0,
+  "hard_diffs": [],
+  "observational_count": 1,
+  "observational_diffs": [
+    "conversations.a2-film-chat: new case (not in baseline)"
+  ],
+  "diffs": [
+    "conversations.a2-film-chat: new case (not in baseline)"
+  ],
+  "schema_version": "parity-check/1",
+  "baseline": "baseline-2026-11-11 (conversations only)",
+  "mode": "real",
+  "note": "v3 parity：只跑 conversations；QA 未跑，不参与对比。"
+}

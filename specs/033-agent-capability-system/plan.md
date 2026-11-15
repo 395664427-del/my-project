@@ -1,6 +1,6 @@
 # Implementation Plan: 通用勘查体（八域贯通 · 跨时推理 · 调度器冻结）
 
-**Branch**: `033-agent-capability-system` | **Date**: 2026-11-10 | **Spec**: [spec.md](./spec.md)
+**Branch**: `033-agent-capability-system` | **Date**: 2026-11-15（v3 收口） | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `specs/033-agent-capability-system/spec.md`；执行计划见 `docs/upgrade-v2/NEXT-PLAN-2026-11-10.md`；进度见 `docs/upgrade-v2/PROGRESS-2026-11-10.md`。
 
@@ -175,8 +175,10 @@ src/panoptes/
 │   ├── ledger.py           # P2：持有/交接/实例台账
 │   ├── catalogue.py        # P1：能力目录投影（单一真相）
 │   ├── deliverables.py     # v3：交付物计划与门禁（截图/报告/标注/HUD/片段）
-│   ├── toolcards.py        # v3：工具卡契约（T149）
-│   ├── evidence_units.py   # v3：问题级证据单元（T151）
+│   ├── counting.py         # v3：计数实例清单（T152）
+│   ├── evidence_units.py   # v3：问题级证据单元（T151，V29）
+│   ├── question_facts.py   # v3：NLU 问题事实（词表唯一位置）
+│   ├── legacy_compare.py   # v3：旧记录对比（offline only）
 │   └── cost.py             # P0-6：CostEntry + invocation wrapper
 ├── agent/tools/
 │   ├── measure.py track.py read_text.py speech.py   # P1 接线
@@ -186,9 +188,10 @@ src/panoptes/
 ├── memory/                 # P3：events/entities/compress/promote/recall
 ├── geo/video.py            # P4：相机位姿/单应/遥测摄取（G0–G3）
 ├── units.py timebase.py intervals.py   # 已完成：F0
-├── skills/                 # v3：场景 skill（SKILL.md + manifest，按需加载，不改循环）
+├── agent/skills.py         # v3：场景 skill 加载/校验/按需注入（T157）
+└── ../skills/              # 仓库根：skills/<name>/{manifest,SKILL.md,report_template}
 └── platform/
-    ├── migrations.py       # V25–V28 已用；V29 证据单元（T151）
+    ├── migrations.py       # V25–V28 已用；V29 evidence_units（T151）
     └── investigations_api.py  # P0-7 作业化
 ```
 

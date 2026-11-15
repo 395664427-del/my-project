@@ -279,8 +279,8 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [ ] T133 [US1] FR-113 索引与 ASR 状态：覆盖索引已补 FR-113（本轮）；`src/panoptes/agent/loop/asr.py` / `src/panoptes/catalog/asr_stage.py` 区分 `unavailable`（无后端/权重）与 `no_speech`（默片），不再一律 failed；`tests/unit/test_asr_states.py`（I2）
 - [ ] T134 [US1] 分区命名统一：`src/panoptes/agent/loop/coverage.py`、`plan.md`、`tasks.md` 统一六分区规范名，`specs/_registry/README.md` 登记 `unknown` 为“未看”别名；`tests/unit/test_coverage_partition_names.py`（I3）
 - [ ] T135 规格去重与补链：`spec.md` 的 FR-021/024/062/064 改为引用 032（或显式标“交付 032 FR-xxx”）；FR-049 与 FR-108 合并为一条；FR-063 补 `unsupported→rejected`；FR-102 明确“逐帧看/抽样”的 fps 或间隔定义；同批写入 `specs/033-agent-capability-system/revisions/2026-11-11-v3.md`（D1/D2/A1/A3）
-- [ ] T136 spec v3 状态与计数：更新 `spec.md` 头 Status/版本、`validation.md` 的 112/112 与 113/113（按本轮实际 114 FR / 142 任务）、`AGENTS.md` 033 段的 FR/任务计数；与 T135 的修订记录同批（I5）
-- [ ] T137 plan 结构同步：按 tasks 反向更新 `plan.md` 的 contracts 清单（补 `knowledge-unit.json`）、源码树（6 个 stage、`ready.py`、`loop/asr.py`、`loop/speech.py`）、Phases（补 Phase 10/11）、Storage（V28）、Scale（8 段）与 Constitution Check 的 I/XII 行；`geo/video.py` 删除或补任务（I6）
+- [X] T136 spec v3 状态与计数（2026-11-15）：更新 `spec.md` 头 Status/版本、`validation.md` 的 112/112 与 113/113（按本轮实际 114 FR / 142 任务）、`AGENTS.md` 033 段的 FR/任务计数；spec Status 改为“已实现 v3 / 119 FR / 31 SC / 139-157 任务（18 未勾选，含 T126 作废）”；validation 最终任务状态与 AGENTS 033 计数同步（I5）
+- [X] T137 plan 结构同步（2026-11-15）：按 tasks 反向更新 `plan.md` 的 contracts 清单（补 `knowledge-unit.json`）、源码树（6 个 stage、`ready.py`、`loop/asr.py`、`loop/speech.py`）、Phases（补 Phase 10/11）、Storage（V28）、Scale（8 段）与 Constitution Check 的 I/XII 行；plan 源码树补齐 `loop/{counting,evidence_units,question_facts,legacy_compare}.py`、`agent/skills.py` 与仓库根 `skills/`，Storage 标注 V29 `evidence_units`，日期更新为 2026-11-15（I6）
 - [ ] T138 旧任务注记与 per-FR 追溯：`tasks.md` 中 T035–T037/T038/T073/T085 改为“历史注记，由 T113/T031/T114 关闭”；新增 `scripts/gen_task_traceability.py` 生成 `specs/033-agent-capability-system/traceability.json`，把 142 个任务映射到 FR/SC；`tests/unit/test_task_traceability.py` 校验无未映射 MUST（I7/U1）
 - [ ] T139 [P] [US1] 能力描述四要素与 API 兼容：`src/panoptes/agent/roles/catalog.py` 的 `PRIMITIVE_SPECS` 增加“能力/输入/成本量纲/不可做什么”断言，`tests/unit/test_capability_descriptor.py`；补一条 FR-101 契约测试（新增字段不破坏既有接口）（FR-097/101）
 - [ ] T140 [P] [US1] 知识注入声明进轨迹与回答：`src/panoptes/agent/knowledge/inject.py::declaration` 写入 run 事件与 answer limitations；用 fake knowledge unit 测 `tests/unit/test_knowledge_injection_trace.py`（FR-093）
@@ -297,7 +297,7 @@ C3 A0–A4 拆除）、7 个 HIGH（G1–G6、I1）与可执行 MEDIUM 落成任
 - [X] T145 [US1] **L3 删 dispatch 的意图表/关键词表/level**（2026-11-12）：删除 `intent == → level` 分支与 `METADATA_TERMS/REPORT_TERMS/DEEP_KEYWORDS/_EVENT_TERMS/_OPEN_PATTERNS`；`requires_confirmation` 改由工具成本/阈值算；`loop/dispatch.py` 加入 `scripts/dispatch_fingerprint.py` 的 `TARGETS`；`tests/unit/test_dispatch_keyword_ratchet.py` + `test_dispatch_branch_growth.py`（FR-002/116，宪法 X）；`level` 比较 core 7→0、dispatch 10→0；`requires_confirmation` 只由调用数阈值 + SPEND_OPS 决定
 - [X] T146 [US1] **L4 routing@2 与前端**（2026-11-15）：聊天 payload 输出 `engine/tools/budget/confirmation/reason` + `legacy_label`；`web/app/views/chat.js` 把"意图与判档"换成"本轮取证计划"（tools + budget + 需确认），不再渲染 ladder；`tests/contract/test_routing_v2.py` + `test_chat_api.py`（FR-110/114）。**未验证**：真实浏览器渲染（无浏览器会话）
 - [ ] T147 [US1] parity 重跑（v3 口径）：硬门 = 工具计划/确认/计划步骤/结论三态与数量/覆盖秒数/引用数量；软门 = 文本抽样；证据 `docs/upgrade-v2/evidence/parity-2026-11-11-v3.json`（FR-109）
-- [ ] T148 [US1] 文档收口：旧指纹统一引用 `contracts/dispatch-baseline.json`；`AGENTS.md` 033 段与 `validation.md` 计数同步；删除 A0–A4 文案（FR-110）
+- [X] T148 [US1] 文档收口（2026-11-15）：旧指纹统一引用 `contracts/dispatch-baseline.json`；`AGENTS.md` 033 段与 `validation.md` 计数同步；旧指纹统一引用 `contracts/dispatch-baseline.json`（`cbbca17b59d65f09`）；AGENTS 033 段与 validation 计数同步；执行/计划代码的档位分支由 `scripts/check_no_ladder.py` 归零（FR-110）
 
 ## Phase 12 · v3 通用能力（2026-11-11 用户决定：视频领域 Claude Code）
 

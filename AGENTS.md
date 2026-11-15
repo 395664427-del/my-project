@@ -449,7 +449,7 @@ python web/tools/smoke.py
 - 诊断入口：`panoptes doctor agent [--json] [--video ID]`（`agent/doctor.py`）只读检查
   模型网关/SSRF 白名单/视觉档案/本机权重/帧缓存/索引/ReAct 检索桩/ASR/内核开关；四态
   `ok/degraded/blocked/info`，`blocked` 非零退出。本机当前 8 ok / 1 degraded（检索桩）/ 0 blocked。
-- 033 通用勘查体：**plan/tasks/validation 已补齐**（112 FR / 27 SC 逐个对照；113/113 完成；真实验收含多视频不通过）。已落地：
+- 033 通用勘查体：**plan/tasks/validation 已补齐**（119 FR / 31 SC 逐个对照；2026-11-15 任务 139/157，未勾选 18 项含 1 作废；真实验收含多视频不通过）。已落地：
   能力目录 `agent/loop/catalogue.py`（投影 PRIMITIVES/registry/roles 规格，`assert_consistency()`）、
   分发基线 `specs/033-*/contracts/dispatch-baseline.json`（`scripts/dispatch_fingerprint.py --check`）、
   帧缓存 v0 `media/frame_cache.py`（frames/roi_focus 二次调用不再解码）、citation 真解析

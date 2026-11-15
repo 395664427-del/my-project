@@ -312,6 +312,8 @@ def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]
     for section in ("conversations", "qa"):
         expected_rows = baseline.get(section) or []
         actual_rows = current.get(section) or []
+        if not expected_rows and not actual_rows:
+            continue  # 只跑了一个 section 时不把另一段判成"缺失"
         expected_by_id = {row.get("tag") or row.get("id"): row for row in expected_rows}
         actual_by_id = {row.get("tag") or row.get("id"): row for row in actual_rows}
         for key, row in expected_by_id.items():
@@ -329,7 +331,8 @@ def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]
                 observational.extend(line for line in row_diffs if line not in structural)
         for key in actual_by_id:
             if key not in expected_by_id:
-                hard.append(f"{section}.{key}: new case not in baseline")
+                # 新增用例不是回归：如实登记为新增，不污染硬门。
+                observational.append(f"{section}.{key}: new case (not in baseline)")
     all_diffs = hard + observational
     return {"zero_diff": not hard, "diff_count": len(all_diffs),
             "hard_count": len(hard), "hard_diffs": hard[:200],
@@ -423,6 +426,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"baseline missing: {baseline_path} (先跑 --snapshot)", file=sys.stderr)
             return 2
         baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        if args.only != "all":
+            # 只跑一个 section 时，不能把未跑的另一段判成“缺失”。
+            baseline = {key: value for key, value in baseline.items()
+                        if key == args.only}
         current: dict[str, Any] = {"conversations": [], "qa": []}
         if args.only in ("all", "conversations"):
             for case in load_conversations(limit or 10, skip):
@@ -435,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
                                               case_timeout=args.case_timeout))
         result = compare(baseline, current)
         result.update({"schema_version": "parity-check/1", "baseline": str(baseline_path),
-                       "mode": payload["mode"]})
+                       "mode": payload["mode"], "current": current})
         out = Path(args.out or str(baseline_path).replace(".json", "-check.json"))
         out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"zero_diff={result['zero_diff']} hard={result['hard_count']} "
