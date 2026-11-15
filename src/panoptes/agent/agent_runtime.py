@@ -1938,8 +1938,12 @@ class PanoptesAgentRuntime:
         tool_calls = int(getattr(settings, "agent_max_tool_calls", 12) or 12)
         if eyes_available:
             tool_calls = max(tool_calls, evidence_limit + 4)
+        iterations = int(getattr(settings, "agent_max_iterations", 10) or 10)
+        if eyes_available:
+            # 取证轮次 + 最终作答都要占 iteration；长视频 6 次会在"还没答"时被截断。
+            iterations = max(iterations, min(16, evidence_limit + 4))
         budget = HarnessBudget(
-            max_iterations=int(getattr(settings, "agent_max_iterations", 6) or 6),
+            max_iterations=iterations,
             max_tool_calls=tool_calls,
             timeout_s=run_timeout,
         )

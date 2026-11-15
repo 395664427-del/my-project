@@ -225,7 +225,7 @@ class PlatformSettings:
     agent_runtime: str = field(default_factory=lambda: os.environ.get(
         "PANOPTES_AGENT_RUNTIME", "auto").strip().lower() or "auto")
     agent_max_iterations: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_MAX_ITERATIONS", 6)))
+        "PANOPTES_AGENT_MAX_ITERATIONS", 10)))
     agent_timeout_s: int = field(default_factory=lambda: max(5, _env_int(
         "PANOPTES_AGENT_TIMEOUT_S", 40)))
     agent_concurrency: int = field(default_factory=lambda: max(1, _env_int(

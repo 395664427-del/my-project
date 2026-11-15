@@ -814,3 +814,23 @@ T150 先行是因为交付物门禁需要真实产物（截图/报告/标注）�
 | 回归 | `tests/unit` 新增 13 条；`unit+contract` exit 0 | ✅ |
 
 **边界**：学习队列是内存 `LearningStore`，未接入 DB 人审 UI；冲突入队只在深推理控制器路径（聊天 ReAct 路径未接）。
+
+
+---
+
+## T154 网球真实网关验收（2026-11-15）
+
+- 视频：`tennis.mp4`（101s，真实上传到本机平台库，`v_378b0de715ac89ac`）。
+- 问题：「这段视频是什么球类运动？画面里的两个人各自击打了几次？请给观察记录，看不清就说看不清。」
+- 结果（真实网关，engine=openjiuwen.ReActAgent，82.5s，11 次取证，104,302 in / 4,715 out token）：
+  - 运动类型：网球（依据 TENNIS 背景墙、球网、两名球员）；
+  - `count_instances(sports ball, direction_reversal)` 给 3 次反转实例清单（47.3s / 67.7s / 79.5s），
+    其中 67.7s 的 |dx|≈6.8px **主动标注低于 20px 判据、不建议单独采信**；
+  - 明确列出未看/取证失败区间 0–12s、70–74s、80–84s，并写“不能当作没有”；
+  - 工具链可见：motion_map → scan → detect_window(77 objects) → count_instances → 多次 inspect_video_window。
+- 证据：`docs/upgrade-v2/evidence/general-tennis-2026-11-11/run.json` + `report.md`。
+- **过程中发现并修复**：默认 `max_iterations=6` 会让 101s 视频在“取证完但还没作答”时被截断
+  （首次运行返回 "Max iterations reached without completion"）；已把默认提到 10，并在有取证工具时
+  取 `max(10, min(16, evidence_limit+4))`。第二次运行正常收口。
+- **边界**：没有人工标注 GT，3 次反转只是该判据下的观察，不是“真实击打次数”的准确率结论；
+  两名球员各自击打次数**无法归因**（工具只判轨迹反向，不关联球员），回答已如实说明。

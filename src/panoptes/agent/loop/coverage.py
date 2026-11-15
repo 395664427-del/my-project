@@ -33,8 +33,19 @@ EPS = 1e-6
 #: 不应作为「未看区间」展示——否则会出现 42.583–42.583 的假缺口。
 MIN_SPAN_S = 0.05
 
+#: **六分区规范名**（T134 / FR-102）：`unknown` = 未看（导出量，不可直接写）。
+PARTITIONS: tuple[str, ...] = ("inspected", "measured", "sampled", "indexed",
+                               "failed", "unknown")
+#: 旧文案/别名 → 规范名（对外只暴露规范名；别名只用于兼容旧产物）。
+PARTITION_ALIASES: dict[str, str] = {
+    "unseen": "unknown",
+    "not_watched": "unknown",
+    "not_seen": "unknown",
+    "viewed": "inspected",
+    "measured_valid": "measured",
+}
 #: 五个可写分区（unknown 是导出量，不可直接写）。
-LANES: tuple[str, ...] = ("inspected", "measured", "sampled", "indexed", "failed")
+LANES: tuple[str, ...] = tuple(name for name in PARTITIONS if name != "unknown")
 
 #: 每个分区保留的条目字段（其余字段丢弃，避免把任意 payload 带进账本）。
 _LANE_FIELDS: dict[str, tuple[str, ...]] = {
@@ -386,6 +397,8 @@ __all__ = [
     "EPS",
     "MIN_SPAN_S",
     "LANES",
+    "PARTITIONS",
+    "PARTITION_ALIASES",
     "complement",
     "describe",
     "evidence_ratio",

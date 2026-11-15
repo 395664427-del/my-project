@@ -1,0 +1,657 @@
+{
+  "video_id": "v_378b0de715ac89ac",
+  "duration_s": 101.0,
+  "question": "这段视频是什么球类运动？各自击打了几次？",
+  "created_at": "2026-11-15T11:24:43.291885+08:00",
+  "routing": {
+    "schema_version": "routing@2",
+    "requested": "auto",
+    "policy": "auto",
+    "engine": "agent_loop",
+    "tools": [
+      "video.select_frames",
+      "vlm.frame_qa",
+      "answer.compose"
+    ],
+    "budget": {
+      "calls": 4,
+      "cost_usd": 0.03,
+      "duration_s": 120.0,
+      "watched_frames": 24,
+      "shape": "loop"
+    },
+    "confirmation": {
+      "required": false,
+      "by": "tool_cost",
+      "threshold_calls": 20
+    },
+    "skills": [
+      "sports_count@1.0.0"
+    ],
+    "legacy_label": "A2",
+    "level": "A2",
+    "executed": "agent_loop",
+    "reason_code": "agent_loop",
+    "reason": {
+      "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+      "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+    },
+    "signals": {
+      "intent": "observe",
+      "question_type": "T4",
+      "video_count": 1,
+      "has_index": false,
+      "prompt_requests_depth": false,
+      "vision_available": true
+    },
+    "dispatch": {
+      "version": "dispatch.toolplan@2",
+      "legacy_label": "A2",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "outputs": [
+        "answer"
+      ],
+      "skills": [
+        "sports_count@1.0.0"
+      ],
+      "budget": {
+        "calls": 4,
+        "cost_usd": 0.03,
+        "duration_s": 120.0,
+        "watched_frames": 24,
+        "shape": "loop"
+      },
+      "requires_confirmation": false,
+      "reason_codes": [
+        "analyze",
+        "video_agent_loop"
+      ]
+    }
+  },
+  "chat": {
+    "model": "deepseek-v4.1-flash",
+    "source": "system",
+    "input_tokens": 104302,
+    "output_tokens": 4715,
+    "latency_ms": 82524,
+    "engine": "openjiuwen.ReActAgent",
+    "tool_trace": [
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 944.9,
+        "ok": true,
+        "summary": "motion_map 0.0-101.0s 0 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 7187.2,
+        "ok": true,
+        "summary": "scan 0.0-101.0s 16 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "detect_window",
+        "latency_ms": 570.9,
+        "ok": true,
+        "summary": "77 objects",
+        "stage": "P2",
+        "cost_kind": "zero_token"
+      },
+      {
+        "tool": "count_instances",
+        "latency_ms": 3603.5,
+        "ok": true,
+        "summary": "count_instances",
+        "stage": "P2",
+        "cost_kind": "zero_token"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4345.3,
+        "ok": true,
+        "summary": "zoom 44.0-50.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3732.5,
+        "ok": true,
+        "summary": "dense_frames 74.0-80.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3464.5,
+        "ok": true,
+        "summary": "zoom 92.0-101.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4908.0,
+        "ok": true,
+        "summary": "dense_frames 60.0-70.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4084.3,
+        "ok": true,
+        "summary": "zoom 84.0-92.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3576.0,
+        "ok": true,
+        "summary": "zoom 24.0-32.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3781.2,
+        "ok": true,
+        "summary": "dense_frames 32.0-44.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3582.5,
+        "ok": true,
+        "summary": "dense_frames 50.0-60.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      }
+    ],
+    "fallback_reason": "",
+    "plan": {
+      "complexity": "medium",
+      "reason": "identify sport and count hits",
+      "steps": [
+        {
+          "tool": "motion_map",
+          "t0": 0.0,
+          "t1": 100.97,
+          "why": "find motion peaks"
+        },
+        {
+          "tool": "dense_frames",
+          "t0": 0.0,
+          "t1": 100.97,
+          "why": "count hits"
+        }
+      ],
+      "source": "model",
+      "duration_s": 100.97,
+      "scene": "indoor_public"
+    },
+    "coverage": {
+      "duration_s": 100.966667,
+      "accounted_s": 100.966667,
+      "inspected": [
+        {
+          "t_start": 12.0,
+          "t_end": 70.0,
+          "precision": "fine"
+        },
+        {
+          "t_start": 74.0,
+          "t_end": 80.0,
+          "precision": "fine",
+          "fps": 8.0
+        },
+        {
+          "t_start": 84.0,
+          "t_end": 100.966667,
+          "precision": "fine"
+        }
+      ],
+      "measured": [],
+      "sampled": [
+        {
+          "t_start": 0.0,
+          "t_end": 12.0,
+          "density": {
+            "count": 16,
+            "fps": 0.0
+          },
+          "tool": "scan"
+        },
+        {
+          "t_start": 70.0,
+          "t_end": 74.0,
+          "density": {
+            "count": 16,
+            "fps": 0.0
+          },
+          "tool": "scan"
+        },
+        {
+          "t_start": 80.0,
+          "t_end": 84.0,
+          "density": {
+            "count": 16,
+            "fps": 0.0
+          },
+          "tool": "scan"
+        }
+      ],
+      "indexed": [],
+      "unknown": [],
+      "failed": [],
+      "failed_history": []
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 12.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 70.0,
+        "t_end": 74.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 80.0,
+        "t_end": 84.0,
+        "kind": "not_fine"
+      }
+    ],
+    "evidence_budget": {
+      "duration_s": 100.967,
+      "tier": "standard",
+      "calls": 11,
+      "frames_per_call": 12,
+      "frames": 132,
+      "floor_calls": 4,
+      "per_minute": 6.0,
+      "cap": 24,
+      "raw_calls": 10.097,
+      "scans_after_map": 10,
+      "motion_map_covered": true,
+      "source": "duration_ratio+tier"
+    }
+  },
+  "answer": {
+    "answer_id": "ans_acefae0d5f064019",
+    "level": "A2",
+    "text": {
+      "zh": "已看完（共 11 次取证调用，预算已用满）。结论如下。\n\n**运动类型**\n网球。室内硬地场，场地背景墙有“TENNIS”字样，标准球网（Wilson 网带），两名女性球员隔网对打（浅蓝上衣黑裙一位、深色球衣一位）；t=6s 左右场边有一台蓝色发球机，t=64s 出现一名摄影师，t≈92s 之后是 CCX MEDIA 的片尾信息板，不是比赛画面。\n\n**按 skill 判据（球轨迹方向反转，每次反向计 1 次）观察到的次数：3 次**\n实例清单（count_instances，sports ball，direction_reversal）：\n- 第 1 次：t≈47.3s，左→右，|dx|≈339.8px，证据帧 38.67s 与 55.85s 的球框\n- 第 2 次：t≈67.7s，右→左，|dx|≈6.8px，证据帧 60.15s 与 75.19s——这次位移很小，低于 20px 判据阈值，属于弱证据，我不建议单独采信\n- 第 3 次：t≈79.5s，左→右，|dx|≈80.9px，证据帧 75.19s 与 83.78s——但 74–80s 的目视里看到的是球拍脱手落地、球飞向对面后弹跳，与“反向”判据不完全吻合，同样谨慎看待\n\n这个 3 是**稀疏采样下的下限，不是全片击打总数**：该计数只采了 47 帧（约 0.5fps），100 秒内的多拍来回几乎必然被跳过；检测器在 47 帧里只有 7 次检出球，漏检明显。\n\n**分窗口目视（各自独立，不能相加成全片总数）**\n- 12–13.5s：两人对打，可见球过网，近景球员挥拍 1 次\n- 24–25.5s：远端球员击球，随后近端球员击球，球在球网上方飞过（至少 2 次击球）\n- 32–44s：至少 2 次明显击球（约 33–34s、约 44s），中间有一次回球过网，球路确有左右反向\n- 44–45.5s：远端球员触球一次，球改变方向过网，近景球员准备回击\n- 50–60s：约 5 次可见击球（50.0、56.2、57.1、58.0、58.9s 附近），球在两侧来回过网\n- 60–70s：约 3 处挥拍姿态（61.8、65.4、67.1s 附近），但多数帧球看不清，无法确认方向改变\n- 74–80s：1 次挥拍，随后球拍脱手落地，球飞向对面并在对方场地弹跳\n- 84–85.5s：两名球员隔网站立、有手势交流，未见球、未在击球\n\n所以全片是“两人多拍对打”，击打次数远多于 3 次，但我没有可靠的逐次清单，给不出可信的总数。\n\n**方法/判据**\n先 motion_map 扫全片（峰值在 100.8s，但那里是片尾板，属镜头/画面变化，不是击球），再 scan 定运动类型与球出现时段，detect_window 确认 person / tennis racket / sports ball 可见，count_instances 按 direction_reversal 取实例，最后 zoom / dense_frames 逐个窗口目视核对。\n\n**未看或未细看区间**\n0–12s、70–74s、80–84s 没有细看（只有 0.16fps 的抽样帧）。这些区间不能当作“没有击球”。\n\n**不能说明什么**\n- 方向反转只说明球轨迹反向，不说明是谁击打的；我没有做人体—球关联，不把次数归到某位球员名下。\n- 检测器会漏球、也会把同一颗球切成多个实例，所以“3 次”既不是上限也不是准确值；没有人工标注真值，我不宣称准确率或召回率。\n- 以上都是单窗口观察，不构成全片击打总数，也不构成赛事/判罚结论。\n\n如果要一份可引用的全片击打清单，建议提交一次全流程分析（我在下一轮可以出方案和成本估算，你确认后才提交）；也可以直接说“把 32–60s 这段截出来”，我切片段给你。\n\n【覆盖声明】已细看 81.0s、测量 0.0s、抽样 20.0s、仅运动索引 0.0s，未知 0.0s（全片 101.0s）。\n未看/未细看区间：0.0–12.0s、70.0–74.0s、80.0–84.0s；这些区间不能当作“没有”。",
+      "en": "已看完（共 11 次取证调用，预算已用满）。结论如下。\n\n**运动类型**\n网球。室内硬地场，场地背景墙有“TENNIS”字样，标准球网（Wilson 网带），两名女性球员隔网对打（浅蓝上衣黑裙一位、深色球衣一位）；t=6s 左右场边有一台蓝色发球机，t=64s 出现一名摄影师，t≈92s 之后是 CCX MEDIA 的片尾信息板，不是比赛画面。\n\n**按 skill 判据（球轨迹方向反转，每次反向计 1 次）观察到的次数：3 次**\n实例清单（count_instances，sports ball，direction_reversal）：\n- 第 1 次：t≈47.3s，左→右，|dx|≈339.8px，证据帧 38.67s 与 55.85s 的球框\n- 第 2 次：t≈67.7s，右→左，|dx|≈6.8px，证据帧 60.15s 与 75.19s——这次位移很小，低于 20px 判据阈值，属于弱证据，我不建议单独采信\n- 第 3 次：t≈79.5s，左→右，|dx|≈80.9px，证据帧 75.19s 与 83.78s——但 74–80s 的目视里看到的是球拍脱手落地、球飞向对面后弹跳，与“反向”判据不完全吻合，同样谨慎看待\n\n这个 3 是**稀疏采样下的下限，不是全片击打总数**：该计数只采了 47 帧（约 0.5fps），100 秒内的多拍来回几乎必然被跳过；检测器在 47 帧里只有 7 次检出球，漏检明显。\n\n**分窗口目视（各自独立，不能相加成全片总数）**\n- 12–13.5s：两人对打，可见球过网，近景球员挥拍 1 次\n- 24–25.5s：远端球员击球，随后近端球员击球，球在球网上方飞过（至少 2 次击球）\n- 32–44s：至少 2 次明显击球（约 33–34s、约 44s），中间有一次回球过网，球路确有左右反向\n- 44–45.5s：远端球员触球一次，球改变方向过网，近景球员准备回击\n- 50–60s：约 5 次可见击球（50.0、56.2、57.1、58.0、58.9s 附近），球在两侧来回过网\n- 60–70s：约 3 处挥拍姿态（61.8、65.4、67.1s 附近），但多数帧球看不清，无法确认方向改变\n- 74–80s：1 次挥拍，随后球拍脱手落地，球飞向对面并在对方场地弹跳\n- 84–85.5s：两名球员隔网站立、有手势交流，未见球、未在击球\n\n所以全片是“两人多拍对打”，击打次数远多于 3 次，但我没有可靠的逐次清单，给不出可信的总数。\n\n**方法/判据**\n先 motion_map 扫全片（峰值在 100.8s，但那里是片尾板，属镜头/画面变化，不是击球），再 scan 定运动类型与球出现时段，detect_window 确认 person / tennis racket / sports ball 可见，count_instances 按 direction_reversal 取实例，最后 zoom / dense_frames 逐个窗口目视核对。\n\n**未看或未细看区间**\n0–12s、70–74s、80–84s 没有细看（只有 0.16fps 的抽样帧）。这些区间不能当作“没有击球”。\n\n**不能说明什么**\n- 方向反转只说明球轨迹反向，不说明是谁击打的；我没有做人体—球关联，不把次数归到某位球员名下。\n- 检测器会漏球、也会把同一颗球切成多个实例，所以“3 次”既不是上限也不是准确值；没有人工标注真值，我不宣称准确率或召回率。\n- 以上都是单窗口观察，不构成全片击打总数，也不构成赛事/判罚结论。\n\n如果要一份可引用的全片击打清单，建议提交一次全流程分析（我在下一轮可以出方案和成本估算，你确认后才提交）；也可以直接说“把 32–60s 这段截出来”，我切片段给你。\n\n【覆盖声明】已细看 81.0s、测量 0.0s、抽样 20.0s、仅运动索引 0.0s，未知 0.0s（全片 101.0s）。\n未看/未细看区间：0.0–12.0s、70.0–74.0s、80.0–84.0s；这些区间不能当作“没有”。"
+    },
+    "claims": [],
+    "citations": [],
+    "evidence_coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_378b0de715ac89ac"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "video",
+          "ball sport",
+          "hit count"
+        ],
+        "query": "这段视频是什么球类运动？各自击打了几次？"
+      },
+      "watched_frames": 114,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 101.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 101.0,
+          "frames": 16,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 44.0,
+          "end_s": 50.0,
+          "frames": 10,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 74.0,
+          "end_s": 80.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 92.0,
+          "end_s": 101.0,
+          "frames": 10,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 60.0,
+          "end_s": 70.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 84.0,
+          "end_s": 92.0,
+          "frames": 10,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 24.0,
+          "end_s": 32.0,
+          "frames": 10,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 32.0,
+          "end_s": 44.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 50.0,
+          "end_s": 60.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 12.0,
+          "end_s": 24.0,
+          "frames": 10,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 12.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 70.0,
+          "t_end": 74.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 80.0,
+          "t_end": 84.0,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 100.967,
+        "accounted_s": 100.967,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 80.967,
+          "measured": 0,
+          "sampled": 20.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 81.0s，测量 0.0s，抽样 20.0s（48 帧 / 20.0s / 2.40fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 11 个窗口（0.0–101.0s、0.0–101.0s、44.0–50.0s、74.0–80.0s、92.0–101.0s、60.0–70.0s），未看完整视频；未看/取证失败区间：0.0–12.0s、70.0–74.0s、80.0–84.0s，这些区间不能当作“没有”。",
+        "en": "Only 11 window(s) were observed (0.0-101.0s, 0.0-101.0s, 44.0-50.0s, 74.0-80.0s, 92.0-101.0s, 60.0-70.0s); the full video was not watched; unseen/failed spans: 0.0-12.0s, 70.0-74.0s, 80.0-84.0s (not evidence of absence)."
+      }
+    },
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–12.0s、70.0–74.0s、80.0–84.0s；这些区间不能当作“没有”。"
+    ],
+    "suggested_next": [],
+    "engine": "openjiuwen.ReActAgent",
+    "model": "deepseek-v4.1-flash",
+    "citations_valid": true,
+    "tool_trace": [
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 944.9,
+        "ok": true,
+        "summary": "motion_map 0.0-101.0s 0 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 7187.2,
+        "ok": true,
+        "summary": "scan 0.0-101.0s 16 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "detect_window",
+        "latency_ms": 570.9,
+        "ok": true,
+        "summary": "77 objects",
+        "stage": "P2",
+        "cost_kind": "zero_token"
+      },
+      {
+        "tool": "count_instances",
+        "latency_ms": 3603.5,
+        "ok": true,
+        "summary": "count_instances",
+        "stage": "P2",
+        "cost_kind": "zero_token"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4345.3,
+        "ok": true,
+        "summary": "zoom 44.0-50.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3732.5,
+        "ok": true,
+        "summary": "dense_frames 74.0-80.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3464.5,
+        "ok": true,
+        "summary": "zoom 92.0-101.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4908.0,
+        "ok": true,
+        "summary": "dense_frames 60.0-70.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4084.3,
+        "ok": true,
+        "summary": "zoom 84.0-92.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3576.0,
+        "ok": true,
+        "summary": "zoom 24.0-32.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3781.2,
+        "ok": true,
+        "summary": "dense_frames 32.0-44.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 3582.5,
+        "ok": true,
+        "summary": "dense_frames 50.0-60.0s 12 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      },
+      {
+        "tool": "inspect_video_window",
+        "latency_ms": 4182.5,
+        "ok": true,
+        "summary": "zoom 12.0-24.0s 10 frames",
+        "stage": "P5",
+        "cost_kind": "model"
+      }
+    ],
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 12.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 70.0,
+        "t_end": 74.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 80.0,
+        "t_end": 84.0,
+        "kind": "not_fine"
+      }
+    ],
+    "deliverables": {
+      "requested": [
+        "answer"
+      ],
+      "delivered": [
+        "answer"
+      ],
+      "missing": [],
+      "limitations": [],
+      "suggested_next": []
+    },
+    "not_fine": [
+      {
+        "t_start": 0.0,
+        "t_end": 12.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 70.0,
+        "t_end": 74.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 80.0,
+        "t_end": 84.0,
+        "kind": "not_fine"
+      }
+    ],
+    "coverage_map": {
+      "duration_s": 100.966667,
+      "accounted_s": 100.966667,
+      "inspected": [
+        {
+          "t_start": 12.0,
+          "t_end": 70.0,
+          "precision": "fine"
+        },
+        {
+          "t_start": 74.0,
+          "t_end": 80.0,
+          "precision": "fine",
+          "fps": 8.0
+        },
+        {
+          "t_start": 84.0,
+          "t_end": 100.966667,
+          "precision": "fine"
+        }
+      ],
+      "measured": [],
+      "sampled": [
+        {
+          "t_start": 0.0,
+          "t_end": 12.0,
+          "density": {
+            "count": 16,
+            "fps": 0.0
+          },
+          "tool": "scan"
+        },
+        {
+          "t_start": 70.0,
+          "t_end": 74.0,
+          "density": {
+            "count": 16,
+            "fps": 0.0
+          },
+          "tool": "scan"
+        },
+        {
+          "t_start": 80.0,
+          "t_end": 84.0,
+          "density": {
+            "count": 16,
+            "fps": 0.0
+          },
+          "tool": "scan"
+        }
+      ],
+      "indexed": [],
+      "unknown": [],
+      "failed": [],
+      "failed_history": []
+    },
+    "evidence_budget": {
+      "duration_s": 100.967,
+      "tier": "standard",
+      "calls": 11,
+      "frames_per_call": 12,
+      "frames": 132,
+      "floor_calls": 4,
+      "per_minute": 6.0,
+      "cap": 24,
+      "raw_calls": 10.097,
+      "scans_after_map": 10,
+      "motion_map_covered": true,
+      "source": "duration_ratio+tier"
+    }
+  }
+}
