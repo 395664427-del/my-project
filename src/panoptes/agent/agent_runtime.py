@@ -1668,11 +1668,11 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
             prior, lang=lang, goal=str(ctx.get("goal") or "")[:300])
     # spec 024：有取证工具时"先看再答"；没有时明确说没有，避免模型假装看过。
     eyes_rule_en = (
-        "11. This run has `inspect_video_window`: for questions about a specific second, a "
-        "small detail, a fast action or 'look closer', call it first and answer from what it "
-        "returned. State the window (seconds) and frame count you looked at. One call covers "
-        "one window only; never present it as a whole-video conclusion. If it returns "
-        "unavailable or budget_exceeded, say so instead of guessing."
+        "11. This run has `inspect_video_window`: collect evidence first, then ANSWER THE "
+        "USER'S QUESTION directly. You may reason across windows about time, cause, counts and "
+        "attributes; every conclusion must point back to the seconds/frames you saw. A single "
+        "window is not a whole-video conclusion, but do not turn 'I only observed' into the "
+        "whole answer—name the specific span that is missing."
         if eyes_available else
         "11. This run has no `inspect_video_window`. If the question needs the actual pixels "
         "(a specific second, a small detail, contact or not), say this turn has no video "
@@ -1693,43 +1693,44 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
     explore_rule_zh = (
         "13. 只要用户在问视频内容（有没有碰/有没有人上轨/发生了什么/是什么），就走同一条取证循环，"
         "**不要向用户要秒数、截图，也不要先把问题归类再换引擎**。顺序是："
-        f"先 inspect_video_window(tool=motion_map) 扫全片零 token 运动曲线（1 次），"
-        "再 inspect_video_window(tool=scan) 看大窗口，定位峰值/可疑时刻后用 dense_frames 或 zoom 精看"
-        f"（总计 ≤{_evidence_limit} 次，预算来自视频时长与档位）；回答给出“有/没有/疑似 + 时刻 + "
-        "看到什么 + 还看不清什么/哪些区间没看”。不得把观察说成已确认事故；"
-        "需要事件定性时是**提议** Skill/全流程报告，不是自动当成功。"
+        f"先 inspect_video_window(tool=motion_map) 扫全片（1 次），再 scan 大窗口，"
+        f"定位峰值/可疑时刻后用 dense_frames 或 zoom 精看（总计 ≤{_evidence_limit} 次）。"
+        "**回答形状：第一段直接给结论（是什么/有没有/几次/谁），第二段给推理链（时间 → 因果 → 证据窗口），"
+        "最后一行才写“哪里没看、因此哪一点不能排除”。** 不要以“看完了/预算用满/只能观察”开头，"
+        "不要把覆盖统计当正文。不得把观察说成已确认事故；需要事件定性时提议全流程报告，而不是拒绝回答。"
         if eyes_available else ""
     )
     explore_rule_en = (
         "13. Whenever the user asks about video content (was there a contact / did someone get on "
         "the track / what happened / what is it), use the SAME evidence loop; do not ask for "
         "seconds or screenshots and do not switch engines after classifying the question. Order: "
-        "inspect_video_window(tool=motion_map) over the whole video first (1 zero-token pass), "
-        "then inspect_video_window(tool=scan) over broad windows, then dense_frames/zoom around "
-        f"the peak (at most {_evidence_limit} calls; the budget comes from duration and tier). "
-        "Answer with yes/no/suspected + timestamp + what was visible + what remains unclear or "
-        "unseen. Do not present observation as a confirmed event; when a determination is needed, "
-        "*propose* a Skill/full report instead of claiming it succeeded."
+        "inspect_video_window(tool=motion_map) first, then scan broad windows, then dense_frames/"
+        f"zoom around the peak (at most {_evidence_limit} calls). ANSWER SHAPE: first paragraph = "
+        "direct answer (what it is / whether / how many / who), second = reasoning chain "
+        "(time -> cause -> evidence window), last line = what was not seen and what therefore "
+        "cannot be ruled out. Do not open with 'I only observed' or a budget statement, and do not "
+        "replace the answer with coverage statistics. Do not present observation as a confirmed "
+        "event; when a determination is needed, propose a full report instead of refusing to answer."
         if eyes_available else ""
     )
     coverage_rule_zh = (
-        "14. 覆盖纪律：每次工具返回都会带 `working_set`（已看/未看区间）。回答末尾必须列出未看或"
-        "未细看区间；未看区间不得写成“没有”。只凭 3 次工具就下全片结论是违规的。"
+        "14. 覆盖纪律：`working_set` 里的未看区间不得写成“没有”；但只在**未看会改变结论**时，"
+        "用最后一行写“未看 X，所以 Y 不能排除”。不要每段都贴覆盖统计，也不要用覆盖声明代替回答。"
         "下一轮只看覆盖图 + 目标，不要复述上一轮画面描述。"
         if eyes_available else ""
     )
     coverage_rule_en = (
-        "14. Coverage discipline: every tool result carries `working_set` (seen/unseen spans). "
-        "End the answer with the unseen or not-closely-inspected spans; never turn an unseen span "
-        "into 'nothing there'. A whole-video conclusion after only 3 tool calls is a violation. "
-        "Next turn uses the coverage map + goal only; do not repeat earlier pixel descriptions."
+        "14. Coverage discipline: never turn an unseen span into 'nothing there'. But only when "
+        "the unseen span would change the conclusion, add ONE last line: 'unseen X, so Y cannot be "
+        "ruled out'. Do not paste coverage statistics into every answer or use them instead of an "
+        "answer. Next turn uses the coverage map + goal only; do not repeat earlier descriptions."
         if eyes_available else ""
     )
     eyes_rule_zh = (
-        "11. 本轮有 `inspect_video_window`：问「某秒发生了什么 / 放大看 / 有没有接触 / 看细节」时，"
-        "先调用它看画面再回答；回答里写清看了哪一段（秒）与帧数。一次只看一个窗口，"
-        "不得把单窗口观察说成全片结论。工具返回 unavailable / budget_exceeded 时如实说明，"
-        "不得用常识补画面。"
+        "11. 本轮有 `inspect_video_window`：先用它取证，再**直接回答用户的问题**。"
+        "你可以基于多个窗口做时间/因果/计数/属性推理，不要求你只说“观察到”；"
+        "但每个结论都要能指回看过的秒数与帧。单窗口不能冒充全片结论，"
+        "证据不足时具体说缺哪一段，而不是用“只能观察”概括全部回答。"
         if eyes_available else
         "11. 本轮没有 `inspect_video_window`。问题需要看具体画面（某秒、细节、是否接触）时，"
         "如实说明这一轮没有视频取证工具，不要描述没看过的帧。"

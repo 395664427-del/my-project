@@ -368,16 +368,14 @@ def coverage_block(cov: dict[str, Any], *, lang: str = "zh", goal: str = "") -> 
 
 
 def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
-    """回答末尾的确定性覆盖声明（不依赖模型是否记得）。
+    """回答末尾的未看提示（只一行；没有未看就不加）。
 
-    「未看」分两层：`unknown/failed`（任何工具都没碰）与 `not_fine`
-    （抽样/仅索引，没有逐帧看或测量）。回答两者都列，避免把 motion_map
-    当成“已经看过全片”。
+    详细分区数据仍在 `evidence_coverage` 结构化字段里；正文不再自动贴整段统计，
+    避免“覆盖声明”盖过回答本身（用户反馈：读起来还是观察档）。
     """
     s = summary(cov)
     u = unseen(cov)
     nf = not_fine(cov)
-    # 合并两层未看，按时间排序去重；用户看到的是「哪些区间没被细看」。
     merged: list[dict[str, Any]] = []
     for item in [*u, *nf]:
         merged.append({"t_start": round(float(item.get("t_start") or 0.0), 3),
@@ -389,35 +387,12 @@ def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
             dedup[-1]["t_end"] = max(dedup[-1]["t_end"], item["t_end"])
         else:
             dedup.append(dict(item))
+    if not dedup:
+        return ""
+    spans = "、".join(f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in dedup[:8])
     if str(lang).lower() == "en":
-        lines = [
-            f"[Coverage] inspected {s['partition_s']['inspected']:.1f}s, "
-            f"measured {s['partition_s']['measured']:.1f}s, "
-            f"sampled {s['partition_s']['sampled']:.1f}s, "
-            f"motion-indexed {s['partition_s']['indexed']:.1f}s, "
-            f"unknown {s['partition_s']['unknown']:.1f}s of {s['duration_s']:.1f}s."
-        ]
-        if dedup:
-            lines.append("Unseen / not-closely-inspected spans: " + ", ".join(
-                f"{g['t_start']:.1f}-{g['t_end']:.1f}s" for g in dedup[:8])
-                + ". These spans are not evidence of absence.")
-        else:
-            lines.append("No unseen span remains; the whole video is frame-level "
-                         "inspected/measured.")
-        return "\n\n" + "\n".join(lines)
-    lines = [
-        f"【覆盖声明】已细看 {s['partition_s']['inspected']:.1f}s、测量 "
-        f"{s['partition_s']['measured']:.1f}s、抽样 {s['partition_s']['sampled']:.1f}s、"
-        f"仅运动索引 {s['partition_s']['indexed']:.1f}s，未知 "
-        f"{s['partition_s']['unknown']:.1f}s（全片 {s['duration_s']:.1f}s）。"
-    ]
-    if dedup:
-        lines.append("未看/未细看区间：" + "、".join(
-            f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in dedup[:8])
-            + "；这些区间不能当作“没有”。")
-    else:
-        lines.append("没有未看区间：全片都达到逐帧细看/测量。")
-    return "\n\n" + "\n".join(lines)
+        return f"\n\nUnseen: {spans} (this is not evidence of absence)."
+    return f"\n\n未看：{spans}（这部分不能当作“没有”）。"
 
 
 def memory_state(cov: dict[str, Any], *, video_id: str = "") -> dict[str, Any]:
