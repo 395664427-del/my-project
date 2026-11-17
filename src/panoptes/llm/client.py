@@ -154,6 +154,7 @@ class LLMClient:
                 body["thinking"] = {"type": "disabled"}
             else:
                 body.pop("thinking", None)
+                body["reasoning_effort"] = "low"
 
         url = f"{self._gw.base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self._gw.api_key}"}
@@ -176,6 +177,7 @@ class LLMClient:
                     # 这是兼容性探测，不计入失败重试次数——否则 max_retries=1 的
                     # 对话调用会在这里直接放弃。
                     body.pop("thinking", None)
+                    body["reasoning_effort"] = "low"
                     self._thinking_unsupported.add(model)
                     attempt -= 1
                     continue

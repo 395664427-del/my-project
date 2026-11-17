@@ -23,9 +23,15 @@ def build_judge(
     lang: str = "zh",
     model: str | None = None,
     timeout_s: float = 60.0,
-    max_tokens: int = 400,
+    max_tokens: int = 2400,
 ):
-    """Compatibility factory for the verifier role; unavailable means unreviewed."""
+    """Compatibility factory for the verifier role; unavailable means unreviewed.
+
+    ``max_tokens`` defaults to 2400 because always-thinking vision models
+    (such as ``glm-5.3-flash``, which rejects ``thinking={"type": "disabled"}``)
+    consume ``reasoning_content`` tokens before emitting the JSON verdict in
+    ``content``.
+    """
     if resolved is None or not getattr(resolved, "configured", False):
         return None
     chosen_model = str(
@@ -43,7 +49,7 @@ def build_judge(
     client = LLMClient(
         Gateway(base_url=resolved.base_url, api_key=resolved.api_key, source=getattr(resolved, "source", "")),
         RunConfig(
-            lang=lang, timeout_s=float(timeout_s), max_retries=0,
+            lang=lang, timeout_s=float(timeout_s), max_retries=2,
             fast_model=chosen_model, strong_model=chosen_model,
         ),
     )
@@ -52,9 +58,14 @@ def build_judge(
         prompt = verifier.render_prompt(context, lang=lang)
         frames, texts = _readable_content(context.get("reads") or ())
         if frames:
-            # T172：内容复核必须真的看到像素。纯文本复核不是内容复核。
+            # T172：内容复核必须真的看到像素。若同轮还读取了检测/测量等非图像证据摘要，
+            # 一并附入多模态提示，保证复核员同时核对像素与工具证据。
+            vision_prompt = (
+                prompt + "\n\n【已读取的证据内容】\n" + "\n".join(texts)
+                if texts else prompt
+            )
             result = client.call_vision(
-                frames, prompt, model=chosen_model, max_tokens=int(max_tokens),
+                frames, vision_prompt, model=chosen_model, max_tokens=int(max_tokens),
                 timeout=float(timeout_s), temperature=0.0)
         elif texts:
             result = client.call_text(

@@ -476,6 +476,14 @@ def _session_outcome(
         lifted_obs = working_set_block.pop("session_observations", ()) or ()
         if not raw_observations:
             raw_observations = lifted_obs
+        cube_block = working_set_block.get("coverage_cube")
+        if isinstance(cube_block, dict) and "source_observations" in cube_block:
+            # Source observations are already emitted on the 041 `observed` event;
+            # duplicating them inside `result.working_set.coverage_cube` pushes
+            # nested track boxes past the 041 trace depth limit (depth > 12).
+            cube_copy = dict(cube_block)
+            cube_copy.pop("source_observations", None)
+            working_set_block["coverage_cube"] = cube_copy
     from .session.invocation import observation_envelopes
 
     outcome = ExecutionOutcome(

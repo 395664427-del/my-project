@@ -2,7 +2,7 @@
 
 **Feature Branch**: `045-dynamic-visual-harness`  
 **Created**: 2026-11-17  
-**Status**: Draft（双翼规格初稿；尚未进入 `plan.md` / `tasks.md` / 代码实现）  
+**Status**: Ready for Implementation（`spec.md` / `plan.md` / `research.md` / `data-model.md` / `contracts/` / `quickstart.md` / `tasks.md` 45 项已就绪；代码未动）  
 **Migration Slot Reserved**: `V32`（若阶段二确认需要新增表/列则使用，不与 `043` `V30` / `041` `V31` 重叠；严格遵守租户+用户隔离与只增可逆原则）  
 **Upstream Contracts**: 宪法 `v1.4.0`（I–XII）、[043 unified-investigation-session](../043-unified-investigation-session/spec.md)、[041 run-trace-single-source](../041-run-trace-single-source/spec.md)、[033 agent-capability-system](../033-agent-capability-system/spec.md)、[specs/_registry/README.md](../_registry/README.md)
 

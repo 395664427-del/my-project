@@ -302,11 +302,11 @@ def render_prompt(context: Mapping[str, Any], *, lang: str = "zh") -> str:
                 summary = ",".join(sorted(str(k) for k in content.keys() if k != "frames"))
             lines.append(f"- {eid} t={list(stamps or [])[:8]} keys=[{summary}]")
         lines.append(
-            '请严格只输出 JSON（禁止编造或附带推理链）：'
+            '请简短核对后严格只输出 JSON（不要逐帧穷举复述，禁止编造或附带推理链）：'
             '{"aspects":{"<aspect>":{"content":"supported|unsupported|undecidable",'
             '"reasoning":"supported|unsupported|undecidable"}},"reason":{"zh":"...","en":"..."}}'
             if zh else
-            'Output JSON only (no fabricated evidence or CoT): '
+            'Keep internal reasoning brief and output JSON only (no fabricated evidence or CoT): '
             '{"aspects":{"<aspect>":{"content":"supported|unsupported|undecidable",'
             '"reasoning":"supported|unsupported|undecidable"}},"reason":{"zh":"...","en":"..."}}'
         )
