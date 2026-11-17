@@ -26,7 +26,7 @@ from panoptes.platform.db import Database
 pytestmark = pytest.mark.unit
 
 QUESTION = "第 0 到 4 秒有几个对象？"
-POLICY = "policy/session-core@1"
+POLICY = "043.claim-policy@1"
 BASE = {
     "source_id": "v_test",
     "content_hash": "a" * 64,

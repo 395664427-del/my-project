@@ -769,7 +769,7 @@
       "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
       "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
       "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
-      "handle_turn": "16368e5004699d0d8b9d938aed051d029d45d6c6738bc199d22654f6f375ec6f"
+      "handle_turn": "23dedbb040c462affbb199d4705b0cb6dd87f81642825f1fb3162a1f719bb7b8"
     },
     "src/panoptes/agent/harness/budget.py": {
       "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "8c3463be053e0297e23ecdad6a10497337fbd469fb41baa13dd82534d2b139d1",
-      "HarnessRuntime.run": "989e1a31d8871ffabaee905ba30489021669bbe963f45ed655f2a44385643167"
+      "HarnessRuntime._build_agent": "ef733cdf0e5971a839a52f728ca6a8e1cedad1d130697bed5906ad30c7f9951c",
+      "HarnessRuntime.run": "2429eb0c07da1d4771b21903acc6cc5b4c981930642a7b4a38f73caa4f612cdc"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -930,7 +930,7 @@
       "mount_agent_api": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34"
     }
   },
-  "combined_fingerprint": "b5879842f729fa796cf79717809232201eacbdd49dc4a614ac66df747743de74",
+  "combined_fingerprint": "507ac70d0ed9a06689510887055c980d7b012dbb774be37d23e7bdfbc36a5d89",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T175: 7/8 critical capabilities are wired; EntityRegistry (T186) + 5 pre-existing offline helper modules stay explicitly inventoried for ratchet no-growth while --wiring-only remains strictly failing until 0 gaps.",
@@ -1398,6 +1398,29 @@
         "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth",
         "scripts/check_session_architecture.py --wiring-only --json: exits 1 reporting remaining EntityRegistry(T186) + 5 module gaps",
         "tests/unit, tests/integration, tests/contract: full suites verified after Batch 2 + T173 + T175"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043/045 Closed-Loop Audit Hardening显式评审更新：① harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run): 移除虚假前置/后置 rail_trace 遥测，改由 openjiuwen ReActAgent 真注册 TaskPlanningRail/TaskCompletionRail/SkillUseRail 与 VisualWorkingMemoryContextProcessor，并绑定 _steering_queue；② core.py:handle_turn: 统一 TaskContract/QuestionGraph 证据政策（043.claim-policy@1, independent_verification_required=True），并通过 reconcile_verified_answer_body / _reconcile_captured_answer 将未通过四层复核或 body_eligible=False 的命题严格隔离于已验证正文外、同步已验证 claim_ids 至 run_record（零新增控制流分支与持久化 writer，dispatch_fingerprint 保持一致）。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "16368e5004699d0d8b9d938aed051d029d45d6c6738bc199d22654f6f375ec6f",
+          "after": "23dedbb040c462affbb199d4705b0cb6dd87f81642825f1fb3162a1f719bb7b8"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "8c3463be053e0297e23ecdad6a10497337fbd469fb41baa13dd82534d2b139d1",
+          "after": "ef733cdf0e5971a839a52f728ca6a8e1cedad1d130697bed5906ad30c7f9951c"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "989e1a31d8871ffabaee905ba30489021669bbe963f45ed655f2a44385643167",
+          "after": "2429eb0c07da1d4771b21903acc6cc5b4c981930642a7b4a38f73caa4f612cdc"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline fb252129dbe2c6ef",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth (state_writer=27 unchanged)",
+        "tests/unit/session/test_proposition_verification_body.py + tests/integration/test_session_verification_reopen_e2e.py + tests/integration/test_dynamic_workflow_backtrack.py + tests/integration/test_045_ablation_harness.py: all passed"
       ]
     }
   ]

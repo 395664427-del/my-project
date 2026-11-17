@@ -1389,12 +1389,38 @@ def _cmd_agent(args) -> int:
             context["reasoning"] = "off"
         if getattr(args, "max_cost_usd", None) is not None:
             context["max_cost_usd"] = float(args.max_cost_usd)
-        result = core.handle_turn(
-            db, settings, box, tenant_id=tenant_id, user_id=user_id,
-            conversation_id=conversation_id, text=args.text, lang=lang,
-            video_ids=args.video_id or [], context=context,
-            requested_ladder=ladder,
-        )
+        video_ids = list(args.video_id or [])
+        session_turn_runner = None
+        session_tools: tuple = ()
+        runtime_instance = None
+        if video_ids:
+            from .agent import agent_runtime as agent_runtime_mod
+            from .agent import assistant
+
+            prior = assistant.conversation_history(db, conversation_id)
+            runtime_instance = agent_runtime_mod.PanoptesAgentRuntime(settings)
+            session_turn_runner, session_tools, runtime_error = (
+                agent_runtime_mod.try_build_session_turn_runner(
+                    runtime_instance, db, settings, box,
+                    tenant_id=tenant_id, user_id=user_id,
+                    profile_id=str(getattr(args, "profile_id", "") or ""),
+                    lang=lang, text=args.text, history=prior,
+                    context=dict(context), conversation_id=conversation_id,
+                ))
+            if runtime_error:
+                context["session_runtime_error"] = runtime_error
+        try:
+            result = core.handle_turn(
+                db, settings, box, tenant_id=tenant_id, user_id=user_id,
+                conversation_id=conversation_id, text=args.text, lang=lang,
+                video_ids=video_ids, context=context,
+                requested_ladder=ladder,
+                session_turn_runner=session_turn_runner,
+                session_tools=session_tools,
+            )
+        finally:
+            if runtime_instance is not None:
+                runtime_instance.shutdown()
         if getattr(args, "json", False):
             _print_json(result)
             return 0

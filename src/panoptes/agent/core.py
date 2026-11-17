@@ -10,13 +10,14 @@ A0 明确“未查看视频”；A1 区分“服务不可用”和“无结果�
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 import base64
 import hashlib
 import json
 import re
 import time
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 from types import SimpleNamespace
 
 import cv2
@@ -1396,6 +1397,20 @@ def _delivery_requirements(text: str):
     return requirements
 
 
+def _infer_session_claim_types(
+    text: str,
+    *,
+    video_count: int = 1,
+) -> tuple[str, ...]:
+    """Infer canonical 043 ClaimType list matching TaskContract & QuestionGraph policies."""
+    if video_count > 1:
+        return ("cross_source_association",)
+    low = str(text or "").lower()
+    if any(tok in low for tok in ("handover", "hand over", "holding", "持物", "手持", "交接", "递给", "拿着")):
+        return ("holding_handover",)
+    return ("scene_attribute",)
+
+
 def _session_contract(
     *,
     investigation_id: str,
@@ -1408,6 +1423,7 @@ def _session_contract(
     videos: list[dict],
     current=None,
 ):
+    from ..evidence.policies import policy_for
     from .session.contracts import (
         BudgetUsage,
         ClaimPolicy,
@@ -1433,28 +1449,34 @@ def _session_contract(
         evidence_policy = previous["evidence_policy"]
     else:
         scope = _session_scope(videos).model_dump(mode="python")
-        not_applicable = Reason(
-            code="measurement_not_needed",
-            text=SessionText(
-                zh="该通用场景属性问题不强制制造测量；具体 Claim 政策可在调查中收紧。",
-                en="A generic scene-attribute question does not require a synthetic measurement; "
-                   "claim-specific policy may become stricter during investigation.",
-            ),
-            evidence_ids=(),
-        )
+        claim_types = _infer_session_claim_types(text, video_count=len(videos))
+        policies: list[ClaimPolicy] = []
+        for ctype in claim_types:
+            canon = policy_for(ctype)  # type: ignore[arg-type]
+            reason = None
+            if canon.measurement_not_applicable_reason is not None:
+                reason = Reason(
+                    code=canon.measurement_not_applicable_reason.code,
+                    text=SessionText(
+                        zh=canon.measurement_not_applicable_reason.text.zh,
+                        en=canon.measurement_not_applicable_reason.text.en,
+                    ),
+                    evidence_ids=(),
+                )
+            policies.append(ClaimPolicy(
+                claim_type=ctype,
+                policy_ref=canon.policy_ref,
+                measurement_requirement=canon.measurement_requirement,
+                measurement_not_applicable_reason=reason,
+                content_verification_required=True,
+                independent_verification_required=True,
+            ))
         evidence_policy = EvidencePolicy(
-            policy_id="policy/session-core@1",
+            policy_id="043.claim-policy@1",
             version="1",
             strictness=budget["strictness"],
-            negative_policy_ref="policy/negative@1",
-            claim_policies=(ClaimPolicy(
-                claim_type="scene_attribute",
-                policy_ref="policy/scene_attribute@1",
-                measurement_requirement="not_applicable",
-                measurement_not_applicable_reason=not_applicable,
-                content_verification_required=True,
-                independent_verification_required=False,
-            ),),
+            negative_policy_ref="question-scoped-coverage-and-controls@1",
+            claim_policies=tuple(policies),
         ).model_dump(mode="python")
     token = investigation_id.removeprefix("inv_")
     return TaskContract.model_validate({
@@ -1499,7 +1521,13 @@ def _session_graph(contract, current=None):
     revision = int(previous.get("revision") or 0) + 1
     question_id = f"q_turn_{contract.revision}"
     delivery_ids = tuple(item.delivery_id for item in contract.delivery_requirements)
-    reason = {
+    contract_policies = tuple(getattr(contract.evidence_policy, "claim_policies", ()) or ())
+    contract_claim_types = tuple(
+        str(item.claim_type) for item in contract_policies if getattr(item, "claim_type", None)
+    ) or ("scene_attribute",)
+    first_policy = contract_policies[0] if contract_policies else None
+    meas_req = str(getattr(first_policy, "measurement_requirement", "not_applicable") or "not_applicable")
+    meas_reason = {
         "code": "measurement_not_needed",
         "text": {
             "zh": "初步问题不强制测量，后续 Claim 政策可要求测量。",
@@ -1507,6 +1535,15 @@ def _session_graph(contract, current=None):
         },
         "evidence_ids": [],
     }
+    if first_policy is not None and getattr(first_policy, "measurement_not_applicable_reason", None) is not None:
+        meas_reason = first_policy.measurement_not_applicable_reason.model_dump(mode="python")
+    req_evidence = RequiredEvidence(
+        claim_types=contract_claim_types,
+        observation_kinds=("visual", "tool_output"),
+        measurement_requirement=meas_req,
+        measurement_not_applicable_reason=meas_reason if meas_req == "not_applicable" else None,
+        min_independent_sources=1,
+    ).model_dump(mode="python")
     # T171：同一轮不得产生两个 required 开放节点。
     # 首轮 `service.create` 与 `service.turn` 各调用一次本函数；追问轮也会再调一次。
     # 若每次都追加一个 required+investigating 节点，必需子问题永远闭合不了，
@@ -1537,6 +1574,7 @@ def _session_graph(contract, current=None):
                 ),
                 evidence_policy_ref=contract.evidence_policy.policy_id,
             ).model_dump(mode="python"),),
+            "required_evidence": req_evidence,
             "delivery_ids": delivery_ids,
         }
         questions = [
@@ -1563,13 +1601,7 @@ def _session_graph(contract, current=None):
                 ),
                 evidence_policy_ref=contract.evidence_policy.policy_id,
             ).model_dump(mode="python"),),
-            "required_evidence": RequiredEvidence(
-                claim_types=("scene_attribute",),
-                observation_kinds=("visual", "tool_output"),
-                measurement_requirement="not_applicable",
-                measurement_not_applicable_reason=reason,
-                min_independent_sources=1,
-            ).model_dump(mode="python"),
+            "required_evidence": req_evidence,
             "delivery_ids": delivery_ids,
             "allowed_terminal_states": ("satisfied", "falsified"),
             "status": "investigating",
@@ -2032,6 +2064,117 @@ def _ordinary_turn(db: Database, settings: PlatformSettings, *, tenant_id: str,
     }
 
 
+def _claim_is_verified(claim: Any, ver_by_id: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Return True only when an active head Claim has body_eligible=True and passed verification."""
+    lifecycle = str(getattr(claim, "lifecycle_state", "") or "")
+    status = str(getattr(claim, "status", "") or "")
+    if lifecycle != "active" or not bool(getattr(claim, "body_eligible", False)):
+        return False
+    if status in {"unreviewed", "falsified", "retracted"}:
+        return False
+    ver_ids = tuple(getattr(claim, "verification_ids", ()) or ())
+    matching_vers = [ver_by_id[vid] for vid in ver_ids if vid in ver_by_id]
+    if matching_vers:
+        rec = matching_vers[-1]
+        for layer_name in ("formal", "content", "reasoning"):
+            layer = rec.get(layer_name) or {}
+            if (
+                str(layer.get("execution_status") or "") != "performed"
+                or str(layer.get("verdict") or "") != "supported"
+            ):
+                return False
+    return True
+
+
+def reconcile_verified_answer_body(
+    answer: dict[str, Any],
+    evidence_graph: Any,
+    *,
+    lang: str = "zh",
+) -> dict[str, Any]:
+    """Ensure answer body text never presents unverified or rejected Claims as verified facts."""
+    del lang
+    if evidence_graph is None or not getattr(evidence_graph, "claims", ()):
+        return answer
+    claims = list(getattr(evidence_graph, "claims", ()) or ())
+    by_id = {str(getattr(item, "claim_id", "")): item for item in claims}
+    head_ids = list(getattr(evidence_graph, "head_claim_ids", ()) or ())
+    heads = [by_id[cid] for cid in head_ids if cid in by_id] or claims
+    ver_by_id = {
+        str(rec.get("verification_id")): rec
+        for rec in (getattr(evidence_graph, "verifications", ()) or ())
+        if isinstance(rec, Mapping) and rec.get("verification_id")
+    }
+
+    verified_claims: list[dict[str, Any]] = []
+    unverified_claims: list[dict[str, Any]] = []
+    for claim in heads:
+        stmt_obj = getattr(claim, "statement", None)
+        stmt_zh = str(getattr(stmt_obj, "zh", "") or "") if stmt_obj is not None else ""
+        stmt_en = str(getattr(stmt_obj, "en", "") or stmt_zh) if stmt_obj is not None else stmt_zh
+        entry = {
+            "claim_id": str(getattr(claim, "claim_id", "")),
+            "question_ids": [str(qid) for qid in (getattr(claim, "question_ids", ()) or ())],
+            "statement": {"zh": stmt_zh, "en": stmt_en},
+            "status": str(getattr(claim, "status", "")),
+            "body_eligible": bool(getattr(claim, "body_eligible", False)),
+            "evidence_ids": [str(eid) for eid in (getattr(claim, "evidence_ids", ()) or ())],
+            "citation_ids": [str(cid) for cid in (getattr(claim, "citation_ids", ()) or ())],
+        }
+        if _claim_is_verified(claim, ver_by_id):
+            verified_claims.append(entry)
+        else:
+            corr = getattr(claim, "correction", None)
+            if corr is not None and getattr(corr, "reason", None) is not None:
+                entry["reason"] = {
+                    "zh": str(getattr(corr.reason, "zh", "") or ""),
+                    "en": str(getattr(corr.reason, "en", "") or ""),
+                }
+            unverified_claims.append(entry)
+
+    answer["verified_claims"] = verified_claims
+    answer["unverified_claims"] = unverified_claims
+    answer["body_reconciled"] = True
+    if not unverified_claims:
+        return answer
+
+    if verified_claims:
+        zh_verified = "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
+        en_verified = "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+    else:
+        zh_verified = "本轮尚未形成通过四层独立复核的已验证结论；以下待核查项已从已验证正文结论中排除。"
+        en_verified = "No proposition passed four-layer independent verification in this turn; items below are excluded from verified conclusions."
+
+    zh_blocked = "\n".join(
+        f"- [{item['claim_id']} | status={item['status']}] {item['statement']['zh'] or item['statement']['en']}"
+        for item in unverified_claims
+    )
+    en_blocked = "\n".join(
+        f"- [{item['claim_id']} | status={item['status']}] {item['statement']['en'] or item['statement']['zh']}"
+        for item in unverified_claims
+    )
+    zh_text = f"{zh_verified}\n\n【未通过独立复核／待补证项（不作已验证结论）】\n{zh_blocked}".strip()
+    en_text = f"{en_verified}\n\n[Unverified / Reopened Items — excluded from verified conclusions]\n{en_blocked}".strip()
+    answer["text"] = {"zh": zh_text, "en": en_text}
+    lims = list(answer.get("limitations") or [])
+    note = "部分命题未通过四层独立复核（body_eligible=false），已从已验证正文结论中隔离。"
+    if note not in lims:
+        lims.append(note)
+    answer["limitations"] = lims
+    return answer
+
+
+def _reconcile_captured_answer(answer: dict[str, Any], captured: Mapping[str, Any], *, lang: str) -> None:
+    evidence_graph = getattr(captured.get("raw"), "evidence_graph", None)
+    reuse_decision = captured.get("reuse_decision")
+    if evidence_graph is not None and not (reuse_decision is not None and reuse_decision.reusable):
+        reconcile_verified_answer_body(answer, evidence_graph, lang=lang)
+
+
+def _verified_claim_ids(answer: Mapping[str, Any]) -> list[str]:
+    return [str(c["claim_id"]) for c in (answer.get("verified_claims") or []) if c.get("claim_id")]
+
+
 def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 tenant_id: str, user_id: str, conversation_id: str, text: str,
                 lang: str = "zh", video_ids: list[str] | None = None,
@@ -2308,6 +2451,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 existing.append(citation)
                 seen.add(key)
         answer["citations"] = existing
+    _reconcile_captured_answer(answer, captured, lang=lang)
     reuse_decision = captured.get("reuse_decision")
     reuse_match = bool(reuse_decision is not None and reuse_decision.reusable)
     if reuse_decision is not None:
@@ -2477,7 +2621,8 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         ),
         steps=step_rows,
         versions=_run_versions(pack, "", "", str(getattr(resolved, "fast_model", "") or "")),
-        evidence_ids=evidence_ids, claim_ids=[],
+        evidence_ids=evidence_ids,
+        claim_ids=_verified_claim_ids(answer),
         cost={**cost, "calls": len(executed) if executed else int(cost.get("calls") or 0)},
         degradations=degradations,
         input_hashes=[item.content_hash for item in sources],

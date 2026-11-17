@@ -155,6 +155,9 @@ class SessionTurnContext:
     _cancelled: Callable[[], bool]
     _writer: Callable[[WorkingSet, WorkingSet], WorkingSet]
     source_request: Any = None
+    task_contract: TaskContract | None = None
+    reopen_feedback: tuple[dict[str, Any], ...] = ()
+    prior_evidence_graph: EvidenceGraph | None = None
 
     def cancelled(self) -> bool:
         return bool(self._cancelled())
@@ -1233,6 +1236,95 @@ class InvestigationSession:
             )
         return self._result(investigation_id, recovery_status="cancelled")
 
+    @staticmethod
+    def _collect_reopen_feedback(
+        decision: StopDecision,
+        evidence_graph: EvidenceGraph | None,
+    ) -> tuple[dict[str, Any], ...]:
+        """Summarize rejected/unverified Claims and StopPolicy reopen directives for same-agent reentry."""
+        items: list[dict[str, Any]] = []
+        directives_by_q = {item.question_id: item for item in decision.reopen_directives}
+        covered_questions: set[str] = set()
+        if evidence_graph is not None:
+            by_id = {claim.claim_id: claim for claim in evidence_graph.claims}
+            heads = [
+                by_id[cid] for cid in evidence_graph.head_claim_ids if cid in by_id
+            ] or list(evidence_graph.claims)
+            ver_by_id = {
+                str(rec.get("verification_id")): rec
+                for rec in (evidence_graph.verifications or ())
+                if isinstance(rec, Mapping)
+            }
+            for claim in heads:
+                if claim.body_eligible and claim.status not in {"unreviewed", "falsified", "retracted"}:
+                    continue
+                ver = next(
+                    (ver_by_id[vid] for vid in reversed(claim.verification_ids) if vid in ver_by_id),
+                    None,
+                )
+                reopen_code = ""
+                reason_zh = ""
+                reason_en = ""
+                missing_ids: list[str] = []
+                if ver is not None:
+                    for layer_name in ("content", "reasoning", "formal", "independent"):
+                        layer = ver.get(layer_name) or {}
+                        verdict = str(layer.get("verdict") or "")
+                        exec_status = str(layer.get("execution_status") or "")
+                        if exec_status == "not_performed" or verdict in {"unsupported", "undecidable", "not_checked"}:
+                            if not reopen_code:
+                                reopen_code = f"{layer_name}_{verdict or exec_status}"
+                            for lim in layer.get("limitations") or ():
+                                if isinstance(lim, Mapping):
+                                    reason_zh = reason_zh or str(lim.get("zh") or "")
+                                    reason_en = reason_en or str(lim.get("en") or "")
+                    for aspect in ver.get("aspects") or ():
+                        if not isinstance(aspect, Mapping):
+                            continue
+                        for layer_name in ("content", "reasoning", "formal"):
+                            layer = aspect.get(layer_name) or {}
+                            if str(layer.get("verdict") or "") in {"unsupported", "undecidable"}:
+                                missing_ids.extend(
+                                    str(eid) for eid in (aspect.get("required_evidence_ids") or ()) if str(eid)
+                                )
+                if claim.correction is not None:
+                    reason_zh = reason_zh or str(claim.correction.reason.zh or "")
+                    reason_en = reason_en or str(claim.correction.reason.en or "")
+                qids = [str(qid) for qid in claim.question_ids]
+                covered_questions.update(qids)
+                for qid in qids:
+                    directive = directives_by_q.get(qid)
+                    if directive is not None:
+                        reopen_code = reopen_code or directive.reason.code
+                        reason_zh = reason_zh or directive.reason.text.zh
+                        reason_en = reason_en or directive.reason.text.en
+                        missing_ids.extend(
+                            str(eid) for eid in directive.reason.evidence_ids if str(eid)
+                        )
+                items.append({
+                    "claim_id": claim.claim_id,
+                    "question_ids": qids,
+                    "statement": claim.statement.model_dump(mode="json"),
+                    "reopen_code": reopen_code or "verification_rejected",
+                    "reason_zh": reason_zh or "该命题未通过独立内容复核，需补充直接视觉/测量证据。",
+                    "reason_en": reason_en or "This proposition failed independent verification and needs targeted re-observation.",
+                    "missing_evidence_ids": list(dict.fromkeys(missing_ids or claim.evidence_ids)),
+                })
+        for directive in decision.reopen_directives:
+            if directive.question_id in covered_questions:
+                continue
+            items.append({
+                "claim_id": None,
+                "question_ids": [directive.question_id],
+                "statement": {},
+                "reopen_code": directive.reason.code,
+                "reason_zh": directive.reason.text.zh,
+                "reason_en": directive.reason.text.en,
+                "missing_evidence_ids": [str(eid) for eid in directive.reason.evidence_ids if str(eid)],
+            })
+        return tuple(items)
+
+
     def _drive(
         self,
         *,
@@ -1248,6 +1340,8 @@ class InvestigationSession:
     ) -> SessionResult:
         reopened: list[str] = []
         decision: StopDecision | None = None
+        pending_reopen_feedback: tuple[dict[str, Any], ...] = ()
+        prior_evidence_graph: EvidenceGraph | None = None
         for reentry in range(self.max_reentries + 1):
             latest = self.store.current_working_set(investigation_id) or current
             if latest.trace_cursor.run_id != run_id:
@@ -1275,6 +1369,9 @@ class InvestigationSession:
                 reentry=reentry,
                 _cancelled=lambda active=active: active.cancelled or self._cancel_requested(investigation_id),
                 _writer=self._writer,
+                task_contract=contract,
+                reopen_feedback=pending_reopen_feedback,
+                prior_evidence_graph=prior_evidence_graph,
             )
             raw = self.turn_runner(context)  # type: ignore[misc]
             latest = self.store.current_working_set(investigation_id) or current
@@ -1309,6 +1406,8 @@ class InvestigationSession:
             reopened.extend(new_reopened)
             must_reopen = reopened_graph.revision != current.question_graph.revision
             if decision.continue_investigation and reentry < self.max_reentries:
+                pending_reopen_feedback = self._collect_reopen_feedback(decision, evidence_graph)
+                prior_evidence_graph = evidence_graph
                 current = self._append_reentry(
                     current,
                     reopened_graph,

@@ -11,6 +11,7 @@ Strictly enforces Constitution VII and VIII / FR-011 / FR-013:
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Mapping, Sequence
 
 from . import RailTraceEmitter
@@ -60,6 +61,10 @@ class SkillUseRail(_BaseAgentRail):
         self,
         *,
         registered_tools: Sequence[str],
+        skill_cards: Sequence[Mapping[str, Any]] = (),
+        card_provider: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
+        query: str = "",
+        working_set_provider: Callable[[], Any] | None = None,
         trace_emitter: RailTraceEmitter | None = None,
         lang: str = "zh",
     ) -> None:
@@ -68,12 +73,28 @@ class SkillUseRail(_BaseAgentRail):
         self.trace_emitter = trace_emitter
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self.injections: list[dict[str, Any]] = []
+        self._agent: Any = None
+        self._card_provider = card_provider
+        self._working_set_provider = working_set_provider
+        self._query = str(query or "")
+        self._query_discovered = False
+        self._advisory_notes: dict[str, str] = {}
+        for card in skill_cards:
+            self.mount_skill_card(card, emit_trace=False)
+
+    def init(self, agent: Any) -> None:
+        self._agent = agent
+
+    def uninit(self, agent: Any) -> None:
+        if self._agent is agent:
+            self._agent = None
 
     def mount_skill_card(
         self,
         card: Mapping[str, Any],
         *,
         working_set_revision: int = 1,
+        emit_trace: bool = False,
     ) -> dict[str, Any]:
         bad_keys = set(card.keys()) & _FORBIDDEN_SKILL_KEYS
         if bad_keys:
@@ -95,8 +116,15 @@ class SkillUseRail(_BaseAgentRail):
             "allowed_registered_tools": allowed_tools,
             "untrusted_source_notice": notice,
         }
-        self.injections.append(injection)
-        if self.trace_emitter is not None:
+        note = str(card.get("guidance") or card.get("summary") or "").strip()
+        if note:
+            self._advisory_notes[f"{name}@{version}"] = note[:300]
+        if not any(
+            item["skill_name"] == name and item["skill_version"] == version
+            for item in self.injections
+        ):
+            self.injections.append(injection)
+        if emit_trace and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="skill_use_rail",
                 hook_event="BEFORE_MODEL_CALL",
@@ -116,6 +144,7 @@ class SkillUseRail(_BaseAgentRail):
         query: str,
         *,
         working_set_revision: int = 1,
+        emit_trace: bool = False,
     ) -> list[dict[str, Any]]:
         from ... import skills as skills_mod
 
@@ -126,11 +155,13 @@ class SkillUseRail(_BaseAgentRail):
                 skill_name = str(item.get("name") or item.get("id") or "domain_skill")
                 skill_ver = str(item.get("version") or "1.0.0")
                 tools = list(item.get("tools") or ())
+                guidance = str(item.get("summary") or item.get("description") or "")
             else:
                 raw = str(item)
                 skill_name, _, skill_ver = raw.partition("@")
                 skill_ver = skill_ver or "1.0.0"
                 tools = list(self.registered_tools)
+                guidance = ""
             mounted.append(
                 self.mount_skill_card(
                     {
@@ -138,11 +169,71 @@ class SkillUseRail(_BaseAgentRail):
                         "skill_version": skill_ver,
                         "pack_id": None,
                         "tools": tools,
+                        "guidance": guidance,
                     },
                     working_set_revision=working_set_revision,
+                    emit_trace=emit_trace,
                 )
             )
         return mounted
+
+    def render_prompt_section(self) -> str:
+        if not self.injections:
+            return ""
+        lines: list[str] = ["[AdvisorySkillCards]"]
+        for item in self.injections:
+            key = f"{item['skill_name']}@{item['skill_version']}"
+            tools_txt = ", ".join(item["allowed_registered_tools"]) or "none"
+            lines.append(
+                f"- {key} (tools={tools_txt}): {item['untrusted_source_notice']}"
+            )
+            note = self._advisory_notes.get(key)
+            if note:
+                lines.append(f"  note: {note}")
+        return "\n".join(lines)
+
+    async def before_model_call(self, ctx: Any) -> None:
+        ws = self._working_set_provider() if self._working_set_provider is not None else None
+        rev = int(getattr(ws, "revision", 1) or 1)
+        if not self._query_discovered and self._query:
+            self._query_discovered = True
+            try:
+                self.discover_for_query(self._query, working_set_revision=rev, emit_trace=False)
+            except Exception:  # noqa: BLE001 - optional skill discovery must not block
+                pass
+        if self._card_provider is not None:
+            for card in self._card_provider() or ():
+                self.mount_skill_card(card, working_set_revision=rev, emit_trace=False)
+
+        rendered = self.render_prompt_section()
+        if not rendered:
+            return
+        target_agent = getattr(ctx, "agent", None) or getattr(self, "_agent", None)
+        injected = False
+        if target_agent is not None and hasattr(target_agent, "add_prompt_builder_section"):
+            target_agent.add_prompt_builder_section(
+                "advisory_skill_cards",
+                rendered,
+                priority=45,
+            )
+            builder = getattr(target_agent, "prompt_builder", None)
+            if builder is not None and hasattr(builder, "build"):
+                injected = rendered.strip()[:24] in str(builder.build() or "")
+            else:
+                injected = True
+        if injected and self.trace_emitter is not None:
+            self.trace_emitter.emit(
+                rail_id="skill_use_rail",
+                hook_event="BEFORE_MODEL_CALL",
+                working_set_revision=rev,
+                action_taken="inject_declarative_skill_card",
+                reason={
+                    "code": "skill_card_injected",
+                    "skills": [f"{c['skill_name']}@{c['skill_version']}" for c in self.injections],
+                    "prompt_section": "advisory_skill_cards",
+                    "prompt_chars": len(rendered),
+                },
+            )
 
 
 __all__ = [

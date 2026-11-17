@@ -28,15 +28,72 @@ from panoptes.evidence.graph import (
 from panoptes.providers.open_mask import MASK_LIMITATIONS, OpenMaskProvider
 
 
-def _polygon_gap_px(poly_a: Sequence[Sequence[float]], poly_b: Sequence[Sequence[float]], *, w: float = 640.0, h: float = 360.0) -> float:
+def _point_to_seg_dist(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    vx, vy = bx - ax, by - ay
+    wx, wy = px - ax, py - ay
+    seg_len_sq = vx * vx + vy * vy
+    if seg_len_sq <= 1e-12:
+        return math.hypot(wx, wy)
+    t = max(0.0, min(1.0, (wx * vx + wy * vy) / seg_len_sq))
+    proj_x = ax + t * vx
+    proj_y = ay + t * vy
+    return math.hypot(px - proj_x, py - proj_y)
+
+
+def _point_in_poly(px: float, py: float, poly: Sequence[tuple[float, float]]) -> bool:
+    inside = False
+    n = len(poly)
+    if n < 3:
+        return False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _polygon_gap_px(
+    poly_a: Sequence[Sequence[float]],
+    poly_b: Sequence[Sequence[float]],
+    *,
+    w: float = 640.0,
+    h: float = 360.0,
+) -> float:
+    def _to_px(poly: Sequence[Sequence[float]]) -> list[tuple[float, float]]:
+        pts: list[tuple[float, float]] = []
+        for pt in poly:
+            x, y = float(pt[0]), float(pt[1])
+            pts.append((x * w if abs(x) <= 1.0 else x, y * h if abs(y) <= 1.0 else y))
+        return pts
+
+    pts_a = _to_px(poly_a)
+    pts_b = _to_px(poly_b)
+    if not pts_a or not pts_b:
+        return 0.0
+    for px, py in pts_a:
+        if _point_in_poly(px, py, pts_b):
+            return 0.0
+    for px, py in pts_b:
+        if _point_in_poly(px, py, pts_a):
+            return 0.0
+
     best = float("inf")
-    for pa in poly_a:
-        for pb in poly_b:
-            dx = (float(pa[0]) - float(pb[0])) * (w if max(abs(float(pa[0])), abs(float(pb[0]))) <= 1.0 else 1.0)
-            dy = (float(pa[1]) - float(pb[1])) * (h if max(abs(float(pa[1])), abs(float(pb[1]))) <= 1.0 else 1.0)
-            dist = math.hypot(dx, dy)
-            if dist < best:
-                best = dist
+    na, nb = len(pts_a), len(pts_b)
+    for i in range(na):
+        ax, ay = pts_a[i]
+        for j in range(nb):
+            bx, by = pts_b[j]
+            bx2, by2 = pts_b[(j + 1) % nb]
+            best = min(best, _point_to_seg_dist(ax, ay, bx, by, bx2, by2))
+    for j in range(nb):
+        bx, by = pts_b[j]
+        for i in range(na):
+            ax, ay = pts_a[i]
+            ax2, ay2 = pts_a[(i + 1) % na]
+            best = min(best, _point_to_seg_dist(bx, by, ax, ay, ax2, ay2))
     return round(best, 2) if math.isfinite(best) else 0.0
 
 
@@ -79,6 +136,12 @@ def segment_mask(
 
     all_frames: list[dict[str, Any]] = []
     deg_count = 0
+    any_bbox_proxy = False
+    resolved_backend = active_provider.backend
+    frame_wh: tuple[float, float] = (640.0, 360.0)
+    if hasattr(frame, "shape") and getattr(frame, "ndim", 0) >= 2:
+        frame_wh = (float(frame.shape[1]), float(frame.shape[0]))
+
     for idx, p in enumerate(prompt_list):
         tid = str(p.get("track_id") or p.get("target_id") or f"trk_{idx}")
         bbox = list(p.get("value") or p.get("bbox_xywh") or [10.0, 10.0, 64.0, 64.0])
@@ -89,35 +152,63 @@ def segment_mask(
             prompt=prompt_obj,
             source_frames=[{"source_id": str(source_id), "presentation_index": idx}],
         )
+        if seg_res.get("is_bbox_proxy"):
+            any_bbox_proxy = True
+            resolved_backend = str(seg_res.get("backend") or "bbox_proxy.v1")
         for entry in seg_res.get("frames") or ():
+            if entry.get("is_bbox_proxy"):
+                any_bbox_proxy = True
+                resolved_backend = str(entry.get("backend") or "bbox_proxy.v1")
+            if isinstance(entry.get("frame_wh"), list) and len(entry["frame_wh"]) >= 2:
+                frame_wh = (float(entry["frame_wh"][0]), float(entry["frame_wh"][1]))
             all_frames.append(entry)
             if entry.get("degenerate"):
                 deg_count += 1
 
     total = max(1, len(all_frames))
     deg_ratio = round(deg_count / total, 6)
-    invalid = deg_ratio > 0.50 or not all_frames
+    invalid = deg_ratio > 0.50 or not all_frames or any_bbox_proxy
     min_gap: float | None = None
     if len(all_frames) >= 2 and not invalid:
         p0 = (all_frames[0].get("polygon_norm") or [[]])[0]
         p1 = (all_frames[1].get("polygon_norm") or [[]])[0]
         if p0 and p1:
-            min_gap = _polygon_gap_px(p0, p1)
+            min_gap = _polygon_gap_px(p0, p1, w=frame_wh[0], h=frame_wh[1])
+
+    if any_bbox_proxy:
+        reason_code: str | None = "bbox_proxy_not_pixel_mask"
+        cap_gap: dict[str, str] | None = {
+            "code": "bbox_proxy_not_pixel_mask",
+            "zh": "掩码分割退化为边界框矩形代理（未获得像素前景轮廓），不能用于确认物理接触。",
+            "en": "Mask segmentation fell back to a rectangular bbox proxy without pixel contour separation; contact cannot be confirmed.",
+        }
+    elif invalid:
+        reason_code = "mask_degenerate_ratio_exceeded"
+        cap_gap = {
+            "code": "mask_degenerate_ratio_exceeded",
+            "zh": "实例掩码退化率超过 0.50 阈值，当前掩码不可用于确认物理接触。",
+            "en": "Instance mask degenerate ratio exceeded 0.50; masks cannot support contact confirmation.",
+        }
+    else:
+        reason_code = None
+        cap_gap = None
 
     return {
         "capability_id": "segment_mask",
-        "backend": active_provider.backend,
+        "backend": resolved_backend,
         "frames": all_frames,
         "degenerate_ratio": deg_ratio,
         "validity": "invalid" if invalid else "valid",
-        "invalid_reason_code": "mask_degenerate_ratio_exceeded" if invalid else None,
+        "invalid_reason_code": reason_code,
         "limitations": list(MASK_LIMITATIONS),
+        "is_bbox_proxy": any_bbox_proxy,
         "available": not invalid,
         "status": "failed" if invalid else "succeeded",
-        "reason_code": "mask_degenerate_ratio_exceeded" if invalid else None,
+        "error": reason_code,
+        "reason_code": reason_code,
         "timestamp_s": round(float(timestamp_s), 3),
         "min_contour_gap_px": min_gap,
-        "capability_gap": None,
+        "capability_gap": cap_gap,
     }
 
 
@@ -159,7 +250,7 @@ def project_mask_evidence(
     method = MethodRef(
         capability_id="segment_mask",
         capability_version="1.0.0",
-        provider_id=str(result.get("backend") or "grabcut.v1"),
+        provider_id=str(result.get("backend") or "bbox_proxy.v1"),
         provider_version="1.0.0",
         parameters_hash="sha256:" + hashlib.sha256(f"{ts}:{subject_track_id}:{object_track_id}".encode("utf-8")).hexdigest(),
     )

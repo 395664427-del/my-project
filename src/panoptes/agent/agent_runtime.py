@@ -632,6 +632,21 @@ def build_session_turn_runner(
         prepared.scope.coverage_investigation_id = str(
             getattr(turn_context, "investigation_id", "") or "")
         prepared.scope.coverage_question_id = _scope_question_id(turn_context)
+        reentry = int(getattr(turn_context, "reentry", 0) or 0)
+        budget = prepared.budget
+        if reentry > 0 and budget is not None:
+            rem_iter = max(2, int(budget.max_iterations) - int(budget.iterations))
+            rem_tools = max(2, int(budget.max_tool_calls) - int(budget.tool_calls))
+            rem_in = max(0, int(budget.max_input_tokens) - int(budget.input_tokens)) if budget.max_input_tokens else 0
+            rem_out = max(0, int(budget.max_output_tokens) - int(budget.output_tokens)) if budget.max_output_tokens else 0
+            budget = HarnessBudget(
+                max_iterations=rem_iter,
+                max_tool_calls=rem_tools,
+                max_input_tokens=rem_in,
+                max_output_tokens=rem_out,
+                timeout_s=float(budget.timeout_s),
+                started_at=budget.started_at,
+            )
         adapter = SessionRuntimeAdapter(
             runtime,
             invocations=turn_context.invocations,
@@ -645,18 +660,71 @@ def build_session_turn_runner(
         # 状态工具读的是**活的**会话状态：适配器每次合并后都会换新快照，
         # 所以这里交出的是适配器本身，而不是本轮开始时的那一份。
         prepared.scope.session_context = adapter.session_context
+        task_contract = getattr(turn_context, "task_contract", None)
         return adapter.run(
             query=text,
             system_prompt=prepared.system_prompt,
             model=prepared.model,
             resolved=prepared.resolved,
-            budget=prepared.budget,
+            budget=budget,
             lang=lang,
             history=history,
             conversation_id=conversation_id,
+            evidence_policy=getattr(task_contract, "evidence_policy", None),
+            reopen_feedback=getattr(turn_context, "reopen_feedback", ()),
+            prior_evidence_graph=getattr(turn_context, "prior_evidence_graph", None),
         )
 
     return session_turn_runner, descriptors
+
+
+def try_build_session_turn_runner(
+    runtime: "PanoptesAgentRuntime",
+    db: Database,
+    settings: PlatformSettings,
+    box: SecretBox,
+    *,
+    tenant_id: str,
+    user_id: str,
+    profile_id: str = "",
+    lang: str = "zh",
+    text: str,
+    history: list[dict] | None = None,
+    context: dict | None = None,
+    conversation_id: str = "",
+    timeout_s: float | None = None,
+    tool_execution_policy: dict | None = None,
+    stop_policy: Any = None,
+    evidence_graph_loader: Any = None,
+) -> tuple[Callable[[Any], Any] | None, tuple[Any, ...], str]:
+    """Assemble the unified Session runtime runner, degrading explicitly with a redacted reason."""
+    from ..llm.credentials import redact
+    from .session.stop import StopPolicy
+
+    try:
+        runner, tools = build_session_turn_runner(
+            runtime,
+            db,
+            settings,
+            box,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            profile_id=profile_id,
+            lang=lang,
+            text=text,
+            history=history,
+            context=context,
+            conversation_id=conversation_id,
+            timeout_s=timeout_s,
+            tool_execution_policy=tool_execution_policy,
+            stop_policy=stop_policy if stop_policy is not None else StopPolicy(),
+            evidence_graph_loader=evidence_graph_loader,
+        )
+        return runner, tools, ""
+    except SessionRuntimeUnavailable as exc:
+        return None, (), f"{exc.reason}: {exc.detail}"[:240]
+    except Exception as exc:  # noqa: BLE001 - explicit assembly failure, never silent
+        return None, (), redact(str(exc))[:240]
 
 
 def _json(payload: dict) -> str:

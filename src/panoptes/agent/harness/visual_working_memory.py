@@ -18,7 +18,12 @@ Implements controllable Visual Working Memory projected over ``WorkingSet`` and
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import copy
+import json
+import threading
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Mapping, Sequence
@@ -166,14 +171,22 @@ class VisualWorkingMemoryProcessor:
         investigation_id: str,
         token_budget_target: int = 3200,
         max_unfolded_observations: int = 8,
+        keep_recent_tool_messages: int = 2,
         trace_emitter: RailTraceEmitter | None = None,
+        working_set_provider: Callable[[], Any] | None = None,
+        evidence_graph_provider: Callable[[], Any] | None = None,
     ) -> None:
         self.investigation_id = str(investigation_id or "inv_default")
         self.token_budget_target = max(256, int(token_budget_target))
         self.max_unfolded_observations = max(2, int(max_unfolded_observations))
+        self.keep_recent_tool_messages = max(1, int(keep_recent_tool_messages))
         self.trace_emitter = trace_emitter
+        self.working_set_provider = working_set_provider
+        self.evidence_graph_provider = evidence_graph_provider
         self.memory = VisualWorkingMemory(investigation_id=self.investigation_id)
         self._unfolded_notes: dict[str, dict[str, Any]] = {}
+        self._evicted_obs_ids: set[str] = set()
+        self._evicted_tokens: set[str] = set()
 
     def record_observation(
         self,
@@ -429,10 +442,21 @@ class VisualWorkingMemoryProcessor:
         working_set: Any = None,
         evidence_graph: Any = None,
         lang: str = "zh",
+        emit_trace: bool = True,
     ) -> dict[str, Any]:
         """Fold redundant observation prose when exceeding budget while preserving all pointers."""
-        if working_set is not None:
-            self.sync_working_set(working_set, evidence_graph=evidence_graph)
+        ws = working_set if working_set is not None else (
+            self.working_set_provider() if self.working_set_provider is not None else None
+        )
+        eg = evidence_graph if evidence_graph is not None else (
+            self.evidence_graph_provider() if self.evidence_graph_provider is not None else None
+        )
+        if ws is not None:
+            self.sync_working_set(ws, evidence_graph=eg)
+
+        for item in self.memory.retracted_items:
+            if item.ref_id:
+                self._evicted_tokens.add(str(item.ref_id))
 
         raw_blocks = [
             f"[{obs_id}] {note['detail_text']}"
@@ -487,7 +511,7 @@ class VisualWorkingMemoryProcessor:
             declared_at=now_iso if folded_ids else None,
         )
         self.memory.folding_declaration = declaration
-        if folded_ids and self.trace_emitter is not None:
+        if emit_trace and folded_ids and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="visual_working_memory",
                 hook_event="ON_GET_CONTEXT_WINDOW",
@@ -506,6 +530,286 @@ class VisualWorkingMemoryProcessor:
             "folding_declaration": declaration.to_dict(),
         }
 
+    def apply_to_context_window(
+        self,
+        context_window: Any,
+        *,
+        working_set: Any = None,
+        evidence_graph: Any = None,
+        lang: str = "zh",
+    ) -> dict[str, Any]:
+        """Mutate an actual openjiuwen ContextWindow before LLM invocation.
+
+        Performs live budget-constrained folding of stale ToolMessages (preserving
+        `tool_call_id` and pointer refs), strips retracted Claim/Hypothesis text,
+        and upserts the pinned `[VisualWorkingMemory]` SystemMessage.
+        """
+        from openjiuwen.core.foundation.llm import SystemMessage
+
+        summary = self.on_get_context_window(
+            working_set=working_set,
+            evidence_graph=evidence_graph,
+            lang=lang,
+            emit_trace=False,
+        )
+        sys_msgs = list(getattr(context_window, "system_messages", ()) or ())
+        ctx_msgs = list(getattr(context_window, "context_messages", ()) or ())
+        tokens_before = sum(_message_tokens(m) for m in [*sys_msgs, *ctx_msgs])
+
+        # Fold older ToolMessages while preserving the latest turn's tool outputs verbatim
+        tool_indices = [i for i, m in enumerate(ctx_msgs) if str(getattr(m, "role", "")) == "tool"]
+        over_budget = tokens_before > self.token_budget_target or len(tool_indices) > self.keep_recent_tool_messages
+        folded_msg_ids: list[str] = []
+        evicted_msgs = 0
+        retracted_terms = {
+            str(item.ref_id)
+            for item in self.memory.retracted_items
+            if str(item.ref_id)
+        } | self._evicted_obs_ids | self._evicted_tokens
+
+        new_ctx_msgs = list(ctx_msgs)
+        foldable_tool_indices = set(
+            tool_indices[:-self.keep_recent_tool_messages]
+            if (over_budget and len(tool_indices) > self.keep_recent_tool_messages)
+            else ()
+        )
+        for idx in range(len(new_ctx_msgs)):
+            msg = new_ctx_msgs[idx]
+            raw_txt = _message_text(msg)
+            if not raw_txt:
+                continue
+            updated_txt = raw_txt
+            msg_modified = False
+            if retracted_terms:
+                for term in sorted(retracted_terms, key=len, reverse=True):
+                    if term and term in updated_txt:
+                        updated_txt = updated_txt.replace(term, f"[EVICTED:{term}]")
+                        msg_modified = True
+                if msg_modified and idx in foldable_tool_indices:
+                    evicted_msgs += 1
+            if idx in foldable_tool_indices and len(updated_txt) > 140 and "[FOLDED_TOOL" not in updated_txt:
+                compact = _fold_tool_message_text(updated_txt, lang=lang)
+                if len(compact) < len(updated_txt):
+                    updated_txt = compact
+                    msg_modified = True
+                    folded_msg_ids.append(str(getattr(msg, "tool_call_id", f"tool_{idx}")))
+            if msg_modified:
+                if hasattr(msg, "model_copy"):
+                    new_ctx_msgs[idx] = msg.model_copy(update={"content": updated_txt})
+                else:
+                    msg.content = updated_txt
+
+        # Upsert compact working-memory SystemMessage when pointers/memory exist
+        rendered_mem = str(summary.get("rendered_context") or "").strip()
+        if not rendered_mem and folded_msg_ids:
+            rendered_mem = (
+                f"[VisualWorkingMemory rev={self.memory.working_set_revision}] "
+                f"folded_tools={len(folded_msg_ids)}"
+            )
+        new_sys_msgs = [
+            m for m in sys_msgs
+            if not _message_text(m).startswith("[VisualWorkingMemory")
+        ]
+        injected_sys = False
+        if rendered_mem:
+            mem_block = (
+                f"[VisualWorkingMemory rev={self.memory.working_set_revision}]\n"
+                + rendered_mem[: max(400, self.token_budget_target)]
+            )
+            new_sys_msgs.append(SystemMessage(content=mem_block))
+            injected_sys = True
+
+        context_window.system_messages = new_sys_msgs
+        context_window.context_messages = new_ctx_msgs
+        tokens_after = sum(_message_tokens(m) for m in [*new_sys_msgs, *new_ctx_msgs])
+
+        all_folded = list(dict.fromkeys([*self.memory.folding_declaration.folded_observation_ids, *folded_msg_ids]))
+        now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        decl = FoldingDeclaration(
+            applied=bool(all_folded),
+            folded_observation_ids=tuple(all_folded),
+            preserved_pointer_count=len(self.memory.pinned_evidence),
+            pinned_negative_count=len(self.memory.pinned_negative_spans),
+            retracted_evicted_count=max(len(self.memory.retracted_items), evicted_msgs),
+            token_budget_target=self.token_budget_target,
+            token_estimate_before=tokens_before,
+            token_estimate_after=tokens_after,
+            declared_at=now_iso if all_folded else self.memory.folding_declaration.declared_at,
+        )
+        self.memory.folding_declaration = decl
+
+        if self.trace_emitter is not None:
+            if folded_msg_ids or all_folded:
+                self.trace_emitter.emit(
+                    rail_id="visual_working_memory",
+                    hook_event="ON_GET_CONTEXT_WINDOW",
+                    working_set_revision=self.memory.working_set_revision,
+                    action_taken="fold_observations_preserve_pointers",
+                    reason={
+                        "code": "context_budget_folded",
+                        "folded_messages": len(folded_msg_ids),
+                        "folded_observations": len(all_folded),
+                        "tokens_before": tokens_before,
+                        "tokens_after": tokens_after,
+                        "preserved_pointer_count": len(self.memory.pinned_evidence),
+                        "pinned_negative_count": len(self.memory.pinned_negative_spans),
+                    },
+                )
+            elif injected_sys:
+                self.trace_emitter.emit(
+                    rail_id="visual_working_memory",
+                    hook_event="ON_GET_CONTEXT_WINDOW",
+                    working_set_revision=self.memory.working_set_revision,
+                    action_taken="inject_working_memory",
+                    reason={
+                        "code": "working_memory_injected",
+                        "tokens_before": tokens_before,
+                        "tokens_after": tokens_after,
+                        "pinned_count": len(self.memory.pinned_evidence),
+                        "pinned_negative_count": len(self.memory.pinned_negative_spans),
+                    },
+                )
+        return {
+            "applied": bool(folded_msg_ids or injected_sys or evicted_msgs),
+            "tokens_before": tokens_before,
+            "tokens_after": tokens_after,
+            "folded_messages": list(folded_msg_ids),
+            "memory": self.memory.to_dict(),
+            "folding_declaration": decl.to_dict(),
+        }
+
+
+def _message_text(msg: Any) -> str:
+    content = getattr(msg, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, Mapping) and item.get("text"):
+                parts.append(str(item["text"]))
+        return "\n".join(parts)
+    return str(content or "")
+
+
+def _message_tokens(msg: Any) -> int:
+    return _estimate_tokens(_message_text(msg))
+
+
+def _fold_tool_message_text(raw: str, *, lang: str = "zh") -> str:
+    obs_id = ""
+    summary = ""
+    window = ""
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, Mapping):
+            obs_id = str(parsed.get("observation_id") or "")
+            if not obs_id and isinstance(parsed.get("observations"), list) and parsed["observations"]:
+                ev = (parsed["observations"][0] or {}).get("evidence") or {}
+                obs_id = str(ev.get("id") or "")
+            if not obs_id and isinstance(parsed.get("session_observations"), list) and parsed["session_observations"]:
+                ev = (parsed["session_observations"][0] or {}).get("evidence") or {}
+                obs_id = str(ev.get("id") or "")
+            summary = str(parsed.get("summary") or parsed.get("hint") or "")
+            if not summary and isinstance(parsed.get("result"), Mapping):
+                summary = str(parsed["result"].get("summary") or parsed["result"].get("model_quote") or "")
+            win = parsed.get("window")
+            if not isinstance(win, Mapping) and isinstance(parsed.get("coverage_delta"), list) and parsed["coverage_delta"]:
+                win = (parsed["coverage_delta"][0] or {}).get("window")
+            if isinstance(win, Mapping):
+                window = f"{win.get('t_start')}-{win.get('t_end')}s"
+            elif parsed.get("start_s") is not None:
+                window = f"{parsed.get('start_s')}-{parsed.get('end_s')}s"
+    except Exception:
+        pass
+    snippet = summary or raw.replace("\n", " ")[:90]
+    prefix = f"[FOLDED_TOOL obs={obs_id or 'none'} win={window or 'na'}]"
+    note = f"已折叠早期工具输出（保留指针）：{snippet}" if lang != "en" else f"Folded earlier tool output (pointer kept): {snippet}"
+    return f"{prefix} {note[:110]}"
+
+
+_PROCESSOR_REGISTRY_LOCK = threading.Lock()
+_ACTIVE_MEMORY_PROCESSORS: dict[str, VisualWorkingMemoryProcessor] = {}
+
+
+def register_memory_processor(proc: VisualWorkingMemoryProcessor) -> str:
+    ref_id = f"vwm_{uuid.uuid4().hex[:16]}"
+    with _PROCESSOR_REGISTRY_LOCK:
+        _ACTIVE_MEMORY_PROCESSORS[ref_id] = proc
+    return ref_id
+
+
+def unregister_memory_processor(ref_id: str) -> None:
+    with _PROCESSOR_REGISTRY_LOCK:
+        _ACTIVE_MEMORY_PROCESSORS.pop(ref_id, None)
+
+
+def get_memory_processor(ref_id: str) -> VisualWorkingMemoryProcessor | None:
+    with _PROCESSOR_REGISTRY_LOCK:
+        return _ACTIVE_MEMORY_PROCESSORS.get(ref_id)
+
+
+def build_context_processor_entry(
+    proc: VisualWorkingMemoryProcessor,
+    *,
+    lang: str = "zh",
+) -> tuple[str, Any, str] | None:
+    """Register `proc` and return `(processor_type_name, config, ref_id)` for ReActAgentConfig."""
+    if VisualWorkingMemoryContextConfig is None:
+        return None
+    ref_id = register_memory_processor(proc)
+    cfg = VisualWorkingMemoryContextConfig(processor_ref_id=ref_id, lang=lang)
+    return ("VisualWorkingMemoryContextProcessor", cfg, ref_id)
+
+
+try:
+    from openjiuwen.core.context_engine import ContextEngine as _OJContextEngine
+    from openjiuwen.core.context_engine.processor.base import ContextEvent as _OJContextEvent
+    from openjiuwen.core.context_engine.processor.base import ContextProcessor as _OJContextProcessor
+    from pydantic import BaseModel as _PydanticBaseModel
+
+    class VisualWorkingMemoryContextConfig(_PydanticBaseModel):
+        processor_ref_id: str
+        lang: str = "zh"
+
+    @_OJContextEngine.register_processor()
+    class VisualWorkingMemoryContextProcessor(_OJContextProcessor):
+        @property
+        def config(self) -> VisualWorkingMemoryContextConfig:
+            return self._config
+
+        async def trigger_get_context_window(
+            self,
+            context: Any,
+            context_window: Any,
+            **kwargs: Any,
+        ) -> bool:
+            del context, context_window, kwargs
+            return get_memory_processor(self._config.processor_ref_id) is not None
+
+        async def on_get_context_window(
+            self,
+            context: Any,
+            context_window: Any,
+            **kwargs: Any,
+        ) -> tuple[Any, Any]:
+            del context, kwargs
+            proc = get_memory_processor(self._config.processor_ref_id)
+            if proc is None:
+                return None, context_window
+            outcome = proc.apply_to_context_window(context_window, lang=self._config.lang)
+            event = (
+                _OJContextEvent(event_type=self.processor_type(), messages_to_modify=[])
+                if outcome.get("applied")
+                else None
+            )
+            return event, context_window
+except Exception:  # noqa: BLE001 - optional openjiuwen context processor when SDK unavailable
+    VisualWorkingMemoryContextConfig = None  # type: ignore[assignment,misc]
+    VisualWorkingMemoryContextProcessor = None  # type: ignore[assignment,misc]
+
 
 __all__ = [
     "FoldingDeclaration",
@@ -514,5 +818,11 @@ __all__ = [
     "PinnedVisualCard",
     "RetractedMemoryRef",
     "VisualWorkingMemory",
+    "VisualWorkingMemoryContextConfig",
+    "VisualWorkingMemoryContextProcessor",
     "VisualWorkingMemoryProcessor",
+    "build_context_processor_entry",
+    "get_memory_processor",
+    "register_memory_processor",
+    "unregister_memory_processor",
 ]

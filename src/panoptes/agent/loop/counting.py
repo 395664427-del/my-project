@@ -312,10 +312,15 @@ def count_instances(
     ordinal_map = {str(track.track_id): f"inst_{track.track_id:03d}" for track in merged}
 
     if code == "direction_reversal":
-        trajectory = [point for track in merged for point in track.points]
-        reversals = direction_reversals(trajectory, axis=axis, min_dx=min_dx_px)
+        per_track_reversals = [
+            (track, item)
+            for track in merged
+            for item in direction_reversals(track.points, axis=axis, min_dx=min_dx_px)
+        ]
+        per_track_reversals.sort(key=lambda pair: float(pair[1]["t"]))
         instances = [{
             "instance_id": f"inst_rev_{index + 1:03d}",
+            "track_id": track.track_id,
             "label": str(label or ""),
             "t": item["t"],
             "from": item["from"],
@@ -323,7 +328,7 @@ def count_instances(
             "measurement": {"value": item["dx_px"], "unit": "px",
                             "method": "direction_reversal_v1", "validity": "valid"},
             "evidence": item["evidence"],
-        } for index, item in enumerate(reversals)]
+        } for index, (track, item) in enumerate(per_track_reversals)]
         zh_extra, en_extra, spans = _unseen_note(unseen)
         statement = _msg(
             f"窗口内观察到 {len(instances)} 次方向反转（每次反转计 1 次）；"
@@ -333,6 +338,7 @@ def count_instances(
             f"counts once); criterion: sign flip of consecutive dx with |dx| >= {min_dx_px:g}px. "
             "It says the trajectory reversed, not who hit it." + sample_note_en + en_extra)
         return {**base, "ok": True, "criterion": code, "count": len(instances),
+                "cross_track_instance_count": 0,
                 "instances": instances, "merge": {"before": len(tracks), "after": len(merged),
                                                   "rule": "iou/center + fragment merge",
                                                   "log": merge_log,

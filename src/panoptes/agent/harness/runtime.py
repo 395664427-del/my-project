@@ -130,6 +130,8 @@ class HarnessRequest:
     history: list[dict] | None = None
     ablation_arm: str = ""
     rail_trace_emitter: Any = None
+    rails: tuple[Any, ...] = ()
+    context_processors: tuple[tuple[str, Any], ...] = ()
 
 
 @dataclass
@@ -416,6 +418,12 @@ class HarnessRuntime:
                       }]))
             self._configure_model_limits(config)
             self._configure_tls(config)
+            if (
+                req.context_processors
+                and arm in {"wing_b_rails_only", "wing_ab_full"}
+                and hasattr(config, "configure_context_processors")
+            ):
+                config.configure_context_processors(list(req.context_processors))
             if config.model_config_obj is not None:
                 config.model_config_obj.temperature = 0.2
             card = AgentCard(
@@ -428,6 +436,13 @@ class HarnessRuntime:
                 result = agent.ability_manager.add(fn.card)
                 if getattr(result, "added", True) is False:
                     raise RuntimeError(f"ability registration failed: {fn.card.name}")
+            if req.rails and arm in {"wing_b_rails_only", "wing_ab_full"}:
+                async def _register_rails() -> None:
+                    for rail in req.rails:
+                        if rail is not None:
+                            await agent.register_rail(rail)
+
+                self._loop.submit(_register_rails(), timeout=10)
             return agent, tools, registered
         except Exception:
             for fn in registered:
@@ -442,7 +457,13 @@ class HarnessRuntime:
 
         try:
             return await Runner.run_agent(
-                agent, {"query": query, "conversation_id": session_id})
+                agent,
+                {
+                    "query": query,
+                    "conversation_id": session_id,
+                    "_steering_queue": asyncio.Queue(),
+                },
+            )
         finally:
             try:
                 await Runner.release(session_id)
@@ -511,14 +532,6 @@ class HarnessRuntime:
                 self.ensure_runner()
                 agent, tools, _registered = self._build_agent(req, run_id, trace)
                 usage_event, usage_cb = self._attach_usage_callback(agent, usage_sink)
-                if arm in {"wing_b_rails_only", "wing_ab_full"}:
-                    emitter.emit(
-                        rail_id="task_planning_rail",
-                        hook_event="BEFORE_MODEL_CALL",
-                        working_set_revision=1,
-                        action_taken="inject_working_set_snapshot",
-                        reason={"code": "ablation_arm_active", "arm": arm},
-                    )
                 out = self._loop.submit(
                     self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
                     timeout=max(0.1, req.budget.remaining_s()),
@@ -526,14 +539,6 @@ class HarnessRuntime:
                 answer = self.text_of(out).strip()
                 if not answer:
                     raise RuntimeError("SDK returned an empty answer")
-                if arm in {"wing_b_rails_only", "wing_ab_full"}:
-                    emitter.emit(
-                        rail_id="task_completion_rail",
-                        hook_event="AFTER_INVOKE",
-                        working_set_revision=max(1, len(trace) + 1),
-                        action_taken="allow_stop",
-                        reason={"code": "react_turn_completed", "arm": arm, "tool_calls": len(trace)},
-                    )
                 if usage_sink["available"]:
                     usage = {"input_tokens": usage_sink["input_tokens"],
                              "output_tokens": usage_sink["output_tokens"]}

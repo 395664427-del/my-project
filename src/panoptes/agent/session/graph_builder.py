@@ -27,18 +27,17 @@ from ...evidence.coverage import CoverageCube
 from ...evidence.graph import (
     ArtifactRef,
     Claim,
-    ClaimPolicy,
     Citation,
     CitationFrameRef,
     CitationLocator,
     EvidenceGraph,
     EvidenceRef,
     LocalizedText,
+    Measurement,
     MethodRef,
     Observation,
     ObservationPayload,
     ObservationValidity,
-    Reason,
     ROI,
     Scope,
     Window,
@@ -46,6 +45,19 @@ from ...evidence.graph import (
 from ...evidence.policies import policy_for
 
 _HEX64 = re.compile(r"^[a-fA-F0-9]{64}$")
+_MAX_PROPOSITIONS = 6
+_RANGE_ANCHOR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:s|sec|secs|秒)?\s*[-–~—到至]\s*(\d+(?:\.\d+)?)\s*(?:s|sec|secs|秒)\b", re.I)
+_SINGLE_TIME_RE = re.compile(r"(?:t\s*=\s*|at\s+|第\s*)?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|秒)\b", re.I)
+_MMSS_RE = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?:\.(\d+))?(?!\d)")
+_META_UNSEEN_RE = re.compile(
+    r"^(?:未看[／/]取证失败区间|未看区间|未观察区间|尚未检查|工具轨迹见|这些区间不能当作|unseen intervals?|not observed|not inspected|insufficient coverage|treat.*absence)",
+    re.I,
+)
+_ABBREV_RE = re.compile(r"\b(e\.g|i\.e|vs|approx|fig|dr|no)\.", re.I)
+_DECIMAL_RE = re.compile(r"(\d)\.(\d)")
+_ASCII_TOKEN_RE = re.compile(r"[a-z0-9_]{3,}")
+_CJK_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
+_GENERIC_TOKENS = frozenset({"the", "and", "with", "that", "this", "from", "video", "frame", "window", "画面", "视频", "时间", "窗口", "可见"})
 
 
 def _as_mapping(value: Any) -> dict[str, Any]:
@@ -201,13 +213,145 @@ def _verification_record(claim_id: str, question_id: str) -> dict[str, Any]:
     }
 
 
+def _split_sentences(text: str) -> list[str]:
+    """Split prose or bullets into discrete proposition strings without breaking decimals."""
+    raw = str(text or "").replace("\r\n", "\n").strip()
+    if not raw:
+        return []
+    clauses: list[str] = []
+    for line in raw.splitlines():
+        cleaned = re.sub(r"^\s*(?:[-*•]+|\d+[.)、])\s+", "", line.strip()).strip()
+        if not cleaned or cleaned.startswith("#"):
+            continue
+        masked = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", "\x00"), cleaned)
+        masked = _DECIMAL_RE.sub(lambda m: f"{m.group(1)}\x00{m.group(2)}", masked)
+        for part in re.split(r"(?<=[。！？；])\s*|(?<=[.!?;])\s+", masked):
+            restored = part.replace("\x00", ".").strip()
+            if restored:
+                clauses.append(restored)
+    return clauses
+
+
+def _extract_time_anchors(text: str) -> list[tuple[float, float]]:
+    anchors: list[tuple[float, float]] = []
+    for match in _RANGE_ANCHOR_RE.finditer(text):
+        lo, hi = float(match.group(1)), float(match.group(2))
+        anchors.append((min(lo, hi), max(lo, hi)))
+    masked = _RANGE_ANCHOR_RE.sub(" ", text)
+    for match in _SINGLE_TIME_RE.finditer(masked):
+        t = float(match.group(1))
+        anchors.append((t, t))
+    for match in _MMSS_RE.finditer(masked):
+        sec = int(match.group(1)) * 60 + int(match.group(2))
+        if match.group(3):
+            sec = float(f"{sec}.{match.group(3)}")  # type: ignore[assignment]
+        anchors.append((float(sec), float(sec)))
+    return anchors
+
+
+def _extract_tokens(text: str) -> set[str]:
+    low = str(text or "").lower()
+    tokens = {tok for tok in _ASCII_TOKEN_RE.findall(low) if tok not in _GENERIC_TOKENS}
+    for span in _CJK_TOKEN_RE.findall(low):
+        if span not in _GENERIC_TOKENS:
+            tokens.add(span)
+        for i in range(max(0, len(span) - 1)):
+            bigram = span[i : i + 2]
+            if bigram not in _GENERIC_TOKENS:
+                tokens.add(bigram)
+    return tokens
+
+
+def _obs_search_blob(obs: Observation) -> str:
+    parts: list[str] = [str(obs.source_id)]
+    if obs.payload.summary is not None:
+        parts.extend([obs.payload.summary.code, obs.payload.summary.text.zh, obs.payload.summary.text.en])
+    parts.extend(str(q) for q in (obs.payload.quotes or ()))
+    fields = obs.payload.fields or {}
+    for key in ("observation", "text", "summary", "detections", "tracks", "ocr", "asr", "tool"):
+        val = fields.get(key)
+        if val is not None:
+            parts.append(str(val))
+    return " ".join(parts)
+
+
+def _decompose_propositions(
+    answer_text: str,
+    supporting: Sequence[Observation],
+    measurements: Sequence[Measurement] = (),
+) -> list[tuple[str, list[Observation], list[Measurement]]]:
+    """Decompose an answer into discrete verifiable propositions scoped to matching evidence."""
+    clauses = _split_sentences(answer_text)
+    factual = [c for c in clauses if not _META_UNSEEN_RE.match(c)]
+    chosen = factual or clauses
+    deduped: list[str] = []
+    seen_texts: set[str] = set()
+    for item in chosen:
+        if item not in seen_texts:
+            seen_texts.add(item)
+            deduped.append(item)
+    if not deduped:
+        deduped = [str(answer_text or "").strip()]
+    elif len(deduped) > _MAX_PROPOSITIONS:
+        head = deduped[: _MAX_PROPOSITIONS - 1]
+        tail = " ".join(deduped[_MAX_PROPOSITIONS - 1 :])
+        deduped = [*head, tail]
+
+    obs_tokens = {obs.observation_id: _extract_tokens(_obs_search_blob(obs)) for obs in supporting}
+    results: list[tuple[str, list[Observation], list[Measurement]]] = []
+    for prop in deduped:
+        anchors = _extract_time_anchors(prop)
+        matched_obs: list[Observation] = []
+        if anchors:
+            matched_obs = [
+                obs for obs in supporting
+                if any(
+                    hi >= float(obs.window.t_start) - 0.25 and lo <= float(obs.window.t_end) + 0.25
+                    for lo, hi in anchors
+                )
+            ]
+        if not matched_obs:
+            p_tokens = _extract_tokens(prop)
+            if p_tokens:
+                scored = [
+                    (len(p_tokens & obs_tokens[obs.observation_id]), obs)
+                    for obs in supporting
+                ]
+                best = max((score for score, _ in scored), default=0)
+                if best > 0:
+                    subset = [obs for score, obs in scored if score > 0]
+                    if 0 < len(subset) < len(supporting):
+                        matched_obs = subset
+        if not matched_obs:
+            matched_obs = list(supporting)
+        obs_id_set = {obs.observation_id for obs in matched_obs}
+        matched_meas = [
+            mea for mea in measurements
+            if (
+                mea.observation_id in obs_id_set
+                or obs_id_set.intersection(mea.evidence_ids)
+                or (
+                    anchors
+                    and any(
+                        hi >= float(mea.window.t_start) - 0.25 and lo <= float(mea.window.t_end) + 0.25
+                        for lo, hi in anchors
+                    )
+                )
+            )
+        ]
+        results.append((prop, matched_obs, matched_meas))
+    return results
+
+
 def build_turn_evidence_graph(
     *, investigation_id: str, tenant_id: str, user_id: str, policy_version: str,
     question_graph: Any, envelopes: Sequence[Mapping[str, Any]],
     answer_text: str, model: str = "", as_of: datetime | None = None,
     evidence_graph_id: str | None = None,
+    measurements: Sequence[Any] = (),
 ) -> EvidenceGraph:
-    """Assemble the evidence graph of one finished turn."""
+    """Assemble the evidence graph of one finished turn with proposition-level claims."""
+    del model
     moment = as_of or datetime.now(UTC)
     graph = EvidenceGraph(
         evidence_graph_id=evidence_graph_id or f"evg_{investigation_id.removeprefix('inv_')}",
@@ -228,6 +372,14 @@ def build_turn_evidence_graph(
             observations.append(observation)
     for observation in observations:
         graph.add_observation(observation)
+    parsed_measurements: list[Measurement] = []
+    for item in measurements or ():
+        try:
+            mea = item if isinstance(item, Measurement) else Measurement.model_validate(item)
+            parsed_measurements.append(mea)
+            graph.measurements.append(mea)
+        except Exception:  # noqa: BLE001
+            continue
     supporting = [
         item for item in observations
         if item.validity.state == "valid" and item.semantic_status != "failed"
@@ -239,93 +391,87 @@ def build_turn_evidence_graph(
         graph.status = "active"
         return graph
 
+    propositions = _decompose_propositions(answer_text, supporting, parsed_measurements)
     questions = list(getattr(question_graph, "questions", []) or [])
     required = [item for item in questions if str(getattr(item, "requirement", "")) == "required"]
-    statement = LocalizedText(zh=answer_text or "", en=answer_text or "")
+    inv_token = investigation_id.removeprefix("inv_")
     for index, question in enumerate(required or questions[:1]):
         question_id = str(getattr(question, "question_id", "") or f"q_{index}")
         claim_types = tuple(
             getattr(getattr(question, "required_evidence", None), "claim_types", ()) or ())
         claim_type = str(claim_types[0] if claim_types else "scene_attribute")
-        evidence_ids = [item.observation_id for item in supporting]
-        claim_id = f"clm_{investigation_id.removeprefix('inv_')}_{index}"
-        citation_ids = [f"cit_{investigation_id.removeprefix('inv_')}_{index}"]
-        verification_id = f"ver_{investigation_id.removeprefix('inv_')}_{index}"
         try:
             policy = policy_for(claim_type)  # type: ignore[arg-type]
         except Exception:  # noqa: BLE001
-            policy = ClaimPolicy(
+            policy = policy_for("other")
+        for p_idx, (prop_text, matched_obs, matched_meas) in enumerate(propositions):
+            suffix = f"{index}" if len(propositions) == 1 else f"{index}_p{p_idx}"
+            claim_id = f"clm_{inv_token}_{suffix}"
+            claim_key = f"clk_{inv_token}_{suffix}"
+            citation_id = f"cit_{inv_token}_{suffix}"
+            verification_id = f"ver_{inv_token}_{suffix}"
+            statement = LocalizedText(zh=prop_text, en=prop_text)
+            evidence_ids = list(dict.fromkeys([
+                *(item.observation_id for item in matched_obs),
+                *(mea.measurement_id for mea in matched_meas),
+            ]))
+            claim = Claim(
+                claim_id=claim_id,
+                claim_key=claim_key,
+                revision=1,
+                supersedes=[],
+                as_of=moment,
+                recorded_at=moment,
+                statement=statement,
                 claim_type=claim_type,
-                policy_ref=policy_version,
-                measurement_requirement="not_applicable",
-                measurement_not_applicable_reason=Reason(
-                    code="measurement_not_required_for_this_claim",
-                    text=LocalizedText(
-                        zh="本轮未要求定量测量；测量政策由具体 Claim 类型决定。",
-                        en="This turn did not require a quantitative measurement; the measurement "
-                            "policy belongs to the concrete claim type.",
-                    ),
+                # 没有复核就没有"已确认"：内容复核由 T172 review_turn_evidence_graph 接线。
+                status="suspected",
+                lifecycle_state="active",
+                scope=Scope(
+                    source_ids=sorted({item.source_id for item in matched_obs}),
+                    windows=[item.window for item in matched_obs],
+                    rois=[item.roi for item in matched_obs],
                 ),
-                negative_assessment_ref=None,
-                triplet_required=False,
+                question_ids=[question_id],
+                evidence_ids=evidence_ids,
+                citation_ids=[citation_id],
+                evidence_policy=policy,
+                verification_ids=[verification_id],
+                # 只有内容复核确认引用支持（citation.content_support="supported"）
+                # 之后，这条 Claim 才能进入正文。在此之前它只是候选：EvidenceGraph
+                # 的契约明确拒绝"引用尚未被内容复核"的正文 Claim。
+                body_eligible=False,
+                correction=None,
             )
-        claim = Claim(
-            claim_id=claim_id,
-            claim_key=f"clk_{investigation_id.removeprefix('inv_')}_{index}",
-            revision=1,
-            supersedes=[],
-            as_of=moment,
-            recorded_at=moment,
-            statement=statement,
-            claim_type=claim_type,
-            # 没有复核就没有"已确认"：内容复核由 T172 review_turn_evidence_graph 接线。
-            status="suspected",
-            lifecycle_state="active",
-            scope=Scope(
-                source_ids=sorted({item.source_id for item in supporting}),
-                windows=[item.window for item in supporting],
-                rois=[item.roi for item in supporting],
-            ),
-            question_ids=[question_id],
-            evidence_ids=evidence_ids,
-            citation_ids=citation_ids,
-            evidence_policy=policy,
-            verification_ids=[verification_id],
-            # 只有内容复核确认引用支持（citation.content_support="supported"）
-            # 之后，这条 Claim 才能进入正文。在此之前它只是候选：EvidenceGraph
-            # 的契约明确拒绝"引用尚未被内容复核"的正文 Claim。
-            body_eligible=False,
-            correction=None,
-        )
-        citation = Citation(
-            citation_id=citation_ids[0],
-            claim_id=claim_id,
-            evidence_refs=[EvidenceRef(kind="observation", id=item.observation_id)
-                           for item in supporting],
-            locators=[CitationLocator(
-                source_id=item.source_id,
-                window=item.window,
-                frame_refs=[CitationFrameRef(
-                    t=point.t, frame_no=point.frame_no, source_frame=point.source_frame)
-                    for point in item.timestamps[:8]],
-                roi=item.roi,
-                artifact_ref=(
-                    item.raw_artifact_refs[0] if item.raw_artifact_refs
-                    else (
-                        item.timestamps[0].source_frame.frame_artifact_ref
-                        if item.timestamps and item.timestamps[0].source_frame is not None
-                        else None
-                    )
-                ),
-                access_state="not_checked",
-            ) for item in supporting],
-            content_support="not_checked",
-            verification_ids=[verification_id],
-        )
-        # 引用与复核记录必须先于 Claim 落图：Claim 的校验要求它们已存在。
-        graph.add_citation(citation)
-        graph.verifications.append(_verification_record(claim_id, question_id))
-        graph.add_claim(claim)
+            citation = Citation(
+                citation_id=citation_id,
+                claim_id=claim_id,
+                evidence_refs=[EvidenceRef(kind="observation", id=item.observation_id)
+                               for item in matched_obs],
+                locators=[CitationLocator(
+                    source_id=item.source_id,
+                    window=item.window,
+                    frame_refs=[CitationFrameRef(
+                        t=point.t, frame_no=point.frame_no, source_frame=point.source_frame)
+                        for point in item.timestamps[:8]],
+                    roi=item.roi,
+                    artifact_ref=(
+                        item.raw_artifact_refs[0] if item.raw_artifact_refs
+                        else (
+                            item.timestamps[0].source_frame.frame_artifact_ref
+                            if item.timestamps and item.timestamps[0].source_frame is not None
+                            else None
+                        )
+                    ),
+                    access_state="not_checked",
+                ) for item in matched_obs],
+                content_support="not_checked",
+                verification_ids=[verification_id],
+            )
+            # 引用与复核记录必须先于 Claim 落图：Claim 的校验要求它们已存在。
+            graph.add_citation(citation)
+            graph.verifications.append(_verification_record(claim_id, question_id))
+            graph.add_claim(claim)
     graph.head_claim_ids = [item.claim_id for item in graph.claims]
     graph.status = "active"
     return graph
@@ -346,6 +492,7 @@ class _TurnScopedEvidenceResolver:
         self.tenant_id = tenant_id
         self.user_id = user_id
         self._observations = {obs.observation_id: obs for obs in graph.observations}
+        self._measurements = {mea.measurement_id: mea for mea in graph.measurements}
         self._raw_payloads = {
             str(key): dict(value)
             for key, value in (raw_payloads or {}).items()
@@ -409,7 +556,35 @@ class _TurnScopedEvidenceResolver:
     def read_evidence(self, *, tenant_id: str, user_id: str, evidence_id: str) -> Mapping[str, Any] | None:
         if not self._authorized(tenant_id, user_id):
             return None
-        obs = self._observations.get(str(evidence_id))
+        eid = str(evidence_id)
+        mea = self._measurements.get(eid)
+        if mea is not None:
+            obs = self._observations.get(str(mea.observation_id))
+            if obs is None or obs.tenant_id != tenant_id or obs.user_id != user_id:
+                return None
+            artifact = None
+            if obs.raw_artifact_refs:
+                artifact = obs.raw_artifact_refs[0].model_dump(mode="json")
+            else:
+                for point in obs.timestamps:
+                    if point.source_frame is not None and point.source_frame.frame_artifact_ref is not None:
+                        artifact = point.source_frame.frame_artifact_ref.model_dump(mode="json")
+                        break
+            media_hash = str(obs.content_hash or "").removeprefix("sha256:").strip()
+            if artifact is None or not _HEX64.fullmatch(media_hash):
+                return None
+            return {
+                "evidence_id": mea.measurement_id,
+                "tenant_id": tenant_id,
+                "user_id": user_id,
+                "artifact_ref": artifact,
+                "artifact_sha256": artifact["sha256"],
+                "media_content_sha256": media_hash.lower(),
+                "source_id": obs.source_id,
+                "timestamps": [float(point.t) for point in obs.timestamps],
+                "content": {"measurement": mea.model_dump(mode="json")},
+            }
+        obs = self._observations.get(eid)
         if obs is None or obs.tenant_id != tenant_id or obs.user_id != user_id:
             return None
         artifact = None
@@ -514,6 +689,35 @@ class _TurnScopedEvidenceResolver:
         return matches
 
 
+def _independent_required_for(
+    claim: Claim,
+    evidence_policy: Any,
+    override: bool | None,
+) -> bool:
+    if override is not None:
+        return bool(override)
+    if evidence_policy is not None:
+        policies = (
+            evidence_policy.get("claim_policies")
+            if isinstance(evidence_policy, Mapping)
+            else getattr(evidence_policy, "claim_policies", None)
+        )
+        for item in policies or ():
+            ctype = (
+                item.get("claim_type") if isinstance(item, Mapping)
+                else getattr(item, "claim_type", None)
+            )
+            if str(ctype or "") == str(claim.claim_type):
+                val = (
+                    item.get("independent_verification_required")
+                    if isinstance(item, Mapping)
+                    else getattr(item, "independent_verification_required", None)
+                )
+                if val is not None:
+                    return bool(val)
+    return True
+
+
 def review_turn_evidence_graph(
     graph: EvidenceGraph | None,
     *,
@@ -528,6 +732,8 @@ def review_turn_evidence_graph(
     citation_resolver: Any = None,
     expected_media_hashes: Mapping[str, str] | None = None,
     checked_at: datetime | None = None,
+    evidence_policy: Any = None,
+    independent_required: bool | None = None,
 ) -> tuple[EvidenceGraph | None, list[Any]]:
     """T172: run four-layer review & adjudication over every candidate Claim of one turn."""
     if graph is None or not graph.claims:
@@ -566,6 +772,10 @@ def review_turn_evidence_graph(
         else:
             artifact_reader.read_artifacts((obs.observation_id,), tenant_id=tenant_id, user_id=user_id)
 
+    producer_model = str(_as_mapping(producer).get("model_id") or "")
+    reviewer_model = str(_as_mapping(reviewer).get("model_id") or "")
+    is_independent = bool(producer_model and reviewer_model and producer_model != reviewer_model)
+
     results: list[Any] = []
     citations_by_id = {cit.citation_id: cit for cit in graph.citations}
     verifications = [dict(item) for item in graph.verifications]
@@ -574,6 +784,7 @@ def review_turn_evidence_graph(
     ] or list(graph.claims)
 
     for claim in initial_heads:
+        req_independent = _independent_required_for(claim, evidence_policy, independent_required)
         candidate = ReviewCandidate(
             claim=claim,
             score=ScoreInput(
@@ -583,14 +794,14 @@ def review_turn_evidence_graph(
                 answer_correctness="correct",
                 final_decision="answered",
                 semantic_correct=True,
-                evidence_accessible=True,
-                evidence_supports_claim=True,
-                trace_valid=True,
-                reasoning_valid=True,
-                required_subgoals_closed=True,
+                evidence_accessible=None,
+                evidence_supports_claim=None,
+                trace_valid=bool(graph.observations),
+                reasoning_valid=bool(claim.evidence_ids),
+                required_subgoals_closed=False,
                 delivery_complete=True,
                 scope_overclaim=False,
-                independent_run=False,
+                independent_run=is_independent,
                 heldout_test=False,
                 certification_population="other",
             ),
@@ -609,6 +820,7 @@ def review_turn_evidence_graph(
             reviewer=reviewer,
             judge=judge,
             checked_at=moment,
+            independent_required=req_independent,
         )
         results.append(adjudication)
 

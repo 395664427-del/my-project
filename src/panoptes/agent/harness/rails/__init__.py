@@ -54,6 +54,9 @@ class RailTraceEmitter:
         self.investigation_id = str(investigation_id or "")
         self.events: list[dict[str, Any]] = []
 
+    def snapshot(self) -> list[dict[str, Any]]:
+        return [dict(item) for item in self.events]
+
     def emit(
         self,
         *,
@@ -86,27 +89,40 @@ class RailTraceEmitter:
                 )
                 if existing:
                     last_ev = existing[-1]
-                    from_rev = max(0, rev)
+                    anchor_ev = next(
+                        (item for item in reversed(existing) if item.get("event_type") != "planned"),
+                        existing[0],
+                    )
+                    from_rev = max(1, rev)
                     to_rev = from_rev + 1
                     reason_obj = dict(reason or {})
                     code = str(reason_obj.get("code") or f"{rail_id}.{action_taken}")[:64]
                     zh = str(reason_obj.get("zh") or f"Rail {rail_id} 执行 {action_taken}。")
                     en = str(reason_obj.get("en") or f"Rail {rail_id} executed {action_taken}.")
                     ev = {
-                        "contract_version": run_events.TRACE_CONTRACT_VERSION,
+                        "schema_version": run_events.TRACE_CONTRACT_VERSION,
                         "trace_id": self.trace_id,
                         "run_id": self.run_id,
                         "turn_id": self.turn_id or last_ev["turn_id"],
                         "tenant_id": self.tenant_id,
                         "user_id": self.user_id,
                         "event_type": "revised",
-                        "actor": {"kind": "session_service", "id": f"rail.{rail_id}"},
                         "invocation_id": None,
                         "parent_invocation_id": None,
-                        "working_set_revision": to_rev,
+                        "working_set_revision": max(1, rev),
                         "idempotency_key": f"rail.{rail_id}.{hook_event}.{uuid.uuid4().hex[:16]}",
                         "occurred_at": now_str,
-                        "caused_by_event_id": last_ev["event_id"],
+                        "caused_by_event_id": anchor_ev["event_id"],
+                        "producer": {"component": f"rail.{rail_id}", "version": "1.0.0"},
+                        "origin": {
+                            "kind": "runtime",
+                            "source": "runtime",
+                            "source_id": None,
+                            "source_run_id": None,
+                            "source_seq": None,
+                            "migration_id": None,
+                            "losses": [],
+                        },
                         "payload": {
                             "subject": {
                                 "kind": "working_set",
@@ -114,20 +130,27 @@ class RailTraceEmitter:
                             },
                             "from_revision": from_rev,
                             "to_revision": to_rev,
-                            "supersedes_event_ids": [last_ev["event_id"]],
+                            "supersedes_event_ids": [anchor_ev["event_id"]],
                             "reason": {
                                 "code": code,
                                 "text": {"zh": zh, "en": en},
                                 "evidence_refs": [],
                             },
-                            "evidence_refs": [],
+                            "evidence_refs": [{"kind": "coverage", "id": f"cov_rail_{rail_id}_{action_taken}"}],
                             "changes": {
                                 "rail_trace": payload,
                                 **dict(changes or {}),
                             },
+                            "as_of": now_str,
+                            "state_effect": "new_revision_only",
                         },
                     }
-                    run_events.append_trace_event(self.db, ev)
+                    run_events.append_trace_event(
+                        self.db,
+                        tenant_id=self.tenant_id,
+                        user_id=self.user_id,
+                        event=ev,
+                    )
             except Exception:  # noqa: BLE001 - 审计增强不得打断主推理环
                 pass
         return payload

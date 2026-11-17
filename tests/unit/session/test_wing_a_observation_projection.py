@@ -110,13 +110,20 @@ def test_wing_a_tools_project_valid_evidence_graph_records() -> None:
     assert int_res["physical_contact_confirmed"] is False
 
     # 4. segment_mask -> Observation + Measurement(quantity="gap", unit="px")
+    import cv2
+    import numpy as np
+
+    rng = np.random.default_rng(11)
+    mask_frame = rng.integers(25, 45, size=(160, 240, 3), dtype=np.uint8)
+    cv2.ellipse(mask_frame, (45, 50), (14, 18), 0, 0, 360, (220, 200, 70), -1)
+    cv2.ellipse(mask_frame, (125, 50), (14, 18), 0, 0, 360, (60, 120, 230), -1)
     mask_provider = OpenMaskProvider(enabled=True)
     mask_res = segment_mask(
-        "frame_obj",
+        mask_frame,
         timestamp_s=2.0,
         prompts=[
-            {"prompt_id": "p1", "track_id": "trk_a", "value": [10.0, 10.0, 30.0, 30.0]},
-            {"prompt_id": "p2", "track_id": "trk_b", "value": [45.0, 10.0, 30.0, 30.0]},
+            {"prompt_id": "p1", "track_id": "trk_a", "value": [20.0, 20.0, 50.0, 60.0]},
+            {"prompt_id": "p2", "track_id": "trk_b", "value": [100.0, 20.0, 50.0, 60.0]},
         ],
         provider=mask_provider,
     )

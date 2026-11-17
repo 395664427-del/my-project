@@ -19,7 +19,7 @@ import json
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from ...evidence.coverage import CoverageCube
@@ -246,6 +246,7 @@ class ToolObservationHook:
         invocations: ToolInvocationWrapper,
         working_set: WorkingSet,
         writer: WorkingSetWriter | None = None,
+        on_accepted: Callable[[dict[str, Any], WorkingSet, list[dict[str, Any]], list[dict[str, Any]]], None] | None = None,
     ) -> None:
         if invocations.ledger is None:
             raise ValueError("Session observation projection requires the unified BudgetLedger")
@@ -253,6 +254,7 @@ class ToolObservationHook:
         self.ledger: BudgetLedger = invocations.ledger
         self.working_set = working_set
         self.writer = writer
+        self.on_accepted = on_accepted
         self.accepted_invocations: list[dict[str, Any]] = []
         self.audit_only_cost_entries: list[dict[str, Any]] = []
         self.unmerged_coverage: list[dict[str, Any]] = []
@@ -682,6 +684,11 @@ class ToolObservationHook:
             merged = True
         self._observed.add(invocation_id)
         self.accepted_invocations.append(copy.deepcopy(view))
+        if self.on_accepted is not None:
+            try:
+                self.on_accepted(view, self.working_set, observations, coverage)
+            except Exception:  # noqa: BLE001 - memory projection never breaks accepted tool merge
+                pass
         return ObservationMerge(invocation_id, status, merged=merged)
 
 
@@ -769,6 +776,7 @@ class SessionRuntimeAdapter:
             invocations=invocations,
             working_set=working_set,
             writer=working_set_writer,
+            on_accepted=self._on_observation_accepted,
         )
         if self.invocations.revision_provider is None:
             self.invocations.revision_provider = lambda: self.working_set.revision
@@ -781,6 +789,13 @@ class SessionRuntimeAdapter:
         self._evidence_graph: EvidenceGraph | None = None
         self._stop_proposals: dict[str, tuple[str, StopDecision]] = {}
         self._runtime_updates: dict[str, Any] = {}
+        self._active_memory_processor: Any = None
+        self._rail_emitter: Any = None
+        self._evidence_policy: Any = None
+        self._prior_evidence_graph: EvidenceGraph | None = None
+        self._reopen_feedback: tuple[dict[str, Any], ...] = ()
+        self._obs_count_at_falsification: int | None = None
+        self._obs_count_at_reopen: int = 0
 
     @property
     def working_set(self) -> WorkingSet:
@@ -1341,6 +1356,155 @@ class SessionRuntimeAdapter:
             tools[PROPOSE_STOP_TOOL] = self._make_stop_tool()
         return tools
 
+    def _on_observation_accepted(
+        self,
+        _view: dict[str, Any],
+        working_set: WorkingSet,
+        observations: list[dict[str, Any]],
+        coverage: list[dict[str, Any]],
+    ) -> None:
+        proc = self._active_memory_processor
+        if proc is None:
+            return
+        cov_id = str(coverage[0].get("coverage_id") or "") if coverage else None
+        q_ids = [str(coverage[0].get("question_id") or "")] if coverage and coverage[0].get("question_id") else []
+        for env in observations:
+            ev = env.get("evidence") if isinstance(env, Mapping) else None
+            if not isinstance(ev, Mapping):
+                continue
+            obs_id = str(ev.get("id") or "")
+            if not obs_id:
+                continue
+            src = ev.get("source") if isinstance(ev.get("source"), Mapping) else {}
+            win = ev.get("window") if isinstance(ev.get("window"), Mapping) else {"t_start": 0.0, "t_end": 0.0}
+            pts = ev.get("timestamps") if isinstance(ev.get("timestamps"), Sequence) else ()
+            sf: dict[str, Any] = {"source_id": str(src.get("id") or "unknown")}
+            if pts and isinstance(pts[0], Mapping):
+                sf = dict(pts[0].get("source_frame") or sf)
+                if "presentation_index" not in sf and pts[0].get("frame_no") is not None:
+                    sf["presentation_index"] = pts[0]["frame_no"]
+            raw_refs = ev.get("raw_artifact_refs") if isinstance(ev.get("raw_artifact_refs"), Sequence) else ()
+            art_ref = dict(raw_refs[0]) if raw_refs and isinstance(raw_refs[0], Mapping) else {
+                "artifact_id": f"art_{obs_id}", "kind": "tool_output", "sha256": "0" * 64,
+            }
+            content = ev.get("content") if isinstance(ev.get("content"), Mapping) else {}
+            summary = content.get("summary")
+            sum_zh = str(summary.get("zh") if isinstance(summary, Mapping) else summary or obs_id)
+            sum_en = str(summary.get("en") if isinstance(summary, Mapping) else summary or sum_zh)
+            detail_txt = json.dumps(content, ensure_ascii=False, default=str)[:900]
+            proc.record_observation(
+                observation_id=obs_id,
+                source_id=str(src.get("id") or "unknown"),
+                window={"t_start": float(win.get("t_start") or 0.0), "t_end": float(win.get("t_end") or 0.0)},
+                artifact_ref=art_ref,
+                source_frame=sf,
+                roi=dict(ev.get("roi") or {"kind": "full_frame"}),
+                summary_zh=sum_zh,
+                summary_en=sum_en,
+                detail_text=detail_txt,
+                working_set_revision=int(getattr(working_set, "revision", 1) or 1),
+                coverage_id=cov_id,
+                pin=True,
+                linked_hypothesis_ids=tuple(q_ids),
+            )
+        proc.sync_working_set(working_set, evidence_graph=self._evidence_graph)
+
+    def _live_completion_evaluator(self, evidence_tools: set[str]) -> Any:
+        from types import SimpleNamespace
+
+        if self._stop_decision is not None:
+            return self._stop_decision
+        if self.stop_policy is None:
+            return SimpleNamespace(status="answered", reasons=[])
+
+        ws = self.working_set
+        qg = getattr(ws, "question_graph", None)
+        required_open = list(getattr(qg, "required_open_question_ids", ()) or ())
+        hyps = list(getattr(getattr(ws, "hypothesis_set", None), "hypotheses", ()) or ())
+        falsified = [h for h in hyps if str(getattr(h, "status", "")) == "falsified"]
+        open_hyps = [h for h in hyps if str(getattr(h, "status", "")) in {"undetermined", "active"}]
+        accepted_n = len(self.observations.accepted_invocations)
+        if falsified and open_hyps:
+            if self._obs_count_at_falsification is None:
+                self._obs_count_at_falsification = accepted_n
+        else:
+            self._obs_count_at_falsification = None
+
+        if required_open and evidence_tools and accepted_n == 0:
+            return SimpleNamespace(
+                status="unknown",
+                reasons=[{
+                    "code": "required_questions_open",
+                    "text_zh": "尚未收集到任何已接受的视觉或测量证据，请先调用观测或测量工具。",
+                    "text_en": "No accepted visual or measurement observations yet; call an observation/measurement tool first.",
+                    "evidence_ids": required_open,
+                }],
+            )
+
+        if (
+            falsified
+            and open_hyps
+            and self._obs_count_at_falsification is not None
+            and accepted_n <= self._obs_count_at_falsification
+        ):
+            return SimpleNamespace(
+                status="unknown",
+                reasons=[{
+                    "code": "hypothesis_falsified_backtrack_required",
+                    "text_zh": "旧假设已被证伪但竞争假设尚未复测，请切换窗口或方法核查。",
+                    "text_en": "Prior hypothesis was falsified while competing hypotheses remain uninvestigated; switch window/method first.",
+                    "evidence_ids": [str(getattr(h, "hypothesis_id", "")) for h in open_hyps[:4]],
+                }],
+            )
+
+        if self._reopen_feedback and len(self.observations.accepted_invocations) <= self._obs_count_at_reopen:
+            missing_ids = [
+                str(eid)
+                for item in self._reopen_feedback
+                for eid in (item.get("missing_evidence_ids") or ())
+                if str(eid)
+            ] or required_open
+            return SimpleNamespace(
+                status="unknown",
+                reasons=[{
+                    "code": "verification_reopen_unresolved",
+                    "text_zh": "上一轮结论复核未通过，需先针对缺失证据补证后再作答。",
+                    "text_en": "Prior verification reopened this claim; re-inspect the missing evidence before answering.",
+                    "evidence_ids": missing_ids[:6],
+                }],
+            )
+
+        return SimpleNamespace(status="answered", reasons=[])
+
+    @staticmethod
+    def _format_reopen_directive(
+        reopen_feedback: Sequence[Mapping[str, Any]],
+        *,
+        lang: str,
+    ) -> str:
+        lines: list[str] = []
+        if lang == "en":
+            lines.append("[VERIFICATION_REOPEN] Previous verification rejected specific claim(s); focus ONLY on re-checking them and gathering missing evidence:")
+        else:
+            lines.append("[VERIFICATION_REOPEN] 上一轮独立复核未通过以下结论；请仅针对缺失证据重新观测/测量，勿重复已通过部分：")
+        for idx, item in enumerate(reopen_feedback, start=1):
+            stmt = item.get("statement") or {}
+            stmt_text = ""
+            if isinstance(stmt, Mapping):
+                stmt_text = str(stmt.get("en" if lang == "en" else "zh") or stmt.get("zh") or stmt.get("en") or "")
+            else:
+                stmt_text = str(stmt or "")
+            code = str(item.get("reopen_code") or "verification_rejected")
+            reason = str(item.get("reason_en" if lang == "en" else "reason_zh") or item.get("reason_zh") or item.get("reason_en") or "")
+            missing = ", ".join(str(x) for x in (item.get("missing_evidence_ids") or ()) if str(x))
+            qids = ", ".join(str(x) for x in (item.get("question_ids") or ()) if str(x))
+            cid = str(item.get("claim_id") or "")
+            lines.append(
+                f"{idx}. claim={cid or '-'} question={qids or '-'} code={code} | "
+                f"statement={stmt_text[:180]} | reason={reason} | missing_evidence=[{missing}]"
+            )
+        return "\n".join(lines)
+
     def run(
         self,
         *,
@@ -1355,14 +1519,112 @@ class SessionRuntimeAdapter:
         conversation_id: str = "",
         prompt_version: str = "session.react@1",
         pack: str = "",
+        ablation_arm: str = "",
+        skill_cards: Sequence[Mapping[str, Any]] = (),
+        token_budget_target: int | None = None,
+        evidence_policy: Any = None,
+        reopen_feedback: Sequence[Mapping[str, Any]] = (),
+        prior_evidence_graph: EvidenceGraph | None = None,
     ) -> SessionRuntimeResult:
-        """Run exactly one HarnessRuntime ReAct; no fallback or second model call."""
+        """Run one HarnessRuntime ReAct with live Wing B Rails and WorkingMemory; no fallback."""
+        from ..harness.rails import RailTraceEmitter
+        from ..harness.rails.completion_rail import TaskCompletionRail
+        from ..harness.rails.planning_rail import TaskPlanningRail
+        from ..harness.rails.skill_rail import SkillUseRail
+        from ..harness.runtime import resolve_ablation_arm
+        from ..harness.visual_working_memory import (
+            VisualWorkingMemoryProcessor,
+            build_context_processor_entry,
+            unregister_memory_processor,
+        )
+
+        self._evidence_policy = evidence_policy
+        self._reopen_feedback = tuple(dict(item) for item in (reopen_feedback or ()))
+        self._prior_evidence_graph = prior_evidence_graph
+        self._obs_count_at_reopen = len(self.observations.accepted_invocations)
+        effective_query = query
+        if self._reopen_feedback:
+            directive = self._format_reopen_directive(self._reopen_feedback, lang=lang)
+            effective_query = f"{query}\n\n{directive}" if query else directive
+
+        arm = resolve_ablation_arm(ablation_arm)
+        tools_dict = self.harness_tools(role=role)
+        evidence_tools = {
+            name for name in tools_dict
+            if name not in {"propose_stop", "get_conversation_context"}
+        }
+        emitter = RailTraceEmitter(
+            db=self.invocations.db,
+            tenant_id=self.invocations.tenant_id,
+            user_id=self.invocations.user_id,
+            trace_id=self.invocations.trace_id,
+            run_id=self.invocations.run_id,
+            turn_id=self.invocations.turn_id,
+            investigation_id=self.invocations.investigation_id,
+        )
+        self._rail_emitter = emitter
+        default_mem_budget = int(
+            token_budget_target
+            or getattr(getattr(self.harness, "settings", None), "investigation_projection_max_tokens", 3200)
+            or 3200
+        )
+        rails: tuple[Any, ...] = ()
+        context_processors: tuple[tuple[str, Any], ...] = ()
+        proc_ref_id = ""
+        if arm in {"wing_b_rails_only", "wing_ab_full"}:
+            mem_proc = VisualWorkingMemoryProcessor(
+                investigation_id=self.invocations.investigation_id,
+                token_budget_target=default_mem_budget,
+                trace_emitter=emitter,
+                working_set_provider=lambda: self.working_set,
+                evidence_graph_provider=lambda: self._evidence_graph,
+            )
+            self._active_memory_processor = mem_proc
+            # Seed any existing accepted observations so multi-pass / reopen runs carry memory
+            prior_cube = dict(self.working_set.coverage_cube or {})
+            for obs_env in (prior_cube.get("source_observations") or {}).values():
+                if isinstance(obs_env, Mapping):
+                    self._on_observation_accepted({}, self.working_set, [dict(obs_env)], [])
+            proc_entry = build_context_processor_entry(mem_proc, lang=lang)
+            if proc_entry is not None:
+                context_processors = ((proc_entry[0], proc_entry[1]),)
+                proc_ref_id = proc_entry[2]
+
+            planning_rail = TaskPlanningRail(
+                working_set_provider=lambda: self.working_set,
+                trace_emitter=emitter,
+                lang=lang,
+            )
+            skill_rail = SkillUseRail(
+                registered_tools=tuple(tools_dict.keys()),
+                skill_cards=skill_cards,
+                query=effective_query,
+                working_set_provider=lambda: self.working_set,
+                trace_emitter=emitter,
+                lang=lang,
+            )
+            completion_rail = TaskCompletionRail(
+                working_set_provider=lambda: self.working_set,
+                stop_evaluator=lambda: self._live_completion_evaluator(evidence_tools),
+                budget_remaining_fn=lambda: bool(
+                    self.working_set.budget_ledger.can_afford_model_call()
+                    if hasattr(self.working_set.budget_ledger, "can_afford_model_call")
+                    else True
+                ),
+                no_progress_fn=lambda: bool(
+                    self._progress_assessments
+                    and self._progress_assessments[-1].recovery_recommended == "stop"
+                ),
+                trace_emitter=emitter,
+                lang=lang,
+            )
+            rails = (planning_rail, skill_rail, completion_rail)
 
         request = HarnessRequest(
             role=role,
-            query=query,
+            query=effective_query,
             system_prompt=system_prompt,
-            tools=self.harness_tools(role=role),
+            tools=tools_dict,
             policy_context=PolicyContext(
                 tenant_id=self.invocations.tenant_id,
                 user_id=self.invocations.user_id,
@@ -1381,8 +1643,17 @@ class SessionRuntimeAdapter:
             agent_name="Panoptes Investigation Session",
             agent_description="One model-led ReAct loop over the Session typed tool catalogue.",
             history=history,
+            ablation_arm=arm,
+            rail_trace_emitter=emitter,
+            rails=rails,
+            context_processors=context_processors,
         )
-        result = self.harness.run(request)
+        try:
+            result = self.harness.run(request)
+        finally:
+            self._active_memory_processor = None
+            if proc_ref_id:
+                unregister_memory_processor(proc_ref_id)
         # 只有在本轮没有更权威的图时才自建：模型显式 propose_stop 时加载的图
         # 优先，不能被自建的候选图覆盖。之后对未复核草稿图统一执行 T172 四层内容复核。
         built_from_turn = self._evidence_graph is None
@@ -1569,50 +1840,80 @@ class SessionRuntimeAdapter:
             raw_payloads=self._review_payloads,
             evidence_resolver=self._evidence_resolver,
             citation_resolver=self._citation_resolver,
+            evidence_policy=self._evidence_policy,
         )
         for entry in verifier_judge.cost_entries(judge):
             self._review_cost_entries.append(entry)
         if built_from_turn and _results:
             self._satisfy_questions_from_review(_results)
+            self._ensure_reopen_hypotheses(_results)
         return reviewed
 
     def _satisfy_questions_from_review(self, adjudications: Sequence[Any]) -> None:
-        """Close open investigating subquestions when four-layer review promotes a body Claim."""
+        """Close open investigating subquestions ONLY when ALL propositions pass review without reopens."""
         from .contracts import LocalizedText as SessionText, Reason as SessionReason
+        from .state import Hypothesis, HypothesisSet
 
-        qg = self.working_set.question_graph
+        qg = self._runtime_updates.get("question_graph") or self.working_set.question_graph
         if qg is None:
             return
-        changed = False
+        by_qid: dict[str, list[Any]] = {}
         for adj in adjudications:
-            revised = getattr(adj, "revised_claim", None)
-            if revised is None or not getattr(adj, "body_eligible", False) or getattr(adj, "reopens", ()):
+            target = getattr(adj, "revised_claim", None) or getattr(
+                getattr(adj, "candidate", None), "claim", None,
+            )
+            qids = getattr(target, "question_ids", ()) if target is not None else ()
+            if not qids and isinstance(target, Mapping):
+                qids = target.get("question_ids") or ()
+            for qid in qids or ():
+                by_qid.setdefault(str(qid), []).append(adj)
+
+        changed = False
+        satisfied_qids: dict[str, tuple[str, ...]] = {}
+        for qid, items in by_qid.items():
+            # If ANY proposition for qid failed/reopened or is not body_eligible, keep qid open.
+            if any(
+                not getattr(adj, "body_eligible", False)
+                or bool(getattr(adj, "reopens", ()))
+                or getattr(adj, "revised_claim", None) is None
+                for adj in items
+            ):
                 continue
             by_id = {node.question_id: node for node in qg.questions}
-            for qid in getattr(revised, "question_ids", ()) or ():
-                node = by_id.get(qid)
-                if node is None or node.status != "investigating" or "satisfied" not in node.allowed_terminal_states:
-                    continue
-                ev_ids = tuple(str(eid) for eid in (getattr(revised, "evidence_ids", ()) or ()) if str(eid))
-                reason = SessionReason(
-                    code="verified_body_claim_satisfied",
-                    text=SessionText(
-                        zh="四层独立内容复核已通过，子问题满足验收判据。",
-                        en="Four-layer independent content review passed; the subquestion satisfies acceptance criteria.",
-                    ),
+            node = by_id.get(qid)
+            if node is None or node.status != "investigating" or "satisfied" not in node.allowed_terminal_states:
+                continue
+            ev_ids = tuple(dict.fromkeys(
+                str(eid)
+                for adj in items
+                for eid in (getattr(adj.revised_claim, "evidence_ids", ()) or ())
+                if str(eid)
+            ))
+            as_of = next(
+                (getattr(adj.revised_claim, "as_of", None) for adj in items if getattr(adj.revised_claim, "as_of", None) is not None),
+                None,
+            )
+            reason = SessionReason(
+                code="verified_body_claim_satisfied",
+                text=SessionText(
+                    zh="四层独立内容复核已全部通过，子问题满足验收判据。",
+                    en="Four-layer independent content review passed all propositions; the subquestion satisfies acceptance criteria.",
+                ),
+                evidence_ids=ev_ids,
+            )
+            try:
+                qg = qg.transition(
+                    qid,
+                    "satisfied",
+                    reason=reason,
                     evidence_ids=ev_ids,
+                    as_of=as_of,
                 )
-                try:
-                    qg = qg.transition(
-                        qid,
-                        "satisfied",
-                        reason=reason,
-                        evidence_ids=ev_ids,
-                        as_of=getattr(revised, "as_of", None),
-                    )
-                    changed = True
-                except Exception:  # noqa: BLE001
-                    continue
+                changed = True
+                if ev_ids:
+                    satisfied_qids[qid] = ev_ids
+            except Exception:  # noqa: BLE001
+                continue
         if changed:
             if not qg.required_open_question_ids and qg.status == "open":
                 try:
@@ -1620,9 +1921,161 @@ class SessionRuntimeAdapter:
                 except Exception:  # noqa: BLE001
                     pass
             self._runtime_updates["question_graph"] = qg
+            hs = self._runtime_updates.get("hypothesis_set") or self.working_set.hypothesis_set
+            if hs is not None and getattr(hs, "hypotheses", ()):
+                moment = datetime.now(UTC)
+                open_qids = set(qg.required_open_question_ids)
+                updated_hyps: list[Hypothesis] = []
+                hs_changed = False
+                for hyp in hs.hypotheses:
+                    if (
+                        hyp.hypothesis_id.startswith("hyp_reopen_")
+                        and hyp.status in {"proposed", "active", "undetermined"}
+                        and (hyp.question_id in satisfied_qids or hyp.question_id not in open_qids)
+                    ):
+                        supp = tuple(dict.fromkeys([
+                            *hyp.support_evidence_ids,
+                            *satisfied_qids.get(hyp.question_id, ()),
+                        ]))
+                        if supp:
+                            updated_hyps.append(hyp.model_copy(update={
+                                "status": "supported",
+                                "support_evidence_ids": supp,
+                                "updated_at": moment,
+                            }))
+                        else:
+                            updated_hyps.append(hyp.model_copy(update={
+                                "status": "withdrawn",
+                                "updated_at": moment,
+                            }))
+                        hs_changed = True
+                    else:
+                        updated_hyps.append(hyp)
+                if hs_changed:
+                    has_open = any(h.status in {"proposed", "active", "undetermined"} for h in updated_hyps)
+                    base_id = hs.hypothesis_set_id.split("_reopen_r")[0]
+                    next_hs = HypothesisSet.model_validate({
+                        "hypothesis_set_id": f"{base_id}_reopen_r{hs.revision + 1}",
+                        "investigation_id": hs.investigation_id,
+                        "revision": hs.revision + 1,
+                        "as_of": moment,
+                        "status": "open" if has_open else "settled",
+                        "hypotheses": tuple(updated_hyps),
+                        "supersedes_set_id": hs.hypothesis_set_id,
+                    })
+                    self._runtime_updates["hypothesis_set"] = next_hs
+            if self.observations.writer is None:
+                update_fields: dict[str, Any] = {"question_graph": qg}
+                if "hypothesis_set" in self._runtime_updates:
+                    update_fields["hypothesis_set"] = self._runtime_updates["hypothesis_set"]
+                self.observations.working_set = self.working_set.model_copy(
+                    update=update_fields,
+                )
+
+    def _ensure_reopen_hypotheses(self, adjudications: Sequence[Any]) -> None:
+        """Register an executable reopen Hypothesis so StopPolicy can re-enter the same agent on verification failure."""
+        from .contracts import LocalizedText as SessionText
+        from .state import Hypothesis, HypothesisAction, HypothesisSet
+
+        recoverable_codes = frozenset({
+            "content_unsupported",
+            "content_undecidable",
+            "reasoning_unsupported",
+            "reasoning_undecidable",
+            "verification_blocked",
+            "measurement_invalid",
+        })
+        qg = self._runtime_updates.get("question_graph") or self.working_set.question_graph
+        hs = self._runtime_updates.get("hypothesis_set") or self.working_set.hypothesis_set
+        if qg is None or hs is None:
+            return
+        open_qids = {
+            node.question_id
+            for node in qg.questions
+            if node.status not in node.allowed_terminal_states
+        }
+        if not open_qids:
+            return
+        failed_by_q: dict[str, list[Any]] = {}
+        for adj in adjudications:
+            reopens = tuple(getattr(adj, "reopens", ()) or ())
+            if not reopens:
+                continue
+            codes = {str(getattr(r, "code", "") or "") for r in reopens}
+            if not codes.intersection(recoverable_codes):
+                continue
+            target = getattr(adj, "revised_claim", None) or getattr(
+                getattr(adj, "candidate", None), "claim", None,
+            )
+            qids = getattr(target, "question_ids", ()) if target is not None else ()
+            for qid in qids or ():
+                if str(qid) in open_qids:
+                    failed_by_q.setdefault(str(qid), []).extend(reopens)
+        if not failed_by_q:
+            return
+
+        existing_hyps = list(hs.hypotheses)
+        by_id = {h.hypothesis_id: h for h in existing_hyps}
+        moment = datetime.now(UTC)
+        hs_changed = False
+        for qid, reopens in failed_by_q.items():
+            if any(h.question_id == qid and h.next_actions for h in existing_hyps):
+                continue
+            hyp_id = f"hyp_reopen_{qid}"
+            missing_ids = [
+                str(eid)
+                for r in reopens
+                for eid in (getattr(getattr(r, "reason", None), "evidence_ids", ()) or ())
+                if str(eid)
+            ]
+            reason_zh = next(
+                (str(r.reason.text.zh) for r in reopens if getattr(getattr(r, "reason", None), "text", None)),
+                "独立复核未通过，需对缺失或未验证区间补充视觉观测。",
+            )
+            reason_en = next(
+                (str(r.reason.text.en) for r in reopens if getattr(getattr(r, "reason", None), "text", None)),
+                "Independent verification failed; re-observe missing or unsupported evidence intervals.",
+            )
+            action = HypothesisAction(
+                action_id=f"act_reopen_{qid}_{hs.revision + 1}",
+                capability_id="inspect_video_window",
+                arguments={"question_id": qid, "missing_evidence_ids": missing_ids[:6]},
+                expected_evidence_gain=SessionText(zh=reason_zh, en=reason_en),
+                why=SessionText(
+                    zh="根据四层复核拒绝意见针对性补证后再回答。",
+                    en="Gather targeted re-evidence addressing the verification rejection before answering.",
+                ),
+            )
+            new_hyp = Hypothesis(
+                hypothesis_id=hyp_id,
+                question_id=qid,
+                statement=SessionText(
+                    zh=f"子问题 {qid} 存在未通过独立复核的命题，需要补证验证。",
+                    en=f"Subquestion {qid} has a claim rejected by verification that requires targeted re-evidence.",
+                ),
+                status="active",
+                next_actions=(action,),
+                created_at=by_id[hyp_id].created_at if hyp_id in by_id else moment,
+                updated_at=moment,
+            )
+            existing_hyps = [h for h in existing_hyps if h.hypothesis_id != hyp_id]
+            existing_hyps.append(new_hyp)
+            hs_changed = True
+        if hs_changed:
+            base_id = hs.hypothesis_set_id.split("_reopen_r")[0]
+            next_hs = HypothesisSet.model_validate({
+                "hypothesis_set_id": f"{base_id}_reopen_r{hs.revision + 1}",
+                "investigation_id": hs.investigation_id,
+                "revision": hs.revision + 1,
+                "as_of": moment,
+                "status": "open",
+                "hypotheses": tuple(existing_hyps),
+                "supersedes_set_id": hs.hypothesis_set_id,
+            })
+            self._runtime_updates["hypothesis_set"] = next_hs
             if self.observations.writer is None:
                 self.observations.working_set = self.working_set.model_copy(
-                    update={"question_graph": qg},
+                    update={"hypothesis_set": next_hs},
                 )
 
     def _effective_working_set(self) -> WorkingSet:

@@ -35,7 +35,12 @@ class TaskPlanningRail(_BaseAgentRail):
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self.last_packet: dict[str, Any] | None = None
 
-    def build_hint_packet(self, working_set: Any = None) -> dict[str, Any]:
+    def build_hint_packet(
+        self,
+        working_set: Any = None,
+        *,
+        emit_trace: bool = False,
+    ) -> dict[str, Any]:
         ws = working_set if working_set is not None else self._working_set_provider()
         rev = int(getattr(ws, "revision", 0) or 0)
 
@@ -145,7 +150,7 @@ class TaskPlanningRail(_BaseAgentRail):
             "suggested_graph_deltas": deltas,
         }
         self.last_packet = packet
-        if self.trace_emitter is not None:
+        if emit_trace and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="task_planning_rail",
                 hook_event="BEFORE_MODEL_CALL",
@@ -183,14 +188,64 @@ class TaskPlanningRail(_BaseAgentRail):
             lines.append(f"- 动态规划提示（{d.get('trigger_code')}）：{d.get('rationale_zh')}")
         return "\n".join(lines)
 
+    def init(self, agent: Any) -> None:
+        self._agent = agent
+
+    def uninit(self, agent: Any) -> None:
+        if getattr(self, "_agent", None) is agent:
+            self._agent = None
+
     async def before_model_call(self, ctx: Any) -> None:
         packet = self.build_hint_packet()
-        builder = getattr(getattr(ctx, "agent", None), "prompt_builder", None)
-        if builder is not None and hasattr(builder, "add_section"):
-            try:
-                builder.add_section("dynamic_planning_hints", self.render_prompt_section(packet))
-            except Exception:  # noqa: BLE001
-                pass
+        rendered = self.render_prompt_section(packet)
+        target_agent = getattr(ctx, "agent", None) or getattr(self, "_agent", None)
+        injected = False
+        if target_agent is not None and hasattr(target_agent, "add_prompt_builder_section"):
+            target_agent.add_prompt_builder_section(
+                "dynamic_planning_hints",
+                rendered,
+                priority=40,
+            )
+            builder = getattr(target_agent, "prompt_builder", None)
+            if builder is not None and hasattr(builder, "build"):
+                built = str(builder.build() or "")
+                injected = rendered.strip()[:32] in built
+            else:
+                injected = True
+        elif target_agent is not None:
+            builder = getattr(target_agent, "prompt_builder", None)
+            if builder is not None and hasattr(builder, "add_section"):
+                from openjiuwen.core.single_agent.prompt_builder import PromptSection
+
+                builder.add_section(
+                    PromptSection(
+                        name="dynamic_planning_hints",
+                        content={"cn": rendered, "en": rendered},
+                        priority=40,
+                    )
+                )
+                built = str(builder.build() or "") if hasattr(builder, "build") else rendered
+                injected = rendered.strip()[:32] in built
+        if injected:
+            self.last_injected_packet = packet
+            if self.trace_emitter is not None:
+                self.trace_emitter.emit(
+                    rail_id="task_planning_rail",
+                    hook_event="BEFORE_MODEL_CALL",
+                    working_set_revision=packet["working_set_revision"],
+                    action_taken="inject_working_set_snapshot",
+                    reason={
+                        "code": (
+                            packet["suggested_graph_deltas"][0]["trigger_code"]
+                            if packet["suggested_graph_deltas"]
+                            else "working_set_snapshot"
+                        ),
+                        "open_questions": len(packet["open_required_questions"]),
+                        "coverage_gaps": len(packet["coverage_gaps"]),
+                        "prompt_section": "dynamic_planning_hints",
+                        "prompt_chars": len(rendered),
+                    },
+                )
 
 
 __all__ = ["TaskPlanningRail"]

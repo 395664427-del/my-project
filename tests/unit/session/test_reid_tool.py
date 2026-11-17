@@ -85,3 +85,41 @@ def test_reid_compare_unavailable_provider_emits_explicit_capability_gap() -> No
     assert res["error"] == "reid_provider_unavailable"
     assert res["capability_gap"]["code"] == "reid_provider_unavailable"
     assert res["identity_claim"] is False
+
+
+def test_reid_optional_local_siglip2_embeds_real_crops_and_rejects_placeholders() -> None:
+    import numpy as np
+
+    model_dir = REPO_ROOT / "var" / "models" / "siglip2-base-patch16-224"
+    provider = OpenReIDProvider(enable_local_siglip2=True, model_dir=model_dir)
+    if not (model_dir / "onnx" / "vision_model_int8.onnx").is_file():
+        assert provider.available is False
+        return
+    assert provider.available is True
+    assert provider.feature_space is not None
+    assert provider.feature_space.calibrated is False
+    # Placeholder strings fail closed even when SigLIP2 weights are loaded
+    assert reid_extract(["not_an_image"], track_id="t0", source_id="v0", provider=provider)["available"] is False
+
+    rng = np.random.default_rng(19)
+    crop_a = np.full((64, 48, 3), (40, 200, 40), dtype=np.uint8)
+    crop_a += rng.integers(0, 15, size=crop_a.shape, dtype=np.uint8)
+    crop_b = np.full((64, 48, 3), (45, 195, 45), dtype=np.uint8)
+    crop_b += rng.integers(0, 15, size=crop_b.shape, dtype=np.uint8)
+    ext_a = reid_extract([crop_a], track_id="trk_a", source_id="v_1", provider=provider)
+    ext_b = reid_extract([crop_b], track_id="trk_b", source_id="v_2", provider=provider)
+    assert ext_a["available"] is True and len(ext_a["embedding"]) == 768
+    cmp_res = reid_compare(
+        ext_a["embedding"],
+        ext_b["embedding"],
+        subject_track_id="trk_a",
+        object_track_id="trk_b",
+        subject_source_id="v_1",
+        object_source_id="v_2",
+        provider=provider,
+    )
+    _validate(cmp_res)
+    assert cmp_res["available"] is True
+    assert cmp_res["identity_claim"] is False
+    assert cmp_res["candidate_only"] is True
+    assert cmp_res["relation_type"] == "appearance_candidate"

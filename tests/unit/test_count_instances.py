@@ -69,17 +69,43 @@ def test_dwell_uses_duration_and_reports_seconds() -> None:
 
 
 def test_direction_reversal_counts_hits_without_attributing_actor() -> None:
-    ball = [_det(0.0, "sports ball", [100, 100, 12, 12]),
-            _det(0.5, "sports ball", [160, 100, 12, 12]),
-            _det(1.0, "sports ball", [100, 100, 12, 12])]
+    ball = [
+        _det(0.0, "sports ball", [100, 100, 45, 45]),
+        _det(0.25, "sports ball", [120, 100, 45, 45]),
+        _det(0.5, "sports ball", [145, 100, 45, 45]),
+        _det(0.75, "sports ball", [120, 100, 45, 45]),
+        _det(1.0, "sports ball", [100, 100, 45, 45]),
+    ]
     got = c.count_instances(ball, label="sports ball", criterion="direction_reversal",
                             min_dx_px=20)
     assert got["ok"] is True and got["count"] == 1
+    assert got["cross_track_instance_count"] == 0
     hit = got["instances"][0]
+    assert hit["track_id"] == 1
     assert hit["measurement"]["method"] == "direction_reversal_v1"
     assert hit["from"] == "right" and hit["to"] == "left"
     assert "不说明是谁击打" in got["statement"]["zh"]
     assert "not who hit it" in got["statement"]["en"]
+
+
+def test_direction_reversal_never_counts_across_separate_tracks() -> None:
+    # Track 1 moves right only; Track 2 appears later moving left.
+    # Neither individual track reverses, so cross-track reversals must stay 0.
+    rows = [
+        {"t": 0.0, "label": "car", "bbox": [10, 50, 40, 30]},
+        {"t": 0.2, "label": "car", "bbox": [25, 50, 40, 30]},
+        {"t": 0.4, "label": "car", "bbox": [40, 50, 40, 30]},
+        # Long time gap > max_gap_s forces a separate track ID moving left
+        {"t": 3.0, "label": "car", "bbox": [400, 200, 40, 30]},
+        {"t": 3.2, "label": "car", "bbox": [385, 200, 40, 30]},
+        {"t": 3.4, "label": "car", "bbox": [370, 200, 40, 30]},
+    ]
+    got = c.count_instances(rows, label="car", criterion="direction_reversal",
+                            min_dx_px=20, max_gap_s=0.5)
+    assert got["ok"] is True
+    assert got["merge"]["after"] == 2
+    assert got["count"] == 0
+    assert got["cross_track_instance_count"] == 0
 
 
 def test_unseen_spans_are_named_and_never_say_total() -> None:

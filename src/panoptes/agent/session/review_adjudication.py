@@ -218,6 +218,23 @@ def _reviewer_version(reviewer: ReviewerIdentity, record: ContentReviewRecord) -
     }
 
 
+def _resolve_independent_required(
+    claim: Claim | Mapping[str, Any],
+    explicit: bool | None,
+) -> bool:
+    if explicit is not None:
+        return bool(explicit)
+    policy = (
+        claim.get("evidence_policy") if isinstance(claim, Mapping)
+        else getattr(claim, "evidence_policy", None)
+    )
+    if isinstance(policy, Mapping) and "independent_verification_required" in policy:
+        return bool(policy["independent_verification_required"])
+    if policy is not None and hasattr(policy, "independent_verification_required"):
+        return bool(policy.independent_verification_required)
+    return True
+
+
 def adjudicate_candidate(
     candidate: ReviewCandidate,
     *,
@@ -237,12 +254,14 @@ def adjudicate_candidate(
     citation_resolver: Any = None,
     expected_media_hashes: Mapping[str, str] | None = None,
     aspect_questions: Mapping[str, str] | None = None,
+    independent_required: bool | None = None,
 ) -> ClaimAdjudicationResult:
     """Independently review one selected candidate and append any correction."""
 
     if not candidate.requires_review():
         raise ReviewAdjudicationError("candidate_does_not_require_review")
     checked = _at(checked_at)
+    ind_required = _resolve_independent_required(candidate.claim, independent_required)
     reviewer_identity = reviewer if isinstance(reviewer, ReviewerIdentity) else ReviewerIdentity.model_validate(reviewer)
     result = verify_claim(
         candidate.claim,
@@ -261,7 +280,7 @@ def adjudicate_candidate(
         citation_resolver=citation_resolver,
         expected_media_hashes=expected_media_hashes,
         aspect_questions=aspect_questions,
-        independent_required=True,
+        independent_required=ind_required,
         checked_at=checked,
     )
     _assert_required_aspects(candidate, result.evaluation)
@@ -274,7 +293,7 @@ def adjudicate_candidate(
         candidate.score_input(),
         result.evaluation,
         content_required=True,
-        independent_required=True,
+        independent_required=ind_required,
     )
     return ClaimAdjudicationResult(
         candidate=candidate,
@@ -292,6 +311,8 @@ def _no_verifier_result(
     result: SessionVerificationResult,
     producer: ProducerIdentity,
     reviewer: ReviewerIdentity,
+    *,
+    independent_required: bool = True,
 ) -> SessionVerificationResult:
     """Disable only content; retain formal/reasoning/independent review facts."""
 
@@ -371,7 +392,9 @@ def _no_verifier_result(
             code=code,
             evidence_ids=record.formal.evidence_ids,
         ))
-    if independence.status != "independent" and not any(item.code == "not_independent" for item in rows):
+    if independent_required and independence.status != "independent" and not any(
+        item.code == "not_independent" for item in rows
+    ):
         rows.append(_reopen(
             question_id=question_id,
             aspect="independence",
@@ -411,11 +434,13 @@ def adjudicate_candidate_no_verifier(
     citation_resolver: Any = None,
     expected_media_hashes: Mapping[str, str] | None = None,
     aspect_questions: Mapping[str, str] | None = None,
+    independent_required: bool | None = None,
 ) -> ClaimAdjudicationResult:
     """Run the no-verifier ablation without disabling formal/reasoning gates."""
 
     if not candidate.requires_review():
         raise ReviewAdjudicationError("candidate_does_not_require_review")
+    ind_required = _resolve_independent_required(candidate.claim, independent_required)
     producer_identity = producer if isinstance(producer, ProducerIdentity) else ProducerIdentity.model_validate(producer)
     reviewer_identity = reviewer if isinstance(reviewer, ReviewerIdentity) else ReviewerIdentity.model_validate(reviewer)
     base = verify_claim(
@@ -435,10 +460,16 @@ def adjudicate_candidate_no_verifier(
         citation_resolver=citation_resolver,
         expected_media_hashes=expected_media_hashes,
         aspect_questions=aspect_questions,
-        independent_required=True,
+        independent_required=ind_required,
         checked_at=_at(checked_at),
     )
-    result = _no_verifier_result(candidate, base, producer_identity, reviewer_identity)
+    result = _no_verifier_result(
+        candidate,
+        base,
+        producer_identity,
+        reviewer_identity,
+        independent_required=ind_required,
+    )
     _assert_required_aspects(candidate, result.evaluation)
     # Only an actual formal/reasoning/independence rejection creates a revision.
     # Merely switching off content review does not fabricate a content correction.
@@ -447,7 +478,7 @@ def adjudicate_candidate_no_verifier(
         candidate.score_input(),
         result.evaluation,
         content_required=False,
-        independent_required=True,
+        independent_required=ind_required,
     )
     return ClaimAdjudicationResult(
         candidate=candidate,

@@ -6,7 +6,7 @@ description: "Tasks for 045 dynamic visual harness and open visual perception pr
 
 **Input**: Design documents from [`specs/045-dynamic-visual-harness/`](file:///Users/jameswang/Desktop/AIVideoPlatform/specs/045-dynamic-visual-harness/)  
 **Prerequisites**: [spec.md](./spec.md)、[plan.md](./plan.md)、[research.md](./research.md)、[data-model.md](./data-model.md)、[contracts/](./contracts/)、[quickstart.md](./quickstart.md)  
-**Status**: 共 **45** 项任务，当前 **45 项完成、0 项未完成**（`V32` 保持预留未占用；离线契约/单测/集成/安全/三臂消融全部通过，`SC-001`～`SC-005` 真实开放世界评测保持 `[provisional]`，见 [validation.md](./validation.md)）。
+**Status**: 共 **45** 项任务，当前 **45 项完成、0 项未完成**（`V32` 保持预留未占用；离线契约/单测与本地 HTTP `ReActAgent` 闭环机制验证通过，真实开放世界权重、云端大模型对照消融与独立 GT 评测尚未运行，`SC-001`～`SC-006` 保持 `[provisional]`，见 [validation.md](./validation.md)）。
 
 **Tests**: 遵循本仓 SDD 契约与宪法 I–XII 门禁，每个用户故事与原语/Rail 实现任务均先编写契约/反例测试（先红后绿）。所有效果指标（`SC-001`～`SC-005`）在 `042` 外部锚点与 `043` 独立人工 GT 出数前保持 `[provisional]`。
 

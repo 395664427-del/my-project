@@ -11,6 +11,7 @@ no-progress rounds), it releases termination so ``StopPolicy`` can honestly repo
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Callable, Mapping
 
 from . import RailTraceEmitter
@@ -47,7 +48,7 @@ class TaskCompletionRail(_BaseAgentRail):
         self.interception_count = 0
         self.last_directive: dict[str, Any] | None = None
 
-    def evaluate_completion_gate(self) -> dict[str, Any]:
+    def evaluate_completion_gate(self, *, emit_trace: bool = False) -> dict[str, Any]:
         ws = self._working_set_provider()
         rev = int(getattr(ws, "revision", 0) or 0)
         budget_ok = True if self._budget_remaining_fn is None else bool(self._budget_remaining_fn())
@@ -103,8 +104,6 @@ class TaskCompletionRail(_BaseAgentRail):
             and not no_progress
             and self.interception_count < self.max_steering_interceptions
         )
-        if should_block:
-            self.interception_count += 1
 
         directive = {
             "blocked_stop": should_block,
@@ -113,8 +112,13 @@ class TaskCompletionRail(_BaseAgentRail):
             "next_remediation_hints": remediation_hints,
         }
         self.last_directive = directive
+        self._last_eval_meta = {
+            "working_set_revision": rev,
+            "budget_ok": budget_ok,
+            "no_progress": no_progress,
+        }
 
-        if self.trace_emitter is not None:
+        if emit_trace and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="task_completion_rail",
                 hook_event="AFTER_MODEL_CALL",
@@ -144,14 +148,68 @@ class TaskCompletionRail(_BaseAgentRail):
             "请先调用相应取证或状态更新工具补齐缺口后再结束回答。"
         )
 
+    async def before_invoke(self, ctx: Any) -> None:
+        if hasattr(ctx, "bind_steering_queue") and getattr(ctx, "steering_queue", None) is None:
+            ctx.bind_steering_queue(asyncio.Queue())
+
     async def after_model_call(self, ctx: Any) -> None:
-        ai_msg = getattr(ctx, "ai_message", None) or getattr(ctx, "response", None)
+        inputs = getattr(ctx, "inputs", None)
+        ai_msg = (
+            getattr(ctx, "ai_message", None)
+            or (getattr(inputs, "response", None) if inputs is not None else None)
+            or getattr(ctx, "response", None)
+        )
         tool_calls = getattr(ai_msg, "tool_calls", None) if ai_msg is not None else None
         if tool_calls:
             return
-        directive = self.evaluate_completion_gate()
-        if directive["blocked_stop"] and hasattr(ctx, "push_steering"):
-            ctx.push_steering(self.format_steering_message(directive))
+        directive = self.evaluate_completion_gate(emit_trace=False)
+        meta = getattr(self, "_last_eval_meta", {}) or {}
+        rev = int(meta.get("working_set_revision") or 0)
+        budget_ok = bool(meta.get("budget_ok", True))
+        no_progress = bool(meta.get("no_progress", False))
+        blocking = list(directive.get("blocking_reasons") or ())
+        if directive["blocked_stop"]:
+            push = getattr(ctx, "push_steering", None)
+            if callable(push):
+                if hasattr(ctx, "bind_steering_queue") and getattr(ctx, "steering_queue", None) is None:
+                    ctx.bind_steering_queue(asyncio.Queue())
+                push(self.format_steering_message(directive))
+                queued = (
+                    True
+                    if not hasattr(ctx, "has_pending_steering")
+                    else bool(ctx.has_pending_steering())
+                )
+                if queued:
+                    self.interception_count += 1
+                    if self.trace_emitter is not None:
+                        self.trace_emitter.emit(
+                            rail_id="task_completion_rail",
+                            hook_event="AFTER_MODEL_CALL",
+                            working_set_revision=rev,
+                            action_taken="push_steering_reopen",
+                            reason={
+                                "code": blocking[0]["code"] if blocking else "incomplete",
+                                "blocked_stop": True,
+                                "budget_ok": budget_ok,
+                                "no_progress": no_progress,
+                                "interception_count": self.interception_count,
+                            },
+                        )
+        else:
+            if self.trace_emitter is not None:
+                self.trace_emitter.emit(
+                    rail_id="task_completion_rail",
+                    hook_event="AFTER_MODEL_CALL",
+                    working_set_revision=rev,
+                    action_taken="allow_stop",
+                    reason={
+                        "code": blocking[0]["code"] if blocking else "stop_allowed",
+                        "blocked_stop": False,
+                        "budget_ok": budget_ok,
+                        "no_progress": no_progress,
+                        "interception_count": self.interception_count,
+                    },
+                )
 
 
 __all__ = ["TaskCompletionRail"]
