@@ -242,3 +242,79 @@ def test_projection_carries_products_but_not_steps() -> None:
     assert proj.raw["inherited_from"] == prev.investigation_id
     assert proj.raw["steps"] == []            # 不带推理链
     assert proj.investigation_id != prev.investigation_id
+
+
+def test_t178_shadow_mode_executes_without_capability_gap_and_records_comparison(monkeypatch) -> None:
+    """T178：shadow 模式不得因缺 offline_replay/session_delegate 永久抛 LegacyLoopCapabilityGap，
+    且必须生成 applied=False 的真实对照记录。
+    """
+    from panoptes.agent.loop import service as loop_service
+    from panoptes.agent.session import service as session_service
+
+    monkeypatch.setattr("panoptes.platform.repo.get_video", lambda *a, **k: _video())
+    monkeypatch.setattr(
+        "panoptes.platform.modelconfig.resolve",
+        lambda *a, **k: SimpleNamespace(configured=True, fast_model="m1", source="test"),
+    )
+    monkeypatch.setattr("panoptes.agent.loop.store.load_latest", lambda *a, **k: None)
+
+    replay_calls: list[dict] = []
+
+    def _fake_replay(**kwargs):
+        replay_calls.append(kwargs)
+        st = _state().evolve(
+            observations=[{"op": "focus", "span": {"t_start": 1.0, "t_end": 2.0}, "frames": {"count": 4}}],
+        )
+        res = loop_service.RunResult(state=st, views=[], plan={"mode": "direct"})
+        res.answer = {
+            "claims": [{"statement_zh": "第 1 秒可见目标。", "statement_en": "Target visible at 1s.", "status": "confirmed", "in_body": True}],
+            "gaps": [],
+            "budget_summary": {"used": {"tokens": 42}},
+        }
+        return res
+
+    monkeypatch.setattr(loop_service, "_replay_once", _fake_replay, raising=False)
+    trace: dict = {}
+    shadow_reply = agent_api._investigation_reply(
+        None, PlatformSettings(), None, p=_p(), video_id="v1", text="第 1 秒有什么",
+        lang="zh", conversation_id="c1", mode="shadow", trace=trace,
+    )
+    assert shadow_reply is not None
+    assert shadow_reply.ok is True
+    assert len(replay_calls) == 1
+    assert trace["reason_code"] == "ok"
+
+    primary_reply = SimpleNamespace(
+        ok=True, text="第 1 秒可见目标。", engine="openjiuwen.ReActAgent",
+        tool_trace=[{"tool": "inspect_video_window", "ok": True}],
+    )
+    cmp = session_service.build_shadow_comparison(
+        primary=primary_reply, shadow=shadow_reply, trace=trace,
+    )
+    assert cmp["applied"] is False
+    assert cmp["status"] == "compared"
+    assert cmp["reason_code"] == "ok"
+    assert cmp["primary_ok"] is True and cmp["shadow_ok"] is True
+    assert cmp["text_match"] is True
+    assert cmp["tool_count_delta"] == 0
+
+
+def test_t178_shadow_failure_records_honest_reason_in_comparison(monkeypatch) -> None:
+    from panoptes.agent.session import service as session_service
+
+    monkeypatch.setattr("panoptes.platform.repo.get_video", lambda *a, **k: None)
+    trace: dict = {}
+    shadow_reply = agent_api._investigation_reply(
+        None, PlatformSettings(), None, p=_p(), video_id="v1", text="第 1 秒有什么",
+        lang="zh", conversation_id="c1", mode="shadow", trace=trace,
+    )
+    assert shadow_reply is None
+    primary_reply = SimpleNamespace(ok=True, text="主路回答", engine="openjiuwen.ReActAgent", tool_trace=[])
+    cmp = session_service.build_shadow_comparison(
+        primary=primary_reply, shadow=shadow_reply, trace=trace,
+    )
+    assert cmp["applied"] is False
+    assert cmp["status"] == "shadow_failed"
+    assert cmp["reason_code"] == "media_missing"
+    assert cmp["shadow_ok"] is False
+

@@ -285,6 +285,8 @@ def _record_model_call(
     call_count: int | None = None,
 ) -> Any:
     """Charge the actual provider result, including failures and unknown usage."""
+    if capability_id == "probe_scene" and result is None and call_count is None:
+        return result
     attempts = call_count
     if attempts is None:
         attempts = _reported_count(_result_value(result, "attempts"), zero_unknown=True)
@@ -368,7 +370,14 @@ _NON_MEDIA_ZERO_TOKEN_TOOLS = frozenset({
 
 _ZERO_FRAMES_ERROR_CODES = frozenset({
     "detector_unavailable",
+    "referring_expression_unavailable",
+    "reid_provider_unavailable",
+    "mask_provider_unavailable",
+    "target_pair_required",
+    "target_pair_not_found",
+    "target_pair_not_co_visible",
     "tool_unavailable",
+    "scene_unavailable",
     "roi_required",
     "no_frames",
     "no_pairs",
@@ -2185,6 +2194,158 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 scope, "measure_gap_window", t0, payload, ok=not failure_code,
                 summary=(f"min gap {best['gap_px']}px @{best['t']}s" if best
                          else f"target pair measurement invalid: {failure_code}"),
+            )
+
+        @_tag
+        @tool(name="refer_window", description=TOOL_SPECS["refer_window"])
+        def refer_window(query: str = "", start_s: float = 0, end_s: float = 0,
+                         video_id: str = "") -> str:
+            t0 = time.time()
+            zh = scope.lang != "en"
+            from .session.invocation import observation_envelope
+            from .tools import refer as refer_tool
+
+            frames = _sample_video_frames(start_s, end_s, count=6)
+            if not frames:
+                return _record(scope, "refer_window", t0, {
+                    "available": False,
+                    "error": "no_frames",
+                    "reason_code": "no_frames",
+                    "hint": ("这个窗口没有解出帧。" if zh else "No frames decoded for this window."),
+                }, ok=False)
+            scope.pending_decoded_frames = len(frames)
+            res = refer_tool.refer_window(
+                frames,
+                query=query,
+                source_id=str(eyes_video.get("id") or ""),
+                start_s=float(frames[0][0]),
+                end_s=float(frames[-1][0]),
+            )
+            obs = refer_tool.project_referring_observation(
+                res,
+                investigation_id=_coverage_cube(scope).investigation_id,
+                tenant_id=scope.tenant_id,
+                user_id=scope.user_id,
+                source_id=str(eyes_video.get("id") or ""),
+            )
+            res["session_observations"] = [observation_envelope(obs)]
+            res["working_set"] = _note_tool_coverage(
+                scope, eyes_video, tool="refer_window",
+                start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
+                frames=len(frames), observation=obs,
+                error="" if res.get("available") else str(res.get("error") or "referring_expression_unavailable"),
+            )
+            return _record(
+                scope, "refer_window", t0, res, ok=bool(res.get("available")),
+                summary=(f"refer '{query}': {res.get('detection_count')} candidates"
+                         if res.get("available") else f"refer unavailable ({res.get('error')})"),
+            )
+
+        @_tag
+        @tool(name="reid_compare", description=TOOL_SPECS["reid_compare"])
+        def reid_compare(subject_track_id: str = "", object_track_id: str = "",
+                         start_s: float = 0, end_s: float = 0, video_id: str = "") -> str:
+            t0 = time.time()
+            from .session.invocation import observation_envelope
+            from .tools import reid as reid_tool
+
+            vid = str(eyes_video.get("id") or "")
+            res = reid_tool.reid_compare(
+                None,
+                None,
+                subject_track_id=subject_track_id,
+                object_track_id=object_track_id,
+                subject_source_id=vid,
+                object_source_id=vid,
+                subject_window={"t_start": float(start_s), "t_end": max(float(end_s), float(start_s) + 0.5)},
+                object_window={"t_start": float(start_s), "t_end": max(float(end_s), float(start_s) + 0.5)},
+            )
+            obs, rel = reid_tool.project_reid_evidence(
+                res,
+                investigation_id=_coverage_cube(scope).investigation_id,
+                tenant_id=scope.tenant_id,
+                user_id=scope.user_id,
+                source_id=vid,
+                t_start=float(start_s),
+                t_end=max(float(end_s), float(start_s) + 0.5),
+            )
+            res["session_observations"] = [observation_envelope(obs)]
+            if rel is not None:
+                res["relations"] = [rel.model_dump(mode="json")]
+            return _record(
+                scope, "reid_compare", t0, res, ok=bool(res.get("available")),
+                summary=(f"reid {subject_track_id}~{object_track_id}: {res.get('cosine_similarity')}"
+                         if res.get("available") else f"reid unavailable ({res.get('error')})"),
+            )
+
+        @_tag
+        @tool(name="interact_attribute", description=TOOL_SPECS["interact_attribute"])
+        def interact_attribute(subject_track_id: str = "", object_track_id: str = "",
+                               predicate: str = "contact", start_s: float = 0,
+                               end_s: float = 0, video_id: str = "") -> str:
+            t0 = time.time()
+            from .session.invocation import observation_envelope
+            from .tools import interaction as interaction_tool
+
+            vid = str(eyes_video.get("id") or "")
+            tracked = scope.visual_track_results.get(vid) or {}
+            tracks = list(tracked.get("tracks") or ())
+            res = interaction_tool.interact_attribute(
+                tracks,
+                subject_track_id=subject_track_id,
+                object_track_id=object_track_id,
+                predicate=predicate,
+                window={"t_start": float(start_s), "t_end": max(float(end_s), float(start_s) + 0.5)},
+            )
+            obs, mea, rel = interaction_tool.project_interaction_evidence(
+                res,
+                investigation_id=_coverage_cube(scope).investigation_id,
+                tenant_id=scope.tenant_id,
+                user_id=scope.user_id,
+                source_id=vid,
+                question_id=scope.coverage_question_id or "q_turn_1",
+            )
+            res["session_observations"] = [observation_envelope(obs)]
+            res["measurement"] = mea.model_dump(mode="json")
+            res["measurements"] = [res["measurement"]]
+            if rel is not None:
+                res["relations"] = [rel.model_dump(mode="json")]
+            return _record(
+                scope, "interact_attribute", t0, res, ok=bool(res.get("available")),
+                summary=(f"interact {predicate} gap={res.get('gap_px')}px"
+                         if res.get("available") else f"interact invalid ({res.get('reason_code')})"),
+            )
+
+        @_tag
+        @tool(name="segment_mask", description=TOOL_SPECS["segment_mask"])
+        def segment_mask(t_s: float = 0, prompts: list = None, video_id: str = "") -> str:
+            t0 = time.time()
+            from .session.invocation import observation_envelope
+            from .tools import mask as mask_tool
+
+            frames = _sample_video_frames(float(t_s), float(t_s) + 0.25, count=2)
+            frame = frames[0][1] if frames else None
+            scope.pending_decoded_frames = len(frames) if frames else 0
+            res = mask_tool.segment_mask(
+                frame,
+                timestamp_s=float(t_s),
+                prompts=list(prompts or ()),
+            )
+            obs, mea = mask_tool.project_mask_evidence(
+                res,
+                investigation_id=_coverage_cube(scope).investigation_id,
+                tenant_id=scope.tenant_id,
+                user_id=scope.user_id,
+                source_id=str(eyes_video.get("id") or ""),
+                question_id=scope.coverage_question_id or "q_turn_1",
+            )
+            res["session_observations"] = [observation_envelope(obs)]
+            res["measurement"] = mea.model_dump(mode="json")
+            res["measurements"] = [res["measurement"]]
+            return _record(
+                scope, "segment_mask", t0, res, ok=bool(res.get("available")),
+                summary=(f"mask gap={res.get('min_contour_gap_px')}px"
+                         if res.get("available") else f"mask unavailable ({res.get('error')})"),
             )
 
         @_tag

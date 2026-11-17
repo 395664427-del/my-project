@@ -17,7 +17,7 @@ import copy
 import hashlib
 import json
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -228,6 +228,7 @@ class SessionRuntimeResult:
     stop_kwargs: Mapping[str, Any] = field(default_factory=dict)
     evidence_graph: EvidenceGraph | None = None
     progress_assessments: tuple[ProgressAssessment, ...] = ()
+    updates: Mapping[str, Any] = field(default_factory=dict)
 
 
 class ToolObservationHook:
@@ -779,6 +780,7 @@ class SessionRuntimeAdapter:
         self._stop_kwargs: dict[str, Any] = {}
         self._evidence_graph: EvidenceGraph | None = None
         self._stop_proposals: dict[str, tuple[str, StopDecision]] = {}
+        self._runtime_updates: dict[str, Any] = {}
 
     @property
     def working_set(self) -> WorkingSet:
@@ -1401,6 +1403,7 @@ class SessionRuntimeAdapter:
                 lang=lang,
                 prompt_version=prompt_version,
                 conversation_id=conversation_id,
+                built_from_turn=built_from_turn,
             )
         return SessionRuntimeResult(
             harness=result,
@@ -1413,6 +1416,7 @@ class SessionRuntimeAdapter:
             stop_kwargs=self.stop_kwargs,
             evidence_graph=self.evidence_graph,
             progress_assessments=self.progress_assessments,
+            updates=copy.deepcopy(self._runtime_updates),
         )
 
     def _build_evidence_graph(self, harness_result: Any) -> EvidenceGraph | None:
@@ -1490,6 +1494,7 @@ class SessionRuntimeAdapter:
         lang: str,
         prompt_version: str,
         conversation_id: str,
+        built_from_turn: bool = False,
     ) -> EvidenceGraph | None:
         """T172: wire four-layer content/formal/reasoning/independence review into the turn."""
         if graph is None or not graph.claims:
@@ -1567,7 +1572,63 @@ class SessionRuntimeAdapter:
         )
         for entry in verifier_judge.cost_entries(judge):
             self._review_cost_entries.append(entry)
+        if built_from_turn and _results:
+            self._satisfy_questions_from_review(_results)
         return reviewed
+
+    def _satisfy_questions_from_review(self, adjudications: Sequence[Any]) -> None:
+        """Close open investigating subquestions when four-layer review promotes a body Claim."""
+        from .contracts import LocalizedText as SessionText, Reason as SessionReason
+
+        qg = self.working_set.question_graph
+        if qg is None:
+            return
+        changed = False
+        for adj in adjudications:
+            revised = getattr(adj, "revised_claim", None)
+            if revised is None or not getattr(adj, "body_eligible", False) or getattr(adj, "reopens", ()):
+                continue
+            by_id = {node.question_id: node for node in qg.questions}
+            for qid in getattr(revised, "question_ids", ()) or ():
+                node = by_id.get(qid)
+                if node is None or node.status != "investigating" or "satisfied" not in node.allowed_terminal_states:
+                    continue
+                ev_ids = tuple(str(eid) for eid in (getattr(revised, "evidence_ids", ()) or ()) if str(eid))
+                reason = SessionReason(
+                    code="verified_body_claim_satisfied",
+                    text=SessionText(
+                        zh="四层独立内容复核已通过，子问题满足验收判据。",
+                        en="Four-layer independent content review passed; the subquestion satisfies acceptance criteria.",
+                    ),
+                    evidence_ids=ev_ids,
+                )
+                try:
+                    qg = qg.transition(
+                        qid,
+                        "satisfied",
+                        reason=reason,
+                        evidence_ids=ev_ids,
+                        as_of=getattr(revised, "as_of", None),
+                    )
+                    changed = True
+                except Exception:  # noqa: BLE001
+                    continue
+        if changed:
+            if not qg.required_open_question_ids and qg.status == "open":
+                try:
+                    qg = qg.close(as_of=qg.as_of)
+                except Exception:  # noqa: BLE001
+                    pass
+            self._runtime_updates["question_graph"] = qg
+            if self.observations.writer is None:
+                self.observations.working_set = self.working_set.model_copy(
+                    update={"question_graph": qg},
+                )
+
+    def _effective_working_set(self) -> WorkingSet:
+        if not self._runtime_updates:
+            return self.working_set
+        return self.working_set.model_copy(update=dict(self._runtime_updates))
 
     def propose_stop(
         self,
@@ -1590,7 +1651,7 @@ class SessionRuntimeAdapter:
         if "no_progress" not in normalized and self._progress_assessments:
             normalized["no_progress"] = self._progress_assessments[-1].no_progress
         decision = self.stop_policy.evaluate_working_set(
-            self.working_set,
+            self._effective_working_set(),
             evidence_graph=evidence_graph,
             coverage_cube=coverage_cube,
             stop_reason=stop_reason,

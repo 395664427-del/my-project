@@ -301,14 +301,21 @@ def render_prompt(context: Mapping[str, Any], *, lang: str = "zh") -> str:
             if isinstance(content, Mapping):
                 summary = ",".join(sorted(str(k) for k in content.keys() if k != "frames"))
             lines.append(f"- {eid} t={list(stamps or [])[:8]} keys=[{summary}]")
+        aspect_names = [
+            str(item.get("aspect"))
+            for item in (context.get("aspects") or [])
+            if isinstance(item, Mapping) and item.get("aspect")
+        ] or ["occurrence"]
+        aspect_template = ",".join(
+            f'"{name}":{{"content":"supported|unsupported|undecidable","reasoning":"supported|unsupported|undecidable"}}'
+            for name in aspect_names
+        )
         lines.append(
-            '请简短核对后严格只输出 JSON（不要逐帧穷举复述，禁止编造或附带推理链）：'
-            '{"aspects":{"<aspect>":{"content":"supported|unsupported|undecidable",'
-            '"reasoning":"supported|unsupported|undecidable"}},"reason":{"zh":"...","en":"..."}}'
+            f'请简短核对后严格只输出 JSON（不要逐帧穷举复述，禁止编造或附带推理链）：'
+            f'{{"aspects":{{{aspect_template}}},"reason":{{"zh":"...","en":"..."}}}}'
             if zh else
-            'Keep internal reasoning brief and output JSON only (no fabricated evidence or CoT): '
-            '{"aspects":{"<aspect>":{"content":"supported|unsupported|undecidable",'
-            '"reasoning":"supported|unsupported|undecidable"}},"reason":{"zh":"...","en":"..."}}'
+            f'Keep internal reasoning brief and output JSON only (no fabricated evidence or CoT): '
+            f'{{"aspects":{{{aspect_template}}},"reason":{{"zh":"...","en":"..."}}}}'
         )
         return "\n".join(line for line in lines if line.strip())
     criterion = context.get("criteria") or {}

@@ -1363,6 +1363,7 @@ class InvestigationSession:
             # updates so later domain writes cannot reuse a stale adapter decision.
             return SessionTurnResult(
                 working_set=working_set,
+                updates=getattr(raw, "updates", None),
                 evidence_graph=getattr(raw, "evidence_graph", None),
                 stop_kwargs=getattr(raw, "stop_kwargs", {}) or {},
                 harness=getattr(raw, "harness", None),
@@ -2103,6 +2104,41 @@ class InvestigationSession:
         return self._result(investigation_id)
 
 
+def build_shadow_comparison(
+    *,
+    primary: Any,
+    shadow: Any,
+    trace: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """T178: build a side-effect-free shadow comparison record (applied=False)."""
+    trace_map = dict(trace or {})
+    primary_ok = bool(getattr(primary, "ok", False))
+    shadow_ok = bool(shadow is not None and getattr(shadow, "ok", False))
+    primary_text = str(getattr(primary, "text", "") or "").strip()
+    shadow_text = str(getattr(shadow, "text", "") or "").strip() if shadow is not None else ""
+    primary_tools = list(getattr(primary, "tool_trace", None) or ())
+    shadow_tools = list(getattr(shadow, "tool_trace", None) or ()) if shadow is not None else []
+    reason_code = str(
+        trace_map.get("reason_code")
+        or (getattr(shadow, "reason", "") if shadow is not None else "")
+        or ("ok" if shadow_ok else "shadow_unavailable")
+    )
+    return {
+        "applied": False,
+        "status": "compared" if shadow_ok else "shadow_failed",
+        "reason_code": reason_code,
+        "primary_ok": primary_ok,
+        "shadow_ok": shadow_ok,
+        "primary_engine": str(getattr(primary, "engine", "") or ""),
+        "shadow_engine": str(getattr(shadow, "engine", "") or "") if shadow is not None else None,
+        "text_match": bool(shadow_ok and primary_text == shadow_text),
+        "primary_tool_count": len(primary_tools),
+        "shadow_tool_count": len(shadow_tools),
+        "tool_count_delta": len(shadow_tools) - len(primary_tools),
+        "inheritance": copy.deepcopy(trace_map.get("inheritance")),
+    }
+
+
 InvestigationSessionService = InvestigationSession
 
 __all__ = [
@@ -2113,4 +2149,5 @@ __all__ = [
     "SessionTurnResult",
     "SourceRef",
     "TurnRunner",
+    "build_shadow_comparison",
 ]

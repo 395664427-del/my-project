@@ -380,6 +380,77 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         tier="L1",
         idempotent=True,
     ),
+    "refer_window": ToolSpec(
+        name="refer_window",
+        description=(
+            "Ground an open-vocabulary natural-language referring expression (e.g. 'black backpack "
+            "near pillar', 'person in yellow vest') inside ONE time window of the attached video. "
+            "Returns candidate boxes, tracklets and confidence scores. Args: query, start_s, end_s, "
+            "video_id (optional)."
+        ),
+        boundary=(
+            "Open referring grounding only; candidate boxes and tracklets are NOT confirmed unique "
+            "entities (identity_claim_prohibited=True). When the open referring provider is not "
+            "configured, returns referring_expression_unavailable and never silently guesses a "
+            "closed COCO class. Read-only, current user's video only."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P2",
+        tier="L1",
+        idempotent=True,
+    ),
+    "reid_compare": ToolSpec(
+        name="reid_compare",
+        description=(
+            "Compare appearance embeddings of two tracklets across time windows or cameras and "
+            "return cosine similarity plus spatio-temporal compatibility. Args: subject_track_id, "
+            "object_track_id, start_s, end_s, video_id (optional)."
+        ),
+        boundary=(
+            "Appearance similarity candidate only (relation_type='appearance_candidate', "
+            "identity_claim_prohibited=True). Visual similarity NEVER confirms that two tracklets "
+            "are the same person/vehicle; never present it as a confirmed identity."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P3",
+        tier="L1",
+        idempotent=True,
+    ),
+    "interact_attribute": ToolSpec(
+        name="interact_attribute",
+        description=(
+            "Evaluate fine-grained interaction or attribute (contact, holding, handover, state, "
+            "motion) between an explicit (subject_track_id, object_track_id) pair in a time window. "
+            "Returns bbox IoU, min pixel gap, optional mask gap and physical_contact_confirmed."
+        ),
+        boundary=(
+            "Requires two distinct explicit tracklet IDs; missing or identical track IDs return "
+            "validity='invalid' (target_pair_required). 2D bounding-box overlap (bbox_iou > 0) "
+            "NEVER confirms physical contact by itself; physical_contact_confirmed requires both "
+            "zero mask contour gap and directional impulse."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P4",
+        tier="L4",
+        idempotent=True,
+    ),
+    "segment_mask": ToolSpec(
+        name="segment_mask",
+        description=(
+            "Run promptable pixel mask segmentation on explicit ROI boxes or tracklet prompts at a "
+            "timestamp and compute minimum contour-to-contour distance in pixels (min_contour_gap_px). "
+            "Args: t_s, prompts, video_id (optional)."
+        ),
+        boundary=(
+            "Prompted segmentation only; requires explicit ROI/tracklet prompts. Pixel contour gap "
+            "is uncalibrated; when the mask provider is unavailable, returns mask_provider_unavailable "
+            "and never substitutes 2D bounding-box IoU as contour contact."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P4",
+        tier="L4",
+        idempotent=True,
+    ),
     "read_frame_text": ToolSpec(
         name="read_frame_text",
         description=(
@@ -766,6 +837,10 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "detect_window",
         "count_instances",
         "measure_gap_window",
+        "refer_window",
+        "reid_compare",
+        "interact_attribute",
+        "segment_mask",
         "read_frame_text",
         "update_question_graph",
         "update_hypotheses",

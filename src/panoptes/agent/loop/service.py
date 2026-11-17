@@ -1122,6 +1122,13 @@ def estimate(*, settings: Any, video: dict[str, Any], preset: str = "standard") 
     }
 
 
+def run_shadow_once(**kwargs: Any) -> Any:
+    """T178: explicit shadow/replay helper for migration comparison (applied=False)."""
+    if kwargs.get("session_delegate") is not None:
+        return run_once(**kwargs)
+    return run_once(**kwargs, offline_replay=True)
+
+
 __all__ = [
     "LegacyLoopCapabilityGap",
     "RunResult",
@@ -1129,4 +1136,5 @@ __all__ = [
     "estimate",
     "legacy_loop_capability_gap",
     "run_once",
+    "run_shadow_once",
 ]

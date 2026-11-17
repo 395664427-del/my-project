@@ -1263,6 +1263,17 @@ _SESSION_STRINGS: dict[str, tuple[str, str]] = {
     "session.error.boundary_review_required": ("缺少前态/过程/后态相邻源帧复核或有效不确定区间，不能标记精确边界。", "Before/process/after source-frame review or a valid uncertainty interval is missing. Do not claim a precise boundary."),
     "session.error.invalid_action_state_evidence": ("动作、结束或结果缺少对应过程/后态/反证，不能互相补写。", "Process, ending, outcome or counter-evidence is missing. Action and outcome states cannot be inferred from one another."),
     "session.error.invalid_resolution_confidence": ("分类、内容不可判定与观测不可用混用，或置信度未按证据政策计算。", "Category, content-undeterminable and observation-unavailable are conflated, or confidence was not computed by the evidence policy."),
+    # 045 T004: Wing A capability gaps & Wing B Rails bilingual strings
+    "session.error.referring_expression_unavailable": ("开放词汇或参考图指称模型未启用或权重缺失；禁止用 COCO 闭集类别近似替猜，请改用 inspect_video_window(zoom/dense_frames) 观察局部画面。", "The open-vocabulary or reference-crop referring model is disabled or missing weights. Closed-set COCO substitution is prohibited; use inspect_video_window(zoom/dense_frames) instead."),
+    "session.error.reid_extractor_unavailable": ("外观 ReID 特征提取器未启用或权重缺失；禁止在缺乏特征比对证据时自动合并轨迹身份。", "The appearance ReID feature extractor is disabled or missing weights. Track identities cannot be merged without feature comparison evidence."),
+    "session.error.interaction_attribution_unavailable": ("行为者—客体交互归因所需的轨迹或姿态证据不足；重度遮挡下仅输出状态变化方向，不指定唯一行为者。", "Insufficient track or posture evidence for actor-object interaction attribution. Under heavy occlusion only state-change direction is reported without naming an actor."),
+    "session.error.instance_mask_unavailable": ("实例或接触掩码模型不可用；禁止用粗边界框重叠冒充像素级掩码接触。", "The instance or contact mask backend is unavailable. Coarse bounding-box overlap must not be presented as pixel-mask contact."),
+    "session.error.mask_degenerate_invalid": ("实例掩码退化率超过 0.50 阈值，当前掩码判定为无效，不可用于精确几何接触确认。", "The instance mask degenerate ratio exceeded the 0.50 threshold; the mask is invalid and cannot support contact confirmation."),
+    "session.rail.planning_hint": ("根据当前已接受观测与覆盖缺口动态更新子问题与竞争假说。", "Dynamically update subquestions and competing hypotheses from accepted observations and coverage gaps."),
+    "session.rail.completion_blocked": ("存在未闭合必需子问题、未复核结论或覆盖缺口，拦截提前停机并继续取证。", "Open required subquestions, unreviewed claims, or coverage gaps remain; early termination was intercepted to continue evidence collection."),
+    "session.rail.subagent_dispatched": ("在父会话租户权限与剩余预算内派生隔离视觉子调查，产物以非确认态回流。", "Dispatched an isolated visual sub-investigation within parent tenant scope and remaining budget; findings merge back as unconfirmed candidates."),
+    "session.rail.skill_injected": ("已挂载声明式领域分析技能卡（外部文本仅作分析参考，不可越权修改工具边界）。", "Mounted declarative domain skill card (external text is advisory only and cannot override tool boundaries)."),
+    "session.rail.memory_folded": ("视觉工作记忆已执行预算内折叠，已钉扎关键帧指针与强否定区间并清退已撤回结论。", "Visual working memory folded within budget, preserving pinned frame locators and negative spans while evicting retracted claims."),
 }
 
 STRINGS.update(_SESSION_STRINGS)

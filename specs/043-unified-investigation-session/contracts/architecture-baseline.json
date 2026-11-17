@@ -754,7 +754,7 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "b5410ddbf3ea56f462cd86c0f40add4e87fe21bca6feb2fcb2fc6af56ee49a29",
+      "_make_tools": "9de238812fc131bec736ba02ccb587ca9b11fcc65e7a02960715d0f3530b5c99",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "92634677727058daafb16af677e2abf5e91d6060469ba9adf6545cc31a155b1f",
-      "HarnessRuntime.run": "14564a150f8d5360fd95183c1db2c402ec56672d67c1c0efbb190a776a154ac0"
+      "HarnessRuntime._build_agent": "8c3463be053e0297e23ecdad6a10497337fbd469fb41baa13dd82534d2b139d1",
+      "HarnessRuntime.run": "989e1a31d8871ffabaee905ba30489021669bbe963f45ed655f2a44385643167"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -924,13 +924,13 @@
     "src/panoptes/platform/agent_api.py": {
       "_attach_dispatch_shadow": "cb96845d46b08ed20a101561ad0bd796a75fff7ca5e9998175ad9f56dbbf5b60",
       "_finish_chat_investigation": "e2ac32390d6c019e1dd61b5a7a928d41dd3629e3870828ff2e3f2051bb681a0f",
-      "_investigation_reply": "d207bc6f17c6fcbba5779f55811d4eb2fdf9f71a1bc6a0d4564ab58f904fa43e",
+      "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "2ecc104fe10e7d1106d860a73e91e0fcad7209eca36ba13f87bdc4674da07a3a"
+      "mount_agent_api": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34"
     }
   },
-  "combined_fingerprint": "5072a95fa4cabbcf558553255d3a3ed44c8ad729ff9c4a31fa60a6928cc26c52",
+  "combined_fingerprint": "b5879842f729fa796cf79717809232201eacbdd49dc4a614ac66df747743de74",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T175: 7/8 critical capabilities are wired; EntityRegistry (T186) + 5 pre-existing offline helper modules stay explicitly inventoried for ratchet no-growth while --wiring-only remains strictly failing until 0 gaps.",
@@ -980,7 +980,7 @@
         },
         "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
           "before": "2ce239f2c873c8415efb031c3478e5ac88151125ee30b90bec55b5034504cb51",
-          "after": "92634677727058daafb16af677e2abf5e91d6060469ba9adf6545cc31a155b1f"
+          "after": "8c3463be053e0297e23ecdad6a10497337fbd469fb41baa13dd82534d2b139d1"
         }
       },
       "evidence": [
@@ -1383,7 +1383,7 @@
       "changes": {
         "src/panoptes/agent/agent_runtime.py:_make_tools": {
           "before": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6",
-          "after": "b5410ddbf3ea56f462cd86c0f40add4e87fe21bca6feb2fcb2fc6af56ee49a29"
+          "after": "9de238812fc131bec736ba02ccb587ca9b11fcc65e7a02960715d0f3530b5c99"
         },
         "src/panoptes/agent/core.py:handle_turn": {
           "before": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9",
@@ -1391,7 +1391,7 @@
         },
         "src/panoptes/platform/agent_api.py:mount_agent_api": {
           "before": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79",
-          "after": "2ecc104fe10e7d1106d860a73e91e0fcad7209eca36ba13f87bdc4674da07a3a"
+          "after": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34"
         }
       },
       "evidence": [

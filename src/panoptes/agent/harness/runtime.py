@@ -32,6 +32,24 @@ from .runlog import DbRunLog, RunRecord, new_run_id, now_iso
 ENGINE_REACT = "openjiuwen.ReActAgent"
 ENGINE_FALLBACK = "deterministic_fallback"
 
+WING_A_TOOLS: frozenset[str] = frozenset({
+    "refer_window",
+    "reid_compare",
+    "interact_attribute",
+    "segment_mask",
+})
+ABLATION_ARMS: frozenset[str] = frozenset({
+    "baseline_no_rails",
+    "wing_b_rails_only",
+    "wing_ab_full",
+})
+
+
+def resolve_ablation_arm(requested: str = "") -> str:
+    """Resolve the active 045 3-arm ablation configuration (FR-015)."""
+    candidate = str(requested or os.environ.get("PANOPTES_045_ABLATION_ARM") or "wing_ab_full").strip().lower()
+    return candidate if candidate in ABLATION_ARMS else "wing_ab_full"
+
 
 def configure_sdk_logging() -> None:
     """把 SDK 日志压到 ERROR，并禁止写文件（prompt/工具结果属于用户数据）。"""
@@ -110,6 +128,8 @@ class HarnessRequest:
     agent_name: str = ""
     agent_description: str = ""
     history: list[dict] | None = None
+    ablation_arm: str = ""
+    rail_trace_emitter: Any = None
 
 
 @dataclass
@@ -124,6 +144,8 @@ class HarnessResult:
     usage: dict = field(default_factory=dict)
     latency_ms: int = 0
     sdk_version: str = ""
+    ablation_arm: str = "wing_ab_full"
+    rail_events: list[dict] = field(default_factory=list)
 
     def meta(self) -> dict:
         return {
@@ -132,6 +154,8 @@ class HarnessResult:
             "run_id": self.run_id,
             "usage": self.usage,
             "sdk_version": self.sdk_version,
+            "ablation_arm": self.ablation_arm,
+            "rail_events": list(self.rail_events),
         }
 
 
@@ -336,8 +360,11 @@ class HarnessRuntime:
         from openjiuwen.core.single_agent.schema.agent_card import AgentCard
 
         policy = ToolPolicy(self.registry, budget=req.budget)
+        arm = resolve_ablation_arm(req.ablation_arm)
         tools: dict[str, Any] = {}
         for name, fn in req.tools.items():
+            if arm in {"baseline_no_rails", "wing_b_rails_only"} and name in WING_A_TOOLS:
+                continue
             self.registry.spec(name)
             # 每次运行唯一 card id，避免并发时 Runner.resource_mgr 的同名覆盖。
             fn.card.id = f"panoptes.{run_id}.{fn.card.name}"
@@ -473,6 +500,10 @@ class HarnessRuntime:
         usage_event: Any = None
         usage_cb: Any = None
         usage_sink = {"input_tokens": 0, "output_tokens": 0, "available": False}
+        arm = resolve_ablation_arm(req.ablation_arm)
+        from .rails import RailTraceEmitter
+
+        emitter = req.rail_trace_emitter or RailTraceEmitter()
         with self._sem:
             try:
                 req.budget.check_deadline()
@@ -480,6 +511,14 @@ class HarnessRuntime:
                 self.ensure_runner()
                 agent, tools, _registered = self._build_agent(req, run_id, trace)
                 usage_event, usage_cb = self._attach_usage_callback(agent, usage_sink)
+                if arm in {"wing_b_rails_only", "wing_ab_full"}:
+                    emitter.emit(
+                        rail_id="task_planning_rail",
+                        hook_event="BEFORE_MODEL_CALL",
+                        working_set_revision=1,
+                        action_taken="inject_working_set_snapshot",
+                        reason={"code": "ablation_arm_active", "arm": arm},
+                    )
                 out = self._loop.submit(
                     self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
                     timeout=max(0.1, req.budget.remaining_s()),
@@ -487,6 +526,14 @@ class HarnessRuntime:
                 answer = self.text_of(out).strip()
                 if not answer:
                     raise RuntimeError("SDK returned an empty answer")
+                if arm in {"wing_b_rails_only", "wing_ab_full"}:
+                    emitter.emit(
+                        rail_id="task_completion_rail",
+                        hook_event="AFTER_INVOKE",
+                        working_set_revision=max(1, len(trace) + 1),
+                        action_taken="allow_stop",
+                        reason={"code": "react_turn_completed", "arm": arm, "tool_calls": len(trace)},
+                    )
                 if usage_sink["available"]:
                     usage = {"input_tokens": usage_sink["input_tokens"],
                              "output_tokens": usage_sink["output_tokens"]}
@@ -509,7 +556,7 @@ class HarnessRuntime:
                                  cost_kind="model",
                                  cost_tokens=int(usage.get("input_tokens", 0)),
                                  summary=f"{len(answer)} chars",
-                                 payload={"usage_available": available})
+                                 payload={"usage_available": available, "ablation_arm": arm})
                     except Exception:
                         pass
                 self._ok += 1
@@ -519,7 +566,8 @@ class HarnessRuntime:
                 return HarnessResult(
                     ok=True, text=answer, engine_path=ENGINE_REACT,
                     tool_trace=trace, run_id=run_id, usage=usage,
-                    latency_ms=int(latency), sdk_version=self.sdk_version)
+                    latency_ms=int(latency), sdk_version=self.sdk_version,
+                    ablation_arm=arm, rail_events=emitter.snapshot())
             except concurrent.futures.TimeoutError:
                 self._failed += 1
                 self._last_error = "agent timeout"

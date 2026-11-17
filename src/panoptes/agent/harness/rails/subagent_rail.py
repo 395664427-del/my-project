@@ -1,0 +1,198 @@
+"""045 T035: SubagentRail for tenant/budget-isolated visual sub-investigations.
+
+Delegates isolated window/source checks through ``MultiSourceCoordinator`` and
+``EvidenceGraph.merge_source_graph`` (FR-010):
+- Strictly inherits parent ``tenant_id + user_id`` and restricts ``source_ids`` to a
+  subset of parent ``authorized_source_ids`` (unauthorized sources raise ``scope_denied``
+  with 404 semantics).
+- Slices a bounded ``allocated_budget`` from the parent ``BudgetLedger`` remaining quota.
+- Merges child ``EvidenceGraph`` back via ``merge_source_graph`` so child Claims remain
+  ``suspected`` / ``body_eligible=False`` and conflicts are preserved.
+"""
+from __future__ import annotations
+
+import uuid
+from typing import Any, Callable, Mapping, Sequence
+
+from . import RailTraceEmitter
+
+try:
+    from openjiuwen.core.single_agent.rail.base import AgentRail as _BaseAgentRail
+except Exception:  # pragma: no cover - SDK-less fallback
+    class _BaseAgentRail:  # type: ignore[no-redef]
+        pass
+
+
+class SubagentScopeError(PermissionError):
+    """Raised when a subagent requests a tenant, user, or source outside parent scope."""
+
+    def __init__(self, code: str = "scope_denied", status: int = 404) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+class SubagentRail(_BaseAgentRail):
+    """Spawn bounded, tenant-isolated sub-investigations and merge unconfirmed graphs."""
+
+    def __init__(
+        self,
+        *,
+        parent_investigation_id: str,
+        parent_run_id: str,
+        tenant_id: str,
+        user_id: str,
+        authorized_source_ids: Sequence[str],
+        trace_emitter: RailTraceEmitter | None = None,
+    ) -> None:
+        super().__init__()
+        if not str(tenant_id or "").strip() or not str(user_id or "").strip():
+            raise ValueError("SubagentRail requires non-empty tenant_id and user_id")
+        self.parent_investigation_id = str(parent_investigation_id)
+        self.parent_run_id = str(parent_run_id)
+        self.tenant_id = str(tenant_id)
+        self.user_id = str(user_id)
+        self.authorized_source_ids = tuple(dict.fromkeys(str(s) for s in authorized_source_ids if str(s)))
+        if not self.authorized_source_ids:
+            raise ValueError("SubagentRail requires at least one authorized_source_id")
+        self.trace_emitter = trace_emitter
+        self.leases: list[dict[str, Any]] = []
+
+    def create_lease(
+        self,
+        *,
+        requested_source_ids: Sequence[str],
+        parent_remaining_budget: Mapping[str, Any],
+        objective_zh: str,
+        objective_en: str,
+        requested_tenant_id: str | None = None,
+        requested_user_id: str | None = None,
+        budget_fraction: float = 0.5,
+        working_set_revision: int = 1,
+    ) -> dict[str, Any]:
+        if requested_tenant_id is not None and str(requested_tenant_id) != self.tenant_id:
+            raise SubagentScopeError("scope_denied", status=404)
+        if requested_user_id is not None and str(requested_user_id) != self.user_id:
+            raise SubagentScopeError("scope_denied", status=404)
+
+        req_sources = tuple(dict.fromkeys(str(s) for s in requested_source_ids if str(s)))
+        if not req_sources or not set(req_sources).issubset(set(self.authorized_source_ids)):
+            raise SubagentScopeError("scope_denied", status=404)
+
+        frac = max(0.1, min(1.0, float(budget_fraction)))
+        max_calls = int(parent_remaining_budget.get("max_model_calls") or parent_remaining_budget.get("model_calls") or 0)
+        max_wall = float(parent_remaining_budget.get("max_wall_s") or parent_remaining_budget.get("wall_s") or 0.0)
+        if max_calls <= 0 or max_wall <= 0.0:
+            raise SubagentScopeError("subagent_budget_exhausted", status=429)
+
+        allocated = {
+            "max_model_calls": max(1, int(max_calls * frac)),
+            "max_wall_s": round(max(1.0, max_wall * frac), 3),
+            "max_input_tokens": parent_remaining_budget.get("max_input_tokens"),
+            "max_output_tokens": parent_remaining_budget.get("max_output_tokens"),
+        }
+        lease = {
+            "subagent_invocation_id": f"subinv_{uuid.uuid4().hex[:16]}",
+            "parent_investigation_id": self.parent_investigation_id,
+            "parent_run_id": self.parent_run_id,
+            "tenant_id": self.tenant_id,
+            "user_id": self.user_id,
+            "authorized_source_ids": list(req_sources),
+            "allocated_budget": allocated,
+            "objective_zh": str(objective_zh or "子调查支路"),
+            "objective_en": str(objective_en or objective_zh or "Sub-investigation branch"),
+            "merge_result": None,
+        }
+        self.leases.append(lease)
+        if self.trace_emitter is not None:
+            self.trace_emitter.emit(
+                rail_id="subagent_rail",
+                hook_event="BEFORE_TOOL_CALL",
+                working_set_revision=working_set_revision,
+                action_taken="issue_subagent_lease",
+                reason={
+                    "code": "subagent_lease_issued",
+                    "subagent_invocation_id": lease["subagent_invocation_id"],
+                    "authorized_source_ids": list(req_sources),
+                },
+            )
+        return lease
+
+    def execute_and_merge(
+        self,
+        lease: dict[str, Any],
+        *,
+        parent_graph: Any,
+        subagent_runner: Callable[[dict[str, Any]], Any],
+        working_set_revision: int = 1,
+    ) -> dict[str, Any]:
+        if lease.get("tenant_id") != self.tenant_id or lease.get("user_id") != self.user_id:
+            raise SubagentScopeError("scope_denied", status=404)
+        child_out = subagent_runner(lease)
+        child_graph = getattr(child_out, "evidence_graph", None) or (
+            child_out.get("evidence_graph") if isinstance(child_out, Mapping) else child_out
+        )
+        failed_ranges = list(
+            getattr(child_out, "failed_ranges", ())
+            or (child_out.get("failed_ranges", ()) if isinstance(child_out, Mapping) else ())
+        )
+        cost_entries = list(
+            getattr(child_out, "cost_entries", ())
+            or (child_out.get("cost_entries", ()) if isinstance(child_out, Mapping) else ())
+        )
+
+        # Enforce FR-010: child claims must never enter parent as confirmed or body_eligible
+        if child_graph is not None and hasattr(child_graph, "claims"):
+            sanitized_claims = []
+            for clm in child_graph.claims:
+                updates: dict[str, Any] = {"body_eligible": False}
+                if getattr(clm, "status", "") == "confirmed":
+                    updates["status"] = "suspected"
+                sanitized_claims.append(clm.model_copy(update=updates))
+            child_graph.claims = sanitized_claims
+
+        merge_summary: dict[str, Any] = {
+            "child_investigation_id": getattr(child_graph, "investigation_id", "inv_child"),
+            "merged_observation_ids": [],
+            "merged_claim_ids": [],
+            "conflict_ids": [],
+            "failed_ranges": failed_ranges,
+            "cost_entries": cost_entries,
+        }
+        if parent_graph is not None and child_graph is not None and hasattr(parent_graph, "merge_source_graph"):
+            merged = parent_graph.merge_source_graph(child_graph)
+            merge_summary["merged_observation_ids"] = [
+                obs.observation_id for obs in getattr(child_graph, "observations", ())
+            ]
+            merge_summary["merged_claim_ids"] = list(
+                merged.get("claim_ids") or merged.get("merged_claim_ids") or ()
+            )
+            merge_summary["conflict_ids"] = list(
+                merged.get("conflict_ids") or merged.get("conflict_claim_ids") or ()
+            )
+        elif child_graph is not None:
+            merge_summary["merged_observation_ids"] = [
+                getattr(obs, "observation_id", "") for obs in getattr(child_graph, "observations", ())
+            ]
+            merge_summary["merged_claim_ids"] = [
+                getattr(clm, "claim_id", "") for clm in getattr(child_graph, "claims", ())
+            ]
+
+        lease["merge_result"] = merge_summary
+        if self.trace_emitter is not None:
+            self.trace_emitter.emit(
+                rail_id="subagent_rail",
+                hook_event="AFTER_TOOL_CALL",
+                working_set_revision=working_set_revision,
+                action_taken="merge_subagent_graph",
+                reason={
+                    "code": "subagent_graph_merged",
+                    "subagent_invocation_id": lease["subagent_invocation_id"],
+                    "merged_claims": len(merge_summary["merged_claim_ids"]),
+                    "conflicts": len(merge_summary["conflict_ids"]),
+                },
+            )
+        return merge_summary
+
+
+__all__ = ["SubagentRail", "SubagentScopeError"]

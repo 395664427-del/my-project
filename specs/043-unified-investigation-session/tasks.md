@@ -9,7 +9,7 @@ description: "Tasks for 043 unified investigation session"
 
 **Prerequisites**: [spec.md](./spec.md)、[plan.md](./plan.md)、[research.md](./research.md)、[migration-map.md](./migration-map.md)、[data-model.md](./data-model.md)、[contracts/](./contracts/)、[quickstart.md](./quickstart.md)
 
-**Status**: 共 **187** 项任务，当前 **153 项完成、34 项未完成**（逐项以本文 `[X]` 为准；**本行计数必须由脚本生成，不得手写**，见 T176）。T005 因缺当前工作树同指纹 REAL_RUN 保持 BLOCKED 且未勾选；T005 关闭前仅允许 offline-only 实现与机制测试，禁止 canary/cutover。B0 v1 24/24 与 v2 32/32 已实际运行通过，80 例独立 GT 与 54 例双标仍未采集。032/033 的旧 `[X]` 只表示资产可复用，不由本清单继承；凡审计发现生产语义未达标的资产均为 `migrate-revalidate`。
+**Status**: 共 **187** 项任务，当前 **154 项完成、33 项未完成**（逐项以本文 `[X]` 为准；**本行计数必须由脚本生成，不得手写**，见 T176）。T005 因缺当前工作树同指纹 REAL_RUN 保持 BLOCKED 且未勾选；T005 关闭前仅允许 offline-only 实现与机制测试，禁止 canary/cutover。B0 v1 24/24 与 v2 32/32 已实际运行通过，80 例独立 GT 与 54 例双标仍未采集。032/033 的旧 `[X]` 只表示资产可复用，不由本清单继承；凡审计发现生产语义未达标的资产均为 `migrate-revalidate`。
 
 > **2026-11-17 `/speckit-analyze` 追加 T170–T187（生产接线、可完成性与门禁对齐）**：审计确认 043 的 91 FR / 27 SC
 > **名义覆盖率 100%，但"任务勾选"与"需求被满足"之间存在系统性断层**——已写好的库普遍没有生产调用者，
@@ -309,7 +309,7 @@ description: "Tasks for 043 unified investigation session"
 影子对照路径永久降级、SC-021 没有可执行路径。这三项都不是新功能，是让既有门禁真的能跑。
 
 - [ ] T177 [P] [US1] 修正 SC-009 的认证口径，使其在声明的样本量下统计可达 于 `specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/eval/thresholds-v2.json`、`specs/043-unified-investigation-session/checklists/evaluator-trust.md`（FR-010, FR-012, SC-003, SC-009）。**验收**：在 held-out `test_general_30`（n=30）上，即使 0 例错误确认，单侧 95% 上界也约为 9.5%，**在数学上无法支撑"错误确认率不超过 5%"**；必须二选一并写进 spec 与 thresholds-v2：① 认证总体扩到 ≥60 个独立 `source_group_id`（并同步 v2 数据集组成、冻结 manifest 与成本预估）；② 判据改为"单侧 95% 上界低于 X%"，n=30 只作 provisional 诊断。**不得下调阈值迁就结果**（宪法 VI）。新增反例测试：n=30/0 错必须判"未达 5%"，n=60/0 错必须判"可达"。
-- [ ] T178 [US2] 修复 legacy 影子对照路径，使 FR-019 要求的"影子对照"真实可执行 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/agent/loop/service.py`、`src/panoptes/agent/session/service.py`（FR-019, FR-021, FR-024, SC-004, SC-021）。**验收**：当前 `platform/agent_api.py` 的 `_investigation_reply` 调用 legacy `loop/service.py::run_once` 时既不传 `offline_replay` 也不传 `session_delegate`，而 `run_once` 在两者皆无时必抛 `LegacyLoopCapabilityGap` → `PANOPTES_INVESTIGATION_MODE=shadow` **永久降级**，影子对照从未真正产出对照结果，FR-019 的迁移期对照证据因此不存在。必须修复为：影子模式真实产出旧/新两份结果对照（`applied=false`），失败时如实记录原因而不是直接降级；新增反例测试断言 shadow 模式能返回一条真实对照记录。**T178 是 T064 cutover 与 T162 演练的前置**。
+- [X] T178 [US2] 修复 legacy 影子对照路径，使 FR-019 要求的"影子对照"真实可执行 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/agent/loop/service.py`、`src/panoptes/agent/session/service.py`（FR-019, FR-021, FR-024, SC-004, SC-021）。**验收**：当前 `platform/agent_api.py` 的 `_investigation_reply` 调用 legacy `loop/service.py::run_once` 时既不传 `offline_replay` 也不传 `session_delegate`，而 `run_once` 在两者皆无时必抛 `LegacyLoopCapabilityGap` → `PANOPTES_INVESTIGATION_MODE=shadow` **永久降级**，影子对照从未真正产出对照结果，FR-019 的迁移期对照证据因此不存在。必须修复为：影子模式真实产出旧/新两份结果对照（`applied=false`），失败时如实记录原因而不是直接降级；新增反例测试断言 shadow 模式能返回一条真实对照记录。**T178 是 T064 cutover 与 T162 演练的前置**。
 - [ ] T179 [US6] 为 SC-021 提供可执行的 REAL_RUN parity 执行器 于 `scripts/run_parity_real_run.py`、`scripts/run_unified_parity_attempt.py`、`specs/043-unified-investigation-session/contracts/parity-baseline.json`、`specs/043-unified-investigation-session/validation.md`（FR-019, FR-021, SC-021）。**验收**：两个脚本当前实跑只做门禁校验后返回 `blocked_real_run_result(gate)` 并 `return 4`，是**门禁骨架而不是执行器**；必须实现真实执行——固定素材与配置下跑旧/新两条路径，产出九维硬比较结果与同指纹校验，缺素材或缺成本批准时按 BLOCKED 口径如实记录（**不得写"0 差异"**）；新增反例测试断言"脚本能产出一次真实对照"。
 
 **Checkpoint**: T177–T179 未完成前，T158/T159 的质量报告不得发布，T064/T162 不得开始。

@@ -327,11 +327,23 @@ def _investigation_reply(db, settings, box, *, p, video_id: str, text: str,
                     prev, question=text, lang=lang, video=video,
                     settings=settings, conversation_id=conversation_id)
         trace["inheritance"] = inheritance
-        result = investigation_service.run_once(
-            db=db, settings=settings, tenant_id=p.tenant_id, user_id=p.user_id,
-            video=video, question=text, preset="standard", lang=lang,
-            max_steps=5, resolved=resolved, initial_state=initial_state,
-            conversation_id=conversation_id)
+        session_delegate = getattr(settings, "investigation_session_delegate", None)
+        run_fn = (
+            investigation_service.run_shadow_once
+            if mode == "shadow"
+            else investigation_service.run_once
+        )
+        run_kwargs: dict[str, Any] = {
+            "db": db, "settings": settings, "tenant_id": p.tenant_id, "user_id": p.user_id,
+            "video": video, "question": text, "preset": "standard", "lang": lang,
+            "max_steps": 5, "resolved": resolved, "initial_state": initial_state,
+            "conversation_id": conversation_id,
+        }
+        if callable(session_delegate):
+            run_kwargs["session_delegate"] = session_delegate
+        elif mode != "shadow":
+            run_kwargs["offline_replay"] = True
+        result = run_fn(**run_kwargs)
         claims = loop_transitions.body_claims(result.answer)
         zh = "\n".join(str(c.get("statement_zh") or "") for c in claims).strip()
         en = "\n".join(str(c.get("statement_en") or "") for c in claims).strip()
@@ -1130,6 +1142,8 @@ def mount_agent_api(
                 # 导致每一轮都"失忆"——3 次预算无法跨轮规划，追问等于重开。
                 # 只取当前消息之前的纯文本，任务事实仍由 task_facts 单独注入。
                 inv_trace: dict = {}
+                shadow_reply = None
+                sampled = False
                 if investigation_mode in ("shadow", "investigation_only"):
                     threshold = float(getattr(settings, "investigation_shadow_sample", 1.0) or 0.0)
                     sampled = (investigation_mode == "investigation_only"
@@ -1139,9 +1153,9 @@ def mount_agent_api(
                             db, settings, box, p=p, video_id=video_id, text=text,
                             lang=lang, conversation_id=conversation_id,
                             mode=investigation_mode, trace=inv_trace)
-                        if reply is not None:
-                            return reply
                         if investigation_mode == "investigation_only":
+                            if reply is not None:
+                                return reply
                             # 理论不可达（该模式失败必返回显式降级 Reply）；
                             # 真到了这里也不能回退旧路径，否则就是静默回退。
                             from ..agent import assistant as assistant_mod
@@ -1157,6 +1171,7 @@ def mount_agent_api(
                                       "requested_mode": investigation_mode,
                                       "actual_engine": "investigation_degraded",
                                       "reason_code": "internal_error"})
+                        shadow_reply = reply
                     else:
                         inv_trace.update({
                             "requested_mode": investigation_mode,
@@ -1173,9 +1188,26 @@ def mount_agent_api(
                     lang=lang, context=ctx,
                     conversation_id=conversation_id, text=text,
                     history=prior, task_facts="")
+                if investigation_mode == "shadow" and sampled:
+                    from ..agent.session import service as session_service_mod
+
+                    comparison = session_service_mod.build_shadow_comparison(
+                        primary=fallback,
+                        shadow=shadow_reply,
+                        trace=inv_trace,
+                    )
+                    inv_trace["shadow_comparison"] = comparison
+                    try:
+                        fallback.plan = {
+                            **(fallback.plan or {}),
+                            "investigation": inv_trace,
+                            "shadow_comparison": comparison,
+                        }
+                    except Exception:  # noqa: BLE001
+                        pass
                 # FR-002/FR-009：回退不是无声的——原因码写进回答元数据。
                 code = str(inv_trace.get("reason_code") or "")
-                if code and code != "shadow_sampled_out":
+                if code and code not in ("ok", "shadow_sampled_out"):
                     try:
                         fallback.fallback_reason = f"investigation:{code}"
                         fallback.plan = {**(fallback.plan or {}), "investigation": inv_trace}

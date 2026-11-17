@@ -1772,6 +1772,8 @@ def verify_claim(
     aspect_verdicts: dict[str, dict[str, Verdict]] = {}
     for aspect in aspects:
         reviewed = judge_aspects.get(aspect.aspect)
+        if reviewed is None and len(aspects) == 1:
+            reviewed = judge_aspects.get("<aspect>") or judge_aspects.get("default")
         if reviewed is None:
             reviewed = {"content": "undecidable", "reasoning": "undecidable"}
         aspect_verdicts[aspect.aspect] = {
