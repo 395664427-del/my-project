@@ -45,6 +45,7 @@ from .invocation import (
     PlanRequest,
     ToolDescriptor,
     ToolInvocationWrapper,
+    normalize_model_estimate,
 )
 from .progress import (
     ActionEvidenceUpdate,
@@ -620,6 +621,31 @@ class ToolObservationHook:
         return ObservationMerge(invocation_id, status, merged=merged)
 
 
+#: 工具 → （计划覆盖分区, 模态）。
+#:
+#: 041 的 CoverageIntent 是**封闭 schema**：它没有 ``semantic_status`` 与
+#: ``measurement_validity``，而语义校验又要求声明为 ``inspected``/``measured``
+#: 的意图带上那两个字段——两者不可兼得。因此**计划意图只声明弱分区**
+#: （sampled / indexed），而真正带语义状态与测量有效性的分区由**执行后的
+#: coverage delta** 承担（那里两个字段都在）。
+#:
+#: 这也符合语义：计划说的是"我要看这段"，事实由执行结果说。
+_COVERAGE_PARTITION: dict[str, tuple[str, str]] = {
+    "inspect_video_window:scan": ("sampled", "visual"),
+    "inspect_video_window:dense_frames": ("sampled", "visual"),
+    "inspect_video_window:zoom": ("sampled", "visual"),
+    "inspect_video_window:focus": ("sampled", "visual"),
+    "detect_window": ("sampled", "visual"),
+    "count_instances": ("sampled", "visual"),
+    "read_frame_text": ("sampled", "ocr"),
+    "crop_window": ("sampled", "visual"),
+    "measure_gap_window": ("sampled", "visual"),
+    "build_index": ("indexed", "metadata"),
+    "motion_map": ("indexed", "metadata"),
+    "run_pipeline": ("indexed", "metadata"),
+}
+
+
 class SessionRuntimeAdapter:
     """Expose one typed catalogue to one existing Harness/Panoptes ReAct runtime."""
 
@@ -744,8 +770,8 @@ class SessionRuntimeAdapter:
                 "why": self._localized_schema(),
                 "expected_evidence_gain": self._localized_schema(),
                 "gap_kind": {"enum": list(_GAP_KINDS)},
-                "estimated_usage": {"type": "object"},
-                "estimated_budget_left": {"type": "object"},
+                "estimated_usage": {"type": ["object", "integer", "number"]},
+                "estimated_budget_left": {"type": ["object", "integer", "number"]},
                 "coverage_intent": {"type": "object"},
                 "idempotency_key": {"type": "string", "minLength": 8},
                 "money": {"type": "object"},
@@ -755,14 +781,114 @@ class SessionRuntimeAdapter:
             "additionalProperties": False,
         }
 
+    def _coverage_intent(self, descriptor: ToolDescriptor,
+                          envelope: Mapping[str, Any],
+                          question_id: str) -> dict[str, Any]:
+        """Derive the 041 coverage intent for one planned call.
+
+        The intent says **what this call is going to cover** — partition, window,
+        ROI, modality — and every one of those is a *fact about the tool and the
+        requested window*, not something the model should be asked to invent.
+
+        Real-gateway evidence: the model sends ``coverage_intent`` as free text
+        ("scope": "conversation binding"), while the 041 contract wants
+        ``{question_id, partition, window, roi, modality, max_gap_target_s,
+        semantic_required, measurement_required}``.  The mismatch made the 041
+        event fail schema validation, so **every** tool call was rejected and the
+        agent could not look at a single frame.
+
+        The model may still contribute the two fields that are genuinely its
+        call: the target sampling gap and whether it needs semantics/measurement.
+        """
+        arguments = envelope.get("arguments") or {}
+        if not isinstance(arguments, Mapping):
+            arguments = {}
+        capability = str(descriptor.capability_id or "")
+        mode = str(arguments.get("tool") or "")
+        partition, modality = _COVERAGE_PARTITION.get(capability, ("indexed", "metadata"))
+        if capability == "inspect_video_window":
+            partition, modality = _COVERAGE_PARTITION.get(
+                f"inspect_video_window:{mode}", ("sampled", "visual"))
+        start = arguments.get("start_s")
+        end = arguments.get("end_s")
+        try:
+            t_start = max(0.0, float(start)) if start is not None else 0.0
+            t_end = max(t_start + 1e-3, float(end)) if end is not None else t_start + 1e-3
+        except (TypeError, ValueError):
+            t_start, t_end = 0.0, 1e-3
+        roi = arguments.get("roi") or arguments.get("bbox")
+        if isinstance(roi, Mapping) and roi.get("bbox") is not None:
+            roi_value = {
+                "kind": "bounding_box",
+                "coordinate_space": str(roi.get("coordinate_space") or "pixel_xyxy"),
+                "bbox": [float(item) for item in roi.get("bbox") or []],
+                "polygon": None, "frame_width": None, "frame_height": None, "srid": None,
+                "target_entity_ids": [], "target_tracklet_ids": [],
+            }
+        else:
+            roi_value = {
+                "kind": "full_frame", "coordinate_space": "not_applicable",
+                "bbox": None, "polygon": None, "frame_width": None, "frame_height": None,
+                "srid": None, "target_entity_ids": [], "target_tracklet_ids": [],
+            }
+        supplied = envelope.get("coverage_intent")
+        supplied = supplied if isinstance(supplied, Mapping) else {}
+        gap_target = supplied.get("max_gap_target_s")
+        if not isinstance(gap_target, (int, float)) or isinstance(gap_target, bool):
+            gap_target = None
+        return {
+            "question_id": question_id,
+            "partition": partition,
+            "window": {
+                "t_start": round(t_start, 6),
+                "t_end": round(t_end, 6),
+                "timebase_id": str(supplied.get("timebase_id") or "session_window"),
+                "timebase_version": str(supplied.get("timebase_version") or "v1"),
+            },
+            "roi": roi_value,
+            "modality": modality,
+            "max_gap_target_s": gap_target,
+            "semantic_required": bool(supplied.get("semantic_required", True)),
+            "measurement_required": bool(supplied.get("measurement_required", False)),
+        }
+
+    def _question_id(self, envelope: Mapping[str, Any]) -> str:
+        """Resolve the question this tool call answers.
+
+        **The session owns question identity.**  The model labels a call with
+        its own ``question_id`` string, which it routinely invents
+        ("q_fastbreak_team_001"); that label is honoured only when it names a
+        live node of the current question graph, otherwise the session's
+        required question is used.
+
+        Real-gateway evidence: the model sends ``coverage_intent`` without a
+        ``question_id`` (the tool schema never asked for one), so the strict
+        "coverage intent must name the same question" check rejected **every**
+        tool call and the agent could not look at a single frame.
+        """
+        graph = getattr(self.working_set, "question_graph", None)
+        questions = list(getattr(graph, "questions", []) or [])
+        known = {str(getattr(item, "question_id", "") or "") for item in questions}
+        proposed = str(envelope.get("question_id") or "")
+        if proposed and proposed in known:
+            return proposed
+        for item in questions:
+            if str(getattr(item, "requirement", "")) == "required":
+                return str(getattr(item, "question_id", "") or "")
+        return proposed
+
     def _request(self, descriptor: ToolDescriptor, envelope: Mapping[str, Any]) -> PlanRequest:
         ensure_descriptor_active(descriptor)
         if "estimated_usage" not in envelope:
             raise InvocationError("cost_estimate_required")
         self._tool_counter += 1
+        question_id = self._question_id(envelope)
+        # The coverage intent is derived from the tool and the requested window
+        # — the model is not asked to invent an identity or a shape it cannot know.
+        coverage_intent = self._coverage_intent(descriptor, envelope, question_id)
         return PlanRequest(
             working_set_revision=self.working_set.revision,
-            question_id=envelope["question_id"],
+            question_id=question_id,
             hypothesis_id=envelope.get("hypothesis_id"),
             parent_invocation_id=envelope.get("parent_invocation_id"),
             capability_id=descriptor.capability_id,
@@ -771,9 +897,13 @@ class SessionRuntimeAdapter:
             expected_evidence_gain=copy.deepcopy(envelope["expected_evidence_gain"]),
             gap_kind=envelope["gap_kind"],
             # Unknown dimensions stay explicit; omitting the estimate itself is not executable.
-            estimated_usage=copy.deepcopy(envelope["estimated_usage"]),
-            estimated_budget_left=copy.deepcopy(envelope.get("estimated_budget_left")),
-            coverage_intent=copy.deepcopy(envelope["coverage_intent"]),
+            # The model's estimate is normalised here: real models report it in
+            # natural language ("还剩 24 次"), and an estimate is a *claim*,
+            # never a fact — the ledger stays the accounting authority.
+            estimated_usage=normalize_model_estimate(envelope.get("estimated_usage")),
+            estimated_budget_left=(
+                normalize_model_estimate(envelope.get("estimated_budget_left")) or None),
+            coverage_intent=coverage_intent,
             idempotency_key=envelope.get("idempotency_key") or (
                 f"{self.invocations.turn_id}.tool.{self._tool_counter}.{uuid.uuid4().hex}"
             ),

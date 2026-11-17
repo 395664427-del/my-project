@@ -378,6 +378,13 @@ def _session_outcome(
     clean.pop("cost_entries", None)
     raw_observations = clean.pop("session_observations", ())
     coverage_delta = clean.pop("session_coverage_delta", ())
+    if not coverage_delta:
+        # The tools publish their coverage under `working_set`; the 041 delta
+        # has to be lifted out of there to reach the invocation wrapper.
+        # It is a trace fact, not model context — so it is removed on the way.
+        working_set_block = clean.get("working_set")
+        if isinstance(working_set_block, dict):
+            coverage_delta = working_set_block.pop("session_coverage_delta", ()) or ()
     from .session.invocation import observation_envelopes
 
     outcome = ExecutionOutcome(
@@ -685,6 +692,10 @@ def _session_coverage_delta(scope: _Scope, coverage_id: str) -> list[dict[str, A
     cube = scope.coverage_cube
     if cube is None:
         return []
+    # The question identity belongs to the session: the scope may have derived
+    # its own (hash-based) id for the legacy lane, but the 041 event requires
+    # the coverage delta to name the **same** question as the invocation.
+    question_id = str(getattr(scope, "coverage_question_id", "") or "")
     delta: list[dict[str, Any]] = []
     for record in cube.records:
         if record.coverage_id != coverage_id:
@@ -693,7 +704,7 @@ def _session_coverage_delta(scope: _Scope, coverage_id: str) -> list[dict[str, A
             continue
         delta.append({
             "coverage_id": record.coverage_id,
-            "question_id": record.question_id,
+            "question_id": question_id or record.question_id,
             "partition": record.partition,
             "window": record.window.model_dump(mode="json"),
             "timestamps": [

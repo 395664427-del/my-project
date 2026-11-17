@@ -349,7 +349,8 @@
         "T051",
         "T052",
         "T064",
-        "T170"
+        "T170",
+        "T182"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -365,7 +366,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "blocked"
     },
@@ -396,14 +398,16 @@
         "T017",
         "T024",
         "T045",
-        "T050"
+        "T050",
+        "T182"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
         "tests/integration/test_session_service.py",
         "tests/integration/test_session_single_loop.py",
         "tests/unit/session/test_no_static_dispatch.py",
-        "tests/integration/test_session_stop_reopen.py"
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -420,6 +424,7 @@
         "T050",
         "T138",
         "T170",
+        "T182",
         "T175"
       ],
       "test_files": [
@@ -439,7 +444,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -843,7 +849,8 @@
         "T051",
         "T065",
         "T085",
-        "T171"
+        "T171",
+        "T182"
       ],
       "test_files": [
         "tests/unit/session/test_evidence_graph.py",
@@ -856,7 +863,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -901,7 +909,8 @@
         "T014",
         "T051",
         "T067",
-        "T171"
+        "T171",
+        "T182"
       ],
       "test_files": [
         "tests/unit/session/test_evidence_graph.py",
@@ -914,7 +923,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -2181,7 +2191,8 @@
         "T083",
         "T084",
         "T086",
-        "T171"
+        "T171",
+        "T182"
       ],
       "test_files": [
         "tests/unit/session/test_coverage_truth.py",
@@ -2194,7 +2205,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -5428,6 +5440,23 @@
       ],
       "test_files": [
         "tests/unit/session/test_session_coverage_contract.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T182",
+      "checked": true,
+      "text": " [US2] 修**真实网关暴露的三个 P0 工具契约缺陷**（MINERVA 锚点冒烟抓出，fixture 永远测不到）于 `src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/invocation.py`、`src/panoptes/agent/agent_runtime.py`（FR-014, FR-016, FR-017, FR-033, FR-035，SC-007）。**验收**：① 模型报的预算估算（\"还剩 24 次\" / `{\"calls\": 1}`）被**归一**到规范维度而不是被拒绝——估算不是事实，认不出的键一律丢弃；② 覆盖意图由**工具与请求窗口推导**（041 的 CoverageIntent 是封闭 schema，模型无从知道要带 partition/window），计划只声明弱分区，真分区由执行后的 coverage delta 承担；③ **问题身份归会话所有**（模型编的 question_id 只有命中活图才被采纳），`coverage_intent.question_id` 由会话注入而非要求模型重复。回归测试 `tests/unit/session/test_real_model_tool_contract.py` 用**真实网关的原样输出**做夹具。**修复前**：真实模型下 16 次工具调用被 schema/语义校验全部拒绝，Agent 一个画面都看不到，答案只剩\"未看/未细看区间\"；**修复后**：同一道题上 Agent 真实分段细看并给出带证据窗口与未看声明的回答。",
+      "requirements": [
+        "FR-014",
+        "FR-016",
+        "FR-017",
+        "FR-033",
+        "FR-035",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_real_model_tool_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     }

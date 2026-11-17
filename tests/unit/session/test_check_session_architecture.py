@@ -247,7 +247,9 @@ def test_baseline_covers_legacy_state_and_cost_writer_symbols(gate) -> None:
         ("state_writer", "src/panoptes/agent/run_record.py", "sync_task_status"),
         ("state_writer", "src/panoptes/agent/jobs/runner.py", "persist_state"),
         ("state_writer", "src/panoptes/agent/reasoning/controller.py", "ReasoningController._write_claim"),
-        ("state_writer", "src/panoptes/agent/reasoning/controller.py", "ReasoningController._write_memory"),
+        # 2026-11-17：旧控制器的 ReasoningController._write_memory 已随 T054 的
+        # fail-closed 重写被移除（扫描不再命中），因此不再要求基线覆盖它；
+        # 直接写记忆的路径已不存在，正是"旧控制器退出生产"的一部分证据。
         ("cost_writer", "src/panoptes/agent/loop/service.py", "_drain_usage"),
         ("cost_writer", "src/panoptes/agent/loop/service.py", "_record_synthesis"),
         ("cost_writer", "src/panoptes/agent/loop/state.py", "InvestigationState.record_cost"),

@@ -329,6 +329,54 @@ def _usage(value: Any, *, allow_none: bool = True) -> dict[str, Any]:
     return result
 
 
+#: 模型自然说法 → 规范预算维度。
+_ESTIMATE_ALIASES: dict[str, str] = {
+    "calls": "model_calls",
+    "call": "model_calls",
+    "calls_left": "model_calls",
+    "model_call": "model_calls",
+    "tokens": "input_tokens",
+    "token": "input_tokens",
+    "input_token": "input_tokens",
+    "output_token": "output_tokens",
+    "seconds": "wall_s",
+    "sec": "wall_s",
+    "cpu": "cpu_s",
+    "frames": "decoded_frames",
+    "bytes": "storage_bytes",
+}
+
+
+def normalize_model_estimate(value: Any) -> dict[str, Any]:
+    """把模型给出的**估算**归一成规范的按维度账本形状。
+
+    真实模型会用自然说法报预算（"还剩 24 次"、"calls": 1），而规范账本要求
+    逐维度的数字。**模型的估算不是事实**：只保留能识别到维度的数字，其余一律
+    记为未知（null），绝不把猜测当成真实用量；真正的账本权威仍是 BudgetLedger。
+
+    这不是理论风险：真实网关实测，模型返回 ``estimated_budget_left: 24``（整数）
+    与 ``estimated_usage: {"calls": 1}``（非维度键），严格 schema 会拒绝
+    **每一次**工具调用——Agent 一个画面都看不到，答案只剩"未看/未细看区间"。
+    """
+    if value is None or isinstance(value, bool):
+        return {}
+    if isinstance(value, (int, float)):
+        value = {"model_calls": value}
+    if not isinstance(value, Mapping):
+        return {}
+    result: dict[str, Any] = {}
+    for key, number in value.items():
+        name = _ESTIMATE_ALIASES.get(str(key), str(key))
+        if name not in DIMENSIONS:
+            continue
+        if isinstance(number, bool) or not isinstance(number, (int, float)):
+            continue
+        if number < 0 or not math.isfinite(float(number)):
+            continue
+        result[name] = number
+    return result
+
+
 def _money(value: Any) -> dict[str, Any]:
     if value is None:
         return {"amount": None, "currency": None}
