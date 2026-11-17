@@ -1,0 +1,49 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_legacy_run_001",
+  "event_id": "evt_legacy_run_001",
+  "seq": 1,
+  "event_type": "finished",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_legacy_001",
+  "turn_id": null,
+  "invocation_id": null,
+  "parent_invocation_id": null,
+  "working_set_revision": null,
+  "idempotency_key": "legacy.agent_run_events.evt_old_001.finished",
+  "request_hash": "sha256:eea42aa3a97136dac3ce3840cc1858e0cb3e3b28acecc3bb631941a6bb21f1aa",
+  "occurred_at": "2026-10-20T03:00:00Z",
+  "recorded_at": "2026-11-16T02:03:00Z",
+  "caused_by_event_id": null,
+  "producer": {"component": "legacy-run-events-adapter", "version": "1.0.0"},
+  "origin": {
+    "kind": "legacy_migration",
+    "source": "agent_run_events",
+    "source_id": "evt_old_001",
+    "source_run_id": "run_old_001",
+    "source_seq": 9,
+    "migration_id": "legacy-read-v1",
+    "losses": [
+      {"code": "turn_id_unavailable", "source_path": "$.turn_id", "policy": "null_not_fabricated"},
+      {"code": "working_set_revision_unavailable", "source_path": "$.working_set_revision", "policy": "null_not_fabricated"},
+      {"code": "invocation_id_unavailable", "source_path": "$.invocation_id", "policy": "null_not_fabricated"},
+      {"code": "actual_cost_unavailable", "source_path": "$.payload.cost", "policy": "unknown_not_zero"},
+      {"code": "coverage_unavailable", "source_path": "$.payload.coverage", "policy": "null_not_fabricated"},
+      {"code": "sequence_scope_changed", "source_path": "$.seq", "policy": "original_preserved"}
+    ]
+  },
+  "payload": {
+    "scope": "run",
+    "attempt": null,
+    "status": "failed",
+    "started_at": null,
+    "ended_at": "2026-10-20T03:00:00Z",
+    "actual_cost": null,
+    "coverage_refs": [],
+    "evidence_refs": [],
+    "terminal_reason": {"code": "legacy_terminal_status", "text": {"zh": "旧运行事件仅记录失败终态，成本与覆盖未知。", "en": "The legacy run event records only a failed terminal state; cost and coverage are unknown."}, "evidence_refs": []},
+    "degradations": [],
+    "result": {"legacy_type": "run_failed", "status": "failed", "safe_payload": {"code": "timeout"}}
+  }
+}

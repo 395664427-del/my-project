@@ -28,12 +28,13 @@ from panoptes.platform.config import PlatformSettings
 from panoptes.platform.db import Database
 
 DURATION = 30.0
-VIDEO = {"id": "v1", "duration_s": DURATION, "fps": 25.0, "sha256": "abc123"}
+VIDEO = {"id": "v1", "duration_s": DURATION, "fps": 25.0, "sha256": "01" * 32}
 SETTINGS = PlatformSettings()
 
 
 def _cur(**overrides) -> dict:
-    base = fp.build(video=VIDEO, has_index=True, model="fast@1")
+    base = fp.build(video=VIDEO, has_index=True, model="fast@1",
+                    index_generation="gen_test_v1", timebase_version="pts-v1")
     base.update(overrides)
     return base
 

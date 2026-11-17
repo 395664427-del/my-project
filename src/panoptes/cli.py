@@ -393,6 +393,49 @@ def _build_parser() -> argparse.ArgumentParser:
     fs.add_argument("--tenant", default="")
     fs.add_argument("--user", default="")
 
+    # 043 长视频目录：分片 BUILD / 状态 / 取消恢复 / 局部 QUERY。
+    lv = sub.add_parser(
+        "long-video",
+        help="043 长视频目录：分片 BUILD、checkpoint/cancel/resume 与局部 QUERY",
+    )
+    lvsub = lv.add_subparsers(dest="long_video_cmd", required=True)
+    lvb = lvsub.add_parser("build", help="分阶段构建长视频目录 / build a chunked long-video catalog")
+    lvb.add_argument("--root", required=True, help="目录状态根路径 / catalog state root")
+    lvb.add_argument("--source-id", required=True)
+    lvb.add_argument("--content-hash", required=True, help="实际来源 SHA256 / actual source SHA256")
+    lvb.add_argument("--duration-s", required=True, type=float)
+    lvb.add_argument("--timebase-id", required=True)
+    lvb.add_argument("--timebase-version", required=True)
+    lvb.add_argument(
+        "--duration-origin",
+        choices=["measured_decode", "injected_simulation"],
+        default="injected_simulation",
+        help="缺省只声明注入机制测试，不冒充真实长媒体实测 / simulation is the explicit default",
+    )
+    lvb.add_argument("--chunk-s", type=float, default=300.0)
+    lvb.add_argument("--stages", default="timebase,shots")
+    lvb.add_argument("--question-id", default="q_root")
+    lvb.add_argument("--build-id", default="")
+    lvb.add_argument("--lang", choices=["zh", "en"], default="zh")
+    lvb.add_argument("--json", action="store_true")
+    for name, help_text in (
+        ("status", "读取长任务真实状态 / read durable BUILD status"),
+        ("cancel", "取消长任务并保留 checkpoint / cancel while retaining checkpoints"),
+        ("resume", "从 checkpoint 恢复长任务 / resume from durable checkpoints"),
+    ):
+        command = lvsub.add_parser(name, help=help_text)
+        command.add_argument("--root", required=True)
+        command.add_argument("--build-id", required=True)
+        command.add_argument("--lang", choices=["zh", "en"], default="zh")
+        command.add_argument("--json", action="store_true")
+    lvq = lvsub.add_parser("query", help="只补算缺失窗口/ROI/实体/模态 / scoped incremental QUERY")
+    lvq.add_argument("--root", required=True)
+    lvq.add_argument("--request-json", required=True, help="IncrementalRequest JSON 文件")
+    lvq.add_argument("--build-id", default="")
+    lvq.add_argument("--resume", action="store_true")
+    lvq.add_argument("--lang", choices=["zh", "en"], default="zh")
+    lvq.add_argument("--json", action="store_true")
+
     # 032 勘查循环：一次可恢复的取证作业（不是一次性的抽帧问答）。
     inv = sub.add_parser(
         "investigate", help="032 勘查循环：模型自主决定看哪里，产出带证据与缺口的答案")
@@ -446,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_boundary(args)
     if args.cmd == "film":
         return _cmd_film(args)
+    if args.cmd == "long-video":
+        return _cmd_long_video(args)
     if args.cmd == "investigate":
         return _cmd_investigate(args)
     return EXIT_USAGE
@@ -1062,7 +1107,6 @@ def _cmd_doctor(scope: str | None = None, as_json: bool = False,
 def _cmd_doctor_agent(*, as_json: bool = False, video_id: str = "") -> int:
     """`panoptes doctor agent`：只读诊断，把静默降级打成缺口。"""
     import json as _json
-    import sys as _sys
 
     from .agent import doctor
     from .platform.config import get_settings
@@ -2151,6 +2195,96 @@ def _film_show(store, video_id: str, *, zh: bool) -> int:
     }
     print("#PANOPTES_SUMMARY " + json.dumps(summary, ensure_ascii=False))
     return 0
+
+
+def _cmd_long_video(args, *, catalog_factory=None) -> int:
+    """043 long-video CLI over the same durable facade used by the API.
+
+    Real stage providers are dependency-injected by the embedding application.  The
+    standalone CLI has no hidden model fallback: missing providers fail the named
+    stage honestly, while tests can inject deterministic chunk handlers.
+    """
+    from .catalog.long_video import LongVideoCatalog, LongVideoError
+    from .catalog.store import CatalogStore
+    from .media.long_video import LongVideoSource, source_fingerprint
+
+    def default_factory(arguments, investigation_id):
+        return LongVideoCatalog(
+            CatalogStore(arguments.root, video_id=getattr(arguments, "source_id", "") or "long_video"),
+            investigation_id=investigation_id,
+            tenant_id="cli",
+            user_id="cli",
+        )
+
+    factory = catalog_factory or default_factory
+    command = str(getattr(args, "long_video_cmd", "") or "")
+    lang = str(getattr(args, "lang", "zh") or "zh")
+    try:
+        catalog = factory(args, "inv_cli")
+        if command == "build":
+            source = LongVideoSource(
+                source_id=args.source_id,
+                content_hash=args.content_hash,
+                duration_s=args.duration_s,
+                timebase_id=args.timebase_id,
+                timebase_version=args.timebase_version,
+                duration_origin=args.duration_origin,
+            )
+            stages = tuple(dict.fromkeys(
+                item.strip() for item in str(args.stages or "").split(",") if item.strip()
+            ))
+            fp = source_fingerprint(
+                source,
+                tool_versions={stage: "cli-injected@1" for stage in stages},
+            )
+            catalog.enqueue(
+                source=source,
+                fingerprint=fp,
+                stages=stages,
+                chunk_s=args.chunk_s,
+                question_id=args.question_id,
+                build_id=args.build_id or None,
+            )
+            result = catalog.run(args.build_id) if args.build_id else catalog.run(
+                catalog.status()["build_id"],
+            )
+        elif command == "status":
+            result = catalog.status(args.build_id)
+        elif command == "cancel":
+            result = catalog.cancel(args.build_id)
+        elif command == "resume":
+            result = catalog.resume(args.build_id)
+        elif command == "query":
+            from .catalog.incremental import IncrementalRequest
+
+            raw = json.loads(Path(args.request_json).read_text(encoding="utf-8"))
+            result = catalog.query(
+                IncrementalRequest.from_scope(raw),
+                build_id=args.build_id or None,
+                resume=bool(args.resume),
+            )
+        else:
+            return EXIT_USAGE
+    except (LongVideoError, OSError, ValueError, KeyError) as exc:
+        code = getattr(exc, "code", "long_video_cli_failed")
+        message = {
+            "source_hash_mismatch": ("来源 hash 与既有 checkpoint 不符；未覆盖旧目录。", "Source hash differs from the checkpoint; the old catalog was not overwritten."),
+            "build_not_found": ("找不到该长任务。", "The long-video BUILD was not found."),
+            "revision_conflict": ("长任务修订已变化；请先读取最新状态。", "The BUILD revision changed; read the latest state first."),
+        }.get(code, ("长视频目录操作失败。", "The long-video catalog operation failed."))
+        print(f"✘ {code}: {message[0 if lang == 'zh' else 1]}", file=sys.stderr)
+        return EXIT_USAGE
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        status = str(result.get("status") or "unknown")
+        print((f"长视频目录状态：{status}" if lang == "zh" else f"Long-video catalog status: {status}"))
+        print("#PANOPTES_SUMMARY " + json.dumps(result, ensure_ascii=False, default=str))
+    return (
+        EXIT_RUNTIME
+        if str(result.get("status") or "") in {"failed", "partial", "blocked"}
+        else 0
+    )
 
 
 def _cmd_investigate(args) -> int:

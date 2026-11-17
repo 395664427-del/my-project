@@ -226,6 +226,13 @@ def test_withdraw_endpoint_propagates(client: TestClient) -> None:
     db = client.app.state.db
     assert memory_mod.list_negative_findings(
         db, admin["tenant_id"], admin["id"]) == []
+    repeated = client.post("/api/agent/memory/withdraw", headers=H,
+                           json={"kind": "negative", "record_id": finding["record_id"],
+                                 "reason": "重复请求不得新增事实或改写首次原因"})
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["already"] is True
+    assert len(provenance.list_withdrawals(
+        db, tenant_id=admin["tenant_id"], user_id=admin["id"])) == 1
 
 
 def test_withdraw_endpoint_rejects_unknown_kind(client: TestClient) -> None:
@@ -233,5 +240,38 @@ def test_withdraw_endpoint_rejects_unknown_kind(client: TestClient) -> None:
     finding = _seed_finding_for_admin(client)
     r = client.post("/api/agent/memory/withdraw", headers=H,
                     json={"kind": "face", "record_id": finding["record_id"]})
-    assert r.status_code == 422
+    assert r.status_code == 422, r.text
     assert "unsupported_kind" in r.text
+
+
+def test_withdraw_endpoint_missing_and_foreign_are_same_404(client: TestClient) -> None:
+    """043 T095: existence and ownership are checked before appending a withdrawal."""
+    login_admin(client)
+    admin = _admin(client)
+    db = client.app.state.db
+    other_tenant = repo.create_tenant(db, "外部租户")
+    other_user = repo.create_user(
+        db, tenant_id=other_tenant["id"], username="outsider",
+        password="Passw0rd-123")
+    video = repo.create_video(
+        db, tenant_id=other_tenant["id"], user_id=other_user["id"],
+        name="foreign.mp4", rel_path="uploads/foreign.mp4", size_bytes=1, probe={})
+    foreign = memory_mod.make_record(
+        tenant_id=other_tenant["id"], user_id=other_user["id"], kind="negative",
+        video_id=video["id"], summary_zh="他人记忆", summary_en="foreign memory",
+        evidence_ids=["obs_foreign"], coverage=COVERAGE, record_id="mem_foreign_404")
+    memory_mod.write_negative(db, foreign)
+
+    missing = client.post(
+        "/api/agent/memory/withdraw", headers=H,
+        json={"kind": "negative", "record_id": "mem_missing_404"})
+    foreign_response = client.post(
+        "/api/agent/memory/withdraw", headers=H,
+        json={"kind": "negative", "record_id": foreign["record_id"]})
+    assert missing.status_code == foreign_response.status_code == 404
+    assert missing.json() == foreign_response.json()
+    # Neither failed request can append a fact or affect the foreign owner's read model.
+    assert provenance.list_withdrawals(
+        db, tenant_id=admin["tenant_id"], user_id=admin["id"]) == []
+    assert memory_mod.list_negative_findings(
+        db, other_tenant["id"], other_user["id"], video_id=video["id"])

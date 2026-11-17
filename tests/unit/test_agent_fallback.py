@@ -1,9 +1,10 @@
-"""ReAct → 单次回答的诚实降级（不联网、零 token）。"""
-
+"""ReAct is the only execution path; fallback never starts a second answer."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
@@ -23,11 +24,10 @@ class FakeRuntime:
 
 
 def _call(monkeypatch, runtime):
-    monkeypatch.setattr(
-        assistant, "answer",
-        lambda *a, **kw: Reply(ok=True, text="fallback answer", model="fast-model",
-                               input_tokens=10, output_tokens=4, latency_ms=120),
-    )
+    def forbidden_second_answer(*args, **kwargs):
+        pytest.fail("a second answer executor must not run")
+
+    monkeypatch.setattr(assistant, "answer", forbidden_second_answer)
     return agent_runtime.answer_with_fallback(
         runtime, None, None, None, user_id="u", tenant_id="t", profile_id="",
         lang="zh", context={}, conversation_id="c", text="你好",
@@ -35,7 +35,7 @@ def _call(monkeypatch, runtime):
     )
 
 
-def test_react_success_wins(monkeypatch):
+def test_react_success_wins_without_second_answer(monkeypatch):
     rt = FakeRuntime(Reply(ok=True, text="ReAct answer", model="fast-model",
                            engine="openjiuwen.ReActAgent",
                            tool_trace=[{"tool": "get_task_status"}]))
@@ -46,17 +46,21 @@ def test_react_success_wins(monkeypatch):
     assert rt.calls == 1
 
 
-def test_failure_falls_back_and_reports_reason(monkeypatch):
+def test_failure_is_returned_honestly_without_second_answer(monkeypatch):
     rt = FakeRuntime(Reply(ok=False, reason="timeout", error="ReAct loop timed out",
                            engine="openjiuwen.ReActAgent"))
     out = _call(monkeypatch, rt)
-    assert out.ok and out.text == "fallback answer"
-    assert out.engine == "chat.completion"
-    assert "ReAct loop timed out" in out.fallback_reason
+    assert not out.ok
+    assert out.reason == "timeout"
+    assert out.error == "ReAct loop timed out"
+    assert out.engine == "openjiuwen.ReActAgent"
+    assert rt.calls == 1
 
 
-def test_disabled_runtime_does_not_noise_the_fallback(monkeypatch):
+def test_disabled_runtime_does_not_noise_the_result(monkeypatch):
     rt = FakeRuntime(Reply(ok=False, reason="disabled", engine="openjiuwen.ReActAgent"))
     out = _call(monkeypatch, rt)
-    assert out.ok and out.text == "fallback answer"
-    assert out.fallback_reason == "", "显式关闭不是故障，不应在回复里显示回退告警"
+    assert not out.ok
+    assert out.reason == "disabled"
+    assert out.fallback_reason == ""
+    assert rt.calls == 1

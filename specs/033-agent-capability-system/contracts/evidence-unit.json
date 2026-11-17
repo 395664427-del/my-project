@@ -106,7 +106,10 @@
       "properties": {
         "investigation_id": {"type": "string", "pattern": "^inv_[A-Za-z0-9_-]+$"},
         "run_id": {"type": "string"},
-        "evidence_ids": {"type": "array", "items": {"type": "string"}}
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "acceptance_policy_ref": {"type": "string"},
+        "approval_status": {"enum": ["pending_review", "approved", "rejected", "withdrawn"]},
+        "withdrawn": {"type": "boolean"}
       },
       "description": "缺出处不得落库（FR-060、宪法 XI）"
     },

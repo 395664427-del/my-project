@@ -234,7 +234,7 @@ src/panoptes/
 
 ## Dependencies
 
-- **前置（已完成）**：032 内核与契约；V25 时基/空间表；宪法 **v1.4.0**；六分区覆盖与否定闸门；90 秒证据回归。
+- **前置（逐项对账，不整体继承完成）**：032 内核与契约按 [043 迁移矩阵](../043-unified-investigation-session/migration-map.md) 分为 reuse/migrate-revalidate/retire；V25 时基/空间表；宪法 **v1.4.0**；六分区覆盖与否定闸门；90 秒证据回归。032 T080/T085/T087 已由 043 显式承接且尚未关闭，不得再写“032 前置已全部完成”。
 - **并行**：040 film BUILD 收编为 CAT stages；017 在线在 G5 之后。
 - **阻塞 P1**：ASR 范围拍板（D2）与 `faster-whisper` 可选依赖；能力目录单一真相源。
 - **阻塞 P2**：`measure` 口径所有者收敛完成；OCR/ASR 端口至少一个可用（否则如实 unavailable）。

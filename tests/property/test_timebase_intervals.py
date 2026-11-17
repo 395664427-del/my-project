@@ -43,7 +43,7 @@ def test_constant_fps_frame_micros_monotonic(fps: float) -> None:
     tb = TimeBase.constant_fps(fps, n_frames=900)
     assert tb.frame_to_micros(0) == 0
     stamps = [tb.frame_to_micros(i) for i in range(900)]
-    assert all(b > a for a, b in zip(stamps, stamps[1:]))
+    assert all(b > a for a, b in zip(stamps, stamps[1:], strict=False))
     for frame in (0, 1, 249, 899):
         back = tb.micros_to_frame(tb.frame_to_micros(frame))
         assert back == frame, (fps, frame, back)

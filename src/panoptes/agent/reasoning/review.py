@@ -87,15 +87,17 @@ def create_report(db: Database, settings, *, tenant_id: str, user_id: str, run_i
     if not limitations:
         limitations = [{"zh": "本报告仅用于初步线索与人工复核，不构成责任认定。",
                         "en": "This report provides preliminary leads for human review, not a determination of liability."}]
+    from ...scenario.packs._report_templates import template_metadata
+
+    metadata = template_metadata(template_id)
     report = {
         "schema_version": "reasoning.report@1", "report_id": report_id, "report_version": version,
         "supersedes_report_version": current_version or None, "run_id": run_id,
         "plan_version": str(trace.get("plan_version") or (source.get("plan") or {}).get("plan_version") or "legacy"),
         "source_answer_version": source_version, "template_id": template_id,
-        "template_version": TEMPLATES[template_id], "pack_id": "traffic" if template_id == "traffic_professional" else None,
-        "verification_status": _verification(trace), "exploratory": template_id != "traffic_professional",
-        "title": {"zh": "视频深度分析报告" if template_id == "general_investigation" else "交通事故专业核查报告",
-                  "en": "Video deep-analysis report" if template_id == "general_investigation" else "Traffic incident professional review"},
+        "template_version": TEMPLATES[template_id], "pack_id": metadata["pack_id"],
+        "verification_status": _verification(trace), "exploratory": metadata["exploratory"],
+        "title": metadata["title"],
         "sections": [
             {"section_id": "sec_summary", "kind": "executive_summary",
              "title": {"zh": "结论摘要", "en": "Executive summary"}, "statement_ids": summary_ids},

@@ -40,6 +40,10 @@ FILM = FilmIndexSpec(
     shot_min_gap_s=0.4,
     shot_gradual_min_frames=3,
     shot_gradual_floor_ratio=0.6,
+    # 目标镜头密度（秒/镜头）：叙事片领域先验，不是真值。用来把自适应阈值校准到
+    # "整片约 时长/6s 个镜头"；实测它能压住刘三姐的过切（2587→861），而对
+    # 小城之春（229）/青春之歌（648）不产生变化（它们的校准阈值低于 floor）。
+    shot_target_s_per_shot=6.0,
     # 场景合并：直方图交叠 ≥0.92 视为外观未变；空档 >8s 且外观变才断；
     # 单场景不超过 180s（否则长镜头群会吞掉半部片）。
     scene_similarity_floor=0.60,

@@ -180,14 +180,53 @@ def load_detector(path: str | None = None) -> Any:
 # ---------------------------------------------------------------------------
 # 产物
 # ---------------------------------------------------------------------------
-def _resolve_frames(raw: Any) -> tuple[list[Any], list[float] | None]:
-    """`frames_fn` 可返回帧序列或 `(帧序列, 时间戳)`。"""
-    if isinstance(raw, tuple) and len(raw) == 2:
-        frames, times = raw
+def _resolve_frames(raw: Any) -> tuple[list[Any], list[float] | None, list[Any] | None]:
+    """Resolve frames, timestamps and optional measured source-frame locators.
+
+    ``frames_fn`` may return ``frames``, ``(frames, timestamps)`` or
+    ``(frames, timestamps, source_frames)``.  A mapping with those same names is
+    accepted for decoder adapters.  The legacy two-value form remains unverified;
+    it is never promoted to measured PTS merely because a nominal FPS is known.
+    """
+    if isinstance(raw, Mapping) and "frames" in raw:
+        raw = (raw.get("frames"), raw.get("timestamps"), raw.get("source_frames"))
+    if isinstance(raw, tuple) and len(raw) in {2, 3}:
+        frames, times = raw[0], raw[1]
+        locators = raw[2] if len(raw) == 3 else None
         frames = list(frames or [])
         times = [float(t) for t in list(times or [])]
-        return frames, (times if len(times) == len(frames) else None)
-    return list(raw or []), None
+        source_frames = list(locators or [])
+        return (
+            frames,
+            times if len(times) == len(frames) else None,
+            source_frames if len(source_frames) == len(frames) else None,
+        )
+    return list(raw or []), None, None
+
+
+def _source_frame_dict(raw: Any) -> dict[str, Any] | None:
+    """Validate a locator instead of trusting a look-alike dictionary."""
+    from ..media.source_frames import SourceFrameLocator
+
+    try:
+        model = raw if isinstance(raw, SourceFrameLocator) else SourceFrameLocator.model_validate(raw)
+    except Exception:  # noqa: BLE001 - invalid timing stays explicitly unverified
+        return None
+    return model.model_dump(mode="json")
+
+
+def _verified_source_frame(raw: Any) -> bool:
+    if not isinstance(raw, Mapping):
+        return False
+    return bool(
+        raw.get("decode_status") == "decoded"
+        and raw.get("clock_source") in {"decoded_pts", "packet_pts", "verified_cfr"}
+        and raw.get("normalized_t_s") is not None
+        and raw.get("source_id")
+        and raw.get("timebase_id")
+        and raw.get("timebase_version")
+        and raw.get("boundary_eligible") is True
+    )
 
 
 def _detector_name(detector: Any) -> str:
@@ -233,13 +272,25 @@ def build_artifact(
                 f"frame extraction failed for chunk {plan['index']} "
                 f"({plan['t_start']:.2f}-{plan['t_end']:.2f}s): "
                 f"{type(exc).__name__}: {exc}") from exc
-        frames, times = _resolve_frames(raw)
+        frames, times, raw_source_frames = _resolve_frames(raw)
+        locators = [_source_frame_dict(item) for item in (raw_source_frames or [])]
+        if times is None and locators and all(
+                item is not None and item.get("normalized_t_s") is not None
+                for item in locators):
+            times = [float(item["normalized_t_s"]) for item in locators]
+        if times is not None:
+            # Measured/verified source timing is authoritative.  Decoder callback
+            # timestamps are only a fallback for legacy, unverified frames.
+            for index, locator in enumerate(locators):
+                if _verified_source_frame(locator):
+                    times[index] = float(locator["normalized_t_s"])
         chunk: dict[str, Any] = {
             "index": int(plan["index"]),
             "t_start": float(plan["t_start"]),
             "t_end": float(plan["t_end"]),
             "expected_frames": int(plan["expected_frames"]),
             "frames": len(frames),
+            "source_frames": locators,
             "tracks": [],
             "breaks": [],
         }
@@ -256,7 +307,13 @@ def build_artifact(
         for index, frame in enumerate(frames):
             t_s = float(times[index]) if index < len(times) else round(
                 chunk["t_start"] + index / float(fps), 6)
-            global_index = int(round(t_s * float(fps)))
+            locator = locators[index] if index < len(locators) else None
+            if _verified_source_frame(locator):
+                global_index = int(locator["presentation_index"])
+            else:
+                # Legacy compatibility only; this is explicitly marked estimated
+                # on the emitted box and cannot support precise cross-chunk stitching.
+                global_index = int(round(t_s * float(fps)))
             try:
                 found = detector.detect(frame, t_s=t_s, frame_index=global_index) or []
             except Exception as exc:  # noqa: BLE001 - 检测器异常让 stage failed
@@ -290,17 +347,30 @@ def build_artifact(
 
         for local in tracked.get("tracks") or []:
             prefixed = f"c{chunk['index']}:{local.get('track_id')}"
-            # 框的 frame_index 由 `track_window` 给的是**块内**下标；本产物对外
-            # 只认全局时间轴（`t` 是绝对秒），所以按 t*fps 重算全局帧号，
-            # 避免下游把块内第 3 帧当全片第 3 帧。
+            # track_window 的 frame_index 是块内下标；有 SourceFrameLocator 时
+            # 改用真实 presentation_index，旧路径才保留 t*fps 的估计帧号。
             boxes: list[dict[str, Any]] = []
             for box in local.get("boxes") or []:
                 item = dict(box)
+                local_index = item.get("frame_index")
                 try:
-                    item["frame_index"] = int(round(
-                        float(item.get("t") or 0.0) * float(fps)))
+                    local_index = int(local_index)
                 except (TypeError, ValueError):
-                    pass
+                    local_index = -1
+                locator = locators[local_index] if 0 <= local_index < len(locators) else None
+                if 0 <= local_index < len(times):
+                    item["t"] = round(float(times[local_index]), 6)
+                item["source_frame"] = locator
+                if _verified_source_frame(locator):
+                    item["frame_index"] = int(locator["presentation_index"])
+                    item["frame_index_estimated"] = False
+                else:
+                    try:
+                        item["frame_index"] = int(round(
+                            float(item.get("t") or 0.0) * float(fps)))
+                    except (TypeError, ValueError):
+                        pass
+                    item["frame_index_estimated"] = True
                 boxes.append(item)
             breaks = [
                 dict(item, track_id=prefixed, scope="track")
@@ -311,8 +381,8 @@ def build_artifact(
                 "track_id": prefixed,
                 "local_id": local.get("track_id"),
                 "class_name": str(local.get("class_name") or ""),
-                "t_start": local.get("t_start"),
-                "t_end": local.get("t_end"),
+                "t_start": boxes[0]["t"] if boxes else local.get("t_start"),
+                "t_end": boxes[-1]["t"] if boxes else local.get("t_end"),
                 "boxes": boxes,
                 "breaks": breaks,
                 "reid_count": int(local.get("reid_count") or 0),
@@ -348,6 +418,30 @@ def build_artifact(
     continuity: float | None = None
     if detections_total > 0:
         continuity = round(min(1.0, max(0.0, 1.0 - breaks_total / float(detections_total))), 6)
+    all_locators = [
+        item for chunk in chunks for item in (chunk.get("source_frames") or []) if item
+    ]
+    verified_locators = [item for item in all_locators if _verified_source_frame(item)]
+    source_ids = {str(item.get("source_id") or "") for item in all_locators}
+    timebases = {
+        (str(item.get("timebase_id") or ""), str(item.get("timebase_version") or ""))
+        for item in all_locators
+    }
+    timing_status = "unverified"
+    if len(source_ids) > 1 or len(timebases) > 1:
+        timing_status = "conflict"
+    elif verified_locators and len(verified_locators) == processed_total:
+        timing_status = "verified"
+    elif verified_locators:
+        timing_status = "partial"
+    source_timing = {
+        "source_id": next(iter(source_ids)) if len(source_ids) == 1 else "",
+        "timebase_id": next(iter(timebases))[0] if len(timebases) == 1 else "",
+        "timebase_version": next(iter(timebases))[1] if len(timebases) == 1 else "",
+        "located_frames": len(all_locators),
+        "verified_frames": len(verified_locators),
+        "status": timing_status,
+    }
     return {
         "method": "detect_track.v1",
         "fps": round(float(fps), 6),
@@ -366,6 +460,10 @@ def build_artifact(
             "processed_frames": processed_total,
             "fps": round(float(fps), 6),
         },
+        "source_timing": source_timing,
+        "source_id": source_timing["source_id"] or str(content_hash or path),
+        "timebase_id": source_timing["timebase_id"],
+        "timebase_version": source_timing["timebase_version"],
         "content_hash": str(content_hash or ""),
         "note_zh": ("2fps 全画幅采样；轨迹按块分配 ID，块边界与断档都记 break，"
                     "未做跨块 stitching；帧带烧录时间戳（media.frames 证据帧契约）"),

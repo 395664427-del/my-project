@@ -48,7 +48,7 @@ class TimeBase:
         else:
             if len(pts) != self.n_frames:
                 raise ValueError("pts length must equal n_frames")
-            if any(b <= a for a, b in zip(pts, pts[1:])):
+            if any(b <= a for a, b in zip(pts, pts[1:], strict=False)):
                 raise ValueError("pts must be strictly increasing")
 
     # -- 构造 -----------------------------------------------------------
@@ -123,7 +123,7 @@ def _fps_from_pts(pts: tuple[int, ...]) -> tuple[int, int]:
     """从 PTS 估计有理 fps（取中位帧间隔，避免片头静帧/丢帧带偏）。"""
     if len(pts) < 2:
         return (25, 1)
-    deltas = sorted(b - a for a, b in zip(pts, pts[1:]))
+    deltas = sorted(b - a for a, b in zip(pts, pts[1:], strict=False))
     median = deltas[len(deltas) // 2] or (US_PER_S // 25)
     frac = Fraction(US_PER_S, int(median)).limit_denominator(1001)
     return frac.numerator, frac.denominator

@@ -1,5 +1,5 @@
-"""T086：真实对话 trace → 分发影子层对比（只比较 level）。"""
-
+"""T086 shadow comparison is diagnostic: dispatch no longer routes, so it cannot
+claim a zero-level match with runtime routing.  Mismatches are still classified."""
 from __future__ import annotations
 
 import importlib.util
@@ -25,7 +25,7 @@ def test_trace_without_routing_is_skipped() -> None:
     assert result["zero_level_diff"] is False
 
 
-def test_context_preserves_video_count_and_level() -> None:
+def test_context_preserves_video_count_but_selector_has_no_execution_effect() -> None:
     module = _module()
     context = module.context_from_trace({
         "question": "这两段视频有没有关联？",
@@ -35,18 +35,20 @@ def test_context_preserves_video_count_and_level() -> None:
     assert context.video_count == 2
     plan = dispatch_mod.dispatch(context)
     assert plan.legacy_label == "A4"
+    assert plan.ops == ()
 
 
-def test_compare_counts_match_and_mismatch_category() -> None:
+def test_compare_reports_a_mismatch_instead_of_fabricating_zero_diff() -> None:
     module = _module()
-    ok = module.compare_traces([{
-        "tag": "ok", "question": "你好", "video_ids": [],
-        "payload": {"routing": {"level": "A0"}, "requested_mode": "auto"},
-    }])
-    assert ok["matched"] == 1 and ok["zero_level_diff"] is True
-    bad = module.compare_traces([{
-        "tag": "bad", "question": "你好", "video_ids": [],
-        "payload": {"routing": {"level": "A3"}, "requested_mode": "auto"},
-    }])
-    assert bad["matched"] == 0 and bad["zero_level_diff"] is False
-    assert bad["rows"][0]["mismatch_category"]
+    result = module.compare_traces([
+        {"tag": "no_video_a0", "question": "你好", "video_ids": [],
+         "payload": {"routing": {"level": "A0"}, "requested_mode": "auto"}},
+        {"tag": "one_video_a2", "question": "第 5 秒画面里有什么？", "video_ids": ["v1"],
+         "payload": {"routing": {"level": "A2"}, "requested_mode": "auto"}},
+    ])
+    assert result["considered"] == 2
+    assert result["matched"] == 1
+    assert result["zero_level_diff"] is False
+    mismatch = next(row for row in result["rows"] if not row["match"])
+    assert mismatch["tag"] == "no_video_a0"
+    assert mismatch["mismatch_category"]

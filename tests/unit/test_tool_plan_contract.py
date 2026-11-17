@@ -1,9 +1,4 @@
-"""033 v3 / L1：`RunPlan` 携带工具计划（tools）与交付物（outputs）。
-
-L1 是**行为等价**迁移：`tools` 与旧 `ops` 一一对应（name = op id），
-不在本轮改变执行；`outputs` 只做"用户显式要求"的安全网，真正清单由模型追加。
-"""
-
+"""043 T052: a RunPlan is a delivery/budget envelope, not a static tool plan."""
 from __future__ import annotations
 
 from panoptes.agent.loop.dispatch import Projection, RunPlan, TurnContext, dispatch
@@ -13,13 +8,11 @@ def _plan(question: str, *, videos: int = 1) -> RunPlan:
     return dispatch(TurnContext(question=question, video_count=videos))
 
 
-def test_tools_are_one_to_one_with_ops() -> None:
+def test_dispatch_emits_no_static_tools_or_ops() -> None:
     plan = _plan("第 1 秒画面里有几辆车？")
-    assert plan.ops, plan
-    assert [item["name"] for item in plan.tools] == list(plan.ops)
-    for item in plan.tools:
-        assert item["args"] == {}
-        assert item["why"]["zh"] and item["why"]["en"], item
+    assert plan.tools == () and plan.ops == ()
+    assert plan.shape == ""
+    assert plan.cost_hint["calls"] == 8
 
 
 def test_outputs_are_detected_from_the_request() -> None:
@@ -31,14 +24,14 @@ def test_outputs_are_detected_from_the_request() -> None:
 def test_outputs_and_tools_are_serialised() -> None:
     data = _plan("给我截图").to_dict()
     assert data["outputs"] == ["answer", "screenshots"]
-    assert len(data["tools"]) == len(data["ops"])
+    assert data["tools"] == [] and data["ops"] == []
     assert data["skills"] == []
 
 
 def test_runplan_accepts_empty_tools_and_derives_a_legacy_label() -> None:
     plan = RunPlan()
     assert plan.tools == () and plan.outputs == () and plan.ops == ()
-    assert plan.legacy_label == "A2"  # 空计划按最保守的旧标签输出
+    assert plan.legacy_label == "A2"
     assert "level" not in plan.to_dict()
 
 
@@ -50,4 +43,4 @@ def test_projection_does_not_change_outputs_or_tools_identity() -> None:
                                        capacities=("index",),
                                        recipe_available=False))
     assert ready.outputs == gap.outputs == ("answer", "screenshots")
-    assert [item["name"] for item in ready.tools] != [] 
+    assert ready.tools == gap.tools == ()

@@ -79,7 +79,7 @@ def _controller(tmp_path, *, rounds: int, per_round: int, calls: int):
         budget=ReasoningBudget(rounds=rounds, windows_per_round=per_round,
                                max_frames=40, frames_per_window=4,
                                max_vision_calls=calls),
-        lang="zh",
+        lang="zh", offline_replay=True,
     )
 
 

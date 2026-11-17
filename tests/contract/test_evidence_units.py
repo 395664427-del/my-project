@@ -17,6 +17,20 @@ SCHEMA = json.loads((REPO / "specs/033-agent-capability-system/contracts"
                      / "evidence-unit.json").read_text(encoding="utf-8"))
 
 
+def _fingerprint(**overrides):
+    value = {
+        "content_sha256": "01" * 32,
+        "timebase": "decoded-v1",
+        "index_generation": "gen_v1",
+        "criteria": "criteria-v1",
+        "model": "m1",
+        "tools": "toolpack-v1",
+        "prompt": "synthesize@1",
+    }
+    value.update(overrides)
+    return value
+
+
 @pytest.fixture()
 def db(tmp_path):
     database = Database(str(tmp_path / "evidence.db"))
@@ -33,7 +47,8 @@ def _unit(**overrides):
                          {"t": 2.0, "ref": "frames/2.jpg"}],
         answer_zh="窗口内观察到 2 个实例", answer_en="observed 2 instances",
         answer_kind="count", investigation_id="inv_abc123",
-        evidence_ids=["obs_1"], fingerprint={"index": "v1", "model": "m1"},
+        acceptance_policy_ref="policy/standard@1", approval_status="approved",
+        evidence_ids=["obs_1"], fingerprint=_fingerprint(),
     )
     params.update(overrides)
     return eu.build_unit(**params)
@@ -77,7 +92,7 @@ def test_lookup_hits_normalized_question_and_is_tenant_scoped(db) -> None:
     eu.store(db, _unit(), tenant_id="t1", user_id="u1", video_id="v1")
     hit = eu.lookup(db, tenant_id="t1", user_id="u1", video_id="v1",
                     question="这段视频里有几个人", t_start=0, t_end=10,
-                    method="count_instances", fingerprint={"index": "v1", "model": "m1"})
+                    method="count_instances", fingerprint=_fingerprint())
     assert hit and hit["status"] == "match"
     assert hit["unit"]["answer"]["kind"] == "count"
     assert eu.lookup(db, tenant_id="t2", user_id="u1", video_id="v1",
@@ -99,10 +114,10 @@ def test_lookup_reports_mismatch_for_other_method_or_window(db) -> None:
 def test_fingerprint_change_marks_the_unit_stale(db) -> None:
     eu.store(db, _unit(), tenant_id="t1", user_id="u1", video_id="v1")
     hit = eu.lookup(db, tenant_id="t1", user_id="u1", video_id="v1",
-                    question="这段视频里有几个人？", fingerprint={"index": "v2"})
+                    question="这段视频里有几个人？", fingerprint=_fingerprint(index_generation="gen_v2"))
     assert hit["status"] == "stale" and hit["reason"] == "fingerprint_changed"
     again = eu.lookup(db, tenant_id="t1", user_id="u1", video_id="v1",
-                      question="这段视频里有几个人？", fingerprint={"index": "v2"})
+                      question="这段视频里有几个人？", fingerprint=_fingerprint(index_generation="gen_v2"))
     assert again["unit"]["status"] == "stale"
 
 

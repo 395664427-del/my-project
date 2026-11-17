@@ -6,7 +6,7 @@
 | 工具 | 权限 | 说明 |
 |---|---|---|
 | `build_index` | write | 只对当前用户自己的视频建时间索引；幂等（已 ready 直接 skipped） |
-| `run_stage` | write | 跑单个 BUILD 阶段（时基/分镜/检测/OCR/嵌入）；重阶段需显式 `heavy=true` |
+| `run_stage` | write | 跑单个 BUILD 阶段（时基/分镜/检测/OCR/ASR/嵌入）；重阶段需显式 `heavy=true` |
 | `run_pipeline` | spend | 两步：先 `plan`（只读，返回代价与确认要求），用户下一轮明确确认后才提交 |
 
 `run_pipeline` 的确认是**服务端闸门**，不是提示词礼貌：
@@ -26,6 +26,8 @@ import hashlib
 import json
 import re
 import time
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -38,11 +40,12 @@ STAGES: dict[str, str] = {
     "shots": "分镜（镜头切分）",
     "detect": "检测 + 跟踪",
     "ocr": "画面文字（OCR）",
+    "asr": "语音转写（词/段时间戳） / Speech transcription (word/segment timestamps)",
     "embed": "嵌入/检索索引",
 }
 
 #: 重阶段：会跑整段视频，默认必须先显式 opt-in。
-HEAVY_STAGES: frozenset[str] = frozenset({"detect", "ocr", "embed"})
+HEAVY_STAGES: frozenset[str] = frozenset({"detect", "ocr", "asr", "embed"})
 
 #: 工具内同步跑重阶段的时长上限（再长请走 run_pipeline 的任务队列）。
 HEAVY_MAX_DURATION_S = 600.0
@@ -84,6 +87,487 @@ def media_path(settings: Any, video: Mapping[str, Any]) -> Path | None:
     return path if path.is_file() else None
 
 
+# -- T059: actual cost adapters for T017/T022 ------------------------------
+
+def _optional_count(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number >= 0 else None
+
+
+def _decoded_from_artifact(name: str, value: Any) -> int | None:
+    """Read only actual stage counters; never infer decode from duration × fps."""
+    if not isinstance(value, Mapping):
+        return None
+    if name == "timebase":
+        return _optional_count(value.get("n_frames"))
+    coverage = value.get("coverage") if isinstance(value.get("coverage"), Mapping) else {}
+    if name in {"detect", "ocr"}:
+        return _optional_count(coverage.get("processed_frames"))
+    if name == "embed":
+        return _optional_count(value.get("indexed_frames"))
+    if name == "asr":
+        # Audio decoding has no video-frame count; audio seconds are reported
+        # separately in speech_cost and must not be converted into frames.
+        return 0
+    return None
+
+
+def _artifact_storage(artifacts: Any, name: str, *, skipped: bool) -> int | None:
+    # A true cache hit writes no new artifact; current on-disk footprint is not a
+    # new storage cost.  Otherwise count only the artifact that actually exists.
+    if skipped:
+        return 0
+    try:
+        path = artifacts.path(name)
+        return int(path.stat().st_size) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _stage_cost_entry(run: Any, artifacts: Any, name: str,
+                      cpu_started: float, wall_started: float) -> dict[str, Any]:
+    from .. import agent_runtime as cost
+
+    skipped = bool(getattr(run, "skipped", False))
+    return cost.local_cost_entry(
+        kind="local_compute",
+        capability_id=f"build.{name}",
+        cpu_s=max(0.0, time.process_time() - cpu_started),
+        wall_s=max(0.0, time.monotonic() - wall_started),
+        decoded_frames=0 if skipped else _decoded_from_artifact(name, getattr(run, "value", None)),
+        storage_bytes=_artifact_storage(artifacts, name, skipped=skipped),
+    )
+
+
+def _unmeasured_stage_cost(name: str, cpu_started: float, wall_started: float) -> dict[str, Any]:
+    from .. import agent_runtime as cost
+
+    return cost.local_cost_entry(
+        kind="local_compute",
+        capability_id=f"build.{name}",
+        cpu_s=max(0.0, time.process_time() - cpu_started),
+        wall_s=max(0.0, time.monotonic() - wall_started),
+        decoded_frames=None,
+        storage_bytes=None,
+    )
+
+
+def _index_cost_entry(result: Mapping[str, Any], cpu_started: float, wall_started: float) -> dict[str, Any]:
+    from .. import agent_runtime as cost
+
+    status = str(result.get("status") or "")
+    skipped = status == "skipped"
+    return cost.local_cost_entry(
+        kind="local_compute",
+        capability_id="build.index",
+        cpu_s=max(0.0, time.process_time() - cpu_started),
+        wall_s=max(0.0, time.monotonic() - wall_started),
+        decoded_frames=0 if skipped else _optional_count(result.get("scanned_samples")),
+        # The segment service currently reports actual decoded samples but not a
+        # byte-write total.  Unknown storage must not become a local zero.
+        storage_bytes=0 if skipped else _optional_count(result.get("storage_bytes")),
+    )
+
+
+def compound_execution_outcome(
+    payload: Mapping[str, Any],
+    *,
+    capability_id: str,
+    cpu_s: float,
+    wall_s: float,
+    model_kind: str = "indirect_model",
+    unknown_if_unreported: bool = False,
+) -> Any:
+    """Normalize one real compound-step result into T017 ``ExecutionOutcome``.
+
+    T022 supplies ``parent_invocation_id`` on the child PlanRequest/041 events;
+    this function deliberately does not accept or fake that association.  Model
+    entries default to ``indirect_model`` because compound steps are nested.
+    Deterministic steps emit only measured local dimensions and explicit zero
+    model/token usage.  Existing per-stage ``cost_entries`` are preserved.
+    """
+    from .. import agent_runtime as cost
+    from ..session.invocation import ExecutionOutcome
+
+    if model_kind not in {"direct_model", "indirect_model"}:
+        raise ValueError("model_kind must be direct_model or indirect_model")
+    data = dict(payload or {})
+    supplied = data.get("cost_entries")
+    entries: list[dict[str, Any]] = []
+    model_facts = any(key in data for key in (
+        "model_calls", "input_tokens", "output_tokens", "model_profile_id",
+    ))
+    if isinstance(supplied, list) and supplied:
+        entries.extend(dict(item) for item in supplied if isinstance(item, Mapping))
+    elif not unknown_if_unreported or model_facts:
+        calls = _optional_count(data.get("model_calls"))
+        model_attempted = model_facts and (calls is None or calls > 0)
+        if model_attempted:
+            entries.append(cost.cost_entry(
+                kind=model_kind,
+                capability_id=capability_id,
+                model_calls=calls,
+                input_tokens=cost._result_tokens(data, "input_tokens"),
+                output_tokens=cost._result_tokens(data, "output_tokens"),
+                cpu_s=max(0.0, float(cpu_s)),
+                wall_s=max(0.0, float(wall_s)),
+                decoded_frames=_optional_count(data.get("decoded_frames")),
+                storage_bytes=_optional_count(data.get("storage_bytes")),
+                model_profile_id=(str(data.get("model_profile_id") or data.get("model") or "") or None),
+                prompt_version=(str(data.get("prompt_version") or "") or None),
+            ))
+        else:
+            entries.append(cost.local_cost_entry(
+                kind="local_compute",
+                capability_id=capability_id,
+                cpu_s=max(0.0, float(cpu_s)),
+                wall_s=max(0.0, float(wall_s)),
+                decoded_frames=_optional_count(data.get("decoded_frames")),
+                storage_bytes=_optional_count(data.get("storage_bytes")),
+            ))
+    clean = dict(data)
+    clean.pop("cost_entries", None)
+    observations = tuple(clean.pop("observations", ()) or ())
+    coverage_delta = tuple(clean.pop("coverage_delta", ()) or ())
+    return ExecutionOutcome(
+        observations=observations,
+        coverage_delta=coverage_delta,
+        cost_entries=tuple(entries),
+        result=clean,
+    )
+
+
+_COMPLETION_STATUSES = frozenset({"succeeded", "complete", "completed", "ready", "done", "ok"})
+
+
+def _validated_completion(
+    payload: Mapping[str, Any],
+    *,
+    root: str | Path,
+    tenant_id: str,
+    user_id: str,
+) -> tuple[dict[str, Any], str | None]:
+    """Validate completed step artifacts through the existing T055 delivery gate.
+
+    No local path is returned to the model.  Only authorized artifact references,
+    delivery projections and typed Observations enter the ordinary T017 outcome.
+    """
+    from ..session.delivery import ArtifactRecord, DeliveryValidator, LocalArtifactResolver
+    from ..session.contracts import LocalizedText
+    from ..session.state import ArtifactRef, DeliveryItem, DeliveryValidation
+
+    data = dict(payload)
+
+    def rejected(code: str) -> tuple[dict[str, Any], str]:
+        # A non-terminal step or invalid delivery cannot contribute the provider's
+        # successful observations/coverage.  Failed delivery metadata remains as
+        # an audit receipt; raw object keys never cross the model boundary.
+        data["observations"] = []
+        data["coverage_delta"] = []
+        data["artifacts"] = []
+        return data, code
+
+    status = str(data.get("status") or "").strip().lower()
+    if status not in _COMPLETION_STATUSES:
+        return rejected("compound_step_incomplete")
+    supplied = data.get("artifacts")
+    if not isinstance(supplied, list) or not supplied:
+        return rejected("compound_artifact_required")
+
+    checked_at = datetime.now(UTC)
+    records: list[ArtifactRecord] = []
+    references: list[ArtifactRef] = []
+    pending: list[DeliveryItem] = []
+    for value in supplied:
+        if not isinstance(value, Mapping):
+            return rejected("compound_artifact_invalid")
+        try:
+            artifact_id = str(value["artifact_id"])
+            object_key = str(value["object_key"])
+            kind = str(value["kind"])
+            content_type = str(value["content_type"])
+            digest = str(value["sha256"]).lower()
+            size = int(value["size_bytes"])
+            download_ref = str(value["download_ref"])
+            record = ArtifactRecord(
+                artifact_id=artifact_id,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                kind=kind,
+                object_key=object_key,
+                sha256=digest,
+                content_type=content_type,
+                size_bytes=size,
+                download_ref=download_ref,
+                # These are delivery-registration times, not media/evidence times.
+                created_at=checked_at,
+                updated_at=checked_at,
+            )
+            reference = ArtifactRef(
+                artifact_id=artifact_id,
+                kind=kind,
+                sha256=digest,
+                content_type=content_type,
+                size_bytes=size,
+                download_ref=download_ref,
+            )
+        except (KeyError, TypeError, ValueError):
+            return rejected("compound_artifact_invalid")
+        records.append(record)
+        references.append(reference)
+        delivery_id = "del_" + hashlib.sha256(artifact_id.encode()).hexdigest()[:24]
+        pending.append(DeliveryItem(
+            delivery_id=delivery_id,
+            kind=reference.kind,  # DeliveryValidator checks the canonical kind below.
+            requirement="required",
+            title=LocalizedText(zh="复合步骤产物", en="Compound step artifact"),
+            status="validating",
+            requested_claim_ids=(),
+            artifact_refs=(reference,),
+            validation=DeliveryValidation(
+                exists=True,
+                schema_valid=True,
+                content_valid=True,
+                references_valid=True,
+                bilingual_valid=True,
+                checked_at=checked_at,
+                error_codes=(),
+            ),
+            missing_reason=None,
+            alternatives=(),
+            created_at=checked_at,
+            updated_at=checked_at,
+        ))
+
+    validator = DeliveryValidator(root=root, resolver=LocalArtifactResolver(records))
+    deliveries = [
+        validator.validate_item(
+            item,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            checked_at=checked_at,
+        )
+        for item in pending
+    ]
+    data["artifacts"] = [item.model_dump(mode="json") for item in references]
+    data["deliveries"] = [item.model_dump(mode="json") for item in deliveries]
+    if any(item.status != "delivered" for item in deliveries):
+        return rejected("compound_artifact_invalid")
+
+    observations = list(data.get("observations") or [])
+    for reference, delivery in zip(references, deliveries, strict=True):
+        observation_id = "obs_artifact_" + hashlib.sha256(
+            reference.artifact_id.encode(),
+        ).hexdigest()[:24]
+        observations.append({
+            "evidence": {
+                "kind": "observation",
+                "id": observation_id,
+                "content_hash": "sha256:" + reference.sha256,
+            },
+            "observation_type": "tool_output",
+            "source_id": str(data.get("source_id") or data.get("video_id") or reference.artifact_id),
+            "content_hash": "sha256:" + reference.sha256,
+            "validity": "valid",
+            # File integrity is not a semantic/media-quality assertion.
+            "semantic_status": "not_applicable",
+            "typed_payload": {
+                "summary": {
+                    "zh": "真实完成产物已通过存在性、类型、归属与完整性校验。",
+                    "en": "The real artifact passed existence, type, ownership and integrity validation.",
+                },
+                "delivery_id": delivery.delivery_id,
+                "artifact_kind": reference.kind,
+            },
+            "artifact_refs": [{"kind": "artifact", "id": reference.artifact_id}],
+        })
+    data["observations"] = observations
+    return data, None
+
+
+def register_compound_tools(
+    invocations: Any,
+    executor: Any,
+    *,
+    step_handlers: Mapping[str, Any],
+    artifact_root: str | Path,
+    parent_input_schemas: Mapping[str, Mapping[str, Any]] | None = None,
+    permission: str | None = None,
+) -> dict[str, Any]:
+    """Register the five existing production families on one T017/T022 runtime.
+
+    ``step_handlers`` contains the real provider adapters; registration itself does
+    not run media, submit tasks, choose tools or create plans.  Every handler must
+    return a terminal result with real artifacts when used in this production mode.
+    The returned descriptors are installed atomically into the existing wrapper.
+    """
+    from ..session.compound import generic_compound_descriptors
+    from ..session.invocation import ToolDescriptor
+
+    if executor.invocations is not invocations:
+        raise ValueError("compound executor and invocation wrapper must match")
+    declarations = generic_compound_descriptors()
+    expected = {
+        capability_id
+        for declaration in declarations
+        for capability_id in (
+            declaration.capability_id,
+            *declaration.step_capability_ids,
+        )
+    }
+    required_handlers = expected - {item.capability_id for item in declarations}
+    if set(step_handlers) != required_handlers:
+        missing = sorted(required_handlers - set(step_handlers))
+        extra = sorted(set(step_handlers) - required_handlers)
+        raise ValueError(f"compound step handlers mismatch: missing={missing}, extra={extra}")
+    if set(step_handlers) & set(invocations.tools) or any(
+        item.capability_id in invocations.tools for item in declarations
+    ):
+        raise ValueError("compound capability already registered")
+
+    schemas = dict(parent_input_schemas or {})
+    ranks = {"read": 0, "spend": 1, "write": 2}
+    children: dict[str, Any] = {}
+    highest = 0
+    for declaration in declarations:
+        for capability_id in declaration.step_capability_ids:
+            supplied = step_handlers[capability_id]
+            if isinstance(supplied, ToolDescriptor):
+                base = supplied
+                child_permission = base.permission
+                child = compound_step_descriptor(
+                    capability_id,
+                    base.handler,
+                    capability_version=base.capability_version,
+                    provider_id=base.provider_id,
+                    provider_version=base.provider_version,
+                    input_schema=base.input_schema,
+                    permission=child_permission,
+                    require_completion=True,
+                    artifact_root=artifact_root,
+                    tenant_id=invocations.tenant_id,
+                    user_id=invocations.user_id,
+                )
+            else:
+                child_permission = "read"
+                child = compound_step_descriptor(
+                    capability_id,
+                    supplied,
+                    permission=child_permission,
+                    require_completion=True,
+                    artifact_root=artifact_root,
+                    tenant_id=invocations.tenant_id,
+                    user_id=invocations.user_id,
+                )
+            children[capability_id] = child
+            highest = max(highest, ranks[child_permission])
+    parent_permission = permission or tuple(ranks)[highest]
+    if parent_permission not in ranks or ranks[parent_permission] < highest:
+        raise ValueError("compound parent permission must cover every child")
+
+    registered: dict[str, Any] = {}
+    for declaration in declarations:
+        declared = replace(
+            declaration,
+            input_schema=schemas.get(
+                declaration.capability_id,
+                {"type": "object", "additionalProperties": True},
+            ),
+            permission=parent_permission,
+        )
+        registered[declaration.capability_id] = executor.as_tool_descriptor(declared)
+        registered.update({
+            capability_id: children[capability_id]
+            for capability_id in declaration.step_capability_ids
+        })
+    invocations.tools.update(registered)
+    return registered
+
+
+def compound_step_descriptor(
+    capability_id: str,
+    handler: Any,
+    *,
+    capability_version: str = "1.0.0",
+    provider_id: str = "panoptes.compound",
+    provider_version: str = "1.0.0",
+    input_schema: Mapping[str, Any] | None = None,
+    permission: str = "read",
+    model_kind: str = "indirect_model",
+    require_completion: bool = False,
+    artifact_root: str | Path | None = None,
+    tenant_id: str = "",
+    user_id: str = "",
+) -> Any:
+    """Wrap an existing compound step without choosing or adding an execution path.
+
+    P0–P6/statistics/monitoring/superpod/film registrations are completed by
+    T061.  This is their common cost/failure adapter: failures raise
+    ``ToolExecutionError`` with the same outcome so actual costs survive; late
+    handling remains exclusively in T017/041.
+    """
+    from ..session.invocation import ToolDescriptor, ToolExecutionError
+
+    def invoke(arguments: dict[str, Any]):
+        cpu_started = time.process_time()
+        wall_started = time.monotonic()
+        try:
+            payload = handler(dict(arguments or {}))
+            if not isinstance(payload, Mapping):
+                payload = {"ok": False, "reason": "invalid_tool_result"}
+        except Exception as exc:
+            payload = {
+                "ok": False,
+                "reason": "tool_execution_failed",
+                "detail": type(exc).__name__,
+                # Provider progress is no longer knowable at this boundary.
+                "model_calls": None,
+                "input_tokens": None,
+                "output_tokens": None,
+            }
+        completion_error = None
+        if require_completion and payload.get("ok") is not False:
+            if artifact_root is None or not tenant_id or not user_id:
+                completion_error = "compound_artifact_context_required"
+            else:
+                payload, completion_error = _validated_completion(
+                    payload,
+                    root=artifact_root,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                )
+        outcome = compound_execution_outcome(
+            payload,
+            capability_id=capability_id,
+            cpu_s=max(0.0, time.process_time() - cpu_started),
+            wall_s=max(0.0, time.monotonic() - wall_started),
+            model_kind=model_kind,
+            unknown_if_unreported=require_completion,
+        )
+        failed = completion_error is not None or bool(payload.get("error")) or payload.get("ok") is False
+        if failed:
+            code = completion_error or str(
+                payload.get("error") or payload.get("reason") or "tool_execution_failed",
+            )
+            raise ToolExecutionError(code, outcome=outcome)
+        return outcome
+
+    return ToolDescriptor(
+        capability_id=capability_id,
+        capability_version=capability_version,
+        provider_id=provider_id,
+        provider_version=provider_version,
+        input_schema=dict(input_schema or {"type": "object", "additionalProperties": True}),
+        handler=invoke,
+        permission=permission,
+    )
+
+
 # -- build_index ---------------------------------------------------------
 
 def build_index(db: Any, settings: Any, *, tenant_id: str, user_id: str,
@@ -99,23 +583,31 @@ def build_index(db: Any, settings: Any, *, tenant_id: str, user_id: str,
                      "这条视频的文件不在本机（可能已被清理或只登记了元数据），无法建索引。",
                      "The media file is not on this host (cleaned up or metadata-only); "
                      "cannot build an index.")
+    cpu_started = time.process_time()
+    wall_started = time.monotonic()
     try:
         result = segment_service.build_index(
             db, settings, tenant_id=tenant_id, user_id=user_id, video=dict(video),
             rebuild=bool(rebuild))
     except Exception as exc:  # noqa: BLE001 - 建索引失败必须如实降级
-        return _fail("index_failed", f"建索引失败：{type(exc).__name__}: {exc}",
-                     f"Index build failed: {type(exc).__name__}: {exc}")
+        failure = _fail("index_failed", f"建索引失败：{type(exc).__name__}: {exc}",
+                        f"Index build failed: {type(exc).__name__}: {exc}")
+        failure["cost_entries"] = [_index_cost_entry({}, cpu_started, wall_started)]
+        return failure
+    cost_entries = [_index_cost_entry(result or {}, cpu_started, wall_started)]
     status = str((result or {}).get("status") or "")
     if status == "failed":
-        return _fail("index_failed",
-                     f"建索引失败：{(result or {}).get('error') or 'unknown'}",
-                     f"Index build failed: {(result or {}).get('error') or 'unknown'}",
-                     result=result)
+        failure = _fail("index_failed",
+                        f"建索引失败：{(result or {}).get('error') or 'unknown'}",
+                        f"Index build failed: {(result or {}).get('error') or 'unknown'}",
+                        result=result)
+        failure["cost_entries"] = cost_entries
+        return failure
     return {"ok": True, "video_id": video_id, "status": status,
             "segments": int((result or {}).get("segments") or 0),
             "version": (result or {}).get("version", ""),
-            "rebuild": bool(rebuild), "result": result}
+            "rebuild": bool(rebuild), "result": result,
+            "cost_entries": cost_entries}
 
 
 # -- run_stage -----------------------------------------------------------
@@ -145,7 +637,7 @@ def _stage_payload(run: Any, artifacts: Any) -> dict[str, Any]:
 
 def run_stage(db: Any, settings: Any, *, tenant_id: str, user_id: str,
               video: Mapping[str, Any], stage: str, heavy: bool = False,
-              lang: str = "zh") -> dict[str, Any]:
+              lang: str = "zh", asr_service: Any = None) -> dict[str, Any]:
     """跑单个 BUILD 阶段；重阶段必须先显式 `heavy=true`（并受时长上限约束）。"""
     from ...catalog.artifacts import ArtifactStore
     from ...catalog.paths import catalog_root
@@ -166,9 +658,9 @@ def run_stage(db: Any, settings: Any, *, tenant_id: str, user_id: str,
     duration = float(video.get("duration_s") or 0.0)
     if name in HEAVY_STAGES and not heavy:
         return _fail("heavy_opt_in_required",
-                     f"阶段 {name} 会跑整段视频（检测/OCR/嵌入），需要显式 heavy=true 才执行；"
+                     f"阶段 {name} 会跑整段视频（检测/OCR/ASR/嵌入），需要显式 heavy=true 才执行；"
                      "长视频建议改用 run_pipeline 的任务队列。",
-                     f"Stage {name} runs the whole video (detect/OCR/embed) and requires explicit "
+                     f"Stage {name} runs the whole video (detect/OCR/ASR/embed) and requires explicit "
                      "heavy=true; for long videos use the run_pipeline task queue instead.",
                      stage=name, duration_s=duration)
     if name in HEAVY_STAGES and duration > HEAVY_MAX_DURATION_S:
@@ -184,6 +676,8 @@ def run_stage(db: Any, settings: Any, *, tenant_id: str, user_id: str,
     store = CatalogStore(root, video_id=video_id)
     artifacts = ArtifactStore(root)
     sha = str(video.get("sha256") or "")
+    cpu_started = time.process_time()
+    wall_started = time.monotonic()
     try:
         if name == "timebase":
             from ...catalog.timebase_stage import run_timebase
@@ -202,15 +696,50 @@ def run_stage(db: Any, settings: Any, *, tenant_id: str, user_id: str,
 
             run = run_ocr(store, artifacts, path=str(path), content_hash=sha,
                           lang="en" if str(lang).lower() == "en" else "zh")
+        elif name == "asr":
+            from ...catalog.asr_stage import run_asr
+
+            run = run_asr(
+                store,
+                artifacts,
+                path=str(path),
+                content_hash=sha,
+                duration_s=duration,
+                lang="en" if str(lang).lower() == "en" else "zh",
+                service=asr_service,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                investigation_id=f"inv_catalog_{video_id}",
+                source_id=video_id,
+                timebase_id=str(video.get("timebase_id") or f"tb_{video_id}"),
+                timebase_version=str(video.get("timebase_version") or "container-hint@1"),
+            )
         else:
             from ...catalog.embed_stage import run_embed
 
             run = run_embed(store, artifacts, db=db, video=dict(video),
                             settings=settings, content_hash=sha)
     except Exception as exc:  # noqa: BLE001 - 缺依赖（视觉档案/检测器）必须显式说明
-        return _fail("stage_error", f"阶段 {name} 未执行：{type(exc).__name__}: {exc}",
-                     f"Stage {name} did not run: {type(exc).__name__}: {exc}", stage=name)
+        failure = _fail("stage_error", f"阶段 {name} 未执行：{type(exc).__name__}: {exc}",
+                        f"Stage {name} did not run: {type(exc).__name__}: {exc}", stage=name)
+        failure["cost_entries"] = [_unmeasured_stage_cost(name, cpu_started, wall_started)]
+        return failure
     payload = _stage_payload(run, artifacts)
+    payload["cost_entries"] = [_stage_cost_entry(run, artifacts, name, cpu_started, wall_started)]
+    if name == "asr":
+        artifact = artifacts.payload("asr") or {}
+        # Return bounded, read-only speech facts.  Full word-timed observations stay
+        # in the authorized catalog artifact rather than inflating the tool response.
+        payload.update({
+            "speech_coverage": artifact.get("coverage"),
+            "speech_cost": artifact.get("cost"),
+            "speech_backend": artifact.get("backend"),
+            "speaker_status": artifact.get("speaker_status", "unknown"),
+            "speaker_state": artifact.get("speaker_state", "speaker_unknown"),
+            "audio_reason": artifact.get("reason"),
+            "diarization_gap": (artifact.get("diarization") or {}).get("capability_gap"),
+            "quality": getattr(getattr(run, "record", None), "quality", None),
+        })
     if not payload["ok"]:
         payload["message"] = _msg(
             f"阶段 {name} 未成功（{payload['status']}）：{payload['error'] or '原因未记录'}",
@@ -481,10 +1010,13 @@ __all__ = [
     "PLAN_TTL_S",
     "STAGES",
     "build_index",
+    "compound_execution_outcome",
+    "compound_step_descriptor",
     "confirm_run",
     "load_plan",
     "media_path",
     "plan_run",
+    "register_compound_tools",
     "run_stage",
     "save_plan",
     "submit_task",

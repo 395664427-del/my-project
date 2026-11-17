@@ -34,7 +34,8 @@ def test_plan_and_run_are_invisible_across_tenants(two_clients, tmp_path: Path) 
     run_id = data["result"]["run"]["run_id"]
     assert b.get(f"/api/agent/runs/{run_id}", headers=H).status_code == 404
 
-    # Create a plan without executing it: A3 preview.
+    # 043 cutover: no fixed A3 plan is issued before observation.  A video run is
+    # still owner-scoped; the other tenant must get the same 404 for its run id.
     from support import make_video, upload_seed_video
 
     path = make_video(tmp_path / "clip.mp4", 1.0)
@@ -42,11 +43,9 @@ def test_plan_and_run_are_invisible_across_tenants(two_clients, tmp_path: Path) 
     result = a.post("/api/agent/chat", headers=H, json={
         "text": "有没有交通事故", "video_ids": [video["id"]],
     }).json()["result"]
-    plan_id = result["plan"]["plan_id"]
-    assert a.get(f"/api/agent/plans/{plan_id}", headers=H).status_code == 200
-    assert b.get(f"/api/agent/plans/{plan_id}", headers=H).status_code == 404
-    assert b.post(f"/api/agent/plans/{plan_id}/confirm", headers=H,
-                  json={"token": result["confirmation"]["confirmation_token"]}).status_code == 404
+    video_run_id = result["run"]["run_id"]
+    assert a.get(f"/api/agent/runs/{video_run_id}", headers=H).status_code == 200
+    assert b.get(f"/api/agent/runs/{video_run_id}", headers=H).status_code == 404
 
 
 def test_evidence_and_claims_are_scoped(two_clients) -> None:

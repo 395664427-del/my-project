@@ -125,11 +125,12 @@
           "evidence",
           "merged_from",
           "split_reason",
-          "boundary"
+          "boundary",
+          "action_instance"
         ]
       }
     }
   },
-  "sha256": "f45d4b7076bb8d50f477f6a71bef115d79cfd88ccf6c9dd59fd43adedc63d955",
+  "sha256": "fd8ec4fe49dcb7b17e8e54f5352f46f02a0696560c1b68455b39daf82540070e",
   "how_to_update": "改契约必须同步代码 dataclass/enums 并重算 sha256（测试会核对）"
 }

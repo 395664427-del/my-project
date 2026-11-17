@@ -1,22 +1,103 @@
-"""问题事实（NLU 层）：把"用户这句话在问什么"从分发/执行里拆出来。
+"""TaskContract extraction plus legacy NLU compatibility facts.
 
-T145：`loop.dispatch` 不再持有任何意图词表。词表属于 **NLU**（`agent.intent` 的规则
-层与这里），分发只消费事实：
+The session-facing API in this module extracts only the user's goal, scope,
+hard constraints, preferences, requested deliveries and evidence strictness.
+It never returns a tool sequence, executor or execution path; those decisions
+belong to the model-led investigation loop.
 
-| 事实 | 用途 |
-|---|---|
-| `requests_pipeline` | 显式要"全流程/深度分析/完整报告"：计划里加入管线工具 |
-| `asks_metadata` | 只问时长/分辨率/地点：只需要元数据工具，不需要看画面 |
-| `requests_report` | 明确要产物（报告/导出/提交分析），不是回答问题 |
-| `asks_open_question` | 开放问法 + 事件词：先粗看再精看，回答只作观察 |
-
-**为什么放在这里**：分发层出现词表，就等于把"问题类型 → 路径"的分支藏进了路由；
-放到 NLU 层后，分发只读布尔事实，新增词不会改变执行结构（宪法 X）。
+The small boolean helpers at the bottom are compatibility shims for the legacy
+033 dispatcher.  They are not used by :func:`extract_task_contract` and must not
+be used as a session planner.  Keeping them here avoids changing the legacy
+callers while 043 is still offline-only.
 """
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
+
+from panoptes.agent.session.contracts import (
+    AwareDatetime,
+    BudgetUsage,
+    DeliveryRequirement,
+    EvidencePolicy,
+    Goal,
+    HardConstraint,
+    Preferences,
+    Scope,
+    SessionContractModel,
+    TaskContract,
+)
+
+class TaskContractExtraction(SessionContractModel):
+    """The complete, path-free semantic output accepted from an NLU provider.
+
+    Identity, ownership, revision and timestamps are supplied by the trusted
+    session adapter rather than generated from untrusted natural language.
+    ``extra=forbid`` rejects attempted ``ops``, ``path``, ``tools``,
+    ``executor``, ``route`` and ``fixed_steps`` side channels.
+    """
+
+    goal: Goal
+    scope: Scope
+    hard_constraints: tuple[HardConstraint, ...] = ()
+    preferences: Preferences
+    delivery_requirements: tuple[DeliveryRequirement, ...] = ()
+    evidence_policy: EvidencePolicy
+
+
+def extract_task_contract(
+    extraction: TaskContractExtraction | Mapping[str, Any],
+    *,
+    task_contract_id: str,
+    investigation_id: str,
+    tenant_id: str,
+    user_id: str,
+    as_of: AwareDatetime,
+    revision: int = 1,
+    supersedes: Sequence[str] = (),
+    status: Literal["draft", "active", "superseded", "fulfilled", "blocked", "cancelled"] = "draft",
+    created_by: Literal["user", "system", "reviewer"] = "system",
+    created_at: AwareDatetime | None = None,
+    budget_limits: BudgetUsage | None = None,
+) -> TaskContract:
+    """Validate NLU facts and assemble an immutable :class:`TaskContract`.
+
+    This function deliberately performs no tool selection and emits no budget-
+    derived execution route.  Budget limits remain nullable TaskContract facts;
+    they are not converted into an operation list.
+    """
+
+    facts = (
+        extraction
+        if isinstance(extraction, TaskContractExtraction)
+        else TaskContractExtraction.model_validate(extraction)
+    )
+    return TaskContract(
+        task_contract_id=task_contract_id,
+        investigation_id=investigation_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        revision=revision,
+        supersedes=tuple(supersedes),
+        as_of=as_of,
+        goal=facts.goal,
+        scope=facts.scope,
+        hard_constraints=facts.hard_constraints,
+        preferences=facts.preferences,
+        evidence_policy=facts.evidence_policy,
+        delivery_requirements=facts.delivery_requirements,
+        budget_limits=budget_limits or BudgetUsage(),
+        status=status,
+        created_by=created_by,
+        created_at=created_at or as_of,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Legacy 033 compatibility only.  No session code should consume these facts as
+# an execution plan.  They remain until the separately scoped dispatcher work.
+# ---------------------------------------------------------------------------
 
 #: 显式深析措辞。
 DEEP_KEYWORDS = (
@@ -94,8 +175,10 @@ __all__ = [
     "METADATA_TERMS",
     "OPEN_PATTERNS",
     "REPORT_TERMS",
+    "TaskContractExtraction",
     "asks_metadata",
     "asks_open_question",
+    "extract_task_contract",
     "mentions_event",
     "requests_pipeline",
     "requests_report",

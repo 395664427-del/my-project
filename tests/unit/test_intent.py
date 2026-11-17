@@ -125,35 +125,46 @@ def test_metadata_question_is_observe_without_targets() -> None:
     assert record.need_clarification is False
 
 
-def test_plan_for_a3_is_declarative_and_requires_confirmation() -> None:
-    settings = PlatformSettings(var_dir="/tmp/panoptes-test", repo_root="/tmp/panoptes-test")
-    record = intent_mod.classify("有没有交通事故", context={"video_ids": ["v1"]})
-    decision = planning.LadderDecision(
-        "A3", planning.localized("事件级判断需要证据链", "event-level evidence chain"),
-        40, 1.0, 600.0, 0)
-    pack = packs.load("traffic")
-    plan = planning.plan_for(record, decision, pack=pack, settings=settings,
-                             context={"video_ids": ["v1"]})
-    assert plan["level"] == "A3"
+def _invocation(invocation_id: str = "call_demo") -> dict:
+    return {
+        "invocation_id": invocation_id,
+        "question_id": "q_demo",
+        "capability_id": "pipeline.full_analysis",
+        "arguments": {"video_ids": ["v1"]},
+        "why": {"zh": "需要完整分析", "en": "Full analysis is required"},
+        "expected_evidence_gain": {"zh": "形成测量证据链", "en": "Build measurement evidence"},
+        "estimated_usage": {"model_calls": 40},
+        "coverage_intent": {"question_id": "q_demo", "partition": "measured"},
+        "permission": "write",
+        "confirmation": {"required": True, "status": "pending"},
+        "working_set_revision": 1,
+    }
+
+
+def test_concrete_tool_invocation_requires_confirmation() -> None:
+    plan = planning.tool_invocation_plan(
+        _invocation(), plan_id="p1", run_id="r1", conversation_id="c1",
+        scope={"video_ids": ["v1"]},
+    )
+    assert plan["kind"] == "tool_invocation"
     assert plan["confirm_required"] is True
     assert plan["status"] == "awaiting_confirmation"
-    assert [s["id"] for s in plan["steps"]] == [
-        "l0", "detect", "review", "measure", "evidence", "report"]
-    assert plan["data_boundary"]["external_model_calls"] is True
-    assert plan["degradation_risks"]
-    assert plan["recipe_id"] == "traffic.deep_anomaly.v1"
+    assert plan["tool_invocation"]["estimated_usage"]["model_calls"] == 40
+    assert "steps" not in plan and "recipe_id" not in plan
 
 
 def test_replan_records_diff_and_invalidates_confirmation() -> None:
-    plan = {"plan_id": "p1", "run_id": "r1", "level": "A3", "version": 1,
-            "status": "awaiting_confirmation", "scope": {"video_ids": ["v1"]},
-            "estimated_cost": {"calls": 40}, "steps": []}
-    updated = planning.replan(plan, {"estimated_cost": {"calls": 80},
-                                     "scope": {"video_ids": ["v1", "v2"]}}, reason="new_video")
+    plan = planning.tool_invocation_plan(
+        _invocation(), plan_id="p1", run_id="r1", conversation_id="c1",
+        scope={"video_ids": ["v1"]},
+    )
+    changed = _invocation("call_demo_v2")
+    changed["working_set_revision"] = 2
+    updated = planning.replan(plan, {"tool_invocation": changed, "scope": {"video_ids": ["v1", "v2"]}}, reason="new_video")
     assert updated["version"] == 2
     assert updated["status"] == "awaiting_confirmation"
     assert updated["diff_from_previous"]["reason"] == "new_video"
-    assert "estimated_cost" in updated["diff_from_previous"]["changed"]
+    assert updated["diff_from_previous"]["to_invocation_id"] == "call_demo_v2"
 
 
 def test_product_ui_question_is_not_video_forensics() -> None:

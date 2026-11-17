@@ -16,7 +16,7 @@ def test_nodes_are_ordered_and_labelled() -> None:
     assert [edge.relation for edge in chain.edges][:1] == ["before"]
 
 
-def test_mechanism_edge_requires_measurement_or_two_observations() -> None:
+def test_global_measurement_or_observation_count_never_creates_mechanism() -> None:
     single_evidence = [
         {"t_s": 1.0, "label_zh": "减速", "label_en": "brakes",
          "kind": "observed", "evidence_ids": ["obs_a"]},
@@ -34,12 +34,13 @@ def test_mechanism_edge_requires_measurement_or_two_observations() -> None:
          "kind": "observed", "evidence_ids": ["obs_b"]},
     ]
     supported = link.build_chain(two_observations, measurement_available=False)
-    assert supported.mechanism_observed
-    assert any(edge.relation == "triggers" for edge in supported.edges)
+    assert not supported.mechanism_observed
+    assert not any(edge.relation == "triggers" for edge in supported.edges)
 
     with_measure = link.build_chain(single_evidence, measurement_available=True)
-    assert with_measure.mechanism_observed
-    assert any(edge.relation == "triggers" for edge in with_measure.edges)
+    assert not with_measure.mechanism_observed
+    assert not any(edge.relation == "triggers" for edge in with_measure.edges)
+    assert all(edge.relation == "before" for edge in with_measure.edges)
 
 
 def test_duplicate_nodes_at_same_time_are_merged() -> None:

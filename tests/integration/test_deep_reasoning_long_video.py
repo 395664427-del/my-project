@@ -64,7 +64,8 @@ def test_long_video_is_targeted_not_fully_watched(tmp_path: Path) -> None:
         video={"id": "v1", "duration_s": DURATION, "name": "long.mp4"},
         question=question, plan=build_question_plan(question), run_id="run_long",
         index=LongIndex(), vision=StubVision(), interpreter=StubInterpreter(),
-        budget=ReasoningBudget.from_settings(None), lang="zh").run()
+        budget=ReasoningBudget.from_settings(None), lang="zh",
+        offline_replay=True).run()
 
     text = outcome.answer["text"]["zh"]
     assert "32:10" in text

@@ -349,7 +349,7 @@ def test_recovery_rate_meets_064_threshold() -> None:
     outcomes = [run_recovery(case) for case in cases]
     recovered = sum(1 for outcome in outcomes if outcome["recovered"])
     by_family: dict[str, dict[str, int]] = {}
-    for case, outcome in zip(cases, outcomes):
+    for case, outcome in zip(cases, outcomes, strict=False):
         row = by_family.setdefault(case.family, {"cases": 0, "recovered": 0,
                                                  "max_actions": 0})
         row["cases"] += 1
@@ -362,7 +362,7 @@ def test_recovery_rate_meets_064_threshold() -> None:
         "target_pair": {"cases": 7, "recovered": 7, "max_actions": 1},
         "measurement": {"cases": 6, "recovered": 6, "max_actions": 1},
     }
-    for case, outcome in zip(cases, outcomes):
+    for case, outcome in zip(cases, outcomes, strict=False):
         assert len(outcome["actions"]) <= MAX_ACTIONS, case.case_id
 
 

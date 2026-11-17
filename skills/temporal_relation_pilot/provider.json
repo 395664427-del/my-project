@@ -1,0 +1,338 @@
+{
+  "schema_version": "1.1.0",
+  "provider_id": "prv_temporal_relation_pilot",
+  "capability_id": "video.interaction.measure",
+  "version": "0.1.0",
+  "status": "draft",
+  "capability": {
+    "kind": "interaction_measurement",
+    "layer": "measurement",
+    "name": {
+      "zh": "非交通对象对时序交互测量（未部署 draft）",
+      "en": "Non-traffic object-pair temporal interaction measurement (undeployed draft)"
+    },
+    "description": {
+      "zh": "预期由真实 sidecar 对明确匿名对象对输出连续测量；当前只有 ABI 声明，没有部署实现。",
+      "en": "Intended for a real sidecar to emit continuous measurements for an explicit anonymous object pair; currently only an ABI declaration exists, with no deployed implementation."
+    },
+    "not_capable": {
+      "zh": "未部署、未签名、未过许可与质量门；不得用静态接触代替持续过程，不证明动作结束或结果达成。",
+      "en": "Undeployed, unsigned and not licensed or quality-gated; static contact cannot replace continuous process, action completion or outcome achievement."
+    }
+  },
+  "claim_support": {
+    "presence_only": "supported",
+    "contact_or_relation": "supported",
+    "measurement_only": "supported",
+    "continuous_process": "supported",
+    "outcome_observation": "unknown",
+    "outcome_achievement": "unsupported"
+  },
+  "implementation": {
+    "kind": "signed_sidecar",
+    "artifact_ref": "not-deployed://temporal-relation-measurement/0.1.0",
+    "digest": "not-deployed",
+    "entrypoint": "provider.v1.invoke",
+    "runtime": "panoptes-provider-json-abi@1",
+    "declarative_only": false
+  },
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "actual_input_manifest",
+      "target_pair",
+      "measurement"
+    ],
+    "properties": {
+      "actual_input_manifest": {
+        "type": "object",
+        "minProperties": 1
+      },
+      "roi": {
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "target_pair": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "left_track_id",
+          "right_track_id"
+        ],
+        "properties": {
+          "left_track_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "right_track_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "measurement": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "output_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "synthetic",
+      "measurements",
+      "claim_evidence"
+    ],
+    "properties": {
+      "synthetic": {
+        "type": "boolean"
+      },
+      "claim_evidence": {
+        "type": "object"
+      },
+      "measurements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "target_pair",
+            "samples",
+            "validity"
+          ],
+          "properties": {
+            "target_pair": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "left_track_id",
+                "right_track_id"
+              ],
+              "properties": {
+                "left_track_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "right_track_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "samples": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source_frame_ref",
+                  "t",
+                  "value",
+                  "unit",
+                  "validity"
+                ],
+                "properties": {
+                  "source_frame_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "t": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "value": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "validity": {
+                    "enum": [
+                      "valid",
+                      "invalid",
+                      "unknown"
+                    ]
+                  }
+                }
+              }
+            },
+            "validity": {
+              "enum": [
+                "valid",
+                "invalid",
+                "unknown"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "argument_policy": {
+    "empty_object_rule": "allowed_only_when_input_schema_has_no_required_inputs",
+    "typed_schema_is_authoritative": true,
+    "secrets_forbidden": true
+  },
+  "tool_card": {
+    "name": "measure_object_pair_interaction",
+    "layer": "measurement",
+    "input_schema_ref": "#/input_schema",
+    "output_schema_ref": "#/output_schema",
+    "cost": {
+      "tokens": 0.0,
+      "wall_s": null,
+      "frames": null,
+      "small_model": true
+    },
+    "permission": "read",
+    "coverage": {
+      "lane": "measured",
+      "density_fps": null
+    },
+    "failure": {
+      "code": "provider_unavailable",
+      "fallback": {
+        "zh": "真实 Provider 未部署，保持 capability_gap；不得写成未发生、未检出或零成本成功。",
+        "en": "The real Provider is undeployed; retain capability_gap and never rewrite it as absent, not detected or zero-cost success."
+      }
+    },
+    "evidence": {
+      "shape": "measurement"
+    },
+    "not_capable": {
+      "zh": "未部署、未签名、未过许可与质量门；不得用静态接触代替持续过程，不证明动作结束或结果达成。",
+      "en": "Undeployed, unsigned and not licensed or quality-gated; static contact cannot replace continuous process, action completion or outcome achievement."
+    },
+    "i18n": {
+      "zh": "对象对时序交互测量（draft／capability_gap）",
+      "en": "Object-pair temporal interaction measurement (draft / capability gap)"
+    }
+  },
+  "cost_model": {
+    "estimate_method": "sidecar_reported_actual_usage",
+    "usage_dimensions": [
+      "model_calls",
+      "input_tokens",
+      "output_tokens",
+      "cpu_s",
+      "wall_s",
+      "decoded_frames",
+      "storage_bytes",
+      "media_decode_s"
+    ],
+    "unknown_policy": "null_not_zero",
+    "direct_and_indirect_model_calls_required": true,
+    "local_compute_required": true
+  },
+  "coverage_semantics": {
+    "partition": "measured",
+    "failure_partition": "failed",
+    "modalities": [
+      "visual"
+    ],
+    "roi_policy": "required",
+    "actual_timestamps_required": true,
+    "max_gap_required": true,
+    "question_scoped_required": true,
+    "semantic_status_required": true,
+    "measurement_validity_required": true,
+    "source_frame_refs_required": true,
+    "seek_measurement_required": true,
+    "actual_model_input_manifest_required": true
+  },
+  "validity_semantics": {
+    "measurement_validity_values": [
+      "valid",
+      "invalid",
+      "not_applicable",
+      "unknown"
+    ],
+    "invalid_reason_codes": [
+      "provider_unavailable",
+      "target_missing",
+      "measurement_invalid",
+      "visual_quality_unknown"
+    ],
+    "control_policy_ref": null,
+    "not_applicable_reason_required": true
+  },
+  "invocation": {
+    "timeout_s": 30.0,
+    "idempotency_required": true,
+    "cancellation": {
+      "supported": true,
+      "grace_s": 1.0,
+      "late_result_policy": "record_rejected_without_state_merge"
+    },
+    "health": {
+      "check_method": "sidecar.health",
+      "interval_s": 60.0,
+      "timeout_s": 2.0,
+      "status": "unavailable",
+      "last_checked_at": null,
+      "reason_code": null
+    }
+  },
+  "security": {
+    "license": {
+      "spdx_id": "Apache-2.0",
+      "status": "pending",
+      "review_ref": "reviews/prv_temporal_relation_pilot/license"
+    },
+    "signature": {
+      "algorithm": "sha256",
+      "signed_digest": "not-deployed",
+      "status": "pending",
+      "review_ref": "reviews/prv_temporal_relation_pilot/signature"
+    },
+    "sandbox": {
+      "profile": "provider-sidecar-minimal",
+      "filesystem_policy": "read_refs_only",
+      "network_policy": "disabled",
+      "resource_limits": {
+        "cpu_s": 60.0,
+        "wall_s": 30.0,
+        "memory_bytes": 1073741824,
+        "storage_bytes": 10485760
+      }
+    },
+    "permissions": [
+      "read_media"
+    ],
+    "credentials_policy": "runtime_injection_only_no_manifest_credentials",
+    "supply_chain_review_ref": "reviews/prv_temporal_relation_pilot/supply-chain",
+    "withdrawal_review_ref": "reviews/prv_temporal_relation_pilot/withdrawal"
+  },
+  "quality_gate": {
+    "status": "pending",
+    "independent_dataset_ref": null,
+    "baseline_refs": [],
+    "human_review_ref": null,
+    "bilingual_review_ref": null,
+    "rollback_plan_ref": "specs/043-unified-investigation-session/eval/certification.md#rollback",
+    "evidence_refs": []
+  },
+  "isolation": {
+    "configuration_scope": "tenant",
+    "content_scope": "tenant_user",
+    "unauthorized_and_missing_share_404": true
+  },
+  "registration": {
+    "extension_registration_ref": "draft/temporal-relation-provider-not-registered",
+    "pack_installation_ref": "skills/temporal_relation_pilot/pack.json",
+    "capability_catalog_ref": "video.interaction.measure"
+  },
+  "dependencies": [],
+  "created_at": "2026-11-17T01:00:00+08:00",
+  "updated_at": "2026-11-17T01:00:00+08:00"
+}

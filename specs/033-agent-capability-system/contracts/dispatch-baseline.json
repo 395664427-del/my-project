@@ -8,7 +8,7 @@
       "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "ffebe0ae1a92fb63"
+      "handle_turn": "21426159f8174ceb"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -36,16 +36,14 @@
     },
     "panoptes.agent.loop.dispatch": {
       "CONFIRM_CALL_THRESHOLD": "8678e7ae143c4c33",
-      "OPS": "3fe829e930b913f9",
-      "SPEND_OPS": "bd86f1166a1d9400",
-      "_observe_ops": "025340edfa4037fd",
-      "_selector_ops": "016a5da1c7e0b08a",
-      "dispatch": "da2d0f00a53b5b90",
+      "OPS": "177954f1d45d4b92",
+      "SPEND_OPS": "cdde0f19e2622aef",
+      "dispatch": "e3b0c44298fc1c14",
       "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "928e682bd8324023",
-  "checked_at": "2026-11-15T03:38:44Z",
+  "combined": "6064f4d912f1eebb",
+  "checked_at": "2026-11-17T01:17:55Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {

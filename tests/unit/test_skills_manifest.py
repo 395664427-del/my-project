@@ -71,7 +71,7 @@ def test_render_block_caps_body_and_declares_truncation(tmp_path) -> None:
 
 
 def test_skill_cannot_declare_an_unregistered_tool(tmp_path) -> None:
-    directory = _write_skill(tmp_path, manifest={"tools": ["scan", "warp_drive"]})
+    _write_skill(tmp_path, manifest={"tools": ["scan", "warp_drive"]})
     loaded, errors = skills.load_skills(tmp_path, known_tools=skills.known_tool_names())
     assert loaded == [] and len(errors) == 1
     assert errors[0]["reason"] == "manifest_invalid"

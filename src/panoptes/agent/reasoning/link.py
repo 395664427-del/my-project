@@ -1,12 +1,17 @@
-"""事件链与观察/推断分栏（012 T063/T064/T084）。
+"""Legacy 012 event-chain projection, retained for **offline replay only**.
 
-一条链只有在**顺序、实体连续性与机制证据**都成立时才成立：
+This module is not a production mechanism writer.  New mechanism relations must
+be built as T014 ``Relation`` objects and validated by ``EvidenceGraph`` with an
+explicit subject, object, action predicate, time order, bound mechanism evidence
+and alternative-explanation search.  A global measurement flag or two nearby
+observations never promotes this legacy timeline to ``triggers``.
 
-- `before/after` 只表达时间先后，不表达因果；
-- `same_entity` 只依据外观连续性，**不做身份确认**；
-- `triggers`（机制边）必须有测量，或两条独立观察支持；否则只给时间线。
+- `before/after` only expresses temporal order, not causation;
+- `same_entity` only describes legacy appearance continuity, not identity;
+- historical `triggers` values may be displayed as replay data, but this builder
+  does not create them.
 
-部分视野下不补写前因：链的第一个节点若已经是接触，回答必须声明“接触前未查看”。
+Partial views still do not acquire a fabricated preceding cause.
 """
 
 from __future__ import annotations
@@ -14,6 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .models import localized
+
+OFFLINE_REPLAY_ONLY = True
+PRODUCTION_MECHANISM_WRITER = False
 
 
 @dataclass
@@ -81,13 +89,17 @@ def build_chain(raw_nodes: list[dict] | None, *,
                 fallback_nodes: list[dict] | None = None,
                 min_gap_s: float = 0.4,
                 corroboration_groups: dict[str, str] | None = None) -> EventChain:
-    """把模型给出的节点规整成链；证据不足时只保留时间线。
+    """Replay model-produced nodes as a temporal chain, never a mechanism graph.
 
     Args:
-        raw_nodes: `[{t_s,label_zh,label_en,kind,evidence_ids}]`（来自解读模型）。
-        measurement_available: 是否存在确定性测量。
-        fallback_nodes: 没有解读结果时的观察节点（仍标 observed）。
+        raw_nodes: `[{t_s,label_zh,label_en,kind,evidence_ids}]` from a legacy record.
+        measurement_available: ignored compatibility argument.  A global flag is not
+            subject/object/window-bound mechanism evidence.
+        fallback_nodes: observed nodes used when the replay has no interpreted nodes.
+        corroboration_groups: ignored compatibility argument; independent observations
+            alone are likewise insufficient for a mechanism relation.
     """
+    del measurement_available, corroboration_groups
     source = [node for node in (raw_nodes or []) if isinstance(node, dict)]
     if not source:
         source = [node for node in (fallback_nodes or []) if isinstance(node, dict)]
@@ -116,17 +128,11 @@ def build_chain(raw_nodes: list[dict] | None, *,
     del previous_t
     nodes.sort(key=lambda node: (node.t_s is None, node.t_s if node.t_s is not None else 0.0))
     edges: list[ChainEdge] = []
-    groups = corroboration_groups or {}
-    mechanism_edges = 0
     for left, right in zip(nodes, nodes[1:], strict=False):
+        # Offline replay keeps temporal adjacency only.  Mechanism promotion lives
+        # exclusively in EvidenceGraph.add_relation and needs typed bindings.
         edges.append(ChainEdge(left.node_id, right.node_id, "before"))
-        evidence_ids = list(dict.fromkeys(left.evidence_ids + right.evidence_ids))
-        support = len({groups.get(item, item) for item in evidence_ids})
-        # 机制边：有测量，或两个独立调用/测量组；同次多帧不算独立证据。
-        if measurement_available or support >= 2:
-            mechanism_edges += 1
-            edges.append(ChainEdge(left.node_id, right.node_id, "triggers", evidence_ids))
-    mechanism = measurement_available or mechanism_edges > 0
+    mechanism = False
     ordered = [node for node in nodes if node.t_s is not None]
     partial = bool(ordered) and len(ordered) >= 1 and all(
         node.kind == "observed" for node in ordered) and len(ordered) < 2

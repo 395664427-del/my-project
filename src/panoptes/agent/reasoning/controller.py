@@ -1,18 +1,19 @@
-"""有界取证控制器（012 T046；research D6/D10）。
+"""Legacy 012 bounded reasoning executor, retained for explicit offline replay.
 
-每一轮固定四步：**定位 → 观察 → 关联 → 评估**。循环只在下述任一条件下继续：
-槽位仍有缺口、预算未触顶、上一轮确有新增证据、候选没有来回摆动。
-
-控制器不直接调用 ffmpeg 或网关：`IndexPort` / `VisionPort` / `MemoryPort` /
-`InterpreterPort` 都由上层注入；因此单测可以用确定性桩覆盖全部分支。
+Production construction is fail-closed: ``run()`` never enters the old locate /
+observe / link / assess loop.  A caller must either inject the one
+InvestigationSession delegate or explicitly opt into ``offline_replay``.  The
+legacy body below is therefore regression machinery, not a second production
+planner or execution engine.  Historical traces remain available through the
+read-only :func:`project_historical_trace` projection; no old record is deleted.
 """
 
 from __future__ import annotations
 
+import copy
 import time
 from dataclasses import dataclass, field
 
-from ...evidence import memory as memory_mod
 from ...evidence import store as evidence_store
 from ...evidence.models import Citation, ClaimSubject, LocalizedText, Observation
 from ...perception import state as state_mod
@@ -56,6 +57,59 @@ from . import coverage_v2
 from . import trace_v2
 
 
+OFFLINE_REPLAY_ONLY = True
+PRODUCTION_EXECUTION_ENABLED = False
+RETIREMENT_CODE = "legacy_reasoning_controller_retired"
+
+
+def project_historical_trace(trace: dict) -> dict:
+    """Return a read-only replay projection without inferring execution from plans.
+
+    Evidence and observations are copied verbatim.  Only the explicit historical
+    ``executed`` lists count as execution; a planned step with no such fact stays
+    unexecuted.  This helper never loads ports, writes events or mutates ``trace``.
+    """
+    projected = copy.deepcopy(trace)
+    history = projected.get("plan_history")
+    planned = 0
+    executed = 0
+    if isinstance(history, list):
+        for entry in history:
+            if not isinstance(entry, dict):
+                continue
+            plan = entry.get("plan") or {}
+            steps = plan.get("steps") if isinstance(plan, dict) else []
+            actual = entry.get("executed")
+            planned += len(steps) if isinstance(steps, list) else 0
+            executed += len(actual) if isinstance(actual, list) else 0
+    else:
+        planned_rows = projected.get("planned_actions")
+        executed_rows = projected.get("executed_actions")
+        planned = len(planned_rows) if isinstance(planned_rows, list) else 0
+        executed = len(executed_rows) if isinstance(executed_rows, list) else 0
+    projected["replay"] = {
+        "read_only": True,
+        "planned_actions": planned,
+        "executed_actions": executed,
+        "execution_inferred_from_plan": False,
+    }
+    return projected
+
+
+def _negative_memory_approved(
+    record: dict, *, current_index_generation: str | None = None,
+    context: dict | None = None,
+) -> bool:
+    """Use the single T094 active read gate; the legacy name is kept private."""
+    from ..loop import learning as learning_mod
+
+    return learning_mod.negative_memory_active(
+        record,
+        current_index_generation=current_index_generation,
+        context=context,
+    )
+
+
 class ReasoningError(ValueError):
     def __init__(self, code: str, detail: str = "") -> None:
         self.code = code
@@ -82,7 +136,7 @@ class ReasoningOutcome:
 
 
 class ReasoningController:
-    """一次深推理的完整执行器。"""
+    """Fail-closed production shim around an explicit offline legacy replay."""
 
     def __init__(self, *, db: Database | None, tenant_id: str, user_id: str,
                  video: dict, question: str, plan: QuestionPlan, run_id: str,
@@ -96,7 +150,10 @@ class ReasoningController:
                  max_cost_usd: float | None = None,
                  pack_events: list[str] | None = None,
                  scene: str = "",
-                 should_cancel=None) -> None:
+                 should_cancel=None,
+                 offline_replay: bool = False,
+                 session_delegate=None,
+                 replay_tool_plan: dict | None = None) -> None:
         self.db = db
         self.tenant_id = tenant_id
         self.user_id = user_id
@@ -115,9 +172,14 @@ class ReasoningController:
         self.conversation_id = conversation_id
         self.task_id = task_id
         self.should_cancel = should_cancel or (lambda: False)
+        self.offline_replay = bool(offline_replay)
+        if session_delegate is not None and not callable(session_delegate):
+            raise TypeError("session_delegate must be callable")
+        self.session_delegate = session_delegate
         self.scene = str(scene or "")
         self.memory_records: list[dict] = []
         self._negatives: list[dict] = []
+        self._pending_negatives: list[dict] = []
         #: T119：被负记忆跳过的区间与记录 id（必须写进回答，不能静默跳过）。
         self._negative_skips: list[dict] = []
         #: T121：负记忆与本次问题冲突（用户点名了负记忆区间）→ 本轮优先并候选入队。
@@ -140,7 +202,7 @@ class ReasoningController:
         #: 已经观察过的窗口（跨轮去重）：长视频多轮不能重复扫同一段。
         self._seen_ranges: list[dict] = []
         self.tool_notes: list[dict] = []
-        self.tool_plan: dict | None = None
+        self.tool_plan: dict | None = copy.deepcopy(replay_tool_plan)
         self._last_filled = 0
         self._last_assessment: assess_mod.AssessResult | None = None
         self.cost_ledger = CostLedger()
@@ -157,13 +219,148 @@ class ReasoningController:
 
     # -- public ---------------------------------------------------------
     def run(self) -> ReasoningOutcome:
-        started = time.monotonic()
-        state = ReasoningState(
+        """Delegate to Session, replay explicitly, or fail closed without side effects."""
+        if self.offline_replay:
+            return self._replay_legacy()
+        if self.session_delegate is not None:
+            return self._delegate_to_session()
+        return self._capability_gap_outcome()
+
+    def _new_state(self) -> ReasoningState:
+        return ReasoningState(
             run_id=self.run_id, tenant_id=self.tenant_id, user_id=self.user_id,
             question=self.question, question_type=self.plan.question_type,
             conversation_id=self.conversation_id, video_id=self.video_id,
             slots=list(self.plan.slots), created_at=now_iso(),
         )
+
+    def _capability_gap_outcome(self) -> ReasoningOutcome:
+        """Return a specific bilingual gap before reading any port or writing any fact."""
+        state = self._new_state()
+        termination = self._termination("failed", 0, RETIREMENT_CODE)
+        state.termination = termination
+        state.cost = self._cost()
+        degradation = {
+            "code": "capability_gap",
+            "reason": RETIREMENT_CODE,
+            "step": "delegate",
+            "capability": "investigation_session",
+        }
+        state.degradations = [degradation]
+        report = compose_mod.empty_coverage(
+            video_ids=[self.video_id], duration_s=max(0.0, self.duration),
+            index_version="none")
+        assessment = assess_mod.AssessResult(
+            sufficient=False,
+            reason=RETIREMENT_CODE,
+            note=localized(
+                "旧深推理控制器已退出生产，必须委托唯一 InvestigationSession。",
+                "The legacy reasoning controller is retired; delegate to the one "
+                "InvestigationSession."),
+        )
+        answer = compose_mod.compose(
+            level="A2", question=self.question, question_type=self.plan.question_type,
+            interpretation=None, assessment=assessment, coverage_report=report,
+            observations=[], termination=termination,
+            degradation_codes=["capability_gap"], lang=self.lang,
+            engine="investigation_session_required")
+        gap = {
+            "code": RETIREMENT_CODE,
+            "required_capability": "investigation_session",
+            "alternative": "session_delegate_or_explicit_offline_replay",
+            "zh": "旧深推理控制器已退出生产；本次未执行旧规划、模型、工具或记忆写入。"
+                  "请委托唯一 InvestigationSession，历史样本仅能显式离线回放。",
+            "en": "The legacy reasoning controller is retired. No legacy plan, model, tool "
+                  "or memory write was executed. Delegate to the one InvestigationSession; "
+                  "historical samples require explicit offline replay.",
+        }
+        answer.update({
+            "status": "capability_gap",
+            "text": {"zh": gap["zh"], "en": gap["en"]},
+            "capability_gap": gap,
+            "execution_status": "not_executed",
+            "planned_actions": [],
+            "executed_actions": [],
+            "observations": [],
+            "evidence_ids": [],
+        })
+        trace = state.as_trace()
+        trace.update({
+            "evidence_status": "capability_gap",
+            "execution": {"planned": 0, "executed": 0},
+            "read_only": True,
+            "offline_replay": False,
+        })
+        answer["reasoning_trace"] = trace
+        return ReasoningOutcome(
+            answer=answer, state=state, observations=[], degradations=[degradation],
+            trace_v2_data=trace)
+
+    def _delegate_to_session(self) -> ReasoningOutcome:
+        """Use the caller's one Session; never fall back to the legacy executor."""
+        request = {
+            "tenant_id": self.tenant_id,
+            "user_id": self.user_id,
+            "video": copy.deepcopy(self.video),
+            "question": self.question,
+            "plan": self.plan,
+            "run_id": self.run_id,
+            "conversation_id": self.conversation_id,
+            "task_id": self.task_id,
+            "prior_scanned": copy.deepcopy(self.prior_scanned),
+            "prior_claim_id": self.prior_claim_id,
+            "prior_refuted": copy.deepcopy(self.prior_refuted),
+        }
+        raw = self.session_delegate(request)
+        if isinstance(raw, ReasoningOutcome):
+            answer = dict(raw.answer)
+            answer.setdefault("execution_mode", "investigation_session")
+            return ReasoningOutcome(
+                answer=answer, state=raw.state, observations=raw.observations,
+                claim_id=raw.claim_id, degradations=raw.degradations,
+                trace_v2_data=raw.trace_v2_data)
+        if not isinstance(raw, dict):
+            raise TypeError("session_delegate must return ReasoningOutcome or a mapping")
+        raw_answer = raw.get("answer")
+        if not isinstance(raw_answer, dict) or not raw_answer:
+            raise ValueError("session_delegate returned no answer")
+        answer = dict(raw_answer)
+        observations = raw.get("observations", answer.get("observations", []))
+        if observations is None:
+            observations = []
+        elif not isinstance(observations, list):
+            observations = list(observations)
+        # Preserve supplied evidence exactly, including measurement/relation IDs.
+        # Derive IDs only when the Session omitted the optional answer projection.
+        if "evidence_ids" not in answer:
+            answer["evidence_ids"] = [
+                str(item.get("observation_id") if isinstance(item, dict)
+                    else getattr(item, "observation_id", ""))
+                for item in observations
+            ]
+        answer["evidence_ids"] = [
+            item for item in answer["evidence_ids"] if str(item)]
+        answer.setdefault("execution_mode", "investigation_session")
+        degradations = list(raw.get("degradations") or [])
+        state = raw.get("state")
+        if not isinstance(state, ReasoningState):
+            state = self._new_state()
+            state.termination = self._termination("sufficient", 0, "session_delegate")
+            state.degradations = degradations
+            if isinstance(raw.get("cost"), dict):
+                state.cost = dict(raw["cost"])
+        trace = (
+            raw.get("trace_v2_data") or raw.get("trace")
+            or answer.get("reasoning_trace") or state.as_trace()
+        )
+        return ReasoningOutcome(
+            answer=answer, state=state, observations=observations,
+            claim_id=str(raw.get("claim_id") or ""),
+            degradations=degradations, trace_v2_data=trace)
+
+    def _replay_legacy(self) -> ReasoningOutcome:
+        started = time.monotonic()
+        state = self._new_state()
         self.ledger.start(started)
         status = self.index.index_status(video_id=self.video_id) or {}
         self._index_version = str(status.get("version") or "none")
@@ -254,12 +451,13 @@ class ReasoningController:
                 "new_evidence_groups": len({item.corroboration_group for item in batch.provenance})},
                 round_index + 1)
             self._event("cost_updated", {"cost": self.cost_ledger.summary()}, round_index + 1)
-            # ---- 取证工具（spec 022）：首轮扫完，回到"动得最厉害"的那一刻放大看 ----
-            # 首轮之前先做一次"想一想"：这视频该用什么工具看（失败就回退启发式）
-            if self.tool_plan is None:
-                self.tool_plan = self._call_plan_tools()
+            # Offline replay may consume a previously recorded plan, but never calls
+            # a model/heuristic Planner.  Empty plans remain plans, never executions.
+            if not self.plan_history:
+                if self.tool_plan is None:
+                    self.tool_plan = {"source": "offline_replay_empty", "steps": []}
                 self.plan_history.append({"round": round_index + 1,
-                                          "plan": self.tool_plan,
+                                          "plan": copy.deepcopy(self.tool_plan),
                                           "executed": []})
                 self._event("plan_recorded", {
                     "scene": self.scene or "unknown",
@@ -321,21 +519,8 @@ class ReasoningController:
                             "planned": executed["planned"],
                             "actual": executed["window"],
                             "tool": executed["tool"]}, round_index + 1)
-                        # 每轮后按证据重算剩余计划；模型不可用就保留当前计划。
-                        if len(self.tool_notes) < 3:
-                            evidence = "；".join(
-                                f"{note['tool']} {note['span'][0]:.1f}-{note['span'][1]:.1f}s: "
-                                f"{str(note.get('text') or '')[:120]}"
-                                for note in self.tool_notes)
-                            revised = self._call_plan_tools(evidence=evidence)
-                            if revised and revised.get("steps"):
-                                self.tool_plan = revised
-                                self.plan_history.append({"round": round_index + 1,
-                                                          "plan": revised,
-                                                          "executed": []})
-                                self._event("plan_revised", {
-                                    "steps": revised.get("steps") or [],
-                                    "source": revised.get("source", "")}, round_index + 1)
+                        # Replay never revises a plan through a second Planner.
+                        # Actual execution remains separate from the recorded plan.
                     else:
                         # 工具拿到了帧但"看图说话"失败：必须留痕，不能静默跳过取证。
                         self._degrade("tool_observe_failed",
@@ -565,7 +750,6 @@ class ReasoningController:
             negation_eligible=coverage2["negation_eligible"])
         answer["coverage_v2"] = coverage2
         answer["task_graph"] = task_plan
-        self._write_memory(answer, final_report, assessment)
         trace = trace_v2.build(
             state, question=self.question, video_id=self.video_id,
             provenance=self.provenance, model_calls=self.cost_ledger.calls, coverage=coverage2,
@@ -579,7 +763,7 @@ class ReasoningController:
             claim_id=claim_id, degradations=self.degradations, trace_v2_data=trace)
 
     def _memory_limitations(self) -> list[str]:
-        """T119/T120：负记忆跳过与学习关闭必须写进回答，不能静默。"""
+        """Declare only actual learning disablement and active-memory skips."""
         out: list[str] = []
         if self._memory_disabled:
             out.append("未使用历史记忆（学习已关闭，PANOPTES_LEARNING_OFF）。"
@@ -591,11 +775,12 @@ class ReasoningController:
             ids = "、".join(sorted({item["record_id"] for item in self._negative_skips
                                     if item["record_id"]})[:4]) or "未记录"
             out.append(
-                f"因 {len(self._negative_skips)} 条负记忆（记录 {ids}）确认这些区间无异常，"
+                f"因 {len(self._negative_skips)} 条经人工审批的负记忆（记录 {ids}），"
                 f"已跳过 {spans}；负记忆不替代本轮证据。"
                 if self.lang == "zh" else
-                f"Skipped {spans} based on {len(self._negative_skips)} negative-memory "
-                f"record(s) [{ids}]; negative memory is not evidence for this turn.")
+                f"Skipped {spans} based on {len(self._negative_skips)} human-approved "
+                f"negative-memory record(s) [{ids}]; negative memory is not evidence "
+                "for this turn.")
         if self._conflicts:
             out.append(
                 "负记忆与本次提问冲突：本轮以重新取证为准（冲突样本已入待复核队列）。"
@@ -646,38 +831,82 @@ class ReasoningController:
                           payload=payload or {}, round_index=round_index)
 
     def _load_memory(self) -> None:
-        """读同视频摘要与负记忆；负记忆必须过索引版本校验（学习关闭时不读）。"""
+        """Replay only active, scoped negative memory from the current index generation."""
         from ..loop import learning as learning_mod
 
         if not learning_mod.enabled():
             self._memory_disabled = True
             self.memory_records = []
             self._negatives = []
+            self._pending_negatives = []
             self._event("memory_disabled", {"reason": "PANOPTES_LEARNING_OFF"})
             return
         try:
-            self.memory_records = list(self.memory.recall(
-                video_id=self.video_id, question=self.question, limit=8))
+            recalled = [
+                record for record in self.memory.recall(
+                    video_id=self.video_id, question=self.question, limit=8)
+                if isinstance(record, dict)
+            ]
         except Exception:  # noqa: BLE001 - 记忆不可用不得阻断分析
-            self.memory_records = []
+            recalled = []
         try:
-            negatives = list(self.memory.negative_findings(
-                video_id=self.video_id, limit=20))
+            negatives = [
+                record for record in self.memory.negative_findings(
+                    video_id=self.video_id, limit=20)
+                if isinstance(record, dict)
+            ]
         except Exception:  # noqa: BLE001
             negatives = []
+
+        def is_negative(record: dict) -> bool:
+            return str(record.get("kind") or "") in {"negative", "negative_memory"}
+
+        # Negative memory has exactly one behavioural path: _negatives ->
+        # _drop_negative_windows.  It never enters summary/planning context.
+        self.memory_records = [record for record in recalled if not is_negative(record)]
+        candidates = [record for record in recalled if is_negative(record)] + negatives
         current = str(self._index_version or "")
+        context = {
+            "tenant_id": self.tenant_id,
+            "user_id": self.user_id,
+            "video_id": self.video_id,
+        }
         kept: list[dict] = []
-        for record in negatives:
-            coverage = record.get("coverage") or {}
-            version = str(coverage.get("index_version") or "")
-            if current and version and version != current:
+        pending: list[dict] = []
+        rejected = 0
+        duplicates = 0
+        seen_pending: set[str] = set()
+        seen_kept: set[str] = set()
+        for record in candidates:
+            record_id = str(
+                record.get("record_id") or record.get("case_id") or record.get("id") or "")
+            if not _negative_memory_approved(
+                    record, current_index_generation=current, context=context):
+                lifecycle = str(
+                    record.get("status") or record.get("lifecycle_status")
+                    or record.get("approval_status") or "pending_review")
+                if lifecycle in {"pending_review", "approved", ""}:
+                    if record_id not in seen_pending:
+                        pending.append(record)
+                        seen_pending.add(record_id)
+                else:
+                    rejected += 1
+                continue
+            if record_id in seen_kept:
+                duplicates += 1
                 continue
             kept.append(record)
+            seen_kept.add(record_id)
         self._negatives = kept
-        if self.memory_records or kept:
+        self._pending_negatives = pending
+        if self.memory_records or candidates:
             self._event("memory_reuse", {
                 "summaries": len(self.memory_records),
                 "negative_windows": len(kept),
+                "pending_negative_windows": len(pending),
+                "inactive_negative_windows": len(pending) + rejected,
+                "rejected_or_stale_negative_windows": rejected,
+                "duplicate_negative_windows": duplicates,
                 "index_version": current})
 
     def _memory_note(self) -> str:
@@ -707,24 +936,40 @@ class ReasoningController:
             return None
 
     def _drop_negative_windows(self, windows: list[dict]) -> list[dict]:
-        """负记忆覆盖的窗口不再重复看；全部被覆盖时保留原窗口（不能空转）。"""
+        """Drop only windows covered by an active record's exact approved scope."""
         if not windows or not self._negatives:
             return windows
         kept: list[dict] = []
         dropped = 0
+        current = str(getattr(self, "_index_version", "") or "")
+        base_context = {
+            "tenant_id": str(getattr(self, "tenant_id", "") or ""),
+            "user_id": str(getattr(self, "user_id", "") or ""),
+            "video_id": str(getattr(self, "video_id", "") or ""),
+        }
         for window in windows:
             start = float(window.get("start_s") or 0.0)
             end = float(window.get("end_s") or 0.0)
-            hit = False
+            context = dict(base_context)
+            context["subject_scope_required"] = True
+            subject = str(
+                window.get("subject") or window.get("subject_id")
+                or window.get("target_id") or "")
+            if subject:
+                context["subject"] = subject
+            hit_record: dict | None = None
             for record in self._negatives:
+                if not _negative_memory_approved(
+                        record, current_index_generation=current, context=context):
+                    continue
                 scope = record.get("scope") or {}
                 span = scope.get("time") or {}
                 n_start = float(span.get("start_s") or 0.0)
                 n_end = float(span.get("end_s") or 0.0)
                 if end >= n_start and start <= n_end:
-                    hit = True
+                    hit_record = record
                     break
-            if hit:
+            if hit_record is not None:
                 hint = self.plan.time_hint or {}
                 hint_start = float(hint.get("start_s") or 0.0)
                 hint_end = float(hint.get("end_s") or 0.0)
@@ -733,17 +978,16 @@ class ReasoningController:
                     kept.append(window)
                     self._conflicts.append({
                         "window": {"start_s": start, "end_s": end},
-                        "records": [str(item.get("record_id") or item.get("id") or "")
-                                    for item in self._negatives],
+                        "records": [str(
+                            hit_record.get("record_id") or hit_record.get("case_id")
+                            or hit_record.get("id") or "")],
                         "reason": "user_asked_about_negative_window",
                     })
                     continue
-                record = next((item for item in self._negatives
-                               if end >= float((item.get("scope") or {}).get("time", {}).get("start_s") or 0.0)
-                               and start <= float((item.get("scope") or {}).get("time", {}).get("end_s") or 0.0)),
-                              {})
                 self._negative_skips.append({
-                    "record_id": str(record.get("record_id") or record.get("id") or ""),
+                    "record_id": str(
+                        hit_record.get("record_id") or hit_record.get("case_id")
+                        or hit_record.get("id") or ""),
                     "start_s": start, "end_s": end,
                 })
                 dropped += 1
@@ -757,24 +1001,6 @@ class ReasoningController:
         if not kept:
             return windows
         return kept
-
-    def _call_plan_tools(self, evidence: str = "") -> dict | None:
-        from .. import plan_tools as _plan_tools
-
-        detail = any(term in str(self.question or "")
-                     for term in ("细节", "放大", "看清", "detail", "zoom"))
-        try:
-            if hasattr(self.vision, "plan_tools"):
-                raw = self.vision.plan_tools(
-                    question=self.question, scene=self.scene,
-                    duration=self.duration, detail_wanted=detail,
-                    evidence=evidence, memory_note=self._memory_note())
-                if raw and raw.get("steps"):
-                    return raw
-        except Exception:  # noqa: BLE001 - 规划失败回退启发式
-            pass
-        return _plan_tools.heuristic_plan(
-            self.duration, wants_detail=detail).as_dict()
 
     def _uniform_windows(self, existing: list[dict]) -> list[dict]:
         """把首轮窗口换成"覆盖全片"的均匀切片（保留原有窗口数上限）。"""
@@ -1170,41 +1396,6 @@ class ReasoningController:
                           "claim")
             return ""
 
-    def _write_memory(self, answer: dict, report, assessment) -> None:
-        if self.db is None or not self.observations:
-            return
-        summary = answer.get("text") or {}
-        try:
-            record = memory_mod.make_record(
-                tenant_id=self.tenant_id, user_id=self.user_id, kind="semantic",
-                video_id=self.video_id, task_id=self.task_id,
-                summary_zh=str(summary.get("zh") or "")[:1500],
-                summary_en=str(summary.get("en") or "")[:1500],
-                evidence_ids=[obs.observation_id for obs in self.observations],
-                scope_time={"start_s": 0.0, "end_s": self.duration},
-                label="reasoning_answer")
-            memory_mod.write_summary(self.db, record)
-        except Exception:  # noqa: BLE001 - 记忆写入失败不影响回答
-            return
-        interpretation = self._interpretation
-        if (interpretation and interpretation.ok
-                and interpretation.premise_status == "refuted"
-                and report.sufficient
-                and compose_mod.fully_watched(report.as_dict())):
-            try:
-                negative = memory_mod.make_record(
-                    tenant_id=self.tenant_id, user_id=self.user_id, kind="negative",
-                    video_id=self.video_id, task_id=self.task_id,
-                    summary_zh=interpretation.refutation_zh
-                    or interpretation.answer_zh or "预设不成立",
-                    summary_en=interpretation.refutation_en
-                    or interpretation.answer_en or "Premise does not hold",
-                    scope_time={"start_s": 0.0, "end_s": self.duration},
-                    coverage=report.as_dict(), label="premise_refuted")
-                memory_mod.write_negative(self.db, negative)
-            except Exception:  # noqa: BLE001
-                return
-
     def _cost_cap_reason(self) -> str:
         if self.max_cost_usd is None or not self.cost_ledger.calls:
             return ""
@@ -1373,8 +1564,11 @@ def run_reasoning(*, db: Database | None, tenant_id: str, user_id: str,
                   max_cost_usd: float | None = None,
                   budget: ReasoningBudget | None = None,
                   pack_events: list[str] | None = None,
-                  scene: str = "") -> ReasoningOutcome:
-    """便捷入口：构造问题计划并执行一次深推理。"""
+                  scene: str = "",
+                  offline_replay: bool = False,
+                  session_delegate=None,
+                  replay_tool_plan: dict | None = None) -> ReasoningOutcome:
+    """Compatibility entry; production fails closed unless Session is delegated."""
     from .question import build_question_plan
 
     plan = build_question_plan(question, question_type=question_type, deep=True)
@@ -1384,5 +1578,6 @@ def run_reasoning(*, db: Database | None, tenant_id: str, user_id: str,
         interpreter=interpreter, lang=lang, conversation_id=conversation_id,
         task_id=task_id, prior_scanned=prior_scanned, prior_claim_id=prior_claim_id,
         prior_refuted=prior_refuted, max_cost_usd=max_cost_usd, budget=budget,
-        pack_events=pack_events, scene=scene)
+        pack_events=pack_events, scene=scene, offline_replay=offline_replay,
+        session_delegate=session_delegate, replay_tool_plan=replay_tool_plan)
     return controller.run()

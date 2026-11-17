@@ -9,9 +9,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import pytest  # noqa: E402
 
-from panoptes.agent.planning import _is_zone_query  # noqa: E402
+from panoptes.agent.loop import question_facts  # noqa: E402
 from panoptes.agent.recipes import builtin  # noqa: E402
 from panoptes.scenario.loader import load  # noqa: E402
+from unit.session.test_question_tools import _extraction  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -28,6 +29,20 @@ class _Intent:
         self.intent = "analyze"
 
 
+def _contract(text: str):
+    base = _extraction()
+    goal = base.goal.model_copy(update={"original_text": text, "zh": text, "en": text})
+    extraction = base.model_copy(update={"goal": goal})
+    return question_facts.extract_task_contract(
+        extraction,
+        task_contract_id="tsc_zone_test",
+        investigation_id="inv_zone_test",
+        tenant_id="tenant_test",
+        user_id="user_test",
+        as_of="2026-01-01T00:00:00Z",
+    )
+
+
 @pytest.mark.parametrize("text", [
     "看下有没有人闯入铁路区域",
     "围栏内有人滞留吗",
@@ -35,13 +50,18 @@ class _Intent:
     "check for intrusion in the restricted area",
     "someone near the fence?",
 ])
-def test_zone_keywords_route(text: str):
-    assert _is_zone_query(_Intent(text)) is True
+def test_zone_queries_stay_path_free_and_recipe_is_available(text: str):
+    contract = _contract(text)
+    assert contract.goal.original_text == text
+    assert not ({"ops", "path", "tools", "executor", "route", "fixed_steps"} & set(contract.model_dump()))
+    assert builtin.recipes_for("zone_intrusion")
 
 
 @pytest.mark.parametrize("text", ["统计一下有多少辆车", "这起事故怎么认定的", "你好"])
-def test_non_zone_queries_do_not_route(text: str):
-    assert _is_zone_query(_Intent(text)) is False
+def test_non_zone_queries_also_avoid_static_route(text: str):
+    contract = _contract(text)
+    assert contract.goal.original_text == text
+    assert not ({"ops", "path", "tools", "executor", "route", "fixed_steps"} & set(contract.model_dump()))
 
 
 def test_zone_recipe_registered_and_declares_monitoring():

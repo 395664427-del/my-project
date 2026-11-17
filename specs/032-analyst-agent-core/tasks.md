@@ -192,7 +192,7 @@
 
 ### Tests for User Story 5
 
-- [ ] T080 [P] [US5] 集成测试：quickstart S7（回粗自我纠正）与 S5（反空转）在 `tests/integration/test_ascend_and_loops.py`
+- [ ] T080 [P] [US5] 集成测试：quickstart S7（回粗自我纠正）与 S5（反空转）在 `tests/integration/test_ascend_and_loops.py`（**043 承接，032 不再单独关闭**：由 [043 T046/T058](../043-unified-investigation-session/tasks.md) 的停止重开与证据增益反例重验）
 - [ ] T081 [P] [US5] 单测：足迹判定（同原语 + 重叠 >50% 视为重复；`purpose=verify` 放行）在 `tests/unit/test_visited.py`
 
 ### Implementation for User Story 5
@@ -200,9 +200,9 @@
 - [ ] T082 [P] [US5] `ascend` 原语：回到父窗口 / 更粗粒度，记录回退原因在 `src/panoptes/agent/loop/ascend.py`（FR-026）
 - [ ] T083 [P] [US5] `revisit` 原语：回到某时刻，受足迹约束，`purpose` 必填在 `src/panoptes/agent/tools/revisit.py`（FR-025）
 - [ ] T084 [US5] 足迹与反空转：重复请求在 `decide` 阶段拒绝并留痕在 `src/panoptes/agent/loop/visited.py`（FR-013）
-- [ ] T085 [US5] 边际收益检测（连续两次无新增证据 → 回粗或收尾）在 `src/panoptes/agent/loop/stop.py`（FR-012）
+- [ ] T085 [US5] 边际收益检测（连续两次无新增证据 → 回粗或收尾）在 `src/panoptes/agent/loop/stop.py`（FR-012；**043 承接**：由 [043 T058](../043-unified-investigation-session/tasks.md) 统一实现动作证据增益与无进展恢复，旧 `_should_stop` 不作为生产停止门）
 - [ ] T086 [US5] 改判记录 `corrections[]`（推翻什么、依据什么）在 `src/panoptes/agent/tools/answer.py`（FR-072 可报告性）
-- [ ] T087 [US5] 覆盖增量在回粗后正确回填（父窗口由 `indexed` 升为 `inspected`）在 `src/panoptes/agent/loop/coverage.py`
+- [ ] T087 [US5] 覆盖增量在回粗后正确回填（父窗口由 `indexed` 升为 `inspected`）在 `src/panoptes/agent/loop/coverage.py`（**043 承接并重验**：由 [043 T069–T071](../043-unified-investigation-session/tasks.md) 以实际帧点/ROI/模态/问题/有效性和失败回滚替代仅按窗口秒数升级；未通过前保持未关闭）
 
 **Checkpoint**: 系统能承认并修正自己的判断。
 

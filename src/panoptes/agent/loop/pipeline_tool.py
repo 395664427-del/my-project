@@ -23,23 +23,11 @@ from typing import Any
 
 from ...packs import loader as packs_loader
 from ...packs.loader import PackError
+from ...scenario.packs._task_modes import PACK_REQUIRED_PARAMS, PACK_TASK_MODES
 from .gaps import CapabilityGap
 
 #: 预算预设（与 `investigation-state@1` / task API 口径一致）。
 PRESETS = ("fast", "standard", "thorough", "unlimited")
-
-#: 场景包 `analysis_mode` → 平台任务 mode；不在表里的包不能走 run_pipeline。
-PACK_TASK_MODES: dict[str, str] = {
-    "collision": "analyze",
-    "hazard": "analyze",
-    "statistics": "statistics",
-    "monitoring": "monitoring",
-}
-
-#: 需要额外参数的包（与 `_submit_task_core` 的 422 口径一致）。
-PACK_REQUIRED_PARAMS: dict[str, tuple[str, ...]] = {
-    "monitoring": ("zones",),
-}
 
 #: 估算口径（与 `loop/service.estimate` 对齐；这里显式写成常量便于测试与声明）。
 PER_MINUTE_FRAMES = 8.0

@@ -226,6 +226,11 @@ def test_reasoning_workbench_browser_e2e(tmp_path) -> None:
 
     import httpx
     import uvicorn
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        if not Path(playwright.chromium.executable_path).is_file():
+            pytest.skip("Playwright Chromium executable is not installed; browser E2E is UNMEASURED")
 
     from panoptes.platform.app import create_app
 

@@ -1,0 +1,69 @@
+{
+  "schema_version": "043-parity-baseline@1",
+  "created_at": "2026-11-16T10:47:37+08:00",
+  "status": "BLOCKED_CURRENT_WORKTREE_PARITY",
+  "current_capture": {
+    "git_commit": "bf3a179124c345a3c0ce52a37511c83660f4076e",
+    "dirty": true,
+    "current_fingerprint_matched_real_run_available": false,
+    "reason": "The working tree contains pre-existing unrelated changes in specialized paths. Historical REAL_RUN snapshots are inputs, not proof of current production parity. No model, media, credential or browser run was performed for this manifest."
+  },
+  "historical_assets": [
+    {
+      "path": "specs/033-agent-capability-system/parity/baseline-2026-11-11.json",
+      "sha256": "7d395c8f54d38bb84297ab292da838d002f817ff2237442b86c89d59ad6c4b4b",
+      "evidence_class": "historical_REAL_RUN_non_current",
+      "created_at": "2026-11-11T04:05:06Z",
+      "model": "deepseek-v4.1-flash",
+      "conversation_count": 10,
+      "qa_count": 21,
+      "usable_for": "schema/comparator input and non-independent regression history",
+      "not_usable_for": "current-worktree SC-021 parity certification",
+      "known_gaps": [
+        "legacy A0-A4 routing and plan names are superseded comparison dimensions",
+        "actual tool events, evidence content, actual frame points, delivery hashes and full local/model cost are incomplete",
+        "legacy comparator ignores elapsed time and model calls and treats several QA evidence/coverage differences as observational"
+      ]
+    }
+  ],
+  "hard_comparison_dimensions": [
+    "user_result_structured_fields",
+    "actual_executed_tool_events",
+    "evidence_references_and_content_support",
+    "actual_frame_points_max_gap_roi_modality_semantic_status_measurement_validity",
+    "source_frame_pts_timebase_seek_error_and_decoded_model_input_semantic_counts",
+    "boundary_refinement_action_lifecycle_outcome_and_resolution_confidence",
+    "delivery_existence_type_sha256_and_validation",
+    "specialized_structured_artifacts",
+    "model_calls_input_output_tokens_cpu_decode_storage_with_unknown_null"
+  ],
+  "observational_but_reported_dimensions": [
+    "free_form_model_wording",
+    "wall_clock",
+    "non_deterministic_cost_variation"
+  ],
+  "required_case_matrix": [
+    {"case_id": "traffic_p0_p6", "capability": "traffic P0-P6 report/HUD/measurement", "status": "BLOCKED", "source_media_sha256": null, "current_run_ref": null, "current_fingerprint": null, "expected_actual": null},
+    {"case_id": "flow_stats", "capability": "statistics ledger/report/HUD", "status": "BLOCKED", "source_media_sha256": null, "current_run_ref": null, "current_fingerprint": null, "expected_actual": null},
+    {"case_id": "zone_and_rail_monitoring", "capability": "zone and rail monitoring events/report/HUD", "status": "BLOCKED", "source_media_sha256": null, "current_run_ref": null, "current_fingerprint": null, "expected_actual": null},
+    {"case_id": "superpod", "capability": "parallel video/image investigation artifacts", "status": "BLOCKED", "source_media_sha256": null, "current_run_ref": null, "current_fingerprint": null, "expected_actual": null},
+    {"case_id": "film_build", "capability": "film shots/scenes/characters/acts/relations and build cost", "status": "BLOCKED", "source_media_sha256": null, "current_run_ref": null, "current_fingerprint": null, "expected_actual": null},
+    {"case_id": "unified_dialogue_tools", "capability": "actual tool events/evidence/coverage/delivery/cost for general dialogue", "status": "BLOCKED", "source_media_sha256": null, "current_run_ref": null, "current_fingerprint": null, "expected_actual": null}
+  ],
+  "comparison_rules": {
+    "planned_is_not_executed": true,
+    "unknown_usage_is_null_not_zero": true,
+    "legacy_level_or_route_name_is_not_a_hard_success_dimension": true,
+    "historical_snapshot_can_be_promoted_without_current_fingerprint_match": false,
+    "same_media_and_same_fingerprint_required": true,
+    "intentional_changes_require_separate_same_media_delta_and_review": true,
+    "comparator_must_have_mutation_tests_proving_it_detects_differences": true
+  },
+  "close_conditions": [
+    "Run or locate legally usable current-fingerprint REAL_RUN artifacts for every required case without exposing credentials.",
+    "Populate every hard comparison dimension from actual execution, including real frame/coverage facts and delivery hashes; unknowns remain null and visible.",
+    "Run the comparator against itself and mutated baselines; require zero self-diff and non-zero detection for each hard dimension.",
+    "Record results separately as MECHANISM, historical REAL_RUN, current REAL_RUN and INDEPENDENT_GT in validation.md."
+  ],
+  "current_result": null
+}

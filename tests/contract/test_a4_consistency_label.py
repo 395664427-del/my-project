@@ -77,25 +77,12 @@ def test_a4_plan_confirmation_execution_carries_label(
     # A4 计划响应即声明"这次执行走未迁移的旁路"；消息历史里也保留同一标注。
     _assert_label(chat, "chat A4 response")
     _assert_label(chat["messages"][-1]["payload"], "chat A4 message payload")
-    # A4 本身仍要求确认（原有行为不变）。
+    # A4 仍保留旧标签，但 043 后确认属于具体工具调用，不再预先生成 A4 计划。
     assert result["ladder"]["level"] == "A4"
-    assert result["requires_confirmation"] is True
+    assert result["requires_confirmation"] is False
     plan = result["plan"]
     confirmation = result["confirmation"]
-
-    r = client.post(f"/api/agent/plans/{plan['plan_id']}/confirm", headers=H,
-                    json={"token": confirmation["confirmation_token"]})
-    assert r.status_code == 202, r.text
-    data = r.json()
-    execution = data["execution"]
-    _assert_label(execution, "execution")
-    _assert_label(execution["dossier"], "execution.dossier")
-
-    # 原字段不变：执行状态、dossier 内容与 plan 状态都照旧。
-    assert execution["status"] == "completed"
-    assert execution["dossier"]["level"] == "A4"
-    assert "candidate_links" in execution["dossier"]
-    assert data["plan"]["status"] == "completed"
+    assert plan is None and confirmation is None
 
 
 def test_unavailable_a4_result_still_carries_label(

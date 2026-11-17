@@ -449,7 +449,7 @@ def verify_claim(claim: Mapping[str, Any], evidence: Iterable[Any],
         attempts = ["undecidable"]
     else:
         final_state, final_code = "undecidable", "unparsable_review"
-        for attempt in range(1, max_rounds + 1):
+        for _attempt in range(1, max_rounds + 1):
             round_state, round_code = _run_judge(context, judge)
             attempts.append(round_state)
             final_state, final_code = round_state, round_code
@@ -715,6 +715,18 @@ def review_summary_lines(result: Mapping[str, Any]) -> tuple[str, str]:
     return zh, en
 
 
+def verify_claim_content(*args: Any, **kwargs: Any) -> Any:
+    """043 T104–T107 typed multimodal verification compatibility entry point.
+
+    The legacy ``verify_claim`` above remains the 032/033 pointer-only API.  New
+    session callers use this lazy wrapper so the old role catalog and its tests do
+    not acquire a session/import cycle or silently change semantics.
+    """
+    from ..session.verify import verify_claim
+
+    return verify_claim(*args, **kwargs)
+
+
 __all__ = [
     "ALLOWED_CLAIM_FIELDS",
     "ALLOWED_CRITERIA_FIELDS",
@@ -738,4 +750,5 @@ __all__ = [
     "review_claims",
     "review_summary_lines",
     "verify_claim",
+    "verify_claim_content",
 ]

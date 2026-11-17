@@ -10,18 +10,19 @@ A0 明确“未查看视频”；A1 区分“服务不可用”和“无结果�
 
 from __future__ import annotations
 
-from dataclasses import replace
+from datetime import UTC, datetime
 import base64
 import hashlib
 import json
 import re
 import time
-from typing import Callable
+from typing import Callable, Iterable
+from types import SimpleNamespace
 
 import cv2
 from pathlib import Path
 
-from ..capabilities.registry import ModelSnapshot, build_registry, record_routing
+from ..capabilities.registry import ModelSnapshot, build_registry
 from ..config import DEFAULT_FAST_MODEL, RunConfig
 from ..llm.client import LLMClient
 from ..llm.credentials import Gateway, redact
@@ -35,9 +36,8 @@ from ..platform.secrets import SecretBox
 from ..evidence import store as evidence_store
 from ..evidence.models import LocalizedText, Observation
 from . import (composer, intent as intent_mod, memory, planning, query_time,
-               routing, run_record, search_tools)
+               routing, run_record)
 from .loop import deliverables as deliverables_mod
-from . import skills as skills_mod
 from .loop import dispatch as dispatch_mod
 from .loop import question_facts
 from .loop import runtime as agent_loop_runtime
@@ -727,6 +727,14 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
             "未回退旧路径。这不是“没有异常”。",
             f"原因码：{str(getattr(reply, 'reason', '') or 'unknown')}。",
         ]
+    elif engine == "panoptes.EvidenceUnitReuse":
+        limitations = [
+            "本回答复用精确匹配的 EvidenceUnit；本轮没有重新解码媒体或调用模型，"
+            "原始证据引用与未看范围仍按原单元保留。"
+            if lang != "en" else
+            "This answer reuses an exactly matched EvidenceUnit; no media decode or model "
+            "call was repeated. Original evidence citations and coverage limits are retained.",
+        ]
     elif engine == "panoptes.InvestigationLoop":
         limitations = [
             "本回答由勘查内核生成：只声明实际动作覆盖的区间，未看区间见缺口字段。",
@@ -779,7 +787,7 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
 #: 可被 A2 回答契约接受的观察引擎。新增执行体必须在这里显式登记，否则它的
 #: 答复会被当成失败丢弃——2026-11-10 之前勘查内核正是这样被静默丢掉的。
 _OBSERVE_ENGINES = ("openjiuwen.ReActAgent", "panoptes.InvestigationLoop",
-                    "panoptes.VideoAgentLoop.for_each")
+                    "panoptes.VideoAgentLoop.for_each", "panoptes.EvidenceUnitReuse")
 
 
 def _span_text(items: list[dict], limit: int = 6) -> str:
@@ -1148,25 +1156,106 @@ def _capability_snapshot(settings) -> dict:
         {"PANOPTES_CAP_" + op.upper(): False for op in disabled}.items())}
 
 
-def _reuse_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
-                         video_id: str, question: str) -> dict | None:
-    """回答前先查（FR-117）：同题已有 match 单元时返回它；查询失败按“没有”处理。"""
-    if not video_id:
-        return None
+def _evidence_request_window(video: dict, intent) -> tuple[float, float]:
+    """Canonical request scope used for both unit lookup and unit writes."""
+    duration = max(0.001, float(video.get("duration_s") or 1.0))
+    time_range = getattr(intent.slots, "time_range", None) or {}
+    start = time_range.get("start_s", time_range.get("start", 0.0))
+    end = time_range.get("end_s", time_range.get("end", duration))
     try:
-        from .loop import evidence_units
+        t0 = max(0.0, float(start or 0.0))
+        t1 = min(duration, float(end or duration))
+    except (TypeError, ValueError):
+        return 0.0, round(duration, 3)
+    if t1 <= t0:
+        return 0.0, round(duration, 3)
+    return round(t0, 3), round(t1, 3)
 
-        return evidence_units.lookup(db, tenant_id=tenant_id, user_id=user_id,
-                                     video_id=video_id, question=question)
-    except Exception:  # noqa: BLE001 - 证据复用不能阻断回答
-        return None
+
+def _current_evidence_fingerprint(
+    db: Database, *, tenant_id: str, user_id: str, video: dict, resolved,
+    profile_id: str, contract, session_tools: Iterable[object],
+) -> dict:
+    """Build the actual T091 generation fingerprint; unknown values fail closed."""
+    from ..retrieval import segment_repo
+    from .loop import fingerprint as fingerprint_mod
+
+    tools = {
+        str(getattr(item, "capability_id", "")): str(
+            getattr(item, "capability_version", "") or "unknown"
+        )
+        for item in session_tools
+        if str(getattr(item, "capability_id", "") or "")
+    } or {"session.react": "1.0.0"}
+    video_id = str(video.get("id") or "")
+    index_generation = segment_repo.latest_version(db, tenant_id, user_id, video_id)
+    return fingerprint_mod.build(
+        video=video,
+        has_index=bool(index_generation),
+        index_generation=index_generation or None,
+        model=profile_id or str(getattr(resolved, "fast_model", "") or "unknown"),
+        criteria=str(contract.evidence_policy.version),
+        tools=tools,
+        prompt=_assistant_prompt_version(),
+    )
 
 
-def _remember_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
-                            video_id: str, question: str, lang: str,
-                            answer: dict, run_id: str) -> str:
-    """A2 观察后把“问题 → 答案 → 证据帧”落成单元；缺出处则不写（返回空串）。"""
+def _reuse_evidence_unit(
+    db: Database, *, tenant_id: str, user_id: str, video_id: str, question: str,
+    fingerprint: dict, t_start: float, t_end: float, acceptance_policy_ref: str,
+    method: str = "agent_loop",
+):
+    """Resolve one strict unit; core never turns a lookup failure into reuse."""
+    from .session.reuse import ReuseDecision, resolve_evidence_unit
+
     if not video_id:
+        return ReuseDecision("mismatch", "evidence_unit_missing")
+    try:
+        return resolve_evidence_unit(
+            db,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            video_id=video_id,
+            question=question,
+            fingerprint=fingerprint,
+            t_start=t_start,
+            t_end=t_end,
+            method=method,
+            acceptance_policy_ref=acceptance_policy_ref,
+        )
+    except Exception:  # noqa: BLE001 - 证据复用失败必须回同一 ReAct
+        return ReuseDecision("mismatch", "evidence_unit_lookup_failed")
+
+
+def _reuse_citations(unit: dict) -> list[dict]:
+    provenance = unit.get("provenance") or {}
+    evidence_ids = list(provenance.get("evidence_ids") or [])
+    citations = []
+    for index, frame in enumerate(unit.get("evidence_frames") or []):
+        observation_id = str(evidence_ids[min(index, len(evidence_ids) - 1)] or "") \
+            if evidence_ids else ""
+        citations.append({
+            "citation_id": f"cit_reuse_{unit['unit_id']}_{index}",
+            "observation_id": observation_id,
+            "accessible": bool(frame.get("ref")),
+            "locator": {"frame_path": frame.get("ref"), "time": frame.get("t")},
+        })
+    return citations
+
+
+def _remember_evidence_unit(
+    db: Database, *, tenant_id: str, user_id: str, video_id: str, question: str,
+    lang: str, answer: dict, run_id: str, fingerprint: dict | None = None,
+    acceptance_policy_ref: str | None = None, t_start: float | None = None,
+    t_end: float | None = None, method: str = "agent_loop",
+    investigation_id: str = "",
+) -> str:
+    """A2 观察后把“问题 → 答案 → 证据帧”落成单元；缺出处则不写（返回空串）。"""
+    if not video_id or not fingerprint or not acceptance_policy_ref:
+        return ""
+    from .loop import fingerprint as fingerprint_mod
+
+    if fingerprint_mod.unknown_items(fingerprint):
         return ""
     windows = answer.get("observed_windows") or []
     citations = answer.get("citations") or []
@@ -1186,8 +1275,10 @@ def _remember_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
     try:
         from .loop import evidence_units
 
-        t0 = float(windows[0].get("t_start") or 0.0) if windows else 0.0
-        t1 = float(windows[0].get("t_end") or (t0 + 0.5)) if windows else t0 + 0.5
+        t0 = (float(t_start) if t_start is not None else
+              (float(windows[0].get("t_start") or 0.0) if windows else 0.0))
+        t1 = (float(t_end) if t_end is not None else
+              (float(windows[0].get("t_end") or (t0 + 0.5)) if windows else t0 + 0.5))
         if t1 <= t0:
             t1 = t0 + 0.5
         text_zh = str((answer.get("text") or {}).get("zh") or "")
@@ -1196,11 +1287,12 @@ def _remember_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
         unit = evidence_units.build_unit(
             unit_id="eu_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20],
             question=question, lang=lang, t_start=t0, t_end=t1,
-            parent_segment_id="seg_auto", method="agent_loop",
+            parent_segment_id="seg_auto", method=method,
             valid=True, reason="", status="match", evidence_frames=frames,
             answer_zh=text_zh, answer_en=text_en, answer_kind="description",
-            investigation_id="inv_" + str(run_id).replace("run_", ""),
-            evidence_ids=evidence_ids, run_id=run_id)
+            investigation_id=investigation_id or "inv_" + str(run_id).replace("run_", ""),
+            evidence_ids=evidence_ids, run_id=run_id, fingerprint=fingerprint,
+            acceptance_policy_ref=acceptance_policy_ref, approval_status="approved")
         stored = evidence_units.store(db, unit, tenant_id=tenant_id, user_id=user_id,
                                       video_id=video_id)
         return unit["unit_id"] if stored.get("ok") else ""
@@ -1208,637 +1300,1140 @@ def _remember_evidence_unit(db: Database, *, tenant_id: str, user_id: str,
         return ""
 
 
+def _session_id_for(tenant_id: str, user_id: str, conversation_id: str, run_id: str) -> str:
+    """One logical investigation per conversation, independent of turn/run ids."""
+
+    key = conversation_id or f"run:{run_id}"
+    digest = hashlib.sha256(f"{tenant_id}\0{user_id}\0{key}".encode("utf-8")).hexdigest()[:24]
+    return f"inv_{digest}"
+
+
+def _session_sources(videos: list[dict]):
+    from .session.service import SourceRef
+
+    refs = []
+    for video in videos:
+        video_id = str(video.get("id") or "")
+        raw_hash = str(video.get("sha256") or "")
+        content_hash = raw_hash or f"legacy-unverified:{video_id}"
+        if raw_hash and not raw_hash.startswith("sha256:"):
+            content_hash = f"sha256:{raw_hash}"
+        refs.append(SourceRef(
+            source_id=video_id,
+            content_hash=content_hash,
+            timebase_id=str(video.get("timebase_id") or f"tb_{video_id}"),
+            timebase_version=str(video.get("timebase_version") or "legacy-unverified"),
+            media_kind=str(video.get("media_kind") or "video"),
+            duplicate_of=None,
+            independence_group_id=content_hash,
+        ))
+    return refs
+
+
+def _session_scope(videos: list[dict]):
+    from .session.contracts import ROI, Scope, Window
+
+    windows = []
+    rois = []
+    for video in videos:
+        video_id = str(video.get("id") or "")
+        duration = max(0.001, float(video.get("duration_s") or 1.0))
+        windows.append(Window(
+            t_start=0.0,
+            t_end=duration,
+            timebase_id=str(video.get("timebase_id") or f"tb_{video_id}"),
+            timebase_version=str(video.get("timebase_version") or "legacy-unverified"),
+        ))
+        rois.append(ROI(
+            kind="full_frame",
+            coordinate_space="not_applicable",
+            frame_width=int(video.get("width") or 0) or None,
+            frame_height=int(video.get("height") or 0) or None,
+        ))
+    return Scope(
+        source_ids=tuple(str(video.get("id") or "") for video in videos),
+        windows=tuple(windows),
+        rois=tuple(rois),
+        included_modalities=("visual",),
+    )
+
+
+def _delivery_requirements(text: str):
+    from .session.contracts import DeliveryRequirement, LocalizedText as SessionText
+
+    aliases = {
+        "screenshots": ("screenshot", "截图", "Screenshot"),
+        "report": ("report", "报告", "Report"),
+        "clip": ("clip", "片段", "Clip"),
+        "table": ("list", "清单", "List"),
+        "dossier": ("dossier", "卷宗", "Dossier"),
+        "bbox_overlay": ("annotation", "检测框标注", "Bounding-box annotation"),
+        "ar_hud": ("annotation", "AR HUD 标注", "AR HUD annotation"),
+    }
+    requirements = []
+    for output in deliverables_mod.requested(text):
+        if output == "answer":
+            continue
+        kind, zh, en = aliases[output]
+        token = hashlib.sha256(output.encode("utf-8")).hexdigest()[:12]
+        requirements.append(DeliveryRequirement(
+            delivery_id=f"del_{token}",
+            kind=kind,
+            requirement="required",
+            title=SessionText(zh=zh, en=en),
+            validation_policy_ref=f"delivery/{kind}@1",
+        ))
+    return requirements
+
+
+def _session_contract(
+    *,
+    investigation_id: str,
+    tenant_id: str,
+    user_id: str,
+    text: str,
+    lang: str,
+    profile_id: str,
+    context: dict,
+    videos: list[dict],
+    current=None,
+):
+    from .session.contracts import (
+        BudgetUsage,
+        ClaimPolicy,
+        EvidencePolicy,
+        Preferences,
+        Reason,
+        TaskContract,
+    )
+    from .session.contracts import LocalizedText as SessionText
+
+    previous = {} if current is None else current.session.get("task_contract") or {}
+    revision = int(previous.get("revision") or 0) + 1
+    prior_requirements = list(previous.get("delivery_requirements") or [])
+    requested = [item.model_dump(mode="python") for item in _delivery_requirements(text)]
+    by_id = {str(item.get("delivery_id")): item for item in [*prior_requirements, *requested]}
+    requirements = tuple(by_id.values())
+    budget = dispatch_mod.budget_projection(dispatch_mod.TurnContext(
+        reasoning=str(context.get("reasoning") or "auto"),
+        force_deep=bool(context.get("force_deep")),
+    ))
+    if previous:
+        scope = previous["scope"]
+        evidence_policy = previous["evidence_policy"]
+    else:
+        scope = _session_scope(videos).model_dump(mode="python")
+        not_applicable = Reason(
+            code="measurement_not_needed",
+            text=SessionText(
+                zh="该通用场景属性问题不强制制造测量；具体 Claim 政策可在调查中收紧。",
+                en="A generic scene-attribute question does not require a synthetic measurement; "
+                   "claim-specific policy may become stricter during investigation.",
+            ),
+            evidence_ids=(),
+        )
+        evidence_policy = EvidencePolicy(
+            policy_id="policy/session-core@1",
+            version="1",
+            strictness=budget["strictness"],
+            negative_policy_ref="policy/negative@1",
+            claim_policies=(ClaimPolicy(
+                claim_type="scene_attribute",
+                policy_ref="policy/scene_attribute@1",
+                measurement_requirement="not_applicable",
+                measurement_not_applicable_reason=not_applicable,
+                content_verification_required=True,
+                independent_verification_required=False,
+            ),),
+        ).model_dump(mode="python")
+    token = investigation_id.removeprefix("inv_")
+    return TaskContract.model_validate({
+        "task_contract_id": f"tsc_{token}_r{revision}",
+        "investigation_id": investigation_id,
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+        "revision": revision,
+        "supersedes": ([str(previous["task_contract_id"])] if previous else []),
+        "as_of": datetime.now(UTC),
+        "goal": {
+            "original_text": text or "investigate",
+            "lang": "en" if lang == "en" else "zh",
+            "zh": text or "调查当前视频",
+            "en": text or "Investigate the current video",
+        },
+        "scope": scope,
+        "hard_constraints": list(previous.get("hard_constraints") or []),
+        "preferences": Preferences(
+            language="en" if lang == "en" else "zh",
+            model_profile_id=profile_id or "default",
+            budget_preset=budget["budget_preset"],
+        ).model_dump(mode="python"),
+        "evidence_policy": evidence_policy,
+        "delivery_requirements": requirements,
+        "budget_limits": BudgetUsage(
+            model_calls=float(budget["max_calls"]),
+            wall_s=float(budget["wall_s"]),
+        ).model_dump(mode="python"),
+        "status": "active",
+        "created_by": "user",
+        "created_at": datetime.now(UTC),
+    })
+
+
+def _session_graph(contract, current=None):
+    from .session.contracts import AcceptanceCriterion, QuestionGraph, RequiredEvidence
+    from .session.contracts import LocalizedText as SessionText
+
+    previous = None if current is None else current.session["working_set"].get("question_graph")
+    previous = dict(previous or {})
+    revision = int(previous.get("revision") or 0) + 1
+    question_id = f"q_turn_{contract.revision}"
+    delivery_ids = tuple(item.delivery_id for item in contract.delivery_requirements)
+    reason = {
+        "code": "measurement_not_needed",
+        "text": {
+            "zh": "初步问题不强制测量，后续 Claim 政策可要求测量。",
+            "en": "The initial question does not force a measurement; claim policy may require one later.",
+        },
+        "evidence_ids": [],
+    }
+    node = {
+        "question_id": question_id,
+        "parent_id": None,
+        "text": {"zh": contract.goal.zh, "en": contract.goal.en},
+        "requirement": "required",
+        "dependencies": (),
+        "acceptance_criteria": (AcceptanceCriterion(
+            criterion_id=f"criterion_{question_id}",
+            kind="evidence",
+            description=SessionText(
+                zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
+                en="The answer must cite actual current or inherited evidence; open work is not complete success.",
+            ),
+            evidence_policy_ref=contract.evidence_policy.policy_id,
+        ).model_dump(mode="python"),),
+        "required_evidence": RequiredEvidence(
+            claim_types=("scene_attribute",),
+            observation_kinds=("visual", "tool_output"),
+            measurement_requirement="not_applicable",
+            measurement_not_applicable_reason=reason,
+            min_independent_sources=1,
+        ).model_dump(mode="python"),
+        "delivery_ids": delivery_ids,
+        "allowed_terminal_states": ("satisfied", "falsified"),
+        "status": "investigating",
+        "status_reason": None,
+        "reopened_from_question_id": None,
+        "evidence_ids": (),
+    }
+    questions = [*list(previous.get("questions") or []), node]
+    root_ids = [*list(previous.get("root_question_ids") or []), question_id]
+    return QuestionGraph.model_validate({
+        "question_graph_id": f"qg_{contract.investigation_id.removeprefix('inv_')}_r{revision}",
+        "investigation_id": contract.investigation_id,
+        "revision": revision,
+        "as_of": datetime.now(UTC),
+        "supersedes_graph_id": previous.get("question_graph_id"),
+        "root_question_ids": root_ids,
+        "questions": questions,
+        "status": "open",
+    })
+
+
+def _turn_deliveries(contract, current=None):
+    from .session.state import DeliveryState
+
+    previous = None if current is None else current.session["working_set"].get("delivery_state")
+    if previous is None:
+        return None
+    payload = dict(previous)
+    items = list(payload.get("items") or [])
+    known = {str(item.get("delivery_id")) for item in items}
+    at = datetime.now(UTC)
+    for requirement in contract.delivery_requirements:
+        if requirement.delivery_id in known:
+            continue
+        items.append({
+            "delivery_id": requirement.delivery_id,
+            "kind": requirement.kind,
+            "requirement": requirement.requirement,
+            "title": requirement.title.model_dump(mode="python"),
+            "status": "pending",
+            "requested_claim_ids": (),
+            "artifact_refs": (),
+            "validation": {
+                "exists": False,
+                "schema_valid": False,
+                "content_valid": False,
+                "references_valid": False,
+                "bilingual_valid": False,
+                "checked_at": None,
+                "error_codes": ("delivery_not_ready",),
+            },
+            "missing_reason": None,
+            "alternatives": (),
+            "created_at": at,
+            "updated_at": at,
+        })
+    payload.update({
+        "revision": int(payload.get("revision") or 0) + 1,
+        "contract_revision": contract.revision,
+        "as_of": at,
+        "items": items,
+    })
+    return DeliveryState.model_validate(payload)
+
+
+def _graph_with_reply_evidence(graph, evidence_ids: tuple[str, ...]):
+    if not evidence_ids:
+        return graph
+    payload = graph.model_dump(mode="python")
+    revision = graph.revision + 1
+    payload.update({
+        "question_graph_id": f"{graph.question_graph_id}_evidence_{revision}",
+        "revision": revision,
+        "as_of": datetime.now(UTC),
+        "supersedes_graph_id": graph.question_graph_id,
+    })
+    latest = payload["questions"][-1]
+    latest["evidence_ids"] = tuple(dict.fromkeys((*latest.get("evidence_ids", ()), *evidence_ids)))
+    # Attach evidence without closing the open question or pre-binding completion.
+    return type(graph).model_validate(payload)
+
+
+def _legacy_observations(reply) -> list[dict]:
+    working_set = dict(getattr(reply, "working_set", {}) or {})
+    cube = dict(working_set.get("coverage_cube") or {})
+    return [dict(item) for item in (cube.get("source_observations") or {}).values()]
+
+
+def _legacy_runner_updates(working_set, reply) -> dict:
+    observations = _legacy_observations(reply)
+    evidence_ids = tuple(
+        str((item.get("evidence") or {}).get("id") or "")
+        for item in observations
+        if str((item.get("evidence") or {}).get("id") or "")
+    )
+    updates = {}
+    legacy_cube = dict((getattr(reply, "working_set", {}) or {}).get("coverage_cube") or {})
+    if legacy_cube:
+        legacy_cube["investigation_id"] = working_set.investigation_id
+        updates["coverage_cube"] = legacy_cube
+    if evidence_ids:
+        reference = working_set.evidence_graph_ref
+        updates["evidence_graph_ref"] = reference.model_copy(update={
+            "revision": reference.revision + 1,
+        })
+        updates["question_graph"] = _graph_with_reply_evidence(
+            working_set.question_graph,
+            evidence_ids,
+        )
+    return updates
+
+
+def _legacy_evidence(reply) -> tuple[list[dict], list[dict], list[dict], list[str]]:
+    """Project typed Reply evidence without requiring a second executor or trace."""
+
+    observations = _legacy_observations(reply)
+    measurements: list[dict] = []
+    citations: list[dict] = []
+    evidence_ids: list[str] = []
+
+    def add_id(value) -> None:
+        identifier = str(value or "")
+        if identifier and identifier not in evidence_ids:
+            evidence_ids.append(identifier)
+
+    for observation in observations:
+        evidence = observation.get("evidence") or {}
+        observation_id = str(evidence.get("id") or "")
+        add_id(observation_id)
+        typed = observation.get("typed_payload") or {}
+        payload = observation.get("payload") or {}
+        fields = payload.get("fields") or {}
+        for result in (typed, fields):
+            if not isinstance(result, dict):
+                continue
+            for measurement in result.get("measurements") or []:
+                item = dict(measurement)
+                measurements.append(item)
+                add_id(item.get("measurement_id") or item.get("id") or (item.get("evidence") or {}).get("id"))
+            for citation in result.get("citations") or []:
+                citations.append(dict(citation))
+        if observation_id and not any(
+            str(item.get("observation_id") or "") == observation_id for item in citations
+        ):
+            artifacts = list(observation.get("raw_artifact_refs") or observation.get("artifact_refs") or [])
+            citations.append({
+                "citation_id": f"cit_session_{observation_id}",
+                "observation_id": observation_id,
+                "accessible": bool(artifacts),
+                "locator": {
+                    "source_id": observation.get("source_id"),
+                    "window": observation.get("window"),
+                    "source_frames": observation.get("source_frames") or [],
+                },
+            })
+    return observations, measurements, citations, evidence_ids
+
+
+def _reply_from_runtime(raw, *, model: str = ""):
+    from .assistant import Reply
+
+    harness = getattr(raw, "harness", None)
+    if harness is None:
+        return None
+    usage = dict(getattr(harness, "usage", {}) or {})
+    working_set = getattr(raw, "working_set", None)
+    return Reply(
+        ok=bool(harness.ok),
+        text=str(harness.text or ""),
+        model=model,
+        input_tokens=int(usage.get("input_tokens") or 0),
+        output_tokens=int(usage.get("output_tokens") or 0),
+        latency_ms=int(getattr(harness, "latency_ms", 0) or 0),
+        reason=str(getattr(harness, "reason", "") or ""),
+        error=str(getattr(harness, "error", "") or ""),
+        engine=str(getattr(harness, "engine_path", "") or "openjiuwen.ReActAgent"),
+        tool_trace=list(getattr(harness, "tool_trace", []) or []),
+        working_set=(
+            working_set.model_dump(mode="json") if hasattr(working_set, "model_dump") else {}
+        ),
+    )
+
+
+def _session_trace(db: Database, tenant_id: str, user_id: str, trace_id: str) -> dict:
+    from . import run_events
+
+    return run_events.trace_projection(db, tenant_id, user_id, trace_id)
+
+
+def _run_views(projection: dict, run_id: str) -> list[dict]:
+    return [
+        view for view in (projection.get("invocations") or {}).values()
+        if view.get("run_id") == run_id
+    ]
+
+
+def _executed_views(projection: dict, run_id: str) -> list[dict]:
+    return [
+        view for view in _run_views(projection, run_id)
+        if view.get("executed") is not None
+        and view.get("execution_status") in {"succeeded", "failed"}
+    ]
+
+
+def _pending_invocation(projection: dict, run_id: str) -> dict | None:
+    for view in _run_views(projection, run_id):
+        planned = view.get("planned") or {}
+        payload = planned.get("payload") or {}
+        confirmation = payload.get("confirmation") or {}
+        if (view.get("execution_status") == "not_executed"
+                and confirmation.get("required") is True
+                and confirmation.get("status") == "pending"):
+            return view
+    return None
+
+
+def _pending_plan(view: dict | None, *, run_id: str, conversation_id: str, scope: dict) -> dict | None:
+    if view is None:
+        return None
+    planned = view["planned"]
+    payload = planned["payload"]
+    invocation = {
+        "invocation_id": view["invocation_id"],
+        "question_id": payload["question_id"],
+        "capability_id": payload["capability"]["capability_id"],
+        "arguments": dict(payload.get("requested_args") or {}),
+        "why": dict(payload["why"]),
+        "expected_evidence_gain": dict(payload["expected_evidence_gain"]),
+        "estimated_usage": dict((payload.get("planned_cost") or {})["estimated_usage"]),
+        "coverage_intent": payload.get("coverage_intent") or [],
+        "permission": payload.get("permission") or "read",
+        "confirmation": dict(payload["confirmation"]),
+        "working_set_revision": int(planned["working_set_revision"]),
+    }
+    return planning.tool_invocation_plan(
+        invocation,
+        plan_id=f"plan_{view['invocation_id'].removeprefix('call_')}",
+        run_id=run_id,
+        conversation_id=conversation_id,
+        scope=scope,
+        created_at=str(planned.get("occurred_at") or ""),
+    )
+
+
+def _trace_evidence(views: list[dict]) -> tuple[list[dict], list[dict], list[dict], list[str]]:
+    observations: list[dict] = []
+    measurements: list[dict] = []
+    citations: list[dict] = []
+    evidence_ids: list[str] = []
+
+    def add_id(value) -> None:
+        identifier = str(value or "")
+        if identifier and identifier not in evidence_ids:
+            evidence_ids.append(identifier)
+
+    for view in views:
+        for observation in view.get("observations") or []:
+            item = dict(observation)
+            observations.append(item)
+            add_id((item.get("evidence") or {}).get("id"))
+        finished = view.get("finished") or {}
+        result = (finished.get("payload") or {}).get("result") or {}
+        if not isinstance(result, dict):
+            continue
+        for measurement in result.get("measurements") or []:
+            item = dict(measurement)
+            measurements.append(item)
+            add_id(item.get("measurement_id") or item.get("id") or (item.get("evidence") or {}).get("id"))
+        for citation in result.get("citations") or []:
+            item = dict(citation)
+            citations.append(item)
+            add_id(item.get("observation_id") or item.get("evidence_id"))
+    return observations, measurements, citations, evidence_ids
+
+
+def _legacy_level(*, video_count: int, reply, executed: list[dict]) -> str:
+    multi = dict(getattr(reply, "multi_answer", {}) or {})
+    if multi or video_count > 1:
+        return "A4"
+    capabilities = {
+        str((view.get("planned") or {}).get("payload", {}).get("capability", {}).get("capability_id") or "")
+        for view in executed
+    }
+    capabilities.update(
+        str((item or {}).get("tool") or "")
+        for item in (getattr(reply, "tool_trace", []) or [])
+    )
+    if capabilities.intersection({"list_my_videos", "video.metadata.read"}):
+        return "A0"
+    if capabilities.intersection({"get_task_report", "search_videos_by_text", "search_videos_by_image"}):
+        return "A1"
+    if video_count <= 0:
+        return "A0"
+    return "A2"
+
+
+def _compat_plan(*, run_id: str, session_result, level: str, status: str, steps: list[dict]) -> dict:
+    plan = _pseudo_plan(level, status=status, steps=steps)
+    plan.update({
+        "plan_id": f"plan_{run_id.removeprefix('run_')}",
+        "run_id": run_id,
+        "investigation_id": session_result.investigation_id,
+        "session_run_id": session_result.run_id,
+        "session_trace_id": session_result.trace_ref.get("trace_id"),
+        "working_set_revision": session_result.working_set_revision,
+    })
+    return plan
+
+
+def _ordinary_turn(db: Database, settings: PlatformSettings, *, tenant_id: str,
+                   user_id: str, conversation_id: str, text: str, lang: str,
+                   intent, registry, run_id: str, observe_agent, started: float,
+                   pack, resolved, image_base64: str = "") -> dict:
+    """Non-video assistant/report compatibility; it never handles a video turn."""
+
+    from .assistant import Reply
+
+    intent_dict = intent.as_dict()
+    task_id = str(intent.slots.task_id or "")
+    reply = None
+    degradations: list[dict] = []
+    level = "A0"
+    if task_id:
+        task = repo.get_task(db, tenant_id, task_id, user_id)
+        if not task:
+            raise AgentError("not_found", detail="task_id")
+        report, limitations = _existing_report(task, lang)
+        answer = composer.compose_answer(
+            level="A1", zh=report[0], en=report[1],
+            evidence_coverage=composer.coverage(
+                level="A1", scope={"task_id": task_id}, searched_scope={"task_id": task_id}),
+            limitations=limitations,
+        )
+        steps = [{"step_id": "read_report", "use": "report.read", "status": "succeeded"}]
+        level = "A1"
+        engine = "deterministic"
+    elif str(getattr(intent, "intent", "")) == "search":
+        # 043 cutover restored the deterministic A1 retrieval path for the
+        # no-video case.  It is a read-only tool call, not an intent-selected
+        # execution engine; video turns still go through the one Session.
+        from . import search_tools
+
+        result = search_tools.search(
+            db, settings, tenant_id=tenant_id, user_id=user_id, lang=lang,
+            query=text, modality="image" if image_base64 else "text",
+            image_base64=image_base64,
+            time_range=(intent.slots.time_range if isinstance(
+                getattr(intent.slots, "time_range", None), dict) else None),
+            pack=str(getattr(intent.slots, "pack", "") or ""),
+        )
+        for hit in result.get("hits") or []:
+            if not hit.get("observation_id"):
+                hit["observation_id"] = (
+                    "obs_search_" + str(hit.get("record_id") or hit.get("content_type") or "hit"))
+        answer = composer.summarize_retrieval(result, lang=lang, query=text)
+        level = "A1"
+        steps = [{"step_id": "retrieval", "use": "retrieval.search",
+                  "status": "succeeded" if result.get("status") not in ("unavailable",) else "failed"}]
+        engine = "retrieval"
+        if result.get("status") == "unavailable":
+            degradations.append(degradation(
+                "index_unavailable", str(result.get("degraded_reason") or "retrieval_unavailable"),
+                step="retrieval"))
+    else:
+        direct_text = None
+        if bool(getattr(intent.slots, "general_question", False)):
+            if product_ui_question(text):
+                zh, en = _product_guide()
+            elif len(text.strip()) <= 24:
+                zh, en = _greeting(lang)
+            else:
+                zh, en = _help_answer(registry)
+            direct_text = (zh, en)
+            reply = Reply(ok=True, text=zh if lang != "en" else en, engine="deterministic")
+        elif observe_agent is not None:
+            reply = observe_agent(
+                text=text, video_id="", video_ids=[], lang=lang,
+                prior_coverage={}, duration_s=0.0,
+                tier=agent_loop_runtime.tier_for_context({}),
+            )
+        if reply is None:
+            reply = Reply(
+                ok=False, reason="provider_unavailable", error="provider_unavailable",
+                engine="openjiuwen.ReActAgent",
+            )
+        fallback_zh = "本轮普通助手未完成回答；未查看任何视频。"
+        fallback_en = "The ordinary assistant did not complete this turn; no video was viewed."
+        answer_zh, answer_en = direct_text or (
+            str(reply.text or fallback_zh),
+            str(reply.text or fallback_en),
+        )
+        answer = composer.compose_answer(
+            level="A0",
+            zh=answer_zh,
+            en=answer_en,
+            evidence_coverage=composer.coverage(level="A0", scope=planning._scope(intent)),
+            limitations=([] if reply.ok else [str(reply.error or reply.reason or "provider_unavailable")]),
+            engine=str(reply.engine or "openjiuwen.ReActAgent"),
+            model=str(getattr(reply, "model", "") or ""),
+        )
+        steps = [{
+            "step_id": "ordinary_assistant", "use": "agent.ordinary_assistant",
+            "status": "succeeded" if reply.ok else "failed",
+            "latency_ms": float(getattr(reply, "latency_ms", 0) or 0),
+        }]
+        engine = str(reply.engine or "openjiuwen.ReActAgent")
+        if not reply.ok:
+            degradations.append(degradation(
+                "assistant_unavailable", str(reply.error or reply.reason or "provider_unavailable"),
+                step="assistant",
+            ))
+    status = "answered" if not degradations else "degraded"
+    decision = planning.LadderDecision(
+        level, planning.localized("普通助手/已有报告投影", "Ordinary assistant/existing-report projection"),
+        0, 0.0, time.monotonic() - started, 0,
+    )
+
+    session_link = SimpleNamespace(
+        investigation_id="",
+        run_id=run_id,
+        working_set_revision=0,
+        trace_ref={},
+    )
+
+    record = _finish_run(
+        db, settings, run_id=run_id, tenant_id=tenant_id, user_id=user_id,
+        conversation_id=conversation_id, intent=intent_dict,
+        plan=_compat_plan(
+            run_id=run_id, session_result=session_link, level=level,
+            status="completed" if status == "answered" else "degraded", steps=steps,
+        ),
+        steps=steps,
+        versions=_run_versions(pack, "", "", str(getattr(resolved, "fast_model", "") or "")),
+        evidence_ids=[
+            str(item.get("observation_id")) for item in (answer.get("citations") or [])
+            if item.get("observation_id")
+        ], claim_ids=[],
+        cost={
+            "calls": 1 if reply is not None else 0,
+            "input_tokens": int(getattr(reply, "input_tokens", 0) or 0),
+            "output_tokens": int(getattr(reply, "output_tokens", 0) or 0),
+            "amount": 0.0,
+        },
+        degradations=degradations, input_hashes=[], task_id=task_id,
+    )
+    return {
+        "status": status, "intent": intent_dict, "ladder": decision.as_dict(),
+        "plan": None, "answer": answer, "run": record,
+        "requires_confirmation": False, "conversation_id": conversation_id,
+        "task_id": task_id, "degradations": degradations, "routings": [],
+        "reasoning_memory": None,
+        "routing": routing.record(
+            requested="ordinary", level=level,
+            executed="report.read" if task_id else "ordinary_assistant",
+            reason_code="non_video_projection", intent=intent.intent,
+            video_count=0, tools=[], budget={}, confirmation=False,
+            engine=engine, legacy_label=level,
+        ),
+        "chat": reply.meta() if reply is not None else None,
+    }
+
+
 def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
                 tenant_id: str, user_id: str, conversation_id: str, text: str,
                 lang: str = "zh", video_ids: list[str] | None = None,
                 image_base64: str = "", context: dict | None = None,
                 profile_id: str = "", requested_ladder: str = "", run_id: str = "",
-                observe_agent: Callable[..., object] | None = None) -> dict:
+                observe_agent: Callable[..., object] | None = None,
+                session_turn_runner: Callable[..., object] | None = None,
+                session_tools: Iterable[object] = ()) -> dict:
+    """Run every video turn through one InvestigationSession and one Session ID."""
+
+    del requested_ladder  # compatibility input, never an execution selector
     started = time.monotonic()
     context = dict(context or {})
-    video_scope = list(video_ids or context.get("video_ids") or [])
-    # 用户显式选择深度推理时，不能被“深度分析”这类措辞改写成 A3；
-    # `force_deep` 让显式模式优先于意图层的 A3 判档（报告/多视频仍在计划层排除）。
-    if str(context.get("reasoning") or "").lower() == "deep":
-        context["force_deep"] = True
-    # 用户显式说“深度分析/全流程/完整报告”时要尊重，不能被观察意图静默压成 A2；
-    # 是否真的能执行由计划层判断（缺 Recipe 返回具体 gap，而不是拒绝）。
-    if (not requested_ladder and video_scope
-            and str(context.get("reasoning") or "").lower() != "deep"):
-        low = text.lower()
-        # 词表唯一来源：NLU 层 `loop.question_facts`（dispatch 不再持有词表）。
-        if any(k in low for k in question_facts.DEEP_KEYWORDS):
-            requested_ladder = "A3"
+    session_tools = tuple(session_tools)
+    run_id = run_id or gen_id("run_")
     context.update({
-        "allow_open_exploration": bool(getattr(settings, "agent_open_exploration", True)),
-        "tenant_id": tenant_id, "user_id": user_id, "conversation_id": conversation_id,
-        "video_ids": video_scope,
-        "requested_ladder": requested_ladder or context.get("requested_ladder") or "",
+        "tenant_id": tenant_id, "user_id": user_id,
+        "conversation_id": conversation_id, "requested_ladder": "",
     })
     prior = memory.prior_state(db, tenant_id, user_id, conversation_id)
-    # 012 工作记忆：上一轮看过哪些区间/最近 Claim。只存区间与 id，不存观察原文。
     context["prior_scanned"] = prior.get("scanned_ranges") or []
-    # T-20261110-02：下一轮只带覆盖图 + 目标，不重塞历史像素。
     context["prior_coverage"] = prior.get("coverage") or {}
     context["prior_unseen"] = prior.get("unseen") or []
     context["prior_claim_id"] = prior.get("last_claim_id") or ""
     context["prior_refuted_premises"] = prior.get("refuted_premises") or []
+    # Deterministic NLU facts are response/contract data, never an executor choice.
     intent = intent_mod.classify(
-        text, context=context, lang=lang, image_count=1 if image_base64 else 0,
-        prior=prior, db=db, settings=settings, box=box, profile_id=profile_id,
+        text,
+        context={**context, "video_ids": list(video_ids or context.get("video_ids") or [])},
+        lang=lang, image_count=0, prior=prior, db=db, settings=settings, box=box,
+        profile_id=profile_id, allow_model=False,
     )
-    # T-20261110-02：唯一控制面判定——有视频、单视频、问题要画面/内容时，
-    # 默认进同一条 Video Agent Loop；只有无视频/多视频/纯检索/元数据/显式报告
-    # 才留在 A0/A1/A3。判定是纯函数，理由码随 `routing` 返回。
-    loop_candidate, loop_reason = agent_loop_runtime.should_use_agent_loop(
-        intent=intent.intent, query=text,
-        video_ids=list(intent.slots.video_ids or video_scope),
-        requested_ladder=str(context.get("requested_ladder") or requested_ladder or ""),
-        general_question=bool(getattr(intent.slots, "general_question", False)),
-        metadata_question=is_metadata_question(intent),
-        explicit_report=is_explicit_report(intent),
-        context=context, settings=settings,
-        observe_available=observe_agent is not None,
-        open_question=_open_exploration(text, intent),
-    )
-    # T123：路由唯一来源 = `loop.dispatch.dispatch()`（宪法 X）。
-    # core 只负责把"这一轮的事实"归一化成 TurnContext；不再自己算 level，
-    # 也不再维护"开放问题 → 降档"的第二条规则（dispatch 内已有，且理由码随轨迹返回）。
-    turn = dispatch_mod.TurnContext(
-        question=text,
-        video_count=len(intent.slots.video_ids or video_scope),
-        requested=str(context.get("requested_ladder") or requested_ladder or ""),
-        reasoning=str(context.get("reasoning") or "auto"),
-        force_deep=bool(context.get("force_deep")),
-        observe_agent=observe_agent is not None,
-        open_exploration=bool(getattr(settings, "agent_open_exploration", True)),
-        has_index=context.get("has_index"),
-        question_type=str(context.get("question_type") or ""),
-        agent_loop_candidate=loop_candidate,
-    )
-    run_plan = dispatch_mod.dispatch(turn)
-    # T157：命中的场景 skill 只挂进计划（供提示/审计），不改变工具集与执行分支。
-    try:
-        matched_skills = skills_mod.match(text)
-    except Exception:  # noqa: BLE001 - skill 目录坏了不能阻断对话
-        matched_skills = []
-    if matched_skills:
-        run_plan = replace(run_plan, skills=tuple(skill.ref for skill in matched_skills))
-    legacy = run_plan.legacy_label  # 旧标签：只用于旧记录/旧计划接口，不参与执行分支
-    first_reason = dict(run_plan.reasons[0]) if run_plan.reasons else {}
-    cost = dict(run_plan.cost_hint or {})
-    decision = planning.LadderDecision(
-        legacy,
-        planning.localized(str(first_reason.get("zh") or ""),
-                           str(first_reason.get("en") or "")),
-        int(cost.get("calls") or 0),
-        float(cost.get("cost_usd") or 0.0),
-        float(cost.get("duration_s") or 0.0),
-        int(cost.get("watched_frames") or 0),
-    )
-    pack = _pack_for(db, tenant_id, intent.slots.pack or context.get("pack") or "")
-    resolved, model_error = _resolve_model(
-        db, settings, box, user_id=user_id, lang=lang, profile_id=profile_id)
-    registry = build_registry(settings, model=_snapshot(resolved), db=db, tenant_id=tenant_id)
-    # 有视频的默认路径由 `dispatch(agent_loop_candidate=...)` 给出工具集；
-    # 这里不再用第二个标签覆盖它（执行分支只读 `run_plan`）。
-    run_id = run_id or gen_id("run_")
-    routings: list[dict] = []
-
-    def _record_route(task: str, kind: str, modality: str = "") -> None:
-        if int(run_plan.cost_hint.get("calls") or 0) <= 0:
-            return
-        route = registry.route(task=task, kind=kind, modality=modality,
-                               deployment=str(getattr(settings, "deployment_profile", "on_prem")),
-                               policy=str(getattr(settings, "agent_routing_policy", "balanced")))
-        record_routing(db, route, tenant_id=tenant_id, user_id=user_id, run_id=run_id)
-        routings.append(route)
-    intent_dict = intent.as_dict()
-    versions = _run_versions(pack, "", "", (_snapshot(resolved).fast_model if intent.slots.general_question else ""))
-
-    if intent.intent == "unsupported":
-        answer = composer.compose_answer(
-            level="A0",
-            zh=(intent.unsupported_reason.zh if intent.unsupported_reason else "这个请求超出平台能力范围。"),
-            en=(intent.unsupported_reason.en if intent.unsupported_reason else "This request is outside the platform's capabilities."),
-            evidence_coverage=composer.coverage(level="A0", scope={}, watched_frames=0),
-            limitations=["product_redline"],
-        )
-        record = _finish_run(
-            db, settings, run_id=run_id, tenant_id=tenant_id, user_id=user_id,
-            conversation_id=conversation_id, intent=intent_dict,
-            plan=_pseudo_plan("A0", status="completed",
-                              steps=[{"step_id": "answer", "use": "answer.direct",
-                                      "status": "succeeded"}]),
-            steps=[{"step_id": "answer", "use": "answer.direct", "status": "succeeded",
-                    "latency_ms": (time.monotonic() - started) * 1000}],
-            versions=versions, evidence_ids=[], claim_ids=[], cost={}, degradations=[],
-            input_hashes=[])
-        return {"status": "unsupported", "intent": intent_dict, "ladder": decision.as_dict(),
-                "plan": None, "answer": answer, "run": record, "requires_confirmation": False,
-                "conversation_id": conversation_id, "task_id": "",
-                "routing": routing.record(
-                    requested=_requested_mode(context),
-                    level="A0", executed="answer", reason_code="out_of_scope",
-                    intent=intent.intent,
-                    video_count=len(intent.slots.video_ids),
-                    tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
-                    confirmation=False, engine="deterministic",
-                    legacy_label=legacy)}
-
-    # 带视频 + 一句说得清的问题，不再为"没填 targets 槽"反复反问。
-    # 反例（2026-11-01 实测）：「铁轨上的行人有没有进入危险区域？请完整分析」已带视频、
-    # 问题本身就说清了检查项，仍被判 need_clarification 弹回 A0，用户以为系统坏了。
-    def _query_substantive() -> bool:
-        q = str(getattr(intent.slots, "query", "") or "").strip()
-        has_video = bool(video_scope or getattr(intent.slots, "video_ids", []))
-        return has_video and len(q) >= 8
-
-    # 平台能力类问题（general_question）不该反问"要看哪个视频"——它压根不是视频问题。
-    # T-20261110-02：只要单视频会进 Agent Loop，就不因「没填 target」澄清；
-    # T-rail 的「有没有人上轨」正是这条要保护的场景。
-    if ((intent.need_clarification or intent.intent == "clarify")
-            and run_plan.shape not in ("observe", "observe_deep", "loop", "multi_loop")
-            and not _query_substantive()
-            and not loop_candidate
-            and not bool(getattr(intent.slots, "general_question", False))):
-        # force_deep + 单视频时 dispatch 已把 clarify 判到 A2 深推理
-        # （012：先看再回答），澄清闸门不得再把它拦回 A0。
-        missing = "、".join(intent.missing_slots) or (
-            "检查项" if (video_scope or intent.slots.video_ids) else "target")
-        answer = composer.compose_answer(
-            level="A0",
-            zh=f"我还需要确认：{missing}。请补充要看哪个视频/片段、要检查什么，或直接说“给这个视频做深度分析”。",
-            en=f"I need one more detail: {missing}. Tell me which video/clip and what to check, "
-               "or say 'run a deep analysis on this video'.",
-            evidence_coverage=composer.coverage(level="A0", scope={}, watched_frames=0),
-            suggested_next=[{"zh": "选择视频并说明检查目标", "en": "Select a video and state the target"}],
-        )
-        record = _finish_run(
-            db, settings, run_id=run_id, tenant_id=tenant_id, user_id=user_id,
-            conversation_id=conversation_id, intent=intent_dict,
-            plan=_pseudo_plan("A0", status="awaiting_confirmation"),
-            steps=[{"step_id": "clarify", "use": "answer.clarify", "status": "succeeded",
-                    "latency_ms": (time.monotonic() - started) * 1000}],
-            versions=versions, evidence_ids=[], claim_ids=[], cost={}, degradations=[],
-            input_hashes=[])
-        return {"status": "clarification_required", "intent": intent_dict,
-                "ladder": decision.as_dict(), "plan": None, "answer": answer, "run": record,
-                "requires_confirmation": False, "conversation_id": conversation_id, "task_id": "",
-                "routing": routing.record(
-                    requested=_requested_mode(context),
-                    level="A0", executed="answer", reason_code="need_clarification",
-                    intent=intent.intent,
-                    video_count=len(intent.slots.video_ids),
-                    tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
-                    confirmation=False, engine="deterministic",
-                    legacy_label=legacy)}
-
-    gap_note = None
-    _reuse_video = (intent.slots.video_ids[0] if intent.slots.video_ids
-                    else (video_scope[0] if video_scope else ""))
-    reused_evidence = _reuse_evidence_unit(
-        db, tenant_id=tenant_id, user_id=user_id, video_id=str(_reuse_video or ""),
-        question=text)
-    if run_plan.shape in ("pipeline", "multi"):
-        plan = planning.plan_for(intent, decision, pack=pack, settings=settings,
-                                 registry=registry, context=context)
-        if plan.get("capability_gap"):
-            # 缺 Recipe 时不做“用默认事件检测顶替”的假任务；改用最接近的可执行
-            # 路径（A2 抽样帧），并在回答里明确写出缺口，绝不静默降档。
-            gap_note = plan["capability_gap"]
-            decision = planning.LadderDecision(
-                "A2", planning.localized(gap_note["zh"], gap_note["en"]),
-                2, 0.02, 20.0, 4)
-        else:
-            _record_route("review", "vlm", "image")
-            planning.persist_plan(db, plan, tenant_id=tenant_id, user_id=user_id)
-            confirmation = planning.issue_confirmation(
-                db, plan, tenant_id=tenant_id, user_id=user_id,
-                secret=settings.media_secret(),
-                ttl_s=int(getattr(settings, "agent_plan_ttl_s", 900) or 900))
-            versions = _run_versions(pack, plan.get("recipe_id", ""), plan.get("recipe_version", ""),
-                                     _snapshot(resolved).fast_model)
-            record = _finish_run(
-                db, settings, run_id=plan["run_id"], tenant_id=tenant_id, user_id=user_id,
-                conversation_id=conversation_id, intent=intent_dict,
-                plan=plan, steps=plan.get("steps") or [], versions=versions,
-                evidence_ids=[], claim_ids=[], cost={}, degradations=[],
-                input_hashes=[])
-            answer = composer.compose_answer(
-                level=legacy,
-                zh=f"已生成 {legacy} 分析计划，确认后才会执行。预计 {decision.estimated_calls} 次调用、"
-                   f"约 {decision.estimated_duration_s:.0f}s。",
-                en=f"A {legacy} analysis plan is ready; nothing runs until you confirm. "
-                   f"Estimated {decision.estimated_calls} calls and about {decision.estimated_duration_s:.0f}s.",
-                evidence_coverage=composer.coverage(
-                    level=legacy, scope=plan.get("scope") or {},
-                    watched_frames=0, recipe=plan.get("recipe_id") or ""),
-                limitations=[r.get("zh") for r in plan.get("degradation_risks") or [] if r.get("zh")],
-            )
-            plan_capabilities = _capability_snapshot(settings)
-            plan_routing = routing.record(
-                requested=_requested_mode(context),
-                level=legacy, executed="plan_pending",
-                reason_code=routing.reason_for_level(
-                    legacy, intent=intent.intent),
-                intent=intent.intent,
-                question_type=str(intent.slots.question_type or ""),
-                video_count=len(intent.slots.video_ids),
-                prompt_requests_depth=bool(intent.slots.deep_reasoning),
-                tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
-                confirmation=True, engine="pipeline_plan",
-                skills=list(run_plan.skills), legacy_label=legacy)
-            plan_routing["capabilities"] = plan_capabilities
-            # 上一轮 A2 提议过升档、这一轮真的走到 A3：如实记 accepted（不是"我们会建议"）。
-            prior_hint = _accepted_escalation(db, conversation_id)
-            if prior_hint:
-                plan_routing["escalation"] = {
-                    "proposed_level": str(prior_hint.get("level") or "A3"),
-                    "reason_code": "escalation_accepted",
-                    "accepted": True,
-                    "reason": {"zh": str(prior_hint.get("zh") or ""),
-                               "en": str(prior_hint.get("en") or "")},
-                }
-            return {"status": "awaiting_confirmation", "intent": intent_dict,
-                    "ladder": decision.as_dict(), "plan": plan, "answer": answer,
-                    "confirmation": confirmation, "run": record, "requires_confirmation": True,
-                    "conversation_id": conversation_id, "task_id": "", "routings": routings,
-                    "routing": plan_routing}
-
-    # A0 / A1 / A2：立即回答
-    evidence_ids: list[str] = []
-    claim_ids: list[str] = []
-    cost = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "amount": 0.0}
-    degradations: list[dict] = []
-    step_rows: list[dict] = []
-    chat_meta: dict | None = None
-    reasoning_trace: dict | None = None
-    reasoning_memory: dict | None = None
-    input_hashes: list[str] = []
-    task_id = intent.slots.task_id
-    # 升档建议要判断"是否已有平台测量"；A0/A1 分支不走 A2 的查询，这里先给 None。
-    task: dict | None = None
-    # 路由事实的占位：A2 由 `_deep_decision` 填，其余档位由 `routing.reason_for_level` 填。
-    # 只让真正被判过的信号留在记录里（没用到的保持 None），界面才不会把"没查"显示成"没有"。
-    deep_reason = ""
-    deep_mode = False
-    vision_ok: bool | None = None
-    has_index: bool | None = None
-
-    if "retrieval.search" in run_plan.ops or "report.read" in run_plan.ops:
-        _record_route("search_text" if intent.slots.modality != "image" else "search_image",
-                      "retrieval", "text" if intent.slots.modality != "image" else "image")
-    elif run_plan.shape in ("observe", "observe_deep", "loop", "multi_loop"):
-        _record_route("observe_frame", "vlm", "image")
-
-    if run_plan.shape == "answer":
-        if intent.unsupported_reason:
-            zh, en = intent.unsupported_reason.zh, intent.unsupported_reason.en
-        elif intent.slots.general_question:
-            if product_ui_question(text):
-                zh, en = _product_guide()
-            elif any(k in text for k in ("什么", "功能", "help", "what can", "capabil", "怎么用")):
-                zh, en = _help_answer(registry)
-            elif len(text.strip()) <= 24:
-                zh, en = _greeting(lang)
-            else:
-                zh, en = _help_answer(registry)
-        elif intent.intent != "observe" or not is_metadata_question(intent):
-            # A0 只读元数据；事件/画面问题在这个档位没有证据，必须直说不回答，
-            # 不能拿时长/分辨率冒充答案，也不能因为用户选了浅档就静默升档。
-            zh = "当前档位不查看视频画面（A0），因此无法回答画面或事件内容；本次未查看视频。"
-            en = ("The current level does not view video frames (A0), so it cannot answer "
-                  "frame or event content; no frames were viewed.")
-        else:
-            zh, en, missing = _metadata_answer(
-                db, tenant_id=tenant_id, user_id=user_id,
-                video_ids=intent.slots.video_ids, lang=lang)
-            if missing:
-                degradations.append(degradation("evidence_insufficient", ",".join(missing),
-                                                step="metadata"))
-        answer = composer.compose_answer(
-            level="A0", zh=zh, en=en,
-            evidence_coverage=composer.coverage(
-                level="A0", scope=planning._scope(intent), watched_frames=0),
-            limitations=["未查看视频画面。" if lang != "en" else "No video frames were viewed."],
-            engine="deterministic", model="",
-        )
-        step_rows = [{"step_id": "answer", "use": "answer.direct", "status": "succeeded",
-                      "latency_ms": (time.monotonic() - started) * 1000}]
-    elif run_plan.shape == "search":
-        if task_id:
-            task = repo.get_task(db, tenant_id, task_id, user_id)
-            if not task:
-                raise AgentError("not_found", detail="task_id")
-            text_report, read_limitations = _existing_report(task, lang)
-            answer = composer.compose_answer(
-                level="A1", zh=text_report[0], en=text_report[1],
-                evidence_coverage=composer.coverage(
-                    level="A1", scope={"task_id": task_id},
-                    searched_scope={"task_id": task_id}),
-                limitations=read_limitations,
-            )
-            step_rows = [{"step_id": "read_report", "use": "report.read",
-                          "status": "succeeded"}]
-        else:
-            result = search_tools.search(
-                db, settings, tenant_id=tenant_id, user_id=user_id, lang=lang,
-                query=intent.slots.query or text, modality=intent.slots.modality,
-                image_base64=image_base64, video_ids=intent.slots.video_ids,
-                task_ids=[task_id] if task_id else [],
-                time_range=intent.slots.time_range, camera_id=intent.slots.camera_id,
-                site_id=intent.slots.site_id, pack=intent.slots.pack, top_k=10,
-            )
-            observations, citations = search_tools.persist_hits(
-                db, result.get("hits") or [], tenant_id=tenant_id, user_id=user_id,
-                run_id=run_id)
-            evidence_ids = [o.observation_id for o in observations]
-            for hit, obs in zip(result.get("hits") or [], observations, strict=False):
-                hit["observation_id"] = obs.observation_id
-            answer = composer.summarize_retrieval(result, lang=lang, query=text)
-            answer["citations"] = [c.model_dump(mode="json") for c in citations]
-            if result.get("status") == "unavailable":
-                degradations.append(degradation(
-                    "index_unavailable", str(result.get("degraded_reason") or "retrieval_unavailable"),
-                    step="retrieve"))
-            elif result.get("status") == "degraded":
-                degradations.append(degradation(
-                    "degraded", str(result.get("degraded_reason") or "lexical_only"),
-                    step="retrieve", impact="semantic layer unavailable"))
-            step_rows = [{"step_id": "retrieve", "use": "retrieval.search",
-                          "status": "degraded" if result.get("status") != "ok" else "succeeded",
-                          "latency_ms": 0.0},
-                         {"step_id": "compose", "use": "answer.compose", "status": "succeeded"}]
-    else:  # A2
-        video_id = intent.slots.video_ids[0] if intent.slots.video_ids else ""
-        video = repo.get_video(db, tenant_id, video_id, user_id) if video_id else None
+    scope_ids = list(dict.fromkeys(
+        str(item) for item in [
+            *(video_ids or context.get("video_ids") or []),
+            *(intent.slots.video_ids or []),
+        ] if str(item)
+    ))
+    videos = []
+    for video_id in scope_ids:
+        video = repo.get_video(db, tenant_id, video_id, user_id)
         if not video:
             raise AgentError("not_found", detail="video_id")
-        task = repo.get_task(db, tenant_id, task_id, user_id) if task_id else None
-        has_index = False
-        try:
-            from ..retrieval.segment_repo import index_status
+        videos.append(video)
+    pack = _pack_for(db, tenant_id, intent.slots.pack or context.get("pack") or "")
+    resolved, _model_error = _resolve_model(
+        db, settings, box, user_id=user_id, lang=lang, profile_id=profile_id)
+    registry = build_registry(settings, model=_snapshot(resolved), db=db, tenant_id=tenant_id)
+    if not videos:
+        return _ordinary_turn(
+            db, settings, tenant_id=tenant_id, user_id=user_id,
+            conversation_id=conversation_id, text=text, lang=lang, intent=intent,
+            registry=registry, run_id=run_id, observe_agent=observe_agent,
+            started=started, pack=pack, resolved=resolved,
+            image_base64=image_base64,
+        )
 
-            has_index = index_status(
-                db, tenant_id, user_id, video_id).get("status") == "ready"
-        except Exception:  # noqa: BLE001 - 索引状态查询失败按“未建”处理
-            has_index = False
-        # 边界：显式异步深推理端点（mode=deep + Prefer: respond-async）没有
-        # observe_agent，仍由 012 有界控制器执行；默认聊天主路径不再走它。
-        legacy_deep = bool(context.get("force_deep") and observe_agent is None
-                           and not loop_candidate)
-        if legacy_deep:
-            (observations, legacy_answer, legacy_cost, legacy_claims,
-             legacy_codes, legacy_trace, legacy_memory) = _deep_reasoning(
-                db, settings, resolved=resolved, tenant_id=tenant_id,
-                user_id=user_id, video=video, text=text, intent=intent,
-                lang=lang, run_id=run_id, conversation_id=conversation_id,
-                task_id=task_id, pack=pack, context=context, scene="")
-            reasoning_memory = legacy_memory
-            answer = legacy_answer
-            cost = {**cost, **legacy_cost}
-            evidence_ids = [o.observation_id for o in observations]
-            claim_ids = legacy_claims
-            reasoning_trace = legacy_trace
-            deep_mode, deep_reason, vision_ok = True, "forced_deep", bool(
-                _snapshot(resolved).configured and _snapshot(resolved).vision
-                and _snapshot(resolved).vision_ok)
-            for item in legacy_codes:
-                degradations.append(degradation(
-                    str(item.get("code") or "degraded"),
-                    str(item.get("reason") or ""), step=str(item.get("step") or "reasoning"),
-                    capability=str(item.get("capability") or "")))
-            step_rows = [
-                {"step_id": "reasoning_locate", "use": "reasoning.locate",
-                 "status": "succeeded"},
-                {"step_id": "reasoning_observe", "use": "reasoning.observe",
-                 "status": "succeeded" if observations else "failed",
-                 "observation_ids": evidence_ids},
-                {"step_id": "reasoning_assess", "use": "reasoning.assess",
-                 "status": "succeeded"},
-            ]
-        else:
-            # T-20261110-02：Video Agent Loop 是唯一运行时。这里不再调用
-            # `_deep_decision` 按题型挑 deep/单轮；有视频就调同一个 observe_agent。
-            vision_ok = bool(_snapshot(resolved).configured and _snapshot(resolved).vision
-                             and _snapshot(resolved).vision_ok)
-            deep_mode, deep_reason = False, loop_reason
-            react_reply = None
-            if loop_candidate:
-                try:
-                    react_reply = observe_agent(
-                        text=text, video_id=video_id, lang=lang,
-                        video_ids=list(intent.slots.video_ids or video_scope),
-                        prior_coverage=dict(context.get("prior_coverage") or {}),
-                        duration_s=float(video.get("duration_s") or 0.0),
-                        tier=agent_loop_runtime.tier_for_context(
-                            context, requested_mode=_requested_mode(context)),
-                    )
-                except Exception as exc:  # noqa: BLE001 - 取证环失败必须显式回退
-                    degradations.append(degradation(
-                        "agent_observe_failed", type(exc).__name__, step="observe",
-                        capability="agent.evidence_loop"))
-                    react_reply = None
-            # 025 的 ReAct 环与 032 的勘查内核共用 A2 回答契约。
-            route = _observe_reply_route(
-                react_reply,
-                investigation_only=bool(context.get("investigation_only")))
-            if route == "accept":
-                answer, cost, step_rows, chat_meta = _a2_answer_from_react(
-                    react_reply, intent=intent, lang=lang, video=video)
-                observations = []
-                evidence_ids = []
-                reasoning_trace = None
-                reasoning_memory = dict(getattr(react_reply, "working_set", {}) or {})
-            elif route == "investigation_degraded":
-                # T093：内核独占模式失败必须显式降级，禁止静默回退旧路径。
-                answer, cost, step_rows, chat_meta = _a2_answer_from_react(
-                    react_reply, intent=intent, lang=lang, degraded=True, video=video)
-                observations = []
-                evidence_ids = []
-                reasoning_trace = None
-                degradations.append(degradation(
-                    "investigation_unavailable",
-                    str(getattr(react_reply, "reason", "") or "failed"),
-                    step="observe", capability="agent.investigation_loop"))
-            else:
-                if react_reply is not None:
-                    degradations.append(degradation(
-                        "agent_observe_failed",
-                        str(getattr(react_reply, "reason", "") or "failed"),
-                        step="observe", capability="agent.evidence_loop"))
-                observations, vision_cost, vision_code = _vision_observations(
-                    db, settings, resolved=resolved, tenant_id=tenant_id, user_id=user_id,
-                    video=video, question=text, time_range=intent.slots.time_range, lang=lang,
-                    run_id=run_id, task=task)
-                cost = {**cost, **vision_cost, "calls": int(vision_cost.get("calls") or 0)}
-                evidence_ids = [o.observation_id for o in observations]
-                if observations:
-                    answer = composer.answer_from_observations(
-                        observations, level="A2", scope=planning._scope(intent))
-                    answer["citations"] = [
-                        {"citation_id": f"cit_{i+1}", "observation_id": o.observation_id,
-                         "accessible": bool(o.evidence_ref and o.evidence_ref.frame_path),
-                         "locator": {"frame_path": (o.evidence_ref.frame_path if o.evidence_ref else ""),
-                                     "time": o.time.start_s}}
-                        for i, o in enumerate(observations)
-                    ]
-                else:
-                    reason_zh = {
-                        "vision_unavailable": "当前模型档案不支持图像输入，因此**没有观察画面**；这不代表“画面里没有”。",
-                        "model_not_configured": "没有可用模型，因此**没有观察画面**；这不代表“画面里没有”。",
-                        "evidence_insufficient": "没有可读取的帧，因此**没有观察画面**。",
-                        "timeout": "视觉模型调用超时，**没有完成观察**。",
-                        "model_error": "视觉模型调用失败，**没有完成观察**。",
-                        "parse_error": "视觉模型返回空/不可解析内容，**没有完成观察**。",
-                    }.get(vision_code.split(":")[0], "视觉观察未完成。")
-                    reason_en = {
-                        "vision_unavailable": "The selected model profile does not accept images, so **no frames were observed**; "
-                                              "this does not mean nothing was there.",
-                        "model_not_configured": "No model is configured, so **no frames were observed**; this does not mean nothing was there.",
-                        "evidence_insufficient": "No readable frame was available, so **no observation was made**.",
-                        "timeout": "The vision call timed out; **the observation did not complete**.",
-                        "model_error": "The vision call failed; **the observation did not complete**.",
-                        "parse_error": "The vision model returned empty/unparseable content; **the observation did not complete**.",
-                    }.get(vision_code.split(":")[0], "Vision observation did not complete.")
-                    answer = composer.compose_answer(
-                        level="A2", zh=reason_zh, en=reason_en,
-                        evidence_coverage=composer.coverage(
-                            level="A2", scope=planning._scope(intent)),
-                        limitations=[vision_code],
-                    )
-                    degradations.append(degradation(
-                        "vision_unavailable" if vision_code.startswith("vision") else
-                        ("timeout" if vision_code.startswith("timeout")
-                         else "capability_unavailable"),
-                        vision_code, step="observe", capability="vlm.gateway.frame_qa"))
-                if vision_code == "output_truncated":
-                    answer.setdefault("limitations", []).append(
-                        "视觉模型输出在 token 上限处被截断；以上观察不完整。")
-                    degradations.append(degradation(
-                        "output_truncated", "finish_reason=length", step="observe",
-                        capability="vlm.gateway.frame_qa"))
-                if gap_note:
-                    answer["text"]["zh"] = gap_note["zh"] + "\n\n" + answer["text"]["zh"]
-                    answer["text"]["en"] = gap_note["en"] + "\n\n" + answer["text"]["en"]
-                    answer.setdefault("limitations", []).insert(0, gap_note["zh"])
-                    degradations.append(degradation(
-                        "capability_unavailable", gap_note["code"], step="plan",
-                        capability=str(gap_note.get("required_capability") or "")))
-                reasoning_trace = None
-                step_rows = [
-                    {"step_id": "select_frames", "use": "video.select_frames",
-                     "status": "succeeded"},
-                    {"step_id": "observe", "use": "vlm.frame_qa",
-                     "status": "succeeded" if observations else "failed",
-                     "latency_ms": 0.0, "observation_ids": evidence_ids}]
-    # T-20261110-03：API 的 observe_agent 在多视频时返回同一循环的 A4 for-each
-    # 结果；这里只把展示档位与执行形态改成 A4（不在分发层新增 if 分支）。
-    multi_reply = getattr(locals().get("react_reply"), "multi_answer", None)
-    degradations = [*degradations,
-                    *((multi_reply or {}).get("degradations") or [])]
-    decision = (planning.LadderDecision(
-        "A4",
-        planning.localized(
-            "多视频：对每段调用同一条 Video Agent Loop，再做三态合并与统一时间线",
-            "Multiple videos: the same Video Agent Loop runs per video, then a "
-            "tri-state merge and a unified timeline"),
-        8, 0.02, 180.0, 0) if multi_reply else decision)
-    if not deep_reason:
-        deep_reason = routing.reason_for_level(
-            legacy, intent=intent.intent, has_task=bool(task_id))
-    routing_record = routing.record(
-        requested=_requested_mode(context),
-        level=legacy,
-        executed=routing.executed_for_level(
-            legacy, deep=deep_mode, loop=bool(loop_candidate)),
-        reason_code=deep_reason,
-        intent=intent.intent,
-        question_type=str(intent.slots.question_type or ""),
-        video_count=len(intent.slots.video_ids),
-        has_index=has_index,
-        prompt_requests_depth=bool(intent.slots.deep_reasoning),
-        vision_ok=vision_ok,
-        tools=list(run_plan.ops), budget=dict(run_plan.cost_hint),
-        confirmation=bool(run_plan.requires_confirmation),
-        engine=("agent_loop" if loop_candidate else "multi_video" if multi_reply
-                else "deterministic"),
-        skills=list(run_plan.skills), legacy_label=legacy,
+    from .assistant import Reply
+    from .session.service import InvestigationSession, SessionTurnResult
+    from .session.store import SessionNotFound
+
+    investigation_id = _session_id_for(tenant_id, user_id, conversation_id, run_id)
+    sources = _session_sources(videos)
+    captured: dict[str, object] = {}
+    reuse_fingerprint: dict | None = None
+    reuse_window = (0.0, 0.001)
+    reuse_policy = ""
+
+    def _default_runner(turn_context):
+        reply = Reply(
+            ok=False, reason="provider_unavailable", error="provider_unavailable",
+            engine="openjiuwen.ReActAgent",
+        )
+        if observe_agent is not None:
+            try:
+                reply = observe_agent(
+                    text=text, video_id=str(sources[0].source_id),
+                    video_ids=[item.source_id for item in sources], lang=lang,
+                    prior_coverage=dict(context.get("prior_coverage") or {}),
+                    duration_s=float(videos[0].get("duration_s") or 0.0),
+                    tier=agent_loop_runtime.tier_for_context(context),
+                )
+            except Exception as exc:  # honest failure; no second answer executor
+                reply = Reply(
+                    ok=False, reason="failed", error=redact(str(exc))[:240],
+                    engine="openjiuwen.ReActAgent",
+                )
+        captured["reply"] = reply
+        return SessionTurnResult(
+            updates=_legacy_runner_updates(turn_context.working_set, reply),
+            stop_kwargs={} if reply.ok else {"stop_reason": "capability_blocked"},
+        )
+
+    runner = session_turn_runner or _default_runner
+
+    def _capture_runner(turn_context):
+        decision = None
+        if reuse_fingerprint is not None:
+            decision = _reuse_evidence_unit(
+                db,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                video_id=str(videos[0].get("id") or ""),
+                question=text,
+                fingerprint=reuse_fingerprint,
+                t_start=reuse_window[0],
+                t_end=reuse_window[1],
+                method="agent_loop",
+                acceptance_policy_ref=reuse_policy,
+            )
+        captured["reuse_decision"] = decision
+        if decision is not None and decision.reusable:
+            unit = dict(decision.unit or {})
+            stored_answer = unit.get("answer") or {}
+            reply = Reply(
+                ok=True,
+                text=str(stored_answer.get("en" if lang == "en" else "zh")
+                         or stored_answer.get("zh") or stored_answer.get("en") or ""),
+                model=str(reuse_fingerprint.get("model_profile_id") or ""),
+                engine="panoptes.EvidenceUnitReuse",
+            )
+            captured["reply"] = reply
+            updates = {}
+            existing = list(turn_context.working_set.evidence_unit_refs)
+            if all(item.unit_id != unit["unit_id"] for item in existing):
+                updates["evidence_unit_refs"] = [
+                    *(item.model_dump(mode="python") for item in existing),
+                    {
+                        "unit_id": unit["unit_id"],
+                        "lookup_status": "match",
+                        "reason": decision.reason_code,
+                        "acceptance_policy_ref": reuse_policy,
+                    },
+                ]
+            raw = SessionTurnResult(updates=updates)
+            captured["raw"] = raw
+            return raw
+
+        raw = runner(turn_context)
+        captured["raw"] = raw
+        captured["reply"] = _reply_from_runtime(
+            raw, model=str(getattr(resolved, "fast_model", "") or ""),
+        ) or captured.get("reply")
+        return raw
+
+    def _graph_loader(_reference):
+        return getattr(captured.get("raw"), "evidence_graph", None)
+
+    service = InvestigationSession(
+        db, tenant_id=tenant_id, user_id=user_id, tools=session_tools,
+        turn_runner=_capture_runner, evidence_graph_loader=_graph_loader,
+        config_hash="core.session.facade@1",
     )
-    routing_record["executed"] = (
-        "a4_for_each" if multi_reply else routing_record["executed"])
-    # T123 同源事实：dispatch 是唯一分发入口，把本轮 RunPlan 摘要写进 routing，
-    # 供运行时 shadow / 审计直接读取，避免 API 再算一次（旧 shadow 会因输入不一致误报）。
-    # 早返回分支（unsupported/clarify）不经过这里，因此 `run_plan` 必定已定义。
+    try:
+        current = service.get(investigation_id)
+    except SessionNotFound:
+        contract = _session_contract(
+            investigation_id=investigation_id, tenant_id=tenant_id, user_id=user_id,
+            text=text, lang=lang, profile_id=profile_id, context=context, videos=videos,
+        )
+        current = service.create(
+            investigation_id=investigation_id, conversation_id=conversation_id,
+            task_contract=contract, question_graph=_session_graph(contract),
+            source_refs=sources, idempotency_key=f"core.create.{investigation_id}",
+            prompt_version=_assistant_prompt_version(),
+        )
+    contract = _session_contract(
+        investigation_id=investigation_id, tenant_id=tenant_id, user_id=user_id,
+        text=text, lang=lang, profile_id=profile_id, context=context, videos=videos,
+        current=current,
+    )
+    if len(videos) == 1:
+        reuse_window = _evidence_request_window(videos[0], intent)
+        reuse_policy = str(contract.evidence_policy.policy_id)
+        try:
+            reuse_fingerprint = _current_evidence_fingerprint(
+                db,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                video=videos[0],
+                resolved=resolved,
+                profile_id=profile_id,
+                contract=contract,
+                session_tools=session_tools,
+            )
+        except Exception:  # noqa: BLE001 - 指纹不可证时只走原 ReAct
+            reuse_fingerprint = None
+    session_result = service.turn(
+        investigation_id, task_contract=contract,
+        question_graph=_session_graph(contract, current=current),
+        delivery_state=_turn_deliveries(contract, current=current),
+        expected_working_set_revision=current.working_set_revision,
+        idempotency_key=f"core.turn.{run_id}",
+    )
+    projection = _session_trace(db, tenant_id, user_id, session_result.trace_ref["trace_id"])
+    executed = _executed_views(projection, session_result.run_id)
+    pending_plan = _pending_plan(
+        _pending_invocation(projection, session_result.run_id),
+        run_id=session_result.run_id, conversation_id=conversation_id,
+        scope=contract.scope.model_dump(mode="json"),
+    )
+    observations, measurements, citations, evidence_ids = _trace_evidence(executed)
+    reply = captured.get("reply")
+    if reply is None:
+        reply = Reply(
+            ok=session_result.session.get("status") == "answered",
+            text=(
+                "该轮已从同一调查会话恢复；请按轨迹核对实际结果。"
+                if lang != "en" else
+                "This turn was recovered in the same investigation session; verify results from its trace."
+            ),
+            engine="panoptes.InvestigationSession.replay",
+        )
+    legacy_observations, legacy_measurements, legacy_citations, legacy_ids = _legacy_evidence(reply)
+    known_observations = {
+        str((item.get("evidence") or {}).get("id") or "") for item in observations
+    }
+    observations.extend(
+        item for item in legacy_observations
+        if str((item.get("evidence") or {}).get("id") or "") not in known_observations
+    )
+    measurements.extend(legacy_measurements)
+    known_citations = {
+        (str(item.get("citation_id") or ""), str(item.get("observation_id") or ""))
+        for item in citations
+    }
+    citations.extend(
+        item for item in legacy_citations
+        if (str(item.get("citation_id") or ""), str(item.get("observation_id") or ""))
+        not in known_citations
+    )
+    evidence_ids.extend(value for value in legacy_ids if value not in evidence_ids)
+    answer, cost, react_steps, chat_meta = _a2_answer_from_react(
+        reply, intent=intent, lang=lang,
+        degraded=not bool(getattr(reply, "ok", False)), video=videos[0],
+    )
+    if not bool(getattr(reply, "ok", False)) and not str(
+        (answer.get("text") or {}).get("zh") or (answer.get("text") or {}).get("en") or ""
+    ).strip():
+        reason = str(getattr(reply, "error", "") or getattr(reply, "reason", "") or "failed")
+        answer["text"] = {
+            "zh": f"本轮调查未完成（{reason}）；未获得完整回答，这不代表“没有异常”。",
+            "en": f"The investigation did not complete ({reason}); no complete answer was obtained, "
+                  "and this is not evidence of absence.",
+        }
+    # Actual typed evidence survives both successful and degraded responses.
+    if observations:
+        answer["observations"] = observations
+    if measurements:
+        answer["measurements"] = measurements
+    if citations:
+        existing = [dict(item) for item in answer.get("citations") or []]
+        seen = {
+            (str(item.get("citation_id") or ""), str(item.get("observation_id") or ""))
+            for item in existing
+        }
+        for citation in citations:
+            key = (str(citation.get("citation_id") or ""), str(citation.get("observation_id") or ""))
+            if key not in seen:
+                existing.append(citation)
+                seen.add(key)
+        answer["citations"] = existing
+    reuse_decision = captured.get("reuse_decision")
+    reuse_match = bool(reuse_decision is not None and reuse_decision.reusable)
+    if reuse_decision is not None:
+        reuse_unit = dict(reuse_decision.unit or {})
+        answer["evidence_reuse"] = {
+            "unit_id": str(reuse_unit.get("unit_id") or ""),
+            "status": reuse_decision.status,
+            "reason_code": reuse_decision.reason_code,
+            "changed_items": list(reuse_decision.changed_items),
+            "reused": reuse_match,
+        }
+        if reuse_match:
+            stored_answer = reuse_unit.get("answer") or {}
+            answer["text"] = {
+                "zh": str(stored_answer.get("zh") or stored_answer.get("en") or ""),
+                "en": str(stored_answer.get("en") or stored_answer.get("zh") or ""),
+            }
+            answer["evidence_reuse"].update({
+                "media_recomputed": False,
+                "model_recomputed": False,
+                "usage": {
+                    "model_calls": 0, "input_tokens": 0,
+                    "output_tokens": 0, "decoded_frames": 0,
+                },
+            })
+            answer["evidence_unit_id"] = str(reuse_unit.get("unit_id") or "")
+            cost = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "amount": 0.0}
+            chat_meta = {
+                **chat_meta,
+                "input_tokens": 0, "output_tokens": 0,
+                "engine": "panoptes.EvidenceUnitReuse", "tool_trace": [],
+            }
+            reused_citations = _reuse_citations(reuse_unit)
+            known_citation_ids = {
+                str(item.get("citation_id") or "")
+                for item in [*(answer.get("citations") or []), *citations]
+            }
+            reused_citations = [
+                item for item in reused_citations
+                if str(item.get("citation_id") or "") not in known_citation_ids
+            ]
+            citations.extend(reused_citations)
+            answer["citations"] = [
+                *(answer.get("citations") or []), *reused_citations,
+            ]
+            provenance_ids = [
+                str(item) for item in (reuse_unit.get("provenance") or {}).get(
+                    "evidence_ids", []
+                ) if str(item)
+            ]
+            evidence_ids.extend(item for item in provenance_ids if item not in evidence_ids)
+            react_steps = [{
+                "step_id": "evidence_reuse", "use": "evidence_unit.reuse",
+                "status": "succeeded", "observation_ids": provenance_ids,
+            }]
+    if executed:
+        step_rows = []
+        for view in executed:
+            payload = view["planned"]["payload"]
+            step_rows.append({
+                "step_id": view["invocation_id"],
+                "use": payload["capability"]["capability_id"],
+                "status": "succeeded" if view["execution_status"] == "succeeded" else "failed",
+                "observation_ids": [
+                    str((item.get("evidence") or {}).get("id") or "")
+                    for item in view.get("observations") or []
+                    if str((item.get("evidence") or {}).get("id") or "")
+                ],
+            })
+    else:
+        step_rows = react_steps
+    legacy = _legacy_level(video_count=len(videos), reply=reply, executed=executed)
+    stop_status = session_result.stop_status or str(session_result.session.get("status") or "unknown")
+    awaiting = pending_plan is not None
+    failed_reply = not bool(getattr(reply, "ok", False))
+    status = (
+        "awaiting_confirmation" if awaiting else
+        "answered" if stop_status == "answered" and not failed_reply else
+        "degraded"
+    )
+    degradations: list[dict] = []
+    if failed_reply:
+        degradations.append(degradation(
+            "agent_observe_failed",
+            str(getattr(reply, "error", "") or getattr(reply, "reason", "") or "failed"),
+            step="observe", capability="agent.investigation_session",
+        ))
+    if status == "degraded" and stop_status != "answered":
+        codes = list((session_result.stop_decision.reason_codes if session_result.stop_decision else []) or [])
+        degradations.append(degradation(
+            "session_incomplete", ",".join(codes) or str(session_result.session.get("status") or "unknown"),
+            step="session",
+        ))
+    decision = planning.LadderDecision(
+        legacy,
+        planning.localized(
+            f"同一 InvestigationSession；停止状态={stop_status}",
+            f"Same InvestigationSession; stop status={stop_status}",
+        ),
+        len(executed), 0.0, time.monotonic() - started,
+        int((answer.get("evidence_coverage") or {}).get("watched_frames") or 0),
+    )
+    budget = session_result.session["working_set"].get("budget_ledger") or {}
+    reason_codes = list((session_result.stop_decision.reason_codes if session_result.stop_decision else []) or [])
+    actual_tools = [
+        str((view.get("planned") or {}).get("payload", {}).get("capability", {}).get("capability_id") or "")
+        for view in executed
+    ] or [
+        str((item or {}).get("tool") or "")
+        for item in (getattr(reply, "tool_trace", []) or [])
+        if str((item or {}).get("tool") or "")
+    ]
+    routing_record = routing.record(
+        requested=_requested_mode(context), level=legacy, executed="investigation_session",
+        reason_code="session_turn" if not reason_codes else reason_codes[0],
+        intent=intent.intent, question_type=str(intent.slots.question_type or ""),
+        video_count=len(videos), prompt_requests_depth=bool(intent.slots.deep_reasoning),
+        tools=actual_tools, budget=budget, confirmation=awaiting,
+        engine="panoptes.InvestigationSession", legacy_label=legacy,
+    )
+    routing_record["capabilities"] = _capability_snapshot(settings)
+    routing_record["dispatch"] = {
+        "version": dispatch_mod.SHADOW_VERSION, "legacy_label": legacy,
+        "tools": actual_tools, "outputs": list(deliverables_mod.requested(text)),
+        "skills": [], "budget": budget, "requires_confirmation": awaiting,
+        "reason_codes": reason_codes, "session_id": investigation_id,
+        "session_run_id": session_result.run_id,
+    }
     knowledge_decl = _apply_knowledge(context, answer, lang)
-    capability_snapshot = _capability_snapshot(settings)
-    routing_record["capabilities"] = capability_snapshot
     if knowledge_decl:
         routing_record["knowledge"] = knowledge_decl
-    routing_record["dispatch"] = {
-        "version": str(run_plan.version),
-        "legacy_label": legacy,
-        "tools": list(run_plan.ops),
-        "outputs": list(run_plan.outputs),
-        "skills": list(run_plan.skills),
-        "budget": dict(run_plan.cost_hint),
-        "requires_confirmation": bool(run_plan.requires_confirmation),
-        "reason_codes": list(run_plan.reason_codes),
+    reasoning_memory = {
+        **dict(getattr(reply, "working_set", {}) or {}),
+        "investigation_id": investigation_id,
+        "session": session_result.session["working_set"],
+        "coverage_cube": session_result.session["working_set"].get("coverage_cube") or {},
     }
-    # 028 补口：A2 观察档可以**提议**升到 A3，但绝不静默执行（宪法 IX）。
-    # 提议落进 answer.suggested_next（可点/可读）与 routing.escalation（可审计）。
-    hint = _escalation_hint(
-        intent, text=text,
-        observation_only=run_plan.shape in ("observe", "observe_deep", "loop", "multi_loop"),
-        video_count=len(intent.slots.video_ids), task=task)
-    if hint:
-        answer["suggested_next"] = [hint, *(answer.get("suggested_next") or [])]
-        routing_record["escalation"] = {
-            "proposed_level": hint["level"],
-            "reason_code": hint["reason_code"],
-            "accepted": None,
-            "reason": {"zh": hint["zh"], "en": hint["en"]},
-        }
-    if capability_snapshot["disabled"]:
-        answer.setdefault("limitations", []).append(
-            "本次关闭的能力：" + "、".join(capability_snapshot["disabled"])
-            if lang == "zh" else
-            "Disabled capabilities this turn: " + ", ".join(capability_snapshot["disabled"]))
-    if reused_evidence and str(reused_evidence.get("status")) == "match":
-        answer["evidence_reuse"] = {
-            "unit_id": str((reused_evidence.get("unit") or {}).get("unit_id") or ""),
-            "status": "match",
-            "note": {"zh": "同题已有可复用证据单元；本轮仍重新取证，结论以本轮为准。",
-                     "en": "A reusable evidence unit exists for this question; this turn "
-                           "re-collected evidence and the current turn is authoritative."},
-        }
-    stored_unit = _remember_evidence_unit(
-        db, tenant_id=tenant_id, user_id=user_id, video_id=str(_reuse_video or ""),
-        question=text, lang=lang, answer=answer, run_id=run_id)
-    if stored_unit:
-        answer["evidence_unit_id"] = stored_unit
+    if not reuse_match and bool(getattr(reply, "ok", False)) and len(videos) == 1:
+        stored_unit = _remember_evidence_unit(
+            db,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            video_id=str(videos[0].get("id") or ""),
+            question=text,
+            lang=lang,
+            answer=answer,
+            run_id=run_id,
+            fingerprint=reuse_fingerprint,
+            acceptance_policy_ref=reuse_policy,
+            t_start=reuse_window[0],
+            t_end=reuse_window[1],
+            method="agent_loop",
+            investigation_id=investigation_id,
+        )
+        if stored_unit:
+            answer["evidence_unit_id"] = stored_unit
     record = _finish_run(
         db, settings, run_id=run_id, tenant_id=tenant_id, user_id=user_id,
-        conversation_id=conversation_id, intent=intent_dict,
-        plan=_pseudo_plan(legacy, status="completed", steps=step_rows),
-        steps=step_rows, versions=versions, evidence_ids=evidence_ids,
-        claim_ids=claim_ids, cost=cost, degradations=degradations,
-        input_hashes=input_hashes, task_id=task_id,
-        reasoning=reasoning_trace,
+        conversation_id=conversation_id, intent=intent.as_dict(),
+        plan=_compat_plan(
+            run_id=run_id, session_result=session_result, level=legacy,
+            status="awaiting_confirmation" if awaiting else (
+                "completed" if status == "answered" else "degraded"),
+            steps=step_rows,
+        ),
+        steps=step_rows,
+        versions=_run_versions(pack, "", "", str(getattr(resolved, "fast_model", "") or "")),
+        evidence_ids=evidence_ids, claim_ids=[],
+        cost={**cost, "calls": len(executed) if executed else int(cost.get("calls") or 0)},
+        degradations=degradations,
+        input_hashes=[item.content_hash for item in sources],
+        task_id=str(intent.slots.task_id or ""), reasoning=None,
     )
     return {
-        "status": "answered" if not degradations else "degraded",
-        "intent": intent_dict, "ladder": decision.as_dict(), "plan": None,
-        "answer": answer, "run": record, "requires_confirmation": False,
-        "conversation_id": conversation_id, "task_id": task_id,
-        "capability_gap": gap_note,
-        "degradations": degradations, "routings": routings,
-        "reasoning_memory": reasoning_memory,
-        "routing": routing_record,
-        "chat": chat_meta,
+        "status": status, "intent": intent.as_dict(), "ladder": decision.as_dict(),
+        "plan": pending_plan, "answer": answer, "run": record,
+        "requires_confirmation": awaiting,
+        "confirmation": (
+            {
+                **dict(pending_plan["tool_invocation"]["confirmation"]),
+                "tool_invocation_id": pending_plan["tool_invocation"]["invocation_id"],
+            }
+            if pending_plan else None
+        ),
+        "conversation_id": conversation_id, "task_id": str(intent.slots.task_id or ""),
+        "capability_gap": None, "degradations": degradations, "routings": [],
+        "reasoning_memory": reasoning_memory, "routing": routing_record, "chat": chat_meta,
+        "session": session_result.to_dict(), "investigation_id": investigation_id,
+        "session_run_id": session_result.run_id, "observations": observations,
+        "measurements": measurements, "citations": citations,
     }
-
 
 def _existing_report(task: dict, lang: str) -> tuple[tuple[str, str], list[str]]:
     run_dir = Path(str(task.get("run_dir") or ""))

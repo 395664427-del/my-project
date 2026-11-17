@@ -37,9 +37,13 @@ def test_active_cases_are_empty_when_disabled(monkeypatch) -> None:
         payload={"window": [0, 5]},
         provenance={"run_id": "run_1", "investigation_id": "inv_1",
                     "evidence_ids": ["obs_1"], "version": 1},
-        scope={"video_id": "v1"}, reason_zh="无异常", reason_en="no anomaly")
+        scope={"video_id": "v1"}, reason_zh="无异常", reason_en="no anomaly",
+        index_generation="gen_test_v1")
     store.add(case)
-    store.approve(case["case_id"], reviewer="tester")
-    assert learning.active_cases(store) == [] or learning.active_cases(store)
+    store.approve(case["case_id"], reviewer="tester",
+                  approval_scope={"video_id": "v1"})
+    store.activate(case["case_id"], current_index_generation="gen_test_v1",
+                   actor="tester")
+    assert learning.active_cases(store, current_index_generation="gen_test_v1")
     monkeypatch.setenv("PANOPTES_LEARNING_OFF", "off")
     assert learning.active_cases(store) == []

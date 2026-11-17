@@ -119,7 +119,7 @@ def test_each_tool_call_updates_coverage_and_unseen() -> None:
     # motion_map 是零 token 索引，不等于「看过」：用户视角的 unseen 仍覆盖全片。
     assert runtime.unseen(cov) and runtime.unseen(cov)[0]["t_end"] == 10.0
     assert runtime.not_fine(cov) and runtime.not_fine(cov)[0]["t_end"] == 10.0
-    assert "未看：" in runtime.answer_footer(cov, lang="zh")
+    assert "未看/未细看区间：" in runtime.answer_footer(cov, lang="zh")
 
     cov = runtime.note_coverage(cov, tool="scan", start_s=0, end_s=4,
                                 frames=8, fps=2.0)
@@ -133,7 +133,7 @@ def test_each_tool_call_updates_coverage_and_unseen() -> None:
     # 未细看区间覆盖抽样/仅索引；不能把“抽样过”说成全片确认
     assert runtime.not_fine(cov)
     footer = runtime.answer_footer(cov, lang="zh")
-    assert "未看：" in footer
+    assert "未看/未细看区间：" in footer
     assert "不能当作“没有”" in footer
 
 

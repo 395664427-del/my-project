@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/evaluation-input-manifest.schema.json",
+  "title": "DenseFullClipInputManifest",
+  "description": "Per-call proof for dense_full_clip: measured source frames, payload, three frame counts and zero-model L0 coverage. A manifest path alone is insufficient.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "attempt_id",
+    "arm_id",
+    "model_snapshot_id",
+    "selection_policy_ref",
+    "scope",
+    "provider_internal_sampling",
+    "dynamic_focus",
+    "l0_coverage",
+    "calls"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "manifest_id": {
+      "type": "string",
+      "pattern": "^dim_[A-Za-z0-9_-]+$"
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "arm_id": {
+      "const": "dense_full_clip"
+    },
+    "model_snapshot_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "selection_policy_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "$ref": "#/$defs/Window"
+    },
+    "provider_internal_sampling": {
+      "enum": [
+        "known",
+        "unknown"
+      ]
+    },
+    "dynamic_focus": {
+      "const": false
+    },
+    "l0_coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "full_duration",
+        "scope",
+        "cpu_s",
+        "free_signal_artifact_ref",
+        "semantic_use"
+      ],
+      "properties": {
+        "full_duration": {
+          "const": true
+        },
+        "scope": {
+          "$ref": "#/$defs/Window"
+        },
+        "cpu_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "free_signal_artifact_ref": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "semantic_use": {
+          "const": "candidates_only"
+        }
+      }
+    },
+    "calls": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/DenseCall"
+      }
+    }
+  },
+  "$defs": {
+    "SourceFrameLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "stream_index",
+        "timebase_id",
+        "timebase_version",
+        "presentation_index",
+        "decode_index",
+        "pts_ticks",
+        "codec_time_base",
+        "source_start_pts_ticks",
+        "pts_time_s",
+        "normalized_t_s",
+        "frame_artifact_ref",
+        "decode_status",
+        "seek_measurement_id",
+        "clock_source",
+        "calibration_ref",
+        "estimated",
+        "estimation_reason",
+        "boundary_eligible"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stream_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "presentation_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "decode_index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "pts_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "codec_time_base": {
+          "$ref": "#/$defs/CodecTimeBase"
+        },
+        "source_start_pts_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pts_time_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Raw presentation time; may be negative or non-zero."
+        },
+        "normalized_t_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Media-relative presentation time after measured source-origin normalization."
+        },
+        "frame_artifact_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decode_status": {
+          "enum": [
+            "decoded",
+            "decode_error",
+            "dropped",
+            "unavailable"
+          ]
+        },
+        "seek_measurement_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^seek_[A-Za-z0-9_-]+$"
+        },
+        "clock_source": {
+          "enum": [
+            "decoded_pts",
+            "packet_pts",
+            "verified_cfr",
+            "synthesized_unverified"
+          ]
+        },
+        "calibration_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "estimated": {
+          "type": "boolean"
+        },
+        "estimation_reason": {
+          "$ref": "#/$defs/NullableSourceFrameReason"
+        },
+        "boundary_eligible": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "clock_source": {
+                "enum": [
+                  "decoded_pts",
+                  "packet_pts"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "pts_ticks": {
+                "type": "integer"
+              },
+              "pts_time_s": {
+                "type": "number"
+              },
+              "normalized_t_s": {
+                "type": "number"
+              },
+              "estimated": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clock_source": {
+                "const": "verified_cfr"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "calibration_ref": {
+                "type": "string"
+              },
+              "estimated": {
+                "const": true
+              },
+              "normalized_t_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clock_source": {
+                "const": "synthesized_unverified"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "estimated": {
+                "const": true
+              },
+              "estimation_reason": {
+                "$ref": "#/$defs/SourceFrameReason"
+              },
+              "boundary_eligible": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decode_status": {
+                "const": "decoded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "frame_artifact_ref": {
+                "$ref": "#/$defs/ArtifactRef"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "boundary_eligible": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "boundary_eligible": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "decode_status": {
+                "const": "decoded"
+              },
+              "normalized_t_s": {
+                "type": "number"
+              },
+              "clock_source": {
+                "enum": [
+                  "decoded_pts",
+                  "packet_pts",
+                  "verified_cfr"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "kind",
+        "sha256"
+      ],
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        }
+      }
+    },
+    "Window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "t_start",
+        "t_end",
+        "timebase_id",
+        "timebase_version"
+      ],
+      "properties": {
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "DenseCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "call_id",
+        "invocation_index",
+        "window",
+        "batch_mode",
+        "payload_profile",
+        "decoded_frame_count",
+        "model_input_frame_count",
+        "semantic_success_frame_count",
+        "max_gap_s",
+        "payload_bytes",
+        "resolution",
+        "source_frames",
+        "request_response_ref",
+        "semantic_status"
+      ],
+      "properties": {
+        "call_id": {
+          "type": "string",
+          "pattern": "^call_[A-Za-z0-9_-]+$"
+        },
+        "invocation_index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "batch_mode": {
+          "enum": [
+            "once",
+            "fixed_batch"
+          ]
+        },
+        "payload_profile": {
+          "enum": [
+            "standard",
+            "narrative"
+          ]
+        },
+        "decoded_frame_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "model_input_frame_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "semantic_success_frame_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_gap_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "payload_bytes": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "resolution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "source_frames": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/SourceFrameLocator"
+          }
+        },
+        "request_response_ref": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "semantic_status": {
+          "enum": [
+            "succeeded",
+            "partial",
+            "failed"
+          ]
+        },
+        "window": {
+          "$ref": "#/$defs/Window"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "payload_profile": {
+                "const": "standard"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_frames": {
+                "maxItems": 45
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "payload_profile": {
+                "const": "narrative"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_frames": {
+                "maxItems": 90
+              }
+            }
+          }
+        }
+      ],
+      "description": "Runtime additionally requires len(source_frames)=model_input_frame_count and decoded>=model input>=semantic success. Every source frame must be actually input, not merely decoded. max_gap_s is recomputed within call.window from first/adjacent/last frame times; call windows must be contiguous and non-overlapping."
+    },
+    "SourceFrameReason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        }
+      }
+    },
+    "NullableSourceFrameReason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SourceFrameReason"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "CodecTimeBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "properties": {
+        "numerator": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zh",
+        "en"
+      ],
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

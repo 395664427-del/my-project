@@ -1,0 +1,5042 @@
+{
+  "schema_version": "043-traceability@1",
+  "real_model_run": false,
+  "real_gt_complete": false,
+  "requirements": [
+    {
+      "requirement_id": "FR-001",
+      "kind": "FR",
+      "text": "系统 MUST 提供独立产品任务集，首版至少包含 20 个时间定位/状态变化、20 个对象关系/持有或交接、20 个重复动作及行为者归因任务，以及 20 个假前提、硬负样本、遮挡、镜头运动或多实例对抗任务。",
+      "tasks": [
+        "T025",
+        "T038",
+        "T039",
+        "T040",
+        "T041",
+        "T042"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-002",
+      "kind": "FR",
+      "text": "每个独立任务 MUST 记录源素材与内容哈希、匿名实体、关键区间、状态迁移、正确/可接受答案、不可接受答案、必需证据、常见替代解释、标注者和复核者；首版 MUST 按源视频与场景切分为 40 个开发任务和 40 个测试任务，全部测试任务与对抗任务 MUST 双人独立标注并 adjudicate，标注过程不得查看被测系统输出。",
+      "tasks": [
+        "T025",
+        "T038",
+        "T039",
+        "T040",
+        "T041",
+        "T042",
+        "T044"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-003",
+      "kind": "FR",
+      "text": "开发集与测试集 MUST 按源视频和场景切分，禁止同片或近重复片段跨集合泄漏；平台自产报告只能进入单独标记的回归集。",
+      "tasks": [
+        "T004",
+        "T028",
+        "T043",
+        "T044"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/test_evaluation_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-004",
+      "kind": "FR",
+      "text": "独立评测运行 MUST 使用 `fresh_independent` 协议。只允许读取原始媒体、题目显式提供的非答案输入、经冻结审查且不含案例内容的通用模型/知识/配置资产，以及当前 attempt 从原始媒体新产生的派生产物；MUST NOT 读取任何预存的案例级 Observation、Measurement、索引/缓存、语义产物、EntityTimeline/InstanceLedger、Claim/Hypothesis、摘要、负记忆、任务答案或人工评审 witness，也 MUST NOT 自动绑定与 gold 同源的历史报告。任何答案型或 gold 同源记忆、未声明历史或越权访问 MUST 使整次运行失去“独立”标记并 fail closed，不得只删除单题后继续认证。需要真实历史的能力 MUST 改用独立报告的 `longitudinal_memory` 协议，不得混入 fresh 认证分母。",
+      "tasks": [
+        "T004",
+        "T025",
+        "T028",
+        "T031",
+        "T036",
+        "T037",
+        "T043",
+        "T044",
+        "T102"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/fixtures/investigation_session/",
+        "tests/contract/test_evaluation_api.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-005",
+      "kind": "FR",
+      "text": "系统 MUST 永远保留单帧、均匀抽帧、固定窗口/固定流程、完整范围固定密帧一次性或固定分批、无记忆、无索引和无复核七类简单/消融基线，并支持同模型、同预算上限的配对比较。完整范围固定密帧基线 MUST 在运行前冻结选帧和分批规则，不得超过单次载荷上限，不得根据中间答案动态精看；fresh 比较的所有臂 MUST 以无案例级历史开始；`longitudinal_memory` 的无记忆臂 MUST 清除跨轮 WorkingSet、实体/假设、EvidenceUnit、摘要/负记忆、派生索引与语义缓存，记忆臂 MUST 预置带完整 provenance 的真实历史；无索引臂 MUST 同时禁用预存和当前 attempt 的目录/索引读取，无复核臂只关闭内容复核而保留形式证据门。系统 MUST 按协议登记有效臂：`no_memory` 只在 longitudinal_memory 生效，fresh 中两臂都无历史的对照无效；真实 Provider 对照单独成组，不得混入同模型同预算的最强简单基线集合。",
+      "tasks": [
+        "T004",
+        "T025",
+        "T028",
+        "T036",
+        "T037",
+        "T169",
+        "T043",
+        "T102",
+        "T158"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-006",
+      "kind": "FR",
+      "text": "评测结果 MUST 分开报告完整正确、部分正确、合理拒答、错误拒答、错误答案、错误确认、证据有效但推理错误、答案正确但证据无效和运行失败。",
+      "tasks": [
+        "T025",
+        "T026",
+        "T030",
+        "T158"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/test_eval_session_score.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-007",
+      "kind": "FR",
+      "text": "所有已启动案例，包括异常、超时、非法输出、路由错误、取消和缺失产物，MUST 保留在总分母；不得转成“无事件”或从聚合中剔除。整体运行前的无模型/无媒体等预检失败 MUST 标为 BLOCKED 而非 0 分；未定义的比率 MUST 为 null 而非 0。",
+      "tasks": [
+        "T025",
+        "T027",
+        "T043",
+        "T158"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-008",
+      "kind": "FR",
+      "text": "评分 MUST 同时交叉报告答案正确性与证据/路径有效性；严格任务成功 MUST 同时满足语义正确、引用可访问、证据内容支持、轨迹合法、必需子目标闭合和交付完整。答案碰巧正确但证据不支持的路径 MUST NOT 计为严格任务成功。",
+      "tasks": [
+        "T025",
+        "T026",
+        "T029",
+        "T030",
+        "T086",
+        "T158"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/test_eval_session_score.py",
+        "tests/integration/test_eval_evidence_matrix.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-009",
+      "kind": "FR",
+      "text": "在模型成绩运行前，系统 MUST 通过版本化 B0 mutation tests，覆盖永远拒答、错时刻、空证据、无权限引用、局部放大、视觉失败、超时、错误记忆、索引换代、重复实体、错误测量和自产 witness 泄漏。",
+      "tasks": [
+        "T029",
+        "T031",
+        "T032",
+        "T169",
+        "T158"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/fixtures/investigation_session/",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-010",
+      "kind": "FR",
+      "text": "系统 MUST 支持预注册的 pass@1、pass@k 与 pass^k，按每题独立计算后宏平均；冻结验收 MUST 每题运行 5 次并主报 pass@1、pass@3、pass^3，pass^5 作为诊断。系统 MUST 报告同题改写、重复运行和模型/参数变化的波动；不得用多次尝试中的最佳一次冒充稳定能力，pass@k 不得单独作为发布门。",
+      "tasks": [
+        "T004",
+        "T033",
+        "T034",
+        "T043",
+        "T158"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-011",
+      "kind": "FR",
+      "text": "质量报告 MUST 同时给出真实模型调用与 token、本地计算、墙钟、媒体解码、存储和失败成本；缺失用量必须标未知，不得写零。",
+      "tasks": [
+        "T004",
+        "T016",
+        "T034",
+        "T035",
+        "T043",
+        "T136",
+        "T158"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_budget_ledger.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-012",
+      "kind": "FR",
+      "text": "任何准确率、召回、泛化、提速或记忆收益声明 MUST 链接到冻结数据、基线、预算、原始逐例结果和统计区间；未满足时只能称机制验证或单例观察。",
+      "tasks": [
+        "T004",
+        "T030",
+        "T032",
+        "T035",
+        "T043",
+        "T158",
+        "T164"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-013",
+      "kind": "FR",
+      "text": "所有视频问答、开放调查、追问、多来源和交付物请求 MUST 由同一逻辑 InvestigationSession 承载，并共享目标、范围、状态、权限与事实轨迹。",
+      "tasks": [
+        "T002",
+        "T006",
+        "T010",
+        "T013",
+        "T020",
+        "T045",
+        "T051",
+        "T062",
+        "T063"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/",
+        "tests/unit/session/test_contracts.py",
+        "tests/contract/test_session_store_isolation.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-014",
+      "kind": "FR",
+      "text": "所有调查轮次 MUST 由同一个模型主导的执行循环处理；系统 MUST NOT 按意图、题型、场景、档位或关键词选择另一套执行器。",
+      "tasks": [
+        "T002",
+        "T008",
+        "T018",
+        "T024",
+        "T045",
+        "T050",
+        "T051",
+        "T052",
+        "T064"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_runtime_adapter.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/regression/test_session_cutover.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-015",
+      "kind": "FR",
+      "text": "自然语言理解 MUST 只提取目标、范围、硬约束、偏好、交付物和证据严格度，MUST NOT 输出固定工具序列或执行路径。",
+      "tasks": [
+        "T010",
+        "T045",
+        "T047",
+        "T050",
+        "T052"
+      ],
+      "test_files": [
+        "tests/unit/session/test_contracts.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-016",
+      "kind": "FR",
+      "text": "每次工具计划 MUST 包含逐工具参数、理由、预期证据增益、成本、权限和覆盖语义；空参数占位和所有工具共用同一理由不得视为可执行计划。",
+      "tasks": [
+        "T017",
+        "T024",
+        "T045",
+        "T050"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-017",
+      "kind": "FR",
+      "text": "所有可用能力 MUST 来自同一工具目录及其 typed schema；新增能力 MUST NOT 要求修改执行循环或增加题型分支。",
+      "tasks": [
+        "T006",
+        "T008",
+        "T017",
+        "T018",
+        "T045",
+        "T050",
+        "T138"
+      ],
+      "test_files": [
+        "tests/unit/session/",
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_runtime_adapter.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-018",
+      "kind": "FR",
+      "text": "现有整段管线、统计、监测、并行处理和电影索引 MUST 以可分解、可审计的复合技能或工具提供，内部实际步骤与结果 MUST 回到同一工作状态和事实轨迹。",
+      "tasks": [
+        "T018",
+        "T022",
+        "T061",
+        "T145",
+        "T157"
+      ],
+      "test_files": [
+        "tests/integration/test_session_runtime_adapter.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-019",
+      "kind": "FR",
+      "text": "旧控制器、静态题型路由和备用调查引擎 MUST 在迁移期只用于影子对照或离线回归；统一切换后不得继续作为生产平行入口。",
+      "tasks": [
+        "T002",
+        "T005",
+        "T008",
+        "T021",
+        "T050",
+        "T051",
+        "T052",
+        "T053",
+        "T054",
+        "T064",
+        "T162"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_legacy_migration.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/regression/test_session_cutover.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-020",
+      "kind": "FR",
+      "text": "每次调查及其子调查 MUST 使用同一关联的运行标识体系，计划、拒绝、执行、观察、改判、交付和终态 MUST 写入同一追加式事实轨迹。",
+      "tasks": [
+        "T002",
+        "T003",
+        "T008",
+        "T009",
+        "T020",
+        "T022",
+        "T024",
+        "T051",
+        "T062",
+        "T063"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/contract/test_session_trace.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-021",
+      "kind": "FR",
+      "text": "系统 MUST 区分计划动作和实际执行动作；界面、报告、评测与审计 MUST 只能把实际执行记录当作已完成工作。",
+      "tasks": [
+        "T002",
+        "T003",
+        "T008",
+        "T009",
+        "T017",
+        "T022",
+        "T024",
+        "T051",
+        "T062",
+        "T064",
+        "T155"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/contract/test_session_trace.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/regression/test_session_cutover.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-022",
+      "kind": "FR",
+      "text": "所有直接和间接模型调用、工具、本地计算与媒体处理 MUST 进入同一预算账本，并保留预算余额、扩张和降级原因。",
+      "tasks": [
+        "T002",
+        "T008",
+        "T016",
+        "T017",
+        "T022",
+        "T024",
+        "T059",
+        "T062",
+        "T111",
+        "T136",
+        "T161"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_budget_ledger.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-023",
+      "kind": "FR",
+      "text": "调查 MUST 支持取消、重启恢复、幂等重试和迟到结果隔离；已取消或已被新修订取代的结果 MUST NOT 覆盖当前状态。",
+      "tasks": [
+        "T009",
+        "T013",
+        "T020",
+        "T060",
+        "T062",
+        "T063",
+        "T101",
+        "T162"
+      ],
+      "test_files": [
+        "tests/contract/test_session_trace.py",
+        "tests/contract/test_session_store_isolation.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/regression/test_session_cutover.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "FR-024",
+      "kind": "FR",
+      "text": "新增只读能力、知识或技能 MUST 通过“循环与计划生成零改动”的结构指纹门；任何新执行路径都必须阻止发布。",
+      "tasks": [
+        "T001",
+        "T008",
+        "T052",
+        "T064",
+        "T144",
+        "T162"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/regression/test_session_cutover.py",
+        "tests/unit/session/test_extension_zero_growth.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-025",
+      "kind": "FR",
+      "text": "每次调查 MUST 建立 TaskContract 与 QuestionGraph，明确必需/可选子问题、依赖、验收判据、所需证据、交付物和严格度。",
+      "tasks": [
+        "T010",
+        "T046",
+        "T048"
+      ],
+      "test_files": [
+        "tests/unit/session/test_contracts.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-026",
+      "kind": "FR",
+      "text": "每个子问题 MUST 有显式状态，至少区分待调查、已满足、已否证、无法确定、能力阻塞和已取消；空子问题图不得视为已完成规划。",
+      "tasks": [
+        "T010",
+        "T046",
+        "T048"
+      ],
+      "test_files": [
+        "tests/unit/session/test_contracts.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-027",
+      "kind": "FR",
+      "text": "只有所有必需子问题达到允许终态、所有正文 Claim 满足证据政策、必需交付物完成且停止理由成立时，系统 MUST 才允许标记完整回答。",
+      "tasks": [
+        "T019",
+        "T046",
+        "T053",
+        "T055",
+        "T056",
+        "T062"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-028",
+      "kind": "FR",
+      "text": "预算、迭代或时间上限到达时，系统 MUST 标记部分完成、未解决或失败，并保留未闭合子目标；不得仅因已有观察或达到上限而报告完整成功。",
+      "tasks": [
+        "T019",
+        "T046",
+        "T053",
+        "T056"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-029",
+      "kind": "FR",
+      "text": "复核不支持、证据撤回或关键假设被否证时，相关子问题 MUST 重新打开；若仍有可执行动作和预算，调查 MUST 继续。",
+      "tasks": [
+        "T019",
+        "T046",
+        "T057",
+        "T108"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-030",
+      "kind": "FR",
+      "text": "每次后续动作 MUST 对应当前证据缺口或替代假设，并说明预期增益；连续无新增证据的动作 MUST 触发换窗口、换方法、回退或停止，而非机械重复。",
+      "tasks": [
+        "T019",
+        "T046",
+        "T058"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-031",
+      "kind": "FR",
+      "text": "系统 MUST 维护 HypothesisSet，分别记录支持证据、反证、未知、仍不能排除的替代解释和下一步可证伪动作。",
+      "tasks": [
+        "T011",
+        "T046",
+        "T049",
+        "T081"
+      ],
+      "test_files": [
+        "tests/unit/session/test_working_set.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-032",
+      "kind": "FR",
+      "text": "用户要求的截图、片段、清单、报告、标注和卷宗 MUST 在 DeliveryState 中登记，并只在真实产物通过校验后完成。",
+      "tasks": [
+        "T011",
+        "T019",
+        "T046",
+        "T055",
+        "T062",
+        "T158"
+      ],
+      "test_files": [
+        "tests/unit/session/test_working_set.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-033",
+      "kind": "FR",
+      "text": "所有视觉、检测、跟踪、测量、OCR、语音、检索和人工输入 MUST 形成 typed Observation，保留原始产物、方法、版本、时间、区域和有效性。",
+      "tasks": [
+        "T014",
+        "T051",
+        "T065",
+        "T085"
+      ],
+      "test_files": [
+        "tests/unit/session/test_evidence_graph.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-034",
+      "kind": "FR",
+      "text": "系统 MUST 维护 Observation → Measurement/Relation → Claim → Citation 的 EvidenceGraph；Claim 修订 MUST 追加版本并支持按时间点恢复。",
+      "tasks": [
+        "T007",
+        "T011",
+        "T012",
+        "T014",
+        "T066",
+        "T085",
+        "T086"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_working_set.py",
+        "tests/contract/test_session_v30_migration.py",
+        "tests/unit/session/test_evidence_graph.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_eval_evidence_matrix.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-035",
+      "kind": "FR",
+      "text": "跟踪与测量结果 MUST 作为一等证据参与子目标修订、假设评估、最终综合和复核，不得只存旁路字段或被文本判读过滤。",
+      "tasks": [
+        "T014",
+        "T051",
+        "T067"
+      ],
+      "test_files": [
+        "tests/unit/session/test_evidence_graph.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-036",
+      "kind": "FR",
+      "text": "机制/因果边 MUST 绑定主体、客体、作用关系、时间顺序、机制证据和替代解释；时间相邻或全局存在任一测量不得单独提升为因果。",
+      "tasks": [
+        "T014",
+        "T054",
+        "T068",
+        "T081"
+      ],
+      "test_files": [
+        "tests/unit/session/test_evidence_graph.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-037",
+      "kind": "FR",
+      "text": "覆盖 MUST 沿用已登记的六分区，不得新增第七类；每个分区必须能还原到实际观测记录，而不是仅保存窗口秒数。",
+      "tasks": [
+        "T015",
+        "T024",
+        "T069",
+        "T082"
+      ],
+      "test_files": [
+        "tests/property/test_coverage_cube.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-038",
+      "kind": "FR",
+      "text": "每次覆盖写入 MUST 记录实际帧点/时间戳、最大采样空洞、空间范围或 ROI、模态、方法、关联问题、语义处理状态和测量有效性。",
+      "tasks": [
+        "T015",
+        "T024",
+        "T069",
+        "T082"
+      ],
+      "test_files": [
+        "tests/property/test_coverage_cube.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-039",
+      "kind": "FR",
+      "text": "视觉判读、解析或必需后处理失败时，相关覆盖 MUST 回滚为失败或未知；不得保留“已细看/已测量”的成功状态。",
+      "tasks": [
+        "T015",
+        "T070",
+        "T082"
+      ],
+      "test_files": [
+        "tests/property/test_coverage_cube.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-040",
+      "kind": "FR",
+      "text": "否定结论 MUST 同时满足问题相关的时间、空间、对象、模态和证据政策覆盖，并通过相应配置的对照有效性；只有分区秒数平账不得通过否定门。",
+      "tasks": [
+        "T015",
+        "T071",
+        "T082"
+      ],
+      "test_files": [
+        "tests/property/test_coverage_cube.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-041",
+      "kind": "FR",
+      "text": "放大工具 MUST 接受明确 ROI/目标框及其坐标基准；缺少目标定位时不得静默选择中央区域冒充用户指定目标。",
+      "tasks": [
+        "T072",
+        "T083"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_tool_correctness.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-042",
+      "kind": "FR",
+      "text": "检测与跟踪输出 MUST 分开表示逐帧检测次数、唯一轨迹数、候选实体数及其去重/断裂口径。",
+      "tasks": [
+        "T073",
+        "T083"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_tool_correctness.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-043",
+      "kind": "FR",
+      "text": "方向反转和重复动作判定 MUST 在单一实体/轨迹内计算，跨轨迹拼接、ID 切换和镜头切换必须显式处理。",
+      "tasks": [
+        "T074",
+        "T083"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_tool_correctness.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-044",
+      "kind": "FR",
+      "text": "对象关系测量 MUST 接受明确实体或轨迹对，返回方法、单位、有效性和失效原因；不得对窗口内任意检测对取极值代替目标测量。",
+      "tasks": [
+        "T075",
+        "T083"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_tool_correctness.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-045",
+      "kind": "FR",
+      "text": "系统 MUST 维护匿名实体登记与 tracklet 关联，支持跨窗口、遮挡、离画和跨块连续性候选；任何推断恢复 MUST 与连续可见区分。",
+      "tasks": [
+        "T076",
+        "T084"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_object_questions.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-046",
+      "kind": "FR",
+      "text": "动作实例 MUST 关联行为者、起止时间、判定判据、证据和替代解释；无法完成归因时 MUST 将动作候选与行为者归因分开报告。",
+      "tasks": [
+        "T077",
+        "T084"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_object_questions.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-047",
+      "kind": "FR",
+      "text": "默认闭集检测、框几何启发式、通用嵌入和无关键点的姿态结果 MUST 如实声明能力边界，不得包装为开放词汇检测、稳定身份关联或真实姿态估计。",
+      "tasks": [
+        "T078"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-048",
+      "kind": "FR",
+      "text": "未配置真实能力提供者的目标模板、姿态、开放词汇分割、说话人分离等功能 MUST 返回结构化能力缺口和替代路径。",
+      "tasks": [
+        "T078",
+        "T133"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-049",
+      "kind": "FR",
+      "text": "每条 Claim 类型 MUST 使用相应证据政策；确不需要测量时必须说明 `not_applicable` 的理由，不得为形式完整制造无意义测量。",
+      "tasks": [
+        "T014",
+        "T079",
+        "T085",
+        "T086"
+      ],
+      "test_files": [
+        "tests/unit/session/test_evidence_graph.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_eval_evidence_matrix.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-050",
+      "kind": "FR",
+      "text": "测量与模型原话冲突时 MUST 并列保留，并按证据政策处理；不得静默删除冲突或只用文字多数票决定。",
+      "tasks": [
+        "T014",
+        "T080"
+      ],
+      "test_files": [
+        "tests/unit/session/test_evidence_graph.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-051",
+      "kind": "FR",
+      "text": "当任务需要目录而目录缺失或过期时，系统 MUST 真实排队/执行预处理或明确阻塞状态，MUST NOT 静默改为直接调查并宣称原策略完成。",
+      "tasks": [
+        "T087",
+        "T088",
+        "T089",
+        "T103"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "FR-052",
+      "kind": "FR",
+      "text": "预处理 MUST 分阶段、可取消、可恢复、可增量更新，并为时基、分镜、检测、跟踪、OCR、语音、向量和语义产物记录质量与覆盖。",
+      "tasks": [
+        "T087",
+        "T089",
+        "T090",
+        "T100",
+        "T117",
+        "T136"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-053",
+      "kind": "FR",
+      "text": "可复用产物 MUST 以内容、时基、真实索引代际、判据、模型档位、工具和提示词七项指纹及相关参数版本校验；索引不得只记录 ready/missing。",
+      "tasks": [
+        "T087",
+        "T091",
+        "T100"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-054",
+      "kind": "FR",
+      "text": "证据单元命中且验收政策一致时 MUST 跳过对应媒体计算与模型判读；mismatch、stale 或指纹失配 MUST 明确重取或局部失效。",
+      "tasks": [
+        "T087",
+        "T092",
+        "T100",
+        "T103",
+        "T161"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "FR-055",
+      "kind": "FR",
+      "text": "跨轮 WorkingSet MUST 继承实体时间线、实例台账、假设、Claim 版本、覆盖、开放子目标、交付物和预算状态，不得只继承文本与窗口。",
+      "tasks": [
+        "T007",
+        "T011",
+        "T012",
+        "T021",
+        "T087",
+        "T093",
+        "T101"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_working_set.py",
+        "tests/contract/test_session_v30_migration.py",
+        "tests/unit/session/test_legacy_migration.py",
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-056",
+      "kind": "FR",
+      "text": "负记忆、冲突样本和判据建议 MUST 经人工批准后才可影响跳过、工具选择或判据；未批准记录只可作为待审信息。",
+      "tasks": [
+        "T054",
+        "T087",
+        "T094"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-057",
+      "kind": "FR",
+      "text": "记忆撤回 MUST 传播到摘要、负结论、检索、后续规划、追问和报告；所有读路径 MUST 使用同一撤回判定。",
+      "tasks": [
+        "T087",
+        "T095"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-058",
+      "kind": "FR",
+      "text": "零相关、越权、失配或已撤回的记忆 MUST NOT 进入可影响行为的上下文；召回分数与入选理由 MUST 可审计。",
+      "tasks": [
+        "T087",
+        "T096"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-059",
+      "kind": "FR",
+      "text": "预处理 MUST 支持跨块实体连续性拼接或断裂标记，拼接依据、置信和前后版本 MUST 可审计。",
+      "tasks": [
+        "T087",
+        "T097",
+        "T119"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_catalog_cross_chunk_entities.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-060",
+      "kind": "FR",
+      "text": "查询阶段 MUST 支持只补算缺失窗口、ROI、实体或模态，而非因一个新问题重跑全部预处理。",
+      "tasks": [
+        "T087",
+        "T098",
+        "T118"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-061",
+      "kind": "FR",
+      "text": "Claim、假设和记忆版本 MUST 持久化为可回放图；历史报告引用旧版本时必须可识别其是否已过期。",
+      "tasks": [
+        "T007",
+        "T012",
+        "T066",
+        "T087",
+        "T099"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/contract/test_session_v30_migration.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-062",
+      "kind": "FR",
+      "text": "记忆与索引收益 MUST 分开通过 `fresh_independent` 质量对照和 `longitudinal_memory` 真实历史开关对照验证，后者 MUST 逐项冻结 history manifest，记录来源内容 hash、产生运行/任务约定、artifact 类型与 hash、生产者及七项指纹、证据引用、答案型标记、gold/witness 隔离、审批与撤回状态；历史产生过程不得读取 gold。报告 MUST 同时给出重复计算减少、正确性变化和新增维护成本。两个对照臂都无真实历史、历史 provenance 不完整、把 longitudinal 结果混入 fresh 认证，或把系统自产历史当作独立 gold，均 MUST 判配置无效。",
+      "tasks": [
+        "T004",
+        "T025",
+        "T028",
+        "T036",
+        "T037",
+        "T043",
+        "T044",
+        "T087",
+        "T102",
+        "T103",
+        "T161"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-063",
+      "kind": "FR",
+      "text": "系统 MUST 区分形式验证、内容验证、推理验证和独立验证，并分别记录结果、方法、版本和局限。",
+      "tasks": [
+        "T104",
+        "T110",
+        "T111",
+        "T113",
+        "T115"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/falsification/test_content_verifier.py",
+        "tests/contract/test_verification_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-064",
+      "kind": "FR",
+      "text": "内容复核 MUST 能读取相关帧/片段及原始轨迹、测量、OCR 或语音产物，验证观察本身，而非只检查 Claim 文本和指针。",
+      "tasks": [
+        "T105",
+        "T106",
+        "T107",
+        "T110",
+        "T112",
+        "T115"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/falsification/test_content_verifier.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-065",
+      "kind": "FR",
+      "text": "不支持的结论 MUST NOT 进入正文；改判 MUST 保留前后状态、理由、证据、复核者和版本，并按 FR-029 驱动重查或降级。",
+      "tasks": [
+        "T062",
+        "T108",
+        "T110",
+        "T112",
+        "T115"
+      ],
+      "test_files": [
+        "tests/contract/test_investigation_session_api.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_content_verifier.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-066",
+      "kind": "FR",
+      "text": "同一模型或相同上下文的再次回答 MUST NOT 被计为独立证据；独立验证必须来自不同测量方法、不同模型/传感器或人工复核。",
+      "tasks": [
+        "T107",
+        "T109",
+        "T110",
+        "T114",
+        "T115"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/falsification/test_content_verifier.py",
+        "tests/regression/test_verifier_independence.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-067",
+      "kind": "FR",
+      "text": "多来源调查 MUST 维护全局 QuestionGraph 与 HypothesisSet，并根据新证据选择下一来源、窗口、目标或模态，而非仅执行预分配 for-each 后合并。",
+      "tasks": [
+        "T120",
+        "T121",
+        "T122",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-068",
+      "kind": "FR",
+      "text": "每个子调查 MUST 产生产生自证据的 Claim 状态和覆盖，不得把 child claim 固定为 unknown；父级 MUST 保留冲突、失败与未知。",
+      "tasks": [
+        "T121",
+        "T123",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-069",
+      "kind": "FR",
+      "text": "内容哈希相同的副本 MUST 标为非独立佐证；真正跨机位关联 MUST 带时钟、拓扑、外观候选和非身份声明。",
+      "tasks": [
+        "T124",
+        "T125",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-070",
+      "kind": "FR",
+      "text": "部分来源失败 MUST NOT 阻止其余结果输出，但父级 MUST 列出失败来源、原因、未覆盖范围和对结论的影响。",
+      "tasks": [
+        "T126",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-071",
+      "kind": "FR",
+      "text": "语音转写 MUST 接入生产目录与工具目录，记录真实后端/权重版本、片段或词级时间戳、语音覆盖和失败状态。",
+      "tasks": [
+        "T128",
+        "T129",
+        "T130",
+        "T131",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-072",
+      "kind": "FR",
+      "text": "无音轨、确实无语音、后端缺失、转写失败和说话人未知 MUST 使用不同状态；不得把后四种情况写成“无对白”。",
+      "tasks": [
+        "T128",
+        "T130",
+        "T131",
+        "T132",
+        "T133",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-073",
+      "kind": "FR",
+      "text": "音视关联 MUST 引用双方证据和时间对齐；说话人分离不可用时只能保留未知/候选说话人，不得根据画面主角猜测。",
+      "tasks": [
+        "T133",
+        "T134",
+        "T137"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-074",
+      "kind": "FR",
+      "text": "长视频、多来源与音频验收 MUST 使用真实素材；同一媒体副本、合成轨迹或 BUILD 产物只能用于机制测试，不能替代真实任务验收。",
+      "tasks": [
+        "T116",
+        "T117",
+        "T118",
+        "T119",
+        "T127",
+        "T135",
+        "T136",
+        "T137",
+        "T160"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py",
+        "tests/integration/test_catalog_cross_chunk_entities.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-075",
+      "kind": "FR",
+      "text": "Knowledge Pack MUST 只包含声明式领域知识、SOP、判据、模板和评测引用，只能组合已有工具，不得被描述为提供了新算法实现。",
+      "tasks": [
+        "T139",
+        "T151"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-076",
+      "kind": "FR",
+      "text": "新检测、分割、跟踪、测量、ReID、ASR 或专用模型 MUST 由真实 Capability Provider 提供可部署实现，并声明输入输出、成本、覆盖、有效性、取消、健康和版本。",
+      "tasks": [
+        "T140",
+        "T142",
+        "T143",
+        "T151"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/integration/test_provider_new_measurement.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-077",
+      "kind": "FR",
+      "text": "外部 Provider MUST 通过许可、签名、沙箱、资源限制、最小权限、供应链和撤回检查；不满足时只能保持禁用或草稿。",
+      "tasks": [
+        "T141",
+        "T142",
+        "T151"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-078",
+      "kind": "FR",
+      "text": "每项能力 MUST 由同一 capability id 关联实现、typed schema、工具卡和各接口投影，禁止在多个注册表手工维护互相漂移的事实。",
+      "tasks": [
+        "T138",
+        "T144",
+        "T149",
+        "T151"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/unit/session/test_extension_zero_growth.py",
+        "tests/contract/test_provider_security.py",
+        "tests/contract/test_provider_manifest_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-079",
+      "kind": "FR",
+      "text": "新领域词、阈值、判据和提示词 MUST 位于领域包；通用内核不得新增领域专有分支。",
+      "tasks": [
+        "T145",
+        "T146",
+        "T151"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-080",
+      "kind": "FR",
+      "text": "领域技能 MUST 经独立任务集、简单基线、双语、证据、安全、人工复核和回滚验收后才能标为 certified；单例演示不得认证。",
+      "tasks": [
+        "T145",
+        "T147",
+        "T148",
+        "T151",
+        "T164"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "FR-081",
+      "kind": "FR",
+      "text": "在可信单视频验收门前，系统 MUST NOT 新增平行领域管线、Planner、run store 或执行入口；后续领域必须复用统一调查内核。",
+      "tasks": [
+        "T001",
+        "T147",
+        "T148"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-082",
+      "kind": "FR",
+      "text": "所有新增用户可见文本、状态、理由、报告字段和错误 MUST 同批提供中英文，并支持既有语言协商。",
+      "tasks": [
+        "T023",
+        "T064",
+        "T113",
+        "T149",
+        "T155"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/regression/test_session_cutover.py",
+        "tests/contract/test_verification_api.py",
+        "tests/contract/test_provider_security.py",
+        "tests/contract/test_provider_manifest_api.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-083",
+      "kind": "FR",
+      "text": "所有新增内容查询 MUST 同时按租户与用户收窄，配置按租户收窄；越权与不存在 MUST 同形，记忆、证据、缓存和 Provider 调用不得绕过隔离。",
+      "tasks": [
+        "T007",
+        "T012",
+        "T013",
+        "T023",
+        "T062",
+        "T096",
+        "T113",
+        "T149",
+        "T156"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/contract/test_session_v30_migration.py",
+        "tests/contract/test_session_store_isolation.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/contract/test_verification_api.py",
+        "tests/contract/test_provider_security.py",
+        "tests/contract/test_provider_manifest_api.py",
+        "tests/security/"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-084",
+      "kind": "FR",
+      "text": "所有模型密钥、媒体、外部内容和工具参数 MUST 遵守既有凭证、SSRF、提示注入和只读默认纪律；写操作与外部副作用 MUST 按工具确认并审计。",
+      "tasks": [
+        "T017",
+        "T023",
+        "T043",
+        "T062",
+        "T141",
+        "T150",
+        "T156"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/security/test_session_provider.py",
+        "tests/security/"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-085",
+      "kind": "FR",
+      "text": "所有用于时间定位、动作边界和强否定的新视觉 Observation MUST 关联 `SourceFrameLocator`，记录来源、timebase/version、解码序号、可得的真实 PTS/tick/time base、源起始偏移、媒体相对时间、decode/seek 状态、时钟来源和估计标志。只有经实际锚点验证的 CFR 才允许按序号补间；VFR、丢帧、非零 PTS 或 seek 误差不得使用未验证的 `frame_no/fps` 冒充实测时间。解码、模型接收和语义成功必须分别计数。",
+      "tasks": [
+        "T038",
+        "T039",
+        "T166",
+        "T069"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/property/test_source_frame_pts.py",
+        "tests/contract/session/test_source_frame_locator.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-086",
+      "kind": "FR",
+      "text": "时间分段 MUST 由问题相关证据产生候选转换点，并支持“前态—过程—后态”相邻源帧复核和逐步缩小范围；工具窗口、固定五秒或整秒边界不得直接作为动作真值。每次精修 MUST 保存候选/修订区间、实际读取帧、停止理由和起止不确定区间；无法继续精修时必须保留较宽边界，不得伪造帧级精度。",
+      "tasks": [
+        "T167",
+        "T069"
+      ],
+      "test_files": [
+        "tests/unit/session/test_boundary_refinement.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-087",
+      "kind": "FR",
+      "text": "动作实例 MUST 分开表示 `candidate/ongoing/completed/interrupted/undeterminable` 生命周期、`activity_observed`、`outcome_observed`、`outcome_status` 和 `end_visibility=visible/occluded/outside_clip/cut/unknown`，并分别引用前态、过程、后态和反证。`ongoing` 需要可见过程；`completed` 需要过程与可见结束/后态；结果观察或结果达成不得由动作尝试、对象出现、接触或术后状态自动推出。",
+      "tasks": [
+        "T041",
+        "T168"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/contract/session/test_temporal_segmentation.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-088",
+      "kind": "FR",
+      "text": "当用户要求时间分段时，系统 MUST 提供通用 `TemporalSegmentationResult`，每段包含源时基窗口、边界不确定性、领域分类、动作/结果状态、直接证据及 `before_state/process/after_state/counter_evidence` 模式、覆盖引用、替代解释、结果状态和原因、政策计算的置信度。`resolved/other/content_undeterminable/observation_unavailable` MUST 分离；`other` 不得吸收未知或失败，`content_undeterminable` 不得由 sampling gap、视觉失败或 Provider 缺失伪造。高/中/低 MUST 由确定性证据政策生成；无法判断/不可用不得伪装成低置信度的其他类别。",
+      "tasks": [
+        "T168"
+      ],
+      "test_files": [
+        "tests/contract/session/test_temporal_segmentation.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-089",
+      "kind": "FR",
+      "text": "通用对象定位与交互证据 MUST 能按任务接入 referring-expression/开放词汇检测或分割、跨帧目标关联、明确对象对的交互候选与测量、遮挡和视野质量 Provider；Provider MUST 声明其只提供存在/接触/测量还是可支持持续过程、结果观察或结果达成，以及独立质量证据。通用 VLM 可作为语义观察，但不能凭类别词或静态接触替代所需连续测量；专科词汇与判据只能位于领域包，缺少真实 Provider 时必须返回能力缺口。安全门通过但质量门 pending 的 Provider 只能进入显式 `evaluation_only` 沙箱对照，不得获得生产 active/certified 状态，也不得混入受控简单基线。",
+      "tasks": [
+        "T078",
+        "T140",
+        "T143"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/integration/test_provider_new_measurement.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "FR-090",
+      "kind": "FR",
+      "text": "独立 GT MUST 在现有 80 例内显式覆盖多段动作与动作/结果反例：`temporal_state` 至少 8 例包含至少两次转换和三个时间段，dev/test 各至少 4 例；20 个 adversarial 中至少 10 例覆盖五类通用混淆——外观≠过程、残留痕迹≠结果达成、对象出现/接触≠动作、后态≠正在动作、动作尝试≠成功结果——每类在 dev 和 test 各至少 1 例，合计 dev/test 各至少 5 例。多段标注 MUST 包含逐段类别、边界不确定性、活动/结果状态、可见性和证据；原全部 test∪adversarial 的 50 个唯一案例双标规则不变，额外 4 个 dev 多段案例也 MUST 双人独立标注并 adjudicate（其 case_id 在 manifest 中显式登记，额外多段不机械扩大双标集合），因此 v2 双标唯一案例数为 54。报告 MUST 增加类别宏平均 F1、matched-only 与 coverage-adjusted segment IoU、边界 MAE/p95、活动/结果分面 P/R、无证据动作/结果断言和选择性风险；切分与 bootstrap 统一使用 `source_group_id` 整簇，不能为凑配额拆散同片。80 个唯一案例、group 成员/split/hash、实际配额和 54 例双标 MUST 由确定性跨文件校验器验证，不得只把声明数字写入 manifest。本次组成收紧 MUST 使用新的 dataset/annotation/execution/threshold v2；v1 仅保留历史，两个版本的配置、成本和成绩不得混报或直接声称同集提升。",
+      "tasks": [
+        "T038",
+        "T169",
+        "T039",
+        "T041",
+        "T042"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "FR-091",
+      "kind": "FR",
+      "text": "正式对照 MUST 增加 `dense_full_clip` 基线并记录每次模型调用的实际源帧清单、时间空洞和分批载荷；每批必须携带解码/模型输入/语义成功计数、max gap、分辨率、请求响应引用及与其一致的 attestation，单一 manifest 路径不构成证明。“full clip”只表示完整问题范围被固定密度覆盖，不表示全部源帧都进入模型。所有基线仍 MUST 先完成宪法要求的零模型 L0 全时覆盖并记录本地计算成本，免费信号只作候选/对照，不得成为隐藏答案优势。若简单基线在质量、校准、边界或成本上占优，发布策略 MUST 允许选择简单基线；统一 Agent 未达到 SC-008 时不得以架构复杂度或工具调用数宣称更好。",
+      "tasks": [
+        "T036",
+        "T169"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-001",
+      "kind": "SC",
+      "text": "B0 `b0-mutations-v1` 的 **24 个**历史作弊/故障变异案例保持 **24/24**；当前 `b0-mutations-v2` 追加 M25–M32 后 MUST **32/32** 被评测器识别为各自预期的低分或失败，后续版本只增不减且全部通过。异常、超时、非法输出和取消的分母保留率为 100%，自产 witness 与答案型历史泄漏测试必须 fail closed。",
+      "tasks": [
+        "T004",
+        "T027",
+        "T031",
+        "T032",
+        "T169"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/fixtures/investigation_session/",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-002",
+      "kind": "SC",
+      "text": "冻结首版独立任务集至少 80 例（60 个三类通用任务 + 20 个对抗任务），必需字段完整率 100%，按源视频与场景切分为 40 个开发任务和 40 个测试任务，全部测试/对抗任务双人标注与 adjudication 覆盖率 100%，开发/测试源视频或内容 hash 重叠为 0。",
+      "tasks": [
+        "T043",
+        "T044"
+      ],
+      "test_files": [
+        "tests/contract/test_evaluation_api.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-003",
+      "kind": "SC",
+      "text": "七类简单/消融基线均能在其适用协议和相同模型、预算策略下运行，fresh/longitudinal 有效臂集合与无效配置均被显式审计；所有用于 fresh 质量认证的臂均通过 `fresh_independent` 输入与访问审计。每题 5 次冻结验收，正式报告包含逐例答案×证据交叉表、pass@1/pass@3/pass^3、调用、计算、时延及按 `source_group_id` 聚类的配对置信区间，缺失任一项不得发布质量结论。",
+      "tasks": [
+        "T033",
+        "T034",
+        "T035",
+        "T169",
+        "T043",
+        "T086",
+        "T158",
+        "T159"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/contract/test_evaluation_api.py",
+        "tests/integration/test_eval_evidence_matrix.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-004",
+      "kind": "SC",
+      "text": "五类不同请求共享同一调查会话与执行循环，生产代码中意图/题型/场景到执行器的映射为 0；连续新增两种能力时，循环与计划生成结构指纹变化为 0。",
+      "tasks": [
+        "T002",
+        "T008",
+        "T024",
+        "T045",
+        "T050",
+        "T051",
+        "T064",
+        "T144"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/regression/test_session_cutover.py",
+        "tests/unit/session/test_extension_zero_growth.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-005",
+      "kind": "SC",
+      "text": "停止门测试覆盖空计划、两个开放子目标、未交付产物、复核拒绝、证据撤回和预算耗尽六类情况；错误标记完整回答的次数为 0，复核拒绝后可重入调查的比例为 100%。",
+      "tasks": [
+        "T019",
+        "T024",
+        "T046"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-006",
+      "kind": "SC",
+      "text": "稀疏覆盖反例（含 101 秒仅 12 帧）通过强否定门的次数为 0；实际帧点、最大空洞、ROI、模态、语义状态和测量有效性的记录完整率为 100%，视觉失败后的成功覆盖回滚率为 100%。",
+      "tasks": [
+        "T024",
+        "T070",
+        "T071",
+        "T082"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/property/test_coverage_cube.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-007",
+      "kind": "SC",
+      "text": "对象级工具反例中，检测数与唯一实体混用、跨轨反转、任意检测对测量、无 ROI 默认中央裁切四类错误均为 0；track/measure 进入综合与 Claim 的覆盖率为 100%。",
+      "tasks": [
+        "T067",
+        "T072",
+        "T073",
+        "T074",
+        "T075",
+        "T083",
+        "T084",
+        "T086"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_tool_correctness.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/integration/test_eval_evidence_matrix.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-008",
+      "kind": "SC",
+      "text": "在冻结 v2 test 的三类通用任务（按当前分层为 `test_general_30@2`，三类各 10 例）上，所有认证臂均符合 `fresh_independent`，统一 Agent 的三类宏平均严格任务成功率相对预注册 fresh 有效 ID 集合中的最强简单基线提高至少 10 个百分点（`no_memory` 与真实 Provider 对照不进入该集合），并报告各类样本量及按 `source_group_id` 聚类的配对 bootstrap 95% 区间；开发集、`longitudinal_memory` 结果不得混入认证分母，全部 60 个通用任务只作辅助诊断，区间跨过 0 时只能标 provisional，不能 certified。",
+      "tasks": [
+        "T034",
+        "T084",
+        "T158",
+        "T159"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-009",
+      "kind": "SC",
+      "text": "在同一 `test_general_30` 的 fresh 认证运行上，错误确认率不超过 5%，无证据强否定为 0；可解任务的合理拒答不得计入严格成功，10 个 test 对抗任务单列假前提正确拒答与无证据强否定。阈值为首版 provisional 产品门，冻结后不得根据结果下调。",
+      "tasks": [
+        "T158",
+        "T159"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-010",
+      "kind": "SC",
+      "text": "对完全匹配的证据单元，重复媒体计算与模型判读跳过率为 100%；20 个真实同题/追问案例中可复用命中率不低于 90%，mismatch/stale 重取率为 100%。",
+      "tasks": [
+        "T087",
+        "T092",
+        "T103",
+        "T161"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "SC-011",
+      "kind": "SC",
+      "text": "在 `longitudinal_memory` 三轮真实追问中，记忆臂的历史 manifest 完整且无 gold/witness，无记忆臂的跨轮历史清空审计通过；第 2、3 轮不必要的重复媒体计算相对无记忆臂下降至少 50%，严格任务成功率下降不超过 2 个百分点。该结果只支持记忆收益判断，无真实历史的对照不得用于判定该指标，也不得进入 SC-008/009 fresh 认证分母。",
+      "tasks": [
+        "T087",
+        "T102",
+        "T103",
+        "T161"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "SC-012",
+      "kind": "SC",
+      "text": "取消、重启、重复提交和迟到响应测试各至少 10 次，已完成副作用重复执行为 0，旧结果覆盖新状态为 0，已记录证据/成本丢失为 0。",
+      "tasks": [
+        "T060",
+        "T101",
+        "T154"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-013",
+      "kind": "SC",
+      "text": "需要预处理的请求中，静默降级为 direct 的次数为 0；至少 10 个真实 30–60 分钟任务完成分阶段 BUILD、取消恢复、局部补算与调查，逐秒覆盖和失败状态可解释。",
+      "tasks": [
+        "T103",
+        "T116",
+        "T117",
+        "T118",
+        "T137",
+        "T160"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-014",
+      "kind": "SC",
+      "text": "内容复核对抗集至少 20 例，像素与描述不符、错误实体、无效测量和推理越界被错误放入正文的比例为 0；同模型同上下文复核被计为独立证据的次数为 0。",
+      "tasks": [
+        "T110",
+        "T112",
+        "T114",
+        "T115",
+        "T159"
+      ],
+      "test_files": [
+        "tests/falsification/test_content_verifier.py",
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/regression/test_verifier_independence.py",
+        "tests/integration/test_session_foundation.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-015",
+      "kind": "SC",
+      "text": "至少 10 个真实非副本多机位任务中，全局假设导致后续来源/窗口选择改变的可追溯案例覆盖率为 100%；重复媒体被计为独立证据、失败来源被静默掩盖的次数均为 0。",
+      "tasks": [
+        "T122",
+        "T127",
+        "T137",
+        "T160"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-016",
+      "kind": "SC",
+      "text": "至少 5 个真实有音轨素材完成转写与时间戳验收；后端缺失、无音轨、无语音、转写失败和说话人未知五类状态识别准确率为 100%，无依据“谁说”归因进入正文为 0。",
+      "tasks": [
+        "T132",
+        "T135",
+        "T137",
+        "T160"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-017",
+      "kind": "SC",
+      "text": "用户显式要求的交付物在 20 个真实案例中“真实交付或明确缺失声明”的覆盖率为 100%，以一段文字替代已承诺文件且未说明的次数为 0。",
+      "tasks": [
+        "T046",
+        "T055",
+        "T155",
+        "T158"
+      ],
+      "test_files": [
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-018",
+      "kind": "SC",
+      "text": "一个声明式知识包和一个真实新测量 Provider 各完成一次端到端验收，调查内核与计划生成指纹变化为 0；无实现的声明包被宣称为新算法能力的次数为 0。",
+      "tasks": [
+        "T143",
+        "T144",
+        "T151"
+      ],
+      "test_files": [
+        "tests/integration/test_provider_new_measurement.py",
+        "tests/unit/session/test_extension_zero_growth.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-019",
+      "kind": "SC",
+      "text": "单次调查实际模型调用、工具与本地计算的成本可归因率不低于 95%，未知用量标零的次数为 0；直接工具内视觉调用也必须入账。",
+      "tasks": [
+        "T016",
+        "T024",
+        "T035",
+        "T059",
+        "T111",
+        "T115",
+        "T161"
+      ],
+      "test_files": [
+        "tests/unit/session/test_budget_ledger.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-020",
+      "kind": "SC",
+      "text": "新增用户可见字符串双语覆盖率为 100%；跨用户/跨租户访问证据、记忆、缓存、目录和 Provider 的测试全部与不存在同形，凭证或敏感配置进入日志/报告的次数为 0。",
+      "tasks": [
+        "T150",
+        "T155",
+        "T156"
+      ],
+      "test_files": [
+        "tests/security/test_session_provider.py",
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py",
+        "tests/security/"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-021",
+      "kind": "SC",
+      "text": "交通及现有专用能力的回归硬门零差异，既有单元、契约、集成测试无未解释回归；任何质量、成本或性能变化均单独给出同素材对照，不能用通用 Agent 新指标掩盖专用能力退化。",
+      "tasks": [
+        "T001",
+        "T002",
+        "T005",
+        "T064",
+        "T145",
+        "T153",
+        "T154",
+        "T157"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/regression/test_session_cutover.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-022",
+      "kind": "SC",
+      "text": "各领域只有在自身独立任务集和 SC-003/008/009/020 等价门通过后才能标 certified；在此之前， 网球、电影、多视频副本或单次演示被用于通用准确率声明的次数为 0。",
+      "tasks": [
+        "T004",
+        "T147",
+        "T148",
+        "T151",
+        "T164"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "requirement_id": "SC-023",
+      "kind": "SC",
+      "text": "VFR、非零起始 PTS、丢帧和 seek 误差机制测试中，新时间定位证据的 SourceFrameLocator 完整率为 100%，未验证 `frame_no/fps` 被当作实测边界的次数为 0；候选边界精修记录实际前/中/后帧、修订和不确定区间的覆盖率为 100%，解码数、模型输入数与语义成功数混用次数为 0。",
+      "tasks": [
+        "T166",
+        "T167",
+        "T069"
+      ],
+      "test_files": [
+        "tests/property/test_source_frame_pts.py",
+        "tests/contract/session/test_source_frame_locator.py",
+        "tests/unit/session/test_boundary_refinement.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-024",
+      "kind": "SC",
+      "text": "通用时间分段契约反例中，后态冒充 ongoing、出现/接触冒充动作、尝试冒充结果、其他吸收未知、工具失败冒充内容无法判断、模型自报置信度六类错误均为 0；所有 ongoing/completed/outcome Claim 的必需活动/过程/后态证据和政策置信度校验覆盖率为 100%。",
+      "tasks": [
+        "T168"
+      ],
+      "test_files": [
+        "tests/contract/session/test_temporal_segmentation.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-025",
+      "kind": "SC",
+      "text": "referring-expression/开放词汇、跨帧关联、对象对交互测量和视野质量四类能力均有真实 Provider 或结构化能力缺口；闭集类别、通用嵌入、静态接触被冒称为持续交互的次数为 0，进入 certified 路径的 Provider 独立正反测量与人审证据覆盖率为 100%。",
+      "tasks": [
+        "T078",
+        "T140",
+        "T143"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py",
+        "tests/integration/test_provider_new_measurement.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "requirement_id": "SC-026",
+      "kind": "SC",
+      "text": "冻结 80 例中多段 temporal_state 至少 8 例且 dev/test 各 ≥4，动作/结果混淆 adversarial 至少 10 例且 dev/test 各 ≥5、五类混淆在每侧各 ≥1；这些案例的分段、生命周期、结果、可见性、边界不确定性和证据字段完整率为 100%，原 50 例加额外 4 个 dev 多段共 54 个唯一案例的双标/adjudication 覆盖率为 100%。正式报告必须包含类别宏 F1、matched-only 与 coverage-adjusted segment IoU、边界 MAE/p95、活动/结果分面 P/R、无证据动作/结果断言和选择性风险，缺项则 INCOMPLETE。",
+      "tasks": [
+        "T169",
+        "T039",
+        "T042"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "requirement_id": "SC-027",
+      "kind": "SC",
+      "text": "`dense_full_clip` 与其余六类基线的配置有效率和实际输入帧清单完整率均为 100%，标准/叙事单次载荷上限违规为 0；正式比较包含预注册适用协议中的最强基线身份与质量—边界—校准—成本对照，real Provider 单独成组且不进入受控 max。简单基线获胜时必须如实保留结果并允许产品采用，统一 Agent 未过 SC-008 时宣称架构优势的次数为 0。",
+      "tasks": [
+        "T036",
+        "T169"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "T001",
+      "checked": true,
+      "text": " 评审并补齐 032/033 资产与 T129/T131/T132/T138/T142 吸收矩阵，T126 标记退役，登记 V25–V30 与术语于 `specs/043-unified-investigation-session/migration-map.md`、`specs/_registry/README.md`（FR-024, FR-081，SC-021）",
+      "requirements": [
+        "FR-024",
+        "FR-081",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T002",
+      "checked": true,
+      "text": " [P] 盘点当前执行器、计划器、状态 writer、成本 writer 与生产调用图，生成 `specs/043-unified-investigation-session/contracts/legacy-execution-baseline.json`，逐项标 retain/migrate-revalidate/retire；必须单列 `scene_guard.generic_fallback→task.mode=scan`、`agent_runtime._evidence_plan_hint/_plan_block` 前置 Planner、`core` ReAct 接受/降级路径清空 observations/evidence IDs 三个消费者（FR-013, FR-014, FR-019, FR-020, FR-021, FR-022，SC-004, SC-021）",
+      "requirements": [
+        "FR-013",
+        "FR-014",
+        "FR-019",
+        "FR-020",
+        "FR-021",
+        "FR-022",
+        "SC-004",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T003",
+      "checked": true,
+      "text": " 完成上游 041 最小独立 SDD 与 TraceEvent/writer 契约，明确复用或迁移现有 run events，禁止 043 第二账本，产物在 `specs/041-run-trace-single-source/{spec.md,plan.md,tasks.md,contracts/trace-event.schema.json}`（FR-020, FR-021，宪法 XII）",
+      "requirements": [
+        "FR-020",
+        "FR-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T004",
+      "checked": true,
+      "text": " [P] 在查看 held-out 结果前冻结 B0 24/24、fresh_independent/longitudinal_memory、n=5、pass@1/pass@3/pass^3、源视频聚类 bootstrap 与全部 SC-001–SC-022 的 hard/provisional 机器门于 `specs/043-unified-investigation-session/eval/thresholds-v1.json`、`specs/043-unified-investigation-session/eval/README.md`（FR-003, FR-004, FR-005, FR-010, FR-011, FR-012, FR-062，SC-001–SC-022）",
+      "requirements": [
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-010",
+        "FR-011",
+        "FR-012",
+        "FR-062",
+        "SC-001",
+        "SC-022"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T005",
+      "checked": false,
+      "text": " [P] 冻结交通与现有专用能力的用户结果、工具事件、证据、覆盖、交付物和成本 parity 基线于 `specs/043-unified-investigation-session/contracts/parity-baseline.json`、`specs/043-unified-investigation-session/validation.md`（FR-019，SC-021）",
+      "requirements": [
+        "FR-019",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T006",
+      "checked": true,
+      "text": " [P] 建立 `src/panoptes/agent/session/`、`src/panoptes/eval/investigation/`、`tests/unit/session/` 与对应 contract/integration/falsification 目录和最小包说明，不新增执行器或 run store（FR-013, FR-017）",
+      "requirements": [
+        "FR-013",
+        "FR-017"
+      ],
+      "test_files": [
+        "tests/unit/session/"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T007",
+      "checked": true,
+      "text": " [P] 依据 `specs/043-unified-investigation-session/data-model.md` 评审 V30 只增可逆迁移、旧数据只读投影与租户索引，核对 `src/panoptes/platform/migrations.py` 不占用 041/其他版本（FR-034, FR-055, FR-061, FR-083）",
+      "requirements": [
+        "FR-034",
+        "FR-055",
+        "FR-061",
+        "FR-083"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T008",
+      "checked": true,
+      "text": " 建立循环/计划生成/执行路由/状态与成本 writer 的结构指纹和禁止模式基线于 `specs/043-unified-investigation-session/contracts/architecture-baseline.json`、`scripts/check_session_architecture.py`；禁止模式覆盖 `generic_fallback→scan`、ReAct 前置 `_evidence_plan_hint`、固定提示工具序列、接受回答清证据、静态空参数与第二权威 writer，并区分 legacy-no-growth 与 session-only-zero（FR-014, FR-017, FR-019, FR-020, FR-021, FR-022, FR-024，SC-004）",
+      "requirements": [
+        "FR-014",
+        "FR-017",
+        "FR-019",
+        "FR-020",
+        "FR-021",
+        "FR-022",
+        "FR-024",
+        "SC-004"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T009",
+      "checked": true,
+      "text": " 按 041 契约实现唯一追加式 Trace writer/reader adapter，区分 planned/rejected/executed/observed/revised/finished，复用并改造 `src/panoptes/agent/run_events.py`，将 `src/panoptes/agent/run_record.py`、`src/panoptes/agent/harness/runlog.py` 收敛为 writer/reader adapter 与只读投影，配 `tests/contract/test_session_trace.py`；不得新建不存在的 `harness/trace.py` 旁路。硬依赖为 **041 T004/T005/T011 已完成**；生产 cutover 还须等待 041 T012/T013 conformance。显式实现空 Trace `last_seq=0` bootstrap、首个 planned 后初始快照，以及共享事务游标或 Trace-first/CAS 失败重放对账之一，禁止声称嵌套 `db.tx()` 天然原子（FR-020, FR-021, FR-023）",
+      "requirements": [
+        "FR-020",
+        "FR-021",
+        "FR-023"
+      ],
+      "test_files": [
+        "tests/contract/test_session_trace.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T010",
+      "checked": true,
+      "text": " [P] 实现 TaskContract、QuestionGraph、子目标状态与验收判据模型于 `src/panoptes/agent/session/contracts.py`，拒绝空目标图和非法终态，配 `tests/unit/session/test_contracts.py`（FR-013, FR-015, FR-025, FR-026）",
+      "requirements": [
+        "FR-013",
+        "FR-015",
+        "FR-025",
+        "FR-026"
+      ],
+      "test_files": [
+        "tests/unit/session/test_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T011",
+      "checked": true,
+      "text": " [P] 实现 WorkingSet、EntityGraph、HypothesisSet、EvidenceGraph 引用、DeliveryState 与 revision 模型于 `src/panoptes/agent/session/state.py`，配 `tests/unit/session/test_working_set.py`（FR-031, FR-032, FR-034, FR-055）",
+      "requirements": [
+        "FR-031",
+        "FR-032",
+        "FR-034",
+        "FR-055"
+      ],
+      "test_files": [
+        "tests/unit/session/test_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T012",
+      "checked": true,
+      "text": " 实现 V30 session/state revision/evidence relation/coverage/delivery 加法迁移与回滚测试于 `src/panoptes/platform/migrations.py`、`tests/contract/test_session_v30_migration.py`，Trace 表归 041（FR-034, FR-055, FR-061, FR-083）",
+      "requirements": [
+        "FR-034",
+        "FR-055",
+        "FR-061",
+        "FR-083"
+      ],
+      "test_files": [
+        "tests/contract/test_session_v30_migration.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T013",
+      "checked": true,
+      "text": " 实现带 `tenant_id + user_id` 的 Session/WorkingSet 仓储、revision 乐观并发和同形 404 于 `src/panoptes/agent/session/store.py`、`tests/contract/test_session_store_isolation.py`（FR-013, FR-023, FR-083）",
+      "requirements": [
+        "FR-013",
+        "FR-023",
+        "FR-083"
+      ],
+      "test_files": [
+        "tests/contract/test_session_store_isolation.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T014",
+      "checked": true,
+      "text": " [P] 实现 typed Observation/Measurement/Relation/Claim/Citation 与 Claim 类型证据政策于 `src/panoptes/evidence/graph.py`，配 `tests/unit/session/test_evidence_graph.py`（FR-033, FR-034, FR-035, FR-036, FR-049, FR-050）",
+      "requirements": [
+        "FR-033",
+        "FR-034",
+        "FR-035",
+        "FR-036",
+        "FR-049",
+        "FR-050"
+      ],
+      "test_files": [
+        "tests/unit/session/test_evidence_graph.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T015",
+      "checked": true,
+      "text": " [P] 实现 CoverageObservation/CoverageCube、实际 timestamps/max_gap/ROI/modality/question/semantic_status/validity 与六分区投影于 `src/panoptes/evidence/coverage.py`，配 `tests/property/test_coverage_cube.py`（FR-037, FR-038, FR-039, FR-040）",
+      "requirements": [
+        "FR-037",
+        "FR-038",
+        "FR-039",
+        "FR-040"
+      ],
+      "test_files": [
+        "tests/property/test_coverage_cube.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T016",
+      "checked": true,
+      "text": " [P] 实现统一 BudgetLedger 和直接/间接 VLM、工具、CPU、墙钟、解码、存储成本 wrapper 于 `src/panoptes/agent/session/budget.py`，配 `tests/unit/session/test_budget_ledger.py`（FR-011, FR-022，SC-019）",
+      "requirements": [
+        "FR-011",
+        "FR-022",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/unit/session/test_budget_ledger.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T017",
+      "checked": true,
+      "text": " [P] 实现逐工具 args/why/expected_gain/permission/cost/coverage schema 与实际执行 wrapper 于 `src/panoptes/agent/session/invocation.py`，校验 `contracts/tool-invocation.schema.json`；区分 executing 可有零成本 entry 与终态至少一条（unknown 也入账），late_rejected 允许当前计划 rejected/superseded，标准 TraceRef 与 invocation_event_refs 分离；spend 按冻结阈值、价格/币种/余额与配置 hash 批准，unknown 严格阻断非必要支出；覆盖 planned pending→批准→executed 的可执行确认协议（FR-016, FR-017, FR-021, FR-022, FR-084）",
+      "requirements": [
+        "FR-016",
+        "FR-017",
+        "FR-021",
+        "FR-022",
+        "FR-084"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T018",
+      "checked": true,
+      "text": " 实现 openjiuwen ReAct 的 Session runtime adapter 与工具观察 hook，确保没有第二模型规划核，位于 `src/panoptes/agent/session/runtime.py`、`tests/integration/test_session_runtime_adapter.py`（FR-014, FR-017, FR-018）",
+      "requirements": [
+        "FR-014",
+        "FR-017",
+        "FR-018"
+      ],
+      "test_files": [
+        "tests/integration/test_session_runtime_adapter.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T019",
+      "checked": true,
+      "text": " [P] 实现确定性 StopPolicy、allowed terminal states、partial/unknown/blocked 与 no-progress 处理于 `src/panoptes/agent/session/stop.py`，配开放子目标/空计划/预算/交付反例（FR-027, FR-028, FR-029, FR-030, FR-032，SC-005）",
+      "requirements": [
+        "FR-027",
+        "FR-028",
+        "FR-029",
+        "FR-030",
+        "FR-032",
+        "SC-005"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T020",
+      "checked": true,
+      "text": " 实现 InvestigationSession create/turn/cancel/resume/rebuild 服务于 `src/panoptes/agent/session/service.py`，保证迟到响应 fencing 和幂等（FR-013, FR-020, FR-023）",
+      "requirements": [
+        "FR-013",
+        "FR-020",
+        "FR-023"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T021",
+      "checked": true,
+      "text": " [P] 实现旧 InvestigationState/ReAct coverage/会话 slots 到 WorkingSet 的单向迁移与只读投影于 `src/panoptes/agent/session/migrate.py`，配 `tests/unit/session/test_legacy_migration.py`（FR-019, FR-055）",
+      "requirements": [
+        "FR-019",
+        "FR-055"
+      ],
+      "test_files": [
+        "tests/unit/session/test_legacy_migration.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T022",
+      "checked": true,
+      "text": " [P] 实现复合技能内部步骤、成本、证据嵌套回写协议于 `src/panoptes/agent/session/compound.py`，不在内部另选 Agent（FR-018, FR-020, FR-021, FR-022）",
+      "requirements": [
+        "FR-018",
+        "FR-020",
+        "FR-021",
+        "FR-022"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T023",
+      "checked": true,
+      "text": " [P] 增加 Session 错误、停止原因、交付状态、Provider 状态和 capability gap 的 zh/en 文案及安全错误形状于 `src/panoptes/i18n/strings.py`、`src/panoptes/agent/session/errors.py`（FR-082, FR-083, FR-084）",
+      "requirements": [
+        "FR-082",
+        "FR-083",
+        "FR-084"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/integration/test_session_service.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T024",
+      "checked": true,
+      "text": " 运行 foundational 全量契约与架构反例，证明五类请求可进入同一 facade、planned 不算 executed、12 帧不等于细看、直接 VLM 入账，记录于 `tests/integration/test_session_foundation.py`、`specs/043-unified-investigation-session/validation.md`（FR-014, FR-016, FR-020, FR-021, FR-022, FR-037, FR-038，SC-004, SC-005, SC-006, SC-019）",
+      "requirements": [
+        "FR-014",
+        "FR-016",
+        "FR-020",
+        "FR-021",
+        "FR-022",
+        "FR-037",
+        "FR-038",
+        "SC-004",
+        "SC-005",
+        "SC-006",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T025",
+      "checked": true,
+      "text": " [P] [US1] 实现 EvaluationCase/EvaluationOutcome/ExecutionProtocol/HistoryManifest/prediction/run/metrics schema 与 fresh、longitudinal、泄漏正反 fixture 于 `src/panoptes/eval/investigation/schema.py`、`specs/043-unified-investigation-session/contracts/evaluation-case.schema.json`、`specs/043-unified-investigation-session/contracts/evaluation-outcome.schema.json`、`specs/043-unified-investigation-session/contracts/evaluation-history-manifest.schema.json`（FR-001, FR-002, FR-004, FR-005, FR-006, FR-007, FR-008, FR-062）",
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-004",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-062"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T026",
+      "checked": true,
+      "text": " [P] [US1] 实现完整正确、部分正确、合理/错误拒答、错误答案、错误确认、证据/推理交叉与严格成功判分于 `src/panoptes/eval/investigation/score.py`，配 `tests/unit/test_eval_session_score.py`；strict_success 必须同时要求 `reasoning_valid=true`，补 `semantic_correct=true + reasoning_valid=false + strict_success=true` 的 schema/判分/认证分母反例（FR-006, FR-008）",
+      "requirements": [
+        "FR-006",
+        "FR-008"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_score.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T027",
+      "checked": true,
+      "text": " [P] [US1] 实现 planned=recorded 分母守恒、missing/duplicate/timeout/crash/cancel 保留、BLOCKED≠0、未定义比率=null 于 `src/panoptes/eval/investigation/outcomes.py`（FR-007，SC-001）",
+      "requirements": [
+        "FR-007",
+        "SC-001"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T028",
+      "checked": true,
+      "text": " [P] [US1] 实现 gold 来源、dev/test 内容 hash、task/report/witness 注入、fresh 预存案例级派生产物禁入、当前 attempt provenance、longitudinal history manifest 与近重复泄漏守门于 `src/panoptes/eval/investigation/independence.py`（FR-003, FR-004, FR-005, FR-062）",
+      "requirements": [
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-062"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T029",
+      "checked": true,
+      "text": " [P] [US1] 实现 citation 的媒体 hash、租户、时间、帧存在与权限解析于 `src/panoptes/eval/investigation/citations.py`，跨租户/错帧/失败覆盖均拒绝（FR-008, FR-009）",
+      "requirements": [
+        "FR-008",
+        "FR-009"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T030",
+      "checked": true,
+      "text": " [P] [US1] 实现独立内容支持复核输入/裁决/未复核阻塞接口于 `src/panoptes/eval/investigation/review.py`，同模型口头复核不得独立完成内容支持（FR-006, FR-008, FR-012）",
+      "requirements": [
+        "FR-006",
+        "FR-008",
+        "FR-012"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T031",
+      "checked": true,
+      "text": " [P] [US1] 创建 `b0-mutations-v1` 登记的全部 **24 个** B0 mutation fixtures 与逐例预期 scorecard 于 `specs/043-unified-investigation-session/eval/mutations/`、`tests/fixtures/investigation_session/`，覆盖 spec FR-009 全类及答案型历史/预存索引泄漏；后续注册项只增不减且全部通过（FR-004, FR-009，SC-001）",
+      "requirements": [
+        "FR-004",
+        "FR-009",
+        "SC-001"
+      ],
+      "test_files": [
+        "tests/fixtures/investigation_session/"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T032",
+      "checked": true,
+      "text": " [US1] 实现 B0 runner、fail-closed 报告与 CI 门于 `src/panoptes/eval/investigation/mutations.py`、`scripts/eval_investigation.py`，任何作弊臂通过即非零（FR-009, FR-012，SC-001）",
+      "requirements": [
+        "FR-009",
+        "FR-012",
+        "SC-001"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T033",
+      "checked": true,
+      "text": " [P] [US1] 实现逐题 pass@1/pass@3/pass^3/pass^5 与宏平均、k>n 报错、失败非成功于 `src/panoptes/eval/investigation/metrics.py`，配精确数学测试（FR-010，SC-003）",
+      "requirements": [
+        "FR-010",
+        "SC-003"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T034",
+      "checked": true,
+      "text": " [P] [US1] 实现按 source_group_id 聚类 paired bootstrap、risk–coverage 与样本量/区间报告；每个 replicate 重新执行分段匹配、F1/IoU/边界 p95，支持 selective risk 于 `src/panoptes/eval/investigation/statistics.py`，不得把 attempts 当独立样本（FR-010, FR-011，SC-003, SC-008）",
+      "requirements": [
+        "FR-010",
+        "FR-011",
+        "SC-003",
+        "SC-008"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T035",
+      "checked": true,
+      "text": " [P] [US1] 实现运行指纹、逐 attempt JSONL、离线 replay 零差异与真实成本缺失=unknown 于 `src/panoptes/eval/investigation/run.py`（FR-011, FR-012，SC-003, SC-019）",
+      "requirements": [
+        "FR-011",
+        "FR-012",
+        "SC-003",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T036",
+      "checked": true,
+      "text": " [P] [US1] 实现单帧、均匀抽帧、固定窗口/固定流程、完整范围固定密帧 once/fixed-batch、无记忆、无索引、无复核七基线配置与工具/预算守卫；dense_full_clip 先做零模型 L0 全时覆盖并记 CPU，再保存逐调用源帧/PTS/每 call window 重算 max_gap/载荷和批间连续性和 decoded/model-input/semantic-success 计数，标准≤45/叙事≤90；fresh 各臂无预存案例级历史且 no_memory 不得作为 fresh 有效臂，longitudinal memory/no-memory 单独配对，no-index 同时禁用预存与当前目录于 `src/panoptes/eval/investigation/baselines.py`、`specs/043-unified-investigation-session/contracts/evaluation-input-manifest.schema.json`（FR-004, FR-005, FR-062, FR-091，SC-027）",
+      "requirements": [
+        "FR-004",
+        "FR-005",
+        "FR-062",
+        "FR-091",
+        "SC-027"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T037",
+      "checked": true,
+      "text": " [P] [US1] 实现协议有效臂注册、no_memory 仅 longitudinal、dense 实际输入清单、记忆臂真实 history manifest 非空、无记忆臂跨轮清空、无索引臂预存/当前目录均未读、无复核臂保留形式与推理门及 fresh/longitudinal 不混算的集成断言；真实 Provider 另组且不进入受控 max 于 `tests/integration/test_eval_baseline_guards.py`（FR-004, FR-005, FR-062）",
+      "requirements": [
+        "FR-004",
+        "FR-005",
+        "FR-062"
+      ],
+      "test_files": [
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T038",
+      "checked": true,
+      "text": " [P] [US1] 完成 `043-annotation-protocol@2`、匿名实体、多段 gold、实测 PTS manifest、五类动作/结果反例、54 例双标与 adjudication 实例映射协议于 `specs/043-unified-investigation-session/eval/annotation-protocol.md`、`eval/manifest.schema.json`（FR-001, FR-002, FR-085, FR-090）",
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-085",
+        "FR-090"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T039",
+      "checked": false,
+      "text": " [P] [US1] 先登记 source_group_id 并预分配 dev/test，再采集并独立初标 20 个时间定位/状态变化任务于 `specs/043-unified-investigation-session/eval/annotations/state-change.jsonl`，含媒体 hash、独立 PTS manifest 与逐案时间容差；至少 8 例含 ≥2 转换/≥3 段且 dev/test 各 ≥4，逐段 lifecycle/outcome/end_visibility/边界区间/证据齐全，额外 4 个 dev 多段纳入双标（FR-001, FR-002, FR-085, FR-090，SC-026）",
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-085",
+        "FR-090",
+        "SC-026"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T040",
+      "checked": false,
+      "text": " [P] [US1] 先登记 source_group_id 并预分配 dev/test，再采集并独立初标 20 个对象关系/持有或交接任务于 `specs/043-unified-investigation-session/eval/annotations/relations.jsonl`，含前后状态与交接窗口（FR-001, FR-002）",
+      "requirements": [
+        "FR-001",
+        "FR-002"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T041",
+      "checked": false,
+      "text": " [P] [US1] 先登记 source_group_id 并预分配 dev/test，再采集并独立初标 20 个重复动作及行为者归因任务于 `specs/043-unified-investigation-session/eval/annotations/repeated-actions.jsonl`，含逐实例清单、精确计数和行为者；v2 增加 activity/outcome 分面、前态/过程/后态与结束可见性（FR-001, FR-002, FR-087, FR-090）",
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-087",
+        "FR-090"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T042",
+      "checked": false,
+      "text": " [P] [US1] 先登记 source_group_id 并预分配 dev/test，再采集并独立初标 20 个假前提、硬负样本、遮挡、镜头运动与多实例任务于 `specs/043-unified-investigation-session/eval/annotations/adversarial.jsonl`；至少 10 例覆盖外观≠过程、残留≠结果、出现/接触≠动作、后态≠正在动作、尝试≠成功，五类 dev/test 各 ≥1，并配正对照与 unknown 对照（FR-001, FR-002, FR-090，SC-026）",
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-090",
+        "SC-026"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T043",
+      "checked": true,
+      "text": " [US1] 实现 `POST /api/evaluation-cases:validate`、`POST /api/evaluation-runs`、`GET /api/evaluation-runs/{run_id}`、`GET /api/evaluation-runs/{run_id}/outcomes` 于 `src/panoptes/platform/evaluation_api.py`、`tests/contract/test_evaluation_api.py`；实现 `scripts/eval_investigation.py gt lint|gt freeze|history lint` 与 `scripts/check_investigation_eval_manifest.py dataset|dense` 共用跨文件唯一案例、group/split/hash、实际配额、双标、dense 逐调用计数校验、完整报告、fresh 12 dev×3×7=252/注册上限 288 与 fresh held-out 1400/注册上限 1600 成本预估；另列 cert fresh 1050/上限 1200、全量 fresh 2800/上限 3200 和 real Provider N×5×1 于 `src/panoptes/eval/investigation/report.py`。所有支出运行必须携带与配置 hash 匹配的 cost_estimate/cost_approval_ref，价格、币种或余额 unknown 时不得按 0 放行，未批准成本不跑全量（FR-003, FR-004, FR-005, FR-007, FR-010, FR-011, FR-012, FR-062, FR-084，SC-002, SC-003）",
+      "requirements": [
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-007",
+        "FR-010",
+        "FR-011",
+        "FR-012",
+        "FR-062",
+        "FR-084",
+        "SC-002",
+        "SC-003"
+      ],
+      "test_files": [
+        "tests/contract/test_evaluation_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T044",
+      "checked": false,
+      "text": " [US1] 使用 T043/T169 的 lint/freeze 工具对原 50 例及额外 4 个 dev 多段共 54 例双人独立标注并 adjudicate，按 source_group_id/场景冻结 v2 40 dev/40 test，校验多段与五类反例配额、previous hash 和 v1/v2 隔离于 `specs/043-unified-investigation-session/eval/manifest.yaml`，源重叠、自产 gold、未声明历史与 fresh/longitudinal 混算均为 0（FR-002, FR-003, FR-004, FR-062，SC-002）",
+      "requirements": [
+        "FR-002",
+        "FR-003",
+        "FR-004",
+        "FR-062",
+        "SC-002"
+      ],
+      "test_files": [
+        "tests/unit/test_eval_session_schema.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/integration/test_eval_baseline_guards.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T045",
+      "checked": true,
+      "text": " [P] [US2] 先写五类请求同一 facade、不同工具序列、无 intent/shape 路由的架构与集成失败测试于 `tests/integration/test_session_single_loop.py`、`tests/unit/session/test_no_static_dispatch.py`（FR-013, FR-014, FR-015, FR-016, FR-017，SC-004）",
+      "requirements": [
+        "FR-013",
+        "FR-014",
+        "FR-015",
+        "FR-016",
+        "FR-017",
+        "SC-004"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_no_static_dispatch.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T046",
+      "checked": true,
+      "text": " [P] [US2] 先写空计划、两个 open 子目标、缺交付、预算耗尽、复核拒绝与撤回的停止失败测试于 `tests/unit/session/test_stop_policy.py`、`tests/integration/test_session_stop_reopen.py`（FR-025, FR-026, FR-027, FR-028, FR-029, FR-030, FR-031, FR-032，SC-005, SC-017）",
+      "requirements": [
+        "FR-025",
+        "FR-026",
+        "FR-027",
+        "FR-028",
+        "FR-029",
+        "FR-030",
+        "FR-031",
+        "FR-032",
+        "SC-005",
+        "SC-017"
+      ],
+      "test_files": [
+        "tests/unit/session/test_stop_policy.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T047",
+      "checked": true,
+      "text": " [US2] 将 NLU 收敛为 TaskContract 提取器，删除其固定 ops/path 输出，位于 `src/panoptes/agent/loop/question_facts.py`、`src/panoptes/agent/session/contracts.py`（FR-015）",
+      "requirements": [
+        "FR-015"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T048",
+      "checked": true,
+      "text": " [US2] 实现 `update_question_graph` typed 工具及依赖/验收/空图校验于 `src/panoptes/agent/session/question_tools.py`（FR-025, FR-026）",
+      "requirements": [
+        "FR-025",
+        "FR-026"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T049",
+      "checked": true,
+      "text": " [P] [US2] 实现 `update_hypotheses` typed 工具，记录支持/反证/未知/可证伪动作于 `src/panoptes/agent/session/hypothesis_tools.py`（FR-031）",
+      "requirements": [
+        "FR-031"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T050",
+      "checked": true,
+      "text": " [US2] 让 ReAct 直接选择带完整 args/why/gain/cost 的工具，删除生产静态 `_tool(args={})` 与共用理由于 `src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/invocation.py`；显式移除 `src/panoptes/agent/agent_runtime.py` 的 `_evidence_plan_hint/_plan_block/plan_tools.heuristic_plan` 前置规划与系统提示中的固定 `motion_map→scan→dense/zoom` 序列，只允许当前 ReAct 在观察后形成工具计划，配调用数与无第二 Planner 反例。按 `contracts/legacy-execution-baseline.json` 逐项关闭 `agent.planning.plan_for/_recipe_for/_generic_steps` 与 `answer_with_fallback` 的符号级退役/迁移 owner 和运行时零调用断言；保留的 persist/confirm 只能是按工具确认投影，不得复活静态 Recipe/level Planner 或第二回答执行面（FR-014, FR-015, FR-016, FR-017, FR-019，SC-004）",
+      "requirements": [
+        "FR-014",
+        "FR-015",
+        "FR-016",
+        "FR-017",
+        "FR-019",
+        "SC-004"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T051",
+      "checked": true,
+      "text": " [US2] 将 `core.handle_turn` 收敛为 TaskContract/Session/响应投影 adapter，移除 shape/ops/A0–A4 执行分支于 `src/panoptes/agent/core.py`；显式删除 `route=accept/investigation_degraded` 时的 `observations=[]`、`evidence_ids=[]` 清证据行为，ReAct 实际 Observation/Measurement/Citation 必须经 Session adapter 保留，配成功与降级两条 writer 断言（FR-013, FR-014, FR-019, FR-020, FR-021, FR-033, FR-035，SC-004）",
+      "requirements": [
+        "FR-013",
+        "FR-014",
+        "FR-019",
+        "FR-020",
+        "FR-021",
+        "FR-033",
+        "FR-035",
+        "SC-004"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T052",
+      "checked": true,
+      "text": " [US2] 退役 `loop/dispatch.py` 的 intent→ops，仅保留无路径语义的预算投影或删除，更新 `scripts/check_session_architecture.py`（FR-014, FR-015, FR-019, FR-024）",
+      "requirements": [
+        "FR-014",
+        "FR-015",
+        "FR-019",
+        "FR-024"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T053",
+      "checked": true,
+      "text": " [US2] 将 InvestigationLoop 旧 Planner/_drive/_should_stop/_finish 转为 shadow adapter，复用其库但不允许生产执行于 `src/panoptes/agent/loop/service.py`（FR-019, FR-027, FR-028）",
+      "requirements": [
+        "FR-019",
+        "FR-027",
+        "FR-028"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T054",
+      "checked": true,
+      "text": " [US2] 将旧 ReasoningController 退出生产，禁止自动负记忆与全局 measurement→triggers，保留离线回放于 `src/panoptes/agent/reasoning/controller.py`、`src/panoptes/agent/reasoning/link.py`（FR-019, FR-036, FR-056）",
+      "requirements": [
+        "FR-019",
+        "FR-036",
+        "FR-056"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T055",
+      "checked": true,
+      "text": " [P] [US2] 实现 DeliveryState 的真实文件存在、类型、时间戳、归属与完整性校验于 `src/panoptes/agent/session/delivery.py`（FR-027, FR-032，SC-017）",
+      "requirements": [
+        "FR-027",
+        "FR-032",
+        "SC-017"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T056",
+      "checked": true,
+      "text": " [US2] 将 StopPolicy 接入 ReAct propose-stop，完整回答/partial/unknown/blocked 分流于 `src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/service.py`（FR-027, FR-028）",
+      "requirements": [
+        "FR-027",
+        "FR-028"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T057",
+      "checked": true,
+      "text": " [US2] 实现复核拒绝、证据撤回和关键假设否证的子目标 reopen 与有预算重入于 `src/panoptes/agent/session/service.py`（FR-029）",
+      "requirements": [
+        "FR-029"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T058",
+      "checked": true,
+      "text": " [P] [US2] 实现动作证据增益、重复无进展检测和换窗/换法/回退/停止建议于 `src/panoptes/agent/session/progress.py`（FR-030）",
+      "requirements": [
+        "FR-030"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T059",
+      "checked": true,
+      "text": " [US2] 将工具内直接 VLM 与复合技能调用全部接入统一 BudgetLedger，清理局部零成本假账于 `src/panoptes/agent/agent_runtime.py`、`src/panoptes/agent/loop/platform_tools.py`（FR-022，SC-019）",
+      "requirements": [
+        "FR-022",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T060",
+      "checked": true,
+      "text": " [US2] 实现取消、恢复、重复提交与迟到响应 fencing 的生产接线于 `src/panoptes/agent/session/service.py`、`src/panoptes/agent/jobs/runner.py`（FR-023，SC-012）",
+      "requirements": [
+        "FR-023",
+        "SC-012"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T061",
+      "checked": true,
+      "text": " [US2] 将 P0–P6、统计、监测、superpod、电影索引包装为可分解复合工具并回写 Session 于 `src/panoptes/agent/session/compound.py`、`src/panoptes/agent/loop/platform_tools.py`（FR-018）",
+      "requirements": [
+        "FR-018"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T062",
+      "checked": true,
+      "text": " [P] [US2] 增加 session create/list/get/working-set/turn/get-tool-invocation/cancel/resume/evidence-graph/claim-revisions/coverage/budget/deliveries API，以及 `POST .../confirmations` 对 tool_invocation 与 budget_expansion 的按工具确认和扩张端点于 `src/panoptes/platform/investigations_api.py`、`tests/contract/test_investigation_session_api.py`，完整遵循 `contracts/investigation-api.md` 的 Idempotency-Key/If-Match/双语/同形 404（FR-013, FR-020, FR-021, FR-022, FR-023, FR-027, FR-032, FR-065, FR-083, FR-084）",
+      "requirements": [
+        "FR-013",
+        "FR-020",
+        "FR-021",
+        "FR-022",
+        "FR-023",
+        "FR-027",
+        "FR-032",
+        "FR-065",
+        "FR-083",
+        "FR-084"
+      ],
+      "test_files": [
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T063",
+      "checked": false,
+      "text": " [US2] 让默认聊天与后台作业共享 Session ID、恢复和终态回写于 `src/panoptes/platform/agent_api.py`、`src/panoptes/agent/jobs/runner.py`（FR-013, FR-020, FR-023）",
+      "requirements": [
+        "FR-013",
+        "FR-020",
+        "FR-023"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_stop_reopen.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T064",
+      "checked": false,
+      "text": " [US2] 完成 shadow→canary→session-only cutover、旧生产入口清理、parity 和前端只读 Trace 投影于 `src/panoptes/agent/core.py`、`web/app/reasoning-workbench.js`、`tests/regression/test_session_cutover.py`；显式移除 `src/panoptes/agent/scene_guard.py::generic_fallback` 返回 `task.mode=scan/pack=generic` 的固定执行回退，场景检查只可形成知识/能力缺口与工具上下文，由同一 ReAct 决定后续工具，配场景到执行器映射为零的运行时断言（FR-014, FR-019, FR-021, FR-024, FR-082，SC-004, SC-021）",
+      "requirements": [
+        "FR-014",
+        "FR-019",
+        "FR-021",
+        "FR-024",
+        "FR-082",
+        "SC-004",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/regression/test_session_cutover.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T065",
+      "checked": true,
+      "text": " [P] [US3] 将视觉/检测/跟踪/测量/OCR/语音/检索/人工输入统一适配为 typed Observation 于 `src/panoptes/evidence/adapters.py`、`src/panoptes/agent/agent_runtime.py`（FR-033）",
+      "requirements": [
+        "FR-033"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T066",
+      "checked": true,
+      "text": " [P] [US3] 实现 EvidenceGraph 持久化、Claim append-only revision/supersedes/as_of 与历史报告 stale 标记于 `src/panoptes/evidence/store.py`（FR-034, FR-061）",
+      "requirements": [
+        "FR-034",
+        "FR-061"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T067",
+      "checked": true,
+      "text": " [US3] 让 track/measure 进入子目标修订、假设评估、最终综合与复核，移除 `interpreted=true` 过滤于 `src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/loop/service.py`（FR-035，SC-007）",
+      "requirements": [
+        "FR-035",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T068",
+      "checked": true,
+      "text": " [P] [US3] 实现机制边主体/客体/关系/时序/机制证据/替代解释硬校验，删除全局 measurement 补边于 `src/panoptes/evidence/graph.py`、`src/panoptes/agent/reasoning/link.py`（FR-036）",
+      "requirements": [
+        "FR-036"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T069",
+      "checked": true,
+      "text": " [US3] 将 zoom/dense/scan/measure 的实际帧点、SourceFrameLocator、max_gap、ROI、模态、问题、方法和有效性写入 CoverageCube 于 `src/panoptes/evidence/coverage.py`、`src/panoptes/agent/loop/runtime.py`；legacy null source_frame 不得通过新精确边界/强否定门，依赖 T166/T167（FR-037, FR-038, FR-085, FR-086，SC-023）",
+      "requirements": [
+        "FR-037",
+        "FR-038",
+        "FR-085",
+        "FR-086",
+        "SC-023"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T070",
+      "checked": true,
+      "text": " [US3] 实现视觉判读、解析、测量后处理失败时覆盖回滚 failed/unknown 于 `src/panoptes/agent/agent_runtime.py`、`src/panoptes/evidence/coverage.py`（FR-039，SC-006）",
+      "requirements": [
+        "FR-039",
+        "SC-006"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T071",
+      "checked": true,
+      "text": " [US3] 重写问题相关否定门，要求时间/ROI/对象/模态/证据政策和对照有效性于 `src/panoptes/evidence/coverage.py`、`src/panoptes/agent/session/stop.py`（FR-040，SC-006）",
+      "requirements": [
+        "FR-040",
+        "SC-006"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T072",
+      "checked": true,
+      "text": " [P] [US3] 为 ReAct zoom 增加 ROI/bbox/坐标基准，缺定位时返回 gap 而非中央 50% 于 `src/panoptes/agent/agent_runtime.py`、`src/panoptes/agent/eyes.py`（FR-041，SC-007）",
+      "requirements": [
+        "FR-041",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T073",
+      "checked": true,
+      "text": " [P] [US3] 将 detect_window 输出拆为 detection_count、unique_track_count、candidate_entity_count 与口径于 `src/panoptes/agent/agent_runtime.py`（FR-042，SC-007）",
+      "requirements": [
+        "FR-042",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T074",
+      "checked": true,
+      "text": " [P] [US3] 将 direction_reversal 改为逐 track 计算并处理 ID 切换/镜头切换于 `src/panoptes/agent/loop/counting.py`（FR-043，SC-007）",
+      "requirements": [
+        "FR-043",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T075",
+      "checked": true,
+      "text": " [P] [US3] 强制 measure_gap_window 接受实体/轨迹对并返回有效性，不再任意检测对取最小值于 `src/panoptes/agent/agent_runtime.py`、`src/panoptes/agent/tools/measure.py`（FR-044，SC-007）",
+      "requirements": [
+        "FR-044",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T076",
+      "checked": true,
+      "text": " [US3] 建立匿名实体登记、tracklet 跨窗口关联、遮挡/离画/推断恢复与断裂版本于 `src/panoptes/agent/session/entities.py`、`src/panoptes/agent/loop/timeline.py`（FR-045）",
+      "requirements": [
+        "FR-045"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T077",
+      "checked": true,
+      "text": " [US3] 基于 T168 实现动作实例、行为者关联、判据、证据和候选/未归因分离于 `src/panoptes/agent/session/actions.py`、`src/panoptes/agent/loop/ledger.py`（FR-046）",
+      "requirements": [
+        "FR-046"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T078",
+      "checked": true,
+      "text": " [P] [US3] 修正 COCO 闭集、框几何、通用嵌入、无关键点和未接 Provider 的工具卡/capability gap；增加 referring/open-vocab、跨帧关联、对象对交互、视野质量与 presence/contact/measurement/process/outcome claim_support 声明 于 `src/panoptes/agent/harness/specs.py`、`src/panoptes/agent/tools/registry.py`（FR-047, FR-048, FR-089，SC-025）",
+      "requirements": [
+        "FR-047",
+        "FR-048",
+        "FR-089",
+        "SC-025"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T079",
+      "checked": true,
+      "text": " [P] [US3] 实现按 Claim 类型的证据政策与 `not_applicable` 理由校验于 `src/panoptes/evidence/policies.py`（FR-049）",
+      "requirements": [
+        "FR-049"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T080",
+      "checked": true,
+      "text": " [P] [US3] 实现测量/模型冲突并列、状态映射与禁止文字投票于 `src/panoptes/evidence/conflicts.py`、`src/panoptes/agent/loop/verdict_map.py`（FR-050）",
+      "requirements": [
+        "FR-050"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T081",
+      "checked": true,
+      "text": " [P] [US3] 保证 HypothesisSet 只保留有依据的替代解释，无法形成第二种时显式未知而非编造于 `src/panoptes/agent/session/hypothesis_tools.py`（FR-031, FR-036）",
+      "requirements": [
+        "FR-031",
+        "FR-036"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T082",
+      "checked": true,
+      "text": " [P] [US3] 写 101 秒 12 帧、ROI 半覆盖、indexed-only、无效测量、VLM 失败、source_frame=null、未验证 PTS 与解码≠模型输入反例于 `tests/unit/session/test_coverage_truth.py`、`tests/property/test_coverage_cube.py`（FR-037, FR-038, FR-039, FR-040，SC-006）",
+      "requirements": [
+        "FR-037",
+        "FR-038",
+        "FR-039",
+        "FR-040",
+        "SC-006"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/property/test_coverage_cube.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T083",
+      "checked": true,
+      "text": " [P] [US3] 写无 ROI、重复检测、多轨反转、错误实体对、对象出现/接触≠动作、后态≠ongoing、动作尝试≠成功、模型自报置信度工具反例于 `tests/unit/session/test_tool_correctness.py`（FR-041, FR-042, FR-043, FR-044，SC-007）",
+      "requirements": [
+        "FR-041",
+        "FR-042",
+        "FR-043",
+        "FR-044",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/unit/session/test_tool_correctness.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T084",
+      "checked": true,
+      "text": " [US3] 写时间状态、多段边界精修、人—物关系、重复动作归因三类假模型集成测试，覆盖 ongoing/completed/interrupted/outcome 与 other/unknown/unavailable 于 `tests/integration/test_session_object_questions.py`，断言证据与未解决部分而非只查工具名（FR-045, FR-046，SC-007, SC-008）",
+      "requirements": [
+        "FR-045",
+        "FR-046",
+        "SC-007",
+        "SC-008"
+      ],
+      "test_files": [
+        "tests/integration/test_session_object_questions.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T085",
+      "checked": true,
+      "text": " [P] [US3] 让 citation 能回溯源帧 PTS/presentation/timebase、边界复核、原始轨迹、测量、OCR/ASR 与模型原话于 `src/panoptes/evidence/citations.py`（FR-033, FR-034, FR-049）",
+      "requirements": [
+        "FR-033",
+        "FR-034",
+        "FR-049"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T086",
+      "checked": true,
+      "text": " [US3] 将证据可访问、内容支持、轨迹合法、子目标与交付闭合接入严格评分；多段 semantic_correct 要求 IoU=0.5 一对一 required 段匹配及类别/参与者/lifecycle/outcome/边界容差，禁止额外 unsupported 段于 `src/panoptes/eval/investigation/score.py`、`tests/integration/test_eval_evidence_matrix.py`（FR-008, FR-034, FR-049，SC-003, SC-007）",
+      "requirements": [
+        "FR-008",
+        "FR-034",
+        "FR-049",
+        "SC-003",
+        "SC-007"
+      ],
+      "test_files": [
+        "tests/integration/test_eval_evidence_matrix.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T087",
+      "checked": true,
+      "text": " [P] [US4] 先写缺目录不 direct、match 零重算、真实索引换代、未审批负记忆和撤回全路径失败测试于 `tests/integration/test_session_reuse.py`、`tests/unit/session/test_memory_guards.py`（FR-051, FR-052, FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061, FR-062，SC-010, SC-011）",
+      "requirements": [
+        "FR-051",
+        "FR-052",
+        "FR-053",
+        "FR-054",
+        "FR-055",
+        "FR-056",
+        "FR-057",
+        "FR-058",
+        "FR-059",
+        "FR-060",
+        "FR-061",
+        "FR-062",
+        "SC-010",
+        "SC-011"
+      ],
+      "test_files": [
+        "tests/integration/test_session_reuse.py",
+        "tests/unit/session/test_memory_guards.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T088",
+      "checked": true,
+      "text": " [US4] 将 catalog `ready_for` 缺目录处理改为真实 queued/building/blocked，删除 `catalog_build_out_of_scope→direct` 于 `src/panoptes/agent/loop/service.py`、`src/panoptes/catalog/ready.py`（FR-051）",
+      "requirements": [
+        "FR-051"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T089",
+      "checked": true,
+      "text": " [US4] 实现 Session 自动异步 BUILD、阶段进度、取消、恢复与同 Session 回写于 `src/panoptes/agent/session/build.py`、`src/panoptes/agent/jobs/runner.py`（FR-051, FR-052）",
+      "requirements": [
+        "FR-051",
+        "FR-052"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T090",
+      "checked": true,
+      "text": " [P] [US4] 补齐实测 PTS/timing/seek、时基/分镜/检测/跟踪/OCR/ASR/向量/语义 stage 的质量与覆盖记录，复用 T166 SourceFrameLocator，容器 fps/duration 不作实测定位于 `src/panoptes/catalog/quality.py`、`src/panoptes/catalog/stages.py`（FR-052）",
+      "requirements": [
+        "FR-052"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T091",
+      "checked": true,
+      "text": " [P] [US4] 将内容 hash、真实 index generation、时基、判据、模型、工具、提示词七项指纹接入所有缓存/继承于 `src/panoptes/agent/loop/fingerprint.py`、`src/panoptes/media/frame_cache.py`（FR-053）",
+      "requirements": [
+        "FR-053"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T092",
+      "checked": true,
+      "text": " [US4] 让 EvidenceUnit lookup 传完整指纹且 match 真正跳过媒体/模型，mismatch/stale 才重取于 `src/panoptes/agent/loop/evidence_units.py`、`src/panoptes/agent/core.py`（FR-054，SC-010）",
+      "requirements": [
+        "FR-054",
+        "SC-010"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T093",
+      "checked": true,
+      "text": " [US4] 将实体时间线、实例台账、假设、Claim、覆盖、子目标、交付与预算纳入继承于 `src/panoptes/agent/loop/inherit.py`、`src/panoptes/agent/session/migrate.py`（FR-055）",
+      "requirements": [
+        "FR-055"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T094",
+      "checked": true,
+      "text": " [P] [US4] 将所有负记忆写/读统一为 pending_review→approved→active，禁用旧控制器自动生效于 `src/panoptes/agent/loop/learning.py`、`src/panoptes/agent/reasoning/controller.py`（FR-056）",
+      "requirements": [
+        "FR-056"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T095",
+      "checked": true,
+      "text": " [P] [US4] 将撤回过滤覆盖 summaries、negative、EvidenceUnit、检索、规划、追问和报告于 `src/panoptes/evidence/memory.py`、`src/panoptes/agent/memory_recall.py`、`src/panoptes/pipeline/p6_report.py`（FR-057）",
+      "requirements": [
+        "FR-057"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T096",
+      "checked": true,
+      "text": " [P] [US4] 过滤零相关、越权、失配和撤回记忆，记录召回分数/理由于 `src/panoptes/evidence/memory.py`、`src/panoptes/agent/memory_recall.py`（FR-058, FR-083）",
+      "requirements": [
+        "FR-058",
+        "FR-083"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T097",
+      "checked": true,
+      "text": " [P] [US4] 实现跨块 tracklet/entity stitching、断裂、依据和前后版本于 `src/panoptes/catalog/detect_stage.py`、`src/panoptes/catalog/stitch_stage.py`（FR-059）",
+      "requirements": [
+        "FR-059"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T098",
+      "checked": true,
+      "text": " [P] [US4] 实现按缺失窗口/ROI/实体/模态的增量补算而非全量 BUILD 于 `src/panoptes/catalog/incremental.py`、`src/panoptes/agent/session/build.py`（FR-060）",
+      "requirements": [
+        "FR-060"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T099",
+      "checked": true,
+      "text": " [P] [US4] 持久化 Claim、Hypothesis、Memory 版本图及历史报告 stale/as_of 于 `src/panoptes/evidence/store.py`、`src/panoptes/agent/loop/claims.py`（FR-061）",
+      "requirements": [
+        "FR-061"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T100",
+      "checked": true,
+      "text": " [US4] 扩展缓存以复用检测、跟踪、OCR、ASR、向量与语义判读而非只存 JPEG 于 `src/panoptes/catalog/artifact_cache.py`、`src/panoptes/media/frame_cache.py`（FR-052, FR-053, FR-054）",
+      "requirements": [
+        "FR-052",
+        "FR-053",
+        "FR-054"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T101",
+      "checked": true,
+      "text": " [US4] 实现 WorkingSet snapshot + 041 replay 恢复、幂等副作用与迟到 fencing 于 `src/panoptes/agent/session/service.py`，完成各 10 次故障注入（FR-023, FR-055，SC-012）",
+      "requirements": [
+        "FR-023",
+        "FR-055",
+        "SC-012"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T102",
+      "checked": true,
+      "text": " [US4] 实现有真实 history manifest 的三轮 longitudinal 记忆/索引开关消融与质量—成本报告于 `src/panoptes/eval/investigation/memory.py`、`scripts/eval_investigation.py`；逐项校验 origin/artifact/七项指纹/answer_like/gold 隔离/审批/撤回，fresh 认证与 longitudinal 结果分报（FR-004, FR-005, FR-062，SC-011）",
+      "requirements": [
+        "FR-004",
+        "FR-005",
+        "FR-062",
+        "SC-011"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T103",
+      "checked": false,
+      "text": " [US4] 运行 20 个真实同题/追问复用与缺目录集成验收，产物写 `specs/043-unified-investigation-session/validation.md`（FR-051, FR-054, FR-062，SC-010, SC-011, SC-013）",
+      "requirements": [
+        "FR-051",
+        "FR-054",
+        "FR-062",
+        "SC-010",
+        "SC-011",
+        "SC-013"
+      ],
+      "test_files": [
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_inherit_working_set.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "task_id": "T104",
+      "checked": true,
+      "text": " [P] [US5] 实现四层 VerificationRecord、方法、版本和局限模型，并按 occurrence/process/completion/outcome/boundary/actor aspect 分验，动作 completed 不自动 Claim confirmed 于 `src/panoptes/agent/roles/verifier.py`、`specs/043-unified-investigation-session/contracts/evidence-graph.schema.json`（FR-063）",
+      "requirements": [
+        "FR-063"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T105",
+      "checked": true,
+      "text": " [P] [US5] 为内容复核提供受权帧/片段读取工具，支持前态/过程/后态相邻源帧与 PTS 定位，保持无历史对话/CoT 于 `src/panoptes/agent/roles/pixel_review.py`（FR-064）",
+      "requirements": [
+        "FR-064"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T106",
+      "checked": true,
+      "text": " [P] [US5] 为复核提供原始轨迹、测量、OCR、ASR 与模型原话读取于 `src/panoptes/agent/roles/artifact_review.py`（FR-064）",
+      "requirements": [
+        "FR-064"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T107",
+      "checked": true,
+      "text": " [US5] 将 verifier judge 改为实际多模态内容调用与结构化 supported/unsupported/undecidable，分别判断动作过程、结束、结果和 resolution，而非只判 Claim 文本 于 `src/panoptes/agent/loop/verifier_judge.py`（FR-064, FR-066）",
+      "requirements": [
+        "FR-064",
+        "FR-066"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T108",
+      "checked": true,
+      "text": " [US5] 将不支持正文过滤、改判 revision 和重入调查接入 Session，而非 `_finish` 一次性过滤于 `src/panoptes/agent/session/service.py`、`src/panoptes/agent/roles/verifier.py`（FR-029, FR-065）",
+      "requirements": [
+        "FR-029",
+        "FR-065"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T109",
+      "checked": true,
+      "text": " [P] [US5] 实现独立证据分类，禁止同模型同上下文二次回答计数于 `src/panoptes/evidence/independence.py`（FR-066）",
+      "requirements": [
+        "FR-066"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T110",
+      "checked": true,
+      "text": " [P] [US5] 建立至少 20 个像素错述、错实体、无效测量、推理越界及 M25–M32 对应的外观/残留/接触/后态/结果/unknown/confidence 对抗 fixture，并配正对照和 unknown 对照 于 `tests/falsification/test_content_verifier.py`（FR-063, FR-064, FR-065, FR-066，SC-014）",
+      "requirements": [
+        "FR-063",
+        "FR-064",
+        "FR-065",
+        "FR-066",
+        "SC-014"
+      ],
+      "test_files": [
+        "tests/falsification/test_content_verifier.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T111",
+      "checked": true,
+      "text": " [P] [US5] 将复核模型、像素、原始产物和人工成本纳入 BudgetLedger 与正文复核政策于 `src/panoptes/agent/session/budget.py`（FR-022, FR-063，SC-019）",
+      "requirements": [
+        "FR-022",
+        "FR-063",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T112",
+      "checked": true,
+      "text": " [US5] 对候选 strict-success、adversarial 非 abstain、疑似 false-confidence 执行独立内容复核并 adjudicate，按 occurrence/process/completion/outcome aspect 分验；no_verifier 只关闭 content 层 于 `src/panoptes/eval/investigation/review.py`（FR-064, FR-065，SC-014）",
+      "requirements": [
+        "FR-064",
+        "FR-065",
+        "SC-014"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T113",
+      "checked": true,
+      "text": " [P] [US5] 增加复核记录查询、双语理由与租户隔离契约于 `src/panoptes/platform/investigations_api.py`、`tests/contract/test_verification_api.py`（FR-063, FR-082, FR-083）",
+      "requirements": [
+        "FR-063",
+        "FR-082",
+        "FR-083"
+      ],
+      "test_files": [
+        "tests/contract/test_verification_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T114",
+      "checked": true,
+      "text": " [P] [US5] 写同模型同上下文不算独立、引用可访问但内容不符仍拒绝的回归于 `tests/regression/test_verifier_independence.py`（FR-066，SC-014）",
+      "requirements": [
+        "FR-066",
+        "SC-014"
+      ],
+      "test_files": [
+        "tests/regression/test_verifier_independence.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T115",
+      "checked": false,
+      "text": " [US5] 运行真实内容复核与成本验收，区分机制/真实/未测并写 `specs/043-unified-investigation-session/validation.md`（FR-063, FR-064, FR-065, FR-066，SC-014, SC-019）",
+      "requirements": [
+        "FR-063",
+        "FR-064",
+        "FR-065",
+        "FR-066",
+        "SC-014",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verification.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T116",
+      "checked": false,
+      "text": " [P] [US6] 标注至少 10 个真实 30–60 分钟任务，含短事件、跨块目标、遮挡、硬负样本与追问于 `specs/043-unified-investigation-session/eval/long-video.yaml`（FR-074，SC-013）",
+      "requirements": [
+        "FR-074",
+        "SC-013"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T117",
+      "checked": false,
+      "text": " [P] [US6] 运行分阶段 BUILD、取消恢复、全模态缓存与成本基准于 `scripts/bench_catalog_30m.py`、`src/panoptes/catalog/stages.py`，BUILD 与 QUERY 分报（FR-052, FR-074，SC-013）",
+      "requirements": [
+        "FR-052",
+        "FR-074",
+        "SC-013"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T118",
+      "checked": false,
+      "text": " [US6] 完成长视频 QUERY、局部补算与逐秒覆盖验收于 `src/panoptes/catalog/incremental.py`、`src/panoptes/eval/investigation/long_video.py`（FR-060, FR-074，SC-013）",
+      "requirements": [
+        "FR-060",
+        "FR-074",
+        "SC-013"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T119",
+      "checked": false,
+      "text": " [P] [US6] 在真实跨块素材上验证实体拼接/断裂与错误拼接反例于 `tests/integration/test_catalog_cross_chunk_entities.py`（FR-059, FR-074）",
+      "requirements": [
+        "FR-059",
+        "FR-074"
+      ],
+      "test_files": [
+        "tests/integration/test_catalog_cross_chunk_entities.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T120",
+      "checked": true,
+      "text": " [P] [US6] 实现父 Session 的全局 SourceJointState、QuestionGraph 与 HypothesisSet 于 `src/panoptes/agent/session/joint.py`（FR-067）",
+      "requirements": [
+        "FR-067"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T121",
+      "checked": true,
+      "text": " [US6] 将多视频改为 `investigate_source` 复合工具，子调用复用同一 ReAct/Session 协议于 `src/panoptes/agent/multi_video.py`、`src/panoptes/agent/session/compound.py`（FR-067, FR-068）",
+      "requirements": [
+        "FR-067",
+        "FR-068"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T122",
+      "checked": true,
+      "text": " [US6] 实现 A 源新证据驱动 B 源窗口/目标/工具变化的父级选择于 `src/panoptes/agent/session/joint.py`，记录结构依赖（FR-067，SC-015）",
+      "requirements": [
+        "FR-067",
+        "SC-015"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T123",
+      "checked": true,
+      "text": " [P] [US6] 让 child claim 由证据产生 confirmed/suspected/unreviewed，而非固定 unknown，父级保留冲突于 `src/panoptes/agent/multi_video.py`（FR-068）",
+      "requirements": [
+        "FR-068"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T124",
+      "checked": true,
+      "text": " [P] [US6] 实现内容 hash 副本非独立佐证与独立证据计数守门于 `src/panoptes/evidence/independence.py`（FR-069）",
+      "requirements": [
+        "FR-069"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T125",
+      "checked": false,
+      "text": " [P] [US6] 将时钟偏移、拓扑、通行时间和匿名 ReID 候选接入生产联合调查于 `src/panoptes/agent/loop/camera_topology.py`、`src/panoptes/agent/session/joint.py`（FR-069）",
+      "requirements": [
+        "FR-069"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T126",
+      "checked": false,
+      "text": " [P] [US6] 实现单源失败/超时/超预算的父级覆盖、原因与结论影响于 `src/panoptes/agent/session/joint.py`（FR-070）",
+      "requirements": [
+        "FR-070"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T127",
+      "checked": false,
+      "text": " [P] [US6] 标注至少 10 个真实非副本多机位联合任务于 `specs/043-unified-investigation-session/eval/multi-source.yaml`，含必须跨源重规划标记（FR-074，SC-015）",
+      "requirements": [
+        "FR-074",
+        "SC-015"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T128",
+      "checked": true,
+      "text": " [P] [US6] 完成真实 ASR 后端/权重配置、版本探测与 doctor 状态于 `src/panoptes/agent/loop/asr_faster_whisper.py`、`src/panoptes/agent/doctor.py`（FR-071, FR-072）",
+      "requirements": [
+        "FR-071",
+        "FR-072"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T129",
+      "checked": true,
+      "text": " [P] [US6] 将 ASR 加入生产 `run_stage.STAGES`、质量门与增量 BUILD 于 `src/panoptes/agent/loop/platform_tools.py`、`src/panoptes/catalog/asr_stage.py`（FR-071）",
+      "requirements": [
+        "FR-071"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T130",
+      "checked": true,
+      "text": " [P] [US6] 将 `search_speech` 从 missing 接为生产只读工具并声明覆盖/失败于 `src/panoptes/agent/tools/registry.py`、`src/panoptes/agent/loop/speech.py`（FR-071, FR-072）",
+      "requirements": [
+        "FR-071",
+        "FR-072"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T131",
+      "checked": true,
+      "text": " [P] [US6] 实现词/段时间戳、音频 CoverageObservation 与语音覆盖成本于 `src/panoptes/catalog/asr_stage.py`、`src/panoptes/evidence/coverage.py`（FR-071, FR-072）",
+      "requirements": [
+        "FR-071",
+        "FR-072"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T132",
+      "checked": true,
+      "text": " [P] [US6] 实现无音轨、无语音、后端缺失、转写失败、说话人未知五态与双语于 `src/panoptes/agent/loop/asr.py`、`src/panoptes/i18n/strings.py`（FR-072，SC-016）",
+      "requirements": [
+        "FR-072",
+        "SC-016"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T133",
+      "checked": true,
+      "text": " [P] [US6] 将说话人分离作为可选 Provider，不可用时 speaker=unknown/candidate 于 `src/panoptes/capabilities/providers/diarization.py`（FR-048, FR-072, FR-073）",
+      "requirements": [
+        "FR-048",
+        "FR-072",
+        "FR-073"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T134",
+      "checked": true,
+      "text": " [US6] 实现音视时间对齐、匿名实体关联与双方引用，禁止按画面主角猜说话人于 `src/panoptes/evidence/av_alignment.py`（FR-073）",
+      "requirements": [
+        "FR-073"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T135",
+      "checked": false,
+      "text": " [P] [US6] 准备并运行至少 5 个真实有音轨素材及五态对照于 `specs/043-unified-investigation-session/eval/audio.yaml`，记录转写与时间戳结果（FR-074，SC-016）",
+      "requirements": [
+        "FR-074",
+        "SC-016"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T136",
+      "checked": false,
+      "text": " [P] [US6] 输出长视频/多源/音频的模型、CPU、解码、存储、墙钟和恢复成本曲线于 `src/panoptes/eval/investigation/cost_report.py`（FR-011, FR-022, FR-052, FR-074）",
+      "requirements": [
+        "FR-011",
+        "FR-022",
+        "FR-052",
+        "FR-074"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T137",
+      "checked": false,
+      "text": " [US6] 完成真实联合验收，核对跨源重规划、副本、child 状态、失败来源与音视归因并写 `specs/043-unified-investigation-session/validation.md`（FR-067, FR-068, FR-069, FR-070, FR-071, FR-072, FR-073, FR-074，SC-013, SC-015, SC-016）",
+      "requirements": [
+        "FR-067",
+        "FR-068",
+        "FR-069",
+        "FR-070",
+        "FR-071",
+        "FR-072",
+        "FR-073",
+        "FR-074",
+        "SC-013",
+        "SC-015",
+        "SC-016"
+      ],
+      "test_files": [
+        "tests/unit/session/test_long_video_catalog.py",
+        "tests/integration/test_session_multisource.py",
+        "tests/unit/session/test_audio_transcription.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T138",
+      "checked": true,
+      "text": " [P] [US7] 收敛 capability id→provider→typed schema→tool card→UI/CLI 投影于 `src/panoptes/capabilities/registry.py`，旧注册表只作 adapter（FR-017, FR-078）",
+      "requirements": [
+        "FR-017",
+        "FR-078"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T139",
+      "checked": true,
+      "text": " [P] [US7] 限定 Knowledge Pack 为声明式知识/SOP/判据/模板/评测引用，超出返回 `pack_no_implementation` 于 `src/panoptes/packs/loader.py`（FR-075）",
+      "requirements": [
+        "FR-075"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T140",
+      "checked": true,
+      "text": " [P] [US7] 实现 Provider manifest/ABI、输入输出、成本、覆盖、有效性、取消、健康与版本，增加 presence/contact/measurement/process/outcome claim_support、source frame/实际输入清单及 evaluation_only≠active于 `src/panoptes/capabilities/providers/manifest.py`、`specs/043-unified-investigation-session/contracts/provider-manifest.schema.json`（FR-076, FR-089，SC-025）",
+      "requirements": [
+        "FR-076",
+        "FR-089",
+        "SC-025"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T141",
+      "checked": true,
+      "text": " [P] [US7] 实现签名、许可、沙箱子进程、最小环境、路径/资源限制与紧急撤回于 `src/panoptes/capabilities/providers/sandbox.py`（FR-077, FR-084）",
+      "requirements": [
+        "FR-077",
+        "FR-084"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T142",
+      "checked": true,
+      "text": " [P] [US7] 实现 Provider 健康、取消、超时、成本、覆盖和失败语义于 `src/panoptes/capabilities/providers/runtime.py`（FR-076, FR-077）",
+      "requirements": [
+        "FR-076",
+        "FR-077"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T143",
+      "checked": true,
+      "text": " [US7] 提供一个真实对象对交互/测量 Provider 示例及独立正反测量、持续过程和结果 fixture；真实调用 digest/输入/请求响应/provenance/用量齐全，evaluation_only 不冒充生产认证或受控基线 于 `src/panoptes/capabilities/providers/examples/`、`tests/integration/test_provider_new_measurement.py`（FR-076, FR-089，SC-018, SC-025）",
+      "requirements": [
+        "FR-076",
+        "FR-089",
+        "SC-018",
+        "SC-025"
+      ],
+      "test_files": [
+        "tests/integration/test_provider_new_measurement.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T144",
+      "checked": true,
+      "text": " [US7] 连续注册知识包与新测量 Provider，断言循环/计划生成零变化于 `tests/unit/session/test_extension_zero_growth.py`、`scripts/check_session_architecture.py`（FR-024, FR-078，SC-004, SC-018）",
+      "requirements": [
+        "FR-024",
+        "FR-078",
+        "SC-004",
+        "SC-018"
+      ],
+      "test_files": [
+        "tests/unit/session/test_extension_zero_growth.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T145",
+      "checked": false,
+      "text": " [US7] 将交通报告收编为候选 compound skill，内部步骤进同一 Trace，既有事件/测量/报告 parity 零差异；certified 只能由 T147/T159 独立质量门授予，位于 `src/panoptes/agent/session/compound.py`、`skills/traffic_report/`（FR-018, FR-079, FR-080，SC-021）",
+      "requirements": [
+        "FR-018",
+        "FR-079",
+        "FR-080",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T146",
+      "checked": false,
+      "text": " [P] [US7] 将领域词、阈值、判据和提示词限制在 Knowledge Pack，增加核心领域词扫描于 `scenario/packs/`、`scripts/check_session_architecture.py`（FR-079）",
+      "requirements": [
+        "FR-079"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T147",
+      "checked": true,
+      "text": " [P] [US7] 实现 certified 所需的独立 GT、基线、双语、人审、灰度、回滚和证据清单于 `src/panoptes/capabilities/certification.py`、`specs/043-unified-investigation-session/eval/certification.md`（FR-080, FR-081，SC-022）",
+      "requirements": [
+        "FR-080",
+        "FR-081",
+        "SC-022"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T148",
+      "checked": false,
+      "text": " [US7] 在 G2 后完成一个非交通时序关系领域复制试点，只新增 Pack/Provider/评测于 `skills/`、`specs/043-unified-investigation-session/eval/domain-pilot/`，不得新建 pipeline/Planner（FR-080, FR-081，SC-022）",
+      "requirements": [
+        "FR-080",
+        "FR-081",
+        "SC-022"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T149",
+      "checked": true,
+      "text": " [P] [US7] 完成扩展 API/UI 双语、租户隔离和同形 404 契约，包含 `GET /api/capability-providers/{capability_id}/manifest` 由同一 capability id 投影于 `src/panoptes/platform/capabilities_api.py`、`tests/contract/test_provider_security.py`、`tests/contract/test_provider_manifest_api.py`（FR-078, FR-082, FR-083）",
+      "requirements": [
+        "FR-078",
+        "FR-082",
+        "FR-083"
+      ],
+      "test_files": [
+        "tests/contract/test_provider_security.py",
+        "tests/contract/test_provider_manifest_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T150",
+      "checked": true,
+      "text": " [P] [US7] 增加 Provider/外部内容提示注入、SSRF、凭证、写操作确认与最小权限测试于 `tests/security/test_session_provider.py`（FR-084，SC-020）",
+      "requirements": [
+        "FR-084",
+        "SC-020"
+      ],
+      "test_files": [
+        "tests/security/test_session_provider.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T151",
+      "checked": true,
+      "text": " [P] [US7] 更新能力边界与安装/运行区别文档于 `docs/agentic-video-platform/packs.md`、`docs/architecture.md`，禁止声明包=新算法（FR-075, FR-076, FR-077, FR-078, FR-079, FR-080，SC-018, SC-022）",
+      "requirements": [
+        "FR-075",
+        "FR-076",
+        "FR-077",
+        "FR-078",
+        "FR-079",
+        "FR-080",
+        "SC-018",
+        "SC-022"
+      ],
+      "test_files": [
+        "tests/unit/session/test_knowledge_pack.py",
+        "tests/unit/session/test_provider_manifest.py",
+        "tests/unit/session/test_provider_security.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T152",
+      "checked": false,
+      "text": " 生成并校验新 FR→旧 FR/任务→新任务→测试→真实证据全量追溯矩阵于 `specs/043-unified-investigation-session/traceability.json`、`scripts/check_session_traceability.py`，91 FR/27 SC 不得有无主项，纳入 T166–T169 与 v1/v2 隔离（全部 FR/SC）",
+      "requirements": [],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T153",
+      "checked": false,
+      "text": " [P] 运行 `ruff check src tests` 与 `pytest tests/unit -q`，修复本特性导致的失败并保存日志于 `specs/043-unified-investigation-session/validation.md`（SC-021）",
+      "requirements": [
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T154",
+      "checked": false,
+      "text": " [P] 运行 `pytest tests/integration tests/contract tests/property -q`，重点检查 V30、Session、Trace、撤回与恢复于 `tests/`（SC-012, SC-021）",
+      "requirements": [
+        "SC-012",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T155",
+      "checked": false,
+      "text": " [P] 运行 `python web/tools/smoke.py`、`scripts/check_i18n.py --check` 与真实浏览器 Session/交付/双语验收于 `web/tools/smoke.py`、`web/app/reasoning-workbench.js`（FR-021, FR-082，SC-017, SC-020）",
+      "requirements": [
+        "FR-021",
+        "FR-082",
+        "SC-017",
+        "SC-020"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T156",
+      "checked": false,
+      "text": " [P] 运行租户/用户、SSRF、提示注入、凭证、Provider 沙箱和秘密扫描于 `tests/security/`、`scripts/check_session_architecture.py`，越权与不存在同形（FR-083, FR-084，SC-020）",
+      "requirements": [
+        "FR-083",
+        "FR-084",
+        "SC-020"
+      ],
+      "test_files": [
+        "tests/security/"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T157",
+      "checked": false,
+      "text": " [P] 运行交通 `gt_v2`、统计、区域、电影 BUILD 与专用报告/HUD 回归，给出同素材对照于 `eval/`、`specs/043-unified-investigation-session/validation.md`（FR-018，SC-021）",
+      "requirements": [
+        "FR-018",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T158",
+      "checked": false,
+      "text": " 在冻结 v2 held-out test 上按协议有效集合运行 Agent+七注册基线（fresh 不含 no_memory）、每题 5 次，real Provider 另组，并另行创建和运行 `specs/043-unified-investigation-session/eval/delivery-20.yaml` 的 20 个真实显式交付物案例，产物位于 `scripts/eval_investigation.py`、`var/eval/investigation-session/test-v2/`，所有 attempts 与交付缺失均保留（FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-032，SC-003, SC-008, SC-009, SC-017）",
+      "requirements": [
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-009",
+        "FR-010",
+        "FR-011",
+        "FR-012",
+        "FR-032",
+        "SC-003",
+        "SC-008",
+        "SC-009",
+        "SC-017"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T159",
+      "checked": false,
+      "text": " 完成独立内容复核、逐例分类、pass@1/pass@3/pass^3、label macro-F1、matched+coverage-adjusted IoU、边界 MAE/p95、活动/结果分面、unsupported claims、risk–coverage、source_group 聚类 CI 与 go/no-go；v1/v2 不混报 于 `src/panoptes/eval/investigation/report.py`、`specs/043-unified-investigation-session/validation.md`（SC-003, SC-008, SC-009, SC-014）",
+      "requirements": [
+        "SC-003",
+        "SC-008",
+        "SC-009",
+        "SC-014"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T160",
+      "checked": false,
+      "text": " 完成长视频、多机位和音频真实 Gate 与负结果记录于 `specs/043-unified-investigation-session/validation.md`，缺素材/后端保持 BLOCKED（FR-074，SC-013, SC-015, SC-016）",
+      "requirements": [
+        "FR-074",
+        "SC-013",
+        "SC-015",
+        "SC-016"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "blocked"
+    },
+    {
+      "task_id": "T161",
+      "checked": false,
+      "text": " 验证 match 复用、三轮记忆收益、直接 VLM 成本归因和性能预算于 `src/panoptes/eval/investigation/cost_report.py`（FR-022, FR-054, FR-062，SC-010, SC-011, SC-019）",
+      "requirements": [
+        "FR-022",
+        "FR-054",
+        "FR-062",
+        "SC-010",
+        "SC-011",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "task_id": "T162",
+      "checked": false,
+      "text": " 演练 canary、取消重启、代码 revert、数据迁移回滚与旧生产入口不可达于 `tests/regression/test_session_cutover.py`、`specs/043-unified-investigation-session/quickstart.md`（FR-019, FR-023, FR-024）",
+      "requirements": [
+        "FR-019",
+        "FR-023",
+        "FR-024"
+      ],
+      "test_files": [
+        "tests/regression/test_session_cutover.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "task_id": "T163",
+      "checked": false,
+      "text": " 按 `specs/043-unified-investigation-session/quickstart.md` 从干净环境执行全部适用离线 Gate，逐项记录命令、日志与未执行项于 `specs/043-unified-investigation-session/validation.md`（全部 SC）",
+      "requirements": [],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "task_id": "T164",
+      "checked": false,
+      "text": " 根据实际证据更新 `AGENTS.md`、`docs/architecture.md`、`docs/upgrade-v2/` 与 043 spec/plan/tasks 状态，严格区分机制、真实、独立 GT 和未测（FR-012, FR-080，SC-022）",
+      "requirements": [
+        "FR-012",
+        "FR-080",
+        "SC-022"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "task_id": "T165",
+      "checked": false,
+      "text": " 审查最终 diff、并行工作区改动、追溯矩阵与发布清单，确认无无关文件/秘密/旧引擎旁路，作 assisted/provisional/certified/blocked 发布裁决于 `specs/043-unified-investigation-session/validation.md`（全部 FR/SC）",
+      "requirements": [],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "external_pending"
+    },
+    {
+      "task_id": "T166",
+      "checked": true,
+      "text": " [P] [US3] 实现 SourceFrameLocator/SourceTimingEvidence/SeekMeasurement 与独立解码 manifest 于 `src/panoptes/media/source_frames.py`、`specs/043-unified-investigation-session/contracts/source-frame-locator.schema.json`，覆盖 CFR/VFR、非零/负 PTS、B 帧、丢帧、EOF、seek signed/absolute error；decoded/model-input/semantic-success 分列，未验证 frame_no/fps 只可 legacy/unverified，配 `tests/property/test_source_frame_pts.py`、`tests/contract/session/test_source_frame_locator.py`（FR-085，SC-023）",
+      "requirements": [
+        "FR-085",
+        "SC-023"
+      ],
+      "test_files": [
+        "tests/property/test_source_frame_pts.py",
+        "tests/contract/session/test_source_frame_locator.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T167",
+      "checked": true,
+      "text": " [US3] 实现候选转换点→presentation 前/中/后相邻源帧复核→逐步精修与非对称不确定区间于 `src/panoptes/agent/session/boundaries.py`，记录候选/邻域/实际 Observation/修订/停止理由；缺帧、错源、timebase 不符或失败不得 localized/成功覆盖，配 `tests/unit/session/test_boundary_refinement.py`（FR-086，SC-023）",
+      "requirements": [
+        "FR-086",
+        "SC-023"
+      ],
+      "test_files": [
+        "tests/unit/session/test_boundary_refinement.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T168",
+      "checked": true,
+      "text": " [P] [US3] 实现通用 TemporalSegmentationResult、动作生命周期、activity/outcome/end_visibility、前态/过程/后态/反证、other/content unknown/observation unavailable 与政策置信度于 `src/panoptes/agent/session/{actions,segmentation}.py`、`specs/043-unified-investigation-session/contracts/temporal-segmentation.schema.json`；回写既有 EvidenceGraph/InstanceLedger/Coverage，不建第二存储或路径，配 `tests/contract/session/test_temporal_segmentation.py`（FR-087, FR-088，SC-024）",
+      "requirements": [
+        "FR-087",
+        "FR-088",
+        "SC-024"
+      ],
+      "test_files": [
+        "tests/contract/session/test_temporal_segmentation.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T169",
+      "checked": true,
+      "text": " [US1] 在 GT 采集/冻结前建立 `thresholds-v2.json` 实现、v2 dataset/protocol/profile 隔离、B0 v2 32/32（保留 v1 24 并新增 M25–M32）、一对一多段匹配与 label macro-F1/matched+coverage-adjusted IoU/boundary MAE-p95/活动结果分面/selective-risk 于 `src/panoptes/eval/investigation/{metrics,segment_matching,mutations}.py`、`specs/043-unified-investigation-session/eval/mutations-v2/`；v1/v2 成本与成绩不得混报，real Provider 另组，T039–T044 依赖本任务（FR-005, FR-009, FR-090, FR-091，SC-001, SC-003, SC-026, SC-027）",
+      "requirements": [
+        "FR-005",
+        "FR-009",
+        "FR-090",
+        "FR-091",
+        "SC-001",
+        "SC-003",
+        "SC-026",
+        "SC-027"
+      ],
+      "test_files": [
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    }
+  ],
+  "external_gates": [
+    {
+      "task_id": "T005",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T039",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T040",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T041",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T042",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T044",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T064",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T103",
+      "status": "external_pending"
+    },
+    {
+      "task_id": "T115",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T119",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T135",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T136",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T137",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T158",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T159",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T160",
+      "status": "blocked"
+    },
+    {
+      "task_id": "T161",
+      "status": "external_pending"
+    },
+    {
+      "task_id": "T162",
+      "status": "external_pending"
+    },
+    {
+      "task_id": "T163",
+      "status": "external_pending"
+    },
+    {
+      "task_id": "T164",
+      "status": "external_pending"
+    },
+    {
+      "task_id": "T165",
+      "status": "external_pending"
+    }
+  ]
+}

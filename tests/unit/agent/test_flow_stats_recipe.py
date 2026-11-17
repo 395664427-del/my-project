@@ -14,9 +14,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
-from panoptes.agent import planning  # noqa: E402
+from panoptes.agent.loop import question_facts  # noqa: E402
 from panoptes.agent.intent_models import IntentRecord, localized  # noqa: E402
 from panoptes.agent.recipes import builtin  # noqa: E402
+from unit.session.test_question_tools import _extraction  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +37,20 @@ class _Decision:
         self.level = level
 
 
+def _contract(text: str):
+    base = _extraction()
+    goal = base.goal.model_copy(update={"original_text": text, "zh": text, "en": text})
+    extraction = base.model_copy(update={"goal": goal})
+    return question_facts.extract_task_contract(
+        extraction,
+        task_contract_id="tsc_stats_test",
+        investigation_id="inv_stats_test",
+        tenant_id="tenant_test",
+        user_id="user_test",
+        as_of="2026-01-01T00:00:00Z",
+    )
+
+
 def test_flow_stats_recipe_registered():
     recipes = builtin.recipes_for("flow_stats")
     assert [r.recipe_id for r in recipes] == ["flow_stats.ledger.v1"]
@@ -52,8 +67,11 @@ def test_flow_stats_recipe_registered():
     "how many vehicles are in this video",
     "count the cars and their stops",
 ])
-def test_stats_queries_route_to_flow_stats(query):
-    assert planning._is_stats_query(_intent(query)) is True
+def test_stats_queries_stay_path_free_and_recipe_is_available(query):
+    contract = _contract(query)
+    assert contract.goal.original_text == query
+    assert not ({"ops", "path", "tools", "executor", "route", "fixed_steps"} & set(contract.model_dump()))
+    assert builtin.recipes_for("flow_stats")
 
 
 @pytest.mark.parametrize("query", [
@@ -61,26 +79,24 @@ def test_stats_queries_route_to_flow_stats(query):
     "检索红色的车",
     "这段视频的画质怎么样",
 ])
-def test_non_stats_queries_do_not_route(query):
-    assert planning._is_stats_query(_intent(query)) is False
+def test_non_stats_queries_also_avoid_static_route(query):
+    contract = _contract(query)
+    assert contract.goal.original_text == query
+    assert not ({"ops", "path", "tools", "executor", "route", "fixed_steps"} & set(contract.model_dump()))
 
 
-def test_stats_query_gets_recipe_plan_not_capability_gap():
-    # 宪法 IX：显式统计请求 → flow_stats Recipe 计划，而不是空 Recipe + capability_gap
-    recipe_id, _version, steps = planning._recipe_for(
-        _intent("数一下有多少辆车停了多久"), _Decision("A3"))
-    assert recipe_id == "flow_stats.ledger.v1"
-    assert steps and steps[0]["use"] == "stats.submit"
+def test_stats_recipe_is_declarative_not_statically_selected():
+    recipe = builtin.recipes_for("flow_stats")[0]
+    assert recipe.recipe_id == "flow_stats.ledger.v1"
+    assert recipe.steps[0].use == "stats.submit"
 
 
-def test_explicit_pack_also_routes():
-    recipe_id, _, _ = planning._recipe_for(
-        _intent("分析这段视频", pack="flow_stats"), _Decision("A3"))
-    assert recipe_id == "flow_stats.ledger.v1"
+def test_explicit_pack_exposes_same_recipe_without_router():
+    recipe = builtin.recipes_for("flow_stats")[0]
+    assert recipe.pack_id == "flow_stats"
+    assert recipe.recipe_id == "flow_stats.ledger.v1"
 
 
-def test_non_stats_analyze_unaffected():
-    recipe_id, _, _ = planning._recipe_for(
-        _intent("看一下这段视频有没有事故"), _Decision("A3"), pack_id="traffic")
-    assert recipe_id in ("", "traffic.deep_anomaly.v1")
-    assert recipe_id != "flow_stats.ledger.v1"
+def test_non_stats_analyze_has_no_recipe_router():
+    contract = _contract("看一下这段视频有没有事故")
+    assert not ({"ops", "path", "tools", "executor", "route", "fixed_steps"} & set(contract.model_dump()))

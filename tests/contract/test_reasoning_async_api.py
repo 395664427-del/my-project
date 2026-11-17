@@ -182,8 +182,13 @@ def test_real_async_execution_persists_progress_snapshot_and_trace(client, tmp_p
     assert trace_response.status_code == 200, trace_response.text
     trace = trace_response.json()["trace"]
     if trace:
-        assert trace["schema_version"] == "reasoning.trace@2"
-        validate("reasoning-trace-v2.schema.json", trace)
+        if trace.get("schema_version") == "reasoning.trace@2":
+            validate("reasoning-trace-v2.schema.json", trace)
+        else:
+            assert trace["schema_version"] == "panoptes.trace@1"
+            assert trace["authority"] == "041_append_only"
+            assert trace["trace_id"].startswith("trc_")
+            assert trace["events"], "041 projection must contain the actual trace events"
     else:
         assert run["execution_status"] == "failed"
     snapshots = client.get(f"/api/agent/runs/{run_id}/snapshots", headers=H)
@@ -335,3 +340,39 @@ def test_annotated_frame_artifact_and_observation_frame_endpoint_and_release_dri
     register_user(client, "other-frame-viewer")
     assert client.get("/api/agent/observations/obs_geom_1/frame", headers=H).status_code == 404
     assert client.get(ann_art["content_url"], headers=H).status_code == 404
+
+
+def test_041_events_keep_json_snapshot_and_explicit_sse_accept_semantics(client, tmp_path, monkeypatch) -> None:  # noqa: F811
+    login_admin(client)
+    video = upload_seed_video(client, make_video(tmp_path / "accept.mp4"))
+    monkeypatch.setattr(execution, "execute", lambda *args, **kwargs: None)
+    accepted = start_run(client, video["id"], "deep-accept-041")
+    run_id = accepted["run"]["run_id"]
+
+    snapshot = client.get(
+        f"/api/agent/runs/{run_id}/events", headers={**H, "Accept": "*/*"},
+    )
+    assert snapshot.status_code == 200, snapshot.text
+    assert snapshot.headers["content-type"].startswith("application/json")
+    body = snapshot.json()
+    assert [item["type"] for item in body["items"]] == ["run_accepted", "plan_created"]
+    assert body["next_after_seq"] == 2
+    assert body["terminal"] is False
+
+    assert client.post(f"/api/agent/runs/{run_id}/cancel", headers=H, json={}).status_code == 202
+    assert client.post(f"/api/agent/runs/{run_id}/cancel", headers=H, json={}).status_code == 202
+    terminal = client.get(
+        f"/api/agent/runs/{run_id}/events", headers={**H, "Accept": "application/json"},
+    ).json()
+    assert terminal["terminal"] is True
+    assert terminal["items"][-1]["type"] == "run_cancelled"
+
+    with client.stream(
+        "GET", f"/api/agent/runs/{run_id}/events",
+        headers={**H, "Accept": "text/event-stream"},
+    ) as response:
+        assert response.status_code == 200, response.read()
+        assert response.headers["content-type"].startswith("text/event-stream")
+        streamed = "".join(response.iter_text())
+    assert '"type": "run_cancelled"' in streamed
+    assert '"event_id"' in streamed

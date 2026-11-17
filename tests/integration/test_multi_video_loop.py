@@ -132,8 +132,10 @@ def test_multi_video_runs_real_for_each_not_plan_pending(loop_client, tmp_path) 
     assert result["status"] in ("answered", "degraded")
     assert result["requires_confirmation"] is False
     assert result["plan"] is None
-    assert result["routing"]["executed"] == "a4_for_each"
-    assert result["routing"]["reason_code"] == "multi_video_for_each"
+    assert result["routing"]["executed"] == "investigation_session"
+    assert {item["source_id"] for item in result["session"]["session"]["source_refs"]} == {
+        first["id"], second["id"],
+    }
     answer = result["answer"]
     assert answer["level"] == "A4"
     assert answer["execution_consistency"] == "unified_video_loop"

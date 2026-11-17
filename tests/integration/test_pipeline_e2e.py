@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,7 +26,7 @@ from fixtures.stubs import StubLLMClient, synthetic_video  # noqa: E402
 
 from panoptes.config import RunConfig  # noqa: E402
 from panoptes.i18n import strings as i18n  # noqa: E402
-from panoptes.pipeline import orchestrator  # noqa: E402
+from panoptes.pipeline import orchestrator, p3_continuity  # noqa: E402
 
 
 def _cfg(tmp_path: Path, **kw) -> RunConfig:
@@ -38,6 +39,85 @@ def _cfg(tmp_path: Path, **kw) -> RunConfig:
     )
     base.update(kw)
     return RunConfig(**base)
+
+
+def _continuity_plan(monkeypatch, *, duration_s, start, end, pack_cap):
+    """捕获 P3 的实际窗口计划；桩掉窗口执行，不访问媒体或模型。"""
+    specs = []
+
+    def fake_run_window(_video_path, _profile, spec, *_args):
+        specs.append(spec)
+        parsed = SimpleNamespace(
+            biography="continuous observation",
+            dynamics="",
+            verdict="normal",
+            confidence=0.5,
+            artifact_suspected=False,
+            parse_failed=False,
+            entities=[],
+        )
+        window = SimpleNamespace(text="", prompt_version="v-track@1.1")
+        return SimpleNamespace(parsed=parsed, window=window)
+
+    monkeypatch.setattr(p3_continuity, "run_window", fake_run_window)
+    candidate = SimpleNamespace(
+        t_start=start, t_end=end, decision="escalate", dynamics=""
+    )
+    ledger = SimpleNamespace(calls=0, record_payload_downgrade=lambda **_: None)
+    result = p3_continuity.run(
+        video_path="unused.mp4",
+        profile=SimpleNamespace(duration_s=duration_s),
+        plan=None,
+        candidates=[candidate],
+        cfg=SimpleNamespace(drop_continuity=False, frame_width=640, concurrency=1),
+        pack=SimpleNamespace(thresholds={"continuity_max_frames": pack_cap}),
+        registry=None,
+        client=None,
+        cache=None,
+        ledger=ledger,
+    )
+    assert len(specs) == 1
+    return result, specs[0]
+
+
+@pytest.mark.parametrize(
+    (
+        "duration_s", "start", "end", "pack_cap", "expected_cap",
+        "expected_spec_fps", "expected_used_fps", "expected_downgrades",
+    ),
+    [
+        pytest.param(5.0, 0.0, 5.0, 90, 90, 12, 12.0, [], id="short-cap"),
+        pytest.param(
+            20.0, 0.0, 20.0, 90, 90, 4, 4.5, [(0.0, 20.0)],
+            id="short-fps-downgrade",
+        ),
+        pytest.param(
+            90.0, 5.0, 6.0, 90, 90, 5, 5.0, [(0.0, 18.0)],
+            id="long-unchanged",
+        ),
+        pytest.param(
+            5.0, 0.0, 5.0, 45, 45, 9, 9.0, [(0.0, 5.0)],
+            id="lower-pack-cap",
+        ),
+    ],
+)
+def test_p3_frame_cap_and_fps_planning(
+    monkeypatch, duration_s, start, end, pack_cap, expected_cap,
+    expected_spec_fps, expected_used_fps, expected_downgrades,
+):
+    result, spec = _continuity_plan(
+        monkeypatch,
+        duration_s=duration_s,
+        start=start,
+        end=end,
+        pack_cap=pack_cap,
+    )
+
+    assert spec.max_frames == expected_cap
+    assert spec.max_frames <= min(pack_cap, 90)
+    assert spec.fps == expected_spec_fps
+    assert result.cases[0].used_fps == pytest.approx(expected_used_fps)
+    assert result.downgrades == expected_downgrades
 
 
 @pytest.mark.integration

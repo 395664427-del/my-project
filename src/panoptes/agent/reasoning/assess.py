@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from .models import CoverageReport, EvidenceSlot, localized
 from .question import QuestionPlan
@@ -44,6 +45,7 @@ def assess(plan: QuestionPlan, slots: list[EvidenceSlot],
            event_boundaries: int = 0, time_points: list[float] | None = None,
            occlusions: int = 0, identity_ambiguous: bool = False,
            chain_nodes: int = 0, mechanism_observed: bool = False,
+            mechanism_evidence: dict[str, Any] | None = None,
            seconds_precision: bool = False,
            fully_watched: bool = False) -> AssessResult:
     """按题型判断证据是否足够；返回结构化理由，供控制器决定再看/终止。"""
@@ -110,14 +112,22 @@ def assess(plan: QuestionPlan, slots: list[EvidenceSlot],
                     "count range can be reported, not a unique number."),
                 blocking=["attribute"])
     elif kind == "T5":
-        if chain_nodes < 3 or not mechanism_observed:
+        bound = (
+            isinstance(mechanism_evidence, dict)
+            and all(mechanism_evidence.get(key) for key in (
+                "subject_id", "object_id", "predicate", "evidence_ids",
+            ))
+            and mechanism_evidence.get("subject_before_object") is True
+            and mechanism_evidence.get("alternative_search_evaluated") is True
+        )
+        if chain_nodes < 3 or not mechanism_observed or not bound:
             return AssessResult(
                 sufficient=False, reason="chain_incomplete", filled=len(filled),
                 total=total,
                 note=localized(
-                    "事件链不足三个节点，或缺少机制证据（测量或两条独立观察）。",
-                    "The chain has fewer than three nodes, or lacks mechanism evidence "
-                    "(a measurement or two independent observations)."),
+                    "事件链不足三个节点，或缺少主体/客体/关系/时序/机制证据及替代解释评估。",
+                    "The chain has fewer than three nodes or lacks subject/object/predicate/"
+                    "time bindings, mechanism evidence and an alternative-explanation review."),
                 blocking=["relation"])
     elif kind == "T6":
         # 否定/排除类结论必须建立在“整段都细看过”的基础上；仅索引不算。

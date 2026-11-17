@@ -1,0 +1,51 @@
+{
+  "name": "temporal_relation_pilot",
+  "version": "0.1.0",
+  "title": {
+    "zh": "非交通时序关系试点（draft／能力缺口）",
+    "en": "Non-traffic temporal-relation pilot (draft / capability gap)"
+  },
+  "when_to_use": {
+    "zh": [
+      "非交通时序关系声明式试点",
+      "工厂对象交接证据矩阵",
+      "draft capability gap"
+    ],
+    "en": [
+      "declarative non-traffic temporal-relation pilot",
+      "factory object handover evidence matrix",
+      "草稿 能力缺口"
+    ]
+  },
+  "tools": [
+    "scan",
+    "focus",
+    "track",
+    "measure"
+  ],
+  "steps": [
+    {
+      "id": "declarative-evidence-matrix",
+      "zh": "仅声明前态、过程、后态、反证与结果分面；实际工具及顺序由统一 ReAct 决定，真实交互测量缺失时返回 capability_gap。",
+      "en": "Declare before/process/after/counter-evidence and outcome facets only; the unified ReAct chooses actual tools and order, while missing real interaction measurement returns capability_gap.",
+      "tool": "",
+      "acceptance_zh": "不把声明式 Pack 当成新算法，不把对象出现或静态接触当成持续动作或结果。",
+      "acceptance_en": "Never treat the declarative Pack as a new algorithm, or presence/static contact as a continuous action or outcome."
+    }
+  ],
+  "deliverables": [
+    "draft evidence matrix",
+    "structured capability_gap"
+  ],
+  "eval_ref": "specs/043-unified-investigation-session/eval/domain-pilot/evaluation.json",
+  "maturity": "draft",
+  "production_enabled": false,
+  "knowledge_pack_ref": "skills/temporal_relation_pilot/pack.json",
+  "provider_manifest_ref": "skills/temporal_relation_pilot/provider.json",
+  "capability_gap": {
+    "capability_id": "video.interaction.measure",
+    "code": "capability_gap",
+    "zh": "真实对象对交互测量 Provider 未部署；声明包只能组合现有工具。",
+    "en": "The real object-pair interaction-measurement Provider is not deployed; the declarative Pack can only compose existing tools."
+  }
+}

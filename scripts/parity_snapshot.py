@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""改造前/后的"用户可见产物"快照与对比（033 T122 / FR-109 / SC-013）。
+"""改造前/后的"用户可见产物"快照与对比（033 T122 / FR-109 / SC-013；043 T005 / SC-021）。
 
 **它拍两张照片**：
 
@@ -8,16 +8,19 @@
 2. `qa`：21 道调查题（`eval/investigation/questions.jsonl`）。跑一次离线勘查，
    记录结论状态、覆盖声明、缺口数量与引用数量。
 
-**`--check` 只比确定性字段**：level / reason_code / requires_confirmation / 计划步骤名 /
-结论状态与数量 / 覆盖秒数（0.1s 取整）/ 缺口与引用数量。**不比**模型措辞、时间戳、
-耗时与 token 成本——模型本身有随机性，把它们当"零差异"判据只会制造噪音。
+**`--check` 保留旧 `parity/1` 输入/输出，同时支持 043 的 `parity/2` 九维硬比较**：
+用户结构字段、实际执行工具事件、证据引用与内容支持、真实覆盖、源帧时基、边界/
+动作/结果、交付校验、专用结构产物及模型/本地成本。planned 不算 executed，未知用量
+保持 null（不等于 0），历史快照不能认证当前工作树。墙钟与自由措辞仍只作观察项。
 
 真实模型模式的副作用隔离：`--db-copy` 会把平台库复制到 `var/parity/` 再跑，
-不写你的生产库；媒体仍从原 `var/` 读取。
+不写你的生产库；媒体仍从原 `var/` 读取。纯离线比较两个已有快照时使用
+`--check --baseline OLD.json --current NEW.json`，不会初始化平台、密钥、模型或媒体。
 
 用法：
     python scripts/parity_snapshot.py --snapshot --out specs/033-.../parity/baseline-2026-11-11.json
     python scripts/parity_snapshot.py --check
+    python scripts/parity_snapshot.py --check --baseline old.json --current new.json
     python scripts/parity_snapshot.py --snapshot --offline --only qa --limit 2
 """
 
@@ -46,6 +49,34 @@ DEFAULT_BASELINE = (ROOT / "specs/033-agent-capability-system/parity/"
 
 #: 覆盖分区（六分区，规范名见 `specs/_registry`）。
 COVERAGE_LANES = ("inspected", "measured", "sampled", "indexed", "unknown", "failed")
+
+#: 043 T005 / SC-021。顺序与 contracts/parity-baseline.json 保持一致；值可以是
+#: 任意 JSON 结构，但维度本身不得缺失或改名。比较器只消费已采集事实，不运行媒体/模型。
+HARD_COMPARISON_DIMENSIONS = (
+    "user_result_structured_fields",
+    "actual_executed_tool_events",
+    "evidence_references_and_content_support",
+    "actual_frame_points_max_gap_roi_modality_semantic_status_measurement_validity",
+    "source_frame_pts_timebase_seek_error_and_decoded_model_input_semantic_counts",
+    "boundary_refinement_action_lifecycle_outcome_and_resolution_confidence",
+    "delivery_existence_type_sha256_and_validation",
+    "specialized_structured_artifacts",
+    "model_calls_input_output_tokens_cpu_decode_storage_with_unknown_null",
+)
+
+#: 新快照可以直接使用九维全名，也可以使用这些采集侧别名。别名只负责定位，
+#: 输出的 diff 始终报告规范全名，避免不同采集器把同一维度拆成多份账本。
+DIMENSION_ALIASES = {
+    HARD_COMPARISON_DIMENSIONS[0]: ("user_result", "structured_user_result", "user_result_fields"),
+    HARD_COMPARISON_DIMENSIONS[1]: ("actual_tool_events", "executed_tool_events", "tool_events"),
+    HARD_COMPARISON_DIMENSIONS[2]: ("evidence", "evidence_support"),
+    HARD_COMPARISON_DIMENSIONS[3]: ("coverage", "coverage_observations", "actual_coverage"),
+    HARD_COMPARISON_DIMENSIONS[4]: ("source_frames", "source_timing", "frame_timing"),
+    HARD_COMPARISON_DIMENSIONS[5]: ("temporal_segmentation", "segmentation", "boundaries"),
+    HARD_COMPARISON_DIMENSIONS[6]: ("delivery", "deliveries", "delivery_state"),
+    HARD_COMPARISON_DIMENSIONS[7]: ("specialized_artifacts",),
+    HARD_COMPARISON_DIMENSIONS[8]: ("cost", "costs", "usage", "budget_ledger"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -266,10 +297,31 @@ def snapshot_qa(case: dict[str, Any], *, settings: Any, resolved: Any,
 # 对比
 # ---------------------------------------------------------------------------
 
-IGNORED = ("elapsed_s", "traceback", "task_id_prefix", "model_calls", "created_at")
+# 运行标识、采集时间与墙钟不是用户结果。其它用量（包括 model_calls）不再忽略。
+IGNORED = (
+    "elapsed_s", "traceback", "task_id_prefix", "created_at", "occurred_at",
+    "recorded_at", "started_at", "finished_at",
+)
+OBSERVATIONAL_KEYS = frozenset({
+    "wall_s", "wall_clock", "wall_clock_s", "latency_s", "notes_zh", "notes_en",
+    "free_form", "free_form_text", "free_form_model_wording", "model_wording",
+    "answer_text", "answer_text_zh", "answer_text_en", "narrative", "narrative_zh",
+    "narrative_en", "statement", "statement_zh", "statement_en",
+    "non_deterministic_cost_variation",
+})
+COST_PATH_PARTS = (
+    "model_calls", "input_tokens", "output_tokens", "cpu_s", "decode_s",
+    "decoded_frames", "storage_bytes", "storage", "cost", "usage",
+)
+_MISSING = object()
 
 
 def _diff(expected: Any, actual: Any, path: str = "") -> list[str]:
+    """递归比较两个 JSON 值；缺键与显式 null 不同，null 与 0 也不同。
+
+    旧实现只遍历 baseline 键，current 新增的证据/成本事实会被静默丢弃。这里双向
+    检查键集合；旧调用方仍得到同样的文本差异格式。
+    """
     if isinstance(expected, dict) and isinstance(actual, dict):
         out: list[str] = []
         for key in expected:
@@ -279,36 +331,199 @@ def _diff(expected: Any, actual: Any, path: str = "") -> list[str]:
                 out.append(f"{path}.{key}: missing in current")
                 continue
             out.extend(_diff(expected[key], actual[key], f"{path}.{key}"))
+        for key in actual:
+            if key not in expected and key not in IGNORED:
+                out.append(f"{path}.{key}: missing in baseline")
         return out
     if isinstance(expected, list) and isinstance(actual, list):
         if len(expected) != len(actual):
             return [f"{path}: length {len(expected)} -> {len(actual)}"]
         out = []
-        for index, (left, right) in enumerate(zip(expected, actual)):
+        for index, (left, right) in enumerate(zip(expected, actual, strict=True)):
             out.extend(_diff(left, right, f"{path}[{index}]"))
         return out
-    if expected != actual:
+    # bool 是 int 的子类；True == 1 不应让结构化状态或计数蒙混通过。
+    same_numeric_type = (
+        isinstance(expected, (int, float)) and not isinstance(expected, bool)
+        and isinstance(actual, (int, float)) and not isinstance(actual, bool)
+    )
+    if expected != actual or (type(expected) is not type(actual) and not same_numeric_type):
         return [f"{path}: {expected!r} -> {actual!r}"]
     return []
 
 
+def _leaf(path: str) -> str:
+    return path.rsplit(".", 1)[-1].split("[", 1)[0]
+
+
+def _is_observational_path(path: str) -> bool:
+    # diff 文本在路径后附 ": old -> new"；分类时只能取路径部分。
+    lowered = path.split(": ", 1)[0].lower()
+    return (
+        _leaf(lowered) in OBSERVATIONAL_KEYS
+        or ".observational." in lowered
+        or ".observational_dimensions." in lowered
+    )
+
+
 def _is_structural(row_diffs: list[str]) -> list[str]:
-    """QA 行里哪些差异属于"结构坏了"而不是"模型这次走得不一样"。
-
-    结构差异（硬门）：行缺失/新增（用例集合变了）。
-    其余（出现 `error`、覆盖秒数、结论条数、证据条数、局限条数、模型措辞）都是漂移：
-    真实模型 + 模型 planner 每次动作不同，**不能**当回归判据（T122/T123 实测 15 条）。
-    """
-    structural: list[str] = []
-    for line in row_diffs:
-        if ": missing in current" in line or "new case not in baseline" in line:
-            structural.append(line)
-    return structural
+    """兼容旧私有辅助函数：QA 的确定性证据/覆盖差异现在全部是硬差异。"""
+    return [line for line in row_diffs if not _is_observational_path(line)]
 
 
-def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+def _legacy_dimension(path: str) -> str:
+    lowered = path.lower()
+    if any(part in lowered for part in COST_PATH_PARTS):
+        return HARD_COMPARISON_DIMENSIONS[8]
+    if ".coverage" in lowered or ".gaps" in lowered or ".gap_seconds" in lowered:
+        return HARD_COMPARISON_DIMENSIONS[3]
+    if ".claims" in lowered or ".evidence" in lowered:
+        return HARD_COMPARISON_DIMENSIONS[2]
+    return HARD_COMPARISON_DIMENSIONS[0]
+
+
+def _dimension_container(case: dict[str, Any]) -> dict[str, Any]:
+    for key in ("hard", "dimensions", "hard_comparison"):
+        value = case.get(key)
+        if isinstance(value, dict):
+            return value
+    return case
+
+
+def _dimension_value(case: dict[str, Any], dimension: str) -> Any:
+    container = _dimension_container(case)
+    for key in (dimension, *DIMENSION_ALIASES[dimension]):
+        if key in container:
+            return container[key]
+    return _MISSING
+
+
+def _looks_like_hard_snapshot(snapshot: dict[str, Any]) -> bool:
+    if snapshot.get("schema_version") == "parity/2" or isinstance(snapshot.get("cases"), list):
+        return True
+    if any(key in snapshot for key in ("hard", "dimensions", "hard_comparison")):
+        return True
+    container = _dimension_container(snapshot)
+    return any(
+        key in container
+        for dimension in HARD_COMPARISON_DIMENSIONS
+        for key in (dimension, *DIMENSION_ALIASES[dimension])
+    )
+
+
+def _executed_events_only(events: list[Any]) -> list[Any]:
+    actual: list[Any] = []
+    for event in events:
+        if not isinstance(event, dict):
+            actual.append(event)
+            continue
+        event_type = str(event.get("event_type") or event.get("type") or "").lower()
+        status = str(event.get("status") or "").lower()
+        phase = str(event.get("phase") or "").lower()
+        if event_type in {"planned", "rejected", "observed", "revised"}:
+            continue
+        if status in {"planned", "proposed", "rejected"} or phase == "planned":
+            continue
+        if event.get("executed") is False:
+            continue
+        # 无 event_type 的旧 actual_tool_events 项本来就是实际事件，保留兼容。
+        actual.append(event)
+    return actual
+
+
+def _actual_tool_events(value: Any) -> Any:
+    """投影实际执行事实；planned/rejected/observed 不冒充 executed。"""
+    if isinstance(value, list):
+        return _executed_events_only(value)
+    if not isinstance(value, dict):
+        return value
+    projected = {
+        key: item for key, item in value.items()
+        if key not in {"planned", "plans", "planned_events", "plan_steps"}
+    }
+    for key in ("events", "executed", "actual_events", "finished"):
+        if isinstance(projected.get(key), list):
+            projected[key] = _executed_events_only(projected[key])
+    return projected
+
+
+def _case_rows(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    rows = snapshot.get("cases")
+    if not isinstance(rows, list):
+        return {str(snapshot.get("case_id") or "snapshot"): snapshot}
+    result: dict[str, dict[str, Any]] = {}
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            row = {"value": row}
+        key = str(row.get("case_id") or row.get("tag") or row.get("id") or f"case_{index}")
+        result[key] = row
+    return result
+
+
+def _compare_hard_snapshots(
+    baseline: dict[str, Any], current: dict[str, Any],
+) -> tuple[list[str], list[str], dict[str, list[str]]]:
     hard: list[str] = []
     observational: list[str] = []
+    by_dimension = {dimension: [] for dimension in HARD_COMPARISON_DIMENSIONS}
+    expected_rows = _case_rows(baseline)
+    actual_rows = _case_rows(current)
+    require_complete = (
+        baseline.get("schema_version") == "parity/2"
+        or current.get("schema_version") == "parity/2"
+    )
+    for case_id, expected_case in expected_rows.items():
+        if case_id not in actual_rows:
+            line = f"cases.{case_id}: missing in current"
+            hard.append(line)
+            by_dimension[HARD_COMPARISON_DIMENSIONS[0]].append(line)
+            continue
+        actual_case = actual_rows[case_id]
+        for dimension in HARD_COMPARISON_DIMENSIONS:
+            expected = _dimension_value(expected_case, dimension)
+            actual = _dimension_value(actual_case, dimension)
+            path = f"cases.{case_id}.{dimension}"
+            if expected is _MISSING and actual is _MISSING:
+                if require_complete:
+                    line = f"{path}: missing in both snapshots"
+                    hard.append(line)
+                    by_dimension[dimension].append(line)
+                continue
+            if expected is _MISSING:
+                lines = [f"{path}: missing in baseline"]
+            elif actual is _MISSING:
+                lines = [f"{path}: missing in current"]
+            else:
+                if dimension == HARD_COMPARISON_DIMENSIONS[1]:
+                    expected = _actual_tool_events(expected)
+                    actual = _actual_tool_events(actual)
+                lines = _diff(expected, actual, path)
+            for line in lines:
+                if _is_observational_path(line):
+                    observational.append(line)
+                else:
+                    hard.append(line)
+                    by_dimension[dimension].append(line)
+    for case_id in actual_rows:
+        if case_id not in expected_rows:
+            observational.append(f"cases.{case_id}: new case (not in baseline)")
+    return hard, observational, by_dimension
+
+
+def _compare_legacy_snapshots(
+    baseline: dict[str, Any], current: dict[str, Any],
+) -> tuple[list[str], list[str], dict[str, list[str]]]:
+    hard: list[str] = []
+    observational: list[str] = []
+    by_dimension = {dimension: [] for dimension in HARD_COMPARISON_DIMENSIONS}
+
+    def project_actual_tools(row: dict[str, Any]) -> dict[str, Any]:
+        projected = dict(row)
+        for key in (HARD_COMPARISON_DIMENSIONS[1], *DIMENSION_ALIASES[HARD_COMPARISON_DIMENSIONS[1]]):
+            if key in projected:
+                projected[key] = _actual_tool_events(projected[key])
+        return projected
+
     for section in ("conversations", "qa"):
         expected_rows = baseline.get(section) or []
         actual_rows = current.get(section) or []
@@ -318,27 +533,132 @@ def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]
         actual_by_id = {row.get("tag") or row.get("id"): row for row in actual_rows}
         for key, row in expected_by_id.items():
             if key not in actual_by_id:
-                hard.append(f"{section}.{key}: missing in current")
+                line = f"{section}.{key}: missing in current"
+                hard.append(line)
+                by_dimension[HARD_COMPARISON_DIMENSIONS[0]].append(line)
                 continue
-            row_diffs = _diff(row, actual_by_id[key], f"{section}.{key}")
-            if not row_diffs:
-                continue
-            if section == "conversations":
-                hard.extend(row_diffs)  # 路由/计划是硬契约
-            else:
-                structural = _is_structural(row_diffs)
-                hard.extend(structural)
-                observational.extend(line for line in row_diffs if line not in structural)
+            row_diffs = _diff(
+                project_actual_tools(row), project_actual_tools(actual_by_id[key]),
+                f"{section}.{key}")
+            for line in row_diffs:
+                if _is_observational_path(line):
+                    observational.append(line)
+                else:
+                    hard.append(line)
+                    by_dimension[_legacy_dimension(line)].append(line)
         for key in actual_by_id:
             if key not in expected_by_id:
-                # 新增用例不是回归：如实登记为新增，不污染硬门。
+                # 保留旧语义：新增用例登记为观察项，不抹掉已有用例的硬回归。
                 observational.append(f"{section}.{key}: new case (not in baseline)")
+    return hard, observational, by_dimension
+
+
+def _capture_fact(snapshot: dict[str, Any], names: tuple[str, ...]) -> Any:
+    containers = [snapshot]
+    for key in ("capture", "current_capture", "provenance"):
+        value = snapshot.get(key)
+        if isinstance(value, dict):
+            containers.append(value)
+    for container in containers:
+        for name in names:
+            if name in container:
+                return container[name]
+    return _MISSING
+
+
+def _provenance_diffs(
+    baseline: dict[str, Any], current: dict[str, Any], *, strict: bool,
+) -> list[str]:
+    """内容相似不等于当前 REAL_RUN 可认证；历史与指纹是独立硬门。"""
+    diffs: list[str] = []
+    baseline_fact = _capture_fact(baseline, ("evidence_class",))
+    current_fact = _capture_fact(current, ("evidence_class",))
+    baseline_class = "" if baseline_fact in (_MISSING, None) else str(baseline_fact).lower()
+    current_class = "" if current_fact in (_MISSING, None) else str(current_fact).lower()
+    if strict and not baseline_class:
+        diffs.append("provenance.baseline.evidence_class: missing REAL_RUN classification")
+    if strict and not current_class:
+        diffs.append("provenance.current.evidence_class: missing REAL_RUN classification")
+    if strict and baseline_class and "real_run" not in baseline_class:
+        diffs.append("provenance.baseline.evidence_class: not a REAL_RUN snapshot")
+    if strict and current_class and "real_run" not in current_class:
+        diffs.append("provenance.current.evidence_class: not a REAL_RUN snapshot")
+    if strict and ("historical" in baseline_class or "non_current" in baseline_class):
+        diffs.append("provenance.baseline: historical snapshot cannot certify current parity")
+    if "historical" in current_class or "non_current" in current_class:
+        diffs.append("provenance.current: historical snapshot cannot be promoted to current")
+    matched = _capture_fact(current, ("current_fingerprint_matched_real_run_available",))
+    if matched is False:
+        diffs.append("provenance.current: no current-fingerprint REAL_RUN available")
+    for label, names in (
+        ("fingerprint", ("fingerprint", "current_fingerprint", "run_fingerprint", "code_fingerprint")),
+        ("source_media_sha256", ("source_media_sha256", "media_sha256")),
+    ):
+        expected = _capture_fact(baseline, names)
+        actual = _capture_fact(current, names)
+        if expected is _MISSING and actual is _MISSING:
+            if strict:
+                diffs.append(f"provenance.{label}: missing in both snapshots")
+            continue
+        if expected is _MISSING:
+            diffs.append(f"provenance.{label}: missing in baseline")
+        elif actual is _MISSING:
+            diffs.append(f"provenance.{label}: missing in current")
+        elif expected != actual:
+            diffs.append(f"provenance.{label}: {expected!r} -> {actual!r}")
+    return diffs
+
+
+def _result(
+    hard: list[str], observational: list[str], by_dimension: dict[str, list[str]],
+    provenance: list[str],
+) -> dict[str, Any]:
     all_diffs = hard + observational
-    return {"zero_diff": not hard, "diff_count": len(all_diffs),
-            "hard_count": len(hard), "hard_diffs": hard[:200],
-            "observational_count": len(observational),
-            "observational_diffs": observational[:200],
-            "diffs": all_diffs[:200]}
+    return {
+        "zero_diff": not hard,
+        "diff_count": len(all_diffs),
+        "hard_count": len(hard),
+        "hard_diffs": hard[:200],
+        "observational_count": len(observational),
+        "observational_diffs": observational[:200],
+        "diffs": all_diffs[:200],
+        "hard_dimensions": {
+            dimension: {
+                "zero_diff": not by_dimension[dimension],
+                "diff_count": len(by_dimension[dimension]),
+                "diffs": by_dimension[dimension][:200],
+            }
+            for dimension in HARD_COMPARISON_DIMENSIONS
+        },
+        "provenance_diffs": provenance[:200],
+    }
+
+
+def _compare_impl(
+    baseline: dict[str, Any], current: dict[str, Any], *, strict_current: bool,
+) -> dict[str, Any]:
+    if _looks_like_hard_snapshot(baseline) or _looks_like_hard_snapshot(current):
+        hard, observational, by_dimension = _compare_hard_snapshots(baseline, current)
+    else:
+        hard, observational, by_dimension = _compare_legacy_snapshots(baseline, current)
+    provenance = _provenance_diffs(baseline, current, strict=strict_current)
+    hard.extend(provenance)
+    return _result(hard, observational, by_dimension, provenance)
+
+
+def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """比较旧 parity/1 或新 parity/2；显式历史 current 永远不能通过。"""
+    return _compare_impl(baseline, current, strict_current=False)
+
+
+def compare_current(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """当前 REAL_RUN 认证门：要求同媒体、同指纹，且 baseline/current 均非历史冒充。"""
+    has_current_metadata = any(
+        key in baseline or key in current
+        for key in ("capture", "current_capture", "provenance", "evidence_class", "fingerprint")
+    )
+    strict = has_current_metadata or _looks_like_hard_snapshot(current)
+    return _compare_impl(baseline, current, strict_current=strict)
 
 
 # ---------------------------------------------------------------------------
@@ -346,11 +666,33 @@ def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
+def _write_check_result(
+    baseline: dict[str, Any], current: dict[str, Any], *, baseline_path: Path,
+    out_arg: str, mode: str,
+) -> int:
+    result = compare_current(baseline, current)
+    result.update({"schema_version": "parity-check/1", "baseline": str(baseline_path),
+                   "mode": mode, "current": current})
+    out = Path(out_arg or str(baseline_path).replace(".json", "-check.json"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"zero_diff={result['zero_diff']} hard={result['hard_count']} "
+          f"observational={result['observational_count']} -> {out}")
+    for line in result["hard_diffs"][:20]:
+        print("  HARD", line)
+    for line in result["observational_diffs"][:5]:
+        print("  drift", line)
+    return 0 if result["zero_diff"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="033 T122 parity 快照 / 对比")
+    parser = argparse.ArgumentParser(description="033 T122 / 043 T005 parity 快照 / 对比")
     parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
+    parser.add_argument("--current", default="",
+                        help="纯离线比较 current JSON，不初始化平台/密钥/模型/媒体 / "
+                             "compare JSON offline without platform, secrets, models or media")
     parser.add_argument("--out", default="")
     parser.add_argument("--only", choices=("all", "conversations", "qa"), default="all")
     parser.add_argument("--limit", type=int, default=0)
@@ -363,6 +705,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db-copy", default="",
                         help="平台库副本路径；默认 var/parity/parity.db（不写生产库）")
     args = parser.parse_args(argv)
+
+    if args.current:
+        if not args.check or args.snapshot:
+            parser.error("--current 只与 --check 连用且不能与 --snapshot 同用 / "
+                         "requires --check and is incompatible with --snapshot")
+        baseline_path = Path(args.baseline)
+        current_path = Path(args.current)
+        for label, path in (("baseline", baseline_path), ("current", current_path)):
+            if not path.is_file():
+                print(f"{label} 缺失 / missing: {path}", file=sys.stderr)
+                return 2
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        current = json.loads(current_path.read_text(encoding="utf-8"))
+        if args.only != "all":
+            baseline = {key: value for key, value in baseline.items() if key == args.only}
+            current = {key: value for key, value in current.items() if key == args.only}
+        return _write_check_result(
+            baseline, current, baseline_path=baseline_path, out_arg=args.out, mode="offline_files")
 
     from panoptes.platform.config import PlatformSettings
     from panoptes.platform.db import Database
@@ -387,11 +747,11 @@ def main(argv: list[str] | None = None) -> int:
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "mode": "offline" if args.offline else "real",
         "model": str(getattr(resolved, "fast_model", "") or "") if resolved else "",
-        "notes_zh": ("只比确定性字段：路由/是否确认/计划步骤名/结论状态与数量/覆盖秒数/"
-                     "缺口与引用数量；不比模型措辞、时间、耗时与 token。"),
-        "notes_en": ("compares deterministic fields only: routing, confirmation, plan step "
-                     "names, claim states/counts, coverage seconds, gaps and citations; "
-                     "model wording, timestamps, latency and tokens are excluded."),
+        "notes_zh": ("硬比较用户结构、实际工具事件、证据内容、真实覆盖、源帧时基、边界/"
+                     "动作结果、交付、专用结构产物与模型/本地成本；墙钟与自由措辞仅观察。"),
+        "notes_en": ("hard-compares user structure, executed tools, evidence support, actual "
+                     "coverage, source timing, boundaries/actions/outcomes, delivery, specialized "
+                     "artifacts and model/local cost; wall clock and free wording are observational."),
         "conversations": [],
         "qa": [],
     }
@@ -440,18 +800,9 @@ def main(argv: list[str] | None = None) -> int:
             for case in load_qa(limit or 21):
                 current["qa"].append(snapshot_qa(case, settings=settings, resolved=resolved,
                                               case_timeout=args.case_timeout))
-        result = compare(baseline, current)
-        result.update({"schema_version": "parity-check/1", "baseline": str(baseline_path),
-                       "mode": payload["mode"], "current": current})
-        out = Path(args.out or str(baseline_path).replace(".json", "-check.json"))
-        out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"zero_diff={result['zero_diff']} hard={result['hard_count']} "
-              f"observational={result['observational_count']} -> {out}")
-        for line in result["hard_diffs"][:20]:
-            print("  HARD", line)
-        for line in result["observational_diffs"][:5]:
-            print("  drift", line)
-        return 0 if result["zero_diff"] else 1
+        return _write_check_result(
+            baseline, current, baseline_path=baseline_path, out_arg=args.out,
+            mode=payload["mode"])
 
     parser.print_help()
     return 2

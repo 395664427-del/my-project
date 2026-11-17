@@ -75,14 +75,25 @@ def test_t6_needs_full_coverage_to_refute() -> None:
     assert ok.sufficient is True
 
 
-def test_chain_requires_three_nodes_and_mechanism() -> None:
+def test_chain_requires_three_nodes_and_bound_mechanism_evidence() -> None:
     plan = build_question_plan("为什么会追尾？")
     slots = [_slot("event"), _slot("event"), _slot("relation")]
     result = assess.assess(plan, slots, _coverage(), chain_nodes=2,
                            mechanism_observed=True)
     assert result.reason == "chain_incomplete"
+    binding = {
+        "subject_id": "entity_lead",
+        "object_id": "entity_follower",
+        "predicate": "deceleration_reduces_gap",
+        "evidence_ids": ["mea_gap"],
+        "subject_before_object": True,
+        "alternative_search_evaluated": True,
+    }
+    without_binding = assess.assess(plan, slots, _coverage(), chain_nodes=3,
+                                    mechanism_observed=True)
+    assert without_binding.reason == "chain_incomplete"
     ok = assess.assess(plan, slots, _coverage(), chain_nodes=3,
-                       mechanism_observed=True)
+                       mechanism_observed=True, mechanism_evidence=binding)
     assert ok.sufficient is True
 
 

@@ -1,0 +1,1313 @@
+{
+  "schema_version": "session-architecture-baseline@1",
+  "feature": "043-unified-investigation-session",
+  "tasks": [
+    "T002",
+    "T008"
+  ],
+  "captured_at": "2026-11-17T01:18:03+00:00",
+  "git": {
+    "commit": "bf3a179124c345a3c0ce52a37511c83660f4076e",
+    "dirty": true,
+    "basis": "working tree, not HEAD blobs"
+  },
+  "policy": {
+    "default_mode": "legacy-no-growth+reviewed-fingerprints",
+    "session_only_mode": "session-only-zero",
+    "default_requires": [
+      "no new finding identity and no per-rule count growth",
+      "no unreviewed docstring-stripped AST symbol fingerprint change"
+    ],
+    "session_only_requires": "zero findings for every forbidden rule",
+    "baseline_mutation": "forbidden by the checker; any reviewed change requires an explicit JSON edit and review evidence",
+    "raw_source_sha256": "forensic capture only, deliberately not compared by --check so docstring-only edits do not fail",
+    "legacy_findings_are_not_approval": true,
+    "current_session_only_expected": "FAIL until migration/cutover removes all registered legacy findings"
+  },
+  "fingerprint_algorithm": "python-ast-docstrings-stripped-sha256-full-symbol-v1",
+  "source_scope": [
+    "src/panoptes/agent/core.py",
+    "src/panoptes/agent/agent_runtime.py",
+    "src/panoptes/agent/scene_guard.py",
+    "src/panoptes/agent/planning.py",
+    "src/panoptes/agent/plan_tools.py",
+    "src/panoptes/agent/loop/dispatch.py",
+    "src/panoptes/agent/loop/service.py",
+    "src/panoptes/agent/loop/planner.py",
+    "src/panoptes/agent/loop/runtime.py",
+    "src/panoptes/agent/loop/state.py",
+    "src/panoptes/agent/loop/store.py",
+    "src/panoptes/agent/loop/cost.py",
+    "src/panoptes/agent/harness/runtime.py",
+    "src/panoptes/agent/harness/runlog.py",
+    "src/panoptes/agent/harness/budget.py",
+    "src/panoptes/agent/run_record.py",
+    "src/panoptes/agent/run_events.py",
+    "src/panoptes/agent/reasoning/controller.py",
+    "src/panoptes/agent/reasoning/budget.py",
+    "src/panoptes/agent/reasoning/costs.py",
+    "src/panoptes/agent/reasoning/link.py",
+    "src/panoptes/models/budget.py",
+    "src/panoptes/agent/jobs/runner.py",
+    "src/panoptes/platform/agent_api.py"
+  ],
+  "discovery_roots": [
+    "src/panoptes/agent/session",
+    "src/panoptes/agent/loop",
+    "src/panoptes/agent/reasoning",
+    "src/panoptes/agent/harness",
+    "src/panoptes/evidence"
+  ],
+  "discovery_files": [
+    "src/panoptes/agent/core.py",
+    "src/panoptes/agent/agent_runtime.py",
+    "src/panoptes/agent/scene_guard.py",
+    "src/panoptes/agent/planning.py",
+    "src/panoptes/agent/plan_tools.py",
+    "src/panoptes/agent/run_record.py",
+    "src/panoptes/agent/run_events.py",
+    "src/panoptes/agent/jobs/runner.py",
+    "src/panoptes/models/budget.py",
+    "src/panoptes/platform/agent_api.py"
+  ],
+  "fingerprint_symbols": {
+    "src/panoptes/agent/core.py": [
+      "handle_turn",
+      "_deep_reasoning",
+      "_finish_run",
+      "_run_multi_video_loop",
+      "_observe_reply_route",
+      "_a2_answer_from_react",
+      "_vision_observations",
+      "_reuse_evidence_unit",
+      "_remember_evidence_unit"
+    ],
+    "src/panoptes/agent/agent_runtime.py": [
+      "PanoptesAgentRuntime.run",
+      "_evidence_plan_hint",
+      "_plan_block",
+      "_system_prompt",
+      "_make_tools",
+      "_note_tool_coverage",
+      "answer_with_fallback"
+    ],
+    "src/panoptes/agent/scene_guard.py": [
+      "generic_fallback",
+      "probe",
+      "fit",
+      "_save"
+    ],
+    "src/panoptes/agent/planning.py": [
+      "plan_for",
+      "_recipe_for",
+      "_generic_steps",
+      "persist_plan",
+      "issue_confirmation",
+      "confirm_plan",
+      "replan",
+      "save_replan"
+    ],
+    "src/panoptes/agent/plan_tools.py": [
+      "heuristic_plan",
+      "parse_plan",
+      "build_prompt",
+      "_SYSTEM"
+    ],
+    "src/panoptes/agent/loop/dispatch.py": [
+      "dispatch",
+      "_tool",
+      "_observe_ops",
+      "_selector_ops",
+      "RunPlan.shape",
+      "RunPlan.ops",
+      "_SHAPE_COST",
+      "_SELECTOR_OPS",
+      "OPS",
+      "SPEND_OPS"
+    ],
+    "src/panoptes/agent/loop/service.py": [
+      "run_once",
+      "build_planner",
+      "_drive",
+      "_should_stop",
+      "_finish",
+      "_drain_usage",
+      "_record_synthesis",
+      "_catalog_fallback_plan",
+      "_synthesize"
+    ],
+    "src/panoptes/agent/loop/planner.py": [
+      "Planner",
+      "Planner.make_plan",
+      "Planner.next_action",
+      "Planner.revise",
+      "Planner._record"
+    ],
+    "src/panoptes/agent/loop/runtime.py": [
+      "should_use_agent_loop",
+      "note_coverage",
+      "memory_state",
+      "EvidenceBudget",
+      "for_video"
+    ],
+    "src/panoptes/agent/loop/state.py": [
+      "InvestigationState.record_cost",
+      "InvestigationState.add_observation",
+      "InvestigationState.add_step",
+      "InvestigationState.evolve",
+      "InvestigationState.transition",
+      "InvestigationState.start"
+    ],
+    "src/panoptes/agent/loop/store.py": [
+      "save",
+      "load",
+      "load_latest",
+      "steps"
+    ],
+    "src/panoptes/agent/loop/cost.py": [
+      "new_entry",
+      "entry_from_llm",
+      "totals",
+      "by_capability"
+    ],
+    "src/panoptes/agent/harness/runtime.py": [
+      "HarnessRuntime._build_agent",
+      "HarnessRuntime.run"
+    ],
+    "src/panoptes/agent/harness/runlog.py": [
+      "DbRunLog",
+      "JsonlRunLog",
+      "DbRunLog.start",
+      "DbRunLog.step",
+      "DbRunLog.finish",
+      "JsonlRunLog._write",
+      "JsonlRunLog.start",
+      "JsonlRunLog.step",
+      "JsonlRunLog.finish",
+      "read_agent_run"
+    ],
+    "src/panoptes/agent/harness/budget.py": [
+      "HarnessBudget.observe_model",
+      "HarnessBudget.before_tool",
+      "HarnessBudget.begin_iteration",
+      "HarnessBudget.snapshot"
+    ],
+    "src/panoptes/agent/run_record.py": [
+      "build_record",
+      "write",
+      "patch",
+      "sync_task_status"
+    ],
+    "src/panoptes/agent/run_events.py": [
+      "append",
+      "list_events",
+      "_safe_payload",
+      "EVENT_TYPES"
+    ],
+    "src/panoptes/agent/reasoning/controller.py": [
+      "ReasoningController.run",
+      "ReasoningController._event",
+      "ReasoningController._call_plan_tools",
+      "ReasoningController._write_claim",
+      "ReasoningController._write_memory",
+      "ReasoningController._persist_observations",
+      "run_reasoning"
+    ],
+    "src/panoptes/agent/reasoning/budget.py": [
+      "ReasoningBudget",
+      "BudgetLedger.record_observe",
+      "BudgetLedger.record_round",
+      "BudgetLedger.exhausted",
+      "BudgetLedger.snapshot"
+    ],
+    "src/panoptes/agent/reasoning/costs.py": [
+      "CostLedger.add",
+      "CostLedger.summary",
+      "ModelCallRecord.finish"
+    ],
+    "src/panoptes/agent/reasoning/link.py": [
+      "build_chain"
+    ],
+    "src/panoptes/models/budget.py": [
+      "BudgetLedger.record_call",
+      "BudgetLedger.apply_next_degrade",
+      "BudgetLedger.record_payload_downgrade",
+      "BudgetLedger.summary"
+    ],
+    "src/panoptes/agent/jobs/runner.py": [
+      "create_job",
+      "persist_state",
+      "run_job",
+      "_finish",
+      "_write"
+    ],
+    "src/panoptes/platform/agent_api.py": [
+      "_investigation_reply",
+      "_finish_chat_investigation",
+      "_record_flow_run",
+      "mount_agent_api",
+      "_project_inherited",
+      "_attach_dispatch_shadow"
+    ]
+  },
+  "rule_descriptions": {
+    "shape_execution_branch": "shape/question-shape selects an execution branch",
+    "intent_execution_branch": "intent selects an execution branch",
+    "generic_fallback_scan": "scene mismatch falls back to fixed scan/generic execution",
+    "react_pre_planner": "a planner runs before or beside the authoritative ReAct loop",
+    "planner_unit": "an independent Planner class/factory is declared",
+    "fixed_prompt_tool_sequence": "a fixed tool sequence is embedded in an executable prompt",
+    "static_empty_args": "a static tool plan uses empty args",
+    "accept_evidence_clear": "the ReAct accept path clears formal observations/evidence ids",
+    "degraded_evidence_clear": "the degraded path clears formal observations/evidence ids",
+    "run_store_declaration": "an additional run/trace store type is declared",
+    "run_store_writer": "an authoritative run/trace writer function is declared",
+    "second_authoritative_writer": "a second authoritative Writer type is declared",
+    "state_writer": "a legacy/local investigation-state writer remains authoritative",
+    "cost_writer": "a legacy/local budget or cost writer remains authoritative",
+    "syntax_error": "a production source file cannot be parsed",
+    "missing_source": "a fingerprinted production source file is missing"
+  },
+  "legacy_findings": [
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/budget.py",
+      "line": 53,
+      "symbol": "HarnessBudget.begin_iteration",
+      "key": "cost_writer|src/panoptes/agent/harness/budget.py|HarnessBudget.begin_iteration|FunctionDef|da1054dd90f46631",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/budget.py",
+      "line": 60,
+      "symbol": "HarnessBudget.before_tool",
+      "key": "cost_writer|src/panoptes/agent/harness/budget.py|HarnessBudget.before_tool|FunctionDef|d518b2781049cd77",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/budget.py",
+      "line": 67,
+      "symbol": "HarnessBudget.observe_model",
+      "key": "cost_writer|src/panoptes/agent/harness/budget.py|HarnessBudget.observe_model|FunctionDef|f3efe44c5735f587",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 379,
+      "symbol": "DbRunLog.finish",
+      "key": "cost_writer|src/panoptes/agent/harness/runlog.py|DbRunLog.finish|FunctionDef|56b6530804cebd8f",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 807,
+      "symbol": "JsonlRunLog.finish",
+      "key": "cost_writer|src/panoptes/agent/harness/runlog.py|JsonlRunLog.finish|FunctionDef|dc788ccd368bda67",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 322,
+      "symbol": "persist_state",
+      "key": "cost_writer|src/panoptes/agent/jobs/runner.py|persist_state|FunctionDef|58fede9e88e46dbc",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/planner.py",
+      "line": 197,
+      "symbol": "Planner._record",
+      "key": "cost_writer|src/panoptes/agent/loop/planner.py|Planner._record|FunctionDef|8fa5d71eeb9f4536",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/service.py",
+      "line": 226,
+      "symbol": "_drain_usage",
+      "key": "cost_writer|src/panoptes/agent/loop/service.py|_drain_usage|FunctionDef|b205eca686fe3c22",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/service.py",
+      "line": 240,
+      "symbol": "_record_synthesis",
+      "key": "cost_writer|src/panoptes/agent/loop/service.py|_record_synthesis|FunctionDef|4e9287e8afea1bd1",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 106,
+      "symbol": "_charge",
+      "key": "cost_writer|src/panoptes/agent/loop/state.py|_charge|FunctionDef|c8e980e06801696a",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 310,
+      "symbol": "InvestigationState.record_cost",
+      "key": "cost_writer|src/panoptes/agent/loop/state.py|InvestigationState.record_cost|FunctionDef|48f481c6d8c01409",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 327,
+      "symbol": "InvestigationState.add_observation",
+      "key": "cost_writer|src/panoptes/agent/loop/state.py|InvestigationState.add_observation|FunctionDef|31660f58cdbb1b0a",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/store.py",
+      "line": 25,
+      "symbol": "save",
+      "key": "cost_writer|src/panoptes/agent/loop/store.py|save|FunctionDef|e2a38f6c239ae914",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/budget.py",
+      "line": 100,
+      "symbol": "BudgetLedger.record_round",
+      "key": "cost_writer|src/panoptes/agent/reasoning/budget.py|BudgetLedger.record_round|FunctionDef|cbc7ccb2e3143b9a",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/budget.py",
+      "line": 103,
+      "symbol": "BudgetLedger.record_observe",
+      "key": "cost_writer|src/panoptes/agent/reasoning/budget.py|BudgetLedger.record_observe|FunctionDef|b9cb57a6ef32532d",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/costs.py",
+      "line": 41,
+      "symbol": "ModelCallRecord.finish",
+      "key": "cost_writer|src/panoptes/agent/reasoning/costs.py|ModelCallRecord.finish|FunctionDef|b8af84bd4497c5ea",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/costs.py",
+      "line": 70,
+      "symbol": "CostLedger.add",
+      "key": "cost_writer|src/panoptes/agent/reasoning/costs.py|CostLedger.add|FunctionDef|4a9e6fe36de154c0",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 592,
+      "symbol": "write",
+      "key": "cost_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 638,
+      "symbol": "patch",
+      "key": "cost_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 149,
+      "symbol": "BudgetLedger.record_call",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.record_call|FunctionDef|1ae367d419a34629",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 166,
+      "symbol": "BudgetLedger.apply_next_degrade",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.apply_next_degrade|FunctionDef|374618e8771c014b",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 199,
+      "symbol": "BudgetLedger.record_payload_downgrade",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.record_payload_downgrade|FunctionDef|dd4de7a3c83cba9e",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 226,
+      "symbol": "BudgetLedger.mark_skipped",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.mark_skipped|FunctionDef|0e51a4b56abd7b19",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "intent_execution_branch",
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "line": 205,
+      "symbol": "should_use_agent_loop",
+      "key": "intent_execution_branch|src/panoptes/agent/loop/runtime.py|should_use_agent_loop|If|9dc860cd760d61b7",
+      "detail": "intent selects an execution branch"
+    },
+    {
+      "rule": "intent_execution_branch",
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "line": 207,
+      "symbol": "should_use_agent_loop",
+      "key": "intent_execution_branch|src/panoptes/agent/loop/runtime.py|should_use_agent_loop|If|de5684a01dc054c8",
+      "detail": "intent selects an execution branch"
+    },
+    {
+      "rule": "planner_unit",
+      "path": "src/panoptes/agent/loop/planner.py",
+      "line": 186,
+      "symbol": "Planner",
+      "key": "planner_unit|src/panoptes/agent/loop/planner.py|Planner|ClassDef|1e2d79b86ea8dc1d",
+      "detail": "an independent Planner class/factory is declared"
+    },
+    {
+      "rule": "planner_unit",
+      "path": "src/panoptes/agent/loop/service.py",
+      "line": 166,
+      "symbol": "build_planner",
+      "key": "planner_unit|src/panoptes/agent/loop/service.py|build_planner|FunctionDef|43000556def940d1",
+      "detail": "an independent Planner class/factory is declared"
+    },
+    {
+      "rule": "react_pre_planner",
+      "path": "src/panoptes/agent/plan_tools.py",
+      "line": 42,
+      "symbol": "heuristic_plan",
+      "key": "react_pre_planner|src/panoptes/agent/plan_tools.py|heuristic_plan|FunctionDef|1cf55b1b0568c546",
+      "detail": "a planner runs before or beside the authoritative ReAct loop"
+    },
+    {
+      "rule": "run_store_declaration",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 201,
+      "symbol": "DbRunLog",
+      "key": "run_store_declaration|src/panoptes/agent/harness/runlog.py|DbRunLog|ClassDef|6179c20f1ff5bc0d",
+      "detail": "an additional run/trace store type is declared"
+    },
+    {
+      "rule": "run_store_declaration",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 783,
+      "symbol": "JsonlRunLog",
+      "key": "run_store_declaration|src/panoptes/agent/harness/runlog.py|JsonlRunLog|ClassDef|d7520999819889df",
+      "detail": "an additional run/trace store type is declared"
+    },
+    {
+      "rule": "run_store_writer",
+      "path": "src/panoptes/agent/loop/store.py",
+      "line": 25,
+      "symbol": "save",
+      "key": "run_store_writer|src/panoptes/agent/loop/store.py|save|FunctionDef|e2a38f6c239ae914",
+      "detail": "an authoritative run/trace writer function is declared"
+    },
+    {
+      "rule": "run_store_writer",
+      "path": "src/panoptes/agent/run_events.py",
+      "line": 87,
+      "symbol": "append",
+      "key": "run_store_writer|src/panoptes/agent/run_events.py|append|FunctionDef|5fcd406a663b35eb",
+      "detail": "an authoritative run/trace writer function is declared"
+    },
+    {
+      "rule": "run_store_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 592,
+      "symbol": "write",
+      "key": "run_store_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+      "detail": "an authoritative run/trace writer function is declared"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/agent_runtime.py",
+      "line": 559,
+      "symbol": "_note_tool_coverage",
+      "key": "state_writer|src/panoptes/agent/agent_runtime.py|_note_tool_coverage|FunctionDef|759c046245c56c55",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/core.py",
+      "line": 188,
+      "symbol": "_finish_run",
+      "key": "state_writer|src/panoptes/agent/core.py|_finish_run|FunctionDef|8a2286faff51e84b",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/core.py",
+      "line": 1246,
+      "symbol": "_remember_evidence_unit",
+      "key": "state_writer|src/panoptes/agent/core.py|_remember_evidence_unit|FunctionDef|3968e00a478bf527",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 63,
+      "symbol": "_write",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|_write|FunctionDef|48be044a97b02789",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 128,
+      "symbol": "create_job",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|create_job|FunctionDef|dc0426c81e4de144",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 322,
+      "symbol": "persist_state",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|persist_state|FunctionDef|58fede9e88e46dbc",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 389,
+      "symbol": "_finish",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|_finish|FunctionDef|5f834a6a93ebc173",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "line": 246,
+      "symbol": "note_coverage",
+      "key": "state_writer|src/panoptes/agent/loop/runtime.py|note_coverage|FunctionDef|f5f2fff3902e52ea",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 211,
+      "symbol": "InvestigationState.evolve",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.evolve|FunctionDef|ca31b00a7853e161",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 310,
+      "symbol": "InvestigationState.record_cost",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.record_cost|FunctionDef|48f481c6d8c01409",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 327,
+      "symbol": "InvestigationState.add_observation",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.add_observation|FunctionDef|31660f58cdbb1b0a",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 404,
+      "symbol": "InvestigationState.add_step",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.add_step|FunctionDef|81f3a4515cce2e77",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 439,
+      "symbol": "InvestigationState.transition",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.transition|FunctionDef|b3015bc560c08229",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 448,
+      "symbol": "InvestigationState.start",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.start|FunctionDef|12e24a1f36470da1",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/store.py",
+      "line": 25,
+      "symbol": "save",
+      "key": "state_writer|src/panoptes/agent/loop/store.py|save|FunctionDef|e2a38f6c239ae914",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 158,
+      "symbol": "persist_plan",
+      "key": "state_writer|src/panoptes/agent/planning.py|persist_plan|FunctionDef|575833ea75b481d9",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 191,
+      "symbol": "issue_confirmation",
+      "key": "state_writer|src/panoptes/agent/planning.py|issue_confirmation|FunctionDef|ee342aa9e7487370",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 220,
+      "symbol": "confirm_plan",
+      "key": "state_writer|src/panoptes/agent/planning.py|confirm_plan|FunctionDef|75ab65819bc6fb2a",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 291,
+      "symbol": "save_replan",
+      "key": "state_writer|src/panoptes/agent/planning.py|save_replan|FunctionDef|5c9813ab5448fcfb",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/reasoning/controller.py",
+      "line": 0,
+      "symbol": "ReasoningController._write_memory",
+      "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._write_memory|retired|538f6c880c38c9e1bd13ef991b92e9eceae97e5b96b69bd4991e3757c2c8aede",
+      "detail": "retired legacy memory writer; kept in the frozen legacy inventory so removal is not mistaken for a gap"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/reasoning/controller.py",
+      "line": 1090,
+      "symbol": "ReasoningController._persist_observations",
+      "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._persist_observations|FunctionDef|b098aecf86a1478f",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/reasoning/controller.py",
+      "line": 1346,
+      "symbol": "ReasoningController._write_claim",
+      "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._write_claim|FunctionDef|62a0f767e4929204",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 592,
+      "symbol": "write",
+      "key": "state_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 638,
+      "symbol": "patch",
+      "key": "state_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 654,
+      "symbol": "sync_task_status",
+      "key": "state_writer|src/panoptes/agent/run_record.py|sync_task_status|FunctionDef|d1267d3183c5b73a",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/platform/agent_api.py",
+      "line": 65,
+      "symbol": "_record_flow_run",
+      "key": "state_writer|src/panoptes/platform/agent_api.py|_record_flow_run|FunctionDef|72625bdf5f03de8e",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/platform/agent_api.py",
+      "line": 433,
+      "symbol": "_finish_chat_investigation",
+      "key": "state_writer|src/panoptes/platform/agent_api.py|_finish_chat_investigation|FunctionDef|e2ac32390d6c019e",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/platform/agent_api.py",
+      "line": 1278,
+      "symbol": "mount_agent_api.confirm_agent_plan",
+      "key": "state_writer|src/panoptes/platform/agent_api.py|mount_agent_api.confirm_agent_plan|AsyncFunctionDef|d9f4e3ae48a2ab76",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    }
+  ],
+  "symbol_fingerprints": {
+    "src/panoptes/agent/agent_runtime.py": {
+      "PanoptesAgentRuntime.run": "cb478ece2951dcf3d6e14d76142b7394335723edccf86670c41f75bc6f709ee6",
+      "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_make_tools": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23",
+      "_note_tool_coverage": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83",
+      "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
+      "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
+    },
+    "src/panoptes/agent/core.py": {
+      "_a2_answer_from_react": "aef52260887cf4f12e6fffad51534438c8adf71b8bad21586afc4c28756668e2",
+      "_deep_reasoning": "3202fbcd9c04e1b5cc54a1c1dd1e15d81c6d612c064ca728ec26920386014579",
+      "_finish_run": "8a2286faff51e84bf96cb802778a37cb7ae8c11a97822b28147dd8e82cd036c6",
+      "_observe_reply_route": "c8b9aa4e3bbca9fe1c6221d6f850be95d926f4d36b73d206df1c28cff63991f3",
+      "_remember_evidence_unit": "3968e00a478bf527f637c941ab7ba57805f0b17867076ade5c1eec97680a885e",
+      "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
+      "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
+      "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
+      "handle_turn": "d65ede7e0f30d956cdd609b69febe9c1a23c31ad2ba9b46c29fc01a5ad139b38"
+    },
+    "src/panoptes/agent/harness/budget.py": {
+      "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
+      "HarnessBudget.begin_iteration": "da1054dd90f46631e1eeefaf5a4a28e5c20180b4fdaee01495cacd138fd52cec",
+      "HarnessBudget.observe_model": "f3efe44c5735f5871e5aab91a499df6e4bd0a6a33e66aead1ef8c6958557b135",
+      "HarnessBudget.snapshot": "05a27ae297b3f4ed1adfaed57277a8eff9b6bd82fe35fbae66fbe627ff3dc71d"
+    },
+    "src/panoptes/agent/harness/runlog.py": {
+      "DbRunLog": "6179c20f1ff5bc0d5742229b631246bb7ac93645cf99b7df8b9ca2bc268aea3b",
+      "DbRunLog.finish": "56b6530804cebd8f4ed94b9c35115af3e2294b7cb74fe6c3f9013a9648b9c645",
+      "DbRunLog.start": "96c9562983018d58b77acf8cc2a689f01dad2a26dc591ebea66fb9bfd976f34e",
+      "DbRunLog.step": "97ca102e3230e53455173fdc3893bd75271e706c41a3c364574e446283558197",
+      "JsonlRunLog": "d7520999819889df45349d456522a554238d029414e94e6b29663c444432b54e",
+      "JsonlRunLog._write": "d99fdd1476e68effa20a2bfde833b8e709944c658cc18bc1801cc7319ae4d440",
+      "JsonlRunLog.finish": "dc788ccd368bda676d6edcdbe1ca2ff3eadd8b2fe87887cee21894b3a3b6fa2a",
+      "JsonlRunLog.start": "1cc993b63fa6ba5aa4bad6e0edff8a62dd01574e4350c4012a12976601deb4e4",
+      "JsonlRunLog.step": "a75c1a06075bba58143a7646d6ef17aa2528055045112a429620f3ed5e6d74af",
+      "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
+    },
+    "src/panoptes/agent/harness/runtime.py": {
+      "HarnessRuntime._build_agent": "92634677727058daafb16af677e2abf5e91d6060469ba9adf6545cc31a155b1f",
+      "HarnessRuntime.run": "14564a150f8d5360fd95183c1db2c402ec56672d67c1c0efbb190a776a154ac0"
+    },
+    "src/panoptes/agent/jobs/runner.py": {
+      "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
+      "_write": "48be044a97b027897abd8e7ee49658b715d49ac3d7398c031f07af22c2a0a42c",
+      "create_job": "dc0426c81e4de1448e201258187459d692d1f21453c60cce416eca63c99ccb44",
+      "persist_state": "58fede9e88e46dbcaa822278a32da8c2447cebeefc321851310872010158ae32",
+      "run_job": "edf01d1b9e2c55135ae09edba68dc4795c29460ae7efccf64b713cb7d4423ebf"
+    },
+    "src/panoptes/agent/loop/cost.py": {
+      "by_capability": "a6d66d3eda7ee0e0616d3f7e9aa82c29996c1a56855d0f314ba8c2c2084eea0f",
+      "entry_from_llm": "db02e710e9fdbb9b85c3c6464f3418723e07937eb0df66decaf39a809c3b35ce",
+      "new_entry": "7b454c432a75297b00bc0b7fb8b3d5d87256c18372a320476d9557d85f96c801",
+      "totals": "4cdf0584f946088072c035d555261c4ba6926bccfd7734da4d0106b1f5d6e012"
+    },
+    "src/panoptes/agent/loop/dispatch.py": {
+      "OPS": "177954f1d45d4b92d3bd2a566fc6e1851a5e14e25d20c31d29f935f0305bc252",
+      "RunPlan.ops": "2bad53fd947b6189e07e0a116c3954e22d10116976c141e0ca065b30d04c8a18",
+      "RunPlan.shape": "cf26f9b7f9d531b8c231790f950007f6f0fa19a15cf3f2c2afd4ce17b72e514d",
+      "SPEND_OPS": "cdde0f19e2622aef6f1ceb9873f297aa894c8bf02634171de9ce4b6762f41db0",
+      "_SELECTOR_OPS": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_SHAPE_COST": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_observe_ops": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_selector_ops": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_tool": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "dispatch": "f04bde910b49df185b3fdb9adb92629719b4aa93dff04b8b02f1a6dab71e3268"
+    },
+    "src/panoptes/agent/loop/planner.py": {
+      "Planner": "1e2d79b86ea8dc1da20b851c0e4ef6757fc57e09bffdb8e1014c6f14f4f9dc23",
+      "Planner._record": "8fa5d71eeb9f4536cf787af60e1a1ba5335c11332aac2c72c66b9c29d9a38979",
+      "Planner.make_plan": "32b674bfc57e0e41b61531f9feef7680d1ee5cded977d02c8dfb16c0cf7ed142",
+      "Planner.next_action": "f6ae898687d588aebf41e78c90e1697b55bb03af8078aa3928c2bc30f5f73c3a",
+      "Planner.revise": "975d2b505f57ca54fb592d5a283fb165c05ec4260a3aa5d8272e18ee67d602c5"
+    },
+    "src/panoptes/agent/loop/runtime.py": {
+      "EvidenceBudget": "381c289f8dba1248b86482feb44bf143cf064195477d0f9e990c023d44cb6ad9",
+      "for_video": "1d00120c2227fc06c077756e62fb94f29a3a13a519935246714517719290aa18",
+      "memory_state": "979c4904436b8d56d8dc775ba3a5cf711909d5e0b21e24834ca52f2e8ddef617",
+      "note_coverage": "f5f2fff3902e52ea7502e7f8a9ac5397647999722cb51c79f5d57849e19c1b9c",
+      "should_use_agent_loop": "e517235bd685c98df77812c699251f3c50af730adbcee0df5a299451cd0f01b3"
+    },
+    "src/panoptes/agent/loop/service.py": {
+      "_catalog_fallback_plan": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_drain_usage": "b205eca686fe3c22691afa8b0dda7fe0b37c73e090364180e2faea26b0d7a86a",
+      "_drive": "a5f328b2f9d7f731cfe80e7ace5efe7e32709f22ded854a712aa2d61981aac94",
+      "_finish": "4c31e3e7e6fc128c6a9fe5de15d24c078ee7075fd100c341c62f520e6c860e68",
+      "_record_synthesis": "4e9287e8afea1bd174318926d3d90602a25fc4202e1362d5d2a10cc2beb2484f",
+      "_should_stop": "79f2ec8437a76e08f6270e28ee54828e218913d163c4679457c90c723085d3c2",
+      "_synthesize": "ce44675cee3ffd5c6998347020482e7b5ed64fd2415c9c388a9ab045d57895a8",
+      "build_planner": "43000556def940d1d53cc1b4c30d885ee08762adb7e1401fdfbafef69028de67",
+      "run_once": "40ff831f05c897a3dc6da962440c73f018a3b17fbc006e1ccecbadd5661debae"
+    },
+    "src/panoptes/agent/loop/state.py": {
+      "InvestigationState.add_observation": "31660f58cdbb1b0a4b906f12e63615791828fff019ae850b7c985122e4ab9f41",
+      "InvestigationState.add_step": "81f3a4515cce2e77c5fe450f992bb2a20363375e01a91bc57a64c01e7035ba07",
+      "InvestigationState.evolve": "ca31b00a7853e161fe05d768b7c438a6a1e6e32b4bad1e5523f92482521c28cc",
+      "InvestigationState.record_cost": "48f481c6d8c01409ca95b7a5446986fd95f82bd16c8854c7707febab95d5fb64",
+      "InvestigationState.start": "12e24a1f36470da1ef9ec794ab9b257c89417b6e145b4e67dbc488b52ed7a5da",
+      "InvestigationState.transition": "b3015bc560c0822916ed7c7603d8301e3211eceef474fcba887b5d63543a926c"
+    },
+    "src/panoptes/agent/loop/store.py": {
+      "load": "666c32cff3cf9b8628c5b1f0eca4254ee198a69371e858e4dbef180979711c92",
+      "load_latest": "7943998085e7762ca207fed9c5ffe70859c68e6b4486bc764b9c94a6b875f7d5",
+      "save": "e2a38f6c239ae914cdc338565c10bc8d382caa340ae29fa86039930214399365",
+      "steps": "5e4d5f4538d075002b08b8c4e11b28db2b90405da0d2ceab5ceb0b60d7547594"
+    },
+    "src/panoptes/agent/plan_tools.py": {
+      "_SYSTEM": "833d0de8f19f9ded014402bdf6e3101141854e14cbefc8e0cbcc683d33aae9d9",
+      "build_prompt": "c12148a66fde523664312a672dc61b54cd05e375c772737ffc969ffebf201859",
+      "heuristic_plan": "1cf55b1b0568c5465d6a4529dbaa0eda29d4616945f025bee182ae10b694dd25",
+      "parse_plan": "0e741b5655e8c13e588530ce40b442152e3f869cb02e24bd1618d95c88be68ed"
+    },
+    "src/panoptes/agent/planning.py": {
+      "_generic_steps": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_recipe_for": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "confirm_plan": "75ab65819bc6fb2ac716cfb3cc9d5b3707eacc980f38b080c64592f9b559b219",
+      "issue_confirmation": "ee342aa9e74873702edfdaf4ba850f480b52a41f4ad26b9d890a045142b6e73f",
+      "persist_plan": "575833ea75b481d931b95cb4f3ab1b5403972f25499877776b2a3360c659e2a6",
+      "plan_for": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "replan": "2c9c835cc1866b18df70b4422d2ec3f5ca8282c50f33ec5711fd2e78198808b7",
+      "save_replan": "5c9813ab5448fcfb8161986843aba4994946bb5b8d1bf4d1b10699c3c0e0034e"
+    },
+    "src/panoptes/agent/reasoning/budget.py": {
+      "BudgetLedger.exhausted": "71134b4e15928fc2c4ba7a3bdbbbc9d44fb3e896d9a41cc4129ef1149bc94b22",
+      "BudgetLedger.record_observe": "b9cb57a6ef32532d410a87f63490b1b402bf26b25b2f91594b8f5e76e1182b58",
+      "BudgetLedger.record_round": "cbc7ccb2e3143b9aa8ebbd5207e2c34d0af01568f70e6451dff331b48fd4be21",
+      "BudgetLedger.snapshot": "c48ac00a33a19aa44e4a8a9a420576703d18f59ab0fd5eaa1dcbdfcc33f00ee9",
+      "ReasoningBudget": "96dee9b3c942ee1968cb5798eb8b34a1ec049749737ad00f386e43e664e05a20"
+    },
+    "src/panoptes/agent/reasoning/controller.py": {
+      "ReasoningController._call_plan_tools": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "ReasoningController._event": "f0046208a65835a75e52ee813c31b3502fc8aa841958561de48722267886b8d4",
+      "ReasoningController._persist_observations": "b098aecf86a1478fe9c3c8c0b6085101552482974f2103a8f605bd702b37219b",
+      "ReasoningController._write_claim": "62a0f767e49292040b78b67f271484def17ebd1e3af3b9bd3beee81ba23c6f9d",
+      "ReasoningController._write_memory": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "ReasoningController.run": "8054ab87a960aca0dad1b0709210049043e51d8cdf288addde212e6b901c9c5f",
+      "run_reasoning": "e049a8658197c3f0b027803fe178762dca551aa7748784b58e6ede9c50d378ef"
+    },
+    "src/panoptes/agent/reasoning/costs.py": {
+      "CostLedger.add": "4a9e6fe36de154c020b0f47bed6e9336bd684e08c8fada914163d566c55f33b1",
+      "CostLedger.summary": "7a25b25d3f28cd81d1eaadf1945532f64a5e1df7f6c75aa3da2e73b9ca2aaa2a",
+      "ModelCallRecord.finish": "b8af84bd4497c5eaa0ea8d4d1d077179d8f70d9525ee25d5af5a848d98deef8e"
+    },
+    "src/panoptes/agent/reasoning/link.py": {
+      "build_chain": "94c9a2345226667a55f7faf5404ad6f12f7dbf3220ca97b188561397d002da1a"
+    },
+    "src/panoptes/agent/run_events.py": {
+      "EVENT_TYPES": "99886f913feb92c7b3e3ff62daf820ed8b38b9e2befad253527af0f320f05f2c",
+      "_safe_payload": "38a4f0707234abf6f60a02f0389665edd81a85b48a5d17498f43e64fa30a3b5b",
+      "append": "5fcd406a663b35eb3a0e90bdddac1ea52b2cf4459674a3fb27b3597105b6c830",
+      "list_events": "f4709d02404cb498686534dfc1b4609987ea02b2d69db725c5aa4cb93e69dd7a"
+    },
+    "src/panoptes/agent/run_record.py": {
+      "build_record": "f2e8d0d52155efd560fb758440c60cdbb1a1bbd3f307d60d159522c4925188f0",
+      "patch": "babe2c597f9e081d5df096f4b8786e8a759f2cb2eaca0709f1935f6934fe928f",
+      "sync_task_status": "d1267d3183c5b73a961625dc813f3624f3f6d8da1066e377606f112e72f7c46e",
+      "write": "cbd4614c47aa44eb3c6648f765b10dbcfbfcd36202ca8bc3e94fb69364960af8"
+    },
+    "src/panoptes/agent/scene_guard.py": {
+      "_save": "f043ee07763268ac21ea5b1837afc5d8820c14c21594b5b63439800ba4fabeac",
+      "fit": "1c675e767fb1cf762f73b344ab78306d292ee70f7972ac76b6d43ad4704f5973",
+      "generic_fallback": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "probe": "f648524591eccd4a9e11baff5bfba602351b337d38760093f81ec8862cd2e76b"
+    },
+    "src/panoptes/models/budget.py": {
+      "BudgetLedger.apply_next_degrade": "374618e8771c014b8bf4b5a611e11eefe46c7c0e37a304d32df185f02fdd1e98",
+      "BudgetLedger.record_call": "1ae367d419a34629e0d8913f61b6e6f4e065729f7c645a5a04510cbd7c04b20b",
+      "BudgetLedger.record_payload_downgrade": "dd4de7a3c83cba9ed48568d47cf32be89364e7fdc6169ae6908fb97d4cb4d5eb",
+      "BudgetLedger.summary": "703fe19ff16e4a7de49a841c3d6677854d59046dc976a2f366642ad3f1272057"
+    },
+    "src/panoptes/platform/agent_api.py": {
+      "_attach_dispatch_shadow": "cb96845d46b08ed20a101561ad0bd796a75fff7ca5e9998175ad9f56dbbf5b60",
+      "_finish_chat_investigation": "e2ac32390d6c019e1dd61b5a7a928d41dd3629e3870828ff2e3f2051bb681a0f",
+      "_investigation_reply": "d207bc6f17c6fcbba5779f55811d4eb2fdf9f71a1bc6a0d4564ab58f904fa43e",
+      "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
+      "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
+      "mount_agent_api": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46"
+    }
+  },
+  "combined_fingerprint": "4af0e7f1d49d681f23c7fc1aae47176f9798c2ef392f17eefc390b306a405f32",
+  "session_only": {
+    "max_findings_per_rule": 0,
+    "allowed_findings": [],
+    "required_execution_owner": "openjiuwen ReAct through one InvestigationSession facade",
+    "required_trace_owner": "041 TraceEvent writer (upstream contract required; not implemented by this baseline)",
+    "required_state_owner": "InvestigationSession WorkingSet projection",
+    "required_cost_owner": "one Session BudgetLedger with direct and indirect calls",
+    "legacy_findings_must_be_removed_not_renamed": true
+  },
+  "known_boundaries": [
+    "Static AST inspection cannot observe monkey-patching, dynamic imports, runtime flags or actual database writes.",
+    "Discovery covers the frozen files plus agent/session, agent/loop, agent/reasoning, agent/harness and evidence; it is not a whole-repository proof.",
+    "Writer rules detect declared store/writer shapes; authoritative ownership still requires runtime and 041 conformance checks later.",
+    "A green default check means only no unreviewed growth/drift; it does not mean the legacy architecture is compliant.",
+    "No model, media, browser or paid gateway is invoked by this checker."
+  ],
+  "reviewed_fingerprint_changes": [
+    {
+      "date": "2026-11-16",
+      "reason": "G0/T005 controlled execution safety: explicit tool whitelist/call acceptance, direct-visual proof, crop deadline, and openjiuwen retry/output limits; no new execution engine or run store.",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "06631655db04c0663202891311da9426ece9c2519c5b5f4a60082b164e61f14d",
+          "after": "a76c44df1fa28c06b80c8233a5cd63fcd1b0d8e0bedd8eba566a6781c9171697"
+        },
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "cab655c38a0e7605a5bdd9b7b34692669f1a8c82bf008d72accac248fd0f25c2",
+          "after": "acf9024160270773c10bd0a8360c4d6064d8fc16d80ed87744ede61f7c3d54be"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "2ce239f2c873c8415efb031c3478e5ac88151125ee30b90bec55b5034504cb51",
+          "after": "92634677727058daafb16af677e2abf5e91d6060469ba9adf6545cc31a155b1f"
+        }
+      },
+      "evidence": [
+        "tests/unit/test_agent_tool_execution_policy.py: 5 passed, including Runner-registration and direct-visual negative gates",
+        "tests/unit/test_harness_budget_enforced.py and ReAct/Opsis integration tests: 15 passed",
+        "tests/integration/test_pipeline_e2e.py: 14 passed, including P3 max_frames<=90",
+        "full tests/unit before this reviewed baseline update: 2506 passed, 2 skipped, only the fingerprint assertion failed"
+      ]
+    },
+    {
+      "date": "2026-11-16",
+      "reason": "041 T007–T017: converge RunRecord/RunLog/async execution/events API onto the 041 writer and read-only projections. These are reviewed adapter migrations, not new production engines; session-only still requires zero forbidden findings.",
+      "changes": {
+        "src/panoptes/agent/harness/runlog.py:DbRunLog": {
+          "before": "421916b308d0cd2adf1c3db808f8bb93691be63139aa9e632e2844d1a14c92d9",
+          "after": "6179c20f1ff5bc0d5742229b631246bb7ac93645cf99b7df8b9ca2bc268aea3b"
+        },
+        "src/panoptes/agent/harness/runlog.py:DbRunLog.finish": {
+          "before": "a53bc83c5e931743b41f3dd4e1ad45de3992ce9bf683485dc0162c0b0dc6ab8a",
+          "after": "56b6530804cebd8f4ed94b9c35115af3e2294b7cb74fe6c3f9013a9648b9c645"
+        },
+        "src/panoptes/agent/harness/runlog.py:DbRunLog.start": {
+          "before": "4922d0a9f508f33b3c5a1654691683befaf2d37f67b3fc11fda3a76781ab735a",
+          "after": "96c9562983018d58b77acf8cc2a689f01dad2a26dc591ebea66fb9bfd976f34e"
+        },
+        "src/panoptes/agent/harness/runlog.py:DbRunLog.step": {
+          "before": "79b571070be25a62f4a487bd2c4f64f76366de0b8d5c29433b5aa3049ebcaa41",
+          "after": "97ca102e3230e53455173fdc3893bd75271e706c41a3c364574e446283558197"
+        },
+        "src/panoptes/agent/run_events.py:list_events": {
+          "before": "08657cf8cd8d4f111208e61a8da214a0dbc0f5707f96fef9aa0f5550bd02d3b3",
+          "after": "f4709d02404cb498686534dfc1b4609987ea02b2d69db725c5aa4cb93e69dd7a"
+        },
+        "src/panoptes/agent/run_record.py:patch": {
+          "before": "5f40705dd7fbe9fa3a3441e506750ecc61a731023c58a8e6c3fb7d9a06243953",
+          "after": "babe2c597f9e081d5df096f4b8786e8a759f2cb2eaca0709f1935f6934fe928f"
+        },
+        "src/panoptes/agent/run_record.py:sync_task_status": {
+          "before": "5467ffaf89159ae9c4423037a91341d1f5325a042f612e5ad1c0a8e6435467e5",
+          "after": "d1267d3183c5b73a961625dc813f3624f3f6d8da1066e377606f112e72f7c46e"
+        },
+        "src/panoptes/agent/run_record.py:write": {
+          "before": "2108639c99f4a671c38e57b9c5bd4234c4833d4a0b6cd8d43e94e5b80b97995f",
+          "after": "cbd4614c47aa44eb3c6648f765b10dbcfbfcd36202ca8bc3e94fb69364960af8"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "895942dae695ce8c2077c350973dd6bc77e837da17eadc61571682642551e3dc",
+          "after": "bb9332df9befccb168f6ff55e519b0be6689402480656aed06ba5b3a166bb114"
+        }
+      },
+      "reviewed_legacy_projection_updates": [
+        {
+          "detail": "a legacy/local budget or cost writer remains authoritative",
+          "key": "cost_writer|src/panoptes/agent/harness/runlog.py|DbRunLog.finish|FunctionDef|56b6530804cebd8f",
+          "line": 379,
+          "path": "src/panoptes/agent/harness/runlog.py",
+          "rule": "cost_writer",
+          "symbol": "DbRunLog.finish"
+        },
+        {
+          "detail": "a legacy/local budget or cost writer remains authoritative",
+          "key": "cost_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+          "line": 583,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "cost_writer",
+          "symbol": "write"
+        },
+        {
+          "detail": "a legacy/local budget or cost writer remains authoritative",
+          "key": "cost_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+          "line": 629,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "cost_writer",
+          "symbol": "patch"
+        },
+        {
+          "detail": "an additional run/trace store type is declared",
+          "key": "run_store_declaration|src/panoptes/agent/harness/runlog.py|DbRunLog|ClassDef|6179c20f1ff5bc0d",
+          "line": 201,
+          "path": "src/panoptes/agent/harness/runlog.py",
+          "rule": "run_store_declaration",
+          "symbol": "DbRunLog"
+        },
+        {
+          "detail": "an authoritative run/trace writer function is declared",
+          "key": "run_store_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+          "line": 583,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "run_store_writer",
+          "symbol": "write"
+        },
+        {
+          "detail": "a legacy/local investigation-state writer remains authoritative",
+          "key": "state_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+          "line": 583,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "state_writer",
+          "symbol": "write"
+        },
+        {
+          "detail": "a legacy/local investigation-state writer remains authoritative",
+          "key": "state_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+          "line": 629,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "state_writer",
+          "symbol": "patch"
+        },
+        {
+          "detail": "a legacy/local investigation-state writer remains authoritative",
+          "key": "state_writer|src/panoptes/agent/run_record.py|sync_task_status|FunctionDef|d1267d3183c5b73a",
+          "line": 645,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "state_writer",
+          "symbol": "sync_task_status"
+        }
+      ],
+      "evidence": [
+        "041 core+adapter+two-pass legacy reconciliation: 149 tests collected; all executed tests passed, 1 explicit PostgreSQL live skip",
+        "async accepted initial last_event_seq corrected to 2; default */* JSON and explicit text/event-stream SSE contracts pass",
+        "old authoritative RunRecord/RunLog UPDATE/DELETE paths removed; legacy rows remain read-only fallback",
+        "no session-only approval is inferred from this default no-growth baseline update"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T052/T063/T064 implementation: sole InvestigationSession facade, scene mismatch becomes a capability gap instead of a fixed generic-scan executor, and chat/background jobs share one deterministic Session ID. No second planner, run store, event table or authoritative writer is added.",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "a76c44df1fa28c06b80c8233a5cd63fcd1b0d8e0bedd8eba566a6781c9171697",
+          "after": "cb478ece2951dcf3d6e14d76142b7394335723edccf86670c41f75bc6f709ee6"
+        },
+        "src/panoptes/agent/agent_runtime.py:_evidence_plan_hint": {
+          "before": "82d1f237665d31a87e2240b10b58214901d2a30b6b53fab923f7080bc2c1b4d8",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "acf9024160270773c10bd0a8360c4d6064d8fc16d80ed87744ede61f7c3d54be",
+          "after": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23"
+        },
+        "src/panoptes/agent/agent_runtime.py:_note_tool_coverage": {
+          "before": "ef9f3f78cb9ff8ecc88fc896f0e8f2f4e8e664cd46ecbfee26fa16e4e55f6d01",
+          "after": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83"
+        },
+        "src/panoptes/agent/agent_runtime.py:_plan_block": {
+          "before": "2b58d71ae5cfbd24e11ba7b4ebe58d9fa57d1b1292e42d264d37123e6b916a9e",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "27c5d6e296056f4fcf31adfc92dc5ca8bf9b6172fb476025e41085d01cbabe6c",
+          "after": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7"
+        },
+        "src/panoptes/agent/agent_runtime.py:answer_with_fallback": {
+          "before": "5f20189026fc9d24ede648267d8dff3f94cd61ed8b2cec8d56da78035d5fe819",
+          "after": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "ec718962c1e978e36d23d71b7e2f99186c38fe298fb116518a072f5013326207",
+          "after": "aef52260887cf4f12e6fffad51534438c8adf71b8bad21586afc4c28756668e2"
+        },
+        "src/panoptes/agent/core.py:_remember_evidence_unit": {
+          "before": "304701f49f39d13e5d81579668754924f88cfb085d010b672af810d860b7262a",
+          "after": "3968e00a478bf527f637c941ab7ba57805f0b17867076ade5c1eec97680a885e"
+        },
+        "src/panoptes/agent/core.py:_reuse_evidence_unit": {
+          "before": "7956dc98e588c87505daab02d9388cc1771b385ac7d24c5d95e8e69974c8dc7e",
+          "after": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "cc173298f140510027040f86ec5b8f41a9ebf6c3e71aad4dd6d424b7e949fe5f",
+          "after": "8eed6d532d5be72bf7e4a0fa5abfc31cc65cd4a4ccfb251133262913365473c6"
+        },
+        "src/panoptes/agent/jobs/runner.py:_finish": {
+          "before": "36240a811a1a4282fd08dfbaaa188cd27e8f90819ae8bdf8761856c42ab081c8",
+          "after": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd"
+        },
+        "src/panoptes/agent/jobs/runner.py:create_job": {
+          "before": "f30750c422e218fb225774964545a9119575f3a39fdf754c010d5e5752474dd4",
+          "after": "dc0426c81e4de1448e201258187459d692d1f21453c60cce416eca63c99ccb44"
+        },
+        "src/panoptes/agent/jobs/runner.py:persist_state": {
+          "before": "74f3e1363444af9fbc6b933c252b65c6f3b2c3da18ee9cb907c8392f694bccc1",
+          "after": "58fede9e88e46dbcaa822278a32da8c2447cebeefc321851310872010158ae32"
+        },
+        "src/panoptes/agent/jobs/runner.py:run_job": {
+          "before": "1455c3191d9670e52b7ef9ce4b40119728e7a1cbee92b13025751a8ac0db9b7b",
+          "after": "edf01d1b9e2c55135ae09edba68dc4795c29460ae7efccf64b713cb7d4423ebf"
+        },
+        "src/panoptes/agent/loop/dispatch.py:OPS": {
+          "before": "3fe829e930b913f9c0d5fb39a44b321d91266d7e010fd28a49f7e10b4a246441",
+          "after": "177954f1d45d4b92d3bd2a566fc6e1851a5e14e25d20c31d29f935f0305bc252"
+        },
+        "src/panoptes/agent/loop/dispatch.py:SPEND_OPS": {
+          "before": "bd86f1166a1d940070d4ab5b46d8d52792abd9cc167a2e0dd63e38bcce86be3f",
+          "after": "cdde0f19e2622aef6f1ceb9873f297aa894c8bf02634171de9ce4b6762f41db0"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_SELECTOR_OPS": {
+          "before": "3e5f2bbfb22726b56febd12abb78338df3bbcb8a670ed770dfac07ee171041e2",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_SHAPE_COST": {
+          "before": "fd3a4b03b0d9dc74baa1bc505a7535ab2aa680e6d8d00fa7fa99c3d953489261",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_observe_ops": {
+          "before": "0164de8df67f04298b362e9d28ef39f6eea8141e9fe890cc3ced0681834acc3a",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_selector_ops": {
+          "before": "718779db2a292b623627ede28208da085a4e5353ed171326d7d47bc383088233",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_tool": {
+          "before": "7fa709007a236f8316a02aff4426b23849db880f9dd8d3cacebed6ee7e2bf19a",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:dispatch": {
+          "before": "81945159aee962d01838c9cdb9821875e4ce5e5443d00ea73ac2d0ef037b4b52",
+          "after": "f04bde910b49df185b3fdb9adb92629719b4aa93dff04b8b02f1a6dab71e3268"
+        },
+        "src/panoptes/agent/loop/runtime.py:memory_state": {
+          "before": "052961edb083e38ecf95df9f84aa3f3a4bcd3039b7dcfe5d8ae550fcc01deae1",
+          "after": "979c4904436b8d56d8dc775ba3a5cf711909d5e0b21e24834ca52f2e8ddef617"
+        },
+        "src/panoptes/agent/loop/runtime.py:note_coverage": {
+          "before": "ce07b93bca83973885343db7add3eae9a56b2d70f500915dc329e65208db4e31",
+          "after": "f5f2fff3902e52ea7502e7f8a9ac5397647999722cb51c79f5d57849e19c1b9c"
+        },
+        "src/panoptes/agent/loop/service.py:_catalog_fallback_plan": {
+          "before": "b315a2cb2f505e572a1150df89fb3d3baa16b04c240cfd3c686fda8e2f2c83ec",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/service.py:_drive": {
+          "before": "537c9bb8e167c7b7ae73fa1ccbe0bfaaa0e614e392b7baf9526f013f54fa3cfc",
+          "after": "a5f328b2f9d7f731cfe80e7ace5efe7e32709f22ded854a712aa2d61981aac94"
+        },
+        "src/panoptes/agent/loop/service.py:_finish": {
+          "before": "fa8a21f88a1d999a25d526ca828ca2b2b535399cf4ee914a89c6a78bb76e5b1f",
+          "after": "4c31e3e7e6fc128c6a9fe5de15d24c078ee7075fd100c341c62f520e6c860e68"
+        },
+        "src/panoptes/agent/loop/service.py:build_planner": {
+          "before": "d1170bc8f0cafa38d4605f83b719c36954ba1a17e3e3bb98db39d152ef5faf67",
+          "after": "43000556def940d1d53cc1b4c30d885ee08762adb7e1401fdfbafef69028de67"
+        },
+        "src/panoptes/agent/loop/service.py:run_once": {
+          "before": "900c15c1b328d523497fea1d7aa8c2917e05e0f296b794f69bb04fa94fbff3f1",
+          "after": "40ff831f05c897a3dc6da962440c73f018a3b17fbc006e1ccecbadd5661debae"
+        },
+        "src/panoptes/agent/planning.py:_generic_steps": {
+          "before": "5f6623317e0529ebbbfff345de777081bbab9ed6ded47c012b131fa6b7c02ec1",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/planning.py:_recipe_for": {
+          "before": "3af44154fd28fddff33173a1b9bc4967ea0fe5310e4c54d9354f37dc94bc2cb8",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/planning.py:confirm_plan": {
+          "before": "6d41d0592b917758363ec87141dde4d467c8fa3f2ebeeaa4f2e1e003d47b29ff",
+          "after": "75ab65819bc6fb2ac716cfb3cc9d5b3707eacc980f38b080c64592f9b559b219"
+        },
+        "src/panoptes/agent/planning.py:issue_confirmation": {
+          "before": "fe071e2818bcd3662c60a69c2e7d7d4b6d01d84645064b48fbdde2759fdb10e3",
+          "after": "ee342aa9e74873702edfdaf4ba850f480b52a41f4ad26b9d890a045142b6e73f"
+        },
+        "src/panoptes/agent/planning.py:persist_plan": {
+          "before": "a14e3e7758acdd4b3a7e0c6d94494e66b91985caf5ce9e54606fd37e66e6e454",
+          "after": "575833ea75b481d931b95cb4f3ab1b5403972f25499877776b2a3360c659e2a6"
+        },
+        "src/panoptes/agent/planning.py:plan_for": {
+          "before": "4f356156f0357da20758c9341c433ec70983153bd2a847c953ad2efe50a6e595",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/planning.py:replan": {
+          "before": "1f27d245934bb807a3b12c3773b84f8d5ee9d2df45b3301553937eb6aa709d97",
+          "after": "2c9c835cc1866b18df70b4422d2ec3f5ca8282c50f33ec5711fd2e78198808b7"
+        },
+        "src/panoptes/agent/planning.py:save_replan": {
+          "before": "803e52d34da0443c5e2ee622d43c7ce8a7b3656a01b998ad304916b61424d1a1",
+          "after": "5c9813ab5448fcfb8161986843aba4994946bb5b8d1bf4d1b10699c3c0e0034e"
+        },
+        "src/panoptes/agent/reasoning/controller.py:ReasoningController._call_plan_tools": {
+          "before": "8fde3be20c806b94b6bc32551336785f6c867d2f32be80c1a68082dd865adf31",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/reasoning/controller.py:ReasoningController._write_memory": {
+          "before": "538f6c880c38c9e1bd13ef991b92e9eceae97e5b96b69bd4991e3757c2c8aede",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/reasoning/controller.py:ReasoningController.run": {
+          "before": "ccff0634d43944c40a55b0fdee91ca171149130fb392eeadf866e6053259d275",
+          "after": "8054ab87a960aca0dad1b0709210049043e51d8cdf288addde212e6b901c9c5f"
+        },
+        "src/panoptes/agent/reasoning/controller.py:run_reasoning": {
+          "before": "dcd96780e3e8527c6a9d6f6f1b8bded1c4fe5fea687a3a583191f3539ff74099",
+          "after": "e049a8658197c3f0b027803fe178762dca551aa7748784b58e6ede9c50d378ef"
+        },
+        "src/panoptes/agent/reasoning/link.py:build_chain": {
+          "before": "fbc810345fa7bf67260a405548cbc5844bbe60b043778bd46335e1781907445f",
+          "after": "94c9a2345226667a55f7faf5404ad6f12f7dbf3220ca97b188561397d002da1a"
+        },
+        "src/panoptes/agent/scene_guard.py:generic_fallback": {
+          "before": "3d118ce087c644abbc2a1dcc47c3cc6445b16f44981d9da352fbf8bcb0923eca",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/platform/agent_api.py:_attach_dispatch_shadow": {
+          "before": "6d05240990fb7c1a047a787a7b7840e866ce4d627ad7dcbcce68dafd126157b6",
+          "after": "cb96845d46b08ed20a101561ad0bd796a75fff7ca5e9998175ad9f56dbbf5b60"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "bb9332df9befccb168f6ff55e519b0be6689402480656aed06ba5b3a166bb114",
+          "after": "2efa6be2463c9e330ff4f6859709e31218b9e0c77ca0507c4bd711e6bd38330d"
+        }
+      },
+      "evidence": [
+        "tests/unit (excluding architecture baseline assertion): completed exit 0 after migrating stale pre-cutover tests",
+        "tests/unit/test_dispatch_contract.py, test_dispatch_deep.py, test_dispatch_compare.py, test_dispatch_shadow_runtime.py: passed",
+        "tests/unit/test_scene_demotion.py, tests/regression/test_session_cutover.py: passed",
+        "scripts/dispatch_fingerprint.py --write combined=6064f4d912f1eebb; scoped dispatch baselines passed"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T063/T064 final offline cutover: deterministic chat/job Session id, 041 read-only trace projection, restored no-video A1 retrieval, retired-loop 410, and no double-finish of async runs. No second executor/planner/writer.",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "8eed6d532d5be72bf7e4a0fa5abfc31cc65cd4a4ccfb251133262913365473c6",
+          "after": "d65ede7e0f30d956cdd609b69febe9c1a23c31ad2ba9b46c29fc01a5ad139b38"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "2efa6be2463c9e330ff4f6859709e31218b9e0c77ca0507c4bd711e6bd38330d",
+          "after": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46"
+        }
+      },
+      "evidence": [
+        "tests/unit: completed exit 0",
+        "tests/contract scoped: passed",
+        "security/architecture/i18n checks passed"
+      ]
+    }
+  ]
+}

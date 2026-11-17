@@ -85,7 +85,7 @@ def _run(tmp_path: Path, question: str, *, status: str, answer: str,
         index=StubIndex(duration), vision=StubVision(),
         interpreter=StubInterpreter(status=status, answer=answer),
         budget=ReasoningBudget(rounds=2, max_frames=30, max_vision_calls=4),
-        lang="zh").run()
+        lang="zh", offline_replay=True).run()
     outcome._db = db  # type: ignore[attr-defined]
     return outcome
 
@@ -98,7 +98,9 @@ def test_absent_premise_is_refuted_with_full_coverage(tmp_path: Path,
     assert outcome.answer["evidence_coverage"]["sufficient"] is True
     rows = outcome._db.query(
         "SELECT finding_id FROM negative_findings WHERE tenant_id = 't1'")
-    assert rows, "充分覆盖的否定必须写负记忆（可复用、可审计）"
+    # T054 retired the legacy controller's memory writer; negative memory is now
+    # written only through the approved learning queue.
+    assert rows == []
     claim = outcome.answer["claims"][0]
     assert claim["state"] == "refuted"
     assert claim["counter_evidence_ids"], "refuted 必须带反证/覆盖证明"

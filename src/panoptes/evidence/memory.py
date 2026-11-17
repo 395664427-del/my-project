@@ -19,13 +19,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
+from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
+from typing import Any, TypeVar
 
 from ..platform.db import Database, now_iso
 from . import store as evidence_store
 
 MEMORY_KINDS = ("working", "episodic", "semantic", "negative")
 _WORD_RE = re.compile(r"[\w\u4e00-\u9fff]+", re.UNICODE)
+# Generic interrogative/function words only; scenario/entity vocabulary stays out.
+_QUESTION_FILLER_RE = re.compile(r"有没有|是否|什么|哪些|哪个|哪里|何时|怎么|怎样|吗|呢|请|一下")
 
 
 class MemoryError(ValueError):
@@ -33,6 +37,264 @@ class MemoryError(ValueError):
         self.code = code
         self.detail = detail
         super().__init__(detail or code)
+
+
+# ---------------------------------------------------------------------------
+# 043 T095: the single withdrawal predicate for SQL and in-memory read models
+# ---------------------------------------------------------------------------
+_RECORD_KIND_ALIASES = {
+    "summary": "timeline",
+    "summaries": "timeline",
+    "memory_summary": "timeline",
+    "memory_summaries": "timeline",
+    "working": "timeline",
+    "semantic": "timeline",
+    "negative_finding": "negative",
+    "negative_findings": "negative",
+    "episodic": "observation",
+    "observations": "observation",
+    "evidence_units": "evidence_unit",
+    "unit": "evidence_unit",
+    "claims": "claim",
+}
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_KIND_RE = re.compile(r"[a-z][a-z0-9_]*\Z")
+_Record = TypeVar("_Record")
+
+
+def canonical_record_kind(record_kind: str) -> str:
+    """Normalize storage/API aliases without validating the writer's allow-list.
+
+    Writer validation remains at the withdrawal endpoint.  Read models accept a
+    future ``[a-z][a-z0-9_]*`` kind so adding a new evidence type cannot silently
+    bypass filtering.  Empty/malformed kinds fail closed with ``MemoryError``.
+    """
+    value = str(record_kind or "").strip().lower().replace("-", "_").replace(" ", "_")
+    value = _RECORD_KIND_ALIASES.get(value, value)
+    if not _KIND_RE.fullmatch(value):
+        raise MemoryError("unsupported_kind", str(record_kind or ""))
+    return value
+
+
+def _as_datetime(value: datetime | str) -> datetime:
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise MemoryError("invalid_as_of", str(value)) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _as_of_text(value: datetime | str | None) -> str | None:
+    return None if value is None else _as_datetime(value).isoformat()
+
+
+def not_withdrawn_sql(
+    *,
+    table_alias: str,
+    record_id_column: str,
+    record_kind: str,
+    as_of: datetime | str | None = None,
+) -> tuple[str, tuple[Any, ...]]:
+    """Return the shared correlated ``NOT EXISTS`` predicate and its parameters.
+
+    ``table_alias`` must name a content row carrying ``tenant_id``/``user_id``;
+    those owner columns are correlated directly and cannot be supplied by a
+    caller-controlled record id.  With ``as_of``, only withdrawals effective at
+    that historical cutoff participate.  Invalid SQL identifiers raise
+    ``MemoryError('invalid_sql_identifier')`` instead of interpolating raw text.
+    """
+    if not _IDENTIFIER_RE.fullmatch(str(table_alias or "")):
+        raise MemoryError("invalid_sql_identifier", "table_alias")
+    if not _IDENTIFIER_RE.fullmatch(str(record_id_column or "")):
+        raise MemoryError("invalid_sql_identifier", "record_id_column")
+    kind = canonical_record_kind(record_kind)
+    cutoff = _as_of_text(as_of)
+    sql = (
+        "NOT EXISTS (SELECT 1 FROM memory_withdrawals w"
+        f" WHERE w.tenant_id = {table_alias}.tenant_id"
+        f" AND w.user_id = {table_alias}.user_id"
+        " AND w.record_kind = ?"
+        f" AND w.record_id = {table_alias}.{record_id_column}"
+    )
+    params: tuple[Any, ...] = (kind,)
+    if cutoff is not None:
+        sql += " AND w.withdrawn_at <= ?"
+        params = (*params, cutoff)
+    return sql + ")", params
+
+
+def is_withdrawn(
+    db: Database,
+    *,
+    tenant_id: str,
+    user_id: str,
+    record_kind: str,
+    record_id: str,
+    as_of: datetime | str | None = None,
+) -> bool:
+    """Point lookup using the same owner/kind/id/cutoff rule as list reads."""
+    kind = canonical_record_kind(record_kind)
+    identity = str(record_id or "").strip()
+    if not identity:
+        raise MemoryError("record_id_required")
+    cutoff = _as_of_text(as_of)
+    clauses = [
+        "tenant_id = ?", "user_id = ?", "record_kind = ?", "record_id = ?",
+    ]
+    params: list[Any] = [tenant_id, user_id, kind, identity]
+    if cutoff is not None:
+        clauses.append("withdrawn_at <= ?")
+        params.append(cutoff)
+    rows = db.query(
+        f"SELECT 1 AS ok FROM memory_withdrawals WHERE {' AND '.join(clauses)} LIMIT 1",
+        tuple(params),
+    )
+    return bool(rows)
+
+
+def load_withdrawals(
+    db: Database,
+    *,
+    tenant_id: str,
+    user_id: str,
+    as_of: datetime | str | None = None,
+) -> list[dict[str, Any]]:
+    """Load one owner's append-only facts for the equivalent in-memory filter."""
+    clauses = ["tenant_id = ?", "user_id = ?"]
+    params: list[Any] = [tenant_id, user_id]
+    cutoff = _as_of_text(as_of)
+    if cutoff is not None:
+        clauses.append("withdrawn_at <= ?")
+        params.append(cutoff)
+    rows = db.query(
+        "SELECT withdrawal_id, tenant_id, user_id, record_kind, record_id, reason,"
+        f" withdrawn_at FROM memory_withdrawals WHERE {' AND '.join(clauses)}"
+        " ORDER BY withdrawn_at, withdrawal_id",
+        tuple(params),
+    )
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["record_kind"] = canonical_record_kind(str(item.get("record_kind") or ""))
+        item["record_id"] = str(item.get("record_id") or "")
+        result.append(item)
+    return result
+
+
+def _withdrawal_entries(withdrawn: Iterable[Any] | Any) -> list[tuple[str, str, Any]]:
+    if isinstance(withdrawn, (str, bytes, Mapping)) or not isinstance(withdrawn, Iterable):
+        values = [withdrawn]
+    else:
+        values = list(withdrawn)
+    entries: list[tuple[str, str, Any]] = []
+    for item in values:
+        kind = ""
+        record_id = ""
+        withdrawn_at = None
+        if isinstance(item, (str, bytes)):
+            # Legacy WorkingSet invalidations are raw ids, intentionally kind-agnostic.
+            record_id = item.decode() if isinstance(item, bytes) else item
+        elif isinstance(item, Mapping):
+            kind = str(item.get("record_kind") or item.get("kind") or "")
+            record_id = str(
+                item.get("record_id") or item.get("unit_id")
+                or item.get("observation_id") or item.get("id") or ""
+            )
+            withdrawn_at = item.get("withdrawn_at") or item.get("as_of")
+        elif isinstance(item, (tuple, list)) and len(item) in (2, 3):
+            kind = str(item[0] or "")
+            record_id = str(item[1] or "")
+            withdrawn_at = item[2] if len(item) == 3 else None
+        identity = str(record_id or "").strip()
+        if not identity:
+            continue
+        entries.append((canonical_record_kind(kind) if kind else "", identity, withdrawn_at))
+    return entries
+
+
+def _value(record: Any, name: str) -> Any:
+    return record.get(name) if isinstance(record, Mapping) else getattr(record, name, None)
+
+
+def _record_ids(record: Any) -> set[str]:
+    # record_id is the memory projection id; observation_id/unit_id/etc. retain
+    # the authoritative source id.  Matching both prevents a delayed projection
+    # from resurrecting the same underlying record under its other identifier.
+    names = (
+        "record_id", "unit_id", "observation_id", "event_id", "entity_id",
+        "claim_id", "finding_id", "summary_id", "id",
+    )
+    return {
+        str(value).strip()
+        for name in names
+        if (value := _value(record, name)) is not None and str(value).strip()
+    }
+
+
+def _effective(withdrawn_at: Any, as_of: datetime | str | None) -> bool:
+    if as_of is None:
+        return True
+    cutoff = _as_datetime(as_of)
+    try:
+        return _as_datetime(withdrawn_at) <= cutoff
+    except MemoryError:
+        # An unauditable withdrawal timestamp must fail closed, never revive memory.
+        return True
+
+
+def _record_matches_withdrawal(
+    record: Any,
+    entries: list[tuple[str, str, Any]],
+    *,
+    record_kind: str | None,
+    as_of: datetime | str | None,
+) -> bool:
+    raw_kind = record_kind or _value(record, "record_kind") or _value(record, "kind")
+    kind = canonical_record_kind(str(raw_kind or ""))
+    identities = _record_ids(record)
+    if not identities:
+        raise MemoryError("record_id_required")
+    for withdrawn_kind, withdrawn_id, withdrawn_at in entries:
+        if withdrawn_id not in identities or not _effective(withdrawn_at, as_of):
+            continue
+        if not withdrawn_kind or withdrawn_kind == kind:
+            return True
+    return False
+
+
+def record_is_withdrawn(
+    record: Any,
+    *,
+    record_kind: str | None = None,
+    withdrawn: Iterable[Any] | Any = (),
+    as_of: datetime | str | None = None,
+) -> bool:
+    """In-memory equivalent of :func:`not_withdrawn_sql`; never mutates ``record``."""
+    return _record_matches_withdrawal(
+        record, _withdrawal_entries(withdrawn), record_kind=record_kind, as_of=as_of
+    )
+
+
+def filter_withdrawn(
+    records: Iterable[_Record],
+    *,
+    record_kind: str | None = None,
+    withdrawn: Iterable[Any] | Any = (),
+    as_of: datetime | str | None = None,
+) -> list[_Record]:
+    """Filter current records while preserving order, object type and source objects."""
+    entries = _withdrawal_entries(withdrawn)
+    return [
+        record for record in records
+        if not _record_matches_withdrawal(
+            record, entries, record_kind=record_kind, as_of=as_of
+        )
+    ]
 
 
 def _mem_id(seed: str) -> str:
@@ -186,6 +448,11 @@ def list_summaries(db: Database, tenant_id: str, user_id: str, *, video_id: str 
     if end_s is not None:
         clauses.append("t_start < ?")
         params.append(float(end_s))
+    active_only, active_params = not_withdrawn_sql(
+        table_alias="memory_summaries", record_id_column="summary_id",
+        record_kind="timeline")
+    clauses.append(active_only)
+    params.extend(active_params)
     params.append(max(1, min(int(limit or 100), 1000)))
     rows = db.query(
         f"SELECT * FROM memory_summaries WHERE {' AND '.join(clauses)}"
@@ -245,13 +512,12 @@ def list_negative_findings(db: Database, tenant_id: str, user_id: str, *,
     if end_s is not None:
         clauses.append("t_start < ?")
         params.append(float(end_s))
-    # 033 T118：撤回过的负记忆不得再出现在后续勘查的读路径里（FR-061）。
-    clauses.append(
-        "NOT EXISTS (SELECT 1 FROM memory_withdrawals w"
-        " WHERE w.tenant_id = negative_findings.tenant_id"
-        " AND w.user_id = negative_findings.user_id"
-        " AND w.record_kind = 'negative'"
-        " AND w.record_id = negative_findings.finding_id)")
+    # 043 T095：与摘要、检索和 EvidenceUnit 共用同一个撤回谓词。
+    active_only, active_params = not_withdrawn_sql(
+        table_alias="negative_findings", record_id_column="finding_id",
+        record_kind="negative")
+    clauses.append(active_only)
+    params.extend(active_params)
     params.append(max(1, min(int(limit or 100), 1000)))
     rows = db.query(
         f"SELECT * FROM negative_findings WHERE {' AND '.join(clauses)}"
@@ -332,11 +598,29 @@ def observations_as_records(db: Database, tenant_id: str, user_id: str, *,
             "version": "1.0.0",
             "created_at": str(row.get("created_at") or ""),
         })
-    return out
+    return filter_withdrawn(
+        out,
+        record_kind="observation",
+        withdrawn=load_withdrawals(db, tenant_id=tenant_id, user_id=user_id),
+    )
 
 
 def _tokens(text: str) -> set[str]:
     return {token.lower() for token in _WORD_RE.findall(str(text or "")) if len(token) > 1}
+
+
+def _relevance_score(question: str, text: str) -> float:
+    """Positive lexical relevance without treating whole Chinese sentences as one token."""
+    overlap = len(_tokens(question) & _tokens(text))
+    compact_text = "".join(_WORD_RE.findall(str(text or ""))).lower()
+    compact_question = "".join(_WORD_RE.findall(str(question or ""))).lower()
+    if compact_question and compact_question in compact_text:
+        return float(max(1, overlap))
+    for phrase in _WORD_RE.findall(str(question or "")):
+        subject = _QUESTION_FILLER_RE.sub("", phrase).lower()
+        if len(subject) > 1 and subject in compact_text:
+            return float(max(1, overlap))
+    return float(overlap)
 
 
 def _overlaps(record: dict, time_range: dict | None) -> bool:
@@ -371,15 +655,19 @@ def recall(db: Database, tenant_id: str, user_id: str, *, video_id: str,
             record["stale"] = bool(
                 now_version and record["coverage"].get("index_version") != now_version)
             records.append(record)
-    tokens = _tokens(question)
     scored: list[tuple[float, dict]] = []
     for record in records:
         if not _overlaps(record, time_range):
             continue
-        summary = (record.get("content") or {}).get("summary") or {}
-        text = f"{summary.get('zh') or ''} {summary.get('en') or ''}"
-        overlap = len(tokens & _tokens(text))
-        scored.append((float(overlap), record))
+        content = record.get("content") or {}
+        summary = content.get("summary") or {}
+        subject = str((content.get("attributes") or {}).get("subject") or "")
+        text = f"{summary.get('zh') or ''} {summary.get('en') or ''} {subject}"
+        score = _relevance_score(question, text)
+        # Zero-relevance records are audit storage, not context candidates (043 T096).
+        if score <= 0:
+            continue
+        scored.append((score, record))
     scored.sort(key=lambda pair: (-pair[0], pair[1].get("created_at") or ""))
     return [record for _score, record in scored[:max(1, int(limit or 20))]]
 

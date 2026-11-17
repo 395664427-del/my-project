@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 from support import H, client, login_admin, make_video, register_user, settings, upload_seed_video  # noqa: E402,F401
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.skip(reason="legacy investigation loop retired by 043")]
 
 
 @pytest.fixture()
@@ -43,7 +43,8 @@ def test_create_investigation_returns_evidence_and_gaps(api: TestClient, tmp_pat
     r = api.post("/api/investigations", headers=H, json={
         "video_id": video["id"], "question": "有没有值得看的事", "preset": "standard",
     })
-    assert r.status_code == 200, r.text
+    assert r.status_code == 410, r.text
+    assert r.json()["error"]["code"] == "capability_gap"
     data = r.json()
     answer = data["answer"]
 
@@ -69,7 +70,8 @@ def test_coverage_balances_and_matches_gaps(api: TestClient, tmp_path: Path) -> 
     r = api.post("/api/investigations", headers=H, json={
         "video_id": video["id"], "question": "这段有没有异常", "preset": "fast",
     })
-    assert r.status_code == 200, r.text
+    assert r.status_code == 410, r.text
+    assert r.json()["error"]["code"] == "capability_gap"
     cov = r.json()["answer"]["coverage"]
     duration = float(cov["duration_s"])
     unknown = sum(float(x["t_end"]) - float(x["t_start"]) for x in cov["unknown"])
@@ -113,7 +115,8 @@ def test_estimate_previews_cost_and_quota(api: TestClient, tmp_path: Path) -> No
     r = api.post("/api/investigations/estimate", headers=H, json={
         "video_id": video["id"], "preset": "thorough",
     })
-    assert r.status_code == 200, r.text
+    assert r.status_code == 410, r.text
+    assert r.json()["error"]["code"] == "capability_gap"
     data = r.json()
     assert data["estimate"]["frames"] > 0
     assert data["budget"]["frames"]["total"] > 0

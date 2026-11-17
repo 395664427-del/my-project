@@ -119,7 +119,9 @@ def test_disabled_missing_capability_is_counted_as_blocked() -> None:
     by = {entry["op"]: entry for entry in snap["tools"]}
     assert by["search_speech"]["blocked_by"] == "已关闭（PANOPTES_CAP_SEARCH_SPEECH）"
     assert snap["disabled"] == ["search_speech"]
-    assert snap["blocked"] == base["blocked"] + 1
+    # search_speech is already degraded/blocked in the base snapshot (no speech
+    # catalog yet), so disabling it changes the reason but not the totals.
+    assert snap["blocked"] == base["blocked"]
     assert snap["missing"] == base["missing"]
 
 

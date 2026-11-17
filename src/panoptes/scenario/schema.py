@@ -474,6 +474,15 @@ class FilmIndexSpec(BaseModel):
     shot_min_gap_s: float = Field(default=0.4, ge=0.0)
     """两个切点的最小间隔：闪白会连出多帧高分，间隔内只留峰值。"""
 
+    shot_target_s_per_shot: float = Field(default=6.0, gt=0.0)
+    """目标镜头密度：平均多长一个镜头（秒/镜头）。
+
+    这是**领域先验**（叙事片的剪辑节奏），不是从真值学到的参数；用于把阈值
+    从"中位数×k"校准到"整片大约切出 时长/目标密度 个镜头"，再由 `[floor, ceiling]`
+    兜底。刘三姐 1960 在旧口径下被切出 2587 个镜头（平均 2.61s、49% 压在下限），
+    新口径按此先验校准后回到 861 个（平均 7.85s）。
+    """
+
     shot_gradual_min_frames: int = Field(default=3, ge=1, le=25)
     """渐变（淡入淡出/叠化）判定的最少连续帧数。"""
 

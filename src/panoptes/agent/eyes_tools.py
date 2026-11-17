@@ -16,80 +16,15 @@
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from . import eyes
+from ..scenario.packs._scene_policies import BASE as _BASE
+from ..scenario.packs._scene_policy_types import ScenePolicy
 
-#: v1 姿态只有接口（`perception/pose.PoseEstimator.estimate` 恒返回 None），
-#: 所以即使清单里有权重，也不能对外声称"姿态可用"。
 _POSE_REASON_ZH = "姿态模型未接入（v1 只有接口，estimate 仍返回 None）"
 _POSE_REASON_EN = "Pose model not wired (v1 exposes the interface only; estimate returns None)"
-
-
-@dataclass(frozen=True)
-class ScenePolicy:
-    """一个场景允许的取证方式与窗口上限。"""
-
-    domain: str
-    tools: tuple[str, ...]
-    prefer: str
-    max_window_s: float
-    default_window_s: float
-    note_zh: str
-    note_en: str
-    pose_reason: str = ""
-
-    def as_dict(self) -> dict:
-        return {
-            "domain": self.domain,
-            "tools": list(self.tools),
-            "prefer": self.prefer,
-            "max_window_s": self.max_window_s,
-            "default_window_s": self.default_window_s,
-            "pose_reason": self.pose_reason,
-            "note_zh": self.note_zh,
-            "note_en": self.note_en,
-        }
-
-
-_BASE: dict[str, ScenePolicy] = {
-    # 铁路横穿只有 1–5s：优先逐帧，窗口不能太长（否则事件被稀释）。
-    "rail_transit": ScenePolicy(
-        "rail_transit", ("dense_frames", "zoom", "scan", "posture", "motion_map"), "dense_frames",
-        8.0, 4.0,
-        "铁路场景：横穿/侵入往往只有数秒，优先 dense_frames 逐帧看。",
-        "Rail scene: crossings last only seconds; prefer dense_frames.",
-    ),
-    # 道路接触是一瞬：同样优先逐帧，窗口上限 8s。
-    "road_traffic": ScenePolicy(
-        "road_traffic", ("dense_frames", "zoom", "scan", "posture", "motion_map"), "dense_frames",
-        8.0, 4.0,
-        "道路场景：接触/抛洒发生在一瞬间，优先 dense_frames。",
-        "Road scene: contact/debris happen in an instant; prefer dense_frames.",
-    ),
-    # 室内动作慢、目标小：先放大看细节，窗口可以放宽。
-    "indoor_public": ScenePolicy(
-        "indoor_public", ("zoom", "dense_frames", "scan", "posture", "motion_map"), "zoom",
-        12.0, 6.0,
-        "室内场景：动作慢、目标小，优先 zoom 放大；窗口可放宽到 12s。",
-        "Indoor scene: slow motion and small targets; prefer zoom, up to 12s.",
-    ),
-    "other": ScenePolicy(
-        "other", ("motion_map", "scan", "zoom", "dense_frames", "posture"), "motion_map",
-        6.0, 4.0,
-        "其他场景：不假设运动速度，先用零 token 的 motion_map 定位。",
-        "Other scene: assume nothing about speed; locate with zero-token motion_map first.",
-    ),
-    # 未探过场景：保守窗口，先零 token 定位；不得据此推断场景类型。
-    "unknown": ScenePolicy(
-        "unknown", ("motion_map", "scan", "zoom", "dense_frames", "posture"), "motion_map",
-        6.0, 4.0,
-        "场景未知：用保守窗口先定位，不推断场景类型。",
-        "Unknown scene: conservative window and zero-token locating; do not infer the scene.",
-    ),
-}
 
 
 def pose_available() -> tuple[bool, str]:
@@ -209,23 +144,30 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
 
 
 def _doubt(tool: str, start_s: float, end_s: float,
-           max_frames: int = 0, fps: float = 0.0) -> eyes.Doubt:
+           max_frames: int = 0, fps: float = 0.0,
+           roi: tuple[float, float, float, float] | list[float] | None = None,
+           coordinate_space: str = "pixel_xywh") -> eyes.Doubt:
     kind = {"zoom": "small_object", "dense_frames": "fast", "scan": "scan",
             "posture": "posture", "motion_map": "motion", "pose": "pose"}[tool]
     return eyes.Doubt(kind=kind, t_start=start_s, t_end=end_s,
+                      bbox=tuple(roi) if roi is not None else None,
+                      coordinate_space=coordinate_space,
                       note=f"{tool} {start_s:.2f}-{end_s:.2f}s",
                       max_frames=max(0, int(max_frames or 0)),
                       fps=max(0.0, float(fps or 0.0)))
 
 
 def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
-             max_frames: int = 0, fps: float = 0.0) -> eyes.Evidence:
+             max_frames: int = 0, fps: float = 0.0,
+             roi: tuple[float, float, float, float] | list[float] | None = None,
+             coordinate_space: str = "pixel_xywh") -> eyes.Evidence:
     """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。
 
     032：`max_frames` / `fps` 为 0 时沿用工具默认；调用方按"时长 × 想要的帧率"
     显式传值，不再被写死的 12 帧限制（FR-020）。
     """
-    return eyes.run(video_path, _doubt(tool, start_s, end_s, max_frames, fps))
+    return eyes.run(video_path, _doubt(
+        tool, start_s, end_s, max_frames, fps, roi=roi, coordinate_space=coordinate_space))
 
 
 def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: float,
@@ -262,6 +204,7 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
     if evidence.tool == "zoom":
         payload["scale"] = meta.get("scale")
         payload["region"] = meta.get("region")
+        payload["coordinate_space"] = meta.get("coordinate_space")
     if evidence.tool in ("dense_frames", "scan"):
         payload["fps"] = meta.get("fps")
     if evidence.tool == "posture":
@@ -286,7 +229,9 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
 def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                    end_s: float | None, duration_s: float, policy: ScenePolicy,
                    lang: str = "zh", video_id: str = "",
-                   max_frames: int = 0, fps: float = 0.0) -> tuple[dict[str, Any], eyes.Evidence]:
+                   max_frames: int = 0, fps: float = 0.0,
+                   roi: tuple[float, float, float, float] | list[float] | None = None,
+                   coordinate_space: str = "pixel_xywh") -> tuple[dict[str, Any], eyes.Evidence]:
     """钳窗口 → 跑工具 → 组载荷。失败已写进 `payload["error"]`，不抛异常。
 
     这是 024 的"取证一次"最小单元：对话闭包与单测走同一条路径，
@@ -294,7 +239,8 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
     """
     start, end, note = clamp_window(duration_s, start_s, end_s, policy, tool=tool)
     evidence = run_tool(video_path, tool=tool, start_s=start, end_s=end,
-                        max_frames=max_frames, fps=fps)
+                        max_frames=max_frames, fps=fps, roi=roi,
+                        coordinate_space=coordinate_space)
     payload = evidence_payload(
         evidence, video_id=video_id, duration_s=duration_s,
         requested=(start_s, end_s), window=(start, end), policy=policy,

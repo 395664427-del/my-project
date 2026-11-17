@@ -25,7 +25,7 @@ def _reply(*, video_id: str, duration: float = 10.0, ok: bool = True) -> Reply:
             {"tool": "inspect_video_window", "ok": True,
              "summary": f"motion_map 0.0-{duration:.1f}s 0 frames"},
             {"tool": "inspect_video_window", "ok": True,
-             "summary": f"dense_frames 3.0-5.0s 12 frames"},
+             "summary": "dense_frames 3.0-5.0s 12 frames"},
         ] if ok else []),
         coverage=cov, unseen=loop_runtime.unseen(cov),
         evidence_budget={"calls": 4},
@@ -42,7 +42,7 @@ def test_child_view_keeps_coverage_trace_unseen_and_unknown_claim() -> None:
     assert view["unseen"], "未细看区间必须随 child 返回"
     assert len(view["tool_trace"]) == 2
     assert view["events"], "实际取证窗口要进联合时间线"
-    assert view["claims"][0]["state"] == "unknown", "单段外观不能确认身份"
+    assert view["claims"][0]["state"] == "suspected", "实际观察可形成疑似 Claim，但不能确认身份"
     assert view["claims"][0]["claim_key"] == multi_video.CLAIM_KEY
     assert view["claims"][0]["evidence"][0]["t_start"] == 3.0
     assert view["error_zh"] == "" and view["error_en"] == ""

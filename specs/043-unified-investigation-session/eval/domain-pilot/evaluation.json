@@ -1,0 +1,140 @@
+{
+  "schema_version": "panoptes.domain-pilot-evaluation@1",
+  "domain_id": "non_traffic_temporal_relations",
+  "pack_ref": "skills/temporal_relation_pilot/pack.json",
+  "provider_manifest_ref": "skills/temporal_relation_pilot/provider.json",
+  "status": "BLOCKED",
+  "certification_eligible": false,
+  "mechanism_only": true,
+  "provider": {
+    "capability_id": "video.interaction.measure",
+    "status": "draft",
+    "availability": "capability_gap",
+    "deployed": false,
+    "quality_gate": "pending",
+    "evaluation_only": false,
+    "production_active": false,
+    "controlled_baseline_eligible": false
+  },
+  "independent_gt": {
+    "status": "MISSING",
+    "case_count": 0,
+    "cases": [],
+    "required_origin": "human_raw_media",
+    "system_output_seen": false,
+    "annotators_per_required_case": 2,
+    "adjudication_required": true,
+    "source_group_split_required": true,
+    "source_or_near_duplicate_leak_count_allowed": 0,
+    "required_facets": [
+      "anonymous_object_pair",
+      "before_process_after",
+      "actual_source_frames",
+      "boundary_uncertainty",
+      "activity_lifecycle",
+      "outcome_observation",
+      "outcome_status",
+      "counter_evidence",
+      "positive_and_negative_controls"
+    ],
+    "annotation_protocol_ref": "specs/043-unified-investigation-session/eval/annotation-protocol.md",
+    "note": {
+      "zh": "没有采集或冻结独立 GT；本配置不是 GT，不能用平台输出回填。",
+      "en": "No independent GT has been collected or frozen; this configuration is not GT and must not be backfilled from platform output."
+    }
+  },
+  "execution_protocol": {
+    "mode": "fresh_independent",
+    "dataset_version": null,
+    "attempts_per_case": 5,
+    "primary_metrics": [
+      "pass@1",
+      "pass@3",
+      "pass^3",
+      "strict_success",
+      "label_macro_f1",
+      "matched_only_segment_iou",
+      "coverage_adjusted_segment_iou",
+      "boundary_mae_and_p95",
+      "activity_outcome_facet_precision_recall",
+      "unsupported_action_outcome_claims",
+      "selective_risk"
+    ],
+    "cluster_bootstrap_by": "source_group_id",
+    "confidence_interval": 0.95,
+    "thresholds_ref": "specs/043-unified-investigation-session/eval/thresholds-v2.json",
+    "real_provider_group": "separate_non_controlled",
+    "longitudinal_results_separate": true
+  },
+  "baselines": {
+    "same_model_snapshot_required": true,
+    "same_budget_policy_required": true,
+    "registered": [
+      "single_frame",
+      "uniform_frames",
+      "fixed_window_pipeline",
+      "dense_full_clip",
+      "no_memory",
+      "no_index",
+      "no_verifier"
+    ],
+    "fresh_valid": [
+      "single_frame",
+      "uniform_frames",
+      "fixed_window_pipeline",
+      "dense_full_clip",
+      "no_index",
+      "no_verifier"
+    ],
+    "longitudinal_only": [
+      "no_memory"
+    ],
+    "strongest_baseline_selection": "preregistered_fresh_valid_max_not_real_provider",
+    "status": "CONFIGURED_NOT_RUN"
+  },
+  "equivalent_quality_gates": {
+    "SC-003": "NOT_RUN",
+    "SC-008": "NOT_RUN",
+    "SC-009": "NOT_RUN",
+    "SC-020": "NOT_RUN",
+    "SC-022": "BLOCKED"
+  },
+  "human_review": {
+    "status": "NOT_RUN",
+    "independent_reviewer_required": true,
+    "actual_pixel_and_raw_artifact_reads_required": true
+  },
+  "bilingual_review": {
+    "status": "NOT_RUN",
+    "languages": [
+      "zh",
+      "en"
+    ]
+  },
+  "canary": {
+    "status": "NOT_RUN",
+    "production_cutover_performed": false,
+    "cohort_ref": null,
+    "parity_evidence_ref": null
+  },
+  "rollback": {
+    "status": "NOT_RUN",
+    "plan_ref": "specs/043-unified-investigation-session/eval/certification.md#rollback",
+    "drill_evidence_ref": null,
+    "preserve_evidence_required": true,
+    "single_executor_restore_required": true
+  },
+  "evidence_inventory": {
+    "status": "MISSING",
+    "entries": [],
+    "raw_results_ref": null,
+    "config_hash": null
+  },
+  "results": {
+    "status": "NOT_RUN",
+    "predictions": [],
+    "raw_attempts": 0,
+    "quality_claim": null,
+    "certification_decision": "candidate"
+  }
+}

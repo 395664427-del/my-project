@@ -176,7 +176,7 @@ class RealPorts:
         detector = self._detector()
         wanted = {str(item) for item in (classes or []) if str(item)}
         per_frame = []
-        for index, (image, t_s) in enumerate(zip(images, times)):
+        for index, (image, t_s) in enumerate(zip(images, times, strict=False)):
             found = detector.detect(image, t_s=t_s, frame_index=index) or []
             if wanted:
                 found = [d for d in found if str(getattr(d, "label", "")) in wanted]
@@ -304,8 +304,6 @@ class RealPorts:
                 "没有视觉档案，无法读字（这不等于画面没有文字）",
                 "no vision profile; OCR is unavailable (this is not a negative finding)",
                 source_kind="ocr")
-        import base64
-
         try:
             got = self._window_raw(span, fps=1.0, width=1280, max_frames=2)
         except _PortUnavailable as exc:

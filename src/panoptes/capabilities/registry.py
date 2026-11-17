@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -114,6 +116,658 @@ class ModelSnapshot:
     strong_model: str = ""
     source: str = ""
     base_url: str = ""
+
+
+_DIRECTORY_ERRORS: dict[str, tuple[str, str]] = {
+    "capability_not_found": (
+        "找不到该能力，或它在当前租户和用户范围内不可见。",
+        "The capability was not found or is not visible in this tenant/user scope.",
+    ),
+    "capability_unavailable": (
+        "该能力当前不可用；这是能力缺口，不是未检出或执行成功。",
+        "The capability is unavailable. This is a capability gap, not a negative detection or success.",
+    ),
+    "provider_not_active": (
+        "Provider 尚未获得当前用途所需的 active 准入；evaluation_only 不得冒充生产能力。",
+        "The provider lacks active admission for this purpose; evaluation_only is not production capability.",
+    ),
+    "provider_not_certified": (
+        "Provider 未通过认证用途所需的独立质量门。",
+        "The provider has not passed the independent quality gates required for certified use.",
+    ),
+    "provider_unavailable": (
+        "真实 Provider 运行时不可用；未获得结果，不能据此作内容否定。",
+        "The real Provider runtime is unavailable; no result was obtained and no content negative can be inferred.",
+    ),
+    "provider_withdrawn": (
+        "Provider 已撤回，禁止新调用。",
+        "The provider has been withdrawn and new invocations are forbidden.",
+    ),
+}
+
+
+def _directory_error(code: str, capability_id: str) -> dict[str, Any]:
+    zh, en = _DIRECTORY_ERRORS.get(code, _DIRECTORY_ERRORS["capability_unavailable"])
+    return {
+        "code": code,
+        "capability_id": capability_id,
+        "message": {"zh": zh, "en": en},
+        "detail": {"zh": zh, "en": en},
+        "detail_zh": zh,
+        "detail_en": en,
+        "alternatives": [{
+            "zh": "在当前租户配置并准入真实 Provider，或保留显式能力缺口。",
+            "en": "Configure and admit a real Provider in this tenant, or retain the explicit capability gap.",
+        }],
+        "certified_eligible": False,
+    }
+
+
+def _model_dump(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return copy.deepcopy(dict(value))
+    for name in ("model_dump", "to_dict"):
+        method = getattr(value, name, None)
+        if callable(method):
+            try:
+                result = method(mode="json") if name == "model_dump" else method()
+            except TypeError:
+                result = method()
+            if isinstance(result, Mapping):
+                return copy.deepcopy(dict(result))
+    return {}
+
+
+def _localized_value(value: Any, capability_id: str) -> dict[str, str]:
+    raw = _model_dump(value)
+    zh = str(raw.get("zh") or "").strip()
+    en = str(raw.get("en") or "").strip()
+    if zh and en:
+        return {"zh": zh, "en": en}
+    # Legacy identifiers are data, not a second hand-maintained translation table.
+    return {
+        "zh": zh or f"既有能力 {capability_id}",
+        "en": en or f"Existing capability {capability_id}",
+    }
+
+
+def _legacy_schema(modalities: list[str], direction: str) -> dict[str, Any]:
+    """Honest 011 adapter schema; it does not invent Provider-only typed fields."""
+
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+            direction: {
+                "type": ["object", "array", "string"],
+                "description": f"011 legacy {direction}; modalities={','.join(modalities)}",
+            },
+        },
+        "additionalProperties": True,
+        "x-adapter": "011-capability-descriptor",
+    }
+
+
+def _confirmation(permission: str) -> dict[str, Any]:
+    required = permission == "write"
+    return {
+        "required": required,
+        "status": "pending" if required else "not_required",
+        "reason_code": "write_confirmation_required" if required else None,
+        "policy": (
+            "tool_invocation" if required else
+            "per_invocation_budget_threshold" if permission == "spend" else "none"
+        ),
+        "confirmed_by": None,
+        "confirmed_at": None,
+    }
+
+
+@dataclass(frozen=True)
+class _LegacyEntry:
+    descriptor: Any
+    source: Any
+    tool_card: dict[str, Any]
+    display_name: dict[str, str]
+    health: str
+    quality: dict[str, Any]
+    cost: dict[str, Any]
+    adapter: str
+
+
+class CapabilityDirectory:
+    """043's single read directory for legacy tools and real Capability Providers.
+
+    Provider declarations and runtimes live only in ``ProviderRegistry``; Knowledge
+    Pack declarations live only in ``KnowledgePackRegistry``.  This class keeps
+    tenant-scoped capability *references*, not a second manifest store.  The old
+    011 descriptor and Session ``ToolDescriptor`` forms are input adapters.
+
+    There is deliberately no question/intent routing method.  A Knowledge Pack can
+    name existing candidates, while the authoritative ReAct loop chooses each call.
+    Every public projection is detached data and cannot alter an execution binding.
+    """
+
+    def __init__(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        purpose: str = "production",
+        legacy=(),
+        provider_registry: Any = None,
+        knowledge_registry: Any = None,
+    ) -> None:
+        if not str(tenant_id).strip() or not str(user_id).strip():
+            raise ValueError("tenant_id and user_id are required")
+        if purpose not in {"production", "evaluation", "certified"}:
+            raise ValueError("unsupported capability purpose")
+        self.tenant_id = str(tenant_id)
+        self.user_id = str(user_id)
+        self.purpose = purpose
+        if provider_registry is None:
+            from panoptes.providers.base import ProviderRegistry
+
+            provider_registry = ProviderRegistry()
+        if knowledge_registry is None:
+            from panoptes.knowledge.packs import KnowledgePackRegistry
+
+            knowledge_registry = KnowledgePackRegistry()
+        self.provider_registry = provider_registry
+        self.knowledge_registry = knowledge_registry
+        self._legacy: dict[str, _LegacyEntry] = {}
+        self._provider_ids: dict[str, None] = {}
+        for item in legacy:
+            entry = self._adapt_legacy(item)
+            capability_id = str(entry.descriptor.capability_id)
+            if capability_id in self._legacy:
+                raise ValueError("duplicate capability_id")
+            self._legacy[capability_id] = entry
+
+    @property
+    def scope(self) -> dict[str, str]:
+        return {
+            "tenant_id": self.tenant_id,
+            "user_id": self.user_id,
+            "configuration": "tenant",
+            "content": "tenant_user",
+        }
+
+    @staticmethod
+    def _adapt_legacy(item: Any) -> _LegacyEntry:
+        from panoptes.agent.session.invocation import ToolDescriptor
+
+        if isinstance(item, CapabilityDescriptor):
+            capability_id = item.capability_id
+            input_schema = _legacy_schema(list(item.modalities.input), "input")
+            output_schema = _legacy_schema(list(item.modalities.output), "output")
+            permission = (
+                "write" if item.kind == "action" else
+                "spend" if item.cost.kind == "token" else "read"
+            )
+            display_name = _localized_value(item.display_name, capability_id)
+            cost = item.cost.model_dump(mode="json")
+            quality = item.quality.model_dump(mode="json", exclude_none=True)
+            card = {
+                "name": capability_id,
+                "capability_id": capability_id,
+                "provider_id": f"legacy.011.{capability_id}",
+                "provider_version": item.version,
+                "layer": "platform",
+                "permission": permission,
+                "input_schema_ref": "#/input_schema",
+                "output_schema_ref": "#/output_schema",
+                "input_schema": copy.deepcopy(input_schema),
+                "output_schema": copy.deepcopy(output_schema),
+                "cost": copy.deepcopy(cost),
+                "latency": item.latency.model_dump(mode="json"),
+                "constraints": item.constraints.model_dump(mode="json", exclude_none=True),
+                "i18n": copy.deepcopy(display_name),
+                "not_capable": _localized_value(item.constraints.notes, capability_id),
+                "availability": item.health,
+            }
+            descriptor = ToolDescriptor(
+                capability_id=capability_id,
+                capability_version=item.version,
+                provider_id=card["provider_id"],
+                provider_version=item.version,
+                input_schema=input_schema,
+                output_schema=output_schema,
+                permission=permission,
+                handler=None,
+            )
+            return _LegacyEntry(
+                descriptor=descriptor,
+                source=item,
+                tool_card=card,
+                display_name=display_name,
+                health=item.health,
+                quality=quality,
+                cost=cost,
+                adapter="011_capability_descriptor",
+            )
+        if not isinstance(item, ToolDescriptor):
+            raise TypeError("legacy entries must be CapabilityDescriptor or ToolDescriptor")
+        capability_id = item.capability_id
+        supplied_card = _model_dump(getattr(item, "tool_card_data", None))
+        display_name = _localized_value(supplied_card.get("i18n"), capability_id)
+        cost = _model_dump(supplied_card.get("cost")) or {
+            "kind": "unknown",
+            "unit": "invocation",
+            "estimate": None,
+            "currency": None,
+            "unknown_policy": "null_not_zero",
+        }
+        card = supplied_card or {
+            "name": capability_id,
+            "layer": "platform",
+            "permission": item.permission,
+            "input_schema_ref": "#/input_schema",
+            "output_schema_ref": "#/output_schema",
+            "i18n": copy.deepcopy(display_name),
+            "not_capable": {
+                "zh": "仅执行 typed schema 声明的操作，不作超出证据的结论。",
+                "en": "Executes only the typed-schema operation; no conclusion beyond the evidence.",
+            },
+        }
+        card.update({
+            "capability_id": capability_id,
+            "provider_id": item.provider_id,
+            "provider_version": item.provider_version,
+            "permission": item.permission,
+            "input_schema": copy.deepcopy(dict(item.input_schema)),
+            "output_schema": copy.deepcopy(dict(item.output_schema or {"type": "object"})),
+            "cost": copy.deepcopy(cost),
+            "availability": "ready" if item.handler is not None else "unavailable",
+        })
+        return _LegacyEntry(
+            descriptor=item,
+            source=item,
+            tool_card=card,
+            display_name=display_name,
+            health="ready" if item.handler is not None else "unavailable",
+            quality={"status": "unknown"},
+            cost=cost,
+            adapter="session_tool_descriptor",
+        )
+
+    def legacy_descriptors(self) -> tuple[Any, ...]:
+        """Return the original execution descriptors; read projections never rebuild them."""
+
+        return tuple(entry.descriptor for entry in self._legacy.values())
+
+    def _manifest(self, capability_id: str) -> Any | None:
+        if capability_id not in self._provider_ids:
+            return None
+        for manifest in self.provider_registry.manifests():
+            if manifest.capability_id == capability_id:
+                return manifest
+        return None
+
+    def register_provider(self, manifest: Any, *, runtime: Any = None) -> dict[str, Any]:
+        """Register one real public ProviderManifest in this tenant/user scope."""
+
+        from panoptes.providers.manifest import ProviderManifest
+
+        manifest = manifest if isinstance(manifest, ProviderManifest) else ProviderManifest.model_validate(manifest)
+        capability_id = manifest.capability_id
+        if capability_id in self._legacy:
+            raise ValueError("duplicate capability_id")
+        self.provider_registry.register(manifest, runtime=runtime)
+        self._provider_ids.setdefault(capability_id, None)
+        return self.projection(capability_id)
+
+    @staticmethod
+    def _withdrawn(manifest: Any) -> bool:
+        if manifest.status == "withdrawn":
+            return True
+        try:
+            from panoptes.providers.security import provider_withdrawn
+        except ImportError:
+            return False
+        return bool(provider_withdrawn(manifest.provider_id, version=manifest.version))
+
+    def _runtime(self, manifest: Any, *, execute: bool = False) -> Any:
+        if self._withdrawn(manifest):
+            if execute:
+                return None
+            return None
+        if execute:
+            return self.provider_registry.resolve(manifest.capability_id, purpose=self.purpose)
+        # Health inspection is read-only.  Evaluation purpose is used solely to
+        # inspect an evaluation_only runtime; admission is computed separately.
+        if manifest.status not in {"active", "evaluation_only"}:
+            return None
+        try:
+            return self.provider_registry.resolve(manifest.capability_id, purpose="evaluation")
+        except Exception:
+            return None
+
+    def resolve_provider(self, capability_id: str) -> Any:
+        """Explicit execution lookup, separate from every read-only projection."""
+
+        manifest = self._manifest(capability_id)
+        if manifest is None:
+            from panoptes.providers.base import CapabilityGap, CapabilityGapError
+
+            error = _directory_error("capability_not_found", capability_id)
+            raise CapabilityGapError(CapabilityGap(
+                capability=capability_id,
+                code="capability_not_found",
+                required_provider_kind="unknown",
+                required_claim_support={},
+                message=error["message"],
+                alternatives=tuple(error["alternatives"]),
+            ))
+        error_code = None
+        if self._withdrawn(manifest):
+            error_code = "provider_withdrawn"
+        elif manifest.status not in {"active", "evaluation_only"}:
+            error_code = "provider_not_active"
+        elif self.purpose != "evaluation" and manifest.status != "active":
+            error_code = "provider_not_active"
+        elif self.purpose == "certified" and manifest.quality_gate.status != "passed":
+            error_code = "provider_not_certified"
+        if error_code is not None:
+            from panoptes.providers.base import CapabilityGap, CapabilityGapError
+
+            error = _directory_error(error_code, capability_id)
+            raise CapabilityGapError(CapabilityGap(
+                capability=capability_id,
+                code=error_code,
+                required_provider_kind=manifest.capability.kind,
+                required_claim_support=_model_dump(manifest.claim_support),
+                message=error["message"],
+                alternatives=tuple(error["alternatives"]),
+            ))
+        return self._runtime(manifest, execute=True)
+
+    @staticmethod
+    def _health(manifest: Any, runtime: Any) -> tuple[str, str | None]:
+        if runtime is None:
+            declared = manifest.invocation.health
+            return str(declared.status), declared.reason_code
+        try:
+            value = runtime.health()
+            if isinstance(value, Mapping):
+                return str(value.get("status") or "unknown"), value.get("reason_code")
+            return str(getattr(value, "status", None) or "unknown"), None
+        except Exception:
+            return "unavailable", "health_check_failed"
+
+    def _provider_availability(self, manifest: Any, runtime: Any, health: str) -> tuple[bool, str | None]:
+        if self._withdrawn(manifest):
+            return False, "provider_withdrawn"
+        if manifest.status not in {"active", "evaluation_only"}:
+            return False, "provider_not_active"
+        if self.purpose != "evaluation" and manifest.status != "active":
+            return False, "provider_not_active"
+        if self.purpose == "certified" and (
+            manifest.status != "active" or manifest.quality_gate.status != "passed"
+        ):
+            return False, "provider_not_certified"
+        if runtime is None or health == "unavailable":
+            return False, "provider_unavailable"
+        return True, None
+
+    @staticmethod
+    def _finish_projection(projected: dict[str, Any], lang: str) -> dict[str, Any]:
+        if lang not in {"zh", "en"}:
+            raise ValueError("lang must be zh or en")
+        capability_id = projected["capability_id"]
+        display_name = projected["display_name"]
+        error = projected.get("error")
+        unavailable_reason = copy.deepcopy(error["message"]) if error else None
+        confirmation = projected["confirmation"]
+        projected["ui"] = {
+            "capability_id": capability_id,
+            "label": copy.deepcopy(display_name),
+            "text": display_name[lang],
+            "lang": lang,
+            "disabled": not projected["available"],
+            "typed_schema": copy.deepcopy(projected["typed_schema"]),
+            "input_schema": copy.deepcopy(projected["input_schema"]),
+            "output_schema": copy.deepcopy(projected["output_schema"]),
+            "tool_card": copy.deepcopy(projected["tool_card"]),
+            "provider_id": projected["provider_id"],
+            "provider_version": projected["provider_version"],
+            "capability_version": projected["capability_version"],
+            "version": projected["capability_version"],
+            "scope": copy.deepcopy(projected["scope"]),
+            "health": projected["health"],
+            "cost": copy.deepcopy(projected["cost"]),
+            "permission": projected["permission"],
+            "confirmation": copy.deepcopy(confirmation),
+            "requires_confirmation": confirmation["required"],
+            "unavailable_reason": unavailable_reason,
+        }
+        projected["cli"] = {
+            "capability_id": capability_id,
+            "name": (projected["tool_card"] or {}).get("name", capability_id),
+            "provider_id": projected["provider_id"],
+            "provider_version": projected["provider_version"],
+            "capability_version": projected["capability_version"],
+            "version": projected["capability_version"],
+            "scope": copy.deepcopy(projected["scope"]),
+            "typed_schema": copy.deepcopy(projected["typed_schema"]),
+            "input_schema": copy.deepcopy(projected["input_schema"]),
+            "output_schema": copy.deepcopy(projected["output_schema"]),
+            "health": projected["health"],
+            "status": projected["status"],
+            "available": projected["available"],
+            "cost": copy.deepcopy(projected["cost"]),
+            "permission": projected["permission"],
+            "confirmation": copy.deepcopy(confirmation),
+            "requires_confirmation": confirmation["required"],
+            "error": copy.deepcopy(error),
+        }
+        return projected
+
+    def _unknown_projection(self, capability_id: str, lang: str) -> dict[str, Any]:
+        error = _directory_error("capability_not_found", capability_id)
+        projected = {
+            "capability_id": capability_id,
+            "extension_kind": "unknown",
+            "adapter": None,
+            "provider": {"provider_id": None, "version": None, "status": "missing", "manifest": None},
+            "provider_id": None,
+            "provider_version": None,
+            "capability_version": None,
+            "version": None,
+            "typed_schema": None,
+            "input_schema": None,
+            "output_schema": None,
+            "tool_card": None,
+            "display_name": {"zh": capability_id, "en": capability_id},
+            "kind": "unknown",
+            "cost": None,
+            "quality": {"status": "unknown"},
+            "permission": "read",
+            "confirmation": _confirmation("read"),
+            "health": "unavailable",
+            "status": "unavailable",
+            "availability": "capability_gap",
+            "available": False,
+            "executable": False,
+            "scope": self.scope,
+            "error": error,
+        }
+        return self._finish_projection(projected, lang)
+
+    def _legacy_projection(self, entry: _LegacyEntry, lang: str) -> dict[str, Any]:
+        descriptor = entry.descriptor
+        capability_id = descriptor.capability_id
+        available = entry.health != "unavailable"
+        error = None if available else _directory_error("capability_unavailable", capability_id)
+        permission = descriptor.permission
+        projected = {
+            "capability_id": capability_id,
+            "extension_kind": "legacy",
+            "adapter": entry.adapter,
+            "provider": {
+                "provider_id": descriptor.provider_id,
+                "version": descriptor.provider_version,
+                "status": "legacy",
+                "manifest": None,
+            },
+            "provider_id": descriptor.provider_id,
+            "provider_version": descriptor.provider_version,
+            "capability_version": descriptor.capability_version,
+            "version": descriptor.capability_version,
+            "typed_schema": copy.deepcopy(dict(descriptor.input_schema)),
+            "input_schema": copy.deepcopy(dict(descriptor.input_schema)),
+            "output_schema": copy.deepcopy(dict(descriptor.output_schema or {"type": "object"})),
+            "tool_card": copy.deepcopy(entry.tool_card),
+            "display_name": copy.deepcopy(entry.display_name),
+            "kind": getattr(entry.source, "kind", "tool"),
+            "cost": copy.deepcopy(entry.cost),
+            "quality": copy.deepcopy(entry.quality),
+            "permission": permission,
+            "confirmation": _confirmation(permission),
+            "health": entry.health,
+            "status": "active" if available else "unavailable",
+            "availability": "available" if available else "capability_gap",
+            "available": available,
+            "executable": available and descriptor.handler is not None,
+            "scope": self.scope,
+            "error": error,
+        }
+        if entry.quality.get("status") != "measured":
+            projected["unknown_reason"] = "not_evaluated"
+        return self._finish_projection(projected, lang)
+
+    def _provider_projection(self, manifest: Any, lang: str) -> dict[str, Any]:
+        from panoptes.providers.security import redact_sidecar_manifest
+
+        capability_id = manifest.capability_id
+        runtime = self._runtime(manifest)
+        health, health_reason = self._health(manifest, runtime)
+        available, error_code = self._provider_availability(manifest, runtime, health)
+        error = _directory_error(error_code, capability_id) if error_code else None
+        if error is not None and health_reason:
+            error["health_reason_code"] = str(health_reason)
+        card = manifest.tool_card()
+        public_manifest = redact_sidecar_manifest(manifest.to_dict())
+        # The public manifest and every other interface expose the same enriched
+        # Provider tool card, including actual schemas and certification limits.
+        public_manifest["tool_card"] = copy.deepcopy(card)
+        display_name = _localized_value(card.get("i18n") or manifest.capability.name, capability_id)
+        permission = card["permission"]
+        projected = {
+            "capability_id": capability_id,
+            "extension_kind": "provider",
+            "adapter": None,
+            "provider": {
+                "provider_id": manifest.provider_id,
+                "version": manifest.version,
+                "status": manifest.status,
+                "manifest": public_manifest,
+            },
+            "provider_id": manifest.provider_id,
+            "provider_version": manifest.version,
+            "capability_version": manifest.version,
+            "version": manifest.version,
+            "typed_schema": copy.deepcopy(manifest.input_schema),
+            "input_schema": copy.deepcopy(manifest.input_schema),
+            "output_schema": copy.deepcopy(manifest.output_schema),
+            "tool_card": card,
+            "display_name": display_name,
+            "kind": manifest.capability.kind,
+            "cost": copy.deepcopy(card["cost"]),
+            "quality": {"status": "unknown"},
+            "quality_gate": _model_dump(manifest.quality_gate),
+            "permission": permission,
+            "confirmation": _confirmation(permission),
+            "health": health,
+            "status": manifest.status,
+            "availability": "available" if available else "capability_gap",
+            "available": available,
+            "executable": available and runtime is not None,
+            "scope": self.scope,
+            "error": error,
+            "unknown_reason": "no_baseline" if manifest.quality_gate.status == "pending" else "not_evaluated",
+        }
+        return self._finish_projection(projected, lang)
+
+    def projection(self, capability_id: str, *, lang: str = "zh") -> dict[str, Any]:
+        """One capability→provider→schema→card→UI/CLI projection, always detached."""
+
+        if lang not in {"zh", "en"}:
+            raise ValueError("lang must be zh or en")
+        if capability_id in self._legacy:
+            projected = self._legacy_projection(self._legacy[capability_id], lang)
+        else:
+            manifest = self._manifest(capability_id)
+            projected = (
+                self._provider_projection(manifest, lang) if manifest is not None
+                else self._unknown_projection(capability_id, lang)
+            )
+        return copy.deepcopy(projected)
+
+    def projections(self, *, lang: str = "zh") -> list[dict[str, Any]]:
+        return [
+            self.projection(capability_id, lang=lang)
+            for capability_id in [*self._legacy, *self._provider_ids]
+        ]
+
+    def provider_manifest(self, capability_id: str) -> dict[str, Any]:
+        """Public redacted manifest plus the exact same Session projection."""
+
+        projected = self.projection(capability_id)
+        public = projected["provider"]["manifest"]
+        if public is None:
+            return {
+                "capability_id": capability_id,
+                "provider_id": None,
+                "error": copy.deepcopy(projected["error"]),
+                "session_projection": projected,
+            }
+        result = copy.deepcopy(public)
+        result["session_projection"] = projected
+        return result
+
+    def register_knowledge_pack(
+        self,
+        payload: Mapping[str, Any] | Any,
+        *,
+        platform_version: str = "0.1.0",
+    ) -> dict[str, Any]:
+        """Reuse T139's declarative pack registry against this exact directory."""
+
+        from panoptes.knowledge.packs import KnowledgePackError
+
+        capabilities = {item["capability_id"]: item for item in self.projections()}
+        if isinstance(payload, Mapping):
+            missing = sorted({
+                str(item.get("capability_id"))
+                for item in (payload.get("capabilities") or [])
+                if isinstance(item, Mapping)
+                and str(item.get("capability_id") or "")
+                and str(item.get("capability_id")) not in capabilities
+            })
+            if missing:
+                raise KnowledgePackError(
+                    "pack_no_implementation",
+                    "Knowledge Pack 只能组合现有能力；缺少的能力必须来自真实 Capability Provider。",
+                    "A Knowledge Pack can only compose existing capabilities; missing ones require a real Capability Provider.",
+                    details={"missing_capabilities": missing, "required_provider": "capability_provider"},
+                )
+        manifest = self.knowledge_registry.register(
+            payload,
+            platform_version=platform_version,
+            capabilities=capabilities,
+        )
+        return {
+            "pack_id": manifest.pack_id,
+            "version": manifest.version,
+            "status": "registered",
+            "declarative_only": True,
+            "selection": "model_within_existing_catalog",
+            "capabilities": [{
+                "capability_id": item.capability_id,
+                "projection": self.projection(item.capability_id),
+            } for item in manifest.capabilities],
+        }
 
 
 def _health_rank(health: str) -> int:
@@ -418,13 +1072,16 @@ def build_registry(settings: PlatformSettings, *, model: ModelSnapshot | None = 
         fallback=["vision.vqa.assistant"] if vision_on else [],
         license="internal",
     ))
-    return CapabilityRegistry(descriptors, model=model)
+    return CapabilityRegistry(descriptors, model=model, tenant_id=tenant_id)
 
 
 @dataclass
 class CapabilityRegistry:
+    """011 legacy router; use :meth:`as_directory` for the 043 read directory."""
+
     descriptors: list[CapabilityDescriptor]
     model: ModelSnapshot = field(default_factory=ModelSnapshot)
+    tenant_id: str = ""
 
     @staticmethod
     def _placement(deployment: str) -> str:
@@ -454,6 +1111,27 @@ class CapabilityRegistry:
             if d.capability_id == capability_id:
                 return d
         return None
+
+    def as_directory(
+        self,
+        *,
+        tenant_id: str = "",
+        user_id: str,
+        purpose: str = "production",
+        provider_registry: Any = None,
+        knowledge_registry: Any = None,
+        legacy=(),
+    ) -> CapabilityDirectory:
+        """Adapt the old descriptors without creating another manifest authority."""
+
+        return CapabilityDirectory(
+            tenant_id=tenant_id or self.tenant_id,
+            user_id=user_id,
+            purpose=purpose,
+            legacy=[*self.descriptors, *legacy],
+            provider_registry=provider_registry,
+            knowledge_registry=knowledge_registry,
+        )
 
     def route(self, *, task: str, kind: str = "", modality: str = "",
               deployment: str = "central", policy: str = "balanced") -> dict:
@@ -527,6 +1205,30 @@ class CapabilityRegistry:
                 for c in items if c.get("health") == "unavailable"
             ],
         }
+
+
+def build_capability_directory(
+    settings: PlatformSettings,
+    *,
+    model: ModelSnapshot | None = None,
+    db: Database | None = None,
+    tenant_id: str,
+    user_id: str,
+    purpose: str = "production",
+    provider_registry: Any = None,
+    knowledge_registry: Any = None,
+    legacy=(),
+) -> CapabilityDirectory:
+    """Build 043's directory with the 011 registry used only as an input adapter."""
+
+    old = build_registry(settings, model=model, db=db, tenant_id=tenant_id)
+    return old.as_directory(
+        user_id=user_id,
+        purpose=purpose,
+        provider_registry=provider_registry,
+        knowledge_registry=knowledge_registry,
+        legacy=legacy,
+    )
 
 
 def record_routing(db: Database, decision: dict, *, tenant_id: str, user_id: str,

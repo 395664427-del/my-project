@@ -7,8 +7,8 @@
 一起返回，界面可以看到"它真的调了什么"，而不是一段无法核验的文本。
 
 边界（与 spec 002 的诚实契约一致）：
-- SDK 不可导入 / 运行失败 / 超时 → 返回明确的失败原因，由上层回退到
-  `assistant.answer` 的单次回答；回退事实在回复元信息里标注，绝不冒充 agent 成功；
+- SDK 不可导入 / 运行失败 / 超时 → 返回明确的失败原因，由上层 Session/core
+  投影为诚实降级；本模块不得另起 Planner 或第二次模型回答；
 - 工具全部按 ``tenant_id + user_id`` 收窄；模型不能传入用户/租户 id；
 - 工具只读（任务/事件/报告/视频/场景包），不提供"替用户发起分析/处置"的写工具；
 - SDK 的 INFO 日志默认会打印完整 prompt 与工具结果，这里在导入 agent 前把
@@ -18,13 +18,17 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import concurrent.futures
+import hashlib
 import json
+import math
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from ..config import DEFAULT_FAST_MODEL
 from ..llm.credentials import redact
@@ -56,9 +60,9 @@ def _wire_description(spec) -> str:
 TOOL_SPECS: dict[str, str] = {name: _wire_description(spec) for name, spec in TOOL_CATALOG.items()}
 
 #: 助手系统提示词版本（宪法 VI：提示词必须带版本号，且报告/运行记录可引用）。
-#: 改动规则 11–13 或取证计划块时必须递增，并进 `run.versions.assistant_prompt`。
-#: 1.1 = 028 规则 13（开放问题：先粗看再精看）+ 取证计划块。
-ASSISTANT_PROMPT_VERSION = "assistant@1.1"
+#: 1.2 = 043 T050：删除前置 Planner 与固定取证序列，下一工具只由当前 ReAct
+#: 在读取实际观察后决定。
+ASSISTANT_PROMPT_VERSION = "assistant@1.2"
 
 
 def _configure_sdk_logging() -> None:
@@ -80,13 +84,347 @@ class _Scope:
     trace: list[dict] = field(default_factory=list)
     #: T-20261110-02：每个视频一份覆盖图（六分区账本），工具调用时即时更新。
     coverage: dict[str, dict] = field(default_factory=dict)
+    #: 043 T069/T070：同一次 ReAct 的 typed CoverageCube；旧 coverage map 仍兼容返回。
+    coverage_cube: Any = None
+    coverage_cube_key: str = field(default_factory=lambda: uuid.uuid4().hex[:16])
     #: 本轮按「时长比例 × 档位」算出的取证预算（≤与提示词共用同一个数）。
     evidence_budget: dict = field(default_factory=dict)
     #: T150：提交计费任务要解析模型档案；没有 box 就如实说"未校验"。
     box: Any = None
     #: 本轮用户的**原话**（run_pipeline 的确认证据只能来自这里，不能来自模型）。
     user_text: str = ""
+    #: 受控执行使用的绝对 wall deadline；0 表示未设置。
+    deadline_monotonic: float = 0.0
+    #: 可选工具白名单与逐工具次数门；不影响默认生产的完整目录。
+    tool_execution_policy: dict = field(default_factory=dict)
+    tool_call_counts: dict[str, int] = field(default_factory=dict)
+    tool_success_counts: dict[str, int] = field(default_factory=dict)
+    tool_policy_violations: list[str] = field(default_factory=list)
+    #: T059：当前 legacy 工具实际产生的成本，交由 T017 ExecutionOutcome 写 041。
+    #: 这里只是同步调用的临时收集器，不是第二本账，也不直接写 BudgetLedger。
+    cost_entries: list[dict] = field(default_factory=list)
+    #: 043 T073/T074：同一视频跨工具/窗口复用真实 MOT 与最近 tracklet 投影。
+    visual_trackers: dict[str, Any] = field(default_factory=dict)
+    visual_track_results: dict[str, dict] = field(default_factory=dict)
 
+
+
+def cost_entry(
+    *,
+    kind: str,
+    capability_id: str,
+    model_calls: int | None = 0,
+    input_tokens: int | None = 0,
+    output_tokens: int | None = 0,
+    cpu_s: float | None = 0.0,
+    wall_s: float | None = 0.0,
+    decoded_frames: int | None = 0,
+    storage_bytes: int | None = 0,
+    model_profile_id: str | None = None,
+    prompt_version: str | None = None,
+    entry_id: str = "",
+) -> dict:
+    """Build one T017 entry without converting unknown usage to numeric zero.
+
+    A numeric zero is meaningful only for a dimension that is known not to have
+    occurred (for example, model tokens in a deterministic decode stage).  Callers
+    pass ``None`` for an unmeasured dimension; T017/T016 own all persistence.
+    """
+    from .session.budget import COST_KINDS, DIMENSIONS
+
+    if kind not in COST_KINDS:
+        raise ValueError(f"unknown cost kind: {kind}")
+    if not str(capability_id or "").strip():
+        raise ValueError("capability_id is required")
+    values = {
+        "model_calls": model_calls,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cpu_s": cpu_s,
+        "wall_s": wall_s,
+        "decoded_frames": decoded_frames,
+        "storage_bytes": storage_bytes,
+    }
+    unknown: list[str] = []
+    for dimension in DIMENSIONS:
+        value = values[dimension]
+        if value is None:
+            unknown.append(dimension)
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"invalid cost dimension: {dimension}")
+    return {
+        "entry_id": entry_id or f"cost_{uuid.uuid4().hex}",
+        "kind": kind,
+        "capability_id": capability_id,
+        "model_profile_id": model_profile_id,
+        "prompt_version": prompt_version,
+        "usage": {**values, "unknown_dimensions": unknown},
+    }
+
+
+def local_cost_entry(
+    *,
+    kind: str = "local_compute",
+    capability_id: str,
+    cpu_s: float | None,
+    wall_s: float | None,
+    decoded_frames: int | None,
+    storage_bytes: int | None,
+) -> dict:
+    """Measured local-only work: model/token dimensions are explicitly zero."""
+    if kind not in {"tool", "local_compute", "media_decode", "storage"}:
+        raise ValueError(f"not a local cost kind: {kind}")
+    return cost_entry(
+        kind=kind,
+        capability_id=capability_id,
+        model_calls=0,
+        input_tokens=0,
+        output_tokens=0,
+        cpu_s=cpu_s,
+        wall_s=wall_s,
+        decoded_frames=decoded_frames,
+        storage_bytes=storage_bytes,
+    )
+
+
+def _reported_count(value: Any, *, zero_unknown: bool = False) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if number < 0 or (zero_unknown and number == 0):
+        return None
+    return number
+
+
+def _result_value(result: Any, name: str, default: Any = None) -> Any:
+    if isinstance(result, dict):
+        usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+        if name in result:
+            return result[name]
+        return usage.get(name, default)
+    return getattr(result, name, default)
+
+
+def _result_tokens(result: Any, name: str) -> int | None:
+    # LLMResult historically serializes missing gateway usage as 0/0.  That zero is
+    # not evidence of free work.  A provider with an explicit availability flag may
+    # still report a real numeric zero; ordinary VLM calls cannot have zero prompt
+    # tokens, so absent evidence remains unknown.
+    availability = _result_value(result, "usage_available", None)
+    if availability is False:
+        return None
+    raw = _result_value(result, name)
+    alias = "prompt_tokens" if name == "input_tokens" else "completion_tokens"
+    if raw in (None, 0):
+        raw = _result_value(result, alias)
+    return _reported_count(raw, zero_unknown=availability is not True)
+
+
+def _record_model_call(
+    scope: _Scope,
+    *,
+    capability_id: str,
+    result: Any,
+    cpu_started: float,
+    wall_started: float,
+    model_profile_id: str | None,
+    prompt_version: str,
+    kind: str = "direct_model",
+    call_count: int | None = None,
+) -> Any:
+    """Charge the actual provider result, including failures and unknown usage."""
+    attempts = call_count
+    if attempts is None:
+        attempts = _reported_count(_result_value(result, "attempts"), zero_unknown=True)
+    entry = cost_entry(
+        kind=kind,
+        capability_id=capability_id,
+        model_calls=attempts,
+        input_tokens=_result_tokens(result, "input_tokens"),
+        output_tokens=_result_tokens(result, "output_tokens"),
+        cpu_s=max(0.0, time.process_time() - cpu_started),
+        wall_s=max(0.0, time.monotonic() - wall_started),
+        decoded_frames=0,
+        storage_bytes=0,
+        model_profile_id=model_profile_id,
+        prompt_version=prompt_version,
+    )
+    scope.cost_entries.append(entry)
+    return result
+
+
+def _decoded_frames_for_evidence(evidence: Any) -> int | None:
+    """Actual decoded count when the evidence tool can prove it, else unknown."""
+    tool = str(getattr(evidence, "tool", "") or "")
+    meta = getattr(evidence, "meta", {}) or {}
+    if tool == "motion_map":
+        curve = meta.get("curve")
+        # The first successfully decoded frame establishes ``prev`` and has no
+        # diff point; every subsequent successful decode contributes one point.
+        return len(curve) + 1 if isinstance(curve, list) and curve else None
+    if tool == "posture":
+        # meta.samples counts frames with a usable person ratio, not all successful
+        # decodes; frames_b64 is only the selected display subset.
+        return None
+    if tool == "pose":
+        return 0
+    frames = getattr(evidence, "frames_b64", None)
+    return len(frames) if isinstance(frames, (list, tuple)) else None
+
+
+def _record_local_work(
+    scope: _Scope,
+    *,
+    capability_id: str,
+    cpu_started: float,
+    wall_started: float,
+    decoded_frames: int | None,
+    storage_bytes: int | None,
+    kind: str = "media_decode",
+) -> None:
+    scope.cost_entries.append(local_cost_entry(
+        kind=kind,
+        capability_id=capability_id,
+        cpu_s=max(0.0, time.process_time() - cpu_started),
+        wall_s=max(0.0, time.monotonic() - wall_started),
+        decoded_frames=decoded_frames,
+        storage_bytes=storage_bytes,
+    ))
+
+
+def _take_cost_entries(scope: _Scope) -> list[dict]:
+    entries = list(scope.cost_entries)
+    scope.cost_entries.clear()
+    return entries
+
+
+def _session_outcome(
+    scope: _Scope,
+    name: str,
+    raw: Any,
+    *,
+    cpu_started: float,
+    wall_started: float,
+):
+    """Translate one existing JSON tool result into T017 without hiding failure."""
+    from .session.invocation import ExecutionOutcome
+
+    try:
+        payload = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        payload = {"error": "invalid_tool_result"}
+    if not isinstance(payload, dict):
+        payload = {"error": "invalid_tool_result", "detail": str(payload)[:120]}
+    entries = _take_cost_entries(scope)
+    supplied = payload.get("cost_entries")
+    if isinstance(supplied, list):
+        entries.extend(dict(item) for item in supplied if isinstance(item, dict))
+    unique: list[dict] = []
+    seen: set[str] = set()
+    for entry in entries:
+        entry_id = str(entry.get("entry_id") or "")
+        if entry_id and entry_id in seen:
+            continue
+        if entry_id:
+            seen.add(entry_id)
+        unique.append(entry)
+    if not unique:
+        spec = TOOL_CATALOG.get(name)
+        model_tool = str(getattr(spec, "cost", "") or "") == "model"
+        unique.append(cost_entry(
+            kind="tool",
+            capability_id=name,
+            # A model-capable tool with no instrumented result is unknown, never
+            # a convenient zero.  Validation before a provider call is also kept
+            # conservative so future call sites cannot silently escape metering.
+            model_calls=None if model_tool else 0,
+            input_tokens=None if model_tool else 0,
+            output_tokens=None if model_tool else 0,
+            cpu_s=max(0.0, time.process_time() - cpu_started),
+            wall_s=max(0.0, time.monotonic() - wall_started),
+            decoded_frames=None,
+            storage_bytes=None,
+        ))
+    clean = dict(payload)
+    clean.pop("cost_entries", None)
+    raw_observations = clean.pop("session_observations", ())
+    coverage_delta = clean.pop("session_coverage_delta", ())
+    from .session.invocation import observation_envelopes
+
+    outcome = ExecutionOutcome(
+        observations=observation_envelopes(raw_observations),
+        coverage_delta=tuple(coverage_delta),
+        cost_entries=tuple(unique),
+        result=clean,
+    )
+    reason = str(payload.get("error") or payload.get("reason") or "")
+    failed = bool(payload.get("error")) or payload.get("ok") is False
+    return outcome, (reason or "tool_execution_failed") if failed else ""
+
+
+def session_tool_descriptors(
+    scope: _Scope,
+    run_id: str,
+    *,
+    resolved: Any = None,
+    model: str = "",
+    tool_names: Any = None,
+) -> list[Any]:
+    """Project existing ReAct tools into T017 descriptors for Session/T022.
+
+    The same function bodies, catalog cards and ReAct selection semantics are used;
+    only their actual result/cost envelope changes.  No model call, planner, trace
+    append or execution occurs while descriptors are being constructed.
+    """
+    from .session.invocation import ToolDescriptor, ToolExecutionError
+
+    tools = _make_tools(scope, run_id, resolved=resolved, model=model)
+    selected = set(tool_names) if tool_names is not None else set(tools)
+    unknown = selected - set(tools)
+    if unknown:
+        raise ValueError(f"tools not registered for this scope: {sorted(unknown)}")
+    descriptors: list[Any] = []
+    for name, fn in tools.items():
+        if name not in selected:
+            continue
+        spec = TOOL_CATALOG[name]
+
+        def handler(arguments: dict[str, Any], *, _fn=fn, _name=name, _spec=spec):
+            cpu_started = time.process_time()
+            wall_started = time.monotonic()
+            try:
+                raw = _fn._func(**dict(arguments or {}))
+            except Exception as exc:  # preserve any model/local costs before the failure
+                outcome, _code = _session_outcome(
+                    scope,
+                    _name,
+                    {"error": "tool_execution_failed", "reason": type(exc).__name__},
+                    cpu_started=cpu_started,
+                    wall_started=wall_started,
+                )
+                raise ToolExecutionError("tool_execution_failed", outcome=outcome) from exc
+            outcome, code = _session_outcome(
+                scope, _name, raw, cpu_started=cpu_started, wall_started=wall_started,
+            )
+            if code:
+                raise ToolExecutionError(code, outcome=outcome)
+            return outcome
+
+        descriptors.append(ToolDescriptor(
+            capability_id=name,
+            capability_version="1.0.0",
+            provider_id="panoptes.agent_runtime",
+            provider_version=ASSISTANT_PROMPT_VERSION,
+            input_schema=json.loads(json.dumps(fn.card.input_params)),
+            handler=handler,
+            permission="write" if spec.write else "read",
+        ))
+    return descriptors
 
 
 def _json(payload: dict) -> str:
@@ -134,6 +472,67 @@ def _record(scope: _Scope, name: str, t0: float, payload: dict, *,
     return _json(payload)
 
 
+def _remaining_tool_timeout(scope: _Scope, cap_s: float = 300.0) -> float:
+    """Return the smaller of a tool cap and the run's remaining wall time."""
+    if scope.deadline_monotonic <= 0:
+        return float(cap_s)
+    return max(0.0, min(float(cap_s), scope.deadline_monotonic - time.monotonic()))
+
+
+def _limited_tool(scope: _Scope, name: str, fn: Any, limit: int) -> Any:
+    """Wrap one LocalFunction with attempt/success accounting and a hard call cap."""
+    def _call(*args: Any, **kwargs: Any) -> str:
+        attempts = scope.tool_call_counts.get(name, 0) + 1
+        scope.tool_call_counts[name] = attempts
+        if attempts > limit:
+            reason = f"{name}: repeat call exceeds per-tool cap {limit}"
+            scope.tool_policy_violations.append(reason)
+            return _record(scope, name, time.time(), {
+                "error": "tool_policy_violation", "reason": "repeat_call_not_allowed",
+                "tool": name, "limit": limit,
+                "hint": ("本单元每个工具只允许调用一次；不能把重复调用当作新证据。"
+                         if scope.lang != "en" else
+                         "This controlled run allows one call per tool; repetition is not new evidence."),
+            }, ok=False)
+        raw = fn(*args, **kwargs)
+        try:
+            payload = json.loads(raw) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            payload = None
+        valid = isinstance(payload, dict) and not payload.get("error")
+        if valid and name == "inspect_video_window" \
+                and scope.tool_execution_policy.get("require_direct_visual"):
+            visual = payload.get("direct_visual") or {}
+            valid = bool(
+                str(payload.get("observation") or "").strip()
+                and visual.get("call_count") == 1
+                and visual.get("usage_available") is True
+                and int(visual.get("frame_count") or 0) > 0
+                and visual.get("truncated") is False
+            )
+        if valid:
+            scope.tool_success_counts[name] = scope.tool_success_counts.get(name, 0) + 1
+        else:
+            scope.tool_policy_violations.append(f"{name}: execution failed")
+        return raw
+
+    return _call
+
+
+def _tool_policy_errors(scope: _Scope) -> list[str]:
+    """Validate required successful calls after ReAct; never infer them from prose."""
+    errors = list(dict.fromkeys(scope.tool_policy_violations))
+    required = scope.tool_execution_policy.get("required_tool_call_counts") or {}
+    for name, expected_raw in required.items():
+        expected = max(0, int(expected_raw))
+        actual = int(scope.tool_success_counts.get(name, 0))
+        if actual < expected:
+            errors.append(f"{name}: required successful calls {actual}/{expected}")
+        elif actual > expected:
+            errors.append(f"{name}: successful calls exceed cap {actual}/{expected}")
+    return list(dict.fromkeys(errors))
+
+
 def _local_detector():
     """本机 YOLOX 检测器；缺权重返回 None（不得把"没权重"说成"没有目标"）。"""
     from ..smallmodel.detector import YoloXDetector, resolve_model_path
@@ -146,14 +545,31 @@ def _local_detector():
     return detector if detector.available else None
 
 
+def _coverage_cube(scope: _Scope):
+    if scope.coverage_cube is None:
+        from ..evidence.coverage import CoverageCube
+
+        scope.coverage_cube = CoverageCube(
+            coverage_cube_id=f"cc_{scope.coverage_cube_key}",
+            investigation_id=f"inv_legacy_{scope.coverage_cube_key}",
+        )
+    return scope.coverage_cube
+
+
 def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
                         start_s: float, end_s: float, frames: int = 0,
-                        fps: float = 0.0, error: str = "") -> dict:
-    """每次取证工具调用后更新覆盖图，并把快照挂回 payload。
+                        fps: float = 0.0, error: str = "",
+                        observation: Any = None, partition: str = "",
+                        coverage_id: str = "", question_text: str = "",
+                        measurement_validity: str | None = None,
+                        measurement_ids: list[str] | None = None,
+                        compensate_coverage_id: str = "",
+                        rollback: str = "failed") -> dict:
+    """Update the legacy map and, when supplied, the typed CoverageCube.
 
-    T-20261110-02：覆盖图是 **本次调用即时写入** 的，不是对话结束后才补；
-    这样下一轮提示词只拿 map + 目标，不必重塞历史像素。失败写 `failed` 分区，
-    永远不能当「没有」。
+    The old signature and payload keys remain valid.  A late semantic/measurement
+    failure can name ``compensate_coverage_id``: the old success is superseded in the
+    typed cube and its legacy success span is removed before failed/unknown is derived.
     """
     from .loop import coverage as coverage_mod
     from .loop import runtime as loop_runtime
@@ -162,26 +578,310 @@ def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
     video_key = str(video.get("id") or "")
     duration = float(video.get("duration_s") or 0.0)
     cov = scope.coverage.get(video_key) or loop_runtime.empty_coverage(duration)
-    if error:
-        t0 = max(0.0, float(start_s or 0.0))
-        t1 = min(duration, float(end_s or 0.0)) if duration > 0 else float(end_s or 0.0)
-        if t1 <= t0:
-            t1 = min(duration or t0 + 0.25, t0 + 0.25)
+    t0 = max(0.0, float(start_s or 0.0))
+    t1 = min(duration, float(end_s or 0.0)) if duration > 0 else float(end_s or 0.0)
+    if t1 <= t0:
+        t1 = min(duration or t0 + 0.25, t0 + 0.25)
+    result: dict[str, Any] = {}
+
+    if observation is not None:
+        cube = _coverage_cube(scope)
+        record = loop_runtime.commit_observation(
+            cube,
+            observation,
+            coverage_id=coverage_id or f"cov_{uuid.uuid4().hex[:20]}",
+            question_id=loop_runtime.question_id_for(question_text or scope.user_text or tool),
+            question_text=question_text or scope.user_text,
+            partition=partition or loop_runtime._TOOL_LANES.get(tool, "failed"),
+            measurement_validity=measurement_validity,
+            measurement_ids=measurement_ids,
+            semantic_failure_code=(error or None) if (partition == "failed" or error) else None,
+        )
+        result["coverage_id"] = record.coverage_id
+    if compensate_coverage_id:
+        cube = _coverage_cube(scope)
+        compensation = loop_runtime.compensate_observation(
+            cube,
+            compensate_coverage_id,
+            coverage_id=coverage_id or f"cov_{uuid.uuid4().hex[:20]}",
+            failure_code=error or "postprocessing_failed",
+            as_of=datetime.now(timezone.utc),
+            rollback=rollback,
+        )
+        result["compensation_id"] = compensation.coverage_id
+        # The legacy map has no record ids. Remove only the compensated interval;
+        # the typed cube above remains the authoritative per-record audit trail.
+        for lane in ("inspected", "measured"):
+            kept: list[dict[str, Any]] = []
+            for item in cov.get(lane) or []:
+                span = [(float(item.get("t_start") or 0.0), float(item.get("t_end") or 0.0))]
+                for left, right in coverage_mod.subtract(span, [(t0, t1)], duration):
+                    kept.append({**item, "t_start": left, "t_end": right})
+            cov[lane] = kept
+        cov = coverage_mod.merge(cov, {})
+
+    failed_write = bool(error or partition == "failed" or compensate_coverage_id)
+    if failed_write and rollback != "unknown":
         cov = coverage_mod.merge(cov, {"failed": [{
             "t_start": round(t0, 6), "t_end": round(t1, 6),
             "reason_code": str(error)[:60] or "unavailable",
         }]})
-    else:
+    elif not failed_write:
         cov = loop_runtime.note_coverage(
             cov, tool=tool, start_s=start_s, end_s=end_s,
             frames=frames, fps=fps)
     scope.coverage[video_key] = cov
-    return {
+    result.update({
         "coverage": loop_runtime.summary(cov),
         "unseen": loop_runtime.unseen(cov),
         "not_fine": loop_runtime.not_fine(cov),
         "budget": dict(scope.evidence_budget or {}),
+    })
+    if scope.coverage_cube is not None:
+        result["coverage_cube"] = loop_runtime.coverage_cube_state(scope.coverage_cube)
+    return result
+
+
+def _b64_frame_artifacts(frames: list[str]) -> list[Any]:
+    from ..evidence.graph import ArtifactRef
+
+    artifacts = []
+    for index, encoded in enumerate(frames):
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raw = str(encoded).encode("utf-8")
+        artifacts.append(ArtifactRef(
+            artifact_id=f"art_input_{uuid.uuid4().hex[:16]}_{index}",
+            kind="model_input_jpeg",
+            sha256=hashlib.sha256(raw).hexdigest(),
+        ))
+    return artifacts
+
+
+def _cv_frame_artifacts(frames: list[tuple[float, Any]]) -> list[Any]:
+    from ..evidence.graph import ArtifactRef
+
+    artifacts = []
+    for index, (_at, frame) in enumerate(frames):
+        shape = tuple(int(value) for value in getattr(frame, "shape", ()))
+        digest = hashlib.sha256(repr(shape).encode("ascii") + frame.tobytes()).hexdigest()
+        artifacts.append(ArtifactRef(
+            artifact_id=f"art_decoded_{uuid.uuid4().hex[:16]}_{index}",
+            kind="decoded_frame_pixels",
+            sha256=digest,
+        ))
+    return artifacts
+
+
+def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
+                    start_s: float, end_s: float, timestamps: list[float],
+                    frame_artifact_refs: list[Any], source_frames: Any = None,
+                    model_input_frame_count: int = 0,
+                    semantic_success_frame_count: int = 0,
+                    model_input_indices: list[int] | None = None,
+                    semantic_success_indices: list[int] | None = None,
+                    semantic_status: str = "succeeded", validity: str = "valid",
+                    failure_code: str = "", question_text: str = "", roi: Any = None,
+                    method_parameters: dict | None = None,
+                    measurement_validity: str | None = None,
+                    measurement_ids: list[str] | None = None,
+                    coverage_id: str = "") -> dict:
+    """Build one actual frame Observation and commit its coverage atomically enough."""
+    from ..evidence.graph import Window
+    from .loop import runtime as loop_runtime
+
+    cube = _coverage_cube(scope)
+    timebase_id = str(video.get("timebase_id") or "tb_legacy_video")
+    timebase_version = str(video.get("timebase_version") or "legacy")
+    coverage_end = max(float(end_s), max(timestamps) + 1e-6)
+    question = question_text or scope.user_text or tool
+    parameters = {
+        "start_s": start_s,
+        "end_s": end_s,
+        "question": question,
+        **dict(method_parameters or {}),
     }
+    observation = loop_runtime.observation_from_frames(
+        investigation_id=cube.investigation_id,
+        tenant_id=scope.tenant_id,
+        user_id=scope.user_id,
+        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+        source_id=str(video.get("id") or "unknown"),
+        timebase_id=timebase_id,
+        timebase_version=timebase_version,
+        window=Window(
+            t_start=max(0.0, float(start_s)),
+            t_end=coverage_end,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+        ),
+        roi=roi or loop_runtime.full_frame_roi(),
+        modality="visual",
+        method=loop_runtime.method_for_tool(tool, parameters),
+        timestamps=timestamps,
+        decoded_frame_count=len(timestamps),
+        model_input_frame_count=model_input_frame_count,
+        semantic_success_frame_count=semantic_success_frame_count,
+        source_frames=source_frames,
+        frame_artifact_refs=frame_artifact_refs,
+        model_input_indices=model_input_indices,
+        semantic_success_indices=semantic_success_indices,
+        observation_type="tool_output" if tool == "measure_gap_window" else "visual",
+        semantic_status=semantic_status,
+        validity=validity,
+        validity_reason_code=failure_code or None,
+        question_text=question,
+        payload_fields={"tool": tool, "parameters": parameters},
+        content_hash=str(
+            video.get("content_hash")
+            or video.get("sha256")
+            or hashlib.sha256(str(video.get("id") or "unknown").encode("utf-8")).hexdigest(),
+        ),
+    )
+    return _note_tool_coverage(
+        scope,
+        video,
+        tool=tool,
+        start_s=start_s,
+        end_s=coverage_end,
+        frames=len(timestamps),
+        fps=float((method_parameters or {}).get("fps") or 0.0),
+        error=failure_code,
+        observation=observation,
+        partition="failed" if failure_code else "",
+        coverage_id=coverage_id,
+        question_text=question,
+        measurement_validity=measurement_validity,
+        measurement_ids=measurement_ids,
+    )
+
+
+def _perception_session_observations(
+    scope: _Scope,
+    video: dict,
+    *,
+    tool: str,
+    result: dict,
+    frames: list[tuple[float, Any]],
+    target_tracklet_ids: list[str] | None = None,
+) -> list[Any]:
+    """Build T014 detection/tracking evidence over the same actual sampled frames."""
+    from ..evidence.adapters import detection_observation, tracking_observation
+    from ..evidence.graph import Window
+    from .loop import runtime as loop_runtime
+
+    if not frames:
+        return []
+    cube = _coverage_cube(scope)
+    timestamps = [float(item[0]) for item in frames]
+    timebase_id = str(video.get("timebase_id") or "tb_legacy_video")
+    timebase_version = str(video.get("timebase_version") or "legacy")
+    raw_window = result.get("window")
+    if isinstance(raw_window, Mapping):
+        window_end = raw_window.get("t_end")
+    elif isinstance(raw_window, (list, tuple)) and raw_window:
+        window_end = raw_window[-1]
+    else:
+        window_end = None
+    window = Window(
+        t_start=max(0.0, min(timestamps)),
+        t_end=max(float(window_end or 0.0), max(timestamps) + 1e-6),
+        timebase_id=timebase_id,
+        timebase_version=timebase_version,
+    )
+    common = {
+        "investigation_id": cube.investigation_id,
+        "tenant_id": scope.tenant_id,
+        "user_id": scope.user_id,
+        "source_id": str(video.get("id") or "unknown"),
+        "window": window,
+        "timestamps": timestamps,
+        "raw_artifact_refs": _cv_frame_artifacts(frames),
+        "content_hash": str(
+            video.get("content_hash")
+            or video.get("sha256")
+            or hashlib.sha256(str(video.get("id") or "unknown").encode("utf-8")).hexdigest(),
+        ),
+        "roi": loop_runtime.full_frame_roi(
+            target_tracklet_ids=list(target_tracklet_ids or []),
+        ),
+    }
+    detection = detection_observation(
+        result,
+        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+        method=loop_runtime.method_for_tool(tool, {
+            "window": [window.t_start, window.t_end],
+            "target": (result.get("target") or {}).get("request"),
+        }),
+        **common,
+    )
+    tracking = tracking_observation(
+        result,
+        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+        method=loop_runtime.method_for_tool("track_window", {
+            "window": [window.t_start, window.t_end],
+            "track_ids": [track.get("track_id") for track in result.get("tracks") or []],
+        }),
+        **common,
+    )
+    return [detection, tracking]
+
+
+def _measurement_session_evidence(
+    scope: _Scope,
+    video: dict,
+    *,
+    result: dict,
+    targets: list[dict],
+    frames: list[tuple[float, Any]],
+) -> Any:
+    """Create the raw Observation and its explicit subject/object Measurement."""
+    from ..evidence.adapters import adapt_measurement_result
+    from ..evidence.graph import Window
+    from .loop import runtime as loop_runtime
+
+    cube = _coverage_cube(scope)
+    timestamps = [float(item[0]) for item in frames]
+    timebase_id = str(video.get("timebase_id") or "tb_legacy_video")
+    timebase_version = str(video.get("timebase_version") or "legacy")
+    question = scope.user_text or "measure_gap_window"
+    return adapt_measurement_result(
+        result,
+        measurement_id=str(result.get("measurement_id") or f"mea_{uuid.uuid4().hex[:20]}"),
+        question_id=loop_runtime.question_id_for(question),
+        targets=targets,
+        quantity="gap",
+        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        investigation_id=cube.investigation_id,
+        tenant_id=scope.tenant_id,
+        user_id=scope.user_id,
+        tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+        source_id=str(video.get("id") or "unknown"),
+        content_hash=str(
+            video.get("content_hash")
+            or video.get("sha256")
+            or hashlib.sha256(str(video.get("id") or "unknown").encode("utf-8")).hexdigest(),
+        ),
+        window=Window(
+            t_start=max(0.0, min(timestamps)),
+            t_end=max(timestamps) + 1e-6,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+        ),
+        timestamps=timestamps,
+        method=loop_runtime.method_for_tool("measure_gap_window", {
+            "track_pair": [target.get("tracklet_id") for target in targets],
+            "method": "bbox_gap_pixel_heuristic",
+        }),
+        roi=loop_runtime.full_frame_roi(
+            target_tracklet_ids=[str(target.get("tracklet_id")) for target in targets],
+        ),
+        raw_artifact_refs=_cv_frame_artifacts(frames),
+    )
 
 
 def _task_bundle(scope: _Scope, task_id: str = ""):
@@ -387,7 +1087,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                            + eyes_tools.policy_hint(eyes_policy, scope.lang)))
         def inspect_video_window(tool: str = "", start_s: float = 0, end_s: float = 0,
                                  question: str = "", max_frames: int = 0,
-                                 fps: float = 0) -> str:
+                                 fps: float = 0, roi: Any = None,
+                                 coordinate_space: str = "pixel_xywh") -> str:
             t0 = time.time()
             zh = scope.lang != "en"
             ok, tight = eyes_budget.can_afford(calls=1)
@@ -411,6 +1112,16 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "hint": ("这个场景可用的工具是 %s。" % "、".join(eyes_policy.tools) if zh
                              else "Tools allowed in this scene: %s." % ", ".join(eyes_policy.tools)),
                 }, ok=False)
+            if chosen == "zoom" and roi is None:
+                return _record(scope, "inspect_video_window", t0, {
+                    "error": "roi_required",
+                    "reason_code": "roi_required",
+                    "hint": ("zoom 必须给出明确 ROI/目标框及坐标基准（pixel_xywh、pixel_xyxy、"
+                             "normalized_xywh 或 normalized_xyxy）；不会默认裁中央 50%。" if zh else
+                             "zoom requires an explicit ROI/bbox and coordinate space "
+                             "(pixel_xywh, pixel_xyxy, normalized_xywh or normalized_xyxy); "
+                             "a central 50% crop is never substituted."),
+                }, ok=False)
             start, end, _window_note = eyes_tools.clamp_window(
                 eyes_video.get("duration_s"), start_s, end_s, eyes_policy, tool=chosen)
             rel = str(eyes_video.get("rel_path") or "")
@@ -428,12 +1139,29 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             want_frames = int(max_frames or 0)
             want_frames = _default if want_frames <= 0 else max(1, min(want_frames, _cap))
             want_fps = max(0.0, float(fps or 0.0))
-            payload, evidence = eyes_tools.inspect_window(
-                path, tool=chosen, start_s=start_s, end_s=end_s,
-                duration_s=float(eyes_video.get("duration_s") or 0.0),
-                policy=eyes_policy, lang=scope.lang,
-                video_id=str(eyes_video.get("id") or ""),
-                max_frames=want_frames, fps=want_fps,
+            decode_cpu_started = time.process_time()
+            decode_wall_started = time.monotonic()
+            try:
+                payload, evidence = eyes_tools.inspect_window(
+                    path, tool=chosen, start_s=start_s, end_s=end_s,
+                    duration_s=float(eyes_video.get("duration_s") or 0.0),
+                    policy=eyes_policy, lang=scope.lang,
+                    video_id=str(eyes_video.get("id") or ""),
+                    max_frames=want_frames, fps=want_fps,
+                    roi=roi, coordinate_space=coordinate_space,
+                )
+            except Exception:
+                _record_local_work(
+                    scope, capability_id="inspect_video_window",
+                    cpu_started=decode_cpu_started, wall_started=decode_wall_started,
+                    decoded_frames=None, storage_bytes=None,
+                )
+                raise
+            _record_local_work(
+                scope, capability_id="inspect_video_window",
+                cpu_started=decode_cpu_started, wall_started=decode_wall_started,
+                decoded_frames=_decoded_frames_for_evidence(evidence),
+                storage_bytes=0,
             )
             payload["requested"] = {"frames": want_frames, "fps": want_fps or None,
                                     "frames_cap": _cap}
@@ -441,23 +1169,67 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             eyes_budget.charge(calls=1, frames=len(getattr(evidence, "frames_b64", []) or []))
             payload["budget"] = eyes_budget.snapshot()
             payload["budget_hint"] = eyes_budget.hint(scope.lang)
-            # T-20261110-02：每次工具调用立即写覆盖图；失败也要写 failed 分区。
-            payload["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool=chosen, start_s=start, end_s=end,
-                frames=len(getattr(evidence, "frames_b64", []) or []),
-                fps=want_fps,
-                error=str(payload.get("error") or ""))
+
+            def _coverage(failure_code: str = "") -> dict:
+                if chosen not in ("scan", "dense_frames", "zoom"):
+                    return _note_tool_coverage(
+                        scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                        frames=len(getattr(evidence, "frames_b64", []) or []),
+                        fps=want_fps, error=failure_code)
+                stamps = [float(value) for value in (getattr(evidence, "timestamps", []) or [])]
+                if not stamps:
+                    return _note_tool_coverage(
+                        scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                        frames=0, fps=want_fps, error=failure_code or "no_frames")
+                frames_b64 = list(getattr(evidence, "frames_b64", []) or [])
+                source_frames = getattr(evidence, "source_frames", None)
+                if source_frames is None:
+                    source_frames = payload.get("source_frames")
+                roi = loop_runtime.full_frame_roi()
+                region = (getattr(evidence, "meta", {}) or {}).get("region")
+                if chosen == "zoom" and isinstance(region, (list, tuple)) and len(region) == 4:
+                    roi = loop_runtime.bounding_box_roi(region)
+                model_inputs = len(stamps) if not failure_code or failure_code not in {
+                    "direct_visual_required",
+                } else 0
+                return _frame_coverage(
+                    scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                    timestamps=stamps,
+                    frame_artifact_refs=_b64_frame_artifacts(frames_b64),
+                    source_frames=source_frames,
+                    model_input_frame_count=model_inputs,
+                    semantic_success_frame_count=0 if failure_code else len(stamps),
+                    semantic_status="failed" if failure_code else "succeeded",
+                    validity="unknown" if failure_code else "valid",
+                    failure_code=failure_code,
+                    question_text=str(question or scope.user_text or chosen),
+                    roi=roi,
+                    method_parameters={"fps": want_fps, "frames": len(stamps)},
+                )
+
             summary = f"{chosen} {start:.1f}-{end:.1f}s"
+            payload["evidence_tool"] = chosen
             if payload.get("error") == "tool_unavailable":
                 payload["hint"] = ("这个工具这次不可用；如实说明，不要用常识补画面。" if zh
                                    else "This tool is unavailable now; say so instead of guessing.")
+                payload["working_set"] = _coverage("tool_unavailable")
                 return _record(scope, "inspect_video_window", t0, payload, ok=False)
             if payload.get("error") == "no_frames":
                 payload["hint"] = ("这段区间没有解出帧；如实说明，不要猜测。" if zh
                                    else "No frames decoded for this window; say so, do not guess.")
+                payload["working_set"] = _coverage("no_frames")
                 return _record(scope, "inspect_video_window", t0, payload, ok=False)
             if chosen in ("motion_map", "posture"):
                 # 零 token / 本地启发式：没有第二次视觉调用，结果里已带 observation。
+                if scope.tool_execution_policy.get("require_direct_visual"):
+                    payload["error"] = "direct_visual_required"
+                    payload["hint"] = ("本单元要求 scan/dense_frames/zoom 的真实视觉观察；"
+                                       "motion_map/posture 不能顶替。" if zh else
+                                       "This run requires direct visual observation via scan/dense_frames/zoom; "
+                                       "motion_map/posture does not count.")
+                    payload["working_set"] = _coverage("direct_visual_required")
+                    return _record(scope, "inspect_video_window", t0, payload, ok=False)
+                payload["working_set"] = _coverage()
                 return _record(scope, "inspect_video_window", t0, payload, summary=summary)
             from ..llm.client import LLMClient, RunConfig
             from ..llm.credentials import Gateway
@@ -477,19 +1249,69 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                        "也不要把这一段说成全片结论。" if zh else
                        "\nDescribe only what is visible inside this window; say 'cannot tell' when "
                        "unclear; never infer outside it or present it as a whole-video conclusion.")
-            result = client.call_vision(evidence.frames_b64, prompt, model=vision_model,
-                                        max_tokens=700, timeout=40.0)
+            model_cpu_started = time.process_time()
+            model_wall_started = time.monotonic()
+            try:
+                result = client.call_vision(
+                    evidence.frames_b64, prompt, model=vision_model,
+                    max_tokens=700, timeout=40.0,
+                )
+            except Exception:
+                _record_model_call(
+                    scope, capability_id="inspect_video_window", result=None,
+                    cpu_started=model_cpu_started, wall_started=model_wall_started,
+                    model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
+                    prompt_version="eyes.describe@1",
+                )
+                raise
+            _record_model_call(
+                scope, capability_id="inspect_video_window", result=result,
+                cpu_started=model_cpu_started, wall_started=model_wall_started,
+                model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
+                prompt_version="eyes.describe@1",
+            )
             if not getattr(result, "ok", False) or not str(getattr(result, "text", "") or "").strip():
                 payload["error"] = "vision_failed"
                 payload["reason"] = str(getattr(result, "error", "") or "empty_response")[:160]
                 payload["hint"] = ("视觉调用失败/为空；如实说明没看到，不要用常识补。" if zh
                                    else "The vision call failed or returned nothing; say so.")
+                payload["working_set"] = _coverage("vision_failed")
                 return _record(scope, "inspect_video_window", t0, payload, ok=False)
             payload["observation"] = str(result.text or "").strip()
+            input_tokens = _result_tokens(result, "input_tokens")
+            output_tokens = _result_tokens(result, "output_tokens")
+            usage_available = input_tokens is not None and output_tokens is not None
+            truncated = bool(getattr(result, "truncated", False))
             payload["usage"] = {
-                "input_tokens": int(getattr(result, "input_tokens", 0) or 0),
-                "output_tokens": int(getattr(result, "output_tokens", 0) or 0),
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
             }
+            payload["direct_visual"] = {
+                "call_count": 1,
+                "model": vision_model,
+                "frame_count": len(getattr(evidence, "frames_b64", []) or []),
+                "timestamps": list(getattr(evidence, "timestamps", []) or []),
+                "usage_available": usage_available,
+                "truncated": truncated,
+            }
+            payload["working_set"] = _coverage()
+            if truncated:
+                # The text arrived, but required semantic post-processing is incomplete.
+                # Preserve the original success as history and supersede it immediately.
+                payload["working_set"] = _note_tool_coverage(
+                    scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                    frames=len(getattr(evidence, "frames_b64", []) or []),
+                    error="vision_truncated",
+                    coverage_id=f"cov_{uuid.uuid4().hex[:20]}",
+                    compensate_coverage_id=str(payload["working_set"].get("coverage_id") or ""),
+                )
+                payload["coverage_warning"] = "vision_truncated"
+            if scope.tool_execution_policy.get("require_direct_visual") \
+                    and (truncated or not usage_available):
+                payload["error"] = "vision_truncated" if truncated else "vision_usage_unavailable"
+                payload["hint"] = ("直接视觉结果被截断或缺少真实 usage；不能计为成功观察。" if zh
+                                   else "Direct visual output is truncated or lacks real usage; it is not a successful observation.")
+                return _record(scope, "inspect_video_window", t0, payload, ok=False)
             return _record(scope, "inspect_video_window", t0, payload, summary=summary)
 
     if eyes_video is not None:
@@ -532,56 +1354,106 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                                      conf_threshold=0.25, vehicles_only=False)
             return detector if detector.available else None
 
+        def _tracker_for(video: dict):
+            from .tools import track as track_tool
+
+            video_key = str(video.get("id") or "")
+            tracker = scope.visual_trackers.get(video_key)
+            if tracker is None:
+                tracker = track_tool.create_tracker()
+                scope.visual_trackers[video_key] = tracker
+            return tracker
+
+        def _detect_frames(video: dict, frames: list[tuple[float, Any]], detector: Any,
+                           *, target: str = "") -> dict:
+            from .tools import detect as detect_tool
+
+            times = [float(item[0]) for item in frames]
+            deltas = [right - left for left, right in zip(times, times[1:], strict=False)
+                      if right > left]
+            sample_fps = 1.0 / (sum(deltas) / len(deltas)) if deltas else 1.0
+            result = detect_tool.detect_window(
+                [frame for _at, frame in frames],
+                detector=lambda frame, at, index: detector.detect(
+                    frame, t_s=at, frame_index=index,
+                ),
+                span={
+                    "t_start": min(times),
+                    "t_end": max(times) + 1e-6,
+                },
+                fps=sample_fps,
+                target=target,
+                tracker=_tracker_for(video),
+                finish=False,
+            )
+            scope.visual_track_results[str(video.get("id") or "")] = result
+            return result
+
         @_tag
         @tool(name="detect_window", description=TOOL_SPECS["detect_window"])
-        def detect_window(start_s: float = 0, end_s: float = 0, video_id: str = "") -> str:
+        def detect_window(start_s: float = 0, end_s: float = 0, video_id: str = "",
+                          target: str = "") -> str:
             t0 = time.time()
             zh = scope.lang != "en"
             detector = _detector()
             if detector is None:
                 return _record(scope, "detect_window", t0, {
+                    "available": False,
                     "error": "detector_unavailable",
+                    "reason_code": "detector_unavailable",
+                    "detection_count": None,
+                    "unique_track_count": None,
+                    "candidate_entity_count": None,
+                    "entity_count": None,
                     "hint": ("本地检测器不可用；不要编造目标数量。" if zh
                              else "The local detector is unavailable; do not invent counts."),
                 }, ok=False)
             frames = _sample_video_frames(start_s, end_s, count=6)
             if not frames:
                 return _record(scope, "detect_window", t0, {
+                    "available": False,
                     "error": "no_frames",
+                    "reason_code": "no_frames",
+                    "detection_count": None,
+                    "unique_track_count": None,
+                    "candidate_entity_count": None,
+                    "entity_count": None,
                     "hint": ("这个窗口没有解出帧。" if zh else "No frames decoded for this window."),
                 }, ok=False)
-            rows = []
-            counts: dict[str, int] = {}
-            for index, (t_s, frame) in enumerate(frames):
-                for det in detector.detect(frame, t_s=t_s, frame_index=index):
-                    label = str(getattr(det, "label", "") or "")
-                    if not label:
-                        continue
-                    counts[label] = counts.get(label, 0) + 1
-                    if len(rows) < 60:
-                        rows.append({
-                            "t": round(float(t_s), 2),
-                            "label": label,
-                            "confidence": round(float(getattr(det, "confidence", 0) or 0), 3),
-                            "bbox": [round(float(x), 1) for x in (det.bbox or ())],
-                        })
+            result = _detect_frames(eyes_video, frames, detector, target=target)
+            if not result.get("available"):
+                return _record(scope, "detect_window", t0, {
+                    **result,
+                    "hint": result.get("reason") or result.get("note"),
+                }, ok=False)
             payload = {
+                **result,
                 "video_id": str(eyes_video.get("id") or ""),
                 "window": [round(float(frames[0][0]), 2), round(float(frames[-1][0]), 2)],
-                "frames": len(frames), "counts": counts, "detections": rows,
-                "method": "yolox_s_coco_640",
-                "note": ("YOLOX COCO 6 类兜底；van/e-bike/rider 不可区分，像素框不是测量。"
-                         if zh else
-                         "YOLOX COCO 6-class fallback; vans/e-bikes/riders are not distinguishable; "
-                         "pixel boxes are not measurements."),
+                "frames": len(frames),
+                "method": result.get("method") or "yolox_s_coco_640",
+                "note": (result.get("note") or
+                         ("YOLOX COCO 闭集；检测数与 tracklet/实体分开，开放指称不可用。"
+                          if zh else
+                          "Closed-set YOLOX COCO; detections, tracklets and entities are separate; "
+                          "open referring expressions are unavailable.")),
                 "coverage": {"scope": "window_only", "full_video_observed": False},
             }
+            from .session.invocation import observation_envelopes
+
+            payload["session_observations"] = list(observation_envelopes(
+                _perception_session_observations(
+                    scope, eyes_video, tool="detect_window", result=payload, frames=frames,
+                    target_tracklet_ids=[str(track["track_id"]) for track in payload["tracks"]],
+                )
+            ))
             payload["working_set"] = _note_tool_coverage(
                 scope, eyes_video, tool="detect_window",
                 start_s=float(payload["window"][0]), end_s=float(payload["window"][1]),
                 frames=len(frames))
             return _record(scope, "detect_window", t0, payload,
-                           summary=f"{sum(counts.values())} objects")
+                           summary=f"{payload['detection_count']} detections / "
+                                   f"{payload['unique_track_count']} tracklets")
 
         @_tag
         @tool(name="count_instances", description=TOOL_SPECS["count_instances"])
@@ -634,6 +1506,9 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "hint": ("视频无法解码。" if zh else "The video cannot be decoded."),
                 }, ok=False)
             rows: list[dict] = []
+            sampled_frames: list[Any] = []
+            sampled_detections: list[list[Any]] = []
+            sampled_times: list[float] = []
             frames = 0
             try:
                 for index in range(n):
@@ -643,7 +1518,11 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     if not ok or frame is None:
                         continue
                     frames += 1
-                    for det in detector.detect(frame, t_s=at, frame_index=index):
+                    sampled_frames.append(frame)
+                    sampled_times.append(float(at))
+                    frame_detections = list(detector.detect(frame, t_s=at, frame_index=index))
+                    sampled_detections.append(frame_detections)
+                    for det in frame_detections:
                         name = str(getattr(det, "label", "") or "")
                         box = [float(v) for v in (getattr(det, "bbox", None) or ())]
                         if not name or len(box) != 4:
@@ -658,6 +1537,83 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "hint": ("这个窗口没有解出帧；不代表目标不存在。" if zh
                              else "No frame decoded in this window; that is not evidence of absence."),
                 }, ok=False)
+            if str(criterion or "").strip().lower() == "direction_reversal":
+                from .session.invocation import observation_envelopes
+                from .tools import track as track_tool
+
+                tracked = track_tool.track_window(
+                    sampled_frames,
+                    detections=sampled_detections,
+                    classes=[label],
+                    span={"t_start": min(sampled_times), "t_end": max(sampled_times) + 1e-6},
+                    fps=frames / max(0.2, span),
+                    tracker=_tracker_for(video),
+                    finish=False,
+                )
+                scope.visual_track_results[str(video.get("id") or "")] = tracked
+                actions = track_tool.direction_reversal_instances(
+                    tracked.get("tracks") or [], axis="x",
+                    min_dx=counting.DEFAULT_MIN_DX_PX,
+                )
+                tracked["action_instances"] = actions["instances"]
+                cov = _note_tool_coverage(
+                    scope, video, tool="count_instances", start_s=start, end_s=end,
+                    frames=frames, fps=rate,
+                )
+                statement = {
+                    "zh": (f"窗口内按单 tracklet 观察到 {actions['count']} 次方向反转；"
+                           "遮挡断档、ID switch 和跨轨拼接均不造实例。"),
+                    "en": (f"Observed {actions['count']} direction reversals within individual "
+                           "tracklets; occlusion gaps, ID switches and cross-track joins create none."),
+                }
+                result = {
+                    "label": str(label),
+                    "window": [round(start, 3), round(end, 3)],
+                    "detections": len(rows),
+                    "detection_count": len(rows),
+                    "unique_track_count": tracked.get("unique_track_count"),
+                    "candidate_entity_count": tracked.get("candidate_entity_count"),
+                    "entity_count": None,
+                    "method": "perception.mot.v1 + direction_reversal_per_track.v2",
+                    "sampling": {
+                        "frames": frames,
+                        "fps": round(frames / max(0.2, end - start), 3),
+                        "window_s": round(end - start, 3),
+                    },
+                    "ok": True,
+                    "criterion": "direction_reversal",
+                    "count": actions["count"],
+                    "instances": actions["instances"],
+                    "rejected": actions["rejected"],
+                    "cross_track_instance_count": 0,
+                    "merge": {
+                        "before": tracked.get("unique_track_count"),
+                        "after": tracked.get("unique_track_count"),
+                        "rule": "real MOT tracklets; no cross-track action merge",
+                        "log": [],
+                        "ordinal_map": {},
+                    },
+                    "statement": statement,
+                    "limitations": ["detector_miss_possible", "occlusion_and_id_switch_protected"],
+                }
+                payload = {
+                    "video_id": video.get("id"), "frames": frames,
+                    "fps": round(rate, 2), **result,
+                    "coverage": cov.get("coverage"),
+                    "working_set": {k: cov.get(k) for k in ("coverage", "unseen", "not_fine")},
+                }
+                payload["session_observations"] = list(observation_envelopes(
+                    _perception_session_observations(
+                        scope, video, tool="count_instances", result=tracked,
+                        frames=list(zip(sampled_times, sampled_frames, strict=True)),
+                        target_tracklet_ids=[str(track["track_id"])
+                                             for track in tracked.get("tracks") or []],
+                    )
+                ))
+                return _record(
+                    scope, "count_instances", t0, payload,
+                    summary=f"{actions['count']} per-track reversals",
+                )
             cov = _note_tool_coverage(scope, video, tool="count_instances",
                                       start_s=start, end_s=end, frames=frames, fps=rate)
             result = counting.count_instances(
@@ -681,59 +1637,164 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         @_tag
         @tool(name="measure_gap_window", description=TOOL_SPECS["measure_gap_window"])
         def measure_gap_window(start_s: float = 0, end_s: float = 0,
-                               video_id: str = "") -> str:
+                               video_id: str = "", track_pair: Any = None,
+                               entity_pair: Any = None) -> str:
             t0 = time.time()
             zh = scope.lang != "en"
+            if track_pair is None and entity_pair is None:
+                return _record(scope, "measure_gap_window", t0, {
+                    "error": "no_pairs",
+                    "reason_code": "target_pair_required",
+                    "validity": "invalid",
+                    "targets": [],
+                    "hint": ("必须显式给出两个 track_id（track_pair）或候选实体（entity_pair）；"
+                             "不会再从窗口任意检测对中取最小值。" if zh else
+                             "Pass two explicit track_ids (track_pair) or entity candidates "
+                             "(entity_pair); arbitrary window pairs are never measured."),
+                }, ok=False)
             detector = _detector()
             if detector is None:
                 return _record(scope, "measure_gap_window", t0, {
                     "error": "detector_unavailable",
+                    "reason_code": "detector_unavailable",
+                    "validity": "invalid",
                     "hint": ("本地检测器不可用；不要编造间隙。" if zh
                              else "The local detector is unavailable; do not invent gaps."),
                 }, ok=False)
             from ..perception.geometry import bbox_gap
+            from .session.invocation import observation_envelope
+            from .tools import track as track_tool
 
             frames = _sample_video_frames(start_s, end_s, count=8)
             if not frames:
                 return _record(scope, "measure_gap_window", t0, {
-                    "error": "no_frames"}, ok=False)
-            best = None
-            for index, (t_s, frame) in enumerate(frames):
-                dets = [d for d in detector.detect(frame, t_s=t_s, frame_index=index)
-                        if getattr(d, "bbox", None)]
-                for i in range(len(dets)):
-                    for j in range(i + 1, len(dets)):
-                        try:
-                            gap = float(bbox_gap(dets[i].bbox, dets[j].bbox))
-                        except Exception:  # noqa: BLE001
-                            continue
-                        if best is None or gap < best["gap_px"]:
-                            best = {"gap_px": round(gap, 1), "t": round(float(t_s), 2),
-                                    "a": str(getattr(dets[i], "label", "")),
-                                    "b": str(getattr(dets[j], "label", ""))}
-            if best is None:
-                return _record(scope, "measure_gap_window", t0, {
-                    "error": "no_pairs",
-                    "hint": ("这个窗口里没有检测到可比较的目标对。" if zh
-                             else "No comparable detected pairs in this window."),
+                    "error": "no_frames", "reason_code": "no_frames",
+                    "validity": "invalid",
                 }, ok=False)
+            detected = _detect_frames(eyes_video, frames, detector)
+            if not detected.get("available"):
+                return _record(scope, "measure_gap_window", t0, detected, ok=False)
+            resolved = track_tool.resolve_track_pair(
+                detected.get("tracks") or [], track_pair=track_pair, entity_pair=entity_pair,
+            )
+            if not resolved.get("valid"):
+                payload = {
+                    "error": "no_pairs",
+                    "reason_code": resolved["reason_code"],
+                    "reason": resolved["reason"],
+                    "reason_en": resolved["reason_en"],
+                    "validity": "invalid",
+                    "targets": [],
+                    "track_pair": track_pair,
+                    "entity_pair": entity_pair,
+                    "hint": ("目标对必须来自 detect_window 的真实 tracklet，且两条不同；"
+                             "不会用其他检测对顶替。" if zh else
+                             "The pair must name two distinct real detect_window tracklets; "
+                             "no substitute detection pair is used."),
+                }
+                payload["working_set"] = _frame_coverage(
+                    scope, eyes_video, tool="measure_gap_window",
+                    start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
+                    timestamps=[float(item[0]) for item in frames],
+                    frame_artifact_refs=_cv_frame_artifacts(frames),
+                    semantic_status="not_applicable",
+                    validity="unknown",
+                    failure_code=str(resolved["reason_code"]),
+                    question_text=scope.user_text or "measure_gap_window",
+                    measurement_validity="invalid",
+                )
+                return _record(scope, "measure_gap_window", t0, payload, ok=False)
+
+            best = None
+            invalid_gap = False
+            for left, right in track_tool.aligned_track_pair_boxes(resolved["tracks"]):
+                box_a = (left["x1"], left["y1"], left["x2"] - left["x1"],
+                         left["y2"] - left["y1"])
+                box_b = (right["x1"], right["y1"], right["x2"] - right["x1"],
+                         right["y2"] - right["y1"])
+                try:
+                    gap = float(bbox_gap(box_a, box_b))
+                except Exception:  # noqa: BLE001
+                    invalid_gap = True
+                    continue
+                if not math.isfinite(gap):
+                    invalid_gap = True
+                    continue
+                if best is None or gap < best["gap_px"]:
+                    best = {
+                        "value": round(gap, 1),
+                        "gap_px": round(gap, 1),
+                        "t": round(float(left["t"]), 2),
+                        "a": str(resolved["tracks"][0].get("class_name") or ""),
+                        "b": str(resolved["tracks"][1].get("class_name") or ""),
+                    }
+
+            failure_code = ""
+            if best is None:
+                failure_code = "measurement_invalid" if invalid_gap else "target_pair_not_co_visible"
             payload = {
                 "video_id": str(eyes_video.get("id") or ""),
                 "window": [round(float(frames[0][0]), 2), round(float(frames[-1][0]), 2)],
-                "frames": len(frames), "method": "bbox_gap_pixel_heuristic",
-                **best,
-                "note": ("像素框间隙，未标定；遮挡/框重叠可能产生 0 间隙，不能当碰撞结论。"
-                         if zh else
-                         "Pixel-box gap without calibration; occlusion/overlapping boxes can yield "
-                         "a zero gap; not a collision conclusion."),
+                "frames": len(frames),
+                "method": "bbox_gap_pixel_heuristic",
+                "unit": "px",
+                "metric": "gap",
+                "validity": "invalid" if failure_code else "valid",
+                "reason_code": failure_code or None,
+                "targets": resolved["targets"],
+                "track_pair": resolved["track_pair"],
+                "entity_pair": resolved["entity_pair"],
+                "measurement_id": f"mea_{uuid.uuid4().hex[:20]}",
+                "note": ("仅测量指定 tracklet 对的像素框间隙，未标定；遮挡/框重叠可能产生 0，"
+                         "不能当碰撞结论。" if zh else
+                         "Pixel-box gap for the explicit tracklet pair only; uncalibrated; "
+                         "occlusion/overlap can yield zero and is not a collision conclusion."),
+                "limitations": [
+                    "仅绑定指定 tracklet 对；不对其他检测对取极值",
+                    "Pixel gap is uncalibrated and is not a physical-contact or collision conclusion",
+                ],
                 "coverage": {"scope": "window_only", "full_video_observed": False},
             }
-            payload["working_set"] = _note_tool_coverage(
+            if best is not None:
+                payload.update(best)
+            else:
+                payload.update({
+                    "error": "no_pairs",
+                    "value": None,
+                    "gap_px": None,
+                    "hint": ("指定目标对没有共同可见的真实检测帧，或几何读数无效；"
+                             "没有用其他目标对替代。" if zh else
+                             "The selected pair has no co-visible real detection or its geometry "
+                             "is invalid; no other pair was substituted."),
+                })
+            evidence = _measurement_session_evidence(
+                scope, eyes_video, result=payload, targets=resolved["targets"], frames=frames,
+            )
+            payload["session_observations"] = [observation_envelope(evidence)]
+            measurement = evidence.measurement.model_dump(mode="json")
+            payload["measurement"] = measurement
+            payload["measurements"] = [measurement]
+            payload["working_set"] = _frame_coverage(
                 scope, eyes_video, tool="measure_gap_window",
-                start_s=float(payload["window"][0]), end_s=float(payload["window"][1]),
-                frames=len(frames))
-            return _record(scope, "measure_gap_window", t0, payload,
-                           summary=f"min gap {best['gap_px']}px @{best['t']}s")
+                start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
+                timestamps=[float(item[0]) for item in frames],
+                frame_artifact_refs=_cv_frame_artifacts(frames),
+                semantic_status="not_applicable",
+                validity="unknown" if failure_code else "valid",
+                failure_code=failure_code,
+                question_text=scope.user_text or "measure_gap_window",
+                method_parameters={
+                    "method": "bbox_gap_pixel_heuristic",
+                    "track_pair": resolved["track_pair"],
+                },
+                measurement_validity="invalid" if failure_code else "valid",
+                measurement_ids=[evidence.measurement.measurement_id],
+            )
+            return _record(
+                scope, "measure_gap_window", t0, payload, ok=not failure_code,
+                summary=(f"min gap {best['gap_px']}px @{best['t']}s" if best
+                         else f"target pair measurement invalid: {failure_code}"),
+            )
 
         @_tag
         @tool(name="probe_scene", description=TOOL_SPECS["probe_scene"])
@@ -754,10 +1815,28 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 hit = scene_guard.cached(scope.settings, scope.db, scope.tenant_id,
                                          scope.user_id, video)
                 if not hit and resolved is not None:
-                    hit = scene_guard.probe(
-                        scope.settings, resolved, scope.db,
-                        tenant_id=scope.tenant_id, user_id=scope.user_id,
-                        video=video, lang=scope.lang)
+                    probe_cpu_started = time.process_time()
+                    probe_wall_started = time.monotonic()
+                    try:
+                        hit = scene_guard.probe(
+                            scope.settings, resolved, scope.db,
+                            tenant_id=scope.tenant_id, user_id=scope.user_id,
+                            video=video, lang=scope.lang)
+                    except Exception:
+                        _record_model_call(
+                            scope, capability_id="probe_scene", result=None,
+                            cpu_started=probe_cpu_started, wall_started=probe_wall_started,
+                            model_profile_id=str(getattr(resolved, "profile_id", "") or "") or model,
+                            prompt_version="scene_guard.probe@1",
+                        )
+                        raise
+                    _record_model_call(
+                        scope, capability_id="probe_scene", result=hit,
+                        cpu_started=probe_cpu_started, wall_started=probe_wall_started,
+                        model_profile_id=str(getattr(resolved, "profile_id", "") or "") or model,
+                        prompt_version="scene_guard.probe@1",
+                        call_count=1 if hit else None,
+                    )
             except Exception as exc:  # noqa: BLE001
                 hit = None
                 scene_error = type(exc).__name__
@@ -814,6 +1893,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             if path is None or not path.is_file():
                 return _record(scope, "read_frame_text", t0, {
                     "error": "media_missing"}, ok=False)
+            decode_cpu_started = time.process_time()
+            decode_wall_started = time.monotonic()
             cap = cv2.VideoCapture(str(path))
             try:
                 duration = float(eyes_video.get("duration_s") or 0.0)
@@ -823,14 +1904,29 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             finally:
                 cap.release()
             if not ok or frame is None:
+                _record_local_work(
+                    scope, capability_id="read_frame_text",
+                    cpu_started=decode_cpu_started, wall_started=decode_wall_started,
+                    decoded_frames=None, storage_bytes=0,
+                )
                 return _record(scope, "read_frame_text", t0, {
                     "error": "frame_unavailable"}, ok=False)
             out_dir = Path(str(getattr(scope.settings, "var_dir", ""))) / "agent_runs" / run_id
             out_dir.mkdir(parents=True, exist_ok=True)
             frame_path = out_dir / f"ocr_{at:.2f}s.jpg"
             if not cv2.imwrite(str(frame_path), frame):
+                _record_local_work(
+                    scope, capability_id="read_frame_text",
+                    cpu_started=decode_cpu_started, wall_started=decode_wall_started,
+                    decoded_frames=1, storage_bytes=0,
+                )
                 return _record(scope, "read_frame_text", t0, {
                     "error": "frame_write_failed"}, ok=False)
+            _record_local_work(
+                scope, capability_id="read_frame_text",
+                cpu_started=decode_cpu_started, wall_started=decode_wall_started,
+                decoded_frames=1, storage_bytes=frame_path.stat().st_size,
+            )
             question = ("逐字引用这张画面里可见的文字（路牌、车牌、时间戳、标识）；"
                         "没有就写“没有可见文字”，不要推测，不要补全。" if zh else
                         "Quote visible text verbatim (signs, plates, timestamps, labels). "
@@ -847,9 +1943,26 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 RunConfig(lang=scope.lang, timeout_s=25.0, max_retries=0,
                           fast_model=vision_model, strong_model=vision_model),
             )
-            result = client.call_vision(
-                [_b64.b64encode(frame_path.read_bytes()).decode("ascii")],
-                question, model=vision_model, max_tokens=500, timeout=25.0)
+            model_cpu_started = time.process_time()
+            model_wall_started = time.monotonic()
+            try:
+                result = client.call_vision(
+                    [_b64.b64encode(frame_path.read_bytes()).decode("ascii")],
+                    question, model=vision_model, max_tokens=500, timeout=25.0)
+            except Exception:
+                _record_model_call(
+                    scope, capability_id="read_frame_text", result=None,
+                    cpu_started=model_cpu_started, wall_started=model_wall_started,
+                    model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
+                    prompt_version="read_frame_text.ocr@1",
+                )
+                raise
+            _record_model_call(
+                scope, capability_id="read_frame_text", result=result,
+                cpu_started=model_cpu_started, wall_started=model_wall_started,
+                model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
+                prompt_version="read_frame_text.ocr@1",
+            )
             if not getattr(result, "ok", False) or not str(getattr(result, "text", "") or "").strip():
                 return _record(scope, "read_frame_text", t0, {
                     "error": "vision_call_failed",
@@ -1087,8 +2200,16 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "hint": ("region 要写成 \"x,y,w,h\" 或 JSON 数组 [x,y,w,h]；不给就是整幅画面。" if zh
                          else "Pass region as \"x,y,w,h\" or [x,y,w,h]; omit it for the full frame."),
             }, ok=False)
-        result = media_tools.crop_window(path, start_s, end_s, region=box,
-                                         out_dir=_exports_dir(video, "clips"))
+        remaining_s = _remaining_tool_timeout(scope)
+        if remaining_s <= 0:
+            return _record(scope, "crop_window", t0, {
+                "error": "timeout",
+                "hint": ("本轮墙钟已到期，不能启动裁切；不要把迟到文件算作成功交付。" if zh
+                         else "The run deadline has elapsed; a late file is not successful delivery."),
+            }, ok=False)
+        result = media_tools.crop_window(
+            path, start_s, end_s, region=box, out_dir=_exports_dir(video, "clips"),
+            timeout_s=max(1, min(300, int(remaining_s))))
         payload = {"video_id": video.get("id"), **result}
         if not result.get("ok"):
             payload["hint"] = ("裁切失败；不要用别的片段冒充这一段的产出。" if zh
@@ -1365,6 +2486,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     @tool(name="inspect_evidence_frame", description=TOOL_SPECS["inspect_evidence_frame"])
     def inspect_evidence_frame(frame: str, question: str = "", task_id: str = "") -> str:
         t0 = time.time()
+        vision_profile_id = str(getattr(resolved, "profile_id", "") or "") or model
         if vision_tool is None:
             return _record(scope, "inspect_evidence_frame", t0, {
                 "error": "vision_unavailable",
@@ -1421,9 +2543,29 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             if scope.lang == "en" else
             "描述这张证据帧里可见的内容，包括文字、标志、车辆、行人和道路标线；"
             "可见文字请逐字引用。")
-        ok, data, error = _vision_tool_call(
-            vision_tool, {"image_path_or_url": str(resolved), "question": q, "include_ocr": True},
-            timeout_s=min(25.0, max(5.0, float(getattr(scope.settings, "agent_timeout_s", 40) or 40) - 8)),
+        model_cpu_started = time.process_time()
+        model_wall_started = time.monotonic()
+        try:
+            ok, data, error = _vision_tool_call(
+                vision_tool, {"image_path_or_url": str(resolved), "question": q, "include_ocr": True},
+                timeout_s=min(25.0, max(5.0, float(getattr(scope.settings, "agent_timeout_s", 40) or 40) - 8)),
+            )
+        except Exception:
+            _record_model_call(
+                scope, capability_id="inspect_evidence_frame", result=None,
+                cpu_started=model_cpu_started, wall_started=model_wall_started,
+                model_profile_id=vision_profile_id,
+                prompt_version="inspect_evidence_frame.vqa_ocr@1",
+            )
+            raise
+        # openjiuwen performs OCR + VQA (with independent retries) but exposes
+        # neither per-call usage nor attempt counts.  Keep both model calls and
+        # tokens unknown rather than charging a fictitious single, zero-cost call.
+        _record_model_call(
+            scope, capability_id="inspect_evidence_frame", result=data,
+            cpu_started=model_cpu_started, wall_started=model_wall_started,
+            model_profile_id=vision_profile_id,
+            prompt_version="inspect_evidence_frame.vqa_ocr@1",
         )
         if not ok:
             return _record(scope, "inspect_evidence_frame", t0, {
@@ -1553,102 +2695,24 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             "assistant", set(tools) | {"list_my_capabilities"}, unavailable)
         return _record(scope, "list_my_capabilities", t0, payload)
     tools["list_my_capabilities"] = list_my_capabilities
+    # `tool()` only constructs LocalFunction objects. Filter BEFORE returning to
+    # HarnessRuntime._build_agent, which is the first Runner.resource_mgr.add_tool
+    # and agent.ability_manager.add call site; no other SDK catalog is involved here.
+    policy = scope.tool_execution_policy or {}
+    allowed = set(policy.get("allowed_tool_ids") or [])
+    if allowed:
+        tools = {name: fn for name, fn in tools.items() if name in allowed}
+    required = policy.get("required_tool_call_counts") or {}
+    default_limit = max(0, int(policy.get("max_calls_per_tool", 0) or 0))
+    for name, fn in tools.items():
+        limit = max(0, int(required.get(name, default_limit) or 0))
+        if limit:
+            fn._func = _limited_tool(scope, name, fn._func, limit)
     return tools
 
 
 def _history_block(history: list[dict] | None, lang: str) -> str:
     return ContextBuilder().render(history, lang)
-
-
-#: 需要"凑近看"的措辞：让规划器倾向 zoom 而不是均匀 scan。
-_DETAIL_TERMS = ("放大", "细节", "接触", "看清", "逐帧", "倒回", "zoom", "detail", "contact")
-
-
-def _evidence_plan_hint(scope: _Scope, resolved, model: str, text: str) -> dict | None:
-    """ReAct 首轮前的取证计划（028 补口）：复杂度 + 工具顺序；失败一律回退启发式。
-
-    计划只是**建议**：模型在循环里仍可改（024 的教训是"写死顺序 = 没有决策"）。
-    规划是一次小文本调用（≤12s、零帧）；超时/无模型/解析失败都用零 token 的
-    启发式计划，不拖垮本轮取证。
-    """
-    if not bool(getattr(scope.settings, "agent_react_plan", True)):
-        return None
-    from . import plan_tools, query_time
-
-    # 点名了秒数 ⇒ 窗口已知，再规划"先看哪段"没有收益（只多一次模型调用）。
-    if query_time.explicit_seconds(text):
-        return None
-
-    ctx = scope.context or {}
-    video_id = str(ctx.get("video_id") or "")
-    if not video_id:
-        ids = ctx.get("video_ids") or []
-        video_id = str(ids[0]) if ids else ""
-    span, domain = 60.0, "unknown"
-    if video_id:
-        try:
-            row = repo.get_video(scope.db, scope.tenant_id, video_id, scope.user_id)
-        except Exception:  # noqa: BLE001 - 取不到视频就按默认时长规划
-            row = None
-        if row:
-            span = float(row.get("duration_s") or 0.0) or 60.0
-            try:
-                from . import scene_guard
-
-                hit = scene_guard.cached(scope.settings, scope.db, scope.tenant_id,
-                                         scope.user_id, row)
-                domain = str((hit or {}).get("domain") or "unknown")
-            except Exception:  # noqa: BLE001 - 场景缓存读不到不影响计划
-                domain = "unknown"
-    detail = any(term in str(text or "").lower() for term in _DETAIL_TERMS)
-    plan = None
-    try:
-        from ..llm.client import LLMClient, RunConfig
-        from ..llm.credentials import Gateway
-
-        client = LLMClient(
-            Gateway(base_url=resolved.base_url, api_key=resolved.api_key,
-                    source=resolved.source),
-            RunConfig(lang=scope.lang, timeout_s=12.0, max_retries=0,
-                      fast_model=model, strong_model=model),
-        )
-        prompt = plan_tools.build_prompt(
-            str(text or "")[:400], scene=domain, duration=span, detail_wanted=detail)
-        result = client.call_text(
-            [{"role": "system", "content": plan_tools._SYSTEM},
-             {"role": "user", "content": prompt}],
-            model=model, max_tokens=220, timeout=12.0,
-        )
-        if getattr(result, "ok", False):
-            plan = plan_tools.parse_plan(str(getattr(result, "text", "") or ""), span)
-    except Exception:  # noqa: BLE001 - 规划失败不能拖垮本轮取证
-        plan = None
-    if plan is None:
-        plan = plan_tools.heuristic_plan(span, wants_detail=detail)
-    data = plan.as_dict()
-    data["duration_s"] = round(span, 2)
-    data["scene"] = domain
-    return data
-
-
-def _plan_block(plan: dict, lang: str, *, evidence_limit: int = 12) -> str:
-    """把计划渲染成系统提示里的一段建议（模型可偏离，但要说明跳过了哪步）。"""
-    steps = "；".join(
-        f"{s.get('tool')} {float(s.get('t0') or 0):.1f}-{float(s.get('t1') or 0):.1f}s"
-        f"（{s.get('why') or ''}）"
-        for s in (plan.get("steps") or [])
-    )
-    if not steps:
-        return ""
-    if lang == "en":
-        return ("\n\nEvidence plan proposed for this turn "
-                f"(complexity: {plan.get('complexity')}, source: {plan.get('source')}): {steps}. "
-                f"You may deviate based on what you see; keep it to at most {evidence_limit} "
-                "evidence calls and say which step you skipped.")
-    return ("\n\n本轮建议的取证计划（复杂度：{c}，来源：{s}）：{steps}。"
-            "可以按看到的内容调整；总取证不超过 {n} 次，跳过某步时在回答里说明。").format(
-        c=plan.get("complexity"), s=plan.get("source"), steps=steps,
-        n=max(1, int(evidence_limit)))
 
 
 def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
@@ -1679,22 +2743,23 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "evidence tool; never describe frames you have not seen."
     )
     task_rule_zh = (
-        "12. 当前页面上下文带 task_id：先调用 `get_task_events` 查这个任务已确认/疑似的"
-        "事件与接触时刻，再用画面取证补充细节；两者冲突时并列保留并注明口径，不要只凭一帧否定测量。"
+        "12. 当前页面上下文带 task_id：`get_task_events` 可读取这个任务已确认/疑似的"
+        "事件与接触时刻。根据实际返回决定是否需要画面取证；两者冲突时并列保留并注明口径，"
+        "不要只凭一帧否定测量。"
         if ctx.get("task_id") else ""
     )
     task_rule_en = (
-        "12. The page context includes a task_id: call `get_task_events` first for its "
-        "confirmed/suspected events and contact times, then use frame evidence to add detail. "
-        "If they conflict, keep both and label the difference; do not let one frame override "
-        "the measurement."
+        "12. The page context includes a task_id: `get_task_events` can read its "
+        "confirmed/suspected events and contact times. Use the actual result to decide whether "
+        "frame evidence is needed. If they conflict, keep both and label the difference; do not "
+        "let one frame override the measurement."
         if ctx.get("task_id") else ""
     )
     explore_rule_zh = (
         "13. 只要用户在问视频内容（有没有碰/有没有人上轨/发生了什么/是什么），就走同一条取证循环，"
-        "**不要向用户要秒数、截图，也不要先把问题归类再换引擎**。顺序是："
-        f"先 inspect_video_window(tool=motion_map) 扫全片（1 次），再 scan 大窗口，"
-        f"定位峰值/可疑时刻后用 dense_frames 或 zoom 精看（总计 ≤{_evidence_limit} 次）。"
+        "**不要向用户要秒数、截图，也不要先把问题归类再换引擎**。每次根据当前问题、已有观察和"
+        "覆盖缺口选择下一个最合适的工具与完整参数；读取本次观察后，再决定继续、换窗口、换方法"
+        f"或停止，不预设工具顺序（总取证 ≤{_evidence_limit} 次）。"
         "**回答形状：第一段直接给结论（是什么/有没有/几次/谁），第二段给推理链（时间 → 因果 → 证据窗口），"
         "最后一行才写“哪里没看、因此哪一点不能排除”。** 不要以“看完了/预算用满/只能观察”开头，"
         "不要把覆盖统计当正文。不得把观察说成已确认事故；需要事件定性时提议全流程报告，而不是拒绝回答。"
@@ -1703,9 +2768,11 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
     explore_rule_en = (
         "13. Whenever the user asks about video content (was there a contact / did someone get on "
         "the track / what happened / what is it), use the SAME evidence loop; do not ask for "
-        "seconds or screenshots and do not switch engines after classifying the question. Order: "
-        "inspect_video_window(tool=motion_map) first, then scan broad windows, then dense_frames/"
-        f"zoom around the peak (at most {_evidence_limit} calls). ANSWER SHAPE: first paragraph = "
+        "seconds or screenshots and do not switch engines after classifying the question. For each "
+        "action, choose the most useful tool and complete arguments from the current question, "
+        "actual observations and coverage gaps. Read the resulting observation before deciding to "
+        "continue, change window/method or stop; never assume a tool order "
+        f"(at most {_evidence_limit} evidence calls). ANSWER SHAPE: first paragraph = "
         "direct answer (what it is / whether / how many / who), second = reasoning chain "
         "(time -> cause -> evidence window), last line = what was not seen and what therefore "
         "cannot be ruled out. Do not open with 'I only observed' or a budget statement, and do not "
@@ -1828,7 +2895,7 @@ class PanoptesAgentRuntime:
     """对话助手：平台工具 + harness 的通用 ReAct 执行器。
 
     运行记录（run/step）落 DB；工具经 `ToolPolicy` 做角色×租户校验。失败不抛异常，
-    返回带原因的 `Reply`，由 `answer_with_fallback` 回退到单次回答。
+    返回带原因的 `Reply`，由上层 Session/core 投影为诚实降级。
     """
 
     def __init__(self, settings: PlatformSettings) -> None:
@@ -1864,8 +2931,9 @@ class PanoptesAgentRuntime:
             tenant_id: str, user_id: str, profile_id: str, lang: str,
             text: str, history: list[dict] | None = None,
             context: dict | None = None, conversation_id: str = "",
-            timeout_s: float | None = None) -> Reply:
-        """跑一次 ReAct 循环。失败不抛异常，返回带原因的 `Reply` 供上层回退。"""
+            timeout_s: float | None = None,
+            tool_execution_policy: dict | None = None) -> Reply:
+        """跑一次 ReAct 循环；失败返回带原因的 `Reply`，不启动第二执行器。"""
         if self.mode == "off":
             return Reply(ok=False, reason="disabled", engine="openjiuwen.ReActAgent")
         if not self._ensure_sdk():
@@ -1893,6 +2961,7 @@ class PanoptesAgentRuntime:
             db=db, settings=settings, tenant_id=tenant_id, user_id=user_id,
             lang="en" if lang == "en" else "zh", context=dict(context or {}),
             conversation_id=conversation_id, box=box, user_text=str(text or ""),
+            tool_execution_policy=dict(tool_execution_policy or {}),
         )
         # T-20261110-02：上一轮的覆盖图随上下文进来（只有 map，没有像素）。
         prior_coverage = (scope.context or {}).get("prior_coverage")
@@ -1910,13 +2979,16 @@ class PanoptesAgentRuntime:
                     and abs(float(current.get("duration_s") or 0.0)
                             - float(prior_coverage.get("duration_s") or 0.0)) <= 0.5):
                 scope.coverage[vid] = dict(prior_coverage)
+        base_timeout = float(timeout_s or getattr(settings, "agent_timeout_s", 40.0) or 40.0)
+        has_video_context = bool(
+            (scope.context or {}).get("video_id") or (scope.context or {}).get("video_ids"))
+        eyes_expected = bool(self._last_vision and has_video_context)
+        run_timeout = max(base_timeout, 130.0) if eyes_expected else base_timeout
+        scope.deadline_monotonic = time.monotonic() + run_timeout
         tools = _make_tools(scope, run_id, resolved=resolved, model=model)
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
         # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 130s。
         eyes_available = "inspect_video_window" in tools
-        # 028 补口：先出一份"复杂度 + 工具顺序"的建议，再进循环；失败回退启发式。
-        plan_hint = (_evidence_plan_hint(scope, resolved, model, text)
-                     if eyes_available else None)
         system_prompt = _system_prompt(scope, scope.lang, history,
                                        eyes_available=eyes_available)
         # T157：场景 skill 只追加"步骤与判据"，不改工具权限/计划分支；按需加载（命中才展开）。
@@ -1929,11 +3001,6 @@ class PanoptesAgentRuntime:
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))
-        if plan_hint:
-            system_prompt += _plan_block(
-                plan_hint, scope.lang, evidence_limit=evidence_limit)
-        base_timeout = float(timeout_s or getattr(settings, "agent_timeout_s", 40.0) or 40.0)
-        run_timeout = max(base_timeout, 130.0) if eyes_available else base_timeout
         ctx_pack = str((scope.context or {}).get("pack") or "")
         # 取证调用之外还要查任务/事件/报告；工具总上限 = 取证预算 + 少量查询余量。
         tool_calls = int(getattr(settings, "agent_max_tool_calls", 12) or 12)
@@ -1975,6 +3042,11 @@ class PanoptesAgentRuntime:
             ),
         )
         result = self.harness.run(req)
+        policy_errors = _tool_policy_errors(scope)
+        if result.ok and policy_errors:
+            result.ok = False
+            result.reason = "tool_policy_violation"
+            result.error = "; ".join(policy_errors)[:500]
         trace = result.tool_trace or list(scope.trace)
         usage = result.usage or {}
         # T-20261110-02：把覆盖图随 Reply 交回去，由 core 落成答案的
@@ -1987,8 +3059,9 @@ class PanoptesAgentRuntime:
         cov = scope.coverage.get(primary_video_id)
         if cov is None and scope.coverage:
             cov = next(iter(scope.coverage.values()))
-        working_set = (loop_runtime.memory_state(cov, video_id=primary_video_id)
-                       if cov else {})
+        working_set = (loop_runtime.memory_state(
+            cov, video_id=primary_video_id, coverage_cube=scope.coverage_cube,
+        ) if cov else {})
         if result.ok:
             return Reply(
                 ok=True, text=result.text, model=model, source=resolved.source,
@@ -1996,7 +3069,6 @@ class PanoptesAgentRuntime:
                 output_tokens=int(usage.get("output_tokens") or 0),
                 latency_ms=int(result.latency_ms),
                 engine=result.engine_path, tool_trace=list(trace),
-                plan=plan_hint or {},
                 coverage=cov or working_set.get("coverage") or {},
                 unseen=working_set.get("unseen") or [],
                 working_set=working_set,
@@ -2007,7 +3079,6 @@ class PanoptesAgentRuntime:
             error=result.error or result.reason, model=model,
             engine=result.engine_path, tool_trace=list(trace),
             latency_ms=int(result.latency_ms),
-            plan=plan_hint or {},
             coverage=cov or working_set.get("coverage") or {},
             unseen=working_set.get("unseen") or [],
             working_set=working_set,
@@ -2066,25 +3137,35 @@ def answer_with_fallback(runtime: PanoptesAgentRuntime | None, db: Database,
                          user_id: str, tenant_id: str, profile_id: str, lang: str,
                          context: dict, conversation_id: str, text: str,
                          history: list[dict] | None, task_facts: str = "") -> Reply:
-    """先走 ReAct；失败再走单次回答，并把回退原因如实写进回复元信息。"""
-    react = None
-    if runtime is not None:
-        try:
-            react = runtime.run(
-                db, settings, box, tenant_id=tenant_id, user_id=user_id,
-                profile_id=profile_id, lang=lang, text=text, history=history,
-                context=context, conversation_id=conversation_id,
-            )
-        except Exception as exc:  # 运行时自身的意外也不能把聊天打成 500
-            react = Reply(ok=False, reason="failed", error=redact(str(exc))[:240],
-                          engine="openjiuwen.ReActAgent")
-        if react.ok:
-            return react
-    fallback = assistant.answer(
-        db, settings, box, user_id=user_id, profile_id=profile_id, lang=lang,
-        text=text, history=history, task_facts=task_facts, timeout_s=15.0,
-    )
-    if react is not None and react.reason not in ("disabled", "no_model"):
-        reason = (react.error or react.reason or "agent unavailable")[:200]
-        fallback.fallback_reason = reason
-    return fallback
+    """043 T050 migration adapter; the legacy name no longer implies a fallback.
+
+    Exactly one ReAct run is attempted.  Success and failure are returned unchanged
+    for the caller's honest response projection; ``assistant.answer`` is deliberately
+    not a second answer execution surface.  ``task_facts`` remains only for signature
+    compatibility with the two pre-T051 callers.
+
+    T051/T052 interface: ``core.handle_turn`` should call this single ReAct adapter
+    (or ``PanoptesAgentRuntime.run`` directly), preserve its Reply/evidence projection,
+    and stop calling ``planning.plan_for``/static ops.  Persist/confirm must be rebuilt
+    from the specific tool invocation rather than reintroducing a Recipe/level plan.
+    """
+    if runtime is None:
+        return Reply(
+            ok=False,
+            reason="sdk_unavailable",
+            error="sdk_unavailable",
+            engine="openjiuwen.ReActAgent",
+        )
+    try:
+        return runtime.run(
+            db, settings, box, tenant_id=tenant_id, user_id=user_id,
+            profile_id=profile_id, lang=lang, text=text, history=history,
+            context=context, conversation_id=conversation_id,
+        )
+    except Exception as exc:  # an unexpected adapter failure remains an honest ReAct failure
+        return Reply(
+            ok=False,
+            reason="failed",
+            error=redact(str(exc))[:240],
+            engine="openjiuwen.ReActAgent",
+        )

@@ -50,6 +50,15 @@ def test_db_runlog_roundtrip_and_counts():
 
     counts = log.counts("opsis")
     assert counts["runs"] == 1 and counts["ok"] == 1 and counts["failed"] == 0
+    for table in ("agent_runs", "agent_steps", "agent_decisions"):
+        assert dict(db.one(f"SELECT COUNT(*) AS n FROM {table}"))["n"] == 0
+    rows = db.query(
+        "SELECT type, run_id FROM agent_run_events WHERE trace_id IS NOT NULL ORDER BY seq"
+    )
+    assert [dict(row)["type"] for row in rows] == [
+        "planned", "executed", "observed", "observed", "finished", "finished",
+    ]
+    assert all(str(dict(row)["run_id"]).startswith("run_") for row in rows)
 
 
 def test_jsonl_runlog_roundtrip_and_import_is_idempotent():
@@ -70,9 +79,17 @@ def test_jsonl_runlog_roundtrip_and_import_is_idempotent():
 
     assert repo.import_agent_run(db, tenant_id="t", user_id="u",
                                  task_id="task1", payload=payload) == 2
-    # 重复导入不翻倍
+    first_seq = int(dict(db.one(
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_run_events WHERE trace_id IS NOT NULL"
+    ))["seq"])
+    # 重复导入不翻倍，也不消耗 041 seq。
     assert repo.import_agent_run(db, tenant_id="t", user_id="u",
                                  task_id="task1", payload=payload) == 2
+    assert int(dict(db.one(
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_run_events WHERE trace_id IS NOT NULL"
+    ))["seq"]) == first_seq
+    for table in ("agent_runs", "agent_steps", "agent_decisions"):
+        assert dict(db.one(f"SELECT COUNT(*) AS n FROM {table}"))["n"] == 0
     runs = repo.list_agent_runs(db, "t", "u", task_id="task1")
     assert len(runs) == 1 and runs[0]["status"] == "failed"
     detail = repo.get_agent_run(db, "t", "u", "r2")
@@ -98,3 +115,35 @@ def test_jsonl_without_run_end_is_marked_failed():
     payload = read_agent_run(path)
     assert payload["run"]["status"] == "failed"
     assert "run_end" in payload["run"]["failure_reason"]
+
+
+def test_legacy_db_fallback_remains_owner_scoped():
+    db = _db()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO agent_runs (id, tenant_id, user_id, task_id, conversation_id,"
+            " role, engine_path, sdk_version, model, model_tier, prompt_version, pack,"
+            " status, failure_reason, usage_json, started_at, ended_at)"
+            " VALUES ('legacy_run', 't', 'u', 'task1', '', 'opsis', 'legacy', '', '', 'fast',"
+            " '', '', 'failed', 'legacy failure', '{}', '2026-01-01T00:00:00Z',"
+            " '2026-01-01T00:00:01Z')"
+        )
+    assert repo.get_agent_run(db, "t", "u", "legacy_run")["status"] == "failed"
+    assert repo.get_agent_run(db, "other", "u", "legacy_run") is None
+
+
+def test_import_projection_uses_authenticated_owner_not_spool_fields():
+    db = _db()
+    run = _record("run_untrusted").as_dict()
+    run.update({"tenant_id": "other_tenant", "user_id": "other_user", "task_id": "other_task",
+                "status": "failed", "started_at": "2026-01-01T00:00:00Z",
+                "ended_at": "2026-01-01T00:00:01Z"})
+    assert repo.import_agent_run(
+        db, tenant_id="t", user_id="u", task_id="task1",
+        payload={"run": run, "steps": [], "decisions": []},
+    ) == 0
+    projected = repo.get_agent_run(db, "t", "u", "run_untrusted")
+    assert projected["tenant_id"] == "t"
+    assert projected["user_id"] == "u"
+    assert projected["task_id"] == "task1"
+    assert repo.get_agent_run(db, "other_tenant", "other_user", "run_untrusted") is None

@@ -85,8 +85,58 @@ def project(item: dict, *, deployment: str = "central", pool: list[dict] | None 
     return compact
 
 
-def build_catalog(registry: Any, *, deployment: str = "central") -> dict:
-    """生成客户版目录（含覆盖度统计）。"""
+def build_ui_projection(
+    registry: Any,
+    capability_id: str | None = None,
+    *,
+    lang: str = "zh",
+) -> dict | list[dict]:
+    """Read-only UI view of the same 043 capability; no selection or execution."""
+
+    if capability_id is not None:
+        return registry.projection(capability_id, lang=lang)["ui"]
+    return [item["ui"] for item in registry.projections(lang=lang)]
+
+
+def build_cli_projection(
+    registry: Any,
+    capability_id: str | None = None,
+    *,
+    lang: str = "zh",
+) -> dict | list[dict]:
+    """Read-only CLI view of the same 043 capability; no selection or execution."""
+
+    if capability_id is not None:
+        return registry.projection(capability_id, lang=lang)["cli"]
+    return [item["cli"] for item in registry.projections(lang=lang)]
+
+
+def build_directory_catalog(registry: Any, *, lang: str = "zh") -> dict:
+    """Project one CapabilityDirectory without introducing a second catalog of facts."""
+
+    items = registry.projections(lang=lang)
+    return {
+        "generated_at": now_iso(),
+        "scope": dict(registry.scope),
+        "purpose": registry.purpose,
+        "items": items,
+        "ui": [item["ui"] for item in items],
+        "cli": [item["cli"] for item in items],
+        "coverage": _coverage(items),
+        "notes": {
+            "zh": "目录是只读投影；能力不可用是结构化缺口，不是未检出，也不会改变工具执行。",
+            "en": "This catalog is a read-only projection; unavailable capabilities are structured gaps, not negative detections, and projections never alter execution.",
+        },
+    }
+
+
+def build_catalog(registry: Any, *, deployment: str = "central", lang: str = "zh") -> dict:
+    """Generate the 029 legacy catalog or the 043 unified read projection."""
+
+    from .registry import CapabilityDirectory
+
+    if isinstance(registry, CapabilityDirectory):
+        return build_directory_catalog(registry, lang=lang)
     items = [dict(x) for x in registry.list()]
     projected = [project(item, deployment=deployment, pool=items) for item in items]
     return {

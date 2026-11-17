@@ -495,6 +495,18 @@ python web/tools/smoke.py
   2 小时片成本为单例实测非分布；`v_xcw` 在平台库中是合成 videos 行（`rel_path` 指仓库外），媒体端不可用；
   场景表 `place`/`action` 来自模型推断，`place_inferred=1`；ASR/对白仍缺。
 - 042 外部锚点：规格/计划/41 任务，**未跑**；不得把 MCQ 成绩当产品准确率。
+- 043 统一调查会话：**离线机制已基本收口，真实质量与生产 cutover 未完成**。
+  `agent/session/` 已是唯一生命周期/工具调用/证据/预算/停止恢复 facade；`core.handle_turn` 对视频
+  统一进入同一个 `InvestigationSession`，聊天与后台作业共享按 tenant+user+conversation 稳定的
+  Session ID；041 append-only Trace 是唯一事实源。旧 `InvestigationLoop`/`ReasoningController`
+  默认 fail-closed，只保留显式离线回放或唯一 Session 委托；`loop.dispatch` 只投影预算/交付，
+  不再产生静态工具计划。场景不适配只会形成 `capability_gap` 与工具上下文，**不再回退
+  `task.mode=scan/pack=generic`**。知识/Provider 扩展仍只允许声明式 Pack + 真实签名沙箱 Provider；
+  `pack_no_implementation` 是明确边界。**已验证**：unit/security/architecture/i18n 与 scoped
+  integration/contract 通过；T157 的零裁片电影 BUILD 与 `gt_compare` 空集误报已修复并纳入回归。
+  **未完成/不得宣称**：T005 同指纹 REAL_RUN parity、T064 生产 shadow→canary→session-only cutover、
+  80 例独立 GT/54 例双标/n=5、真实长视频/多机位/ASR、PostgreSQL live、真实浏览器；
+  T145/T148 仍只是 candidate/pilot 资产，不是真实 parity 或认证。fixture/离线测试不等于质量。
 - 017 在线：规格 145 任务（1 勾选），**后端未动**。
 - 仓库纪律补充：本机 `.venv` 无 ruff（`uv pip install -e '.[dev]'` 超时），提交前至少跑
   `pytest tests/unit tests/contract -q`；工作区可能同时有其他会话在写（capacity/film/格式化），

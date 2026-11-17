@@ -39,7 +39,7 @@ STATUS: dict[str, str] = {
     "track": "degraded",        # T113 已接 RealPorts；运行时需要检测器
     "measure": "degraded",      # T113 已接 RealPorts（口径 gap_scan）；运行时需要检测器
     "read_text": "degraded",    # T113 已接 RealPorts；运行时需要视觉档案
-    "search_speech": "missing", # 无音频管线
+    "search_speech": "degraded", # 生产目录只读检索已接；需 ready 的完整 ASR 产物
     "revisit": "ready",         # 复用 scan
     "ascend": "ready",          # 纯记账，不产生证据
     "review": "missing",        # 需要模型
@@ -67,10 +67,13 @@ MISSING_REASON: dict[str, tuple[str, str]] = {
         "wired into the loop (tools/read_text.py); needs a vision profile at runtime and "
         "returns unavailable when missing",
     ),
-    "search_speech": ("语音检索可插拔但本机未配置后端；未配置时返回 unavailable，"
-                       "不等于没有相关语音",
-                       "speech search is pluggable but no backend is configured; "
-                       "it returns unavailable, not evidence of absence"),
+    "search_speech": (
+        "已接生产只读目录检索（loop/speech.py）；需先建成 ready 的完整词级 ASR 产物，"
+        "未配置目录后端或目录缺失时返回结构化 unavailable，空命中不等于没有相关语音",
+        "wired to read-only production catalog search (loop/speech.py); it requires a ready "
+        "complete word-timed ASR artifact, returns structured unavailable when the catalog backend "
+        "or artifact is missing, and never treats no hit as evidence of absent speech",
+    ),
     "review": ("复核员角色尚未接入模型", "the verifier role is not wired to a model"),
     "trace": (
         "复合原语（skim→track→measure→focus）；任一步缺依赖会如实标 partial，"

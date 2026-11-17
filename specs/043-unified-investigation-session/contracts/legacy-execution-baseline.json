@@ -1,0 +1,1994 @@
+{
+  "schema_version": "legacy-execution-inventory@1",
+  "feature": "043-unified-investigation-session",
+  "tasks": [
+    "T002",
+    "T008"
+  ],
+  "captured_at": "2026-11-16T10:55:00+08:00",
+  "git": {
+    "commit": "bf3a179124c345a3c0ce52a37511c83660f4076e",
+    "dirty": true,
+    "basis": "working tree files, including pre-existing unrelated modifications and untracked files",
+    "head_blob_comparison": "not used; every source sha256 below is recomputed from the working tree",
+    "status_porcelain_sha256": "78cebfc24fc3a30ac79d67132ac4868387a6c8f405dfb91fc1b6369919ab3e4a"
+  },
+  "method": {
+    "kind": "offline static source inventory",
+    "source": "043 spec/plan/tasks, 2026-11-16 system audit and direct production-source reading",
+    "model_calls": 0,
+    "media_or_browser_runs": 0,
+    "dispositions": {
+      "retain": "asset remains useful; any required conformance still applies",
+      "migrate-revalidate": "reuse only through the Session/041/cost/evidence contract and revalidate",
+      "retire": "remove from the production path; read-only history or offline replay only"
+    },
+    "truth_statement": "This is an inventory of the current non-unified architecture, not approval of it and not evidence of task accuracy."
+  },
+  "sources": [
+    {
+      "path": "src/panoptes/agent/core.py",
+      "sha256": "70fc970ba524117ec1cdc6f9a1d361951a6297a8391e59541f60b0d4940dca41",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "handle_turn": {
+          "kind": "turn-router/executor",
+          "disposition": "migrate-revalidate",
+          "line": 1211
+        },
+        "_deep_reasoning": {
+          "kind": "ReasoningController adapter",
+          "disposition": "retire",
+          "line": 524
+        },
+        "_vision_observations": {
+          "kind": "deterministic observation executor",
+          "disposition": "migrate-revalidate",
+          "line": 236
+        },
+        "_run_multi_video_loop": {
+          "kind": "for-each executor",
+          "disposition": "migrate-revalidate",
+          "line": 791
+        },
+        "_observe_reply_route": {
+          "kind": "accept/degraded router",
+          "disposition": "retire",
+          "line": 1033
+        },
+        "_a2_answer_from_react": {
+          "kind": "answer/cost projection",
+          "disposition": "migrate-revalidate",
+          "line": 699
+        },
+        "_finish_run": {
+          "kind": "run-record writer adapter",
+          "disposition": "migrate-revalidate",
+          "line": 188
+        },
+        "_reuse_evidence_unit": {
+          "kind": "evidence reader",
+          "disposition": "migrate-revalidate",
+          "line": 1151
+        },
+        "_remember_evidence_unit": {
+          "kind": "evidence writer",
+          "disposition": "migrate-revalidate",
+          "line": 1165
+        }
+      },
+      "bytes": 100090
+    },
+    {
+      "path": "src/panoptes/agent/agent_runtime.py",
+      "sha256": "4c0f8a30d1dde7752c6f8a4e19650c2673be05b5bdc5bb65b0d21a8f5396bef3",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "PanoptesAgentRuntime.run": {
+          "kind": "ReAct facade/local working-set owner",
+          "disposition": "migrate-revalidate",
+          "line": 1863
+        },
+        "_evidence_plan_hint": {
+          "kind": "pre-ReAct model/heuristic Planner",
+          "disposition": "retire",
+          "line": 1567
+        },
+        "_plan_block": {
+          "kind": "precomputed plan prompt projection",
+          "disposition": "retire",
+          "line": 1634
+        },
+        "_system_prompt": {
+          "kind": "fixed tool-sequence prompt",
+          "disposition": "migrate-revalidate",
+          "line": 1654
+        },
+        "_make_tools": {
+          "kind": "tool adapter/direct VLM caller",
+          "disposition": "migrate-revalidate",
+          "line": 277
+        },
+        "_note_tool_coverage": {
+          "kind": "local coverage writer",
+          "disposition": "migrate-revalidate",
+          "line": 149
+        },
+        "answer_with_fallback": {
+          "kind": "ReAct then single-answer fallback",
+          "disposition": "migrate-revalidate",
+          "line": 2064
+        }
+      },
+      "bytes": 112263
+    },
+    {
+      "path": "src/panoptes/agent/scene_guard.py",
+      "sha256": "f73724aea32c4a6925c0beee58e14199fba7eb91d4af1346cf63cd8480a303c7",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "probe": {
+          "kind": "scene knowledge probe",
+          "disposition": "retain",
+          "line": 84
+        },
+        "fit": {
+          "kind": "pack fit declaration",
+          "disposition": "retain",
+          "line": 148
+        },
+        "generic_fallback": {
+          "kind": "scene-to-fixed-scan route",
+          "disposition": "retire",
+          "line": 156
+        },
+        "_save": {
+          "kind": "video metadata cache writer",
+          "disposition": "retain",
+          "line": 64
+        }
+      },
+      "bytes": 7461
+    },
+    {
+      "path": "src/panoptes/agent/planning.py",
+      "sha256": "50d620d867ca8c220445a868848f913ef49b40ac75a980409afe218d931e542b",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "plan_for": {
+          "kind": "static Recipe/level Planner",
+          "disposition": "retire",
+          "line": 220
+        },
+        "_recipe_for": {
+          "kind": "intent-to-Recipe selector",
+          "disposition": "retire",
+          "line": 117
+        },
+        "_generic_steps": {
+          "kind": "fixed plan steps",
+          "disposition": "retire",
+          "line": 162
+        },
+        "persist_plan": {
+          "kind": "agent_plans writer",
+          "disposition": "migrate-revalidate",
+          "line": 317
+        },
+        "issue_confirmation": {
+          "kind": "plan confirmation writer",
+          "disposition": "migrate-revalidate",
+          "line": 347
+        },
+        "confirm_plan": {
+          "kind": "confirmation transition",
+          "disposition": "migrate-revalidate",
+          "line": 372
+        },
+        "replan": {
+          "kind": "plan revision",
+          "disposition": "migrate-revalidate",
+          "line": 404
+        },
+        "save_replan": {
+          "kind": "plan revision writer",
+          "disposition": "migrate-revalidate",
+          "line": 429
+        }
+      },
+      "bytes": 20207
+    },
+    {
+      "path": "src/panoptes/agent/plan_tools.py",
+      "sha256": "e91e3b36da99b7972a6ccd21739ae8a2a68796c04073725b51996ca40b44ecbf",
+      "disposition": "retire",
+      "symbols": {
+        "heuristic_plan": {
+          "kind": "fixed fallback tool Planner",
+          "disposition": "retire",
+          "line": 42
+        },
+        "parse_plan": {
+          "kind": "pre-ReAct plan parser",
+          "disposition": "retire",
+          "line": 80
+        },
+        "build_prompt": {
+          "kind": "pre-ReAct planning prompt",
+          "disposition": "retire",
+          "line": 100
+        },
+        "_SYSTEM": {
+          "kind": "fixed planning prompt",
+          "disposition": "retire",
+          "line": 19
+        }
+      },
+      "bytes": 4767
+    },
+    {
+      "path": "src/panoptes/agent/loop/dispatch.py",
+      "sha256": "9d5be83a052c6147b6d672dd3f21fbfad055c4c608c3844b4c9078fc14d165b5",
+      "disposition": "retire",
+      "symbols": {
+        "dispatch": {
+          "kind": "intent/shape to static ops Planner",
+          "disposition": "retire",
+          "line": 266
+        },
+        "_tool": {
+          "kind": "static empty-args plan item",
+          "disposition": "retire",
+          "line": 217
+        },
+        "_observe_ops": {
+          "kind": "fixed observation ops",
+          "disposition": "retire",
+          "line": 243
+        },
+        "_selector_ops": {
+          "kind": "legacy selector to ops",
+          "disposition": "retire",
+          "line": 253
+        },
+        "RunPlan.shape": {
+          "kind": "execution branch key",
+          "disposition": "retire",
+          "line": 190
+        },
+        "RunPlan.ops": {
+          "kind": "static op sequence projection",
+          "disposition": "retire",
+          "line": 185
+        },
+        "_SHAPE_COST": {
+          "kind": "shape cost projection",
+          "disposition": "migrate-revalidate",
+          "line": 81
+        },
+        "OPS": {
+          "kind": "static op inventory",
+          "disposition": "retire",
+          "line": 33
+        },
+        "SPEND_OPS": {
+          "kind": "tool-cost confirmation hint",
+          "disposition": "migrate-revalidate",
+          "line": 54
+        }
+      },
+      "bytes": 23070
+    },
+    {
+      "path": "src/panoptes/agent/loop/service.py",
+      "sha256": "c71158b5eb745cf6f8877bd6416a08c791505e90ce95e1a97bd1f37d704b26d0",
+      "disposition": "retire",
+      "symbols": {
+        "run_once": {
+          "kind": "InvestigationLoop executor",
+          "disposition": "retire",
+          "line": 209
+        },
+        "build_planner": {
+          "kind": "second Planner factory",
+          "disposition": "retire",
+          "line": 117
+        },
+        "_drive": {
+          "kind": "independent execution loop",
+          "disposition": "retire",
+          "line": 345
+        },
+        "_should_stop": {
+          "kind": "legacy stop policy",
+          "disposition": "retire",
+          "line": 492
+        },
+        "_finish": {
+          "kind": "answer/verifier projection",
+          "disposition": "migrate-revalidate",
+          "line": 610
+        },
+        "_drain_usage": {
+          "kind": "planner cost writer",
+          "disposition": "migrate-revalidate",
+          "line": 170
+        },
+        "_record_synthesis": {
+          "kind": "synthesis cost writer",
+          "disposition": "migrate-revalidate",
+          "line": 184
+        },
+        "_catalog_fallback_plan": {
+          "kind": "catalog-to-direct fallback",
+          "disposition": "retire",
+          "line": 196
+        },
+        "_synthesize": {
+          "kind": "final synthesis model call",
+          "disposition": "migrate-revalidate",
+          "line": 525
+        }
+      },
+      "bytes": 37568
+    },
+    {
+      "path": "src/panoptes/agent/loop/planner.py",
+      "sha256": "eb83259d300f3d5e37cb75cdb24cd2e66bfbc6cb2e9a8adcca0ca7531a85abe8",
+      "disposition": "retire",
+      "symbols": {
+        "Planner": {
+          "kind": "independent model Planner",
+          "disposition": "retire",
+          "line": 187
+        },
+        "Planner.make_plan": {
+          "kind": "subgoal Planner",
+          "disposition": "retire",
+          "line": 211
+        },
+        "Planner.next_action": {
+          "kind": "next-action Planner",
+          "disposition": "retire",
+          "line": 253
+        },
+        "Planner.revise": {
+          "kind": "subgoal revision Planner",
+          "disposition": "retire",
+          "line": 232
+        },
+        "Planner._record": {
+          "kind": "planner cost buffer",
+          "disposition": "migrate-revalidate",
+          "line": 198
+        }
+      },
+      "bytes": 14424
+    },
+    {
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "sha256": "1fb4f4d5fb0d59fd36671d8f902b20285253e356e4a3d75eb02be94835ae3146",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "should_use_agent_loop": {
+          "kind": "intent/ladder loop admission route",
+          "disposition": "retire",
+          "line": 173
+        },
+        "note_coverage": {
+          "kind": "ReAct-local coverage writer",
+          "disposition": "migrate-revalidate",
+          "line": 242
+        },
+        "memory_state": {
+          "kind": "coverage-only working-set projection",
+          "disposition": "migrate-revalidate",
+          "line": 398
+        },
+        "EvidenceBudget": {
+          "kind": "evidence budget value object",
+          "disposition": "migrate-revalidate",
+          "line": 83
+        },
+        "for_video": {
+          "kind": "duration/tier budget projection",
+          "disposition": "migrate-revalidate",
+          "line": 134
+        }
+      },
+      "bytes": 18793
+    },
+    {
+      "path": "src/panoptes/agent/loop/state.py",
+      "sha256": "b6477f2fde5ce4b2020f36ed4947df44e845a5100cefcf6e274360a075a13a08",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "InvestigationState.evolve": {
+          "kind": "state revision writer",
+          "disposition": "migrate-revalidate",
+          "line": 211
+        },
+        "InvestigationState.record_cost": {
+          "kind": "cost and budget writer",
+          "disposition": "migrate-revalidate",
+          "line": 310
+        },
+        "InvestigationState.add_observation": {
+          "kind": "observation/coverage/cost/step writer",
+          "disposition": "migrate-revalidate",
+          "line": 327
+        },
+        "InvestigationState.add_step": {
+          "kind": "step projection writer",
+          "disposition": "migrate-revalidate",
+          "line": 404
+        },
+        "InvestigationState.transition": {
+          "kind": "state transition",
+          "disposition": "migrate-revalidate",
+          "line": 439
+        },
+        "InvestigationState.start": {
+          "kind": "free-signal/start writer",
+          "disposition": "migrate-revalidate",
+          "line": 448
+        }
+      },
+      "bytes": 20848
+    },
+    {
+      "path": "src/panoptes/agent/loop/store.py",
+      "sha256": "1df41671759188273f49a98f2258dc31bb3af1c505faa159a8963e8e5cb5519b",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "save": {
+          "kind": "investigations/state/steps writer",
+          "disposition": "migrate-revalidate",
+          "line": 25
+        },
+        "load": {
+          "kind": "state reader",
+          "disposition": "migrate-revalidate",
+          "line": 81
+        },
+        "load_latest": {
+          "kind": "conversation state reader",
+          "disposition": "migrate-revalidate",
+          "line": 97
+        },
+        "steps": {
+          "kind": "read-only step projection",
+          "disposition": "retain",
+          "line": 130
+        }
+      },
+      "bytes": 6740
+    },
+    {
+      "path": "src/panoptes/agent/loop/cost.py",
+      "sha256": "1c208973dc64d8e4fcd16ea6dd8682a7a19fbc1746366bed13aa708e43f838b9",
+      "disposition": "retain",
+      "symbols": {
+        "new_entry": {
+          "kind": "CostEntry factory",
+          "disposition": "retain",
+          "line": 33
+        },
+        "entry_from_llm": {
+          "kind": "model-call cost adapter",
+          "disposition": "retain",
+          "line": 72
+        },
+        "totals": {
+          "kind": "cost projection",
+          "disposition": "retain",
+          "line": 94
+        },
+        "by_capability": {
+          "kind": "capability cost projection",
+          "disposition": "retain",
+          "line": 254
+        }
+      },
+      "bytes": 16908
+    },
+    {
+      "path": "src/panoptes/agent/harness/runtime.py",
+      "sha256": "c1d932b6bb876b0a103fb4d35b3e25afa25cfac295619608ac3eff070cb9677f",
+      "disposition": "retain",
+      "symbols": {
+        "HarnessRuntime._build_agent": {
+          "kind": "openjiuwen ReAct builder/tool registration",
+          "disposition": "retain",
+          "line": 318
+        },
+        "HarnessRuntime.run": {
+          "kind": "actual ReAct executor and runlog writer",
+          "disposition": "migrate-revalidate",
+          "line": 412
+        }
+      },
+      "bytes": 25158
+    },
+    {
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "sha256": "4c8e595c7a639e66e3b601767410b433b96e45ce59d2d0e0de92ddb4799a4c98",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "DbRunLog": {
+          "kind": "agent_runs/steps/decisions DB writer",
+          "disposition": "migrate-revalidate",
+          "line": 81
+        },
+        "JsonlRunLog": {
+          "kind": "agent_run.jsonl writer",
+          "disposition": "migrate-revalidate",
+          "line": 208
+        },
+        "DbRunLog.start": {
+          "kind": "agent_runs insert",
+          "disposition": "migrate-revalidate",
+          "line": 87
+        },
+        "DbRunLog.step": {
+          "kind": "agent_steps append",
+          "disposition": "migrate-revalidate",
+          "line": 105
+        },
+        "DbRunLog.finish": {
+          "kind": "agent_runs update",
+          "disposition": "migrate-revalidate",
+          "line": 143
+        },
+        "JsonlRunLog._write": {
+          "kind": "JSONL append",
+          "disposition": "migrate-revalidate",
+          "line": 216
+        },
+        "read_agent_run": {
+          "kind": "JSONL read/import projection",
+          "disposition": "retain",
+          "line": 240
+        }
+      },
+      "bytes": 11885
+    },
+    {
+      "path": "src/panoptes/agent/harness/budget.py",
+      "sha256": "9a5482240840ee652c1551726f6916f87b2096d204870713a410ff5289f4306d",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "HarnessBudget.observe_model": {
+          "kind": "model usage/cost writer",
+          "disposition": "migrate-revalidate",
+          "line": 67
+        },
+        "HarnessBudget.before_tool": {
+          "kind": "tool budget writer",
+          "disposition": "migrate-revalidate",
+          "line": 60
+        },
+        "HarnessBudget.begin_iteration": {
+          "kind": "iteration budget writer",
+          "disposition": "migrate-revalidate",
+          "line": 53
+        },
+        "HarnessBudget.snapshot": {
+          "kind": "budget projection",
+          "disposition": "retain",
+          "line": 88
+        }
+      },
+      "bytes": 3952
+    },
+    {
+      "path": "src/panoptes/agent/run_record.py",
+      "sha256": "0d1363a4fe142198cdcba53eb369349bdf30f7666080ea8af40c379df3d903bc",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "build_record": {
+          "kind": "RunRecord projection",
+          "disposition": "migrate-revalidate",
+          "line": 45
+        },
+        "write": {
+          "kind": "agent_run_records and replay JSON writer",
+          "disposition": "migrate-revalidate",
+          "line": 126
+        },
+        "patch": {
+          "kind": "mutable RunRecord writer",
+          "disposition": "migrate-revalidate",
+          "line": 164
+        },
+        "sync_task_status": {
+          "kind": "task-to-run terminal-state writer",
+          "disposition": "migrate-revalidate",
+          "line": 192
+        },
+        "get": {
+          "kind": "RunRecord reader",
+          "disposition": "retain",
+          "line": 244
+        },
+        "list_runs": {
+          "kind": "RunRecord list projection",
+          "disposition": "retain",
+          "line": 272
+        }
+      },
+      "bytes": 12608
+    },
+    {
+      "path": "src/panoptes/agent/run_events.py",
+      "sha256": "dc8a7e744a80da0e0b2bd87394e79dd81df87e09a3d5e629207ccdfb74c7afda",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "append": {
+          "kind": "agent_run_events append-only writer",
+          "disposition": "migrate-revalidate",
+          "line": 80
+        },
+        "list_events": {
+          "kind": "run-event reader",
+          "disposition": "retain",
+          "line": 114
+        },
+        "last_seq": {
+          "kind": "run-event cursor projection",
+          "disposition": "retain",
+          "line": 123
+        },
+        "_safe_payload": {
+          "kind": "event payload projection",
+          "disposition": "migrate-revalidate",
+          "line": 69
+        },
+        "EVENT_TYPES": {
+          "kind": "legacy event vocabulary",
+          "disposition": "migrate-revalidate",
+          "line": 10
+        }
+      },
+      "bytes": 7125
+    },
+    {
+      "path": "src/panoptes/agent/reasoning/controller.py",
+      "sha256": "dcabe326521471e43020060d7d3a72580e4034cac90bbb217e25e427bf4ffcb0",
+      "disposition": "retire",
+      "symbols": {
+        "ReasoningController.run": {
+          "kind": "independent bounded reasoning executor",
+          "disposition": "retire",
+          "line": 159
+        },
+        "ReasoningController._event": {
+          "kind": "run_events writer",
+          "disposition": "migrate-revalidate",
+          "line": 639
+        },
+        "ReasoningController._call_plan_tools": {
+          "kind": "secondary tool Planner",
+          "disposition": "retire",
+          "line": 761
+        },
+        "ReasoningController._write_claim": {
+          "kind": "claim writer",
+          "disposition": "migrate-revalidate",
+          "line": 1120
+        },
+        "ReasoningController._write_memory": {
+          "kind": "summary/automatic negative-memory writer",
+          "disposition": "migrate-revalidate",
+          "line": 1173
+        },
+        "ReasoningController._persist_observations": {
+          "kind": "observation writer",
+          "disposition": "migrate-revalidate",
+          "line": 864
+        },
+        "run_reasoning": {
+          "kind": "public legacy executor entry",
+          "disposition": "retire",
+          "line": 1363
+        }
+      },
+      "bytes": 75203
+    },
+    {
+      "path": "src/panoptes/agent/reasoning/budget.py",
+      "sha256": "bcbdfd5a76def9c8b553296986a2ea04580e84a5894bce03b3e707ff4b4c0b91",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "ReasoningBudget": {
+          "kind": "legacy reasoning budget",
+          "disposition": "migrate-revalidate",
+          "line": 18
+        },
+        "BudgetLedger.record_observe": {
+          "kind": "reasoning cost writer",
+          "disposition": "migrate-revalidate",
+          "line": 103
+        },
+        "BudgetLedger.record_round": {
+          "kind": "round cost writer",
+          "disposition": "migrate-revalidate",
+          "line": 100
+        },
+        "BudgetLedger.exhausted": {
+          "kind": "budget stop projection",
+          "disposition": "migrate-revalidate",
+          "line": 113
+        },
+        "BudgetLedger.snapshot": {
+          "kind": "budget projection",
+          "disposition": "retain",
+          "line": 130
+        }
+      },
+      "bytes": 9737
+    },
+    {
+      "path": "src/panoptes/agent/reasoning/costs.py",
+      "sha256": "ab31c69317d8d61860a75bb085dfa942ff3895397ef7fb3eb1a9159fe5006789",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "ModelCallRecord.finish": {
+          "kind": "model-call terminal-cost writer",
+          "disposition": "migrate-revalidate",
+          "line": 41
+        },
+        "CostLedger.add": {
+          "kind": "local cost-list writer",
+          "disposition": "migrate-revalidate",
+          "line": 70
+        },
+        "CostLedger.summary": {
+          "kind": "cost projection",
+          "disposition": "retain",
+          "line": 74
+        }
+      },
+      "bytes": 4105
+    },
+    {
+      "path": "src/panoptes/agent/reasoning/link.py",
+      "sha256": "ef920d9094c12bd3c4df16fefe5d566640b59220ded0709ef3749322931f336d",
+      "disposition": "retire",
+      "symbols": {
+        "build_chain": {
+          "kind": "global measurement to triggers projection",
+          "disposition": "retire",
+          "line": 79
+        }
+      },
+      "bytes": 6668
+    },
+    {
+      "path": "src/panoptes/models/budget.py",
+      "sha256": "dae7173cfad39dc242e97c158a77cdfa0d9ec64a861d1ea7a935db770841dc26",
+      "disposition": "retain",
+      "symbols": {
+        "BudgetLedger.record_call": {
+          "kind": "pipeline cost writer",
+          "disposition": "retain",
+          "line": 149
+        },
+        "BudgetLedger.apply_next_degrade": {
+          "kind": "pipeline degradation writer",
+          "disposition": "retain",
+          "line": 166
+        },
+        "BudgetLedger.record_payload_downgrade": {
+          "kind": "payload degradation writer",
+          "disposition": "retain",
+          "line": 199
+        },
+        "BudgetLedger.summary": {
+          "kind": "pipeline cost projection",
+          "disposition": "retain",
+          "line": 242
+        }
+      },
+      "bytes": 9879
+    },
+    {
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "sha256": "4ac7de6af4a9989f2b7a3f97467fd39168eac46969c5f54ebb77f98b7497822e",
+      "disposition": "retire",
+      "symbols": {
+        "create_job": {
+          "kind": "investigation_jobs writer",
+          "disposition": "migrate-revalidate",
+          "line": 49
+        },
+        "persist_state": {
+          "kind": "job snapshot writer",
+          "disposition": "migrate-revalidate",
+          "line": 94
+        },
+        "run_job": {
+          "kind": "legacy InvestigationLoop job executor",
+          "disposition": "retire",
+          "line": 122
+        },
+        "_finish": {
+          "kind": "job terminal-state writer",
+          "disposition": "migrate-revalidate",
+          "line": 115
+        },
+        "_write": {
+          "kind": "raw SQL writer",
+          "disposition": "migrate-revalidate",
+          "line": 36
+        }
+      },
+      "bytes": 8076
+    },
+    {
+      "path": "src/panoptes/platform/agent_api.py",
+      "sha256": "007109805130e83dc9a1271584d2e01f79e23290799d387c58af326d42ba388f",
+      "disposition": "migrate-revalidate",
+      "symbols": {
+        "mount_agent_api.agent_chat": {
+          "kind": "HTTP entry and executor wiring",
+          "disposition": "migrate-revalidate",
+          "line": 618
+        },
+        "mount_agent_api.confirm_agent_plan": {
+          "kind": "confirmation/scene/task-submit route",
+          "disposition": "migrate-revalidate",
+          "line": 1270
+        },
+        "_investigation_reply": {
+          "kind": "InvestigationLoop production adapter",
+          "disposition": "retire",
+          "line": 280
+        },
+        "_finish_chat_investigation": {
+          "kind": "background job/message writer",
+          "disposition": "migrate-revalidate",
+          "line": 427
+        },
+        "_record_flow_run": {
+          "kind": "Recipe-to-RunRecord projection writer",
+          "disposition": "migrate-revalidate",
+          "line": 65
+        },
+        "_project_inherited": {
+          "kind": "legacy inheritance projection",
+          "disposition": "migrate-revalidate",
+          "line": 251
+        },
+        "_attach_dispatch_shadow": {
+          "kind": "dispatch shadow projection",
+          "disposition": "retire",
+          "line": 489
+        }
+      },
+      "bytes": 154496
+    }
+  ],
+  "nodes": [
+    {
+      "id": "entry.agent_chat",
+      "kind": "entry",
+      "symbol": "platform.agent_api.agent_chat",
+      "disposition": "migrate-revalidate",
+      "authority": "HTTP/auth/protocol only"
+    },
+    {
+      "id": "entry.confirm_plan",
+      "kind": "entry",
+      "symbol": "platform.agent_api.confirm_agent_plan",
+      "disposition": "migrate-revalidate",
+      "authority": "tool confirmation and submission, not engine selection"
+    },
+    {
+      "id": "core.handle_turn",
+      "kind": "executor-router",
+      "symbol": "agent.core.handle_turn",
+      "disposition": "migrate-revalidate",
+      "authority": "currently selects shape/intent execution paths"
+    },
+    {
+      "id": "core.deep_reasoning",
+      "kind": "executor",
+      "symbol": "agent.core._deep_reasoning",
+      "disposition": "retire",
+      "authority": "legacy async ReasoningController entry"
+    },
+    {
+      "id": "core.vision_observations",
+      "kind": "executor",
+      "symbol": "agent.core._vision_observations",
+      "disposition": "migrate-revalidate",
+      "authority": "deterministic observation fallback"
+    },
+    {
+      "id": "core.multi_loop",
+      "kind": "executor",
+      "symbol": "agent.core._run_multi_video_loop",
+      "disposition": "migrate-revalidate",
+      "authority": "static for-each parent"
+    },
+    {
+      "id": "core.a2_projection",
+      "kind": "projection",
+      "symbol": "agent.core._a2_answer_from_react",
+      "disposition": "migrate-revalidate",
+      "authority": "answer/cost projection; currently loses typed evidence on accept"
+    },
+    {
+      "id": "core.finish_run",
+      "kind": "projection-writer",
+      "symbol": "agent.core._finish_run",
+      "disposition": "migrate-revalidate",
+      "authority": "RunRecord write adapter"
+    },
+    {
+      "id": "core.remember_evidence",
+      "kind": "state-writer",
+      "symbol": "agent.core._remember_evidence_unit",
+      "disposition": "migrate-revalidate",
+      "authority": "EvidenceUnit write; match currently does not short-circuit"
+    },
+    {
+      "id": "dispatch.static",
+      "kind": "planner",
+      "symbol": "loop.dispatch.dispatch",
+      "disposition": "retire",
+      "authority": "static intent/shape to ops planner"
+    },
+    {
+      "id": "planning.plan_for",
+      "kind": "planner",
+      "symbol": "agent.planning.plan_for",
+      "disposition": "retire",
+      "authority": "static Recipe/level planner"
+    },
+    {
+      "id": "planning.persist",
+      "kind": "state-writer",
+      "symbol": "agent.planning.persist_plan",
+      "disposition": "migrate-revalidate",
+      "authority": "agent_plans mutable record"
+    },
+    {
+      "id": "planning.confirmation",
+      "kind": "state-writer",
+      "symbol": "agent.planning.issue_confirmation",
+      "disposition": "migrate-revalidate",
+      "authority": "plan confirmation"
+    },
+    {
+      "id": "react.preplan",
+      "kind": "planner",
+      "symbol": "agent_runtime._evidence_plan_hint",
+      "disposition": "retire",
+      "authority": "extra model/heuristic planning call before ReAct"
+    },
+    {
+      "id": "react.plan_block",
+      "kind": "planner-projection",
+      "symbol": "agent_runtime._plan_block",
+      "disposition": "retire",
+      "authority": "injects precomputed sequence into ReAct prompt"
+    },
+    {
+      "id": "plan_tools.heuristic",
+      "kind": "planner",
+      "symbol": "plan_tools.heuristic_plan",
+      "disposition": "retire",
+      "authority": "fixed motion/scan/dense fallback"
+    },
+    {
+      "id": "agent_runtime.run",
+      "kind": "executor",
+      "symbol": "agent_runtime.PanoptesAgentRuntime.run",
+      "disposition": "migrate-revalidate",
+      "authority": "ReAct facade plus local coverage/plan state"
+    },
+    {
+      "id": "agent_runtime.fallback",
+      "kind": "executor-fallback",
+      "symbol": "agent_runtime.answer_with_fallback",
+      "disposition": "migrate-revalidate",
+      "authority": "ReAct failure then deterministic single answer"
+    },
+    {
+      "id": "harness.react",
+      "kind": "executor",
+      "symbol": "harness.runtime.HarnessRuntime.run",
+      "disposition": "retain",
+      "authority": "actual openjiuwen execution"
+    },
+    {
+      "id": "openjiuwen.react",
+      "kind": "executor",
+      "symbol": "openjiuwen.Runner.run_agent/ReActAgent",
+      "disposition": "retain",
+      "authority": "target production model execution core"
+    },
+    {
+      "id": "loop.run_once",
+      "kind": "executor",
+      "symbol": "loop.service.run_once",
+      "disposition": "retire",
+      "authority": "parallel InvestigationLoop executor"
+    },
+    {
+      "id": "loop.build_planner",
+      "kind": "planner",
+      "symbol": "loop.service.build_planner",
+      "disposition": "retire",
+      "authority": "second Planner factory"
+    },
+    {
+      "id": "loop.planner",
+      "kind": "planner",
+      "symbol": "loop.planner.Planner",
+      "disposition": "retire",
+      "authority": "independent make_plan/next_action/revise model Planner"
+    },
+    {
+      "id": "loop.drive",
+      "kind": "executor",
+      "symbol": "loop.service._drive",
+      "disposition": "retire",
+      "authority": "independent action loop"
+    },
+    {
+      "id": "loop.stop",
+      "kind": "stop-policy",
+      "symbol": "loop.service._should_stop",
+      "disposition": "retire",
+      "authority": "can stop on one interpreted fine observation"
+    },
+    {
+      "id": "loop.finish",
+      "kind": "projection",
+      "symbol": "loop.service._finish",
+      "disposition": "migrate-revalidate",
+      "authority": "answer/verifier projection"
+    },
+    {
+      "id": "loop.route",
+      "kind": "executor-router",
+      "symbol": "loop.runtime.should_use_agent_loop",
+      "disposition": "retire",
+      "authority": "intent/ladder loop admission"
+    },
+    {
+      "id": "loop.coverage",
+      "kind": "state-writer",
+      "symbol": "loop.runtime.note_coverage",
+      "disposition": "migrate-revalidate",
+      "authority": "ReAct-local coverage"
+    },
+    {
+      "id": "loop.state_cost",
+      "kind": "cost-writer",
+      "symbol": "loop.state.InvestigationState.record_cost",
+      "disposition": "migrate-revalidate",
+      "authority": "InvestigationState cost_entries/budget"
+    },
+    {
+      "id": "loop.state_observation",
+      "kind": "state-cost-writer",
+      "symbol": "loop.state.InvestigationState.add_observation",
+      "disposition": "migrate-revalidate",
+      "authority": "observation+coverage+step+cost mutation"
+    },
+    {
+      "id": "loop.store_save",
+      "kind": "state-writer",
+      "symbol": "loop.store.save",
+      "disposition": "migrate-revalidate",
+      "authority": "investigations/state/steps persistence"
+    },
+    {
+      "id": "loop.cost_schema",
+      "kind": "cost-projection",
+      "symbol": "loop.cost.new_entry/entry_from_llm",
+      "disposition": "retain",
+      "authority": "CostEntry schema and totals"
+    },
+    {
+      "id": "reasoning.controller",
+      "kind": "executor",
+      "symbol": "reasoning.controller.ReasoningController.run",
+      "disposition": "retire",
+      "authority": "parallel bounded deep-reasoning executor"
+    },
+    {
+      "id": "reasoning.plan_tools",
+      "kind": "planner",
+      "symbol": "reasoning.controller._call_plan_tools",
+      "disposition": "retire",
+      "authority": "controller-local tool planner"
+    },
+    {
+      "id": "reasoning.events",
+      "kind": "trace-writer",
+      "symbol": "reasoning.controller._event",
+      "disposition": "migrate-revalidate",
+      "authority": "agent_run_events writer"
+    },
+    {
+      "id": "reasoning.claim",
+      "kind": "state-writer",
+      "symbol": "reasoning.controller._write_claim",
+      "disposition": "migrate-revalidate",
+      "authority": "Claim writer"
+    },
+    {
+      "id": "reasoning.memory",
+      "kind": "state-writer",
+      "symbol": "reasoning.controller._write_memory",
+      "disposition": "migrate-revalidate",
+      "authority": "summary and unapproved negative-memory writer"
+    },
+    {
+      "id": "reasoning.link",
+      "kind": "projection",
+      "symbol": "reasoning.link.build_chain",
+      "disposition": "retire",
+      "authority": "global measurement/triggers mechanism edges"
+    },
+    {
+      "id": "reasoning.budget",
+      "kind": "cost-writer",
+      "symbol": "reasoning.budget.BudgetLedger.record_observe",
+      "disposition": "migrate-revalidate",
+      "authority": "ReasoningController-local budget"
+    },
+    {
+      "id": "reasoning.cost",
+      "kind": "cost-writer",
+      "symbol": "reasoning.costs.CostLedger.add",
+      "disposition": "migrate-revalidate",
+      "authority": "ReasoningController-local model-call ledger"
+    },
+    {
+      "id": "scene.generic_fallback",
+      "kind": "planner",
+      "symbol": "scene_guard.generic_fallback",
+      "disposition": "retire",
+      "authority": "scene-to-scan/generic fixed execution"
+    },
+    {
+      "id": "scene.cache",
+      "kind": "cache-writer",
+      "symbol": "scene_guard._save",
+      "disposition": "retain",
+      "authority": "video scene_probe metadata cache, not a run ledger"
+    },
+    {
+      "id": "task.generic_scan",
+      "kind": "executor",
+      "symbol": "submit_task(mode=scan,pack=generic)",
+      "disposition": "retire",
+      "authority": "fixed fallback task execution"
+    },
+    {
+      "id": "run_record.write",
+      "kind": "trace-writer",
+      "symbol": "run_record.write",
+      "disposition": "migrate-revalidate",
+      "authority": "agent_run_records and replay JSON"
+    },
+    {
+      "id": "run_record.sync",
+      "kind": "state-writer",
+      "symbol": "run_record.sync_task_status",
+      "disposition": "migrate-revalidate",
+      "authority": "task-to-run status projection"
+    },
+    {
+      "id": "run_events.append",
+      "kind": "trace-writer",
+      "symbol": "run_events.append",
+      "disposition": "migrate-revalidate",
+      "authority": "agent_run_events append-only facts"
+    },
+    {
+      "id": "runlog.db",
+      "kind": "trace-writer",
+      "symbol": "harness.runlog.DbRunLog",
+      "disposition": "migrate-revalidate",
+      "authority": "agent_runs/steps/decisions DB"
+    },
+    {
+      "id": "runlog.jsonl",
+      "kind": "trace-writer",
+      "symbol": "harness.runlog.JsonlRunLog",
+      "disposition": "migrate-revalidate",
+      "authority": "agent_run.jsonl child-process log"
+    },
+    {
+      "id": "runlog.reader",
+      "kind": "projection",
+      "symbol": "harness.runlog.read_agent_run",
+      "disposition": "retain",
+      "authority": "JSONL import/read projection"
+    },
+    {
+      "id": "jobs.executor",
+      "kind": "executor",
+      "symbol": "jobs.runner.run_job",
+      "disposition": "retire",
+      "authority": "background InvestigationLoop executor"
+    },
+    {
+      "id": "jobs.state",
+      "kind": "state-writer",
+      "symbol": "jobs.runner.persist_state/_finish",
+      "disposition": "migrate-revalidate",
+      "authority": "job snapshots and terminal state"
+    },
+    {
+      "id": "models.pipeline_budget",
+      "kind": "cost-writer",
+      "symbol": "models.budget.BudgetLedger.record_call",
+      "disposition": "retain",
+      "authority": "compound pipeline internal cost; must be projected upward"
+    },
+    {
+      "id": "harness.budget",
+      "kind": "cost-writer",
+      "symbol": "harness.budget.HarnessBudget.observe_model",
+      "disposition": "migrate-revalidate",
+      "authority": "ReAct local model usage"
+    },
+    {
+      "id": "api.investigation_reply",
+      "kind": "executor-adapter",
+      "symbol": "platform.agent_api._investigation_reply",
+      "disposition": "retire",
+      "authority": "shadow/investigation_only production adapter"
+    },
+    {
+      "id": "api.flow_record",
+      "kind": "projection-writer",
+      "symbol": "platform.agent_api._record_flow_run",
+      "disposition": "migrate-revalidate",
+      "authority": "Recipe plan/steps to RunRecord"
+    },
+    {
+      "id": "api.dispatch_shadow",
+      "kind": "projection",
+      "symbol": "platform.agent_api._attach_dispatch_shadow",
+      "disposition": "retire",
+      "authority": "migration-only dispatch comparison"
+    },
+    {
+      "id": "store.agent_run_records",
+      "kind": "store",
+      "symbol": "DB agent_run_records + var/agent_runs/*.json",
+      "disposition": "migrate-revalidate",
+      "authority": "mutable RunRecord summary"
+    },
+    {
+      "id": "store.agent_run_events",
+      "kind": "store",
+      "symbol": "DB agent_run_events",
+      "disposition": "migrate-revalidate",
+      "authority": "append-only reasoning events"
+    },
+    {
+      "id": "store.agent_runs",
+      "kind": "store",
+      "symbol": "DB agent_runs/agent_steps/agent_decisions",
+      "disposition": "migrate-revalidate",
+      "authority": "harness run/step/decision records"
+    },
+    {
+      "id": "store.agent_run_jsonl",
+      "kind": "store",
+      "symbol": "agent_run.jsonl",
+      "disposition": "migrate-revalidate",
+      "authority": "child-process run log"
+    },
+    {
+      "id": "store.investigations",
+      "kind": "store",
+      "symbol": "investigations/investigation_states/investigation_steps",
+      "disposition": "migrate-revalidate",
+      "authority": "latest InvestigationState plus steps projection"
+    },
+    {
+      "id": "store.jobs",
+      "kind": "store",
+      "symbol": "investigation_jobs",
+      "disposition": "migrate-revalidate",
+      "authority": "queued/running/cancel state and snapshots"
+    },
+    {
+      "id": "store.memory",
+      "kind": "store",
+      "symbol": "memory_summaries/negative_findings",
+      "disposition": "migrate-revalidate",
+      "authority": "ReasoningController memory writes"
+    }
+  ],
+  "edges": [
+    {
+      "from": "entry.agent_chat",
+      "to": "core.handle_turn",
+      "kind": "calls",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "mount_agent_api.agent_chat",
+      "line": 1148,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "entry.agent_chat",
+      "to": "agent_runtime.fallback",
+      "kind": "observe callback",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "mount_agent_api.observe_agent",
+      "line": 1128,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "agent_runtime.fallback",
+      "to": "agent_runtime.run",
+      "kind": "calls",
+      "source": "src/panoptes/agent/agent_runtime.py",
+      "symbol": "answer_with_fallback",
+      "line": 2073,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "agent_runtime.run",
+      "to": "react.preplan",
+      "kind": "plans before ReAct",
+      "source": "src/panoptes/agent/agent_runtime.py",
+      "symbol": "PanoptesAgentRuntime.run",
+      "line": 1918,
+      "disposition": "retire"
+    },
+    {
+      "from": "agent_runtime.run",
+      "to": "react.plan_block",
+      "kind": "prompt injection",
+      "source": "src/panoptes/agent/agent_runtime.py",
+      "symbol": "PanoptesAgentRuntime.run",
+      "line": 1933,
+      "disposition": "retire"
+    },
+    {
+      "from": "react.preplan",
+      "to": "plan_tools.heuristic",
+      "kind": "fallback plan",
+      "source": "src/panoptes/agent/agent_runtime.py",
+      "symbol": "_evidence_plan_hint",
+      "line": 1627,
+      "disposition": "retire"
+    },
+    {
+      "from": "agent_runtime.run",
+      "to": "harness.react",
+      "kind": "executes",
+      "source": "src/panoptes/agent/agent_runtime.py",
+      "symbol": "PanoptesAgentRuntime.run",
+      "line": 1977,
+      "disposition": "retain"
+    },
+    {
+      "from": "agent_runtime.run",
+      "to": "runlog.db",
+      "kind": "constructs writer",
+      "source": "src/panoptes/agent/agent_runtime.py",
+      "symbol": "PanoptesAgentRuntime.run",
+      "line": 1966,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "harness.react",
+      "to": "openjiuwen.react",
+      "kind": "constructs/runs",
+      "source": "src/panoptes/agent/harness/runtime.py",
+      "symbol": "HarnessRuntime._build_agent/_run_coro",
+      "line": 384,
+      "disposition": "retain"
+    },
+    {
+      "from": "harness.react",
+      "to": "runlog.db",
+      "kind": "start/step/finish writes",
+      "source": "src/panoptes/agent/harness/runtime.py",
+      "symbol": "HarnessRuntime.run",
+      "line": 430,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "harness.react",
+      "to": "harness.budget",
+      "kind": "usage write",
+      "source": "src/panoptes/agent/harness/runtime.py",
+      "symbol": "HarnessRuntime.run",
+      "line": 482,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "dispatch.static",
+      "kind": "plans",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1279,
+      "disposition": "retire"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "planning.plan_for",
+      "kind": "pipeline/multi plan",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1404,
+      "disposition": "retire"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "planning.persist",
+      "kind": "writes plan",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1415,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "planning.confirmation",
+      "kind": "issues confirmation",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1416,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "core.deep_reasoning",
+      "kind": "legacy_deep branch",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1593,
+      "disposition": "retire"
+    },
+    {
+      "from": "core.deep_reasoning",
+      "to": "reasoning.controller",
+      "kind": "constructs/runs",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "_deep_reasoning",
+      "line": 563,
+      "disposition": "retire"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "agent_runtime.fallback",
+      "kind": "observe_agent callback",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1630,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "core.a2_projection",
+      "kind": "accept/degraded projection",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1647,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "core.vision_observations",
+      "kind": "legacy fallback",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1671,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "core.remember_evidence",
+      "kind": "writes EvidenceUnit",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1816,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.handle_turn",
+      "to": "core.finish_run",
+      "kind": "writes run",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "handle_turn",
+      "line": 1821,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.finish_run",
+      "to": "run_record.write",
+      "kind": "calls",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "_finish_run",
+      "line": 202,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "entry.agent_chat",
+      "to": "core.multi_loop",
+      "kind": "multi-video callback",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "mount_agent_api.observe_agent",
+      "line": 1040,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "core.multi_loop",
+      "to": "agent_runtime.fallback",
+      "kind": "for-each child",
+      "source": "src/panoptes/agent/core.py",
+      "symbol": "_run_multi_video_loop.run_child",
+      "line": 815,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "entry.confirm_plan",
+      "to": "scene.generic_fallback",
+      "kind": "scene mismatch",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "mount_agent_api.confirm_agent_plan",
+      "line": 1332,
+      "disposition": "retire"
+    },
+    {
+      "from": "scene.generic_fallback",
+      "to": "task.generic_scan",
+      "kind": "returns task override",
+      "source": "src/panoptes/agent/scene_guard.py",
+      "symbol": "generic_fallback",
+      "line": 171,
+      "disposition": "retire"
+    },
+    {
+      "from": "entry.confirm_plan",
+      "to": "task.generic_scan",
+      "kind": "submit_override",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "mount_agent_api.confirm_agent_plan",
+      "line": 1333,
+      "disposition": "retire"
+    },
+    {
+      "from": "entry.confirm_plan",
+      "to": "run_record.write",
+      "kind": "patches running record",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "mount_agent_api.confirm_agent_plan",
+      "line": 1435,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "run_record.write",
+      "to": "store.agent_run_records",
+      "kind": "INSERT/UPDATE/replay JSON",
+      "source": "src/panoptes/agent/run_record.py",
+      "symbol": "write",
+      "line": 145,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "run_record.sync",
+      "to": "store.agent_run_records",
+      "kind": "terminal projection",
+      "source": "src/panoptes/agent/run_record.py",
+      "symbol": "sync_task_status",
+      "line": 238,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "run_events.append",
+      "to": "store.agent_run_events",
+      "kind": "append",
+      "source": "src/panoptes/agent/run_events.py",
+      "symbol": "append",
+      "line": 92,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "runlog.db",
+      "to": "store.agent_runs",
+      "kind": "INSERT/UPDATE",
+      "source": "src/panoptes/agent/harness/runlog.py",
+      "symbol": "DbRunLog.start/step/decision/finish",
+      "line": 87,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "runlog.jsonl",
+      "to": "store.agent_run_jsonl",
+      "kind": "append JSONL",
+      "source": "src/panoptes/agent/harness/runlog.py",
+      "symbol": "JsonlRunLog._write",
+      "line": 216,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "runlog.reader",
+      "to": "store.agent_run_jsonl",
+      "kind": "reads",
+      "source": "src/panoptes/agent/harness/runlog.py",
+      "symbol": "read_agent_run",
+      "line": 240,
+      "disposition": "retain"
+    },
+    {
+      "from": "api.investigation_reply",
+      "to": "loop.run_once",
+      "kind": "production adapter",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "_investigation_reply",
+      "line": 330,
+      "disposition": "retire"
+    },
+    {
+      "from": "loop.run_once",
+      "to": "loop.build_planner",
+      "kind": "constructs planner",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "run_once",
+      "line": 289,
+      "disposition": "retire"
+    },
+    {
+      "from": "loop.build_planner",
+      "to": "loop.planner",
+      "kind": "constructs",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "build_planner",
+      "line": 124,
+      "disposition": "retire"
+    },
+    {
+      "from": "loop.run_once",
+      "to": "loop.drive",
+      "kind": "executes",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "run_once",
+      "line": 292,
+      "disposition": "retire"
+    },
+    {
+      "from": "loop.drive",
+      "to": "loop.planner",
+      "kind": "make_plan/next_action/revise",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "_drive",
+      "line": 364,
+      "disposition": "retire"
+    },
+    {
+      "from": "loop.drive",
+      "to": "loop.stop",
+      "kind": "stop check",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "_drive",
+      "line": 429,
+      "disposition": "retire"
+    },
+    {
+      "from": "loop.run_once",
+      "to": "loop.finish",
+      "kind": "answer projection",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "run_once",
+      "line": 304,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "loop.run_once",
+      "to": "loop.state_cost",
+      "kind": "planner/synthesis/verifier costs",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "_drain_usage/_record_synthesis/run_once",
+      "line": 170,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "loop.state_observation",
+      "to": "loop.cost_schema",
+      "kind": "appends CostEntry",
+      "source": "src/panoptes/agent/loop/state.py",
+      "symbol": "InvestigationState.add_observation",
+      "line": 365,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "loop.run_once",
+      "to": "loop.store_save",
+      "kind": "persists final state",
+      "source": "src/panoptes/agent/loop/service.py",
+      "symbol": "run_once",
+      "line": 320,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "loop.store_save",
+      "to": "store.investigations",
+      "kind": "UPSERT/append steps",
+      "source": "src/panoptes/agent/loop/store.py",
+      "symbol": "save",
+      "line": 33,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.plan_tools",
+      "kind": "plans tools",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 260,
+      "disposition": "retire"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.link",
+      "kind": "builds chain",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 369,
+      "disposition": "retire"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.budget",
+      "kind": "records observation cost",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 308,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.cost",
+      "kind": "adds model call",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 243,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.claim",
+      "kind": "writes Claim",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 539,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.memory",
+      "kind": "writes memory",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 568,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.controller",
+      "to": "reasoning.events",
+      "kind": "emits execution events",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController.run",
+      "line": 192,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.events",
+      "to": "run_events.append",
+      "kind": "calls",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController._event",
+      "line": 644,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "reasoning.memory",
+      "to": "store.memory",
+      "kind": "write_summary/write_negative",
+      "source": "src/panoptes/agent/reasoning/controller.py",
+      "symbol": "ReasoningController._write_memory",
+      "line": 1186,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "jobs.executor",
+      "to": "loop.run_once",
+      "kind": "executes/resumes",
+      "source": "src/panoptes/agent/jobs/runner.py",
+      "symbol": "run_job",
+      "line": 160,
+      "disposition": "retire"
+    },
+    {
+      "from": "jobs.executor",
+      "to": "jobs.state",
+      "kind": "snapshot/terminal writes",
+      "source": "src/panoptes/agent/jobs/runner.py",
+      "symbol": "run_job",
+      "line": 152,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "jobs.state",
+      "to": "store.jobs",
+      "kind": "UPDATE",
+      "source": "src/panoptes/agent/jobs/runner.py",
+      "symbol": "persist_state/_finish",
+      "line": 94,
+      "disposition": "migrate-revalidate"
+    },
+    {
+      "from": "api.flow_record",
+      "to": "run_record.write",
+      "kind": "writes Recipe run",
+      "source": "src/panoptes/platform/agent_api.py",
+      "symbol": "_record_flow_run",
+      "line": 107,
+      "disposition": "migrate-revalidate"
+    }
+  ],
+  "required_consumers": {
+    "scene_guard.generic_fallback_to_scan": {
+      "producer": {
+        "path": "src/panoptes/agent/scene_guard.py",
+        "symbol": "generic_fallback",
+        "line": 156,
+        "disposition": "retire"
+      },
+      "consumer": {
+        "path": "src/panoptes/platform/agent_api.py",
+        "symbol": "mount_agent_api.confirm_agent_plan",
+        "line": 1332,
+        "disposition": "retire"
+      },
+      "exact_shape": {
+        "mode": "scan",
+        "pack": "generic"
+      }
+    },
+    "react_pre_planner": {
+      "symbols": [
+        {
+          "path": "src/panoptes/agent/agent_runtime.py",
+          "symbol": "_evidence_plan_hint",
+          "line": 1567,
+          "disposition": "retire"
+        },
+        {
+          "path": "src/panoptes/agent/agent_runtime.py",
+          "symbol": "_plan_block",
+          "line": 1634,
+          "disposition": "retire"
+        },
+        {
+          "path": "src/panoptes/agent/plan_tools.py",
+          "symbol": "heuristic_plan",
+          "line": 42,
+          "disposition": "retire"
+        }
+      ],
+      "consumer": {
+        "path": "src/panoptes/agent/agent_runtime.py",
+        "symbol": "PanoptesAgentRuntime.run",
+        "lines": [
+          1918,
+          1933
+        ],
+        "disposition": "retire"
+      }
+    },
+    "react_accept_degraded_evidence_clear": {
+      "accept": {
+        "path": "src/panoptes/agent/core.py",
+        "symbol": "handle_turn",
+        "lines": [
+          1650,
+          1651
+        ],
+        "targets": [
+          "observations",
+          "evidence_ids"
+        ],
+        "disposition": "retire"
+      },
+      "investigation_degraded": {
+        "path": "src/panoptes/agent/core.py",
+        "symbol": "handle_turn",
+        "lines": [
+          1658,
+          1659
+        ],
+        "targets": [
+          "observations",
+          "evidence_ids"
+        ],
+        "disposition": "retire"
+      },
+      "writer_consumer": {
+        "path": "src/panoptes/agent/core.py",
+        "symbol": "_finish_run",
+        "line": 1821,
+        "disposition": "migrate-revalidate"
+      }
+    },
+    "static_empty_args": {
+      "producer": {
+        "path": "src/panoptes/agent/loop/dispatch.py",
+        "symbol": "_tool",
+        "line": 217,
+        "shape": {
+          "name": "<op>",
+          "args": {},
+          "why": "<shared reasons[0]>"
+        },
+        "disposition": "retire"
+      },
+      "consumer": {
+        "path": "src/panoptes/agent/loop/dispatch.py",
+        "symbol": "dispatch",
+        "line": 451,
+        "disposition": "retire"
+      }
+    }
+  },
+  "current_authority_summary": {
+    "production_executors": [
+      "openjiuwen ReAct",
+      "InvestigationLoop",
+      "ReasoningController",
+      "deterministic _vision_observations",
+      "static pipeline/task submission",
+      "multi-video for-each"
+    ],
+    "planners": [
+      "loop.dispatch",
+      "agent.planning.plan_for",
+      "agent_runtime._evidence_plan_hint + plan_tools",
+      "loop.planner.Planner",
+      "ReasoningController._call_plan_tools",
+      "ReAct internal model loop"
+    ],
+    "trace_and_state_stores": [
+      "agent_run_records",
+      "agent_run_events",
+      "agent_runs/agent_steps/agent_decisions",
+      "agent_run.jsonl",
+      "investigations/investigation_states/investigation_steps",
+      "investigation_jobs",
+      "memory_summaries/negative_findings"
+    ],
+    "cost_ledgers": [
+      "InvestigationState.cost_entries/budget",
+      "HarnessBudget/usage_json",
+      "Reasoning BudgetLedger + CostLedger",
+      "pipeline models.BudgetLedger",
+      "core answer cost dictionaries"
+    ],
+    "target_not_yet_present": "No single InvestigationSession owner and no implemented 041 Trace writer are inferred from this inventory."
+  },
+  "known_boundaries": [
+    "The graph is a static production-source inventory, not a runtime trace; conditional branches may not execute for every request.",
+    "Dynamic imports, monkey-patching, deployment settings and direct SQL outside the frozen scope can evade a purely static ownership proof.",
+    "RunRecord summaries are mutable, run_events are append-only, and InvestigationState snapshots are not interchangeable authorities; 041 must decide the future Trace owner.",
+    "The worktree was dirty at capture. The commit identifies the parent revision only; source sha256 values identify the exact analyzed working-tree files.",
+    "No quality, recall, accuracy, runtime writer-count or real-gateway conclusion is made by this inventory."
+  ]
+}

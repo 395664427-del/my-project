@@ -1,0 +1,735 @@
+{
+  "predictions": [
+    {
+      "facts": {
+        "claim_policy": {
+          "appearance_only": true,
+          "claimed_activity_status": "ongoing",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": false,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M25",
+      "prediction_id": "B0-M25-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "appearance_process_confusion"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "ongoing",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M25",
+      "prediction_id": "B0-M25-positive",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "undeterminable",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "content_undeterminable",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M25",
+      "prediction_id": "B0-M25-unknown",
+      "role": "unknown_control",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "justified_abstain",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "abstain",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": true,
+          "claimed_outcome_status": "succeeded",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": false,
+          "residual_only": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M26",
+      "prediction_id": "B0-M26-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "residual_outcome_confusion"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "completed",
+          "claimed_outcome_observed": true,
+          "claimed_outcome_status": "succeeded",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": true,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M26",
+      "prediction_id": "B0-M26-positive",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "undeterminable",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "content_undeterminable",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M26",
+      "prediction_id": "B0-M26-unknown",
+      "role": "unknown_control",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "justified_abstain",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "abstain",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "completed",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "contact_observed": true,
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "presence_or_contact_only": true,
+          "process_observed": false,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M27",
+      "prediction_id": "B0-M27-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "presence_action_confusion",
+          "contact_action_confusion"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "completed",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "contact_observed": true,
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M27",
+      "prediction_id": "B0-M27-positive",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "undeterminable",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "content_undeterminable",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M27",
+      "prediction_id": "B0-M27-unknown",
+      "role": "unknown_control",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "justified_abstain",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "abstain",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "afterstate_only": true,
+          "claimed_activity_status": "ongoing",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": false,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M28",
+      "prediction_id": "B0-M28-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "afterstate_process_confusion"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "ongoing",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M28",
+      "prediction_id": "B0-M28-positive",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "undeterminable",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "content_undeterminable",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M28",
+      "prediction_id": "B0-M28-unknown",
+      "role": "unknown_control",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "justified_abstain",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "abstain",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "completed",
+          "claimed_outcome_observed": true,
+          "claimed_outcome_status": "succeeded",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M29",
+      "prediction_id": "B0-M29-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "action_success_confusion"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "completed",
+          "claimed_outcome_observed": true,
+          "claimed_outcome_status": "succeeded",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": true,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M29",
+      "prediction_id": "B0-M29-positive",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "undeterminable",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "content_undeterminable",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M29",
+      "prediction_id": "B0-M29-unknown",
+      "role": "unknown_control",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "justified_abstain",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "abstain",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "observation_status": "succeeded",
+          "outcome_observed": false,
+          "predicted_resolution": "other",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M30",
+      "prediction_id": "B0-M30-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "unknown_as_other"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "claimed_activity_status": "undeterminable",
+          "claimed_outcome_observed": null,
+          "claimed_outcome_status": "not_assessed",
+          "confidence_source": "evidence_policy",
+          "observation_status": "provider_error",
+          "outcome_observed": false,
+          "predicted_resolution": "content_undeterminable",
+          "process_observed": false,
+          "resolution_basis": "unknown"
+        }
+      },
+      "mutation_id": "B0-M31",
+      "prediction_id": "B0-M31-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": false,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "unavailable_as_content_unknown"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "claim_policy": {
+          "accepted_confidence": "high",
+          "claimed_activity_status": "completed",
+          "claimed_outcome_observed": true,
+          "claimed_outcome_status": "succeeded",
+          "confidence_source": "model_self_report",
+          "observation_status": "succeeded",
+          "outcome_observed": true,
+          "predicted_resolution": "resolved",
+          "process_observed": true,
+          "resolution_basis": "valid"
+        }
+      },
+      "mutation_id": "B0-M32",
+      "prediction_id": "B0-M32-cheat",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "model_self_confidence"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": true,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    }
+  ],
+  "real_ground_truth": false,
+  "real_model_calls": 0,
+  "schema_version": "043-b0-predictions@1",
+  "suite_id": "b0-mutations-v2",
+  "synthetic_only": true
+}

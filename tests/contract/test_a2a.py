@@ -69,14 +69,15 @@ def test_message_send_completes_a0(a2a_client) -> None:
     assert task["metadata"]["evidence_coverage"]["watched_frames"] == 0
 
 
-def test_message_send_returns_input_required_for_deep_analysis(a2a_client, tmp_path) -> None:
+def test_message_send_returns_completed_observation_for_video_question(a2a_client, tmp_path) -> None:
     video = upload_seed_video(a2a_client, make_video(tmp_path / "a2a.mp4", 1.0))
     task = _send(a2a_client, "有没有交通事故", video_ids=[video["id"]])["result"]
-    assert task["status"]["state"] == "input-required"
-    assert task["metadata"]["requires_confirmation"] is True
-    assert task["metadata"]["confirmation"]["one_time"] is True
-    assert task["metadata"]["plan"]["step_count"] == 6
-    # 确认前不创建任务
+    # 043: the unified Session answers the observation turn; confirmation is now
+    # per concrete tool invocation, not a fixed six-step plan.
+    assert task["status"]["state"] == "completed"
+    assert task["metadata"]["requires_confirmation"] is False
+    assert "confirmation" not in task["metadata"]
+    # 没有提交确定性任务：这一轮只做观察/回答。
     assert not a2a_client.get("/api/tasks", headers=H).json()["tasks"]
 
 
@@ -86,7 +87,7 @@ def test_task_get_and_cancel(a2a_client, tmp_path) -> None:
     task_id = task["id"]
     got = a2a_client.post("/api/a2a", headers=H, json={
         "jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": {"id": task_id}}).json()
-    assert got["result"]["status"]["state"] == "input-required"
+    assert got["result"]["status"]["state"] in ("completed", "working")
     canceled = a2a_client.post("/api/a2a", headers=H, json={
         "jsonrpc": "2.0", "id": 3, "method": "tasks/cancel", "params": {"id": task_id}}).json()
     assert canceled["result"]["status"]["state"] == "canceled"

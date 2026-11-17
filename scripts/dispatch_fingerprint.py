@@ -41,8 +41,7 @@ TARGETS: dict[str, list[str]] = {
     # 必须和 core 一样被冻结；否则“新增能力不改循环”无法判定。
     # 2026-11-12 v3 / T145：词表与 level 已删除；冻结的是"工具计划选择"本身。
     "panoptes.agent.loop.dispatch": [
-        "dispatch", "_observe_ops", "_selector_ops",
-        "legacy_label_for_shape",
+        "dispatch", "legacy_label_for_shape",
         "OPS", "SPEND_OPS", "CONFIRM_CALL_THRESHOLD",
     ],
 }

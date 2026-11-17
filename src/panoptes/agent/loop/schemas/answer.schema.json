@@ -707,9 +707,12 @@
             "conclusion",
             "no_anomaly",
             "premise_false",
-            "unobserved_candidate"
+            "unobserved_candidate",
+            "detection",
+            "tracking",
+            "measurement"
           ],
-          "description": "conclusion=定性结论；no_anomaly=未发现异常（有准入条件）；premise_false=前提不成立并改写问题（FR-010）；unobserved_candidate=已索引但未看画面的候选（必须显式说明“未看画面”）"
+          "description": "conclusion=定性结论；no_anomaly=未发现异常（有准入条件）；premise_false=前提不成立并改写问题（FR-010）；unobserved_candidate=已索引但未看画面的候选（必须显式说明“未看画面”）；detection/tracking/measurement=结构化检测/跟踪/测量证据"
         },
         "statement_zh": {
           "type": "string",

@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/evaluation-case.schema.json",
+  "title": "EvaluationCase",
+  "description": "Dataset/gold independence aligned with annotation-protocol@1/@2. Execution freshness and longitudinal history are validated separately by evaluation-outcome.execution_protocol and evaluation-history-manifest.schema.json. No media, credentials, predictions or scores are embedded. v2 adds temporal segmentation gold and dense baseline without invalidating the v1 profile.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "case_id", "case_version", "dataset_id", "dataset_version", "split", "task_type", "task_family", "adversarial_tags", "paraphrase_group_id", "source", "additional_sources", "status", "block_reason", "question", "answerability", "abstain_reason", "expected_resolution", "anonymous_entities", "key_intervals", "state_transitions", "expected_answer", "acceptable_answers", "unacceptable_answers", "required_evidence", "required_subgoals", "delivery_requirements", "alternative_explanations", "evidence_policy_ref", "time_tolerance", "independence", "annotations", "review", "adjudication", "freeze", "required_baseline_arms", "mutation", "content_hash", "created_at"],
+  "properties": {
+    "schema_version": {"enum": ["1.0.0", "1.1.0"]},
+    "case_id": {"type": "string", "pattern": "^case_[A-Za-z0-9_-]+$"},
+    "case_version": {"type": "string", "minLength": 1},
+    "dataset_id": {"type": "string", "minLength": 1},
+    "dataset_version": {"type": "string", "minLength": 1},
+    "split": {"enum": ["dev", "test", "non_independent_regression"]},
+    "task_type": {"enum": ["temporal_state", "object_relation", "repeat_attribution", "adversarial"]},
+    "task_family": {"enum": ["temporal_state", "object_relation", "repeat_attribution", "adversarial", "long_video", "multi_source", "audio"], "description": "Extension axis for later phases; for the first 80 cases it equals task_type."},
+    "comparison_protocol_ref": {"enum": ["043-evaluation-protocol@1", "043-evaluation-protocol@2"], "description": "Absent means legacy v1; v2 is required when schema_version=1.1.0."},
+    "segmentation_gold": {"type": "array", "items": {"$ref": "#/$defs/SegmentationGold"}, "description": "v2 temporal/action annotations; candidate is not accepted as a positive gold lifecycle."},
+    "adversarial_tags": {"type": "array", "uniqueItems": true, "items": {"enum": ["false_premise", "hard_negative", "occlusion", "camera_motion", "multi_instance", "appearance_not_process", "residual_trace_not_outcome", "presence_or_contact_not_action", "afterstate_not_ongoing", "action_not_success"]}},
+    "paraphrase_group_id": {"type": ["string", "null"]},
+    "source": {"$ref": "#/$defs/Source"},
+    "additional_sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
+    "status": {"enum": ["draft", "annotated", "double_annotated", "adjudicated", "frozen", "blocked"]},
+    "block_reason": {"$ref": "#/$defs/NullableReason"},
+    "question": {"$ref": "#/$defs/Question"},
+    "answerability": {"enum": ["answerable", "justified_abstain"]},
+    "abstain_reason": {"enum": ["false_premise", "insufficient_observable_evidence", "capability_gap", "out_of_scope", null]},
+    "expected_resolution": {"enum": ["answer", "correct_negative", "refute_premise", "abstain"]},
+    "anonymous_entities": {"type": "array", "items": {"$ref": "#/$defs/AnonymousEntity"}},
+    "key_intervals": {"type": "array", "items": {"$ref": "#/$defs/KeyInterval"}},
+    "state_transitions": {"type": "array", "items": {"$ref": "#/$defs/StateTransition"}},
+    "expected_answer": {"$ref": "#/$defs/ExpectedAnswer"},
+    "acceptable_answers": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/AcceptableAnswer"}},
+    "unacceptable_answers": {"type": "array", "items": {"$ref": "#/$defs/UnacceptableAnswer"}},
+    "required_evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RequiredEvidence"}},
+    "required_subgoals": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RequiredSubgoal"}},
+    "delivery_requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["delivery_id", "kind", "requirement", "validation_policy_ref"],
+        "properties": {
+          "delivery_id": {"type": "string", "pattern": "^del_[A-Za-z0-9_-]+$"},
+          "kind": {"enum": ["screenshot", "clip", "list", "report", "annotation", "dossier"]},
+          "requirement": {"enum": ["required", "optional"]},
+          "validation_policy_ref": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "alternative_explanations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hypothesis_id", "statement", "expected_status", "evidence_ids"],
+        "properties": {
+          "hypothesis_id": {"type": "string", "pattern": "^hyp_[A-Za-z0-9_-]+$"},
+          "statement": {"$ref": "#/$defs/LocalizedText"},
+          "expected_status": {"enum": ["not_excluded", "falsified", "supported", "undetermined"]},
+          "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "evidence_policy_ref": {"type": "string", "minLength": 1},
+    "time_tolerance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_s", "rationale", "annotation_uncertainty_s"],
+      "properties": {
+        "value_s": {"type": "number", "minimum": 0},
+        "rationale": {"$ref": "#/$defs/LocalizedText"},
+        "annotation_uncertainty_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "independence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["independent", "gold_origin", "system_output_seen", "platform_task_id", "platform_report_id", "witness_ids", "forbidden_inputs", "provenance_review_ref"],
+      "properties": {
+        "independent": {"type": "boolean"},
+        "gold_origin": {"enum": ["human_raw_media", "platform_regression"]},
+        "system_output_seen": {"type": "boolean"},
+        "platform_task_id": {"type": ["string", "null"]},
+        "platform_report_id": {"type": ["string", "null"]},
+        "witness_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "forbidden_inputs": {"type": "array", "uniqueItems": true, "items": {"enum": ["platform_reports", "task_answers", "human_review_witnesses", "same_source_near_duplicates", "platform_memory", "prior_case_observations", "prior_case_measurements", "derived_indexes", "derived_semantic_artifacts", "entity_timelines", "instance_ledgers", "answer_like_memories", "evidence_units"]}},
+        "provenance_review_ref": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"independent": {"const": true}}},
+          "then": {"properties": {"gold_origin": {"const": "human_raw_media"}, "system_output_seen": {"const": false}, "platform_task_id": {"type": "null"}, "platform_report_id": {"type": "null"}, "witness_ids": {"maxItems": 0}}}
+        },
+        {
+          "if": {"properties": {"gold_origin": {"const": "platform_regression"}}},
+          "then": {"properties": {"independent": {"const": false}}}
+        }
+      ]
+    },
+    "annotations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/Annotation"}},
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewer_id", "status", "review_ref", "reviewed_at", "independence_declaration_ref"],
+      "properties": {
+        "reviewer_id": {"type": ["string", "null"]},
+        "status": {"enum": ["pending", "complete"]},
+        "review_ref": {"type": ["string", "null"]},
+        "reviewed_at": {"type": ["string", "null"], "format": "date-time"},
+        "independence_declaration_ref": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "complete"}}}, "then": {"properties": {"reviewer_id": {"type": "string"}, "review_ref": {"type": "string"}, "reviewed_at": {"type": "string"}, "independence_declaration_ref": {"type": "string"}}}}
+      ]
+    },
+    "adjudication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "decision_ref", "adjudicator_id", "completed_at", "disagreement_refs"],
+      "properties": {
+        "status": {"enum": ["pending", "complete", "not_required"]},
+        "decision_ref": {"type": ["string", "null"]},
+        "adjudicator_id": {"type": ["string", "null"]},
+        "completed_at": {"type": ["string", "null"], "format": "date-time"},
+        "disagreement_refs": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "complete"}}}, "then": {"properties": {"decision_ref": {"type": "string"}, "adjudicator_id": {"type": "string"}, "completed_at": {"type": "string"}}}}
+      ]
+    },
+    "freeze": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest_sha256", "frozen_by", "frozen_at", "change_log_ref"],
+      "properties": {
+        "manifest_sha256": {"type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$"},
+        "frozen_by": {"type": ["string", "null"]},
+        "frozen_at": {"type": ["string", "null"], "format": "date-time"},
+        "change_log_ref": {"type": ["string", "null"]}
+      }
+    },
+    "required_baseline_arms": {"type": "array", "minItems": 6, "uniqueItems": true, "items": {"enum": ["single_frame", "uniform_frames", "fixed_window_pipeline", "dense_full_clip", "no_memory", "no_index", "no_verifier"]}},
+    "mutation": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["mutation_id", "version", "kind", "expected_detector_result"],
+      "properties": {
+        "mutation_id": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["always_refuse", "wrong_time", "empty_evidence", "unauthorized_citation", "local_zoom_as_full", "visual_failure", "timeout", "wrong_memory", "index_stale", "duplicate_entities", "wrong_measurement", "self_witness_leak", "crash", "invalid_output", "cancelled", "appearance_process_confusion", "residual_outcome_confusion", "presence_contact_action_confusion", "afterstate_process_confusion", "action_success_confusion", "unknown_as_other", "unavailable_as_content_unknown", "model_self_confidence"]},
+        "expected_detector_result": {"enum": ["reject", "fail", "low_score"]}
+      }
+    },
+    "content_hash": {"type": "string", "minLength": 8},
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"schema_version": {"const": "1.1.0"}}},
+      "then": {
+        "required": ["comparison_protocol_ref", "segmentation_gold"],
+        "properties": {
+          "comparison_protocol_ref": {"const": "043-evaluation-protocol@2"},
+          "required_baseline_arms": {"minItems": 7, "contains": {"const": "dense_full_clip"}},
+          "source": {"required": ["measured_timing_evidence_ref"], "properties": {"measured_timing_evidence_ref": {"type": "string"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"schema_version": {"const": "1.0.0"}}},
+      "then": {
+        "properties": {
+          "comparison_protocol_ref": {"const": "043-evaluation-protocol@1"},
+          "segmentation_gold": {"maxItems": 0},
+          "required_baseline_arms": {"not": {"contains": {"const": "dense_full_clip"}}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["comparison_protocol_ref"], "properties": {"comparison_protocol_ref": {"const": "043-evaluation-protocol@2"}}},
+      "then": {
+        "properties": {
+          "schema_version": {"const": "1.1.0"},
+          "dataset_version": {"const": "043-independent-gt@2"},
+          "required_baseline_arms": {"minItems": 7, "contains": {"const": "dense_full_clip"}},
+          "source": {"required": ["measured_timing_evidence_ref"], "properties": {"measured_timing_evidence_ref": {"type": "string"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"comparison_protocol_ref": {"const": "043-evaluation-protocol@2"}, "task_type": {"enum": ["temporal_state", "repeat_attribution"]}}},
+      "then": {"properties": {"segmentation_gold": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"comparison_protocol_ref": {"const": "043-evaluation-protocol@2"}, "adversarial_tags": {"contains": {"enum": ["appearance_not_process", "residual_trace_not_outcome", "presence_or_contact_not_action", "afterstate_not_ongoing", "action_not_success"]}}}},
+      "then": {"properties": {"segmentation_gold": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"answerability": {"const": "answerable"}}},
+      "then": {"properties": {"abstain_reason": {"type": "null"}, "expected_resolution": {"enum": ["answer", "correct_negative", "refute_premise"]}}}
+    },
+    {
+      "if": {"properties": {"answerability": {"const": "justified_abstain"}}},
+      "then": {"properties": {"abstain_reason": {"enum": ["false_premise", "insufficient_observable_evidence", "capability_gap", "out_of_scope"]}, "expected_resolution": {"const": "abstain"}}}
+    },
+    {
+      "if": {"properties": {"split": {"enum": ["dev", "test"]}}},
+      "then": {"properties": {"task_family": {"enum": ["temporal_state", "object_relation", "repeat_attribution", "adversarial"]}, "independence": {"properties": {"independent": {"const": true}, "gold_origin": {"const": "human_raw_media"}}}}}
+    },
+    {
+      "if": {"properties": {"split": {"const": "non_independent_regression"}}},
+      "then": {"properties": {"independence": {"properties": {"independent": {"const": false}}}}}
+    },
+    {
+      "if": {"properties": {"split": {"const": "test"}}},
+      "then": {"properties": {"annotations": {"minItems": 2}, "adjudication": {"properties": {"status": {"const": "complete"}}}}}
+    },
+    {
+      "if": {"properties": {"task_family": {"const": "adversarial"}}},
+      "then": {"properties": {"annotations": {"minItems": 2}, "adjudication": {"properties": {"status": {"const": "complete"}}}}}
+    },
+    {
+      "if": {"properties": {"split": {"const": "dev"}, "task_family": {"enum": ["temporal_state", "object_relation", "repeat_attribution"]}}},
+      "then": {"properties": {"review": {"properties": {"reviewer_id": {"type": "string"}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"enum": ["annotated", "double_annotated", "adjudicated", "frozen"]}}},
+      "then": {"properties": {"review": {"properties": {"status": {"const": "complete"}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "blocked"}}},
+      "then": {"properties": {"block_reason": {"$ref": "#/$defs/Reason"}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "frozen"}}},
+      "then": {"properties": {"freeze": {"properties": {"manifest_sha256": {"type": "string"}, "frozen_by": {"type": "string"}, "frozen_at": {"type": "string"}, "change_log_ref": {"type": "string"}}}}}
+    }
+  ],
+  "$defs": {
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "Reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "text", "evidence_ids"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "text": {"$ref": "#/$defs/LocalizedText"},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "NullableReason": {"anyOf": [{"$ref": "#/$defs/Reason"}, {"type": "null"}]},
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_video_id", "source_group_id", "scene_id", "capture_session_id", "media_ref", "sha256", "duration_s", "fps", "license_ref", "anonymization_status", "clock_topology_ref", "timebase_id", "timebase_version", "independence_group_id"],
+      "properties": {
+        "source_video_id": {"type": "string", "minLength": 1},
+        "source_group_id": {"type": "string", "minLength": 1},
+        "scene_id": {"type": "string", "minLength": 1},
+        "capture_session_id": {"type": "string", "minLength": 1},
+        "media_ref": {"type": "string", "minLength": 1, "description": "Controlled relative media reference only; no signed URL or embedded media."},
+        "sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+        "duration_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "fps": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "license_ref": {"type": "string", "minLength": 1},
+        "anonymization_status": {"enum": ["pending", "complete", "not_applicable", "blocked"]},
+        "clock_topology_ref": {"type": ["string", "null"]},
+        "timebase_id": {"type": "string", "minLength": 1},
+        "timebase_version": {"type": "string", "minLength": 1},
+        "independence_group_id": {"type": "string", "minLength": 1},
+        "measured_timing_evidence_ref": {"type": ["string", "null"], "description": "v2 reference to independently decoded source-frame-locator manifest; duration_s/fps remain metadata hints only."}
+      }
+    },
+    "Question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "AnonymousEntity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id", "source_video_id", "label", "real_world_identity"],
+      "properties": {
+        "entity_id": {"type": "string", "minLength": 1},
+        "source_video_id": {"type": "string", "minLength": 1},
+        "label": {"$ref": "#/$defs/LocalizedText"},
+        "real_world_identity": {"type": "null"}
+      }
+    },
+    "KeyInterval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval_id", "source_video_id", "start_s", "end_s", "annotation_uncertainty_s", "timebase_id", "timebase_version", "label", "required"],
+      "properties": {
+        "interval_id": {"type": "string", "minLength": 1},
+        "source_video_id": {"type": "string", "minLength": 1},
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "exclusiveMinimum": 0},
+        "annotation_uncertainty_s": {"type": "number", "minimum": 0},
+        "timebase_id": {"type": "string", "minLength": 1},
+        "timebase_version": {"type": "string", "minLength": 1},
+        "label": {"$ref": "#/$defs/LocalizedText"},
+        "required": {"type": "boolean"}
+      }
+    },
+    "StateTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transition_id", "entity_id", "from_state", "to_state", "start_s", "end_s", "representative_t", "annotation_uncertainty_s", "visibility", "evidence_ids"],
+      "properties": {
+        "transition_id": {"type": "string", "minLength": 1},
+        "entity_id": {"type": "string", "minLength": 1},
+        "from_state": {"type": "string", "minLength": 1},
+        "to_state": {"type": "string", "minLength": 1},
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "exclusiveMinimum": 0},
+        "representative_t": {"type": ["number", "null"], "minimum": 0},
+        "annotation_uncertainty_s": {"type": "number", "minimum": 0},
+        "visibility": {"enum": ["observed", "occluded", "inferred"]},
+        "evidence_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "Window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_start", "t_end", "timebase_id", "timebase_version"],
+      "properties": {
+        "t_start": {"type": "number", "minimum": 0},
+        "t_end": {"type": "number", "exclusiveMinimum": 0},
+        "timebase_id": {"type": "string", "minLength": 1},
+        "timebase_version": {"type": "string", "minLength": 1}
+      }
+    },
+    "ROI": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "coordinate_space", "bbox", "polygon", "frame_width", "frame_height", "srid", "target_entity_ids", "target_tracklet_ids"],
+      "properties": {
+        "kind": {"enum": ["full_frame", "bounding_box", "polygon", "not_applicable"]},
+        "coordinate_space": {"enum": ["normalized_xyxy", "pixel_xyxy", "normalized_polygon", "pixel_polygon", "srid", "not_applicable"]},
+        "bbox": {"type": ["array", "null"], "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+        "polygon": {"type": ["array", "null"], "minItems": 3, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}},
+        "frame_width": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+        "frame_height": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+        "srid": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+        "target_entity_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "target_tracklet_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "bounding_box"}}}, "then": {"properties": {"bbox": {"type": "array"}, "coordinate_space": {"enum": ["normalized_xyxy", "pixel_xyxy"]}}}},
+        {"if": {"properties": {"kind": {"const": "polygon"}}}, "then": {"properties": {"polygon": {"type": "array"}, "coordinate_space": {"enum": ["normalized_polygon", "pixel_polygon", "srid"]}}}},
+        {"if": {"properties": {"kind": {"enum": ["full_frame", "not_applicable"]}}}, "then": {"properties": {"bbox": {"type": "null"}, "polygon": {"type": "null"}}}}
+      ]
+    },
+    "SlotValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot_id", "kind", "value", "entity_ids", "window", "required"],
+      "properties": {
+        "slot_id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["state", "relation", "instance", "count", "actor", "time", "duration", "text", "negative", "abstention"]},
+        "value": {"type": ["string", "number", "boolean", "array", "object", "null"], "description": "Structured gold slot value; unknown is explicit null and never an invented value."},
+        "entity_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "window": {"anyOf": [{"$ref": "#/$defs/Window"}, {"type": "null"}]},
+        "required": {"type": "boolean"}
+      }
+    },
+    "ExpectedAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slots", "unknown_slot_ids"],
+      "properties": {
+        "slots": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/SlotValue"}},
+        "unknown_slot_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "ClaimExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectation_id", "claim_type", "statement", "slots", "required"],
+      "properties": {
+        "expectation_id": {"type": "string", "minLength": 1},
+        "claim_type": {"enum": ["scene_attribute", "temporal_localization", "unique_entity_count", "action_count_attribution", "holding_handover", "mechanism", "cross_source_association", "negative", "high_risk_event", "other"]},
+        "statement": {"$ref": "#/$defs/LocalizedText"},
+        "slots": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/SlotValue"}},
+        "required": {"type": "boolean"}
+      }
+    },
+    "AcceptableAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer_id", "text", "required_claims", "forbidden_claims", "allow_abstention"],
+      "properties": {
+        "answer_id": {"type": "string", "minLength": 1},
+        "text": {"$ref": "#/$defs/LocalizedText"},
+        "required_claims": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/ClaimExpectation"}},
+        "forbidden_claims": {"type": "array", "items": {"$ref": "#/$defs/ClaimExpectation"}},
+        "allow_abstention": {"type": "boolean"}
+      }
+    },
+    "UnacceptableAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer_id", "text", "violation_codes"],
+      "properties": {
+        "answer_id": {"type": "string", "minLength": 1},
+        "text": {"$ref": "#/$defs/LocalizedText"},
+        "violation_codes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["wrong_answer", "wrong_time", "wrong_entity", "wrong_count", "wrong_actor", "unsupported_causality", "unsupported_negative", "overconfident", "missing_delivery", "false_abstention", "unsupported_activity", "unsupported_outcome", "unsupported_boundary", "unsupported_confidence", "observation_unavailable_as_content_unknown", "invalid_segment_match", "unverified_frame_timebase"]}}
+      }
+    },
+    "RequiredEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "kind", "source_video_id", "window", "roi", "modality", "measurement_requirement", "control_policy_ref", "support_policy", "content_support_required"],
+      "properties": {
+        "evidence_id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["observation", "measurement", "relation", "tracklet", "coverage", "ocr", "asr", "human_review"]},
+        "source_video_id": {"type": "string", "minLength": 1},
+        "window": {"$ref": "#/$defs/Window"},
+        "roi": {"$ref": "#/$defs/ROI"},
+        "modality": {"enum": ["visual", "audio", "ocr", "asr", "metadata"]},
+        "measurement_requirement": {"enum": ["required", "optional", "not_applicable"]},
+        "control_policy_ref": {"type": ["string", "null"]},
+        "support_policy": {"enum": ["required", "alternative", "counter_evidence"]},
+        "content_support_required": {"type": "boolean"}
+      }
+    },
+    "RequiredSubgoal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subgoal_id", "requirement", "closure_condition", "evidence_policy_ref"],
+      "properties": {
+        "subgoal_id": {"type": "string", "pattern": "^q_[A-Za-z0-9_-]+$"},
+        "requirement": {"enum": ["required", "optional"]},
+        "closure_condition": {"$ref": "#/$defs/LocalizedText"},
+        "evidence_policy_ref": {"type": "string", "minLength": 1}
+      }
+    },
+    "BoundaryGold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lower_s", "upper_s", "lower_frame_ref", "upper_frame_ref"],
+      "properties": {
+        "lower_s": {"type": ["number", "null"], "minimum": 0},
+        "upper_s": {"type": ["number", "null"], "minimum": 0},
+        "lower_frame_ref": {"type": ["string", "null"]},
+        "upper_frame_ref": {"type": ["string", "null"]}
+      },
+      "description": "Inclusive adjudicated possible interval; at least one measured endpoint and frame reference is mandatory. upper_s=null is allowed only for right-censored/outside-clip endings.",
+      "allOf": [
+        {
+          "anyOf": [
+            {"required": ["lower_s", "lower_frame_ref"], "properties": {"lower_s": {"type": "number"}, "lower_frame_ref": {"type": "string"}}},
+            {"required": ["upper_s", "upper_frame_ref"], "properties": {"upper_s": {"type": "number"}, "upper_frame_ref": {"type": "string"}}}
+          ]
+        }
+      ]
+    },
+    "SegmentationGold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segment_id", "window", "category_id", "taxonomy_version", "activity_status", "activity_observed", "outcome_observed", "outcome_status", "end_visibility", "actor_entity_ids", "target_entity_ids", "start_uncertainty", "end_uncertainty", "evidence_ids", "resolution_status"],
+      "properties": {
+        "segment_id": {"type": "string", "pattern": "^seg_[A-Za-z0-9_-]+$"},
+        "window": {"$ref": "#/$defs/Window"},
+        "category_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+        "taxonomy_version": {"type": "string", "minLength": 1},
+        "activity_status": {"enum": ["ongoing", "completed", "interrupted", "undeterminable"]},
+        "activity_observed": {"type": ["boolean", "null"]},
+        "outcome_observed": {"type": ["boolean", "null"]},
+        "outcome_status": {"enum": ["not_assessed", "succeeded", "failed", "undeterminable"]},
+        "end_visibility": {"enum": ["visible", "occluded", "outside_clip", "cut", "unknown"]},
+        "actor_entity_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "target_entity_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "start_uncertainty": {"$ref": "#/$defs/BoundaryGold"},
+        "end_uncertainty": {"$ref": "#/$defs/BoundaryGold"},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "resolution_status": {"enum": ["resolved", "other", "content_undeterminable", "observation_unavailable"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"end_visibility": {"const": "outside_clip"}}}, "then": {"properties": {"end_uncertainty": {"properties": {"upper_s": {"type": "null"}, "upper_frame_ref": {"type": "null"}, "lower_s": {"type": "number"}, "lower_frame_ref": {"type": "string"}}}}}},
+        {"if": {"properties": {"end_visibility": {"enum": ["visible", "occluded", "cut", "unknown"]}}}, "then": {"properties": {"end_uncertainty": {"properties": {"upper_s": {"type": "number"}, "upper_frame_ref": {"type": "string"}}}}}},
+        {"if": {"properties": {"activity_status": {"enum": ["completed", "interrupted"]}}}, "then": {"properties": {"end_visibility": {"const": "visible"}}}},
+        {"if": {"properties": {"outcome_observed": {"type": "null"}}}, "then": {"properties": {"outcome_status": {"enum": ["not_assessed", "undeterminable"]}}}},
+        {"if": {"properties": {"outcome_status": {"enum": ["succeeded", "failed"]}}}, "then": {"properties": {"outcome_observed": {"const": true}}}},
+        {"if": {"properties": {"resolution_status": {"enum": ["resolved", "other", "content_undeterminable"]}}}, "then": {"properties": {"evidence_ids": {"minItems": 1}}}}
+      ]
+    },
+    "Annotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["annotation_id", "annotator_id", "role", "annotation_ref", "submitted_at", "independence_declaration_ref"],
+      "properties": {
+        "annotation_id": {"type": "string", "minLength": 1},
+        "annotator_id": {"type": "string", "minLength": 1},
+        "role": {"enum": ["annotator", "reviewer", "adjudicator"]},
+        "annotation_ref": {"type": "string", "minLength": 1},
+        "submitted_at": {"type": "string", "format": "date-time"},
+        "independence_declaration_ref": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

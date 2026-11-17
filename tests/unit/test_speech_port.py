@@ -64,5 +64,6 @@ def test_backend_failure_is_reported_not_swallowed() -> None:
 
 def test_registry_reason_says_pluggable_not_silent() -> None:
     rows = {row["op"]: row for row in registry.describe("zh")}
-    assert rows["search_speech"]["status"] == "missing"
-    assert "可插拔" in rows["search_speech"]["note"]
+    assert rows["search_speech"]["status"] == "degraded"
+    assert "ready" in rows["search_speech"]["note"]
+    assert "空命中" in rows["search_speech"]["note"]

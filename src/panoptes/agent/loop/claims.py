@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import time
 from typing import Any, Iterable, Mapping
@@ -119,31 +120,76 @@ class ClaimHistory:
         return len(self._records)
 
     def add(self, claim: Mapping[str, Any], *, at: str = "") -> dict[str, Any]:
-        record = dict(claim)
+        record = copy.deepcopy(dict(claim))
         record.setdefault("revision", 1)
         record.setdefault("as_of", at or _now())
         record["recorded_at"] = at or record["as_of"]
         self._records.append(record)
-        return record
+        return copy.deepcopy(record)
 
     def all(self) -> list[dict[str, Any]]:
-        return [dict(item) for item in self._records]
+        return copy.deepcopy(self._records)
+
+    @staticmethod
+    def _heads(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        visible = list(records)
+        superseded = {sid for item in visible for sid in item.get("supersedes") or []}
+        # The legacy revise() API stores a sealed copy of the old id after the new
+        # revision.  Keep the first immutable body while still excluding that id from
+        # the head set; no historical object is rewritten in place.
+        heads: dict[str, dict[str, Any]] = {}
+        for item in visible:
+            claim_id = str(item.get("claim_id") or "")
+            if claim_id not in superseded:
+                heads[claim_id] = copy.deepcopy(dict(item))
+        return list(heads.values())
+
+    @staticmethod
+    def _accessible(claim: Mapping[str, Any]) -> bool:
+        if claim.get("accessible") is False or claim.get("withdrawn") is True:
+            return False
+        if str(claim.get("lifecycle_state") or claim.get("status") or "active") in {
+            "withdrawn", "stale", "superseded",
+        }:
+            return False
+        if "body_eligible" in claim and claim.get("body_eligible") is False:
+            return False
+        return all(citation.get("accessible", True) is not False
+                   for citation in claim.get("citations") or [])
 
     def active(self) -> list[dict[str, Any]]:
-        """当前有效 claim：未被任何记录的 `supersedes` 指向。"""
-        superseded = {sid for item in self._records for sid in item.get("supersedes") or []}
-        return [dict(item) for item in self._records
-                if item.get("claim_id") not in superseded]
+        """当前可进入回答的 claim；撤回头保留在历史快照而非答案中。"""
+        return [item for item in self._heads(self._records) if self._accessible(item)]
 
-    def answers_at(self, as_of: str) -> list[dict[str, Any]]:
-        """`as_of` 时刻有效：只取 recorded_at ≤ as_of 的记录，且排除此后被推翻的。"""
+    def accessible_snapshot(self, as_of: str) -> dict[str, Any]:
+        """Return visible heads with access/staleness facts, never rewriting history.
+
+        A withdrawn head remains visible to auditors with ``accessible=False`` but is
+        excluded by :meth:`answers_at`.  Superseded ids are reported explicitly so a
+        report/instance family can explain why its pinned Claim is stale.
+        """
         cutoff = str(as_of or "").strip()
         if not cutoff:
             raise ClaimError("as_of 不能为空")
         visible = [item for item in self._records
                    if str(item.get("recorded_at") or item.get("as_of") or "") <= cutoff]
-        superseded = {sid for item in visible for sid in item.get("supersedes") or []}
-        return [dict(item) for item in visible if item.get("claim_id") not in superseded]
+        superseded = list(dict.fromkeys(
+            str(sid) for item in visible for sid in item.get("supersedes") or []
+        ))
+        claims = []
+        for item in self._heads(visible):
+            item["accessible"] = self._accessible(item)
+            claims.append(item)
+        return {
+            "as_of": cutoff,
+            "claims": claims,
+            "stale_claim_ids": superseded,
+        }
+
+    def answers_at(self, as_of: str) -> list[dict[str, Any]]:
+        """`as_of` 可访问回答；历史修订、撤回与不可访问引用均 fail closed。"""
+        return [item for item in self.accessible_snapshot(as_of)["claims"]
+                if item["accessible"]]
 
 
 __all__ = ["ClaimError", "ClaimHistory", "correction", "revise"]

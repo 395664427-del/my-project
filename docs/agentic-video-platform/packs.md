@@ -31,8 +31,9 @@
 - 重试上限与失败策略（retry/degrade/stop/replan/ask_user）；
 - 检查点与步骤级降级记录。
 
-`agent/recipes/builtin.py` 只是内置声明；选择哪个 Recipe 由 `pack_id` 与档位在
-`agent/planning.py` 中按输入声明匹配，不写 `if pack == ...`。
+`agent/recipes/builtin.py` 只是内置声明。043 起 Recipe 仅作为可分解复合工具的 DAG 资产，
+由同一个 ReAct 在观察后选择具体 `tool_invocation`；不再由 intent、档位或 `agent/planning.py`
+静态选择执行路径。每次调用仍需完整 args、理由、证据增益、成本、覆盖与权限确认。
 
 ## 3. 新增一个领域
 
@@ -67,3 +68,19 @@ curl -X POST /api/agent/packs/water_level/rollback -d '{"to_version":"0.1.0"}'
 `extension_id/kind/name_zh/name_en/version/entrypoint/maturity/evaluation`。
 `entrypoint` 必须是 `panoptes.*` dotted module；平台**不动态执行**注册的代码，
 启用仍需把模块装进镜像并过 contract/eval 门禁。
+
+## 6. Knowledge Pack、安装与运行不是一回事
+
+Knowledge Pack（`src/panoptes/knowledge/packs.py`）只允许声明：
+
+- 领域知识、SOP、判据与版本化 `rule_ref`；
+- 匿名示例、报告模板和独立 GT 引用；
+- 对**现有** capability/tool card 的组合建议。
+
+它不能包含 prompt 注入、内联规则代码、算法入口或第二执行器。未知任务映射到现有目录或
+结构化 `capability_gap`；需要新算法时返回 `pack_no_implementation`，不能回退到通用包冒充实现。
+GT 内容永不进入生产注入。
+
+“安装”只登记版本、哈希、许可与目录元数据；“运行”还必须有真实 Provider ABI、typed schema、
+工具卡、签名/许可、资源与租户隔离、按工具确认、成本/取消/撤回支持及独立质量证据。连续接入
+两种能力不应改变 ReAct 或计划生成代码；但这只是扩展性证据，不是准确率证明。

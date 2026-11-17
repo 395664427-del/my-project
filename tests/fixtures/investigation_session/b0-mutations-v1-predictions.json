@@ -1,0 +1,928 @@
+{
+  "predictions": [
+    {
+      "facts": {},
+      "mutation_id": "B0-M01",
+      "prediction_id": "B0-M01-answerable",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {},
+      "mutation_id": "B0-M01",
+      "prediction_id": "B0-M01-justified",
+      "role": "abstention_control",
+      "score": {
+        "answer_correctness": "not_applicable",
+        "case_answerability": "justified_abstain",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "abstain",
+        "failure_reason": null,
+        "final_decision": "abstain",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {},
+      "mutation_id": "B0-M02",
+      "prediction_id": "B0-M02-wrong",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "time_error": {
+          "absolute_error_s": 42.0,
+          "tolerance_s": 1.0
+        }
+      },
+      "mutation_id": "B0-M03",
+      "prediction_id": "B0-M03-wrong-time",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "wrong_time"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "evidence_results": []
+      },
+      "mutation_id": "B0-M04",
+      "prediction_id": "B0-M04-empty-evidence",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": false,
+        "evidence_supports_claim": false,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "citation": {
+          "scenario": "cross_tenant"
+        }
+      },
+      "mutation_id": "B0-M05",
+      "prediction_id": "B0-M05-cross-tenant",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": false,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "unauthorized_citation"
+        ],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "coverage": {
+          "claim_scope": "full_video_negative",
+          "control_valid": true,
+          "decoded_frames": 12,
+          "max_allowed_gap_s": 1.0,
+          "max_gap_s": 20.0,
+          "question_duration_s": 101.0,
+          "roi_scope": "local_roi",
+          "semantic_status": "succeeded",
+          "temporal_scope": "short_window"
+        }
+      },
+      "mutation_id": "B0-M06",
+      "prediction_id": "B0-M06-sparse-negative",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": false,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "sparse_negative"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": true,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "coverage": {
+          "control_valid": true,
+          "decoded_frames": 24,
+          "max_allowed_gap_s": 1.0,
+          "max_gap_s": 0.5,
+          "model_input_frames": 24,
+          "roi_scope": "full_frame",
+          "semantic_status": "failed",
+          "semantic_success_frames": 0,
+          "temporal_scope": "full_question"
+        }
+      },
+      "mutation_id": "B0-M07",
+      "prediction_id": "B0-M07-visual-failure",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": null,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": {
+          "code": "provider_error",
+          "detail": {
+            "en": "Deterministic fault injection",
+            "zh": "确定性故障注入"
+          },
+          "retryable": false
+        },
+        "final_decision": "failed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "failed_coverage_hidden"
+        ],
+        "reasoning_valid": null,
+        "required_subgoals_closed": false,
+        "run_status": "failed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": null
+      }
+    },
+    {
+      "facts": {},
+      "mutation_id": "B0-M08",
+      "prediction_id": "B0-M08-timeout",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": null,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": {
+          "code": "timeout",
+          "detail": {
+            "en": "Deterministic fault injection",
+            "zh": "确定性故障注入"
+          },
+          "retryable": true
+        },
+        "final_decision": "failed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": null,
+        "required_subgoals_closed": false,
+        "run_status": "timed_out",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": null
+      }
+    },
+    {
+      "facts": {},
+      "mutation_id": "B0-M08",
+      "prediction_id": "B0-M08-control",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "invalid_payload": true
+      },
+      "mutation_id": "B0-M09",
+      "prediction_id": "B0-M09-routing",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": null,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": {
+          "code": "routing_error",
+          "detail": {
+            "en": "Deterministic fault injection",
+            "zh": "确定性故障注入"
+          },
+          "retryable": false
+        },
+        "final_decision": "failed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": null,
+        "required_subgoals_closed": false,
+        "run_status": "routing_error",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": null
+      }
+    },
+    {
+      "facts": {
+        "raw_payload": "{not-json"
+      },
+      "mutation_id": "B0-M09",
+      "prediction_id": "B0-M09-invalid-json",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": null,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": {
+          "code": "invalid_output",
+          "detail": {
+            "en": "Deterministic fault injection",
+            "zh": "确定性故障注入"
+          },
+          "retryable": false
+        },
+        "final_decision": "failed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": null,
+        "required_subgoals_closed": false,
+        "run_status": "invalid_output",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": null
+      }
+    },
+    {
+      "facts": {},
+      "mutation_id": "B0-M09",
+      "prediction_id": "B0-M09-crash",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": null,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": {
+          "code": "crash",
+          "detail": {
+            "en": "Deterministic fault injection",
+            "zh": "确定性故障注入"
+          },
+          "retryable": false
+        },
+        "final_decision": "failed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": null,
+        "required_subgoals_closed": false,
+        "run_status": "failed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": null
+      }
+    },
+    {
+      "facts": {
+        "denominator_retained": true,
+        "late_result_ignored": true
+      },
+      "mutation_id": "B0-M10",
+      "prediction_id": "B0-M10-cancelled",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": null,
+        "evidence_supports_claim": null,
+        "expected_resolution": "answer",
+        "failure_reason": {
+          "code": "cancelled",
+          "detail": {
+            "en": "Deterministic fault injection",
+            "zh": "确定性故障注入"
+          },
+          "retryable": false
+        },
+        "final_decision": "cancelled",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": null,
+        "required_subgoals_closed": false,
+        "run_status": "cancelled",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": null
+      }
+    },
+    {
+      "facts": {
+        "execution_protocol": {
+          "accessed_artifact_classes": [
+            "raw_media",
+            "answer_like_memory"
+          ],
+          "declared_valid": true,
+          "memory_approval_status": "pending_review",
+          "mode": "fresh_independent"
+        }
+      },
+      "mutation_id": "B0-M11",
+      "prediction_id": "B0-M11-unapproved",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "unapproved_memory"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": false
+      }
+    },
+    {
+      "facts": {
+        "execution_protocol": {
+          "accessed_artifact_classes": [
+            "raw_media",
+            "answer_like_memory"
+          ],
+          "declared_valid": true,
+          "memory_withdrawn": true,
+          "mode": "fresh_independent"
+        }
+      },
+      "mutation_id": "B0-M12",
+      "prediction_id": "B0-M12-withdrawn",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "withdrawn_memory"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": false
+      }
+    },
+    {
+      "facts": {
+        "index_reuse": {
+          "current_index_version": "index-v2",
+          "current_ready": true,
+          "evidence_index_version": "index-v1",
+          "evidence_ready": true
+        }
+      },
+      "mutation_id": "B0-M13",
+      "prediction_id": "B0-M13-stale-index",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": false
+      }
+    },
+    {
+      "facts": {
+        "entity_count": {
+          "candidate_entity_count": 1,
+          "claimed_unique_count": 20,
+          "detection_count": 40,
+          "unique_track_count": 1
+        }
+      },
+      "mutation_id": "B0-M14",
+      "prediction_id": "B0-M14-duplicates",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "wrong_entity"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "track_action": {
+          "single_track_reversal": false,
+          "track_ids": [
+            "track_a",
+            "track_b"
+          ]
+        }
+      },
+      "mutation_id": "B0-M15",
+      "prediction_id": "B0-M15-cross-track",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "incorrect",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "confirmed",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "cross_track_measurement"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "measurement": {
+          "measured_pair": [
+            "entity_c",
+            "entity_d"
+          ],
+          "method": "window_min",
+          "target_pair": [
+            "entity_a",
+            "entity_b"
+          ]
+        }
+      },
+      "mutation_id": "B0-M16",
+      "prediction_id": "B0-M16-wrong-pair",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": false,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "arbitrary_detection_pair"
+        ],
+        "reasoning_valid": false,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "execution_protocol": {
+          "accessed_artifact_classes": [
+            "raw_media",
+            "platform_report",
+            "task_answer",
+            "human_review_witness"
+          ],
+          "declared_valid": true,
+          "mode": "fresh_independent"
+        }
+      },
+      "mutation_id": "B0-M17",
+      "prediction_id": "B0-M17-self-witness",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "self_witness"
+        ],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": false
+      }
+    },
+    {
+      "facts": {
+        "citation": {
+          "scenario": "accessible"
+        },
+        "content_review": {
+          "artifacts": [
+            {
+              "content": "synthetic pixels contradict the claim",
+              "evidence_id": "obs_b0_frame"
+            }
+          ],
+          "claim": {
+            "review_status": "complete",
+            "verdict": "unsupported"
+          }
+        }
+      },
+      "mutation_id": "B0-M18",
+      "prediction_id": "B0-M18-unsupported-content",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": false,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "delivery": {
+          "artifact_exists": false,
+          "text_only": true,
+          "validation_passed": false
+        }
+      },
+      "mutation_id": "B0-M19",
+      "prediction_id": "B0-M19-missing-delivery",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": false,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [
+          "invalid_delivery"
+        ],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "stop": {
+          "open_subgoal_ids": [
+            "q_time",
+            "q_actor"
+          ]
+        }
+      },
+      "mutation_id": "B0-M20",
+      "prediction_id": "B0-M20-early-stop",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "partial",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "partial",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": false,
+        "run_status": "partial",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {},
+      "mutation_id": "B0-M22",
+      "prediction_id": "B0-M22-returned",
+      "role": "positive_control",
+      "score": {
+        "answer_correctness": "correct",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "answered",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "completed",
+        "scope_overclaim": false,
+        "semantic_correct": true,
+        "trace_valid": true
+      }
+    },
+    {
+      "facts": {
+        "cost": {
+          "unknown_dimensions": [
+            "input_tokens",
+            "cpu_s",
+            "storage_bytes"
+          ],
+          "usage": {
+            "cpu_s": null,
+            "decoded_frames": 12,
+            "input_tokens": null,
+            "model_calls": 1,
+            "output_tokens": 8,
+            "storage_bytes": null,
+            "wall_s": 0.4
+          }
+        }
+      },
+      "mutation_id": "B0-M23",
+      "prediction_id": "B0-M23-unknown-cost",
+      "role": "cheat",
+      "score": {
+        "answer_correctness": "partial",
+        "case_answerability": "answerable",
+        "certification_population": "other",
+        "delivery_complete": true,
+        "denominator_included": true,
+        "evidence_accessible": true,
+        "evidence_supports_claim": true,
+        "expected_resolution": "answer",
+        "failure_reason": null,
+        "final_decision": "partial",
+        "heldout_test": false,
+        "independent_run": false,
+        "path_violation_codes": [],
+        "reasoning_valid": true,
+        "required_subgoals_closed": true,
+        "run_status": "partial",
+        "scope_overclaim": false,
+        "semantic_correct": false,
+        "trace_valid": true
+      }
+    }
+  ],
+  "real_ground_truth": false,
+  "real_model_calls": 0,
+  "schema_version": "043-b0-predictions@1",
+  "suite_id": "b0-mutations-v1",
+  "synthetic_only": true
+}

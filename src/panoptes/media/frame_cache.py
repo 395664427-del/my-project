@@ -1,28 +1,57 @@
-"""帧缓存 v0（P1-A）：同一视频的重复抽帧不再重复跑 ffmpeg。
+"""Content-addressed frame and derived-artifact cache (043 T091/T100).
 
-**为什么要它**：当前 `scan`/`dense_frames`/检索抽帧每次都是完整 ffmpeg 子进程；
-同一段视频在追问、复核、多轮勘查里会被反复解码。Claude Code 的 Read/Grep 廉价，
-靠的正是文件系统缓存；视频侧对应物就是**内容指纹 + 参数指纹**的帧缓存。
+One key format covers frames, detection, tracking, OCR, ASR, vectors and semantic
+artifacts.  Every key binds the complete seven-item fingerprint plus the artifact
+kind and all acquisition parameters.  File identity is the actual SHA-256 of its
+bytes; path/size/mtime remain diagnostic metadata only.
 
-**边界（v0）**：
+Reuse is deliberately strict:
 
-- 只缓存**成功且非空**的抽帧结果；失败/空结果不缓存（避免把一次超时固化）；
-- key 含文件指纹（size + mtime_ns + 路径）与全部影响像素的参数；
-- 文件内容变化（重编码/替换）会让旧缓存自然失效；
-- 存储为 JSON（base64 JPEG 原样），可整体清理；默认写在 `var/cache/frames/`；
-- 不缓存模型判读结果（语义调用仍按 CostEntry 记账，不因缓存变成 0）。
+* only ``status=match``, approved, non-withdrawn entries with seven known matching
+  fingerprint items are hits;
+* mismatch, stale, legacy/no-fingerprint, unknown generation and guard failures all
+  invoke the producer again;
+* a hit returns the payload without invoking media or model computation;
+* unknown payload values (including unmetered cost dimensions) round-trip as
+  ``None``/``unknown`` and are never coerced to zero.
+
+Version-1 files are preserved for explicit read-only migration via
+:func:`read_legacy`.  Version-2 entries live below ``v2/`` so reacquisition never
+overwrites the old bytes.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
 import tempfile
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-CACHE_VERSION = "frame-cache@1"
+from panoptes.agent.loop import fingerprint as fp
+
+CACHE_VERSION = "frame-cache@2"
+CACHE_LAYOUT = "v2"
+ARTIFACT_FAMILIES: tuple[str, ...] = (
+    "frames", "detection", "tracking", "ocr", "asr", "vector", "semantic",
+)
+_FAMILY_ALIASES = {
+    "frames.extract": "frames",
+    "roi_focus": "frames",
+    "frame": "frames",
+    "detect": "detection",
+    "track": "tracking",
+    "embed": "vector",
+    "embedding": "vector",
+    "semantic_judgement": "semantic",
+}
+_KEY_CONTEXTS: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_MAX_KEY_CONTEXTS = 4096
 
 
 def enabled() -> bool:
@@ -37,78 +66,413 @@ def cache_root() -> Path:
     return Path(var_dir) / "cache" / "frames"
 
 
+def artifact_family(kind: str) -> str:
+    text = str(kind or "").strip()
+    return _FAMILY_ALIASES.get(text, text)
+
+
 def file_fingerprint(path: str | Path) -> dict[str, Any]:
-    """内容指纹：路径 + 大小 + mtime_ns。替换/重编码会改变它。"""
+    """Return path diagnostics and a real streaming SHA-256 of the file bytes."""
     p = Path(path)
+    size: int | None = None
+    mtime_ns: int | None = None
+    digest = hashlib.sha256()
+    hash_status = "unknown"
     try:
         st = p.stat()
-        return {"path": str(p.resolve()), "size": int(st.st_size),
-                "mtime_ns": int(st.st_mtime_ns)}
+        size = int(st.st_size)
+        mtime_ns = int(st.st_mtime_ns)
+        with p.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        hash_status = "sha256"
     except OSError:
-        return {"path": str(p), "size": -1, "mtime_ns": -1}
-
-
-def make_key(video: str | Path, *, kind: str, params: dict[str, Any]) -> str:
-    payload = {
-        "v": CACHE_VERSION,
-        "kind": kind,
-        "file": file_fingerprint(video),
-        "params": {k: params[k] for k in sorted(params)},
+        # Do not convert an unreadable/missing file into hash zero or an empty-file
+        # hash.  A supplied logical content id can still be used by make_key().
+        digest = None
+    content = digest.hexdigest() if digest is not None else ""
+    try:
+        resolved = str(p.resolve())
+    except OSError:
+        resolved = str(p)
+    return {
+        "path": resolved,
+        "size": size,
+        "mtime_ns": mtime_ns,
+        "content_hash": content,
+        "content_sha256": content,
+        "hash_status": hash_status,
     }
-    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _json_params(params: Mapping[str, Any] | None) -> dict[str, Any]:
+    raw = json.dumps(
+        dict(params or {}), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False, default=str,
+    )
+    return json.loads(raw)
+
+
+def _local_generation(video_hash: str, kind: str, params: Mapping[str, Any]) -> str:
+    """Stable stage-key generation for standalone artifacts without an index provider."""
+    stage_payload = {
+        "content_hash": video_hash or "unknown",
+        "kind": kind,
+        "params": _json_params(params),
+        "tool_version": CACHE_VERSION,
+    }
+    raw = json.dumps(stage_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    stage_key = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+    return fp.stable_stage_generation({
+        kind: {"status": "ready", "key": stage_key, "version": CACHE_VERSION},
+    })
+
+
+def _default_fingerprint(
+    video: str | Path,
+    *,
+    kind: str,
+    params: Mapping[str, Any],
+    generation_provider: Any,
+    stage_keys: Any,
+    file_info: Mapping[str, Any],
+) -> dict[str, Any]:
+    family = artifact_family(kind)
+    has_index = bool(params.get("has_index", False))
+    if generation_provider is not None or stage_keys is not None or has_index:
+        generation = fp.resolve_index_generation(
+            has_index=has_index,
+            generation_provider=generation_provider,
+            stage_keys=stage_keys,
+        )
+    else:
+        generation = _local_generation(file_info["content_hash"], kind, params)
+    frame_only = family == "frames"
+    return fp.canonical({
+        "source_id": str(params.get("source_id") or file_info["path"]),
+        "content_hash": file_info["content_hash"] or "unknown",
+        "timebase_version": params.get("timebase_version") or "unverified@1",
+        "index_version": generation,
+        "criteria_version": params.get("criteria_version") or (
+            "pixel-params@1" if frame_only else "unknown"
+        ),
+        "model_profile_id": params.get("model_profile_id") or (
+            "not-applicable@1" if frame_only else "unknown"
+        ),
+        "tool_versions": params.get("tool_versions") or {kind: CACHE_VERSION},
+        "prompt_version": params.get("prompt_version") or (
+            "not-applicable@1" if frame_only else "unknown"
+        ),
+    })
+
+
+def _key_payload(kind: str, params: Mapping[str, Any], fingerprint: Any) -> dict[str, Any]:
+    return {
+        "v": CACHE_VERSION,
+        "kind": str(kind),
+        "family": artifact_family(kind),
+        "params": _json_params(params),
+        "fingerprint": fp.canonical(fingerprint),
+    }
+
+
+def _digest_payload(payload: Mapping[str, Any]) -> str:
+    raw = json.dumps(
+        payload, sort_keys=True, ensure_ascii=False,
+        separators=(",", ":"), allow_nan=False, default=str,
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
+def _remember_key(key: str, context: Mapping[str, Any]) -> None:
+    _KEY_CONTEXTS[key] = copy.deepcopy(dict(context))
+    _KEY_CONTEXTS.move_to_end(key)
+    while len(_KEY_CONTEXTS) > _MAX_KEY_CONTEXTS:
+        _KEY_CONTEXTS.popitem(last=False)
+
+
+def make_key(
+    video: str | Path,
+    *,
+    kind: str,
+    params: dict[str, Any],
+    fingerprint: Mapping[str, Any] | Any | None = None,
+    generation_provider: Any = None,
+    stage_keys: Any = None,
+) -> str:
+    """Build a seven-fingerprint artifact key.
+
+    Existing frame callers may omit ``fingerprint``: their generation is then derived
+    from the stable local extraction stage key.  Detection/tracking/OCR/ASR/vector/
+    semantic callers should supply their actual model/criteria/prompt fingerprint;
+    otherwise those dimensions remain unknown and strict reuse stays closed.
+    """
+    if not str(kind or "").strip():
+        raise ValueError("kind is required")
+    normalized_params = _json_params(params)
+    file_info = file_fingerprint(video)
+    current = (
+        _default_fingerprint(
+            video, kind=kind, params=normalized_params,
+            generation_provider=generation_provider, stage_keys=stage_keys,
+            file_info=file_info,
+        )
+        if fingerprint is None else fp.canonical(fingerprint)
+    )
+    actual_hash = str(file_info["content_hash"] or "")
+    if actual_hash:
+        # The bytes are authoritative.  A stale supplied content id cannot pin new
+        # pixels to an old cache key; compare() still reports the caller's mismatch.
+        current["content_hash"] = actual_hash
+    elif not current.get("content_hash"):
+        current["content_hash"] = "unknown"
+    if not current.get("source_id"):
+        current["source_id"] = str(video)
+    key = _digest_payload(_key_payload(kind, normalized_params, current))
+    _remember_key(key, {
+        "video": str(video),
+        "kind": str(kind),
+        "params": normalized_params,
+        "fingerprint": current,
+    })
+    return key
+
+
 def _path_for(key: str) -> Path:
+    return cache_root() / CACHE_LAYOUT / key[:2] / f"{key}.json"
+
+
+def _legacy_path_for(key: str) -> Path:
     return cache_root() / key[:2] / f"{key}.json"
 
 
-def load(key: str) -> dict[str, Any] | None:
-    if not enabled():
-        return None
-    path = _path_for(key)
+def _read(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    return data if isinstance(data, dict) else None
+
+
+def read_legacy(key: str) -> dict[str, Any] | None:
+    """Read a pre-v2 entry for migration only; this API can never produce a hit."""
+    return _read(_legacy_path_for(key))
+
+
+@dataclass(frozen=True)
+class CacheLookup:
+    status: str
+    reason_code: str
+    payload: dict[str, Any] | None = None
+    changed_items: tuple[str, ...] = ()
+
+    @property
+    def reusable(self) -> bool:
+        return self.status == "match"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "reason_code": self.reason_code,
+            "payload": copy.deepcopy(self.payload),
+            "changed_items": list(self.changed_items),
+            "reusable": self.reusable,
+        }
+
+
+def _guard(data: Mapping[str, Any]) -> tuple[str, str | None, bool, Any]:
+    payload = data.get("payload")
+    payload_mapping = payload if isinstance(payload, Mapping) else {}
+    provenance = data.get("provenance") if isinstance(data.get("provenance"), Mapping) else {}
+    payload_provenance = (
+        payload_mapping.get("provenance")
+        if isinstance(payload_mapping.get("provenance"), Mapping) else {}
+    )
+    withdrawn = (
+        bool(data.get("withdrawn")) or bool(provenance.get("withdrawn"))
+        or bool(payload_mapping.get("withdrawn")) or bool(payload_provenance.get("withdrawn"))
+    )
+    approval = data.get("approval_status")
+    if approval is None:
+        approval = provenance.get("approval_status")
+    if approval is None:
+        approval = payload_mapping.get("approval_status", payload_provenance.get("approval_status"))
+    status = data.get("status", payload_mapping.get("status"))
+    return str(status or ""), approval, withdrawn, payload
+
+
+def _key_integrity_ok(key: str, data: Mapping[str, Any], stored_fp: Mapping[str, Any]) -> bool:
+    kind = data.get("kind")
+    params = data.get("params")
+    if not kind or not isinstance(params, Mapping):
+        # Manually imported v2 entries can lack key provenance; full comparison still
+        # applies, but no hash consistency claim is invented for them.
+        return True
+    expected = _digest_payload(_key_payload(str(kind), params, stored_fp))
+    return expected == key
+
+
+def lookup(key: str, *, fingerprint: Any) -> CacheLookup:
+    """Evaluate reuse guards without invoking the producer."""
+    if not enabled():
+        return CacheLookup("miss", "cache_disabled")
+    data = _read(_path_for(key))
+    if data is None:
+        if _legacy_path_for(key).is_file():
+            return CacheLookup("stale", "legacy_cache_read_only")
+        return CacheLookup("miss", "cache_miss")
     if str(data.get("v") or "") != CACHE_VERSION:
+        return CacheLookup("stale", "legacy_cache_read_only")
+    status, approval, withdrawn, payload = _guard(data)
+    if withdrawn:
+        return CacheLookup("stale", "cache_withdrawn")
+    stored = data.get("fingerprint")
+    if not isinstance(stored, Mapping) or not stored:
+        return CacheLookup("stale", "fingerprint_missing")
+    if status != "match":
+        return CacheLookup("stale", "evidence_unit_stale")
+    if approval != "approved":
+        return CacheLookup("stale", "memory_not_approved")
+    comparison = fp.compare(dict(stored), dict(fp.canonical(fingerprint)))
+    if not comparison["reusable"]:
+        changed = tuple(dict.fromkeys([
+            *comparison.get("changed_items", []),
+            *comparison.get("unknown_items", []),
+        ]))
+        return CacheLookup(
+            str(comparison.get("status") or "stale"),
+            str(comparison.get("reason_code") or "fingerprint_changed"),
+            changed_items=changed,
+        )
+    if not _key_integrity_ok(key, data, stored):
+        return CacheLookup("stale", "cache_key_mismatch")
+    if not isinstance(payload, dict):
+        return CacheLookup("stale", "cache_payload_invalid")
+    return CacheLookup("match", "fingerprint_match", payload)
+
+
+def load(key: str, *, fingerprint: Any = None, strict: bool = False) -> dict[str, Any] | None:
+    """Load a payload; supplying a fingerprint activates every reuse guard.
+
+    The two-argument legacy frame API remains available for byte compatibility.  New
+    derived-artifact callers should always pass ``fingerprint`` or ``strict=True``.
+    """
+    if fingerprint is not None or strict:
+        decision = lookup(key, fingerprint=fingerprint)
+        return copy.deepcopy(decision.payload) if decision.reusable else None
+    if not enabled():
         return None
+    data = _read(_path_for(key))
+    if data is None or str(data.get("v") or "") != CACHE_VERSION:
+        return None
+    if isinstance(data.get("fingerprint"), Mapping):
+        # Legacy frame call sites do not pass the current fingerprint because it is
+        # already bound into ``key``.  They must still honor status/approval/withdrawal
+        # and the stored seven-item integrity checks rather than bypassing lookup().
+        decision = lookup(key, fingerprint=data["fingerprint"])
+        return copy.deepcopy(decision.payload) if decision.reusable else None
+    # Low-level pre-fingerprint v2 records are readable only through this backwards-
+    # compatibility projection.  cached()/strict loads never treat them as hits.
     payload = data.get("payload")
     return payload if isinstance(payload, dict) else None
 
 
-def store(key: str, payload: dict[str, Any]) -> None:
+def store(
+    key: str,
+    payload: dict[str, Any],
+    *,
+    fingerprint: Any = None,
+    kind: str | None = None,
+    params: Mapping[str, Any] | None = None,
+    status: str = "match",
+    approval_status: str | None = "approved",
+    withdrawn: bool = False,
+    provenance: Mapping[str, Any] | None = None,
+) -> None:
+    """Atomically store an artifact and, when available, its full cache provenance."""
     if not enabled():
         return
+    context = _KEY_CONTEXTS.get(key, {})
+    selected_fp = fingerprint if fingerprint is not None else context.get("fingerprint")
+    data: dict[str, Any] = {"v": CACHE_VERSION, "key": key, "payload": payload}
+    selected_kind = kind if kind is not None else context.get("kind")
+    selected_params = params if params is not None else context.get("params")
+    if selected_kind is not None:
+        data["kind"] = str(selected_kind)
+    if selected_params is not None:
+        data["params"] = _json_params(selected_params)
+    if selected_fp is not None:
+        data["fingerprint"] = fp.canonical(selected_fp)
+        data["status"] = str(status)
+        data["approval_status"] = approval_status
+        data["withdrawn"] = bool(withdrawn)
+        data["provenance"] = dict(provenance or {})
     path = _path_for(key)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"v": CACHE_VERSION, "key": key, "payload": payload}
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, allow_nan=False, default=str)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
 
 
-def cached(key: str, producer: Callable[[], dict[str, Any] | None]) -> tuple[dict[str, Any] | None, bool]:
-    """先查缓存，未命中再调用 producer；返回 `(payload, hit)`。"""
+def cached(
+    key: str,
+    producer: Callable[[], dict[str, Any] | None],
+    *,
+    fingerprint: Any = None,
+    video: str | Path | None = None,
+    kind: str | None = None,
+    params: Mapping[str, Any] | None = None,
+    generation_provider: Any = None,
+    stage_keys: Any = None,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Return ``(payload, hit)`` and skip the producer only on a strict match.
+
+    Without a current fingerprint the function fails closed: it calls the producer
+    and does not create a reusable entry.  ``video``/``kind``/``params`` may be given
+    to derive ``key`` in one call; existing callers can instead pass ``make_key()``'s
+    result and just the current fingerprint.
+    """
+    if fingerprint is None:
+        return producer(), False
+    if video is not None or kind is not None:
+        key = make_key(
+            video if video is not None else key,
+            kind=kind or "artifact",
+            params=dict(params or {}),
+            fingerprint=fingerprint,
+            generation_provider=generation_provider,
+            stage_keys=stage_keys,
+        )
     if enabled():
-        hit = load(key)
-        if hit is not None:
-            return hit, True
+        decision = lookup(key, fingerprint=fingerprint)
+        if decision.reusable:
+            assert decision.payload is not None
+            return copy.deepcopy(decision.payload), True
     payload = producer()
-    if payload is not None and enabled():
-        store(key, payload)
+    if payload is not None and enabled() and not fp.unknown_items(fingerprint):
+        store(
+            key,
+            payload,
+            fingerprint=fingerprint,
+            kind=kind,
+            params=params,
+            status="match",
+            approval_status="approved",
+            withdrawn=False,
+        )
     return payload, False
 
 
 def clear() -> int:
-    """清空缓存，返回删除的文件数（测试/运维用）。"""
+    """Explicitly clear cache files (operator/test action, not implicit migration)."""
+    _KEY_CONTEXTS.clear()
     root = cache_root()
     if not root.is_dir():
         return 0
@@ -135,14 +499,19 @@ def stats() -> dict[str, Any]:
 
 
 __all__ = [
+    "ARTIFACT_FAMILIES",
     "CACHE_VERSION",
+    "CacheLookup",
+    "artifact_family",
     "cache_root",
     "cached",
     "clear",
     "enabled",
     "file_fingerprint",
     "load",
+    "lookup",
     "make_key",
+    "read_legacy",
     "stats",
     "store",
 ]

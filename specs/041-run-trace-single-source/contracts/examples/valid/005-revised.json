@@ -1,0 +1,32 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_demo_001",
+  "event_id": "evt_demo_revised_001",
+  "seq": 5,
+  "event_type": "revised",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_demo_001",
+  "turn_id": "turn_demo_001",
+  "invocation_id": null,
+  "parent_invocation_id": null,
+  "working_set_revision": 8,
+  "idempotency_key": "demo.plan.revised.2",
+  "request_hash": "sha256:b543d176988cbd8d4b501aeea22e2f7e3dc6bb1e79a46247675d3335634ce5e1",
+  "occurred_at": "2026-11-16T02:00:04Z",
+  "recorded_at": "2026-11-16T02:00:04Z",
+  "caused_by_event_id": "evt_demo_observed_001",
+  "producer": {"component": "verification-service", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "subject": {"kind": "plan", "id": "plan_demo_001"},
+    "from_revision": 1,
+    "to_revision": 2,
+    "supersedes_event_ids": ["evt_demo_planned_001"],
+    "reason": {"code": "new_visual_evidence", "text": {"zh": "新视觉证据支持修订下一观察计划。", "en": "New visual evidence supports revising the next observation plan."}, "evidence_refs": [{"kind": "observation", "id": "obs_demo_001"}]},
+    "evidence_refs": [{"kind": "observation", "id": "obs_demo_001"}],
+    "changes": {"next_window": {"from": {"start_s": 20.0, "end_s": 22.0}, "to": {"start_s": 21.0, "end_s": 23.0}}, "reason": {"zh": "根据新证据调整下一窗口。", "en": "Adjust the next window using the new evidence."}},
+    "as_of": "2026-11-16T02:00:04Z",
+    "state_effect": "new_revision_only"
+  }
+}

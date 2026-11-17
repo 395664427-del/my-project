@@ -22,6 +22,33 @@ from pathlib import Path
 from typing import Any
 
 from ..agent import memory_provenance as provenance
+from ..evidence import memory as evidence_memory
+
+_RECORD_TABLES: dict[str, tuple[str, str]] = {
+    "event": ("investigation_events", "event_id"),
+    "entity": ("investigation_entities", "entity_id"),
+    "timeline": ("memory_summaries", "summary_id"),
+    "negative": ("negative_findings", "finding_id"),
+    "observation": ("observations", "observation_id"),
+    "evidence_unit": ("evidence_units", "unit_id"),
+}
+
+
+def record_exists(db: Any, *, tenant_id: str, user_id: str, kind: str, record_id: str) -> bool:
+    """Check the original row, including already-withdrawn records, for idempotent HTTP."""
+    canonical = None
+    try:
+        canonical = evidence_memory.canonical_record_kind(kind)
+    except Exception as exc:
+        raise ValueError("unsupported_kind") from exc
+    if canonical not in _RECORD_TABLES:
+        raise ValueError("unsupported_kind")
+    table, column = _RECORD_TABLES[canonical]
+    row = db.one(
+        f"SELECT 1 AS present FROM {table} WHERE {column} = ? AND tenant_id = ? AND user_id = ? LIMIT 1",
+        (record_id, tenant_id, user_id),
+    )
+    return row is not None
 
 #: 扫描的任务报告文件（相对 `run_dir`，按顺序；只读文本，不碰二进制）。
 REPORT_FILES: tuple[str, ...] = (
@@ -152,4 +179,4 @@ def withdraw_and_propagate(db: Any, settings: Any, *, tenant_id: str, user_id: s
 
 
 __all__ = ["MARKER", "MAX_SCAN_BYTES", "REPORT_FILES", "mark_task_reports",
-           "scan_task_report", "withdraw_and_propagate"]
+           "record_exists", "scan_task_report", "withdraw_and_propagate"]

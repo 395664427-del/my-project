@@ -900,6 +900,99 @@ def resume_projection(db, *, tenant_id: str, user_id: str, video_id: str,
     )
 
 
+def resume_working_set(
+    db_or_store: Any,
+    *,
+    investigation_id: str,
+    tenant_id: str | None = None,
+    user_id: str | None = None,
+    current_fingerprints: Mapping[str, Any] | Any = None,
+    session_slots: Any = None,
+    withdrawn_refs: Iterable[Any] = (),
+    as_of: Any = None,
+    migration: Any = None,
+    task_contract: Any = None,
+    trace_cursor: Any = None,
+    investigation_state: InvestigationState | Mapping[str, Any] | None = None,
+    react_coverage: Any = None,
+    legacy_run_events: Iterable[Mapping[str, Any]] = (),
+    legacy_claims: Iterable[Mapping[str, Any]] = (),
+    legacy_deliveries: Iterable[Mapping[str, Any]] = (),
+    negative_memories: Iterable[Any] = (),
+    claims: Iterable[Mapping[str, Any]] = (),
+    negative_memory_review: Iterable[Mapping[str, Any]] = (),
+    coverage_sources: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+) -> Any:
+    """Restore/revalidate a complete WorkingSet through T013 + T021 (043 T093).
+
+    ``db_or_store`` may be an owner-scoped ``InvestigationSessionStore`` or a
+    ``Database`` plus ``tenant_id``/``user_id``.  A native current snapshot is
+    authoritative and is never migrated again.  Only a revision-0 legacy Session
+    uses T021, and then only when no already projected ``migration`` was supplied.
+    The function is read-only: it appends no Trace event, WorkingSet revision or
+    cost entry.  Legacy slots are returned only as a detached read projection.
+    """
+
+    from ..session import migrate as session_migrate
+    from ..session.store import InvestigationSessionStore, WorkingSetNotFound
+
+    if isinstance(db_or_store, InvestigationSessionStore):
+        store = db_or_store
+    else:
+        store = InvestigationSessionStore(
+            db_or_store,
+            tenant_id=str(tenant_id or ""),
+            user_id=str(user_id or ""),
+        )
+    snapshot = store.current_working_set(str(investigation_id))
+    if snapshot is None and migration is not None:
+        if migration.working_set.investigation_id != str(investigation_id):
+            raise WorkingSetNotFound()
+        snapshot = migration.working_set
+    if snapshot is None:
+        if task_contract is None:
+            raise WorkingSetNotFound()
+        state = investigation_state
+        if state is None:
+            state = investigation_store.load(
+                store.db,
+                str(investigation_id),
+                tenant_id=store.tenant_id,
+                user_id=store.user_id,
+            )
+        migration = session_migrate.migrate_legacy_working_set(
+            task_contract=task_contract,
+            investigation_state=state,
+            react_coverage=react_coverage,
+            session_slots=session_slots,
+            trace_cursor=trace_cursor,
+            legacy_run_events=legacy_run_events,
+            legacy_claims=legacy_claims,
+            legacy_deliveries=legacy_deliveries,
+            negative_memories=negative_memories,
+            current_fingerprints=current_fingerprints,
+            withdrawn_refs=withdrawn_refs,
+            as_of=as_of,
+        )
+        snapshot = migration.working_set
+    return session_migrate.inherit_working_set(
+        snapshot,
+        current_fingerprints=current_fingerprints,
+        session_slots=session_slots,
+        withdrawn_refs=withdrawn_refs,
+        as_of=as_of,
+        migration=migration,
+        claims=claims,
+        negative_memory_review=negative_memory_review,
+        coverage_sources=coverage_sources,
+    )
+
+
+# Restoration and inheritance are the same read-only operation; the alias makes
+# call sites that only recover a paused Session explicit without adding a writer.
+restore_working_set = resume_working_set
+
+
 __all__ = [
     "BUDGET_AXES",
     "BUDGET_AXIS_LABELS",
@@ -913,4 +1006,6 @@ __all__ = [
     "project_budget",
     "project_inherited",
     "resume_projection",
+    "resume_working_set",
+    "restore_working_set",
 ]

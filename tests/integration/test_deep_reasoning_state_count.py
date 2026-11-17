@@ -59,7 +59,7 @@ def _run(tmp_path: Path, question: str, *, interpreter=None) -> object:
         index=StubIndex(), vision=StubVision(),
         interpreter=interpreter or StubInterpreter(),
         budget=ReasoningBudget(rounds=2, max_frames=30, max_vision_calls=4),
-        lang="zh").run()
+        lang="zh", offline_replay=True).run()
     outcome._db = db  # type: ignore[attr-defined]
     return outcome
 
@@ -123,7 +123,8 @@ def test_controller_wires_deterministic_tracks_dwell_roi_and_state_series(tmp_pa
         db=db, tenant_id="t1", user_id="u1", video=video, question=question,
         plan=build_question_plan(question), run_id="run_det",
         index=StubIndex(), vision=StubVision(), interpreter=StubInterpreter(count_value=99),
-        budget=ReasoningBudget(rounds=1, max_frames=6, max_vision_calls=1), lang="zh").run()
+        budget=ReasoningBudget(rounds=1, max_frames=6, max_vision_calls=1), lang="zh",
+        offline_replay=True).run()
     assert outcome.answer["count"]["method"] == "track_dedup_v1"
     assert outcome.answer["count"]["confirmed"] == 2
     cap_ids = {obs.method.capability_id for obs in outcome.observations}

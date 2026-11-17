@@ -89,6 +89,33 @@ POST /api/v1/tasks
 因此：**不能说“视频分析已由 agent 全链路调度”**；可以说“对话与 P2 裁决由 agent 执行，
 其余阶段是确定性管线，且决策/运行记录可审计”。
 
+### 4.1 043 统一 InvestigationSession（离线机制状态）
+
+当前工作树已实现统一调查会话的离线机制：`TaskContract → QuestionGraph → 同一 ReAct →
+ToolInvocation → typed Observation/Measurement → Claim → Verification → Delivery`。
+五类请求共享一个 Session ID、WorkingSet、EvidenceGraph、工具目录和 041 append-only Trace；
+停止、重开、取消、恢复、迟到隔离、预算与交付都由该会话裁决。旧 `InvestigationLoop`、
+`ReasoningController`、静态 dispatch/Recipe 路由默认 fail-closed，仅保留显式离线回放或
+唯一 Session 委托。
+
+`agent/session/runtime.py` 是唯一 ReAct 适配器；`session/service.py` 负责 CAS、停止与恢复；
+`platform/investigations_api.py` 提供 Session、工具确认、证据图、覆盖、预算与交付投影。
+复合 P0–P6、统计、监测、superpod 与电影索引通过同一 ToolInvocation 分解回写，不再另建 Planner、
+Run Store 或回答执行面。
+
+**发布边界**：043 的单元/契约/集成/反例通过不等于真实模型质量；T005 同指纹 REAL_RUN 仍阻塞，
+canary/cutover 未批准。独立 GT、真实长视频、多机位、ASR、Provider、PostgreSQL live 与真实浏览器
+仍需分别验收。Knowledge Pack 只含声明式知识/SOP/判据/模板/评测引用；新算法必须有真实 Provider、
+沙箱与独立证据，不能用包装或安装元数据冒充新能力。
+
+**2026-11-17 收口补充**：`core.handle_turn` 的视频路径已统一到同一 `InvestigationSession`；
+默认聊天与后台作业使用同一确定性 Session ID，终态回写覆盖成功/失败/取消。`loop.dispatch`
+只输出预算/交付投影，`tools/ops/shape` 为空是刻意契约，不再是工具计划；场景探测只返回
+`capability_gap` + 工具上下文，固定 `generic scan` 执行回退已删除。新增
+`eval/investigation/cost_report.py` 只做录制尝试的成本/复用/记忆/直接 VLM/预算投影，未知维度
+保持 `null`。电影 BUILD 零裁片与 `eval/gt_compare.py` 空根目录误报已修复并回归。以上均为
+离线/机制证据，不替代 T005、T064、T158–T165 的真实素材、独立 GT、生产 canary 与发布裁决。
+
 ## 5. 多租户与安全边界
 
 - 认证主体 = 用户令牌、Cookie 或 API Key；三者共享同一套隔离/配额/审计语义。

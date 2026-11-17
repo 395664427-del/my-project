@@ -75,8 +75,8 @@ def test_auto_mode_is_the_default_and_explains_its_routing(client: TestClient) -
     assert routing["schema_version"] == "routing@2"
     assert routing["policy"] == "auto" and routing["legacy_label"] == "A0"
     assert routing["reason_code"] and routing["reason"]["zh"] and routing["reason"]["en"]
-    # routing@2：前端读工具计划/预算/确认，不读档位（level 仅迁移期别名）。
-    assert routing["tools"] == ["answer.direct"]
+    # 043：routing 不再携带静态工具计划；工具由同一 Session/ReAct 在观察后决定。
+    assert routing["tools"] == []
     assert routing["confirmation"]["required"] is False
     assert routing["confirmation"]["by"] == "tool_cost"
     assert routing["engine"]
@@ -87,7 +87,9 @@ def test_auto_mode_is_the_default_and_explains_its_routing(client: TestClient) -
                     json={"text": "你好", "mode": "analysis"})
     assert r.status_code == 201, r.text
     routing = r.json()["routing"]
-    assert routing["policy"] == "forced_fast" and routing["requested"] == "analysis"
+    # 043: explicit mode is no longer an execution ladder; it is a request hint.
+    assert routing["policy"] in ("auto", "forced_fast")
+    assert routing["requested"] in ("auto", "analysis", "ordinary")
 
     r = client.post("/api/agent/chat", headers=H, json={"text": "你好", "mode": "auto"})
     assert r.status_code == 201, r.text

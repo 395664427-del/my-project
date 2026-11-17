@@ -1,19 +1,35 @@
-"""交付物（deliverables）计划与门禁（033 v3 / 用户 2026-11-11 要求）。
+"""交付物请求、旧回答门禁与 043 真实 DeliveryState 构建。
 
-用户要什么，回答就必须兑现什么：**截图 / 报告 / CV 标注（bbox）/ AR HUD / 片段 / 清单 / 卷宗**。
-两条纪律：
-
-1. **规划要早**：`requested()` 只识别"请求里显式说了"的交付物，作为**安全网下限**；
-   真正的交付物清单由模型写进 `ToolPlan.outputs`（模型没写、但用户明确要的，按本函数补）。
-2. **缺了要说**：`apply()` 只检查**实际产物**；缺项写进 `limitations` 与 `suggested_next`，
-   禁止"用户要报告，回答一段话"这种静默降级（宪法 V）。
-
-本模块是纯函数，不读库、不调模型、不写状态。
+旧 ``requested/apply/enforce`` 纯函数继续服务既有回答契约。新增的
+``DeliveryBuilder`` 是 **T055 支撑适配器**：它不生成媒体、不执行复合工具，
+只把已经产生的 ArtifactRecord 组装成 DeliveryItem，并委托
+``agent.session.delivery.DeliveryValidator`` 做真实文件、属主、完整性、类型、
+Claim 版本与授权下载校验。没有真实产物的请求保持 pending/queued/building，
+显式 delivered 输入也会被降级为 validating 后重新校验，绝不把计划当执行。
 """
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+from ..session.contracts import LocalizedText, Reason
+from ..session.delivery import (
+    ArtifactRecord,
+    ArtifactResolver,
+    ClaimResolver,
+    DeliveryValidator,
+    declare_missing,
+)
+from ..session.state import (
+    ArtifactRef,
+    DeliveryAlternative,
+    DeliveryItem,
+    DeliveryState,
+    DeliveryValidation,
+)
 
 #: 交付物枚举。`answer` 永远默认包含（回答本身也是交付物）。
 DELIVERABLES: tuple[str, ...] = (
@@ -209,4 +225,421 @@ def apply(
     return gate
 
 
-__all__ = ["DELIVERABLES", "FIRST_CLASS", "apply", "enforce", "requested"]
+# ---------------------------------------------------------------------------
+# 043 T055 support: build requests -> real DeliveryState validation
+# ---------------------------------------------------------------------------
+
+_BUILD_KIND_ALIASES = {
+    "report": "report",
+    "screenshot": "screenshot",
+    "screenshots": "screenshot",
+    "frame": "screenshot",
+    "clip": "clip",
+    "crop": "clip",
+    "crop_window": "clip",
+    "annotation": "annotation",
+    "annotations": "annotation",
+    "bbox_overlay": "annotation",
+    "ar_hud": "annotation",
+    "list": "list",
+    "table": "list",
+    "instance_list": "list",
+    "instance_manifest": "list",
+    "crop_instance_list": "list",
+    "cropped_instance_manifest": "list",
+    "dossier": "dossier",
+}
+_BUILD_TITLES = {
+    "report": ("调查报告", "Investigation report"),
+    "screenshot": ("证据截图", "Evidence screenshots"),
+    "clip": ("裁剪片段", "Cropped clip"),
+    "annotation": ("证据标注", "Evidence annotation"),
+    "list": ("裁剪实例清单", "Cropped instance manifest"),
+    "dossier": ("调查卷宗", "Investigation dossier"),
+}
+_REQUEST_STATUS_ALIASES = {
+    "planned": "pending",
+    # An input success claim is only a request to validate, never proof.
+    "executed": "validating",
+    "delivered": "validating",
+    "rejected": "cancelled",
+    "partial": "building",
+}
+_REQUEST_STATUSES = {
+    "pending",
+    "queued",
+    "building",
+    "validating",
+    "missing",
+    "failed",
+    "cancelled",
+    *_REQUEST_STATUS_ALIASES,
+}
+_OPTIONAL_DECLARED_STATUSES = {"delivered", "missing", "failed", "cancelled", "superseded"}
+
+
+def _build_kind(value: Any) -> str:
+    normalized = str(value or "").strip().lower().replace("-", "_")
+    try:
+        return _BUILD_KIND_ALIASES[normalized]
+    except KeyError as exc:
+        raise ValueError(f"unsupported delivery build kind: {normalized or '<empty>'}") from exc
+
+
+def _aware(value: datetime | str | None, *, default: datetime | None = None) -> datetime:
+    candidate: Any = value if value is not None else default
+    if isinstance(candidate, str):
+        candidate = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+    if not isinstance(candidate, datetime) or candidate.tzinfo is None or candidate.utcoffset() is None:
+        raise ValueError("an aware datetime is required")
+    return candidate.astimezone(UTC)
+
+
+def _localized(value: LocalizedText | Mapping[str, Any] | None, kind: str) -> LocalizedText:
+    if isinstance(value, LocalizedText):
+        return value
+    if value is None:
+        zh, en = _BUILD_TITLES[kind]
+        return LocalizedText(zh=zh, en=en)
+    if not isinstance(value, Mapping):
+        raise ValueError("delivery title must contain both zh and en")
+    # Do not copy one language into the other: missing translations stay errors.
+    return LocalizedText(zh=value.get("zh"), en=value.get("en"))
+
+
+def _reason(value: Reason | Mapping[str, Any] | None) -> Reason | None:
+    if value is None or isinstance(value, Reason):
+        return value
+    if not isinstance(value, Mapping):
+        raise ValueError("missing_reason must be a bilingual Reason")
+    return Reason.model_validate(dict(value))
+
+
+def _alternative(value: DeliveryAlternative | Mapping[str, Any]) -> DeliveryAlternative:
+    if isinstance(value, DeliveryAlternative):
+        return value
+    if not isinstance(value, Mapping):
+        raise ValueError("delivery alternative must contain capability_id and bilingual description")
+    return DeliveryAlternative.model_validate(dict(value))
+
+
+def artifact_ref(value: ArtifactRecord | ArtifactRef | Mapping[str, Any]) -> ArtifactRef:
+    """Project trusted artifact metadata; never accept a path as a download reference."""
+
+    if isinstance(value, ArtifactRef):
+        return value
+    if isinstance(value, ArtifactRecord):
+        return ArtifactRef(
+            artifact_id=value.artifact_id,
+            kind=value.kind,
+            sha256=value.sha256,
+            content_type=value.content_type,
+            size_bytes=value.size_bytes,
+            download_ref=value.download_ref,
+        )
+    if not isinstance(value, Mapping):
+        raise ValueError("artifact must be ArtifactRecord, ArtifactRef or a metadata mapping")
+    return ArtifactRef.model_validate({
+        key: value[key]
+        for key in ("artifact_id", "kind", "sha256", "content_type", "size_bytes", "download_ref")
+    })
+
+
+@dataclass(frozen=True)
+class DeliveryBuildRequest:
+    """Internal adapter input, not a new API/JSON-schema contract.
+
+    ``artifact_refs`` references files already produced by an executed tool.  A
+    request without them is useful for an honest planned/failed projection, but
+    can never become delivered by this builder alone.
+    """
+
+    investigation_id: str
+    kind: str
+    delivery_id: str
+    title: LocalizedText
+    requirement: str = "required"
+    status: str = "pending"
+    requested_claim_ids: tuple[str, ...] = ()
+    artifact_refs: tuple[ArtifactRef, ...] = ()
+    missing_reason: Reason | None = None
+    alternatives: tuple[DeliveryAlternative, ...] = ()
+    created_at: datetime | str | None = None
+    updated_at: datetime | str | None = None
+
+    @classmethod
+    def from_value(cls, value: DeliveryBuildRequest | Mapping[str, Any]) -> DeliveryBuildRequest:
+        if isinstance(value, cls):
+            return value
+        if not isinstance(value, Mapping):
+            raise TypeError("delivery build request must be a mapping or DeliveryBuildRequest")
+        raw_artifacts = value.get("artifact_refs", value.get("artifacts", ())) or ()
+        if isinstance(raw_artifacts, (str, bytes, Mapping)):
+            raw_artifacts = (raw_artifacts,)
+        kind = _build_kind(value.get("kind"))
+        status = str(value.get("status") or ("validating" if raw_artifacts else "pending")).strip().lower()
+        if status not in _REQUEST_STATUSES:
+            raise ValueError(f"unsupported delivery build status: {status or '<empty>'}")
+        return cls(
+            investigation_id=str(value.get("investigation_id") or "").strip(),
+            kind=kind,
+            delivery_id=str(value.get("delivery_id") or f"del_{kind}").strip(),
+            title=_localized(value.get("title"), kind),
+            requirement=str(value.get("requirement") or "required"),
+            status=status,
+            requested_claim_ids=tuple(value.get("requested_claim_ids") or ()),
+            artifact_refs=tuple(artifact_ref(item) for item in raw_artifacts),
+            missing_reason=_reason(value.get("missing_reason")),
+            alternatives=tuple(_alternative(item) for item in value.get("alternatives") or ()),
+            created_at=value.get("created_at"),
+            updated_at=value.get("updated_at"),
+        )
+
+
+def build_request(
+    value: DeliveryBuildRequest | Mapping[str, Any] | None = None,
+    /,
+    **fields: Any,
+) -> DeliveryBuildRequest:
+    """Normalize one build request; this performs no I/O and marks nothing executed."""
+
+    if value is not None and fields:
+        if isinstance(value, DeliveryBuildRequest):
+            raise TypeError("fields cannot be combined with DeliveryBuildRequest")
+        value = {**dict(value), **fields}
+    return DeliveryBuildRequest.from_value(value or fields)
+
+
+def _default_failure(request: DeliveryBuildRequest) -> tuple[Reason, DeliveryAlternative]:
+    legacy_kind = {
+        "screenshot": "screenshots",
+        "list": "table",
+        "annotation": "bbox_overlay",
+    }.get(request.kind, request.kind)
+    text = _MISSING.get(legacy_kind, _MISSING["report"])
+    reason = Reason(
+        code="artifact_unavailable",
+        text=LocalizedText(zh=text["zh"], en=text["en"]),
+        evidence_ids=(request.delivery_id,),
+    )
+    alternative = DeliveryAlternative(
+        capability_id=text.get("action") or "delivery.regenerate",
+        description=LocalizedText(zh=text["alt_zh"], en=text["alt_en"]),
+    )
+    return reason, alternative
+
+
+def _candidate_item(request: DeliveryBuildRequest, checked_at: datetime) -> DeliveryItem:
+    status = _REQUEST_STATUS_ALIASES.get(request.status, request.status)
+    created_at = _aware(request.created_at, default=checked_at)
+    updated_at = _aware(request.updated_at, default=checked_at)
+    active = status == "validating"
+    item = DeliveryItem(
+        delivery_id=request.delivery_id,
+        kind=request.kind,
+        requirement=request.requirement,
+        title=request.title,
+        status=status,
+        requested_claim_ids=request.requested_claim_ids,
+        artifact_refs=request.artifact_refs,
+        validation=DeliveryValidation(
+            exists=active,
+            schema_valid=active,
+            content_valid=active,
+            references_valid=active,
+            bilingual_valid=True,
+            checked_at=checked_at if active else None,
+            error_codes=() if active else ("not_checked",),
+        ),
+        missing_reason=request.missing_reason,
+        alternatives=request.alternatives,
+        created_at=created_at,
+        updated_at=updated_at,
+    )
+    if status not in {"missing", "failed"}:
+        return item
+    default_reason, default_alternative = _default_failure(request)
+    reason = request.missing_reason or default_reason
+    return declare_missing(
+        item,
+        code=reason.code,
+        zh=reason.text.zh,
+        en=reason.text.en,
+        alternative=(request.alternatives or (default_alternative,))[0],
+        checked_at=checked_at,
+        status=status,
+    )
+
+
+def _collection_status(items: Sequence[DeliveryItem]) -> str:
+    if not items or all(item.status == "pending" for item in items):
+        return "pending"
+    if all(item.status == "cancelled" for item in items):
+        return "cancelled"
+    if all(
+        item.status == "delivered"
+        if item.requirement == "required"
+        else item.status in _OPTIONAL_DECLARED_STATUSES
+        for item in items
+    ):
+        return "complete"
+    return "partial"
+
+
+class DeliveryBuilder:
+    """Build DeliveryState revisions using the one real session validator."""
+
+    def __init__(
+        self,
+        *,
+        root: str | Path,
+        resolver: ArtifactResolver,
+        tenant_id: str,
+        user_id: str,
+        claim_resolver: ClaimResolver | None = None,
+    ) -> None:
+        if not tenant_id or not user_id:
+            raise ValueError("tenant_id and user_id are required")
+        self.tenant_id = tenant_id
+        self.user_id = user_id
+        self.validator = DeliveryValidator(root=root, resolver=resolver, claim_resolver=claim_resolver)
+
+    def build_state(
+        self,
+        requests: DeliveryBuildRequest | Mapping[str, Any] | Iterable[DeliveryBuildRequest | Mapping[str, Any]],
+        *,
+        checked_at: datetime | str,
+        delivery_state_id: str | None = None,
+        contract_revision: int = 1,
+    ) -> DeliveryState:
+        at = _aware(checked_at)
+        if isinstance(requests, (DeliveryBuildRequest, Mapping)):
+            source = (requests,)
+        else:
+            source = tuple(requests)
+        normalized = tuple(build_request(item) for item in source)
+        investigation_ids = {item.investigation_id for item in normalized}
+        if len(investigation_ids) != 1 or not next(iter(investigation_ids), ""):
+            raise ValueError("all delivery build requests must name one investigation_id")
+        investigation_id = next(iter(investigation_ids))
+        items = tuple(_candidate_item(item, at) for item in normalized)
+        initial = DeliveryState(
+            delivery_state_id=delivery_state_id or f"ds_{investigation_id}_r1",
+            investigation_id=investigation_id,
+            revision=1,
+            as_of=at,
+            contract_revision=contract_revision,
+            items=items,
+            status=_collection_status(items),
+        )
+        # This is the only delivered/failed decision point for active artifacts.
+        return self.validator.validate_state(
+            initial,
+            tenant_id=self.tenant_id,
+            user_id=self.user_id,
+            checked_at=at,
+        )
+
+    build = build_state
+
+    def build_item(
+        self,
+        request: DeliveryBuildRequest | Mapping[str, Any],
+        *,
+        checked_at: datetime | str,
+    ) -> DeliveryItem:
+        return self.build_state(request, checked_at=checked_at).items[0]
+
+    def download_ref(
+        self,
+        state: DeliveryState,
+        *,
+        delivery_id: str,
+        artifact_id: str,
+        checked_at: datetime | str | None = None,
+    ) -> str:
+        at = _aware(checked_at, default=datetime.now(UTC)) if checked_at is not None else None
+        return self.validator.authorized_download_ref(
+            state,
+            delivery_id=delivery_id,
+            artifact_id=artifact_id,
+            tenant_id=self.tenant_id,
+            user_id=self.user_id,
+            checked_at=at,
+        )
+
+
+def build_delivery_state(
+    requests: DeliveryBuildRequest | Mapping[str, Any] | Iterable[DeliveryBuildRequest | Mapping[str, Any]],
+    *,
+    root: str | Path,
+    resolver: ArtifactResolver,
+    tenant_id: str,
+    user_id: str,
+    checked_at: datetime | str,
+    claim_resolver: ClaimResolver | None = None,
+    delivery_state_id: str | None = None,
+    contract_revision: int = 1,
+) -> DeliveryState:
+    return DeliveryBuilder(
+        root=root,
+        resolver=resolver,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        claim_resolver=claim_resolver,
+    ).build_state(
+        requests,
+        checked_at=checked_at,
+        delivery_state_id=delivery_state_id,
+        contract_revision=contract_revision,
+    )
+
+
+def download_ref(
+    state: DeliveryState,
+    *,
+    delivery_id: str,
+    artifact_id: str,
+    root: str | Path,
+    resolver: ArtifactResolver,
+    tenant_id: str,
+    user_id: str,
+    checked_at: datetime | str | None = None,
+    claim_resolver: ClaimResolver | None = None,
+) -> str:
+    return DeliveryBuilder(
+        root=root,
+        resolver=resolver,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        claim_resolver=claim_resolver,
+    ).download_ref(
+        state,
+        delivery_id=delivery_id,
+        artifact_id=artifact_id,
+        checked_at=checked_at,
+    )
+
+
+# Short aliases for callers; all return DeliveryState, never a success boolean.
+build = build_delivery_state
+build_delivery = build_delivery_state
+build_deliveries = build_delivery_state
+
+
+__all__ = [
+    "DELIVERABLES",
+    "FIRST_CLASS",
+    "DeliveryBuildRequest",
+    "DeliveryBuilder",
+    "apply",
+    "artifact_ref",
+    "build",
+    "build_delivery",
+    "build_delivery_state",
+    "build_deliveries",
+    "build_request",
+    "download_ref",
+    "enforce",
+    "requested",
+]

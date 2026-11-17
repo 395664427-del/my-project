@@ -862,6 +862,35 @@ STRINGS: dict[str, tuple[str, str]] = {
         "引用无法解析或超出当前账号权限：{reason}。",
         "Citations cannot be resolved or are outside the current account: {reason}.",
     ),
+    # -- 043 音频五态：缺失、无语音与失败不得合并成“无对白” --
+    "audio.state.no_audio_track": (
+        "素材没有音轨；未执行语音转写。",
+        "The media has no audio track; speech transcription was not run.",
+    ),
+    "audio.state.no_speech": (
+        "后端已完整处理请求范围，未检测到语音。",
+        "The backend processed the complete requested range and detected no speech.",
+    ),
+    "audio.state.backend_missing": (
+        "缺少真实本地 ASR 后端或权重；语音未转写，不等于无对白。",
+        "A real local ASR backend or weights are missing; speech was not transcribed, which is not evidence of no dialogue.",
+    ),
+    "audio.state.transcription_failed": (
+        "语音转写失败；不能据此推断没有对白。",
+        "Transcription failed; this cannot be interpreted as no dialogue.",
+    ),
+    "audio.state.speaker_unknown": (
+        "说话人未知；未配置或无有效说话人分离证据时，不按画面人物猜测。",
+        "The speaker is unknown; without valid diarization evidence, no speaker is inferred from visible people.",
+    ),
+    "audio.state.speaker_candidate": (
+        "仅有匿名说话人候选；身份未确认，仍需音视证据复核。",
+        "Only an anonymous speaker candidate is available; identity is unconfirmed and audio/visual review is still required.",
+    ),
+    "audio.search.scope": (
+        "检索只覆盖已接受的完整词级转写；空命中不等于没有相关语音。",
+        "Search covers accepted complete word-timed transcripts only; no hit is not evidence of absent speech.",
+    ),
 }
 
 # 事件处置指引（按类型给默认建议；场景包可按 extend-never-rename 覆盖）
@@ -1185,6 +1214,58 @@ _VERDICT_STRINGS: dict[str, tuple[str, str]] = {
     "verdict.record.version": ("版本", "Version"),
 }
 
+_SESSION_STRINGS: dict[str, tuple[str, str]] = {
+    "session.status.created": ("已创建", "Created"),
+    "session.status.queued": ("排队中", "Queued"),
+    "session.status.running": ("调查中", "Running"),
+    "session.status.preprocessing": ("预处理中", "Preprocessing"),
+    "session.status.awaiting_confirmation": ("等待确认", "Awaiting confirmation"),
+    "session.status.verifying": ("复核中", "Verifying"),
+    "session.status.answered": ("已完整回答", "Answered"),
+    "session.status.partial": ("部分完成", "Partial"),
+    "session.status.failed": ("失败", "Failed"),
+    "session.status.cancelling": ("取消中", "Cancelling"),
+    "session.status.cancelled": ("已取消", "Cancelled"),
+    "session.status.archived": ("已归档", "Archived"),
+    "session.delivery.pending": ("待生成", "Pending"),
+    "session.delivery.queued": ("生成排队中", "Queued"),
+    "session.delivery.building": ("生成中", "Building"),
+    "session.delivery.validating": ("校验中", "Validating"),
+    "session.delivery.delivered": ("已交付", "Delivered"),
+    "session.delivery.missing": ("缺失", "Missing"),
+    "session.delivery.failed": ("生成或校验失败", "Failed"),
+    "session.delivery.cancelled": ("已取消", "Cancelled"),
+    "session.delivery.superseded": ("已被新版本取代", "Superseded"),
+    "session.provider.ready": ("可用", "Ready"),
+    "session.provider.degraded": ("降级可用", "Degraded"),
+    "session.provider.blocked": ("已阻塞", "Blocked"),
+    "session.provider.unavailable": ("不可用", "Unavailable"),
+    "session.provider.evaluation_only": ("仅限沙箱评测", "Evaluation only"),
+    "session.provider.withdrawn": ("已撤回", "Withdrawn"),
+    "session.error.not_found": ("找不到该调查或其证据（不存在、属于其它用户，或当前不可见）。", "The investigation or evidence was not found (missing, owned by another user, or not visible)."),
+    "session.error.question_graph_open": ("仍有必需子问题未闭合，不能完整结案。", "Required subquestions remain open; the investigation cannot be fully answered."),
+    "session.error.delivery_incomplete": ("必需交付物不存在或未通过校验，不能完整结案。", "Required deliveries are missing or failed validation; the investigation cannot be fully answered."),
+    "session.error.budget_exceeded": ("预算已触顶；仅保留已取得的证据和未完成事项，不能完整结案。", "The budget is exhausted. Preserve obtained evidence and unresolved items; do not mark the investigation answered."),
+    "session.error.capability_gap": ("缺少完成该调查所需的真实能力或判据；请查看能力缺口和可执行替代路径。", "A required capability or criterion is unavailable. Review the capability gap and executable alternatives."),
+    "session.error.verification_unsupported": ("内容或推理复核不支持当前结论；相关子问题已重新打开。", "Content or reasoning review does not support the claim; affected subquestions have been reopened."),
+    "session.error.evidence_withdrawn": ("相关证据已撤回，旧结论不得继续使用，需重新调查。", "Evidence has been withdrawn. The previous conclusion cannot be used and requires reinvestigation."),
+    "session.error.no_progress": ("连续动作没有新增证据，必须换窗口、换方法、回退或停止。", "Repeated actions produced no new evidence. Change the window or method, fall back, or stop."),
+    "session.error.cost_approval_required": ("该支出缺少与当前配置匹配的用户或租户批准；价格、币种或余额未知时不得按零放行。", "This spend lacks user or tenant approval bound to the current configuration. Unknown price, currency or balance is never treated as zero."),
+    "session.error.trace_upstream_unavailable": ("041 轨迹写入或读取不可用；禁止创建本地备用轨迹账本。", "The 041 trace writer or reader is unavailable. Do not create a local fallback trace ledger."),
+    "session.error.provider_unavailable": ("所需 Provider 当前不可用；相关覆盖记为失败，不得写成未检出。", "The required provider is unavailable. Record the coverage as failed, not as a negative detection."),
+    "session.error.provider_timeout": ("Provider 调用超时；保留已发生成本和失败覆盖，不得伪装成功。", "The provider call timed out. Preserve incurred costs and failed coverage instead of claiming success."),
+    "session.error.revision_conflict": ("调查状态已被新修订取代，请基于最新 revision 重试。", "The investigation advanced to a newer revision. Retry against the latest revision."),
+    "session.error.superseded": ("当前动作已被新计划或新修订取代，不能继续按旧计划执行。", "This action was superseded by a newer plan or revision and cannot continue under the old plan."),
+    "session.error.late_rejected": ("结果在取消或新修订后到达，仅保留审计与成本对账，不合并进当前状态。", "The result arrived after cancellation or a newer revision. Keep audit and cost reconciliation only; do not merge it into current state."),
+    "session.error.confirmation_required": ("该工具调用需要按工具确认后才能执行。", "This tool invocation requires tool-specific confirmation before execution."),
+    "session.error.source_timing_invalid": ("缺少可核验的源帧 PTS/timebase，不能用标称帧率伪造精确边界。", "Verifiable source-frame PTS/timebase is missing. Nominal FPS cannot be used to fabricate a precise boundary."),
+    "session.error.seek_measurement_required": ("缺少实际 seek 落点及 signed/absolute error，不能声称时间定位已验证。", "The actual seek landing frame and signed/absolute error are missing. Temporal localization is not verified."),
+    "session.error.boundary_review_required": ("缺少前态/过程/后态相邻源帧复核或有效不确定区间，不能标记精确边界。", "Before/process/after source-frame review or a valid uncertainty interval is missing. Do not claim a precise boundary."),
+    "session.error.invalid_action_state_evidence": ("动作、结束或结果缺少对应过程/后态/反证，不能互相补写。", "Process, ending, outcome or counter-evidence is missing. Action and outcome states cannot be inferred from one another."),
+    "session.error.invalid_resolution_confidence": ("分类、内容不可判定与观测不可用混用，或置信度未按证据政策计算。", "Category, content-undeterminable and observation-unavailable are conflated, or confidence was not computed by the evidence policy."),
+}
+
+STRINGS.update(_SESSION_STRINGS)
 STRINGS.update(_STATS_STRINGS)
 STRINGS.update(_ZONE_STRINGS)
 STRINGS.update(_SUPERPOD_STRINGS)

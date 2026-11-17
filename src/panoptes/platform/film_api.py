@@ -43,16 +43,20 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request
+from fastapi.responses import Response
 
 from ..film import build as film_build
 from ..film import params as film_params
+from ..film import narrative as film_narrative
+from ..film import qa as film_qa
 from ..film import probe as film_probe
 from ..film.render import scene_table as film_scene_table
 from ..film.store import FilmStore
 from ..media.probe import video_hash
-from . import repo
+from . import modelconfig, repo
 from .db import now_iso
 
 #: 索引载荷的 schema 标识（前端/原型按它对齐；改了要升版本）。
@@ -168,6 +172,28 @@ def coerce_scene_limit(raw: Any) -> tuple[int, bool, int]:
     return requested, False, requested
 
 
+def _frame_url_for(video_id: str, scene_id: str, frame: str) -> str:
+    """证据帧 URL（平台自己的只读路由；不暴露本地路径）。"""
+    return (f"/api/videos/{video_id}/film-index/frame"
+            f"?scene_id={quote(str(scene_id), safe='')}&frame={quote(str(frame), safe='')}")
+
+
+def _call_model(prompt: str, *, resolved: Any, lang: str,
+                max_tokens: int = 900) -> Any:
+    """把提示词交给模型网关；单独成函数是为了契约测试能 monkeypatch（不真打网关）。"""
+    from ..llm.client import Gateway, LLMClient, RunConfig  # noqa: PLC0415 - 仅调用时加载
+
+    client = LLMClient(
+        Gateway(base_url=resolved.base_url, api_key=resolved.api_key,
+                source=resolved.source),
+        RunConfig(lang=lang, timeout_s=90.0, max_retries=0,
+                  fast_model=resolved.fast_model, strong_model=resolved.strong_model),
+    )
+    return client.call_text(
+        [{"role": "user", "content": prompt}],
+        model=resolved.fast_model, max_tokens=int(max_tokens), timeout=90.0)
+
+
 def _act_rows(store: FilmStore, video_id: str) -> list[dict[str, Any]]:
     """从既有 `temporal_segments` 读幕（FR-010：幕是场景段的父节点）。"""
     try:
@@ -245,6 +271,35 @@ def build_index_payload(
             if by_character[character_id] not in bucket:
                 bucket.append(by_character[character_id])
 
+    # 标注框：appearance.evidence_frames 里存的是该帧原图像素框；同一帧的多个人物
+    # 合并成一个 annotation。frame_url 指向**平台自己的**只读帧路由（不暴露本地路径）。
+    annotations: dict[str, dict[str, dict]] = {}
+    for item in appearances:
+        scene_key = str(item.get("scene_id") or "")
+        for evidence in item.get("evidence_frames") or []:
+            if not isinstance(evidence, dict):
+                continue
+            frame = str(evidence.get("frame") or "")
+            if not frame:
+                continue
+            group = annotations.setdefault(scene_key, {}).setdefault(frame, {
+                "frame": frame,
+                "frame_w": int(evidence.get("frame_w") or 0),
+                "frame_h": int(evidence.get("frame_h") or 0),
+                "boxes": [],
+            })
+            group["boxes"].append({
+                "x": round(float(evidence.get("x") or 0.0), 2),
+                "y": round(float(evidence.get("y") or 0.0), 2),
+                "w": round(float(evidence.get("w") or 0.0), 2),
+                "h": round(float(evidence.get("h") or 0.0), 2),
+                "conf": round(float(evidence.get("confidence") or 0.0), 4),
+                "label": str(evidence.get("label") or "person"),
+            })
+
+    def _frame_url(scene_id: str, frame: str) -> str:
+        return _frame_url_for(video_id, scene_id, frame)
+
     effective = max(0, int(limit))
     shown = scenes[:effective] if effective else []
     scene_items = [{
@@ -261,6 +316,15 @@ def build_index_payload(
         "confidence": s.get("confidence"),
         "evidence_frames": len(s.get("evidence_frames") or []),
         "characters": present.get(str(s.get("scene_id") or ""), []),
+        "annotations": [
+            {
+                "frame_url": _frame_url(str(s.get("scene_id") or ""), group["frame"]),
+                "frame_w": group["frame_w"],
+                "frame_h": group["frame_h"],
+                "boxes": group["boxes"],
+            }
+            for group in annotations.get(str(s.get("scene_id") or ""), {}).values()
+        ],
     } for s in shown]
 
     requested = DEFAULT_SCENES_LIMIT if limit_requested is None else int(limit_requested)
@@ -696,6 +760,248 @@ def mount_film_api(
             limit_clamped=clamped, artifacts=artifacts,
         )
         return lang_response(request, payload, p)
+
+    # ---- 2b. 证据帧（只读、白名单、租户收窄）-------------------------------
+    @app.get("/api/videos/{video_id}/film-index/frame")
+    async def get_film_frame(request: Request, video_id: str):
+        """按 `scene_id + frame` 取该索引登记过的证据帧。
+
+        安全口径（**不信任任何路径参数**）：
+        1. 先按租户+用户取视频（跨用户/不存在同形 404）；
+        2. 白名单来自 `film_appearances.evidence_frames`，只有登记过的 (scene_id, frame)
+           才可能命中——`frame=../../secret.key` 这类值根本不在白名单里；
+        3. 解析后必须仍在 `var/` 下（双保险），且是 `.jpg/.jpeg` 文件。
+        """
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        _video_or_404(p, video_id, lang)
+        scene_id = str(request.query_params.get("scene_id") or "")
+        frame = str(request.query_params.get("frame") or "")
+        if not scene_id or not frame:
+            _raise(
+                "validation_failed", 400, lang,
+                zh="scene_id 与 frame 必填。",
+                en="scene_id and frame are required.",
+                field="frame",
+            )
+        store = _store(p)
+        allowed = {
+            str(evidence.get("frame") or "")
+            for item in store.list_appearances(video_id)
+            if str(item.get("scene_id") or "") == scene_id
+            for evidence in (item.get("evidence_frames") or [])
+            if isinstance(evidence, dict)
+        }
+        allowed.discard("")
+        if frame not in allowed:
+            _raise(
+                "not_found", 404, lang,
+                zh="找不到该证据帧（未登记，或不属于该场景）。",
+                en="Frame not found (not registered, or not part of this scene).",
+                field="frame",
+            )
+        var_root = Path(settings.var_dir).resolve()
+        relative = Path(frame)
+        if relative.is_absolute() or ".." in relative.parts:
+            _raise(
+                "not_found", 404, lang,
+                zh="找不到该证据帧。", en="Frame not found.", field="frame",
+            )
+        resolved = (var_root / relative).resolve()
+        try:
+            resolved.relative_to(var_root)
+        except ValueError:
+            _raise(
+                "not_found", 404, lang,
+                zh="找不到该证据帧。", en="Frame not found.", field="frame",
+            )
+        if not resolved.is_file() or resolved.suffix.lower() not in (".jpg", ".jpeg"):
+            _raise(
+                "not_found", 404, lang,
+                zh="找不到该证据帧。", en="Frame not found.", field="frame",
+            )
+        return Response(
+            content=resolved.read_bytes(), media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+
+    # ---- 2c. 问答（有界上下文 + 可解析引用 + 结构化降级）-------------------
+    @app.post("/api/videos/{video_id}/film-index/ask")
+    async def ask_film_index(request: Request, video_id: str):
+        p = principal_of(request)
+        lang = lang_of(request, p)
+        _video_or_404(p, video_id, lang)
+        try:
+            body = await request.json()
+        except ValueError:
+            _raise(
+                "validation_failed", 400, lang,
+                zh="请求体必须是 JSON。", en="Request body must be JSON.", field="body",
+            )
+        if not isinstance(body, dict):
+            _raise(
+                "validation_failed", 400, lang,
+                zh="请求体必须是 JSON 对象。", en="Request body must be a JSON object.",
+                field="body",
+            )
+        question = str(body.get("question") or "").strip()
+        if not question:
+            _raise(
+                "validation_failed", 400, lang,
+                zh="question 不能为空。", en="question must not be empty.", field="question",
+            )
+        if len(question) > film_qa.MAX_QUESTION_CHARS:
+            _raise(
+                "validation_failed", 400, lang,
+                zh=f"question 超过 {film_qa.MAX_QUESTION_CHARS} 字上限。",
+                en=f"question exceeds the {film_qa.MAX_QUESTION_CHARS}-character limit.",
+                field="question",
+            )
+        raw_limit = body.get("limit", film_qa.DEFAULT_CONTEXT_SCENES)
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            _raise(
+                "validation_failed", 400, lang,
+                zh="limit 必须是整数。", en="limit must be an integer.", field="limit",
+            )
+        limit = max(1, min(limit, film_qa.MAX_CONTEXT_SCENES))
+        mode = str(body.get("mode") or "ask").strip().lower()
+        if mode not in ("ask", "narrate"):
+            _raise(
+                "validation_failed", 400, lang,
+                zh="mode 只支持 ask / narrate。",
+                en="mode must be ask or narrate.", field="mode",
+            )
+
+        store = _store(p)
+        index = store.get_index(video_id)
+        scenes = store.list_scenes(video_id) if index else []
+        if not index or not scenes:
+            payload = film_qa.degraded_payload(
+                "index_missing", lang=lang,
+                error_zh="索引里没有场景，无法回答（先完成 BUILD）。",
+                error_en="The index has no scenes yet (run BUILD first).",
+            )
+            payload.update({"video_id": video_id})
+            return lang_response(request, payload, p)
+
+        characters = store.list_characters(video_id)
+        appearances = store.list_appearances(video_id)
+        records = film_qa.scene_records(scenes, characters, appearances)
+        acts = _act_rows(store, video_id)
+        duration_s = float(scenes[-1].get("t_end") or 0.0)
+        spine: dict | None = None
+        picked: list[dict]
+        if mode == "narrate":
+            spine = film_narrative.build_spine(
+                scenes=scenes, characters=characters, appearances=appearances,
+                acts=acts, relations=store.list_relations(video_id))
+            prompt = film_narrative.build_narrate_prompt(
+                title=str(video_id), duration_s=duration_s, spine=spine,
+                question=question, lang=lang)
+            picked = [scene for act in spine["act_spine"]
+                      for scene in act["representative_scenes"]]
+            context_scenes = len(picked)
+        else:
+            picked = film_qa.select_context(records, acts, question, limit=limit)
+            prompt = film_qa.build_prompt(
+                title=str(video_id), duration_s=duration_s,
+                picked=picked, question=question, lang=lang)
+            context_scenes = len(picked)
+
+        resolved = modelconfig.resolve(
+            db, settings, getattr(app.state, "box", None), user_id=p.user_id,
+            fast_default="", strong_default="", lang=lang)
+        if not (getattr(resolved, "base_url", "")
+                and getattr(resolved, "api_key", "")
+                and getattr(resolved, "fast_model", "")):
+            payload = film_qa.degraded_payload(
+                "model_unavailable", lang=lang,
+                error_zh="模型档案不可用：未配置端点/密钥，或档案已停用。没有生成任何回答。",
+                error_en=("Model profile unavailable: no endpoint/key configured, or the "
+                          "profile is disabled. No answer was generated."),
+            )
+            payload.update({"video_id": video_id, "mode": mode,
+                            "context_scenes": context_scenes})
+            return lang_response(request, payload, p)
+
+        try:
+            result = _call_model(
+                prompt, resolved=resolved, lang=lang,
+                max_tokens=3200 if mode == "narrate" else 900)
+        except Exception as exc:  # noqa: BLE001 - 网关异常要如实降级，不能 500
+            payload = film_qa.degraded_payload(
+                "model_error", lang=lang,
+                error_zh=f"模型调用失败：{type(exc).__name__}。没有生成任何回答。",
+                error_en=f"Model call failed: {type(exc).__name__}. No answer was generated.",
+            )
+            payload.update({"video_id": video_id, "mode": mode,
+                            "context_scenes": context_scenes})
+            return lang_response(request, payload, p)
+
+        if not getattr(result, "ok", False):
+            error = str(getattr(result, "error", "") or "")[:200]
+            code = "model_timeout" if "timeout" in error.lower() else "model_error"
+            payload = film_qa.degraded_payload(
+                code, lang=lang, detail=error,
+                error_zh="模型没有返回可用结果（超时或网关错误）。没有生成任何回答。",
+                error_en=("The model did not return a usable result (timeout or gateway "
+                          "error). No answer was generated."),
+            )
+            payload.update({"video_id": video_id, "mode": mode,
+                            "context_scenes": context_scenes})
+            return lang_response(request, payload, p)
+
+        answer = str(getattr(result, "text", "") or "").strip()
+        if not answer:
+            payload = film_qa.degraded_payload(
+                "empty_answer", lang=lang,
+                error_zh="模型返回空答案。没有生成任何回答。",
+                error_en="The model returned an empty answer. No answer was generated.",
+            )
+            payload.update({"video_id": video_id, "mode": mode,
+                            "context_scenes": context_scenes})
+            return lang_response(request, payload, p)
+
+        citation_pool = records if mode == "narrate" else picked
+        citations = film_qa.parse_citations(answer, citation_pool)
+        act_citations = (film_narrative.parse_act_anchors(answer, acts)
+                         if mode == "narrate" else [])
+        by_id = {str(scene.get("scene_id")): scene for scene in citation_pool}
+        evidence: list[str] = []
+        for citation in citations:
+            frame = str(by_id.get(str(citation["scene_id"]), {}).get("evidence") or "")
+            if frame and len(evidence) < film_qa.MAX_EVIDENCE:
+                evidence.append(
+                    _frame_url_for(video_id, str(citation["scene_id"]), frame))
+        input_tokens = int(getattr(result, "input_tokens", 0) or 0)
+        output_tokens = int(getattr(result, "output_tokens", 0) or 0)
+        cost = store.record_ask_cost(
+            video_id, input_tokens=input_tokens, output_tokens=output_tokens,
+            model=str(getattr(resolved, "fast_model", "") or ""))
+        return lang_response(request, {
+            "ok": True,
+            "video_id": video_id,
+            "answer": answer,
+            "citations": citations,
+            "evidence": evidence,
+            "model": str(getattr(resolved, "fast_model", "") or ""),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "context_scenes": context_scenes,
+            "degraded": "",
+            "mode": mode,
+            "act_citations": act_citations,
+            "spine": ({"counts": spine["counts"],
+                       "location_shifts": spine["location_shifts"]}
+                      if spine is not None else None),
+            "cost": {
+                "ask_calls": int(cost.get("ask_calls") or 0),
+                "ask_input_tokens": int(cost.get("ask_input_tokens") or 0),
+                "ask_output_tokens": int(cost.get("ask_output_tokens") or 0),
+            },
+        }, p)
 
     # ---- 3. 取消 ----------------------------------------------------------
     @app.post("/api/videos/{video_id}/film-index/cancel")

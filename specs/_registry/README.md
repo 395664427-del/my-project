@@ -37,7 +37,7 @@
 | 029 | `extension-contract` | 统一扩展契约与能力目录 | 契约落地、端到端未跑 |
 | 030 | `scenario-playbook` | 场景 Playbook 与动态工作流 | 部分实现 |
 | 031 | `adjudication-contract` | 裁决契约（三态 / 判据 / 分档） | 契约落地、准确率未验证 |
-| 032 | `analyst-agent-core` | 勘查员内核（`InvestigationState` + 五转移） | 45/106 任务 |
+| 032 | `analyst-agent-core` | 勘查员内核（`InvestigationState` + 五转移） | 46/106 任务 |
 | 033 | `agent-capability-system` | 能力系统（DI 判据 + 跨时五对象） | 规格完成（v3） |
 
 ## 2. 作废与空缺
@@ -53,8 +53,9 @@
 | # | 目录 | 主题 | 状态 |
 |---|---|---|---|
 | **040** | `film-narrative-index` | 电影叙事索引：镜头→场景→幕 + 角色簇/泳道 + 关系图 + build-query 双形态 | **规格完成**（45 FR / 15 SC + design） |
-| 041 | （待建）`run-trace-single-source` | 单一追加式 TraceEvent 账本（对应宪法 XII） | 预留，未启动 |
+| 041 | `run-trace-single-source` | 单一追加式 TraceEvent 账本（对应宪法 XII） | **T003–T005 writer/reader 与 V31 已实现；其余适配/迁移任务待做** |
 | **042** | `eval-external-anchor` | 外部锚点评测（TempCompass 冲突视频 + 单帧基线对照） | **规格完成**（spec/design/checklist） |
+| **043** | `unified-investigation-session` | 统一调查会话：单一 ReAct 执行核、证据/覆盖正确性、复用恢复、长视频多源与独立评测 | **规格/计划/任务已编制，未实现** |
 
 > **为什么不再"预留"**：预留是这次冲突的根因。未落目录的编号不进本表，最多在需求池里写成文字标题。
 
@@ -72,6 +73,17 @@
 | 覆盖分区（033 扩） | 六分区：视觉细看 / 已测量 / 仅索引 / 抽样 / 未看 / 取证失败 | 033 | — | 再拆第七类；把抽样并入细看 |
 | 原语数量 | **13**（12 既有 + `trace` 复合） | 032 修订记录（2026-11-09） | — | 说"12"却用 13；新增第 14 个而不登记 |
 | 指纹项 | **七项**：内容哈希 / 时间基准 / 索引 / 判据 / 模型档位 / 工具版本 / 提示词版本 | 033 | — | 六项（漏提示词）或八项 |
+| WorkingSet | 043 会话级可恢复工作状态：TaskContract / QuestionGraph / EntityGraph / HypothesisSet / EvidenceGraph ref / CoverageCube / BudgetLedger / DeliveryState | 043 | 工作状态快照 | 旧 InvestigationState、聊天文本或多个子 run 各自成为权威；第二份平行计数 |
+| TraceRef | 指向 041 唯一追加 Trace 的游标；空引用表示 `trace_upstream_unavailable/legacy_unmigrated` | 041/043 | 轨迹游标 | 在 043 新建事件表；把空引用当作有效新会话游标 |
+| 评测执行协议 | `fresh_independent` / `longitudinal_memory` / `non_independent_regression` | 043 FR-004/005/062 | fresh / longitudinal / regression | longitudinal 混入 fresh 认证；预存案例级索引进 fresh；第四协议值 |
+| HistoryManifest | longitudinal 的真实历史清单：origin run/attempt/task、artifact/hash、七项指纹、answer_like、gold 隔离、审批与撤回 | 043 | 历史清单 | 把系统自产历史当 gold；无 provenance 的“真实历史”；`answer_like=true` 仍标 fresh |
+| B0 mutation 集合 | `b0-mutations-v1` = **24/24**（历史不变）；`b0-mutations-v2` = **32/32**（追加 M25–M32）；后续只增不减且全部符合预期 | 043 SC-001 | B0 信任门 | 用 v2 修改 v1 数量/预期；删除旧 mutation 让门变宽 |
+| SourceFrameLocator | raw PTS/tick/time base、presentation/decode 顺序、源起始偏移、规范化媒体时间、decode/seek、clock_source、estimated 与 boundary_eligible | 043 FR-085 | 源帧定位 | 用未验证 `frame_no/fps` 冒充实测边界；把 raw PTS 强行当规范化秒 |
+| 动作生命周期 | `candidate` / `ongoing` / `completed` / `interrupted` / `undeterminable`；与 Claim 三态、Coverage、QuestionNode 正交 | 043 FR-087 | activity_status | 用 confirmed/suspected/unreviewed 表示动作；由后态/接触/尝试自动完成或成功 |
+| 时间分段结果状态 | `resolved` / `other` / `content_undeterminable` / `observation_unavailable` | 043 FR-088 | resolution_status | other 吸收未知；采样/视觉/Provider 失败冒充内容无法判断；unknown 当低置信 other |
+| Provider 准入门 | `draft` / `disabled` / `evaluation_only` / `active` / `withdrawn`；evaluation_only 仅安全门通过、质量门 pending 的沙箱对照 | 043 FR-089 | Provider 状态 | evaluation_only 冒充生产 active/certified；real Provider 混入同模型简单基线 max |
+| 评测协议代际 | 当前 `043-evaluation-protocol@2` + `thresholds-v2`；v1 仅历史，配置/成本/成绩不混报 | 043 R26/R27 | v2 评测协议 | 名称同为 test_general_30 就宣称同一题集；fresh 使用 no_memory |
+| 重复观察 | 探索性同区间同工具重复拒绝；`purpose=verify/fill_gap` 可有新证据目的地重看并单列成本 | 宪法 M-3、043 M-03a | 复核重看 / 补缺重看 | 以“复核”为名机械重复；一律禁止或一律允许 |
 | 合并态 | `agree` / `conflict` / `insufficient_evidence` | 033 | 一致 / 冲突 / 缺证据 | `denied`（claim 词，不得用于合并） |
 | 证据等级 | 视觉细看（≥0.5 fps）/ 已测量（≥2 fps）/ 抽样 | 033 | — | "看过"这类无等级的词 |
 | 否定措辞 | 视觉未见异常 / 测量未见异常 / 抽样未发现 | 033 | — | 抽样段说"没有" |
@@ -115,8 +127,11 @@
 | 22 | 调查环：7 表 + `observations.thought/action/superseded_by` | 032 |
 | **23** | **已分配未实现**：`live_candidates` / `live_verifications` / **`live_alert_state`** / `live_runtime_metrics` | **017** |
 | **24** | **已实现（2026-11-10）**：`film_shots` / `film_scenes` / `film_characters` / `film_appearances` / `entity_relations` / `film_indexes` + 8 索引 | **040** |
+| **25–29** | 时基/空间、调查作业、会话接续、记忆撤回、问题级 EvidenceUnit | **032/033（已实现）** |
+| **30** | InvestigationSession 工作状态、问题/假设/证据图与交付状态（只增、可逆；Trace 仍归 041） | **043（规划，未实现）** |
+| **31** | TraceEvent envelope 加法扩列、`agent_trace_heads` 原子游标与 runtime 唯一索引；旧行保持 NULL/只读 | **041（T003 已实现）** |
 
-- 下一个可用号：**V25**。
+- 下一个可用号：**V32**。
 - 042 明确**不建表、不迁移**（`run_once(db=None)`），不占号段。
 - **2026-11-10 起，版本号之间不再有隐性顺序依赖**：迁移守卫从 `_version(db) < N`
   （`MAX(version)` 水位线）改为 `_needs(db, N)`（该 version 行是否存在）。
@@ -129,6 +144,11 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-16 | **041 T003–T005 基础实现**：登记并实现 V31 `agent_run_events` 12 个加法列、`agent_trace_heads` 与 runtime partial unique indexes；旧 `reasoning.run_event@1` 行和接口保持原行为。新增唯一 `append_trace_event` writer（schema/语义/递归安全、canonical request 幂等、head 同事务、因果/状态机、任意长度 parent 环与断链拒绝）及 tenant+user reader、`after_seq`、TraceRef 和只读投影；跨属主/不存在同形 `trace_not_found`。未改 RunRecord/RunLog/agent_api，后续 T006+ 与 043 联测仍未完成。T001–T005 已由 lead 复核并勾选：组合回归 116 passed，离线门 8/8 合法、7/7 非法，lint/diff 检查通过。 |
+| 2026-11-16 | **043 通用时间分段充分性修订**：登记 SourceFrameLocator、动作五态、时间分段四态、Provider evaluation_only、B0 v2=32/32 与评测协议 v2；新增 T166–T169，FR/SC 调整为 91/27。原 80 例尚未采集，v2 收紧多段/五类反例配额、54 例双标和七注册基线；fresh/longitudinal 有效臂分离，source_group_id 同时用于 split/bootstrap，v1/v2 不混报。仅 SDD/离线契约，生产 T009+ 未启动。 |
+| 2026-11-16 | **041 最小 SDD 建立**：`run-trace-single-source` 现有 spec/plan/21 项后续任务、TraceEvent Schema 与 8 合法/7 非法实例；离线验证 8/8、7/7 通过。状态改为“最小 SDD/契约完成，writer 未实现”；043 T003 可关闭，043 T009 仍被产品 writer/迁移/并发与迟到联测阻塞。本文档任务不占迁移号，下一候选仍为 V31。 |
+| 2026-11-16 | 043 G0 对账：登记 WorkingSet、TraceRef、三种评测执行协议、HistoryManifest、B0=24/24 与重复观察 `verify/fill_gap` 裁定；032 任务计数核为 **46/106**；T132 的 V25–V30/V31 登记状态已解决，T142 的 032/033 前置链接改为逐项对账。V30 仅完成设计评审，未实现；T005 当前 parity 仍为 BLOCKED。 |
+| 2026-11-16 | 登记 **043 `unified-investigation-session`**：依据 2026-11-16 深度审计，将唯一执行核、正确停止/覆盖、EvidenceGraph、复用恢复、长视频多源和独立评测收敛为一个 SDD 特性；明确复用 **041 Trace** 与 **042 外部锚点**，不新建第二套账本/评测框架；补登 033 已实现的 V25–V29，并给 043 分配 **V30（规划未实现）**，下一个可用号为 V31。 |
 | 2026-11-09 | 初版：登记 001–033；宣布 018–020 未立项、034–039 作废；建立术语表与技术债表；补 032 修订记录 |
 | 2026-11-10 | **迁移守卫语义修复**：20 个块由 `_version(db) < N` 改为 `_needs(db, N)`，消除"先 ship 高号 → 低号永不执行"的静默缺表风险；新增 `tests/unit/test_migrations_version_ledger.py`（4 条）。<br>**040 Setup 落地**：T001（平台级开关 `film_enabled` / `film_budget_calls` / `film_budget_wall_min` + 领域阈值禁入断言）、T003（`scenario/packs/film_index.py` 唯一阈值源、`scenario/schema.py` 增 `FilmIndexSpec` 与 film 模式校验、`packs/contract.py` `AnalysisMode` 增 `film` 并放宽空事件清单、`manifests._analysis_mode` 显式映射、`build_all_report()` 单包隔离）、T004（`FLOW_STAGE_ORDER["film"]` 七阶段）→ 040 完成 4/64。<br>**内置包 6→7**（`film_index`），`pack-manifest*.schema.json` 重新导出；`test_all_six_builtin_packs_convert` 更正为 7。<br>**新增真实语料登记**：`eval/film_corpus.yaml` + `scripts/scan_film_corpus.py`（27 部 / 46.23h / 18.30GB，实测；**发现 3 部容器时长≠视频流时长**：一江春水 192.2s、刘三姐 54.0s、林则徐 3.6s → 确认 `t→frame_no` 只能用流时长）；字幕轨仍为 **27/27 = 0** |
 | 2026-11-09（晚） | 补 **§4.1 迁移版本台账**（V1–V24 归属；V18/V19 未占用；V23→017、V24→040，下一个 V25）；记 **D-9**（`evidence_rate` 同义反复）；040/042 的 plan.md + tasks.md 落地（64 + 41 条任务）；<br>017 tasks 重做为 **145 条**（116→145，含 Phase 2B 执行模型 10 条、复核队列/背压 9 条、运行指标 3 条、文档与门禁 7 条）；<br>**纠错**：017 原写的 V20 与 029 的 `pack_installations` 冲突 → 改 **V23**；040 原写 V23 → 改 **V24**；040/042 spec 里引用的「宪法 X」标注为**草案未生效** |
@@ -153,3 +173,6 @@
 | 2026-11-10（第 18 批） | **角色合并最终归因：不是维度问题，是编码器问题**。全维 768 质心已落库（xcw 8 簇 / qczg 20 簇），但余弦仍退化——片内中位 0.919 / 0.897、跨片中位 0.887，阈值 0.86 全在中位之下。**16→768 维中位只降 0.02–0.03**，根因是 `omni_v1` 为通用图文对齐空间而非行人 re-ID 模型。守卫保持拒绝产出（两片 psp=0，落 `possible_same_person_degenerate=true`）。新增 `scripts/rebuild_film_characters.py`（幂等、质心维度 <32 拒写）。关系同步重建：xcw 35（17/13/5）、qczg 154（75/55/24），证据率 100%。`pytest tests/unit` 1439 passed。040 进度 **9 完成 / 13 部分 / 42 未动** |
 | 2026-11-10（第 19 批） | **原型电影场景改为内部渲染真实产物（目标③）**：新增 `#filmRealPanel`（幕轴 9 段 + 场景列表分页 50/页 + 关系图 SVG 20 节点/154 边 + 覆盖成本卡），`renderAll()` 加钩子，移除 iframe 面板；**其余五个场景一行未动**，非电影场景直接 return。数据缺失 → 回退 DEMO FIXTURE 且显示「真实产物未加载」，不渲染空白。新增 `tools/check-workbench.mjs`（41 条 check，含 DOM 桩渲染断言：50 行/9 幕/20 节点/154 边/缺失回退），exit 0 且两次输出一致。**未验证**：真实浏览器观感与交互点击、首屏 fetch 时序、483 行滚动性能、`scenes[].act_id` 与 `acts[].act_id` 命名不一致（用 `acts[].scene_ids` 绕开，数据未修）。040 进度 **9 完成 / 12 部分 / 43 未动** |
 | 2026-11-10（第 20 批） | **`act_id` 两套命名统一**：`acts.act_segment_id()` 成为唯一真值（`act_<令牌>_<4位>`），`act_segment_rows`/`parent_map` 改用它，`FilmStore.set_scene_act_ids` 逐值校验（非规范直接 `ValueError`），**`run_build` 新增幕阶段并回填 `film_scenes.act_id`**（原来根本没回填）。两部片数据修复（DB 实查）：xcw 177/177、qczg 483/483 场景有 act_id，**孤儿 0 / 无幕 0 / 非规范 0**，各 9 幕；原型过滤改回 `scenes[].act_id`（第 1 幕 23 条，与 scene_ids 口径一致）。`pytest tests/unit` 1446 passed、contract 14 passed、eval 门禁 exit 0、node check 全过。**未验证**：`run_build` 的幕阶段没在真实长片跑过（只单场景冒烟）；两片幕边界仍是旧脚本结果（只回填未重聚类）。040 进度 **9 完成 / 12 部分 / 43 未动** |
+| 2026-11-10（第 21 批） | **`run_build` 生产路径首次在真实长片验证（刘三姐 1960）**：新增 `scripts/run_film_build.py`。七项核对通过——幕阶段 `done`（**9 幕**，每幕 95–477 场景）、`act_id` **1918/1918、孤儿 0**、镜头不变量 2587/2587/0、三类关系 **369/331/193 证据率 100%**、角色 **63 簇 / 质心 768**、两次运行结构一致。**但同时暴露严重过切**：2587 镜头 / **1918 场景**（设计 60–120），**49% 镜头压在 0.4s 下限**，根因是 `shot_score_floor=0.06` 为低对比《小城之春》所设、在《刘三姐》上阈值仍落到下限——**同一个坑第三次（绝对阈值不跨片源）**。另发现片源 4 处损坏（1281/3710/6612/6757s，`Invalid NAL unit size`），`frames.extract_frame` 加显式回退并记 `keyframes_fallback=4`。**顺手修掉 7 条历史 lint**，含 `p6_report.py:945` 的 `F821 Undefined name 'event'`（真 bug，该分支会 NameError，应为 `e`）。040 进度 **9 完成 / 13 部分 / 42 未动** |
+| 2026-11-10（第 22 批） | **真实浏览器验收（首次）**：用本机 Chrome headless 截图 `web/studio.html`，证据存 `docs/upgrade-v2/evidence/studio/{qczg.png,xcw-annotations.png}`。**看到并修掉两个只有肉眼能发现的问题**：①卡片列被右侧裁切 → 表格外层 `overflow-x:auto` + `min-width:1120px` + 卡片列 `nowrap`；②`?film=` 深链不生效 → `populateFilms()` 会重建选项，选择必须在它之后应用。另修两处易误读：token 为 0 时显示「未记录」而非 `0+0`；幕列显示「第 N 幕」而非 id 末四位。**确认真实**：标注框正确套住人物（`角色01` 行），`scenes with annotations = scenes with characters = 109`，数据一致。040 进度 **9 完成 / 12 部分 / 43 未动** |
+| 2026-11-10（第 23 批） | **问答链路真实浏览器验收（首次）**：新增 `?q=` 自动提问深链（便于分享单条回答、也便于无浏览器验收截图）。截图 `docs/upgrade-v2/evidence/studio/xcw-ask.png` 证实：问「第1幕里发生了什么？给出引用」→ `deepseek-v4.1-flash`、上下文 14 场景、**1409+568 token**、**引用 10 条**、**6 张证据帧**渲染出来、引用药丸可点、`来源：本地工具` 明示；回答末尾模型自述「记录中'在场'多为'无角色'，因此人物描述仅依据画面动作，未编造姓名或身份」——**与无 GT 的口径一致**。040 进度 **9 完成 / 12 部分 / 43 未动** |

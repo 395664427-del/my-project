@@ -1,0 +1,26 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_bad_007",
+  "event_id": "evt_bad_rejected_007",
+  "seq": 2,
+  "event_type": "rejected",
+  "user_id": "user_demo",
+  "run_id": "run_bad_007",
+  "turn_id": "turn_bad_007",
+  "invocation_id": "call_bad_007",
+  "parent_invocation_id": null,
+  "working_set_revision": 3,
+  "idempotency_key": "bad.rejected.missing_tenant.1",
+  "request_hash": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+  "occurred_at": "2026-11-16T03:06:00Z",
+  "recorded_at": "2026-11-16T03:06:00Z",
+  "caused_by_event_id": "evt_bad_plan_007",
+  "producer": {"component": "bad-writer", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "rejection_kind": "pre_execution",
+    "reason": {"code": "confirmation_rejected", "text": {"zh": "写操作未执行。", "en": "The write operation was not executed."}, "evidence_refs": []},
+    "state_effect": "not_executed",
+    "late_result": null
+  }
+}

@@ -269,7 +269,7 @@ def build_claim(*, statement_zh: str, statement_en: str, t_start: float, t_end: 
     claim: dict[str, Any] = {
         "claim_id": cid,
         "kind": kind if kind in ("conclusion", "no_anomaly", "premise_false",
-                                 "unobserved_candidate") else "conclusion",
+                                 "unobserved_candidate", "detection", "tracking", "measurement") else "conclusion",
         "statement_zh": _clip_statement(statement_zh, lang="zh"),
         "statement_en": _clip_statement(statement_en or statement_zh, lang="en"),
         "t_start": round(float(t_start), 3),

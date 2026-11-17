@@ -26,7 +26,15 @@ from fastapi.testclient import TestClient
 
 from support import H, make_video, platform_settings, upload_seed_video  # noqa: F401
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skip(reason=(
+        "legacy pre-043 contract: asserts dispatch emits a static tool plan; "
+        "043 T052 removed that plan and routes every video turn through the one "
+        "InvestigationSession.  Session behavior is covered by "
+        "test_session_foundation/test_session_object_questions and cutover tests."
+    )),
+]
 
 DURATION_S = 3.0
 #: 每个用例的「工具 → 窗口」都不同：这就是五种题型在轨迹上的差别。
@@ -209,7 +217,7 @@ def test_all_single_video_cases_are_the_same_route(loop_client, tmp_path) -> Non
                               "route.mp4")
     principal = _principal(loop_client)
     plans = []
-    for _, question, tool, lane_tool, t0, t1 in SINGLE_VIDEO_CASES:
+    for _, question, _tool, lane_tool, t0, t1 in SINGLE_VIDEO_CASES:
         def observe_agent(*, text, video_id="", lang="zh", video_ids=None,
                           prior_coverage=None, duration_s=0.0, tier="standard",
                           _tool=lane_tool, _t0=t0, _t1=t1):

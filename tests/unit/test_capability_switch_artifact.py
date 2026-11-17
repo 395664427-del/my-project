@@ -25,5 +25,5 @@ def test_disabled_op_is_reported(monkeypatch) -> None:
 
 def test_snapshot_is_written_to_routing() -> None:
     source = (REPO / "src/panoptes/agent/core.py").read_text(encoding="utf-8")
-    assert 'routing_record["capabilities"] = capability_snapshot' in source
-    assert 'plan_routing["capabilities"] = plan_capabilities' in source
+    assert 'routing_record["capabilities"] = _capability_snapshot(settings)' in source
+    assert 'routing_record["dispatch"] = {' in source

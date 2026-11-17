@@ -50,7 +50,10 @@ def test_runtime_snapshot_reports_gaps_not_silence() -> None:
     assert by["focus"]["blocked_by"].startswith("未配置视觉档案")
     # read_text 已 degraded（T113），但本轮没有 OCR/视觉档案 → 仍要说明缺什么。
     assert by["read_text"]["blocked_by"] == "OCR 未接入"
-    assert by["search_speech"]["blocked_by"] == registry.MISSING_REASON["search_speech"][0]
+    # search_speech 已接只读目录，但当前没有音频产物：运行时缺口优先于
+    # MISSING_REASON（后者只描述“未接线”能力）。
+    assert by["search_speech"]["status"] == "degraded"
+    assert by["search_speech"]["blocked_by"] == "本版本没有音频管线"
     assert by["focus"]["available"] is False
     # missing 原语即使素材齐全也不可用
     full = catalogue.runtime_snapshot(

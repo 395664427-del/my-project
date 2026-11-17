@@ -221,7 +221,7 @@ def _density_fps(times: list[float | None], fps: float | None) -> float | None:
     known = [float(t) for t in times if t is not None]
     if len(known) < 2:
         return None
-    deltas = sorted(b - a for a, b in zip(known, known[1:]) if b > a)
+    deltas = sorted(b - a for a, b in zip(known, known[1:], strict=False) if b > a)
     if not deltas:
         return None
     return round(1.0 / deltas[len(deltas) // 2], 6)

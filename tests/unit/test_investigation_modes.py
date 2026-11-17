@@ -149,11 +149,12 @@ def test_core_degraded_answer_does_not_claim_absence() -> None:
 # ---------------------------------------------------------------------------
 
 def _video() -> dict:
-    return {"id": "v1", "duration_s": 42.0, "fps": 25.0, "sha256": "abc123"}
+    return {"id": "v1", "duration_s": 42.0, "fps": 25.0, "sha256": "01" * 32}
 
 
 def _cur(**over) -> dict:
-    base = fp.build(video=_video(), has_index=True, model="fast@1")
+    base = fp.build(video=_video(), has_index=True, model="fast@1",
+                    index_generation="gen_test_v1", timebase_version="pts-v1")
     base.update(over)
     return base
 
@@ -170,23 +171,23 @@ def test_fingerprint_match_and_content_change() -> None:
     assert fp.compare(None, _cur())["reason_code"] == "no_fingerprint"
 
 
-def test_fingerprint_index_change_invalidates_model_change_only_degrades() -> None:
+def test_fingerprint_index_change_invalidates_and_model_change_also_stales() -> None:
     index = fp.compare(_cur(), _cur(index="missing"))
     assert index["ok"] is False
     assert "index" in index["invalidated"]
 
     model = fp.compare(_cur(), _cur(model="fast@2"))
-    assert model["ok"] is True
-    assert model["degraded"] == ["model"]
-    assert model["reason_code"].startswith("degraded:")
+    assert model["ok"] is False
+    assert model["invalidated"] == ["model"]
+    assert model["reason_code"].startswith("invalidated:")
 
 
 def test_fingerprint_missing_content_hash_is_degraded_not_match() -> None:
     cur = _cur(content_sha256="")
     result = fp.compare(_cur(), cur)
-    assert result["ok"] is True
-    assert result["reason_code"] == "content_unknown"
-    assert "content" in result["degraded"]
+    assert result["ok"] is False
+    assert result["reason_code"] == "content_changed"
+    assert "content" in result["invalidated"]
 
 
 @pytest.fixture()

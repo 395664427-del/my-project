@@ -33,11 +33,13 @@ def test_patch_moves_task_id_into_the_queryable_column(tmp_path) -> None:
         task_id="task_new", conversation_id="c1")
     assert updated and updated["task_id"] == "task_new"
 
-    row = dict(db.one(
-        "SELECT task_id, status FROM agent_run_records WHERE run_id = ?",
-        (record["run_id"],)))
-    assert row["task_id"] == "task_new"
-    assert row["status"] == "running"
+    # The old mutable table is a read-only legacy fallback, never a new writer target.
+    assert db.one("SELECT * FROM agent_run_records WHERE run_id = ?", (record["run_id"],)) is None
+    projected = run_record.get(db, "t1", "u1", record["run_id"])
+    assert projected["task_id"] == "task_new"
+    assert projected["status"] == "running"
+    events = run_record.compat_events(db, "t1", "u1", record["run_id"])
+    assert [event["type"] for event in events] == ["run_accepted", "plan_created", "plan_updated"]
 
     found = run_record.latest_for_task(db, "t1", "u1", "task_new")
     assert found and found["run_id"] == record["run_id"]
@@ -64,6 +66,9 @@ def test_write_over_existing_record_does_not_collide_with_identity_kwargs(tmp_pa
     assert merged["plan"]["status"] == "completed"
     # 合并结果仍带三个身份键（来自既有记录），列同步不受影响
     assert merged["tenant_id"] == "t1" and merged["user_id"] == "u1"
+    seq = run_record.last_event_seq(db, "t1", "u1", done["run_id"])
+    run_record.write(db, done)
+    assert run_record.last_event_seq(db, "t1", "u1", done["run_id"]) == seq
 
 
 def test_task_terminal_status_syncs_into_the_run_record(tmp_path) -> None:
@@ -88,17 +93,16 @@ def test_task_terminal_status_syncs_into_the_run_record(tmp_path) -> None:
     assert saved["plan"]["status"] == "completed"
     assert [st["status"] for st in saved["plan"]["steps"]] == [
         "succeeded", "succeeded", "succeeded"]
-    row = dict(db.one("SELECT status FROM agent_run_records WHERE run_id = ?",
-                      (record["run_id"],)))
-    assert row["status"] == "completed", "列也要更新：latest_for_task/list_runs 读列"
-    # record_json 里的顶层 status 同样是给前端读的，不能停在 running
-    # （2026-11-01 实测：列已 completed、JSON 还是 running，页面显示"运行中"）。
-    assert saved["status"] == "completed", "record_json 顶层 status 也要落终态"
+    assert db.one("SELECT * FROM agent_run_records WHERE run_id = ?", (record["run_id"],)) is None
+    assert saved["status"] == "completed"
+    assert run_record.compat_events(db, "t1", "u1", record["run_id"])[-1]["type"] == "run_completed"
 
     # 已到终态的记录不覆盖：A3 计划路径自己写过 completed，不能倒着改回 failed
+    last_seq = run_record.last_event_seq(db, "t1", "u1", record["run_id"])
     assert run_record.sync_task_status(
         db, tenant_id="t1", user_id="u1", task_id="task_flow", status="failed") == 0
     assert run_record.get(db, "t1", "u1", record["run_id"])["plan"]["status"] == "completed"
+    assert run_record.last_event_seq(db, "t1", "u1", record["run_id"]) == last_seq
 
 
 def test_task_failure_closes_pending_steps_as_failed(tmp_path) -> None:
@@ -146,3 +150,47 @@ def test_pending_runs_only_resumes_async_deep_runs(tmp_path) -> None:
 
     pending = pending_runs(db)
     assert [row["run_id"] for row in pending] == ["run_async_0001"]
+
+
+def test_execution_lease_is_idempotent_and_start_is_a_real_041_event(tmp_path) -> None:
+    db = Database(tmp_path / "lease.db")
+    record = run_record.write(db, _record())
+
+    leased = run_record.acquire_execution_lease(
+        db, "t1", "u1", record["run_id"], worker_id="worker_a", lease_ttl_s=60)
+    assert leased and leased["plan"]["execution_lease"]["owner"] == "worker_a"
+    first_seq = run_record.last_event_seq(db, "t1", "u1", record["run_id"])
+    assert run_record.acquire_execution_lease(
+        db, "t1", "u1", record["run_id"], worker_id="worker_b", lease_ttl_s=60) is None
+    assert run_record.last_event_seq(db, "t1", "u1", record["run_id"]) == first_seq
+    assert run_record.acquire_execution_lease(
+        db, "t1", "u1", record["run_id"], worker_id="worker_a", lease_ttl_s=60)
+    assert run_record.last_event_seq(db, "t1", "u1", record["run_id"]) == first_seq
+
+    started = run_record.mark_execution_started(db, "t1", "u1", record["run_id"])
+    assert started and started["event_type"] == "executed"
+    assert started["payload"]["status"] == "started"
+    assert started["caused_by_event_id"]
+    assert run_record.mark_execution_started(db, "t1", "u1", record["run_id"])["seq"] == started["seq"]
+
+
+def test_corrected_plan_gets_a_new_execution_instead_of_reusing_old_start(tmp_path) -> None:
+    db = Database(tmp_path / "corrected_lease.db")
+    record = run_record.write(db, _record())
+    run_record.acquire_execution_lease(
+        db, "t1", "u1", record["run_id"], worker_id="worker_a", lease_ttl_s=60)
+    first = run_record.mark_execution_started(db, "t1", "u1", record["run_id"])
+
+    corrected = run_record.get(db, "t1", "u1", record["run_id"])
+    corrected_plan = {**corrected["plan"], "status": "queued", "plan_version": "corrected_v2"}
+    corrected_plan.pop("execution_lease", None)
+    run_record.patch(db, "t1", "u1", record["run_id"], plan=corrected_plan, status="queued")
+    run_record.acquire_execution_lease(
+        db, "t1", "u1", record["run_id"], worker_id="worker_a", lease_ttl_s=60)
+    second = run_record.mark_execution_started(db, "t1", "u1", record["run_id"])
+
+    assert second["event_id"] != first["event_id"]
+    assert second["invocation_id"] != first["invocation_id"]
+    assert second["caused_by_event_id"] != first["caused_by_event_id"]
+    assert second["payload"]["attempt"] == 1
+    assert run_record.mark_execution_started(db, "t1", "u1", record["run_id"])["seq"] == second["seq"]

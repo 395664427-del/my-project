@@ -148,7 +148,7 @@ def run_ocr(
 
         got = frames_mod.extract(path, 0.0, duration, fps=fps, width=1280,
                                  dedup=False, max_frames=expected)
-        frames = list(zip([float(t) for t in got.timestamps], list(got.b64_jpegs)))
+        frames = list(zip([float(t) for t in got.timestamps], list(got.b64_jpegs), strict=False))
     else:
         frames = list(frames_fn(profile))
     if not frames:

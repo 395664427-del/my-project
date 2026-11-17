@@ -1,0 +1,29 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_bad_002",
+  "event_id": "evt_bad_executed_002",
+  "seq": 2,
+  "event_type": "executed",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_bad_002",
+  "turn_id": "turn_bad_002",
+  "invocation_id": "call_bad_002",
+  "parent_invocation_id": null,
+  "working_set_revision": 1,
+  "idempotency_key": "bad.executed.missing_args.1",
+  "request_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "occurred_at": "2026-11-16T03:01:00Z",
+  "recorded_at": "2026-11-16T03:01:00Z",
+  "caused_by_event_id": "evt_bad_plan_002",
+  "producer": {"component": "bad-writer", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "capability": {"capability_id": "video.zoom", "capability_version": "1.0.0", "provider_id": "builtin.eyes", "provider_version": "1.0.0", "parameters_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"},
+    "attempt": 1,
+    "engine": "openjiuwen.ReActAgent",
+    "started_at": "2026-11-16T03:01:00Z",
+    "actual_args_hash": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "status": "started"
+  }
+}

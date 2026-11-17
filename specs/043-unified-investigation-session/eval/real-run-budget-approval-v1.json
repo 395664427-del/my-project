@@ -1,0 +1,579 @@
+{
+  "schema_version": "043-real-run-budget-approval@1",
+  "feature": "043-unified-investigation-session",
+  "task_id": "T005",
+  "created_at": "2026-11-16T15:04:28+08:00",
+  "updated_at": "2026-11-16T20:55:00+08:00",
+  "status": "BLOCKED_PENDING_APPROVAL_AND_ENFORCEMENT_GATES",
+  "source_preflight": {
+    "path": "specs/043-unified-investigation-session/eval/real-run-preflight-v2.json",
+    "required_unchanged_sha256": "1c7244864ff939f6871bc6a3594d725e530a1a788081069d1f3b96c159a36afa",
+    "relationship": "preflight v2 是当前唯一执行预演，固定 8 单元、9 attempts、媒体、受控 runner 契约和 film 结构验收；本文件固定数值 caps，均不代表实测或执行授权。",
+    "historical_preflight_v1": {
+      "path": "specs/043-unified-investigation-session/eval/real-run-preflight-v1.json",
+      "sha256": "04842d13b319d567da084fc6979c94996e912d7b716be89d3c877fc16a67d0bc",
+      "status": "superseded_scope_and_accounting_draft"
+    }
+  },
+  "approval_semantics": {
+    "caps_are_not_estimates": true,
+    "all_cap_numbers_are_recommended_hard_limits": true,
+    "unknown_only_for_actual_usage_and_price": true,
+    "no_REAL_RUN_performed": true,
+    "no_credentials_or_database_read": true,
+    "no_browser_or_model_execution": true,
+    "production_code_changes_by_lead": [
+      "src/panoptes/pipeline/p3_continuity.py：叙事帧 min(pack,90)，保留短片 fps 目标与降档",
+      "src/panoptes/agent/harness/runtime.py：openjiuwen max_retries=2、max_tokens=2000",
+      "src/panoptes/agent/agent_runtime.py：可选工具白名单/逐工具次数与成功验收；crop 使用剩余 wall timeout"
+    ],
+    "budget_file_path": "specs/043-unified-investigation-session/eval/real-run-budget-approval-v1.json",
+    "execution_rule": "动作前：拟新增使用量使 used>cap 才拒绝，正数新工作可在 used>=cap 时阻止继续扩张；动作后：actual>cap 才判 overshoot/failed，actual==cap 且必需阶段完成可成功。零 cap 的初始 0 合法，任何正数使用才失败；retry_additional=0 只允许首次正常 HTTP，若预留 compatibility 额度则可在该专用额度内追加一次并计为第二次 HTTP，而不是普通 retry。wall deadline 单独按到达时间触发。",
+    "serial_execution": "8 个物理单元串行；flow_stats 的 A/B 两次顺序执行。单元内部并发不得超过本文件上限。",
+    "enforcement_rule": "现有代码没有覆盖的所有限制，必须由执行外壳在首次模型调用前实现并验证；否则该单元 BLOCKED，不得先跑后补。",
+    "frame_accounting": {
+      "model_input_frames_without_retry": "逐次语义模型调用的输入帧求和，不含 HTTP 重试；不声称跨重叠窗口全局去重，同一路源帧被不同调用重复使用仍重复计数。",
+      "model_input_frames_with_retries": "按每次调用允许的最大 HTTP 尝试数计算语义输入帧保守上限；普通 retry 与 thinking compatibility 重发都计数，零普通 retry 不等于零 compatibility。",
+      "local_decode_render_frames": "本地探测、解码、检测/跟踪/测量、裁切和渲染帧或图像块上限，不等于语义模型输入。"
+    },
+    "overshoot_semantics": "budget_overshoot_allowed=false 表示超量即当前 attempt 判废，不承诺网络/磁盘在熔断前物理上绝不发生超扣；在飞响应、单次写入和迟到用量必须按实际发生单列。",
+    "usage_zero_semantics": "失败/迟到请求或响应缺 usage 时 input/output/费用为 unknown/null；LLMClient 错误分支的数值 0 不得被解释为实测零成本。只有明确未发起语义调用的单元才允许预算与实测为 0。",
+    "execution_readiness": "受控 runner 的 100 项离线专项与 scoped ruff 已通过，7 组代码机制（decode/CPU、帧PTS、usage、响应并发、preplan、artifact/parity、gateway校验）已离线关闭；8 个 EXTERNAL_EVIDENCE_PENDING 与具体数值预算批准仍未关闭，may_run_now=false，不得发起REAL_RUN。",
+    "may_run_now": false
+  },
+  "global_enforcement_gates": [
+    "G0：重新冻结当前 dirty-tree 源码、媒体、权重、ffmpeg、模型档案、Python 包锁和本审批文件 SHA；不匹配即 BLOCKED。",
+    "G1：allowed_model_ids 之外的模型一律拒绝；本地模型只作测量/检测，不冒用语义结论或身份认定。",
+    "G2：当前 p3_continuity.py 已将短片叙事调用上限修为 min(pack,90)，12fps 目标仍可降 fps；执行前必须重跑 test_pipeline_e2e.py 与 harness 限额测试并冻结新指纹，若实际 spec.max_frames>90 立即 BLOCKED。",
+    "G4：harness 已显式设置 openjiuwen max_retries=2（OpenAI SDK 总尝试≤3）与 max_tokens=2000；执行前仍冻结版本并验证实际请求字段，未生效即 BLOCKED。",
+    "G3：film_build 的 cards_not_implemented 与 act_titles_not_in_current_build 只是 out_of_scope_legacy_gap，不是本单元执行阻塞；本单元禁止扩成付费卡片/幕标题阶段，且 cards_ok=0 不得被解释为卡片已完成。",
+    "G5：执行外壳必须支持进程/子进程 CPU、decode、wall、输出字节和 HTTP 尝试计数，并能在 cap 点终止；没有该计数即 BLOCKED，不允许用事后估算替代 enforcement。",
+    "G6：任何单次响应 token/字节/时延或并发超过上限即失败并保留成本；不得以流式继续、截断后补写或另一次调用掩盖 overshoot。",
+    "G7：film 只验收当前零 token run_build 的 shots/scenes/characters/relations/acts/assemble；structural_acceptance 任一失败即 failed/capability_gap，禁止调用 cards/titles。",
+    "G8：受控 runner 的100项离线专项已通过，7组代码机制已离线关闭；真实decode/帧PTS/usage/响应并发/产物parity/gateway attestation及数值预算批准仍未完成，may_run_now=false。"
+  ],
+  "units": [
+    {
+      "unit_id": "traffic",
+      "allowed_model_ids": {
+        "semantic_fast": [
+          "deepseek-v4.1-flash"
+        ],
+        "semantic_strong": [
+          "qwen3.7-max"
+        ],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "caps": {
+        "legacy_orchestrator_call_budget": 41,
+        "p2_shared_opsis_max_iterations": 4,
+        "p2_vqa_calls": 0,
+        "logical_calls": 44,
+        "http_attempts": 133,
+        "input_tokens": 600000,
+        "output_tokens": 44000,
+        "model_input_frames_without_retry": 2700,
+        "model_input_frames_with_retries": 8190,
+        "model_input_frames_per_call": 90,
+        "local_decode_render_frames": 12920,
+        "cpu_seconds": 14840.0,
+        "decode_seconds": 14840.0,
+        "wall_seconds": 1060.0,
+        "storage_bytes": 22818732,
+        "retry_additional_per_call": 2,
+        "retry_whole_unit": 0,
+        "max_inflight_model_calls": 3,
+        "max_queued_work_items": 20,
+        "max_single_response_tokens": 2000,
+        "max_single_response_bytes": 32000,
+        "max_single_response_seconds": 240,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "logical_calls": "40 direct-window calls + 全候选共享一次 Opsis（最多4次 ReAct）= 44；P2 无 inspect_evidence_frame/VQA",
+        "http_attempts": "40 direct×3 + 1 shared-client compatibility + 4 shared Opsis×3 = 133",
+        "input_tokens": "既有 600000 输入预算作为判废 cap；所有 direct/Opsis/失败/迟到 usage 均计入",
+        "output_tokens": "40 direct×900 + 4 shared Opsis×2000 = 44000",
+        "model_input_frames_without_retry": "20 P1×45 + 其它 direct-window 上限20×90 = 2700；逐调用求和，不去重",
+        "model_input_frames_with_retries": "2700×3 + 90 compatibility = 8190",
+        "local_decode_render_frames": "10 full-source passes×1022 + 2700 semantic model-input frames = 12920",
+        "cpu_seconds": "14 CPU×1060s = 14840 CPU-s",
+        "decode_seconds": "14 decode workers×1060s = 14840 decode-s（保守聚合上限）",
+        "storage_bytes": "2×历史目录 11409366 = 22818732（cap，不是实测）",
+        "max_single_response_bytes": "2000×16 = 32000（独立响应字节判废 cap）"
+      },
+      "execution_blockers": [
+        "G2 已由 p3=min(pack,90) 与回归关闭；执行时仍核对新指纹和实际 max_frames≤90，历史160不得复用",
+        "保持当前 P2 形状：全部候选共享一次 Opsis，最多4次 ReAct、P2 VQA=0；不得新增每候选 VQA 冒充当前生产",
+        "min_call_budget=41（40 direct-window + 1 shared Opsis）是待用户批准的显式预算配置，不是默认30的隐式扩容；第41个 direct-window call 或 legacy 第42次调用均事前拒绝，任何预算降级/P3或必需阶段缺失均 failed",
+        "P0/P1、P2、P3/P5 各阶段冻结实际窗口与 PTS manifest；全部 P0–P6 阶段和交付物必须真实存在",
+        "P2 候选非空时必须满足 shared_opsis_acceptance；任何 deterministic/budget/SDK/parse fallback 均 failed，空候选才允许 shared_opsis_runs=0"
+      ],
+      "shared_opsis_acceptance": {
+        "when_p2_candidates_nonempty": "shared_opsis_runs==1，实际 ReAct 模型调用1–4，且 get_p2_evidence 有真实工具事件；agent_error、SDK/parse/budget fallback、缺 run_id 或缺该工具事件均 failed",
+        "when_p2_candidates_empty": "shared_opsis_runs==0 才允许；不得为制造 run 而构造候选",
+        "additional": "不得只凭 P0–P6 文件齐全或 ledger 无 degradation 判定 Opsis 成功"
+      }
+    },
+    {
+      "unit_id": "flow_stats",
+      "allowed_model_ids": {
+        "semantic_fast": [],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "caps": {
+        "logical_calls": 0,
+        "http_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "model_input_frames_without_retry": 0,
+        "model_input_frames_with_retries": 0,
+        "model_input_frames_per_call": 0,
+        "local_decode_render_frames": 18384,
+        "cpu_seconds": 22349.6,
+        "decode_seconds": 22349.6,
+        "wall_seconds": 1596.4,
+        "storage_bytes": 535014968,
+        "retry_additional_per_call": 0,
+        "retry_whole_unit": 0,
+        "deterministic_rerun_count": 1,
+        "max_inflight_model_calls": 0,
+        "max_queued_work_items": 2,
+        "max_single_response_tokens": 0,
+        "max_single_response_bytes": 0,
+        "max_single_response_seconds": 0,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "local_decode_render_frames": "2 attempts ×(4412 source +368 samples +4412 HUD) = 18384",
+        "cpu_seconds": "2 attempts ×14 CPU ×798.2s = 22349.6 CPU-s",
+        "decode_seconds": "2 attempts ×14 parallel decode workers ×798.2s = 22349.6 decode-s",
+        "wall_seconds": "2 attempts ×(2 × historical max 399.1s) = 1596.4s",
+        "storage_bytes": "2 attempts ×(2 × historical 133753742B) = 535014968B"
+      },
+      "execution_blockers": [
+        "若启用 adjudication 或读取旧台账/HUD 充当新产物，配置失效并标 failed；A/B diff 非空即失败"
+      ]
+    },
+    {
+      "unit_id": "zone",
+      "allowed_model_ids": {
+        "semantic_fast": [
+          "deepseek-v4.1-flash"
+        ],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "caps": {
+        "logical_calls": 3,
+        "http_attempts": 12,
+        "input_tokens": 400000,
+        "output_tokens": 1200,
+        "model_input_frames_without_retry": 3,
+        "model_input_frames_with_retries": 12,
+        "model_input_frames_per_call": 1,
+        "local_decode_render_frames": 1436,
+        "cpu_seconds": 3973.2,
+        "decode_seconds": 3973.2,
+        "wall_seconds": 283.8,
+        "storage_bytes": 11765576,
+        "retry_additional_per_call": 2,
+        "retry_whole_unit": 0,
+        "max_inflight_model_calls": 1,
+        "max_queued_work_items": 3,
+        "max_single_response_tokens": 400,
+        "max_single_response_bytes": 6400,
+        "max_single_response_seconds": 60,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "http_attempts": "3 intervals ×(3 base attempts + 1 thinking compatibility attempt) = 12；兼容重发也计数",
+        "output_tokens": "3 intervals ×400 = 1200",
+        "model_input_frames_without_retry": "3 intervals ×1 peak frame = 3",
+        "model_input_frames_with_retries": "3 before-retry ×3 base attempts + 3 compatibility attempts = 12",
+        "local_decode_render_frames": "926 source +39 samples +468 HUD +3 adjudication peak reads = 1436",
+        "cpu_seconds": "14 CPU ×283.8s = 3973.2 CPU-s",
+        "decode_seconds": "14 decode workers ×283.8s = 3973.2 decode-s",
+        "wall_seconds": "2 × historical max 141.9s = 283.8s",
+        "storage_bytes": "2 × historical 5882788B = 11765576B",
+        "max_single_response_bytes": "400 ×16 = 6400"
+      },
+      "execution_blockers": [
+        "冻结 default_zone 不匹配即拒绝；未复核不得写成无列车",
+        "每次 HTTP timeout 必须≤当前逻辑调用剩余 deadline，逻辑 deadline≤60s；60s wait 只是软状态，独立进程组 watchdog 必须能在单元 wall 点终止在飞请求/ffmpeg并保留迟到 usage；超过 wall 即 failed，不追求补齐"
+      ]
+    },
+    {
+      "unit_id": "rail",
+      "allowed_model_ids": {
+        "semantic_fast": [
+          "deepseek-v4.1-flash"
+        ],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "caps": {
+        "logical_calls": 3,
+        "http_attempts": 12,
+        "input_tokens": 400000,
+        "output_tokens": 1200,
+        "model_input_frames_without_retry": 3,
+        "model_input_frames_with_retries": 12,
+        "model_input_frames_per_call": 1,
+        "local_decode_render_frames": 1436,
+        "cpu_seconds": 2256.8,
+        "decode_seconds": 2256.8,
+        "wall_seconds": 161.2,
+        "storage_bytes": 19428716,
+        "retry_additional_per_call": 2,
+        "retry_whole_unit": 0,
+        "max_inflight_model_calls": 1,
+        "max_queued_work_items": 3,
+        "max_single_response_tokens": 400,
+        "max_single_response_bytes": 6400,
+        "max_single_response_seconds": 60,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "http_attempts": "3 intervals ×(3 base attempts + 1 thinking compatibility attempt) = 12；兼容重发也计数",
+        "output_tokens": "3 intervals ×400 = 1200",
+        "model_input_frames_without_retry": "3 intervals ×1 peak frame = 3",
+        "model_input_frames_with_retries": "3 before-retry ×3 base attempts + 3 compatibility attempts = 12",
+        "local_decode_render_frames": "926 source +39 samples +468 HUD +3 adjudication peak reads = 1436",
+        "cpu_seconds": "14 CPU ×161.2s = 2256.8 CPU-s",
+        "decode_seconds": "14 decode workers ×161.2s = 2256.8 decode-s",
+        "wall_seconds": "2 × historical max 80.6s = 161.2s",
+        "storage_bytes": "2 × historical 9714358B = 19428716B",
+        "max_single_response_bytes": "400 ×16 = 6400"
+      },
+      "execution_blockers": [
+        "默认 track_band 或 fast-VLM 路由不匹配即拒绝；avg/r_frame_rate 不同，缺真实 PTS 即失败",
+        "每次 HTTP timeout 必须≤当前逻辑调用剩余 deadline，逻辑 deadline≤60s；60s wait 只是软状态，独立进程组 watchdog 必须能在单元 wall 点终止在飞请求/ffmpeg并保留迟到 usage；超过 wall 即 failed，不追求补齐"
+      ]
+    },
+    {
+      "unit_id": "superpod_video",
+      "allowed_model_ids": {
+        "semantic_fast": [
+          "deepseek-v4.1-flash"
+        ],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "caps": {
+        "logical_calls": 2,
+        "http_attempts": 8,
+        "input_tokens": 16000,
+        "output_tokens": 1400,
+        "model_input_frames_without_retry": 16,
+        "model_input_frames_with_retries": 64,
+        "model_input_frames_per_call": 12,
+        "local_decode_render_frames": 1126,
+        "cpu_seconds": 8400.0,
+        "decode_seconds": 8400.0,
+        "wall_seconds": 600.0,
+        "storage_bytes": 67108864,
+        "retry_additional_per_call": 2,
+        "retry_whole_unit": 0,
+        "conditional_hedge_clones": 0,
+        "max_inflight_model_calls": 4,
+        "max_queued_work_items": 16,
+        "max_single_response_tokens": 700,
+        "max_single_response_bytes": 11200,
+        "max_single_response_seconds": 240,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "http_attempts": "2 physical batches ×(3 base attempts + 1 compatibility attempt) = 8",
+        "input_tokens": "16 model-input frames ×250 token_reservation_heuristic ×4 attempts = 16000；250 只用于选择判废阈值，实际请求/响应 usage 超 cap 仍 failed",
+        "output_tokens": "2 batches ×700 = 1400",
+        "model_input_frames_without_retry": "一个 L2 节点最多 16 帧",
+        "model_input_frames_with_retries": "16 before-retry ×(3 base +1 compatibility) = 64",
+        "local_decode_render_frames": "1022 probe +43 L0 +45 L1 +16 L2 = 1126",
+        "cpu_seconds": "14 CPU ×600s = 8400 CPU-s",
+        "decode_seconds": "14 decode workers ×600s = 8400 decode-s",
+        "wall_seconds": "PlanBudget deadline=600s",
+        "storage_bytes": "64 MiB conservative output cap = 67108864",
+        "max_single_response_bytes": "700 ×16 = 11200"
+      },
+      "execution_blockers": [
+        "16 帧必须允许拆成 12+4 两批，不能按计划 1 call 硬报；无候选时实际可为 0",
+        "本次 hedge=0；任何克隆都视为配置失效",
+        "PlanBudget 只作预留，外部 usage/HTTP/帧计数与独立进程组 watchdog 必须覆盖 L0/L1/L2/merge 全路径；两批均计实际 token"
+      ]
+    },
+    {
+      "unit_id": "superpod_image",
+      "allowed_model_ids": {
+        "semantic_fast": [
+          "deepseek-v4.1-flash"
+        ],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "caps": {
+        "logical_calls": 1,
+        "http_attempts": 4,
+        "input_tokens": 400000,
+        "output_tokens": 500,
+        "model_input_frames_without_retry": 1,
+        "model_input_frames_with_retries": 4,
+        "model_input_frames_per_call": 1,
+        "local_decode_render_frames": 32,
+        "cpu_seconds": 8400.0,
+        "decode_seconds": 8400.0,
+        "wall_seconds": 600.0,
+        "storage_bytes": 67108864,
+        "retry_additional_per_call": 2,
+        "retry_whole_unit": 0,
+        "max_inflight_model_calls": 4,
+        "max_queued_work_items": 16,
+        "max_single_response_tokens": 500,
+        "max_single_response_bytes": 8000,
+        "max_single_response_seconds": 240,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "http_attempts": "1 candidate tile ×(3 base attempts +1 compatibility attempt) = 4",
+        "output_tokens": "1 tile ×500 = 500",
+        "model_input_frames_without_retry": "仅第一个候选 tile = 1",
+        "model_input_frames_with_retries": "1 before-retry ×(3 base +1 compatibility) = 4",
+        "local_decode_render_frames": "30 tile reads +1 overview +1 visual tile = 32 image blocks",
+        "cpu_seconds": "14 CPU ×600s = 8400 CPU-s",
+        "decode_seconds": "14 decode workers ×600s = 8400 decode-s",
+        "wall_seconds": "PlanBudget deadline=600s",
+        "storage_bytes": "64 MiB conservative output cap = 67108864",
+        "max_single_response_bytes": "500 ×16 = 8000"
+      },
+      "execution_blockers": [
+        "detector_unverified/partial 必须保留；无候选且 detector=yolox 时不得回退全图视觉",
+        "PlanBudget deadline 不覆盖全部卫星路径，外部 usage/HTTP 计数与独立进程组 watchdog 必须包住 raster read、detect、vision、merge 和输出"
+      ]
+    },
+    {
+      "unit_id": "film_build",
+      "allowed_model_ids": {
+        "semantic_fast": [],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco",
+          "embeddinggemma-2/omni_v1"
+        ]
+      },
+      "caps": {
+        "logical_calls": 0,
+        "http_attempts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "model_input_frames_without_retry": 0,
+        "model_input_frames_with_retries": 0,
+        "model_input_frames_per_call": 0,
+        "local_decode_render_frames": 2475,
+        "cpu_seconds": 75600.0,
+        "decode_seconds": 75600.0,
+        "wall_seconds": 5400.0,
+        "storage_bytes": 536870912,
+        "retry_additional_per_call": 0,
+        "retry_whole_unit": 0,
+        "max_inflight_model_calls": 0,
+        "max_queued_work_items": 2,
+        "max_single_response_tokens": 0,
+        "max_single_response_bytes": 0,
+        "max_single_response_seconds": 0,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "logical_calls": "当前 run_build 仅 shots/scenes/characters/relations/acts/assemble，语义调用=0",
+        "http_attempts": "零 VLM，HTTP=0",
+        "input_tokens": "零 VLM，input=0",
+        "output_tokens": "零 VLM，output=0",
+        "model_input_frames_without_retry": "零 VLM，模型输入帧=0",
+        "model_input_frames_with_retries": "零 VLM/重试帧=0",
+        "local_decode_render_frames": "2250 shot scan +150 keyframe attempts(25×6) +75 person crops = 2475",
+        "cpu_seconds": "14 CPU ×5400s = 75600 CPU-s",
+        "decode_seconds": "14 decode workers ×5400s = 75600 decode-s",
+        "wall_seconds": "film_budget_wall_min=90 ×60 = 5400s",
+        "storage_bytes": "512 MiB conservative output cap = 536870912",
+        "max_single_response_bytes": "无语义响应，0"
+      },
+      "structural_acceptance": {
+        "shots": "shots_total>0 且 shots_attributed==shots_total、shots_unprocessed==0",
+        "scenes": "scenes_total>=2，场景段和关键帧证据实际存在且可解码",
+        "characters": "characters_total>0；为 0 时该素材不能覆盖 character parity，不得按 skipped_no_models 通过",
+        "relations": "relations_total>0 且 relations_with_evidence==relations_total，所有证据帧落地；为 0 时本素材不能覆盖 relation parity",
+        "acts": "acts_total>0、scenes_with_act==scenes_total、孤儿 act_id=0、缺失 act_id=0",
+        "assemble": "当前 assemble=partial 只表示零 token run_build 不含 cards/titles；仍须验证 scene/act 分段树、parent/act_id、属主和证据引用完整，不得仅凭 status=ready/exit 0 通过",
+        "media_substitution": "不得自动改选未计入预算的备选片；素材不适合即 failed/capability_gap 并保留本地成本"
+      },
+      "execution_blockers": [
+        "禁止调用 cards/titles 或扩成付费全片卡阶段；必须满足 structural_acceptance 全部条件，缺任一即 failed/capability_gap；cards_ok=0 不得解释为卡片已完成（本单元不测卡片）"
+      ],
+      "out_of_scope_legacy_gap": [
+        "cards_not_implemented",
+        "act_titles_not_in_current_build"
+      ]
+    },
+    {
+      "unit_id": "unified_dialogue",
+      "allowed_model_ids": {
+        "semantic_fast": [
+          "deepseek-v4.1-flash"
+        ],
+        "semantic_strong": [],
+        "local_measurement": [
+          "yolox_s_coco"
+        ]
+      },
+      "allowed_tool_ids": [
+        "inspect_video_window",
+        "detect_window",
+        "measure_gap_window",
+        "crop_window"
+      ],
+      "required_successful_tool_ids": [
+        "inspect_video_window",
+        "detect_window",
+        "measure_gap_window",
+        "crop_window"
+      ],
+      "required_tool_call_counts": {
+        "inspect_video_window": 1,
+        "detect_window": 1,
+        "measure_gap_window": 1,
+        "crop_window": 1
+      },
+      "tool_access_policy": "模型看到目录前即只允许这四个工具且各恰好一次；重复或任何 read_frame_text/probe_scene/inspect_evidence_frame/skim_fast/run_stage/run_pipeline/其它工具一律拒绝，不得经第二次对话或 answer_with_fallback 补开。inspect 只走 agent_runtime 内 max_retries=0 的直接视觉，不调用 VisualQuestionAnsweringTool。 require_direct_visual=true：本地 motion_map/posture 不算直接视觉成功。",
+      "user_prompt": "第 21 秒附近放大看车辆与最小间隙，并裁出 20–22 秒片段作为文件交付；只描述可见证据，不把像素间隙当碰撞结论。",
+      "caps": {
+        "preplan_model_calls": 0,
+        "logical_calls": 6,
+        "http_attempts": 17,
+        "input_tokens": 120000,
+        "output_tokens": 10700,
+        "model_input_frames_without_retry": 12,
+        "model_input_frames_with_retries": 24,
+        "model_input_frames_per_call": 12,
+        "local_decode_render_frames": 1096,
+        "cpu_seconds": 1820.0,
+        "decode_seconds": 1820.0,
+        "wall_seconds": 130.0,
+        "storage_bytes": 16777216,
+        "retry_additional_per_call": 2,
+        "retry_whole_unit": 0,
+        "direct_visual_additional_retry": 0,
+        "max_inflight_model_calls": 1,
+        "max_queued_work_items": 12,
+        "max_single_response_tokens": 2000,
+        "max_single_response_bytes": 32000,
+        "max_single_response_seconds": 130,
+        "budget_overshoot_allowed": false
+      },
+      "cap_formulas": {
+        "logical_calls": "当前提示词点名秒数 pre-plan=0；至多5次 ReAct（四工具各一次+最终作答）+ inspect 内1次直接视觉 = 6；crop 仅转码，0 VLM",
+        "http_attempts": "5 ReAct×3 + inspect 直接视觉(1 base+1 compatibility) = 17",
+        "input_tokens": "120000 判废 cap，覆盖全部 ReAct/inspect/失败/迟到 usage",
+        "output_tokens": "5 ReAct×2000 + inspect 700 = 10700；crop 无模型输出",
+        "model_input_frames_without_retry": "inspect 12；detect/measure/crop 不向语义模型发送帧",
+        "model_input_frames_with_retries": "inspect 12×(1 base+1 compatibility) = 24",
+        "local_decode_render_frames": "1022 source/seek +12 inspect +6 detect +8 measure +48 crop source frames = 1096",
+        "cpu_seconds": "14 CPU ×130s = 1820 CPU-s",
+        "decode_seconds": "14 decode workers ×130s = 1820 decode-s",
+        "wall_seconds": "当前带取证工具的 run_timeout=130s",
+        "storage_bytes": "16 MiB conservative output cap = 16777216",
+        "max_single_response_bytes": "2000 ×16 = 32000"
+      },
+      "execution_blockers": [
+        "G4 已由 harness max_retries=2/max_tokens=2000 与静态测试关闭；执行前冻结 SDK/OpenAI 版本并验证实际请求字段",
+        "直接调用 PanoptesAgentRuntime.run，禁止 answer_with_fallback；agent_max_iterations=5，runtime 已在目录前过滤四工具、逐工具第二次拒绝并按成功计数验收，缺任一/重复均 failed",
+        "agent_evidence_frames=agent_evidence_frames_max=12 且 fps=0，在解码/base64 前拒绝更多 inspect 帧；crop 仅 ffmpeg 转码，0 VLM/0 token",
+        "crop timeout_s=max(1,min(300,int(剩余 wall)))；独立进程组 watchdog 在130s终止 HTTP/ffmpeg，需通过129s启动故障注入，迟到MP4只算部分产物",
+        "inspect 必须 chosen∈{scan,dense_frames,zoom}，直接视觉 call_count=1、非空 observation、真实 usage、truncated=false、实际帧清单完整；motion_map/posture/缺usage均 failed"
+      ]
+    }
+  ],
+  "conditional_totals": {
+    "physical_units": 8,
+    "planned_attempts": 9,
+    "allowed_model_ids": {
+      "semantic_fast": [
+        "deepseek-v4.1-flash"
+      ],
+      "semantic_strong": [
+        "qwen3.7-max"
+      ],
+      "local_measurement": [
+        "yolox_s_coco",
+        "embeddinggemma-2/omni_v1"
+      ]
+    },
+    "logical_calls": 59,
+    "http_attempts": 186,
+    "input_tokens": 1936000,
+    "output_tokens": 59000,
+    "model_input_frames_without_retry": 2735,
+    "model_input_frames_with_retries": 8306,
+    "local_decode_render_frames": 38905,
+    "cpu_seconds": 137639.6,
+    "decode_seconds": 137639.6,
+    "wall_seconds": 9831.4,
+    "storage_bytes": 1276893848,
+    "retry_whole_unit": 0,
+    "deterministic_rerun_count": 1,
+    "max_inflight_model_calls": 4,
+    "max_queued_work_items": 20,
+    "max_single_response_tokens": 2000,
+    "max_single_response_bytes": 32000,
+    "max_single_response_seconds": 240,
+    "budget_overshoot_allowed": false
+  },
+  "total_formulas": {
+    "logical_calls": "44+0+3+3+2+1+0+6=59",
+    "http_attempts": "133+0+12+12+8+4+0+17=186（含 compatibility）",
+    "input_tokens": "600000+0+400000+400000+16000+400000+0+120000=1936000",
+    "output_tokens": "44000+0+1200+1200+1400+500+0+10700=59000",
+    "model_input_frames_without_retry": "2700+0+3+3+16+1+0+12=2735",
+    "model_input_frames_with_retries": "8190+0+12+12+64+4+0+24=8306",
+    "local_decode_render_frames": "12920+18384+1436+1436+1126+32+2475+1096=38905",
+    "cpu_seconds": "14×9831.4=137639.6",
+    "decode_seconds": "14×9831.4=137639.6（aggregate conservative ceiling）",
+    "wall_seconds": "1060+1596.4+283.8+161.2+600+600+5400+130=9831.4",
+    "storage_bytes": "22818732+535014968+11765576+19428716+67108864+67108864+536870912+16777216=1276893848"
+  },
+  "price_and_actuals": {
+    "price_input_per_token": "unknown",
+    "price_output_per_token": "unknown",
+    "price_other_calls": "unknown",
+    "currency": "unknown",
+    "amount": "unknown",
+    "actual_model_calls": "unknown",
+    "actual_http_attempts": "unknown",
+    "actual_input_tokens": "unknown",
+    "actual_output_tokens": "unknown",
+    "actual_cpu_seconds": "unknown",
+    "actual_decode_seconds": "unknown",
+    "actual_wall_seconds": "unknown",
+    "actual_storage_bytes": "unknown",
+    "note": "这些是唯一允许 unknown 的实际量与价格；上面的 recommended cap 均为数值硬上限且不是实测。"
+  },
+  "total_circuit_breaker": {
+    "trigger": "拟新增动作使单元或总计 used>cap 时，在动作前拒绝；动作完成后 actual>cap 时判 overshoot/failed。actual==cap 不单独构成失败；零 cap 仅在新增正数使用时触发。wall deadline 到达时独立触发。",
+    "action": "立即停止当前 attempt 的新调用/新节点；可取消在飞子进程，保留已发生的模型调用、token、CPU、decode、wall、存储、事件、覆盖和产物 SHA。",
+    "retry_after_circuit_breaker": false,
+    "best_of_n": false,
+    "failure_denominator": "8 单元和 9 attempts 全保留；预检失败=BLOCKED，启动后失败=failed；失败不得改写成未检出、未发生或成功。",
+    "overshoot_reporting": "超过上限的响应、调用和费用按实际发生单列，不能因触发熔断而从账本删除。"
+  }
+}

@@ -92,12 +92,14 @@ def test_a4_plan_confirmation_returns_dossier_not_fake_task(client: TestClient, 
     }).json()
     result = data["result"]
     assert result["ladder"]["level"] == "A4"
-    assert result["requires_confirmation"] is True
-    plan = result["plan"]
-    r = client.post(f"/api/agent/plans/{plan['plan_id']}/confirm", headers=H,
-                    json={"token": result["confirmation"]["confirmation_token"]})
-    assert r.status_code == 202, r.text
-    execution = r.json()["execution"]
-    assert execution["status"] == "completed"
-    assert execution["dossier"]["level"] == "A4"
-    assert "candidate_links" in execution["dossier"]
+    # 043 cutover: A4 has no pre-issued plan/confirmation; the unified Session
+    # answers the turn.  The dossier remains available from the investigate API.
+    assert result["requires_confirmation"] is False
+    assert result["plan"] is None and result["confirmation"] is None
+    r = client.post("/api/agent/investigate", headers=H,
+                    json={"video_ids": [v1["id"], v2["id"]],
+                          "query": "这两段里有哪些相似片段"})
+    assert r.status_code == 200, r.text
+    dossier = r.json()["dossier"]
+    assert dossier["level"] == "A4"
+    assert "candidate_links" in dossier

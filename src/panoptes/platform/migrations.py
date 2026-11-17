@@ -1348,6 +1348,38 @@ def apply(db: "Database") -> dict:
         _record(db, 27, "investigations: conversation_id + conversation resume index")
         applied.append(27)
 
+    if _needs(db, 30):
+        # 043：WorkingSet 追加快照、证据边、真实覆盖与交付修订。只做加法；
+        # 不回填旧 root/Trace/revision，也不在这里创建或改写 041 的 Trace 存储。
+        for stmt in V30_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V30_COLUMNS:
+            if _table_exists(db, table) and column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V30_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 30, "investigation sessions: working sets/evidence edges/coverage/delivery/claims")
+        applied.append(30)
+
+    if _needs(db, 31):
+        # 041：复用旧事件表，旧行继续保持 trace_id=NULL；只新增 Trace envelope
+        # 与单 trace 游标，绝不原地回填或猜测旧记录的 turn/revision/因果关系。
+        for stmt in V31_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V31_COLUMNS:
+            if _table_exists(db, table) and column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V31_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 31, "trace events: additive envelope + atomic per-trace heads")
+        applied.append(31)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -2057,5 +2089,217 @@ V29_INDEXES: list[str] = [
     " ON evidence_units(tenant_id, user_id, video_id, question_hash, status)",
     "CREATE INDEX IF NOT EXISTS idx_evidence_units_window"
     " ON evidence_units(tenant_id, user_id, video_id, t_start, t_end)",
+]
+
+# ---------------------------------------------------------------------------
+# V30（043 T012）：可恢复 WorkingSet 与证据/覆盖/交付增量
+#
+# 041 的 agent_run_events/agent_trace_heads 不属于本版本。查询索引带
+# tenant_id + user_id；WorkingSet 的 revision/current 唯一性同时按全局 investigation_id
+# 锁定（与 041 trace_id+seq 同理），防止任何旁路写出同会话双 current。
+# 旧 investigations/observations/findings 行只获得默认值或 NULL，不做猜测性回填。
+# ---------------------------------------------------------------------------
+_V30_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS investigation_working_sets (
+  working_set_id   TEXT PRIMARY KEY,
+  investigation_id TEXT NOT NULL,
+  tenant_id        TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  revision         INTEGER NOT NULL CHECK (revision >= 1),
+  parent_revision  INTEGER,
+  as_of            TEXT NOT NULL,
+  trace_cursor_json TEXT NOT NULL,
+  state_json       TEXT NOT NULL,
+  state_hash       TEXT NOT NULL,
+  status           TEXT NOT NULL
+    CHECK (status IN ('current','superseded','invalidated','restoring')),
+  created_at       TEXT NOT NULL,
+  CHECK (
+    (revision = 1 AND (parent_revision = 0 OR parent_revision IS NULL))
+    OR (revision > 1 AND parent_revision = revision - 1)
+  )
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_evidence_edges (
+  edge_id         TEXT PRIMARY KEY,
+  investigation_id TEXT NOT NULL,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  revision        INTEGER NOT NULL CHECK (revision >= 1),
+  edge_kind       TEXT NOT NULL,
+  from_kind       TEXT NOT NULL,
+  from_id         TEXT NOT NULL,
+  to_kind         TEXT NOT NULL,
+  to_id           TEXT NOT NULL,
+  payload_json    TEXT NOT NULL DEFAULT '{}',
+  as_of           TEXT NOT NULL,
+  supersedes_json TEXT NOT NULL DEFAULT '[]',
+  created_at      TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_coverage_observations (
+  coverage_id          TEXT PRIMARY KEY,
+  investigation_id     TEXT NOT NULL,
+  tenant_id            TEXT NOT NULL,
+  user_id              TEXT NOT NULL,
+  working_set_revision INTEGER NOT NULL CHECK (working_set_revision >= 0),
+  question_id          TEXT NOT NULL,
+  observation_ids_json TEXT NOT NULL DEFAULT '[]',
+  tool_invocation_id   TEXT,
+  source_id            TEXT NOT NULL,
+  timebase_id          TEXT,
+  t_start              REAL NOT NULL,
+  t_end                REAL NOT NULL CHECK (t_end > t_start),
+  timestamps_json      TEXT NOT NULL DEFAULT '[]',
+  max_gap_s            REAL NOT NULL CHECK (max_gap_s >= 0),
+  roi_json             TEXT NOT NULL DEFAULT '{}',
+  modality             TEXT NOT NULL
+    CHECK (modality IN ('visual','audio','ocr','asr','metadata')),
+  method_json          TEXT NOT NULL DEFAULT '{}',
+  partition            TEXT NOT NULL
+    CHECK (partition IN ('inspected','measured','sampled','indexed','failed','unknown')),
+  semantic_status      TEXT NOT NULL DEFAULT 'unknown'
+    CHECK (semantic_status IN ('pending','succeeded','failed','not_applicable','unknown')),
+  semantic_failure_code TEXT,
+  measurement_validity TEXT NOT NULL DEFAULT 'unknown'
+    CHECK (measurement_validity IN ('valid','invalid','not_applicable','unknown')),
+  measurement_ids_json TEXT NOT NULL DEFAULT '[]',
+  control_json         TEXT NOT NULL DEFAULT '{}',
+  record_status        TEXT NOT NULL
+    CHECK (record_status IN ('staged','committed','withdrawn')),
+  revision             INTEGER NOT NULL CHECK (revision >= 1),
+  supersedes_json      TEXT NOT NULL DEFAULT '[]',
+  derivation           TEXT NOT NULL
+    CHECK (derivation IN ('tool_result','compensation','complement','retry')),
+  as_of                TEXT NOT NULL,
+  created_at           TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS investigation_delivery_items (
+  delivery_revision_id   TEXT PRIMARY KEY,
+  investigation_id       TEXT NOT NULL,
+  tenant_id              TEXT NOT NULL,
+  user_id                TEXT NOT NULL,
+  delivery_id            TEXT NOT NULL,
+  contract_revision      INTEGER NOT NULL CHECK (contract_revision >= 1),
+  kind                   TEXT NOT NULL
+    CHECK (kind IN ('screenshot','clip','list','report','annotation','dossier')),
+  requirement            TEXT NOT NULL CHECK (requirement IN ('required','optional')),
+  title_json             TEXT NOT NULL,
+  status                 TEXT NOT NULL
+    CHECK (status IN ('pending','queued','building','validating','delivered','missing',
+                      'failed','cancelled','superseded')),
+  requested_claim_ids_json TEXT NOT NULL DEFAULT '[]',
+  artifact_refs_json       TEXT NOT NULL DEFAULT '[]',
+  validation_json          TEXT NOT NULL DEFAULT '{}',
+  missing_reason_json      TEXT,
+  alternatives_json        TEXT NOT NULL DEFAULT '[]',
+  revision                 INTEGER NOT NULL CHECK (revision >= 1),
+  as_of                    TEXT NOT NULL,
+  created_at               TEXT NOT NULL,
+  updated_at               TEXT NOT NULL
+)""",
+]
+V30_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V30_SQLITE),
+    "postgresql": list(_V30_SQLITE),
+}
+V30_COLUMNS: list[tuple[str, str, str]] = [
+    ("investigations", "session_schema_version", "TEXT NOT NULL DEFAULT '1.1.0'"),
+    ("investigations", "parent_investigation_id", "TEXT"),
+    ("investigations", "root_investigation_id", "TEXT"),
+    ("investigations", "trace_ref_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("investigations", "working_set_revision", "INTEGER NOT NULL DEFAULT 0"),
+    ("observations", "tool_invocation_id", "TEXT"),
+    ("observations", "timebase_id", "TEXT"),
+    ("observations", "semantic_status", "TEXT"),
+    ("observations", "validity_json", "TEXT"),
+    ("investigation_findings", "claim_key", "TEXT NOT NULL DEFAULT ''"),
+    ("investigation_findings", "as_of", "TEXT"),
+    ("investigation_findings", "supersedes_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("investigation_findings", "lifecycle_state", "TEXT NOT NULL DEFAULT 'active'"),
+    ("investigation_findings", "claim_type", "TEXT NOT NULL DEFAULT 'conclusion'"),
+    ("investigation_findings", "evidence_policy_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("investigation_findings", "body_eligible", "INTEGER NOT NULL DEFAULT 0"),
+]
+V30_INDEXES: list[str] = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_working_sets_revision"
+    " ON investigation_working_sets(investigation_id, revision)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_working_sets_single_current"
+    " ON investigation_working_sets(investigation_id) WHERE status = 'current'",
+    "CREATE INDEX IF NOT EXISTS idx_working_sets_owner_parent"
+    " ON investigation_working_sets(tenant_id, user_id, investigation_id, parent_revision)",
+    "CREATE INDEX IF NOT EXISTS idx_evidence_edges_owner_graph"
+    " ON investigation_evidence_edges(tenant_id, user_id, investigation_id, revision, edge_kind)",
+    "CREATE INDEX IF NOT EXISTS idx_evidence_edges_owner_from"
+    " ON investigation_evidence_edges(tenant_id, user_id, from_kind, from_id)",
+    "CREATE INDEX IF NOT EXISTS idx_evidence_edges_owner_to"
+    " ON investigation_evidence_edges(tenant_id, user_id, to_kind, to_id)",
+    "CREATE INDEX IF NOT EXISTS idx_coverage_owner_question_window"
+    " ON investigation_coverage_observations"
+    "(tenant_id, user_id, investigation_id, question_id, t_start, t_end)",
+    "CREATE INDEX IF NOT EXISTS idx_coverage_owner_projection"
+    " ON investigation_coverage_observations"
+    "(tenant_id, user_id, investigation_id, working_set_revision, record_status, partition)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_delivery_owner_revision"
+    " ON investigation_delivery_items"
+    "(tenant_id, user_id, investigation_id, delivery_id, revision)",
+    "CREATE INDEX IF NOT EXISTS idx_delivery_owner_current"
+    " ON investigation_delivery_items"
+    "(tenant_id, user_id, investigation_id, delivery_id, revision DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_investigations_owner_root"
+    " ON investigations(tenant_id, user_id, root_investigation_id, parent_investigation_id)",
+    "CREATE INDEX IF NOT EXISTS idx_observations_owner_invocation"
+    " ON observations(tenant_id, user_id, tool_invocation_id, timebase_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_findings_claim_revision"
+    " ON investigation_findings(tenant_id, user_id, investigation_id, claim_key, revision)"
+    " WHERE claim_key <> ''",
+    "CREATE INDEX IF NOT EXISTS idx_findings_owner_claim"
+    " ON investigation_findings(tenant_id, user_id, investigation_id, claim_key, as_of)",
+]
+
+# ---------------------------------------------------------------------------
+# V31（041 T003）：TraceEvent envelope 与每 trace 原子游标
+#
+# `agent_run_events` 仍是唯一物理事件表。V14 行的新增列全部为 NULL，既不回填
+# surrogate turn/revision，也不改变旧 `UNIQUE(run_id, seq)`。两个新唯一索引只
+# 约束 runtime TraceEvent；trace_id 的全局归属由 agent_trace_heads 主键锁定。
+# ---------------------------------------------------------------------------
+_V31_SQLITE: list[str] = [
+    """CREATE TABLE IF NOT EXISTS agent_trace_heads (
+  trace_id   TEXT PRIMARY KEY,
+  tenant_id  TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  last_seq   INTEGER NOT NULL CHECK (last_seq >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)""",
+]
+V31_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V31_SQLITE),
+    "postgresql": list(_V31_SQLITE),
+}
+V31_COLUMNS: list[tuple[str, str, str]] = [
+    ("agent_run_events", "schema_version", "TEXT"),
+    ("agent_run_events", "trace_id", "TEXT"),
+    ("agent_run_events", "turn_id", "TEXT"),
+    ("agent_run_events", "invocation_id", "TEXT"),
+    ("agent_run_events", "parent_invocation_id", "TEXT"),
+    ("agent_run_events", "working_set_revision", "INTEGER"),
+    ("agent_run_events", "idempotency_key", "TEXT"),
+    ("agent_run_events", "request_hash", "TEXT"),
+    ("agent_run_events", "occurred_at", "TEXT"),
+    ("agent_run_events", "caused_by_event_id", "TEXT"),
+    ("agent_run_events", "producer_json", "TEXT"),
+    ("agent_run_events", "origin_json", "TEXT"),
+]
+V31_INDEXES: list[str] = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_trace_events_trace_seq"
+    " ON agent_run_events(trace_id, seq) WHERE trace_id IS NOT NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_trace_events_idempotency"
+    " ON agent_run_events(tenant_id, user_id, trace_id, idempotency_key)"
+    " WHERE trace_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_trace_events_run"
+    " ON agent_run_events(tenant_id, user_id, run_id, trace_id, seq)"
+    " WHERE trace_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_trace_heads_owner"
+    " ON agent_trace_heads(tenant_id, user_id, trace_id)",
 ]
 

@@ -179,6 +179,36 @@ def review_verdict_to_state(value: Any) -> str:
     return _REVIEW_VERDICT_BACK[value.strip()]
 
 
+def map_schema_state(value: Any, *, source_schema: str, target_schema: str) -> str:
+    """Map a typed Provider/Session status through the single three-state table.
+
+    ``review`` names only the 032 serialization enum; it is not a fourth runtime
+    vocabulary.  Unknown schema names and values remain hard errors, so a Provider
+    crash or new status can never be silently promoted to ``unreviewed``.
+    """
+
+    source = str(source_schema or "").strip().lower()
+    target = str(target_schema or "").strip().lower()
+    if source not in {*VOCABULARIES, "review"}:
+        raise UnknownVocabulary(
+            f"unknown schema vocabulary {source_schema!r}（未知 Schema 词表）"
+        )
+    if target not in {*VOCABULARIES, "review"}:
+        raise UnknownVocabulary(
+            f"unknown schema vocabulary {target_schema!r}（未知 Schema 词表）"
+        )
+    verifier = (
+        review_verdict_to_state(value)
+        if source == "review"
+        else map_state(value, source=source, target="verifier")
+    )
+    return (
+        to_review_verdict(verifier)
+        if target == "review"
+        else map_state(verifier, source="verifier", target=target)
+    )
+
+
 def validate_mapping() -> dict[str, Any]:
     """自检：三套词表各自恰好全覆盖、双向映射可逆、无重复像。
 
@@ -234,6 +264,7 @@ __all__ = [
     "UnknownVocabulary",
     "claim_to_verdict",
     "from_verdict_state",
+    "map_schema_state",
     "map_state",
     "review_verdict_to_state",
     "to_claim_state",

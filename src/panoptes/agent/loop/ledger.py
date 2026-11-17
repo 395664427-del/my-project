@@ -38,6 +38,16 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Sequence
 
+from panoptes.agent.session.actions import (
+    ActionInstance,
+    InstanceBoundary,
+    LedgerPhase,
+    LedgerPhaseEvidence,
+    PhaseEvidence,
+    ProcessEvidenceTrack,
+    Reason,
+)
+
 #: measurement.validity 允许值（与 `agent/tools/measure.py` 同一口径）。
 MEASUREMENT_VALIDITIES: tuple[str, ...] = ("valid", "invalid")
 
@@ -209,6 +219,8 @@ class Instance:
         "t0_uncertainty_s": DURATION_UNCERTAINTY_S,
         "t1_uncertainty_s": DURATION_UNCERTAINTY_S,
     })
+    #: Optional T077 typed value.  Legacy constructors and serialization stay unchanged.
+    action_instance: ActionInstance | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         instance_id = _text(self.instance_id, "instance_id", required=False) or _id("inst")
@@ -238,7 +250,9 @@ class Instance:
 
     @property
     def is_countable(self) -> bool:
-        """有 valid measurement 才可计数（I10）。"""
+        """有 valid measurement 才可计数（I10）；动作驳回修订没有当前头。"""
+        if self.action_instance is not None:
+            return self.action_instance.is_countable
         return self.measurement is not None and self.measurement.valid
 
     def duration_bounds(self) -> dict[str, Any]:
@@ -266,7 +280,7 @@ class Instance:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "instance_id": self.instance_id,
             "kind": self.kind,
             "t_start": self.t_start,
@@ -280,6 +294,82 @@ class Instance:
             "is_countable": self.is_countable,
             "span_s": self.span_s,
         }
+        if self.action_instance is not None:
+            payload["action"] = self.action_instance.model_dump(mode="json")
+        return payload
+
+
+def _action_boundary(boundary: InstanceBoundary) -> dict[str, float]:
+    def width(value: Any) -> float:
+        if value is None or value.lower_s is None or value.upper_s is None:
+            return DURATION_UNCERTAINTY_S
+        return round(max(0.0, (value.upper_s - value.lower_s) / 2.0), 6)
+
+    return {
+        "t0_uncertainty_s": width(boundary.start),
+        "t1_uncertainty_s": width(boundary.end),
+    }
+
+
+def _measurement_target_signature(action: ActionInstance) -> tuple[tuple[str, str, str], ...] | None:
+    if action.measurement is None:
+        return None
+    return tuple(sorted(
+        (item.entity_id, item.tracklet_id, item.role)
+        for item in action.measurement.targets
+    ))
+
+
+def _legacy_measurement(action: ActionInstance) -> Measurement | None:
+    """Project valid typed measurement values without inventing values for invalid ones."""
+
+    measurement = action.measurement
+    if measurement is None or measurement.validity != "valid":
+        return None
+    value = measurement.values[0]
+    assert value.value is not None  # enforced by the typed Measurement contract
+    return Measurement(
+        value=value.value,
+        unit=measurement.unit,
+        method=f"{measurement.method.capability_id}@{measurement.method.capability_version}",
+        validity="valid",
+    )
+
+
+def _instance_from_action(action: ActionInstance) -> Instance:
+    entry = action.entry
+    return Instance(
+        instance_id=entry.instance_id,
+        kind=entry.kind,
+        t_start=entry.t_start,
+        t_end=entry.t_end,
+        method=entry.action_criteria_ref,
+        measurement=_legacy_measurement(action),
+        evidence=entry.evidence_ids,
+        merged_from=entry.merged_from,
+        split_reason=entry.split_reason or "",
+        boundary=_action_boundary(entry.boundary),
+        action_instance=action,
+    )
+
+
+def _phase_projection(
+    direct_evidence: Sequence[PhaseEvidence],
+    template: LedgerPhaseEvidence,
+) -> LedgerPhaseEvidence:
+    groups: dict[str, LedgerPhase] = {}
+    for mode in ("before_state", "process", "after_state", "counter_evidence"):
+        items = tuple(item for item in direct_evidence if item.evidence_mode == mode)
+        if items:
+            groups[mode] = LedgerPhase(
+                evidence_ids=tuple(item.evidence_id for item in items),
+                source_frames=tuple(frame for item in items for frame in item.source_frames),
+                observation_status="observed",
+                unknown_reason=None,
+            )
+        else:
+            groups[mode] = getattr(template, mode)
+    return LedgerPhaseEvidence(**groups)
 
 
 @dataclass(frozen=True)
@@ -456,6 +546,8 @@ class InstanceLedger:
         self._instances: dict[str, Instance] = {}
         self._audit: list[dict[str, Any]] = []
         self._revision = 0
+        #: Append-only T077 lineage; current heads still live in ``_instances``.
+        self._action_history: dict[str, list[ActionInstance]] = {}
 
     # -- 基本 -----------------------------------------------------------
     def __len__(self) -> int:
@@ -467,6 +559,23 @@ class InstanceLedger:
 
     def get(self, instance_id: str) -> Instance | None:
         return self._instances.get(str(instance_id or ""))
+
+    def get_action(self, instance_id: str) -> ActionInstance | None:
+        """Return the current typed action head; rejected candidates return None."""
+
+        instance = self.get(instance_id)
+        return None if instance is None else instance.action_instance
+
+    def list_actions(self, kind: str = "") -> list[ActionInstance]:
+        return [
+            item.action_instance for item in self.list(kind)
+            if item.action_instance is not None
+        ]
+
+    def action_revisions(self, instance_id: str) -> tuple[ActionInstance, ...]:
+        """Replay one action lineage, including rejected/superseded revisions."""
+
+        return tuple(self._action_history.get(str(instance_id or ""), ()))
 
     def list(self, kind: str = "") -> list[Instance]:
         """按时间排序的实例清单（`kind` 为空则全部）。"""
@@ -506,6 +615,253 @@ class InstanceLedger:
         self._revision += 1
         return instance
 
+    def add_action(self, action: ActionInstance) -> ActionInstance:
+        """Add a T077 action while retaining the legacy ``Instance`` projection."""
+
+        if not isinstance(action, ActionInstance):
+            raise TypeError("add_action requires a typed ActionInstance")
+        instance_id = action.entry.instance_id
+        if action.revision != 1 or action.supersedes:
+            raise InvalidInstance("a new action head must start at revision=1 without supersedes")
+        if instance_id in self._instances or instance_id in self._action_history:
+            raise InvalidInstance(f"instance_id 已存在：{instance_id}")
+        if self.kind and action.entry.kind != self.kind:
+            raise InvalidInstance(
+                f"action kind={action.entry.kind!r} does not match ledger kind={self.kind!r}"
+            )
+        if not self.kind:
+            self.kind = action.entry.kind
+        self._instances[instance_id] = _instance_from_action(action)
+        self._action_history[instance_id] = [action]
+        self._revision += 1
+        return action
+
+    def revise_action(self, replacement: ActionInstance) -> ActionInstance:
+        """Append a same-identity action revision; rejected heads leave the current list."""
+
+        if not isinstance(replacement, ActionInstance):
+            raise TypeError("revise_action requires a typed ActionInstance")
+        instance_id = replacement.entry.instance_id
+        current = self.get_action(instance_id)
+        if current is None:
+            raise InvalidInstance(f"未知当前动作 instance_id：{instance_id!r}")
+        if (
+            replacement.revision != current.revision + 1
+            or current.entry.instance_id not in replacement.supersedes
+            or replacement.change_reason is None
+        ):
+            raise InvalidInstance("action revision must increment and supersede its current head with a reason")
+        if (
+            replacement.entry.kind != current.entry.kind
+            or replacement.entry.action_criteria_ref != current.entry.action_criteria_ref
+            or replacement.process_tracklet_id != current.process_tracklet_id
+        ):
+            raise InvalidInstance("action revision cannot change kind, criteria or process track")
+        before_count = len(self._instances)
+        before_ordinals = self.ordinal_map()
+        rejected = replacement.entry.activity_observed is False
+        if rejected:
+            self._instances.pop(instance_id, None)
+        else:
+            self._instances[instance_id] = _instance_from_action(replacement)
+        self._action_history[instance_id].append(replacement)
+        self._revision += 1
+        self._audit.append({
+            "action": "reject_action" if rejected else "revise_action",
+            "revision": self._revision,
+            "action_revision": replacement.revision,
+            "instance_id": instance_id,
+            "supersedes": list(replacement.supersedes),
+            "reason": replacement.change_reason.model_dump(mode="json"),
+            "count_before": before_count,
+            "count_after": len(self._instances),
+            "ordinal_map_before": before_ordinals,
+            "ordinal_map_after": self.ordinal_map(),
+            "action_value": replacement.model_dump(mode="json"),
+        })
+        return replacement
+
+    def reject_action(
+        self,
+        instance_id: str,
+        *,
+        counter_evidence: PhaseEvidence,
+        reason: Reason,
+    ) -> ActionInstance:
+        """Reject a candidate by appending counter-evidence, never a sixth status."""
+
+        current = self.get_action(instance_id)
+        if current is None or current.entry.activity_status != "candidate":
+            raise InvalidInstance("only a current action candidate can be rejected")
+        if counter_evidence.evidence_mode != "counter_evidence":
+            raise InvalidInstance("candidate rejection requires counter_evidence")
+        if not reason.evidence_ids or counter_evidence.evidence_id not in reason.evidence_ids:
+            raise InvalidInstance("candidate rejection reason must cite its counter evidence")
+        entry = current.entry
+        direct = list(entry.direct_evidence)
+        pair = (counter_evidence.evidence_id, counter_evidence.evidence_mode)
+        if pair not in {(item.evidence_id, item.evidence_mode) for item in direct}:
+            direct.append(counter_evidence)
+        payload = entry.model_dump(mode="python")
+        payload.update({
+            "activity_observed": False,
+            "direct_evidence": tuple(direct),
+            "evidence_ids": tuple(_evidence_union(
+                entry.evidence_ids, (counter_evidence.evidence_id,), reason.evidence_ids,
+            )),
+            "phase_evidence": _phase_projection(direct, entry.phase_evidence),
+        })
+        rejected_entry = type(entry).model_validate(payload)
+        replacement = ActionInstance(
+            entry=rejected_entry,
+            process_tracklet_id=current.process_tracklet_id,
+            process_evidence_tracks=current.process_evidence_tracks,
+            actor_attribution=current.actor_attribution,
+            measurement=current.measurement,
+            revision=current.revision + 1,
+            supersedes=(current.entry.instance_id,),
+            change_reason=reason,
+        )
+        return self.revise_action(replacement)
+
+    def _merge_action_members(
+        self,
+        members: Sequence[Instance],
+        *,
+        keep_id: str,
+        rule: str,
+        evidence: Sequence[str],
+    ) -> Instance:
+        actions = [item.action_instance for item in members]
+        if any(action is None for action in actions):
+            raise InvalidInstance("typed actions and legacy instances cannot be merged together")
+        typed = [action for action in actions if action is not None]
+        kept = self._instances[keep_id].action_instance
+        assert kept is not None
+        process_tracks = {action.process_tracklet_id for action in typed}
+        if len(process_tracks) != 1:
+            raise InvalidInstance("cross-track or unresolved ID switch actions cannot be merged")
+        actor_projections = {
+            (action.entry.actor_entity_id, action.entry.actor_candidate_ids)
+            for action in typed
+        }
+        if len(actor_projections) != 1:
+            raise InvalidInstance("actions with different actor attribution cannot be merged")
+        facets = {
+            (
+                action.entry.activity_status,
+                action.entry.activity_observed,
+                action.entry.outcome_observed,
+                action.entry.outcome_status,
+                action.entry.end_visibility,
+            )
+            for action in typed
+        }
+        if len(facets) != 1:
+            raise InvalidInstance("actions with different lifecycle/outcome facets cannot be merged")
+        measurement_targets = {
+            signature for action in typed
+            if (signature := _measurement_target_signature(action)) is not None
+        }
+        if len(measurement_targets) > 1:
+            raise InvalidInstance("actions with different measurement target pairs cannot be merged")
+
+        measurement = kept.measurement
+        if measurement is None or measurement.validity != "valid":
+            measurement = next(
+                (
+                    action.measurement for action in typed
+                    if action.measurement is not None and action.measurement.validity == "valid"
+                ),
+                measurement,
+            )
+        direct: list[PhaseEvidence] = []
+        seen_pairs: set[tuple[str, str]] = set()
+        for action in typed:
+            for item in action.entry.direct_evidence:
+                pair = (item.evidence_id, item.evidence_mode)
+                if pair not in seen_pairs:
+                    seen_pairs.add(pair)
+                    direct.append(item)
+        process_tracks_by_evidence: dict[str, ProcessEvidenceTrack] = {}
+        for action in typed:
+            for item in action.process_evidence_tracks:
+                process_tracks_by_evidence[item.evidence_id] = item
+
+        first = members[0].action_instance
+        last = max(typed, key=lambda action: (action.entry.t_end, action.entry.instance_id))
+        assert first is not None
+        merge_evidence = _evidence(evidence, "evidence", required=False)
+        unknowns: list[Reason] = []
+        for action in typed:
+            for unknown in action.entry.unknowns:
+                if unknown not in unknowns:
+                    unknowns.append(unknown)
+        payload = kept.entry.model_dump(mode="python")
+        payload.update({
+            "t_start": min(action.entry.t_start for action in typed),
+            "t_end": max(action.entry.t_end for action in typed),
+            "measurement_id": None if measurement is None else measurement.measurement_id,
+            "evidence_ids": _evidence_union(
+                *(action.entry.evidence_ids for action in typed), merge_evidence,
+            ),
+            "alternative_hypothesis_ids": _evidence_union(
+                *(action.entry.alternative_hypothesis_ids for action in typed),
+            ),
+            "merged_from": _evidence_union(*(
+                (*action.entry.merged_from, action.entry.instance_id) for action in typed
+            )),
+            "boundary": InstanceBoundary(
+                start=first.entry.boundary.start,
+                end=last.entry.boundary.end,
+            ),
+            "ordinal_map": {},
+            "direct_evidence": tuple(direct),
+            "phase_evidence": _phase_projection(direct, kept.entry.phase_evidence),
+            "boundary_refinement_ids": _evidence_union(
+                *(action.entry.boundary_refinement_ids for action in typed),
+            ),
+            "unknowns": tuple(unknowns),
+        })
+        merged_entry = type(kept.entry).model_validate(payload)
+        merged_action = ActionInstance(
+            entry=merged_entry,
+            process_tracklet_id=kept.process_tracklet_id,
+            process_evidence_tracks=tuple(
+                process_tracks_by_evidence[item.evidence_id]
+                for item in direct if item.evidence_mode == "process"
+            ),
+            actor_attribution=kept.actor_attribution,
+            measurement=measurement,
+            revision=kept.revision + 1,
+            supersedes=tuple(action.entry.instance_id for action in typed),
+            change_reason=None,
+        )
+        before_count = len(self._instances)
+        before_ordinals = self.ordinal_map()
+        for action in typed:
+            self._instances.pop(action.entry.instance_id, None)
+        merged = _instance_from_action(merged_action)
+        self._instances[keep_id] = merged
+        self._action_history[keep_id].append(merged_action)
+        self._revision += 1
+        self._audit.append({
+            "action": "merge",
+            "revision": self._revision,
+            "action_revision": merged_action.revision,
+            "rule": rule,
+            "instance_ids": [action.entry.instance_id for action in typed],
+            "kept": keep_id,
+            "supersedes": list(merged_action.supersedes),
+            "count_before": before_count,
+            "count_after": len(self._instances),
+            "ordinal_map_before": before_ordinals,
+            "ordinal_map_after": self.ordinal_map(),
+            "before_instances": [item.to_dict() for item in members],
+            "evidence": list(merge_evidence),
+        })
+        return merged
+
     def merge(self, instance_ids: Sequence[str], *, rule: str,
               keep: str = "", evidence: Sequence[str] = ()) -> Instance:
         """合并同一实例的重复识别（同 kind、同 method）。
@@ -538,6 +894,10 @@ class InstanceLedger:
         if keep_id not in ids:
             raise InvalidInstance(f"keep={keep_id!r} 不在被合并的 id 里")
         kept = self._instances[keep_id]
+        if any(item.action_instance is not None for item in members):
+            return self._merge_action_members(
+                members, keep_id=keep_id, rule=rule_text, evidence=evidence,
+            )
         measurement = kept.measurement
         if not kept.is_countable:
             countable = [item for item in members if item.is_countable]
@@ -584,6 +944,8 @@ class InstanceLedger:
         instance = self._instances.get(str(instance_id or ""))
         if instance is None:
             raise InvalidInstance(f"未知 instance_id：{instance_id!r}")
+        if instance.action_instance is not None:
+            raise InvalidInstance("typed actions require split_action with two evidence-backed replacements")
         at_value = _time(at, "split at")
         if not instance.t_start < at_value < instance.t_end:
             raise InvalidInstance(
@@ -625,6 +987,119 @@ class InstanceLedger:
             "evidence": list(split_evidence),
         })
         return first, second
+
+    def split_action(
+        self,
+        instance_id: str,
+        at: Any,
+        *,
+        first: ActionInstance,
+        second: ActionInstance,
+        reason: Reason,
+    ) -> tuple[ActionInstance, ActionInstance]:
+        """Split only into independently evidenced typed halves.
+
+        Copying one completed/candidate entry twice would fabricate a count.  The
+        caller therefore supplies two T168-backed replacements; this gate checks
+        their windows, track, actor, measurement and disjoint process evidence.
+        """
+
+        current = self.get_action(instance_id)
+        if current is None:
+            raise InvalidInstance(f"未知当前动作 instance_id：{instance_id!r}")
+        if not isinstance(first, ActionInstance) or not isinstance(second, ActionInstance):
+            raise TypeError("split_action requires two typed ActionInstance replacements")
+        at_value = _time(at, "split at")
+        if not current.entry.t_start < at_value < current.entry.t_end:
+            raise InvalidInstance("split point must lie inside the original action")
+        if not reason.evidence_ids:
+            raise InvalidInstance("split_action requires evidence-backed bilingual reason")
+        if first.entry.instance_id != instance_id or second.entry.instance_id == instance_id:
+            raise InvalidInstance("split keeps the original id on the first half and needs a new second id")
+        if second.entry.instance_id in self._instances or second.entry.instance_id in self._action_history:
+            raise InvalidInstance("split second instance_id already exists")
+        for replacement in (first, second):
+            if (
+                replacement.entry.kind != current.entry.kind
+                or replacement.entry.action_criteria_ref != current.entry.action_criteria_ref
+                or replacement.process_tracklet_id != current.process_tracklet_id
+                or replacement.entry.actor_entity_id != current.entry.actor_entity_id
+                or replacement.entry.actor_candidate_ids != current.entry.actor_candidate_ids
+                or replacement.entry.activity_status != current.entry.activity_status
+                or replacement.entry.activity_observed != current.entry.activity_observed
+                or replacement.entry.outcome_observed != current.entry.outcome_observed
+                or replacement.entry.outcome_status != current.entry.outcome_status
+                or replacement.entry.end_visibility != current.entry.end_visibility
+            ):
+                raise InvalidInstance("split halves must preserve kind, criteria, track, actor and action facets")
+        if (
+            abs(first.entry.t_start - current.entry.t_start) > 1e-6
+            or abs(first.entry.t_end - at_value) > 1e-6
+            or abs(second.entry.t_start - at_value) > 1e-6
+            or abs(second.entry.t_end - current.entry.t_end) > 1e-6
+        ):
+            raise InvalidInstance("split replacement windows must exactly partition the original")
+        measurement_targets = {
+            signature for action in (current, first, second)
+            if (signature := _measurement_target_signature(action)) is not None
+        }
+        if len(measurement_targets) > 1:
+            raise InvalidInstance("split cannot change the bound measurement target pair")
+        if (
+            first.measurement is not None
+            and second.measurement is not None
+            and first.measurement.measurement_id == second.measurement.measurement_id
+        ):
+            raise InvalidInstance("split halves cannot reuse one measurement for two counts")
+        first_process = {item.evidence_id for item in first.process_evidence_tracks}
+        second_process = {item.evidence_id for item in second.process_evidence_tracks}
+        if first_process.intersection(second_process):
+            raise InvalidInstance("split halves require disjoint direct process evidence")
+
+        replacements: list[ActionInstance] = []
+        for replacement in (first, second):
+            payload = replacement.entry.model_dump(mode="python")
+            payload.update({
+                "split_reason": reason.code,
+                "evidence_ids": _evidence_union(
+                    replacement.entry.evidence_ids, reason.evidence_ids,
+                ),
+            })
+            entry = type(replacement.entry).model_validate(payload)
+            replacements.append(ActionInstance(
+                entry=entry,
+                process_tracklet_id=replacement.process_tracklet_id,
+                process_evidence_tracks=replacement.process_evidence_tracks,
+                actor_attribution=replacement.actor_attribution,
+                measurement=replacement.measurement,
+                revision=current.revision + 1,
+                supersedes=(instance_id,),
+                change_reason=reason,
+            ))
+        left, right = replacements
+        before_count = len(self._instances)
+        before_ordinals = self.ordinal_map()
+        self._instances[instance_id] = _instance_from_action(left)
+        self._instances[right.entry.instance_id] = _instance_from_action(right)
+        self._action_history[instance_id].append(left)
+        self._action_history[right.entry.instance_id] = [right]
+        self._revision += 1
+        self._audit.append({
+            "action": "split_action",
+            "revision": self._revision,
+            "action_revision": left.revision,
+            "instance_id": instance_id,
+            "at": at_value,
+            "reason": reason.model_dump(mode="json"),
+            "supersedes": [instance_id],
+            "new_instance_id": right.entry.instance_id,
+            "count_before": before_count,
+            "count_after": len(self._instances),
+            "ordinal_map_before": before_ordinals,
+            "ordinal_map_after": self.ordinal_map(),
+            "before_instance": _instance_from_action(current).to_dict(),
+        })
+        return left, right
 
     # -- 计数 / 时长 ------------------------------------------------------
     def count(self, kind: str = "") -> dict[str, Any]:
@@ -726,7 +1201,7 @@ class InstanceLedger:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "ledger_id": self.ledger_id,
             "kind": self.kind,
             "revision": self._revision,
@@ -734,6 +1209,12 @@ class InstanceLedger:
             "ordinal_map": self.ordinal_map(),
             "audit": self.audit(),
         }
+        if self._action_history:
+            payload["action_revisions"] = {
+                instance_id: [action.model_dump(mode="json") for action in history]
+                for instance_id, history in self._action_history.items()
+            }
+        return payload
 
 
 class HoldingLedger:
@@ -829,6 +1310,7 @@ class HoldingLedger:
 
 
 __all__ = [
+    "ActionInstance",
     "DURATION_UNCERTAINTY_S",
     "HANDOVER_CONFIDENCE_FACTOR",
     "HOLDER_KINDS",

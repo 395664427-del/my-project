@@ -137,12 +137,15 @@ def dispatch(*, request: dict, db, settings, box, principal,
         if not record:
             return _error(request_id, -32001, "task not found")
         plan_status = str((record.get("plan") or {}).get("status") or "")
+        run_status = str(record.get("execution_status") or record.get("status") or "")
         state = ("input-required" if plan_status in ("awaiting_confirmation", "approved")
-                 else "completed" if plan_status in ("completed", "succeeded")
-                 else "failed" if plan_status in ("failed", "canceled") else "working")
+                 else "completed" if run_status in ("completed", "degraded", "succeeded")
+                 or plan_status in ("completed", "succeeded")
+                 else "failed" if run_status in ("failed", "cancelled", "canceled")
+                 or plan_status in ("failed", "canceled") else "working")
         return {"jsonrpc": "2.0", "id": request_id, "result": {
             "id": task_id, "status": {"state": state},
-            "metadata": {"plan_status": plan_status},
+            "metadata": {"plan_status": plan_status, "run_status": run_status},
         }}
     if method == "tasks/cancel":
         task_id = str(params.get("id") or params.get("task_id") or "")

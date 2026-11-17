@@ -1,15 +1,14 @@
-"""模型驱动的"下一步"（032 · 核心）。
+"""Legacy model Planner retained as an explicit offline-replay library (043 T053).
 
-架构的名字叫"谁决定看哪一帧"，落地点就是这里：`next_action()` 让模型在**当前账本**
-之上选下一个原语。它只负责**提议**，允不允许由 `transitions.decide` 的五道闸门判。
+This module is not a production planning entry.  The only Session-facing factory,
+:func:`panoptes.agent.loop.service.build_planner`, fails closed unless its caller
+has selected ``offline_replay=True``.  Keeping this single class and its parsers
+allows historical plan/cost regression tests without introducing a second Planner,
+execution loop or authoritative cost/state writer beside InvestigationSession.
 
-三条纪律：
-
-1. **只选已接线的原语**：把 `tools.registry.STATUS` 里 ready/degraded 的给模型，
-   missing 的明说"不可用"——否则模型会反复尝试一个空壳工具。
-2. **失败必须降级而不是崩**：模型不可用/输出非法 → 返回 None，调用方退回启发式脚本，
-   并在答案局限里写明"本轮降级为固定策略"。
-3. **输出必须是契约动作**：解析后过 `action.schema.json`，非法即视为失败。
+``next_action()`` only proposes a historical contract action; the old replay loop
+still applies the transition gates.  Direct unit tests of this library are offline
+uses, not permission for production core/API code to import and execute it.
 """
 
 from __future__ import annotations
@@ -185,7 +184,7 @@ def parse_revision(raw: str) -> dict[str, Any] | None:
 
 
 class Planner:
-    """一次勘查的决策器。`next_action` 返回契约动作或 None（需降级）。"""
+    """Single legacy decision library, callable only in tests/offline replay."""
 
     def __init__(self, client: Any, model: str, *, lang: str = "zh",
                  timeout_s: float = 45.0) -> None:

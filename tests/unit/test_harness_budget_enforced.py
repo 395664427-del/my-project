@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from panoptes.agent.harness.budget import HarnessBudget
 from panoptes.agent.harness.policy import PolicyContext, ToolPolicy
 
@@ -45,6 +47,29 @@ def test_budget_denial_is_recorded_as_a_step() -> None:
 def test_no_budget_means_no_interference() -> None:
     guarded = ToolPolicy().wrap("assistant", "get_task_status", CTX, _echo)
     assert json.loads(guarded()) == {"ok": True}
+
+
+def test_react_model_retry_and_output_limits_are_explicit() -> None:
+    react = pytest.importorskip("openjiuwen.core.single_agent.agents.react_agent")
+    from panoptes.agent.harness.runtime import HarnessRuntime
+
+    config = react.ReActAgentConfig().configure_model_client(
+        provider="OpenAI", api_key="synthetic-not-a-secret",
+        api_base="https://example.invalid/v1", model_name="synthetic-model",
+    )
+    HarnessRuntime._configure_model_limits(config)
+
+    # OpenAI SDK iterates range(max_retries + 1): initial request + two retries.
+    assert config.model_client_config.max_retries == 2
+    assert config.model_config_obj.max_tokens == 2000
+
+
+def test_react_model_limits_fail_closed_on_incomplete_config() -> None:
+    react = pytest.importorskip("openjiuwen.core.single_agent.agents.react_agent")
+    from panoptes.agent.harness.runtime import HarnessRuntime
+
+    with pytest.raises(ValueError, match="complete client/request config"):
+        HarnessRuntime._configure_model_limits(react.ReActAgentConfig())
 
 
 def test_deadline_is_checked_before_execution() -> None:

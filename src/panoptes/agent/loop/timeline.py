@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
 #: 六态（顺序即文档顺序，不是迁移顺序）。
@@ -88,6 +88,10 @@ class InferredRequired(TimelineError):
 
 class MergeError(TimelineError):
     """轨迹合并前置条件不满足（重叠/顺序/规则缺失等）。"""
+
+
+class IdSwitchError(MergeError):
+    """An explicit tracker ID switch must break, never merge, continuity."""
 
 
 def can_transition(current: str, target: str) -> bool:
@@ -162,12 +166,19 @@ class Transition:
         object.__setattr__(self, "confidence", confidence)
         object.__setattr__(self, "base_confidence", base)
         object.__setattr__(self, "evidence", _evidence(self.evidence))
+        for value, label in (
+            (getattr(self, "ordinal", None), "ordinal"),
+            (getattr(self, "revision", None), "revision"),
+        ):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+                raise TimelineError(f"{label} 必须是 >=1 的整数，收到 {value!r}")
 
     @property
     def inferred(self) -> bool:
         return self.source == "inferred"
 
     def to_dict(self) -> dict[str, Any]:
+        """Legacy 033 projection; its exact field set remains unchanged."""
         return {
             "state": self.state,
             "t": self.t,
@@ -178,6 +189,57 @@ class Transition:
             "cross_shot": self.cross_shot,
             "note_zh": self.note_zh,
             "note_en": self.note_en,
+        }
+
+    def to_versioned_dict(self) -> dict[str, Any]:
+        return {
+            **self.to_dict(),
+            "ordinal": getattr(self, "ordinal", None),
+            "revision": getattr(self, "revision", None),
+        }
+
+
+@dataclass(frozen=True)
+class TimelineStateView:
+    """A scoped state lookup, not a licence to infer presence or absence."""
+
+    entity_id: str
+    t: float
+    status: str
+    state: str | None
+    ordinal: int | None
+    revision: int | None
+    source: str | None
+    evidence: tuple[str, ...] = ()
+    direct: bool = False
+    note_zh: str = ""
+    note_en: str = ""
+
+    @property
+    def strong_negative(self) -> bool:
+        return False
+
+    def as_strong_negative(self) -> dict[str, Any]:
+        """Only a directly observed ``lost`` can negate observed visibility.
+
+        Even that scoped statement is not evidence that the entity was absent.
+        Unknown, inferred and non-direct states fail closed.
+        """
+        if self.status == "unknown" or self.state is None:
+            raise TimelineError("unknown timeline state cannot support a strong negative / 未知不可写强否定")
+        if not self.direct or self.source != "observed" or self.state != "lost" or not self.evidence:
+            raise TimelineError("only direct observed lost evidence supports a scoped strong negative")
+        if self.ordinal is None or self.revision is None:
+            raise TimelineError("strong negative requires ordinal and revision provenance")
+        return {
+            "claim": "not_observed_visible",
+            "entity_id": self.entity_id,
+            "t": self.t,
+            "evidence": list(self.evidence),
+            "ordinal": self.ordinal,
+            "revision": self.revision,
+            "note_zh": "只否定该证据时刻的可见观察，不是实体不在场的证据",
+            "note_en": "not evidence of absence; only visibility at the cited observation is negated",
         }
 
 
@@ -241,9 +303,15 @@ class EntityTimeline:
         self.entity_id = entity_id
         self._transitions: list[Transition] = []
         self._merges: list[MergeRecord] = []
+        self._revision = 0
+        self._next_ordinal = 1
         self.track_ids: list[str] = self._merge_tracks(track_ids)
 
     # -- 只读 -----------------------------------------------------------
+    @property
+    def revision(self) -> int:
+        return self._revision
+
     @property
     def transitions(self) -> tuple[Transition, ...]:
         return tuple(self._transitions)
@@ -284,6 +352,67 @@ class EntityTimeline:
             "transitions": [item.to_dict() for item in self._transitions],
             "merges": [item.to_dict() for item in self._merges],
         }
+
+    def ordinal_map(self) -> list[dict[str, Any]]:
+        """Stable append order plus the revision that introduced each state."""
+        return [
+            {
+                "ordinal": getattr(item, "ordinal", None),
+                "state": item.state,
+                "t": item.t,
+                "revision": getattr(item, "revision", None),
+            }
+            for item in self._transitions
+        ]
+
+    def to_versioned_dict(self) -> dict[str, Any]:
+        """Additive 043 projection; use ``to_dict()`` for the frozen 033 shape."""
+        return {
+            **self.to_dict(),
+            "revision": self.revision,
+            "ordinal_map": self.ordinal_map(),
+            "transitions": [item.to_versioned_dict() for item in self._transitions],
+        }
+
+    def state_at(self, t: Any, *, covered: bool = False) -> TimelineStateView:
+        """Read a state without filling unobserved gaps with a strong negative.
+
+        Exact transition timestamps are direct.  Between transitions, callers
+        must explicitly declare continuous coverage; otherwise the lookup is
+        unknown.  ``covered`` never upgrades inferred evidence to observed.
+        """
+        moment = _num(t, "t")
+        if moment < 0:
+            raise TimelineError("t 不能为负")
+        candidates = [item for item in self._transitions if item.t <= moment]
+        direct = bool(candidates and abs(candidates[-1].t - moment) <= 1e-9)
+        if not candidates or (not direct and not covered):
+            return TimelineStateView(
+                entity_id=self.entity_id,
+                t=round(moment, 6),
+                status="unknown",
+                state=None,
+                ordinal=None,
+                revision=self.revision or None,
+                source=None,
+                direct=False,
+                note_zh="该时刻没有足够连续覆盖，状态未知，不能写成强否定",
+                note_en="Insufficient continuous coverage at this instant; state is unknown, not a strong negative",
+            )
+        item = candidates[-1]
+        return TimelineStateView(
+            entity_id=self.entity_id,
+            t=round(moment, 6),
+            status="known",
+            state=item.state,
+            ordinal=getattr(item, "ordinal", None),
+            revision=getattr(item, "revision", None),
+            source=item.source,
+            evidence=item.evidence,
+            direct=direct,
+            note_zh=item.note_zh,
+            note_en=item.note_en,
+        )
 
     def __len__(self) -> int:
         return len(self._transitions)
@@ -336,7 +465,13 @@ class EntityTimeline:
             note_zh=note_zh,
             note_en=note_en,
         )
+        # 033 freezes dataclasses.fields(Transition).  Version metadata is
+        # attached out-of-band and exposed only by the additive 043 projection.
+        object.__setattr__(transition, "ordinal", self._next_ordinal)
+        object.__setattr__(transition, "revision", self._revision + 1)
         self._transitions.append(transition)
+        self._next_ordinal += 1
+        self._revision += 1
         if track_id:
             self.track_ids = self._merge_tracks([*self.track_ids, track_id])
         return transition
@@ -345,7 +480,7 @@ class EntityTimeline:
     def merge(self, other: "EntityTimeline", *, rule: str, merge_score: Any,
               evidence: Sequence[str], cross_shot: bool = False,
               track_ids: Sequence[str] = (), note_zh: str = "",
-              note_en: str = "") -> MergeRecord:
+              note_en: str = "", id_switch: bool = False) -> MergeRecord:
         """把**时间在后**的另一段轨迹合并进本时间线（显式推断 + 前后审计）。
 
         前置：两段同实体、时间不重叠且 `other` 严格在后。合并处插入一条
@@ -358,6 +493,8 @@ class EntityTimeline:
             raise MergeError("merge 只接受 EntityTimeline")
         if other is self:
             raise MergeError("不能和自己合并")
+        if id_switch:
+            raise IdSwitchError("ID switch must break the timeline; merging is forbidden")
         if other.entity_id != self.entity_id:
             raise MergeError(
                 f"实体不一致：{self.entity_id!r} != {other.entity_id!r}；"
@@ -384,6 +521,7 @@ class EntityTimeline:
                 "时间重叠的重复轨迹属于去重，不按轨迹合并处理")
         factor = CROSS_SHOT_FACTOR if cross_shot else 1.0
         merged_confidence = round(min(self.confidence, other.confidence) * score * factor, 4)
+        merge_revision = self._revision + 1
         bridged = Transition(
             state="reappeared",
             t=right_first.t,
@@ -397,6 +535,16 @@ class EntityTimeline:
             note_en=note_en or (f"track merge (rule: {rule}, score={round(score, 4)}): "
                                 "this is an inferred continuation, not continuous visibility"),
         )
+        object.__setattr__(bridged, "ordinal", self._next_ordinal)
+        object.__setattr__(bridged, "revision", merge_revision)
+        continuation: list[Transition] = []
+        next_ordinal = self._next_ordinal + 1
+        for item in other._transitions[1:]:
+            projected = replace(item)
+            object.__setattr__(projected, "ordinal", next_ordinal)
+            object.__setattr__(projected, "revision", merge_revision)
+            continuation.append(projected)
+            next_ordinal += 1
         # 原始两段先快照（before/after 都可审计），再改本时间线。
         before = {
             "left": [item.to_dict() for item in self._transitions],
@@ -404,7 +552,9 @@ class EntityTimeline:
         }
         self._transitions.append(bridged)
         # other 的首条 appearing 是"另一段轨迹的开始"，合并后不再是新出现。
-        self._transitions.extend(other._transitions[1:])
+        self._transitions.extend(continuation)
+        self._next_ordinal = next_ordinal
+        self._revision = merge_revision
         self.track_ids = self._merge_tracks([*self.track_ids, *other.track_ids, *track_ids])
         record = MergeRecord(
             rule=rule,
@@ -435,6 +585,7 @@ __all__ = [
     "EntityTimeline",
     "INFERRED_FACTORS",
     "INFERRED_ONLY",
+    "IdSwitchError",
     "InvalidTransition",
     "InferredRequired",
     "MergeError",
@@ -443,6 +594,7 @@ __all__ = [
     "TIMELINE_STATES",
     "TRANSITIONS",
     "TimelineError",
+    "TimelineStateView",
     "Transition",
     "can_transition",
 ]

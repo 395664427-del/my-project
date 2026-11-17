@@ -1,0 +1,72 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_demo_001",
+  "event_id": "evt_demo_late_rejected_001",
+  "seq": 7,
+  "event_type": "rejected",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_demo_001",
+  "turn_id": "turn_demo_001",
+  "invocation_id": "call_late_001",
+  "parent_invocation_id": null,
+  "working_set_revision": 7,
+  "idempotency_key": "demo.late.rejected.1",
+  "request_hash": "sha256:9c3f98ddd313147ef7cbd903e43cadea876bb9d8519d9f2ab6ac85454dc4a80d",
+  "occurred_at": "2026-11-16T02:00:07Z",
+  "recorded_at": "2026-11-16T02:00:08Z",
+  "caused_by_event_id": "evt_demo_late_executed_001",
+  "producer": {"component": "agent-runtime", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "rejection_kind": "late_result",
+    "reason": {"code": "stale_working_set_revision", "text": {"zh": "结果属于旧工作状态修订，仅保留审计与成本，不合并。", "en": "The result belongs to an old working-set revision; retain audit and cost only, without merging."}, "evidence_refs": []},
+    "state_effect": "audit_only",
+    "late_result": {
+      "attempt": 1,
+      "started_at": "2026-11-16T02:00:05Z",
+      "ended_at": "2026-11-16T02:00:07Z",
+      "actual_args": {"video_id": "v_demo", "start_s": 20.0, "end_s": 22.0, "frame_count": 12},
+      "actual_args_hash": "sha256:a3442a3e0442b63d8c274b6cf23062e339dcf6d473667651a8d5c4fa51ef877b",
+      "actual_cost": {
+        "entries": [
+          {
+            "entry_id": "cost_late_001",
+            "kind": "direct_model",
+            "capability_id": "video.zoom",
+            "model_profile_id": "visual-demo",
+            "prompt_version": "zoom@1.0",
+            "usage": {"model_calls": 1, "input_tokens": 50, "output_tokens": 10, "cpu_s": 0.1, "wall_s": 0.8, "decoded_frames": 12, "storage_bytes": 0, "unknown_dimensions": []}
+          }
+        ],
+        "totals": {"model_calls": 1, "input_tokens": 50, "output_tokens": 10, "cpu_s": 0.1, "wall_s": 0.8, "decoded_frames": 12, "storage_bytes": 0, "unknown_dimensions": []},
+        "budget_left": null,
+        "money": {"amount": null, "currency": null}
+      },
+      "unmerged_coverage": [
+        {
+          "coverage_id": "cov_late_001",
+          "question_id": "q_demo",
+          "partition": "sampled",
+          "window": {"t_start": 20.0, "t_end": 22.0, "timebase_id": "tb_demo", "timebase_version": "decoded-v1"},
+          "timestamps": [{"t": 20.0, "frame_no": 480, "observation_id": "obs_late_001"}, {"t": 21.0, "frame_no": 504, "observation_id": "obs_late_001"}],
+          "max_gap_s": 1.0,
+          "roi": {"kind": "full_frame", "coordinate_space": "not_applicable", "bbox": null, "polygon": null, "frame_width": 1280, "frame_height": 720, "srid": null, "target_entity_ids": [], "target_tracklet_ids": []},
+          "modality": "visual",
+          "method": {"capability_id": "video.zoom", "capability_version": "1.0.0", "provider_id": "builtin.eyes", "provider_version": "1.0.0", "parameters_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"},
+          "semantic_status": "succeeded",
+          "measurement_validity": "not_applicable",
+          "evidence_refs": [{"kind": "observation", "id": "obs_late_001"}],
+          "record_status": "committed",
+          "supersedes": [],
+          "derivation": "tool_result"
+        }
+      ],
+      "quarantined_evidence_refs": [{"kind": "observation", "id": "obs_late_001"}],
+      "late_reason": "rejected_revision",
+      "current_working_set_revision": 8,
+      "merge_policy": "audit_only_no_working_set_merge",
+      "result": {"summary": {"zh": "旧修订的迟到结果。", "en": "Late result from an old revision."}}
+    }
+  }
+}

@@ -59,7 +59,8 @@ def _controller(db: Database, vision: StubVision, *, prior=None,
         question=question, plan=build_question_plan(question), run_id=run_id,
         index=StubIndex(), vision=vision, interpreter=StubInterpreter(),
         budget=ReasoningBudget(rounds=2, max_frames=30, max_vision_calls=4),
-        prior_scanned=prior, prior_claim_id=prior_claim, lang="zh")
+        prior_scanned=prior, prior_claim_id=prior_claim, lang="zh",
+        offline_replay=True)
 
 
 def test_followup_does_not_rescan_covered_ranges(tmp_path: Path) -> None:
@@ -113,7 +114,7 @@ def test_repeated_false_premise_gets_one_repeat_correction(tmp_path: Path) -> No
         question=question, plan=build_question_plan(question), run_id="run_refute",
         index=StubIndex(), vision=first_vision, interpreter=RefuteInterpreter(),
         budget=ReasoningBudget(rounds=2, max_frames=30, max_vision_calls=4),
-        lang="zh")
+        lang="zh", offline_replay=True)
     controller.run()
     # 用户坚持：带上“此前已否定”的工作记忆再问一次。
     repeat = ReasoningController(
@@ -123,7 +124,7 @@ def test_repeated_false_premise_gets_one_repeat_correction(tmp_path: Path) -> No
         index=StubIndex(), vision=StubVision(), interpreter=RefuteInterpreter(),
         budget=ReasoningBudget(rounds=2, max_frames=30, max_vision_calls=4),
         prior_refuted=[{"zh": "没有警车", "en": "no police vehicle"}],
-        lang="zh").run()
+        lang="zh", offline_replay=True).run()
     assert "此前已说明" in repeat.answer["text"]["zh"]
 
 
@@ -134,4 +135,5 @@ def test_memory_and_claims_are_tenant_isolated(tmp_path: Path) -> None:
     assert evidence_store.get_claim(db, "t2", "u1", outcome.claim_id) is None
     assert evidence_store.get_claim(db, "t1", "u2", outcome.claim_id) is None
     assert memory.recall(db, "t2", "u1", video_id="v1", question="白色车辆") == []
-    assert memory.list_summaries(db, "t1", "u1", video_id="v1")
+    # T054: the retired controller must not write semantic memory.
+    assert memory.list_summaries(db, "t1", "u1", video_id="v1") == []

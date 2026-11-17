@@ -23,16 +23,6 @@ def test_catalog_gap_is_structured_and_offers_direct_pass() -> None:
     json.dumps(gap)  # 必须可 JSON 序列化（进 plan/API）
 
 
-def test_catalog_fallback_plan_carries_gap() -> None:
-    plan = {"mode": "build_index_first", "reason_code": "long_video_needs_catalog",
-            "reason_zh": "先建档", "reason_en": "build first", "threshold_s": 300.0}
-    degraded = service._catalog_fallback_plan(plan)
-    assert degraded["mode"] == "direct"
-    assert degraded["reason_code"] == "catalog_build_out_of_scope"
-    assert degraded["capability_gap"]["missing_port"] == "catalog/build"
-    assert degraded["capability_gap"]["alternatives"][0]["available"] is True
-
-
 def test_op_not_wired_uses_registry_reason_and_alternative() -> None:
     gap = gaps.op_not_wired("measure").to_dict()
     assert gap["missing_op"] == "measure"

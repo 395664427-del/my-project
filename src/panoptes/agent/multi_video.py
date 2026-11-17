@@ -13,8 +13,7 @@
 
 边界：
 
-- child claim 一律 `unknown`：单段外观观察不能证明“同一辆车/同一个人”，合并层
-  因此会如实落到 `insufficient_evidence`，不会假装一致。
+- child claim 由实际证据产生 suspected/unreviewed；跨视频身份仍不得仅凭外观确认。失败与未读范围分别保留。
 - 覆盖图来自工具逐次写入；未看/未细看区间由确定性代码给出，不依赖模型记忆。
 - 失败 child 保留双语原因；父级不拿其它 child 的成功抵消它。
 """
@@ -25,6 +24,7 @@ from typing import Any, Callable, Mapping
 
 from .loop import coverage as coverage_mod
 from .loop import runtime as loop_runtime
+from .session.multisource import MultiSourceCoordinator, investigate_source_descriptor
 
 #: 子勘查 claim 的公共键：同一条目标在每段视频上各提交一条未知态观察。
 CLAIM_KEY = "cross_video_observation"
@@ -119,6 +119,16 @@ def _observation_events(video: Mapping[str, Any], cov: Mapping[str, Any]) -> lis
     return events
 
 
+def claim_state_for_reply(reply: Any, fine_spans: list[dict[str, float]]) -> str:
+    """Evidence-backed child state; cross-source identity is handled separately."""
+    explicit = str(getattr(reply, "claim_state", "") or "").strip().lower()
+    if explicit in {"confirmed", "suspected", "unreviewed"}:
+        return explicit
+    if not getattr(reply, "ok", False):
+        return "unreviewed"
+    return "suspected" if fine_spans and str(getattr(reply, "text", "") or "").strip() else "unreviewed"
+
+
 def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
            fine_spans: list[dict[str, float]], lang: str) -> dict:
     video_id = str(video.get("id") or "")
@@ -141,7 +151,7 @@ def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
     return {
         "claim_id": f"claim_{video_id}_obs",
         "claim_key": CLAIM_KEY,
-        "state": CLAIM_STATE,
+        "state": claim_state_for_reply(reply, fine_spans),
         "statement_zh": statement_zh,
         "statement_en": statement_en,
         "evidence": evidence,
@@ -184,11 +194,11 @@ def child_view_from_reply(reply: Any, video: Mapping[str, Any], *,
         "claims": ([_claim(video, reply, goal=goal, fine_spans=fine_spans, lang=lang)]
                    if ok else []),
         "cost": {
-            "calls": len(trace) + 1,
-            "input_tokens": int(getattr(reply, "input_tokens", 0) or 0),
-            "output_tokens": int(getattr(reply, "output_tokens", 0) or 0),
-            "amount": 0.0,
-            "wall_ms": int(getattr(reply, "latency_ms", 0) or 0),
+            "calls": len(trace) + 1 if ok else len(trace),
+            "input_tokens": getattr(reply, "input_tokens", None),
+            "output_tokens": getattr(reply, "output_tokens", None),
+            "amount": None,
+            "wall_ms": getattr(reply, "latency_ms", None),
         },
         "events": _observation_events(video, cov),
         "reason_code": "" if ok else reason,
@@ -267,7 +277,10 @@ def runtime_child_runner(
 __all__ = [
     "CLAIM_KEY",
     "EXECUTOR_AGENT_LOOP",
+    "MultiSourceCoordinator",
     "child_goal",
     "child_view_from_reply",
+    "claim_state_for_reply",
+    "investigate_source_descriptor",
     "runtime_child_runner",
 ]

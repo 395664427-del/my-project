@@ -64,7 +64,8 @@ def test_focus_honours_requested_frame_count(tmp_path: Path) -> None:
     path = _video(tmp_path)
     state = _state(4.0)
     ports = RealPorts(path=path)
-    action = {"op": "focus", "args": {"span": {"t_start": 0.0, "t_end": 2.0}, "frames": 6},
+    action = {"op": "focus", "args": {"span": {"t_start": 0.0, "t_end": 2.0}, "frames": 6,
+                                      "roi": {"x": 0, "y": 0, "w": 320, "h": 180}},
               "why": {"text": "细看", "lang": "zh"},
               "expect": {"text": "多看几帧", "lang": "zh"}, "purpose": "explore"}
     executed = execute_mod.execute(action, state, ports)

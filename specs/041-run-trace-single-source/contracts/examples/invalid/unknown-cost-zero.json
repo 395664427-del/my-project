@@ -1,0 +1,48 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_bad_006",
+  "event_id": "evt_bad_finished_006",
+  "seq": 4,
+  "event_type": "finished",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_bad_006",
+  "turn_id": "turn_bad_006",
+  "invocation_id": "call_bad_006",
+  "parent_invocation_id": null,
+  "working_set_revision": 1,
+  "idempotency_key": "bad.finished.unknown_cost_zero.1",
+  "request_hash": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "occurred_at": "2026-11-16T03:05:00Z",
+  "recorded_at": "2026-11-16T03:05:00Z",
+  "caused_by_event_id": "evt_bad_executed_006",
+  "producer": {"component": "bad-writer", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "scope": "invocation",
+    "attempt": 1,
+    "status": "succeeded",
+    "started_at": "2026-11-16T03:04:59Z",
+    "ended_at": "2026-11-16T03:05:00Z",
+    "actual_cost": {
+      "entries": [
+        {
+          "entry_id": "cost_bad_006",
+          "kind": "direct_model",
+          "capability_id": "video.zoom",
+          "model_profile_id": "visual-demo",
+          "prompt_version": "zoom@1.0",
+          "usage": {"model_calls": 1, "input_tokens": null, "output_tokens": 10, "cpu_s": 0.1, "wall_s": 0.8, "decoded_frames": 12, "storage_bytes": 0, "unknown_dimensions": ["input_tokens"]}
+        }
+      ],
+      "totals": {"model_calls": 1, "input_tokens": 0, "output_tokens": 10, "cpu_s": 0.1, "wall_s": 0.8, "decoded_frames": 12, "storage_bytes": 0, "unknown_dimensions": ["input_tokens"]},
+      "budget_left": null,
+      "money": {"amount": null, "currency": null}
+    },
+    "coverage_refs": [],
+    "evidence_refs": [],
+    "terminal_reason": null,
+    "degradations": [],
+    "result": null
+  }
+}

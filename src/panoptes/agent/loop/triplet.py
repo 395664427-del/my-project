@@ -39,6 +39,7 @@ REQUIRED_KINDS: tuple[str, ...] = ("conclusion", "no_anomaly")
 
 #: 只要求帧区间的披露类型（诚实降级产物）。
 DISCLOSURE_KINDS: tuple[str, ...] = ("premise_false", "unobserved_candidate")
+STRUCTURED_KINDS: tuple[str, ...] = ("detection", "tracking", "measurement")
 
 #: 否定性结论（FR-041：要检索范围与抽样密度，不要求截图/原话）。
 NEGATIVE_KINDS: tuple[str, ...] = ("no_anomaly",)
@@ -260,10 +261,10 @@ def missing(claim: Mapping[str, Any]) -> list[str]:
         if _int(frames.get("start")) is None or _int(frames.get("end")) is None:
             problems.append("frames")
 
-    if kind in REQUIRED_KINDS or kind not in DISCLOSURE_KINDS:
+    if kind in REQUIRED_KINDS or kind not in DISCLOSURE_KINDS + STRUCTURED_KINDS:
         problems.extend(_measurement_problem(claim.get("measurement")))
 
-    if kind not in DISCLOSURE_KINDS + NEGATIVE_KINDS:
+    if kind not in DISCLOSURE_KINDS + NEGATIVE_KINDS + STRUCTURED_KINDS:
         quotes = claim.get("model_quotes")
         if not isinstance(quotes, Sequence) or isinstance(quotes, (str, bytes)):
             problems.append("model_quotes")
@@ -315,7 +316,7 @@ def build(*, evidence: Iterable[Mapping[str, Any]] | None = None,
     - 披露类（`premise_false`/`unobserved_candidate`）自动给 `not_applicable`
       并写明"披露类结论不涉及测量"。
     """
-    truth = kind if kind in REQUIRED_KINDS + DISCLOSURE_KINDS else "conclusion"
+    truth = kind if kind in REQUIRED_KINDS + DISCLOSURE_KINDS + STRUCTURED_KINDS else "conclusion"
     out: dict[str, Any] = {}
     frame_range = dict(frames) if frames else frames_of(evidence)
     if frame_range:
@@ -329,7 +330,7 @@ def build(*, evidence: Iterable[Mapping[str, Any]] | None = None,
     quotes = [str(item).strip() for item in (model_quotes or []) if str(item).strip()]
     if quotes:
         out["model_quotes"] = quotes[:MAX_QUOTES]
-    elif truth in DISCLOSURE_KINDS + NEGATIVE_KINDS:
+    elif truth in DISCLOSURE_KINDS + NEGATIVE_KINDS + STRUCTURED_KINDS:
         out["model_quotes"] = []
     if coverage is not None:
         out["coverage"] = dict(coverage)
@@ -342,6 +343,7 @@ __all__ = [
     "MEASUREMENT_VALIDITY",
     "NEGATIVE_KINDS",
     "REQUIRED_KINDS",
+    "STRUCTURED_KINDS",
     "TRIPLET_FIELDS",
     "TripletError",
     "build",

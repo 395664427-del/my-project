@@ -15,27 +15,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-DOMAINS = ("road_traffic", "rail_transit", "indoor_public", "other")
-
-DOMAIN_LABEL = {
-    "road_traffic": ("道路交通（机动车/非机动车/行人混合路面）", "road traffic"),
-    "rail_transit": ("铁路/轨道（铁轨、站台、列车）", "railway / rail transit"),
-    "indoor_public": ("室内公共场所（站厅、商场、通道）", "indoor public space"),
-    "other": ("其他场景（水域、工地、野外等）", "other"),
-}
-
-# 场景包能处理的场景类型。不在集合里的 -> 明确拒绝，而不是硬跑。
-PACK_DOMAINS: dict[str, set[str]] = {
-    "traffic": {"road_traffic"},
-    "road_debris": {"road_traffic"},
-    "wrong_way": {"road_traffic"},
-    # 统计只数人和车，站厅/铁路也能数
-    "flow_stats": {"road_traffic", "rail_transit", "indoor_public"},
-    # 区域监测是通用几何判据，任何固定机位都能用
-    "zone_intrusion": set(DOMAINS),
-    # 铁路轨道侵入：只用于铁路/轨道场景
-    "rail_intrusion": {"rail_transit"},
-}
+from ..scenario.packs._domains import DOMAINS, DOMAIN_LABEL, PACK_DOMAINS
 
 _QUESTION = (
     "这是一段监控视频的抽样帧。只判断场景类型，四选一：\n"
@@ -153,14 +133,40 @@ def fit(pack_id: str, domain: str) -> bool:
     return str(domain or "") in allowed
 
 
-def generic_fallback(probe: dict) -> dict:
-    """场景包不适配时的降级（T153 / FR-094）：不拒绝用户，改走通用观察。
+def monitoring_reroute(pack_id: str, domain: str, width: int, height: int) -> dict | None:
+    from ..scenario.packs._reroutes import monitoring_reroute as declared
 
-    返回结构直接进 plan 的 `scene_guard` 字段，并给提交层一个**不产生领域结论**
-    的任务参数（`mode=scan`）。措辞必须说明"未使用领域判据"，不能假装分析过。
+    return declared(pack_id, domain, width, height)
+
+
+def scene_context(probe: dict, pack_id: str = "") -> dict:
+    """Describe a scene-pack mismatch without mapping the scene to an executor.
+
+    043 T064 removes the old fixed ``generic_fallback`` that returned
+    ``task.mode=scan/pack=generic``.  A scene probe is knowledge about the media,
+    not permission to choose a pipeline.  This function therefore returns only the
+    observed scene, a structured capability gap and candidate contexts; it never
+    returns a task mode, pack override, tool sequence or executor id.  The same
+    ReAct loop (or the caller waiting for a matching pack) decides what to do next.
     """
+
     domain = str((probe or {}).get("domain") or "other")
     label_zh, label_en = DOMAIN_LABEL.get(domain, ("其他场景", "other"))
+    candidates = sorted(
+        candidate for candidate, allowed in PACK_DOMAINS.items()
+        if domain in allowed and candidate != str(pack_id or "")
+    )
+    gap_zh = (
+        f"该视频判定为「{label_zh}」，而所选场景包「{pack_id or 'unknown'}」不适用。"
+        "这是能力/场景缺口，不是执行失败，也不存在场景到执行器的固定映射；"
+        "本次未使用任何领域判据。"
+    )
+    gap_en = (
+        f"The video looks like {label_en}, while the selected pack "
+        f"“{pack_id or 'unknown'}” does not apply. This is a scene/capability gap, "
+        "not an execution failure, and there is no fixed scene-to-executor mapping; "
+        "no domain criteria were used."
+    )
     return {
         "fit": False,
         "domain": domain,
@@ -168,12 +174,19 @@ def generic_fallback(probe: dict) -> dict:
         "label_en": label_en,
         "evidence": str((probe or {}).get("evidence") or ""),
         "used_domain_criteria": False,
-        "task": {"mode": "scan", "pack": "generic"},
-        "note": {
-            "zh": (f"该视频判定为「{label_zh}」，当前场景包不适用。本次**未使用领域判据**，"
-                   "改为通用扫描观察；需要领域结论请换用对应场景包。"),
-            "en": (f"This video looks like {label_en}, so the selected scenario pack does not "
-                   "apply. **No domain criteria were used**: this run falls back to a generic "
-                   "scan. Choose a matching pack for domain conclusions."),
+        "capability_gap": {
+            "code": "capability_gap",
+            "kind": "scene_pack_mismatch",
+            "observed_domain": domain,
+            "selected_pack": str(pack_id or ""),
+            "detail_zh": gap_zh,
+            "detail_en": gap_en,
         },
+        "tool_context": {
+            "scene": domain,
+            "candidate_packs": candidates,
+            "selection": "same_react_decides",
+            "executor_mapping": None,
+        },
+        "note": {"zh": gap_zh, "en": gap_en},
     }

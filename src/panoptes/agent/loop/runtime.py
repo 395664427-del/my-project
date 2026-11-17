@@ -18,8 +18,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from . import coverage as coverage_mod
@@ -267,8 +271,306 @@ def note_coverage(cov: dict[str, Any], *, tool: str, start_s: float, end_s: floa
     elif lane == "measured":
         span["metric"] = "gap"
         span["method"] = "bbox_gap_pixel_heuristic"
-        span["validity"] = "unknown"
+        span["validity"] = "valid"
     return coverage_mod.merge(cov, {lane: [span]})
+
+
+# ---------------------------------------------------------------------------
+# 043 T069/T070 typed CoverageCube adapter (additive; legacy map above remains)
+# ---------------------------------------------------------------------------
+
+
+def question_id_for(text: str) -> str:
+    """Stable question key; the original bilingual/user text stays on the Cube."""
+    normalized = " ".join(str(text or "").split()) or "legacy_unspecified_question"
+    return "q_" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:20]
+
+
+def method_for_tool(tool: str, parameters: Mapping[str, Any] | None = None):
+    """MethodRef for the existing tool implementation, including actual arguments."""
+    from ...evidence.graph import MethodRef
+
+    name = str(tool or "unknown")
+    capability = {
+        "scan": "vision.scan",
+        "dense_frames": "vision.dense_frames",
+        "zoom": "vision.zoom",
+        "measure_gap_window": "measure.gap",
+    }.get(name, f"tool.{name}"[:120])
+    raw = json.dumps(dict(parameters or {}), ensure_ascii=False, sort_keys=True, default=str)
+    return MethodRef(
+        capability_id=capability,
+        capability_version="1.0.0",
+        provider_id="legacy-agent-runtime",
+        provider_version="1",
+        parameters_hash=hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16],
+    )
+
+
+def full_frame_roi(**overrides: Any):
+    from ...evidence.graph import ROI
+
+    values: dict[str, Any] = {
+        "kind": "full_frame",
+        "coordinate_space": "not_applicable",
+        "bbox": None,
+        "polygon": None,
+        "frame_width": None,
+        "frame_height": None,
+        "srid": None,
+        "target_entity_ids": [],
+        "target_tracklet_ids": [],
+    }
+    values.update(overrides)
+    return ROI(**values)
+
+
+def bounding_box_roi(
+    region: Sequence[float],
+    *,
+    frame_width: int | None = None,
+    frame_height: int | None = None,
+    target_entity_ids: Sequence[str] = (),
+    target_tracklet_ids: Sequence[str] = (),
+):
+    """Adapt the existing zoom tool's pixel ``x,y,w,h`` without guessing a center ROI."""
+    if len(region) != 4:
+        raise ValueError("zoom region must be x,y,w,h")
+    x, y, width, height = (float(value) for value in region)
+    return full_frame_roi(
+        kind="bounding_box",
+        coordinate_space="pixel_xyxy",
+        bbox=[x, y, x + width, y + height],
+        frame_width=frame_width,
+        frame_height=frame_height,
+        target_entity_ids=list(target_entity_ids),
+        target_tracklet_ids=list(target_tracklet_ids),
+    )
+
+
+def _indices(values: Sequence[int] | None, size: int) -> list[int] | None:
+    if values is None:
+        return None
+    result = [int(value) for value in values]
+    if len(set(result)) != len(result) or any(value < 0 or value >= size for value in result):
+        raise ValueError("frame indices must be unique and inside the decoded frame list")
+    return result
+
+
+def observation_from_frames(
+    *,
+    investigation_id: str,
+    tenant_id: str,
+    user_id: str,
+    observation_id: str,
+    tool_invocation_id: str,
+    source_id: str,
+    timebase_id: str,
+    timebase_version: str,
+    window: Any,
+    roi: Any,
+    modality: str,
+    method: Any,
+    timestamps: Sequence[float],
+    decoded_frame_count: int,
+    model_input_frame_count: int,
+    semantic_success_frame_count: int,
+    source_frames: Sequence[Any] | None = None,
+    frame_artifact_refs: Sequence[Any] | None = None,
+    model_input_indices: Sequence[int] | None = None,
+    semantic_success_indices: Sequence[int] | None = None,
+    actual_input_manifest_ref: Any = None,
+    observation_type: str = "visual",
+    semantic_status: str = "succeeded",
+    validity: str = "valid",
+    validity_reason_code: str | None = None,
+    question_text: str = "",
+    payload_fields: Mapping[str, Any] | None = None,
+    quotes: Sequence[Any] = (),
+    content_hash: str = "",
+    created_at: datetime | None = None,
+):
+    """Build an Observation from actual decoded/model-input/semantic-success facts.
+
+    If real T166 locators are unavailable, a caller may supply actual frame artifact
+    hashes; the adapter then uses ``legacy_unverified_frame`` and never invents PTS.
+    With neither locators nor artifacts, ``source_frame=None`` is retained as legacy.
+    Successful visual coverage contains only semantic-success indices, never every
+    decoded frame by implication.
+    """
+    from ...evidence.graph import (
+        Acquisition,
+        Observation,
+        ObservationPayload,
+        ObservationValidity,
+        ObservedInstant,
+    )
+    from ...media.source_frames import (
+        ArtifactRef as MediaArtifactRef,
+        LocalizedText,
+        SourceFrameReason,
+        legacy_unverified_frame,
+    )
+
+    times = [float(value) for value in timestamps]
+    size = len(times)
+    if size == 0 or decoded_frame_count != size:
+        raise ValueError("decoded_frame_count must equal the actual timestamp list")
+    if min(decoded_frame_count, model_input_frame_count, semantic_success_frame_count) < 0:
+        raise ValueError("frame counts cannot be negative")
+    if semantic_success_frame_count > model_input_frame_count:
+        raise ValueError("semantic success cannot exceed model inputs")
+    if source_frames is not None and len(source_frames) != size:
+        raise ValueError("source_frames must align with decoded timestamps")
+    if frame_artifact_refs is not None and len(frame_artifact_refs) != size:
+        raise ValueError("frame artifacts must align with decoded timestamps")
+
+    model_indices = _indices(model_input_indices, size)
+    success_indices = _indices(semantic_success_indices, size)
+    if model_indices is None and model_input_frame_count == size:
+        model_indices = list(range(size))
+    if success_indices is None and semantic_status == "succeeded":
+        if semantic_success_frame_count == size:
+            success_indices = list(range(size))
+        elif model_indices is not None and semantic_success_frame_count == len(model_indices):
+            success_indices = list(model_indices)
+        else:
+            raise ValueError("partial semantic success requires explicit successful frame indices")
+    if success_indices is not None and len(success_indices) != semantic_success_frame_count:
+        raise ValueError("semantic-success indices and count differ")
+    if model_indices is not None and len(model_indices) != model_input_frame_count:
+        raise ValueError("model-input indices and count differ")
+    if success_indices is not None and model_indices is not None:
+        if not set(success_indices).issubset(model_indices):
+            raise ValueError("semantic-success frames must be actual model inputs")
+
+    reason = SourceFrameReason(
+        code="legacy_unverified",
+        text=LocalizedText(
+            zh="旧工具只有估计时刻，没有可验证的源帧 PTS",
+            en="Legacy tool timestamp without verifiable source-frame PTS",
+        ),
+    )
+    points: list[ObservedInstant] = []
+    retained_indices = list(range(size)) if semantic_status != "succeeded" else list(success_indices or [])
+    for index in retained_indices:
+        at = times[index]
+        if not window.t_start <= at < window.t_end:
+            raise ValueError("actual frame timestamp outside coverage window")
+        locator = source_frames[index] if source_frames is not None else None
+        artifact = frame_artifact_refs[index] if frame_artifact_refs is not None else None
+        if source_frames is None and artifact is not None:
+            artifact_payload = (
+                artifact.model_dump(mode="json")
+                if hasattr(artifact, "model_dump") else dict(artifact)
+            )
+            locator = legacy_unverified_frame(
+                source_id=source_id,
+                timebase_id=timebase_id,
+                timebase_version=timebase_version,
+                presentation_index=index,
+                normalized_t_s=at,
+                frame_artifact_ref=MediaArtifactRef(**artifact_payload),
+                reason=reason,
+            )
+        frame_no = None
+        if locator is not None and locator.clock_source != "synthesized_unverified":
+            frame_no = locator.presentation_index
+        locator_payload = (
+            locator.model_dump(mode="json") if hasattr(locator, "model_dump") else locator
+        )
+        points.append(ObservedInstant(
+            t=at,
+            frame_no=frame_no,
+            observation_id=observation_id,
+            source_frame=locator_payload,
+        ))
+
+    fields = dict(payload_fields or {})
+    if question_text.strip():
+        fields["question_text"] = question_text.strip()
+    fields.update({
+        "model_input_indices": model_indices,
+        "semantic_success_indices": success_indices,
+        "legacy_unverified": any(
+            point.source_frame is None
+            or point.source_frame.clock_source == "synthesized_unverified"
+            or not point.source_frame.boundary_eligible
+            for point in points
+        ),
+    })
+    artifacts = [
+        artifact.model_dump(mode="json") if hasattr(artifact, "model_dump") else artifact
+        for artifact in (frame_artifact_refs or ())
+        if artifact is not None
+    ]
+    return Observation(
+        observation_id=observation_id,
+        investigation_id=investigation_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        observation_type=observation_type,
+        tool_invocation_id=tool_invocation_id,
+        source_id=source_id,
+        content_hash=content_hash or hashlib.sha256(
+            f"{source_id}|{timebase_id}|{timebase_version}|{times}".encode("utf-8"),
+        ).hexdigest()[:16],
+        timebase_id=timebase_id,
+        window=window,
+        timestamps=points,
+        roi=roi,
+        modality=modality,
+        method=method,
+        raw_artifact_refs=artifacts,
+        payload=ObservationPayload(
+            summary=None,
+            quotes=list(quotes),
+            fields=fields,
+            acquisition=Acquisition(
+                decoded_frame_count=decoded_frame_count,
+                model_input_frame_count=model_input_frame_count,
+                semantic_success_frame_count=semantic_success_frame_count,
+                actual_input_manifest_ref=actual_input_manifest_ref,
+            ),
+        ),
+        validity=ObservationValidity(state=validity, reason_code=validity_reason_code),
+        semantic_status=semantic_status,
+        created_at=created_at or datetime.now(timezone.utc),
+        supersedes=[],
+    )
+
+
+def commit_observation(cube: Any, observation: Any, **kwargs: Any):
+    """Compatibility wrapper around the domain Cube's typed commit API."""
+    return cube.commit(observation, **kwargs)
+
+
+def compensate_observation(cube: Any, target_coverage_id: str, **kwargs: Any):
+    """Roll a previously committed success back to failed or derived unknown."""
+    return cube.compensate_failure(target_coverage_id, **kwargs)
+
+
+def coverage_cube_state(cube: Any) -> dict[str, Any]:
+    """Serializable audit projection; no pixels, credentials or second event ledger."""
+    if cube is None:
+        return {}
+    return {
+        "coverage_cube_id": cube.coverage_cube_id,
+        "investigation_id": cube.investigation_id,
+        "revision": cube.revision,
+        "as_of": cube.as_of.isoformat() if cube.as_of else None,
+        "observation_ids": list(cube.observation_ids),
+        "question_texts": dict(cube.question_texts),
+        "records": [item.model_dump(mode="json") for item in cube.records],
+        "source_observations": {
+            coverage_id: item.model_dump(mode="json")
+            for coverage_id, item in cube.source_observations.items()
+        },
+        "failed_history": [item.model_dump(mode="json") for item in cube.failed_history],
+        "negative_assessments": [
+            item.model_dump(mode="json") for item in cube.negative_assessments
+        ],
+    }
 
 
 def summary(cov: dict[str, Any]) -> dict[str, Any]:
@@ -304,7 +606,7 @@ def unseen(cov: dict[str, Any]) -> list[dict[str, Any]]:
                 "unknown" if "unknown" in tags else "not_fine")
         kinds.append(kind)
     return [{"t_start": round(a, 3), "t_end": round(b, 3), "kind": kind}
-            for (a, b), kind in zip(spans, kinds)]
+            for (a, b), kind in zip(spans, kinds, strict=False)]
 
 
 def not_fine(cov: dict[str, Any]) -> list[dict[str, Any]]:
@@ -373,7 +675,6 @@ def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
     详细分区数据仍在 `evidence_coverage` 结构化字段里；正文不再自动贴整段统计，
     避免“覆盖声明”盖过回答本身（用户反馈：读起来还是观察档）。
     """
-    s = summary(cov)
     u = unseen(cov)
     nf = not_fine(cov)
     merged: list[dict[str, Any]] = []
@@ -391,17 +692,19 @@ def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
         return ""
     spans = "、".join(f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in dedup[:8])
     if str(lang).lower() == "en":
-        return f"\n\nUnseen: {spans} (this is not evidence of absence)."
-    return f"\n\n未看：{spans}（这部分不能当作“没有”）。"
+        return f"\n\nUnseen / not closely inspected: {spans} (this is not evidence of absence)."
+    return f"\n\n未看/未细看区间：{spans}（这部分不能当作“没有”）。"
 
 
-def memory_state(cov: dict[str, Any], *, video_id: str = "") -> dict[str, Any]:
+def memory_state(
+    cov: dict[str, Any], *, video_id: str = "", coverage_cube: Any = None,
+) -> dict[str, Any]:
     """下一轮需要的状态：覆盖图 + 未看 + 兼容 012 的 scanned_ranges。"""
     inspected: list[dict[str, Any]] = []
     for item in cov.get("inspected") or []:
         inspected.append({"t_start": item.get("t_start"), "t_end": item.get("t_end"),
                           "mode": "fine"})
-    return {
+    state = {
         "video_id": str(video_id or ""),
         "coverage": cov,
         "coverage_summary": summary(cov),
@@ -409,6 +712,9 @@ def memory_state(cov: dict[str, Any], *, video_id: str = "") -> dict[str, Any]:
         "not_fine": not_fine(cov),
         "scanned_ranges": inspected,
     }
+    if coverage_cube is not None:
+        state["coverage_cube"] = coverage_cube_state(coverage_cube)
+    return state
 
 
 __all__ = [
@@ -418,13 +724,21 @@ __all__ = [
     "EvidenceBudget",
     "TIER_MULTIPLIER",
     "answer_footer",
+    "bounding_box_roi",
     "clamp_tier",
+    "commit_observation",
+    "compensate_observation",
     "coverage_block",
+    "coverage_cube_state",
     "empty_coverage",
     "for_video",
+    "full_frame_roi",
     "memory_state",
+    "method_for_tool",
     "not_fine",
     "note_coverage",
+    "observation_from_frames",
+    "question_id_for",
     "should_use_agent_loop",
     "summary",
     "tier_for_context",

@@ -1,15 +1,18 @@
-"""勘查服务（032 · US1 的共享入口）。
+"""Legacy InvestigationLoop shadow adapter (032 assets; 043 T053).
 
-CLI 与 HTTP 走同一条路径：**只有一份编排逻辑**，否则"命令行能跑、接口跑不通"
-这类分叉会在联调时才暴露。
-
-本版策略是**脚本化**（catalog → skim → focus），不是模型驱动——Phase D 才接模型。
-它证明的是：状态、账本、不变量、证据闸门、答案契约在真实素材上成立。
+The production :func:`run_once` entry is fail-closed.  It never starts the old
+Planner, execution loop, synthesis or state writer: callers must inject the one
+InvestigationSession delegate or explicitly request ``offline_replay=True``.
+The original implementation remains in :func:`_replay_once` for offline
+regression and historical playback.  ``estimate``, catalog/coverage/cost helpers
+and the read-only answer/stop libraries remain reusable without creating a
+second production executor, plan or authoritative state ledger.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +24,6 @@ from . import cost as cost_mod
 from . import coverage as coverage_mod
 from . import execute as execute_mod
 from . import fingerprint as fingerprint_mod
-from . import gaps as gaps_mod
 from . import render as render_mod
 from . import snapshot as snapshot_mod
 from . import store as store_mod
@@ -31,6 +33,53 @@ from . import verifier_judge
 from .adapters import RealPorts
 from .governor import parse_profiles
 from .state import InvestigationState
+
+
+OFFLINE_REPLAY_ONLY = True
+PRODUCTION_EXECUTION_ENABLED = False
+RETIREMENT_CODE = "legacy_investigation_loop_retired"
+
+
+def legacy_loop_capability_gap() -> dict[str, Any]:
+    """Return the structured, bilingual retirement gap without executing anything."""
+    zh = (
+        "旧 InvestigationLoop 已退出生产；本次未执行旧 Planner、工具、模型或状态写入。"
+        "请委托唯一 InvestigationSession，历史样本只能显式离线回放。"
+    )
+    en = (
+        "The legacy InvestigationLoop is retired. No legacy Planner, tool, model or "
+        "state write was executed. Delegate to the one InvestigationSession; historical "
+        "samples require explicit offline replay."
+    )
+    return {
+        "status": "capability_gap",
+        "code": RETIREMENT_CODE,
+        "reason_code": RETIREMENT_CODE,
+        "required_capability": "investigation_session",
+        "alternative": "session_delegate_or_explicit_offline_replay",
+        "reason_zh": zh,
+        "reason_en": en,
+        "detail_zh": zh,
+        "detail_en": en,
+        "zh": zh,
+        "en": en,
+        "execution_status": "not_executed",
+        "planned_actions": [],
+        "executed_actions": [],
+    }
+
+
+class LegacyLoopCapabilityGap(RuntimeError):
+    """Fail-closed production result; no legacy result object can be persisted as success."""
+
+    def __init__(self) -> None:
+        self.code = "capability_gap"
+        self.reason_code = RETIREMENT_CODE
+        self.required_capability = "investigation_session"
+        super().__init__(RETIREMENT_CODE)
+
+    def to_dict(self) -> dict[str, Any]:
+        return legacy_loop_capability_gap()
 
 
 class InvestigationCancelled(RuntimeError):
@@ -114,8 +163,15 @@ def _client_for(resolved: Any, *, lang: str, timeout_s: float = 90.0) -> tuple[A
     return client, model
 
 
-def build_planner(resolved: Any, *, lang: str = "zh") -> Any:
-    """模型驱动的调度器。没有可用模型时返回 None（调用方退回固定策略）。"""
+def build_planner(resolved: Any, *, lang: str = "zh",
+                  offline_replay: bool = False) -> Any:
+    """Build the one legacy library Planner only for explicit offline replay.
+
+    Returning ``None`` here would silently select the heuristic executor, so the
+    production entry raises a structured capability gap before creating a client.
+    """
+    if not offline_replay:
+        raise LegacyLoopCapabilityGap()
     if resolved is None or not getattr(resolved, "configured", False):
         return None
     client, model = _client_for(resolved, lang=lang, timeout_s=45.0)
@@ -193,16 +249,129 @@ def _record_synthesis(state: InvestigationState, synthesis: Any) -> Investigatio
     return state.record_cost(entry)
 
 
-def _catalog_fallback_plan(plan: dict[str, Any]) -> dict[str, Any]:
-    """建档未接入时的降级计划（T016）：带结构化缺口，不只写一句 reason。"""
+def _catalog_for_run(settings: Any, video_id: str, *,
+                     session_catalog: Any = None, catalog_builder: Any = None) -> Any:
+    """Reuse the Session catalog facade; no second planner or build lifecycle."""
+    if session_catalog is not None:
+        if catalog_builder is not None:
+            raise ValueError("session_catalog and catalog_builder are mutually exclusive")
+        return session_catalog
+    from ...catalog.artifacts import ArtifactStore
+    from ...catalog.paths import catalog_root
+    from ...catalog.store import CatalogStore
+    from ..session.build import SessionBuild
+    from ..session.catalog import SessionCatalog
+
+    store = (getattr(catalog_builder, "store", None) or
+             CatalogStore(catalog_root(getattr(settings, "var_dir", "var"), video_id),
+                          video_id=video_id))
+    if str(getattr(store, "video_id", "")) != video_id:
+        raise ValueError("catalog builder/store video_id mismatch")
+    builder = catalog_builder if catalog_builder is not None else SessionBuild(store)
+    return SessionCatalog(store=store, artifacts=ArtifactStore(store.root), builder=builder)
+
+
+def _catalog_fingerprint(video: dict[str, Any], base: dict[str, Any], generation: str | None) -> dict[str, Any]:
+    """Project either the canonical or legacy seven fields to SessionBuild's names."""
+    raw_tools = base.get("tool_versions") or base.get("tools") or ""
+    tools = (dict(raw_tools) if isinstance(raw_tools, dict) else
+             {"legacy_tools": str(raw_tools)})
+    return {
+        "source_id": str(video.get("id") or base.get("source_id") or ""),
+        "content_hash": str(video.get("sha256") or video.get("content_hash") or
+                            base.get("content_hash") or base.get("content_sha256") or ""),
+        "timebase_version": str(video.get("timebase_version") or
+                                base.get("timebase_version") or base.get("timebase") or ""),
+        "index_version": generation or "none",
+        "criteria_version": str(base.get("criteria_version") or base.get("criteria") or ""),
+        "model_profile_id": str(base.get("model_profile_id") or base.get("model") or "unconfigured"),
+        "tool_versions": tools,
+        "prompt_version": str(base.get("prompt_version") or base.get("prompt") or ""),
+    }
+
+
+def _preprocessing_result(state: InvestigationState, plan: dict[str, Any], *,
+                          db: Database | None, tenant_id: str, user_id: str,
+                          conversation_id: str, projection_tokens: int,
+                          on_state: Any = None) -> RunResult:
+    """Return before media/model work; preprocessing is not a finished answer."""
+    scope = dict(state.raw.get("scope") or {})
+    scope["catalog_version"] = plan.get("generation")
+    state = state.evolve(scope=scope)
+    plan = {**plan, "planner": "not_started"}
+    preprocessing = dict(plan.get("preprocessing") or {})
+    reason_zh = str(preprocessing.get("reason_zh") or "目录预处理尚未就绪。")
+    reason_en = str(preprocessing.get("reason_en") or "Catalog preprocessing is not ready.")
+    answer = {
+        "investigation_id": state.investigation_id,
+        "decision": "preprocess",
+        "status": str(plan.get("status") or "blocked"),
+        "complete": False,
+        "direct": False,
+        "reason_code": str(plan.get("reason_code") or "catalog_build_required"),
+        "reason_zh": reason_zh,
+        "reason_en": reason_en,
+        "claims": [],
+        "generation": plan.get("generation"),
+        "missing": list(plan.get("missing") or []),
+        "preprocessing": preprocessing,
+        "next_actions": list(plan.get("next_actions") or []),
+        "limitations_zh": [reason_zh, "尚未进入媒体取样或模型调查；当前状态不是完整回答。"],
+        "limitations_en": [reason_en,
+                           "media sampling and model investigation have not started; this is not a final answer"],
+    }
+    result = RunResult(state=state, answer=answer,
+                       views=[render_mod.render(state, max_tokens=projection_tokens)], plan=plan)
+    if on_state is not None:
+        on_state(state)
+    if db is not None:
+        try:
+            store_mod.save(db, state, tenant_id=tenant_id, user_id=user_id,
+                           conversation_id=conversation_id)
+        except Exception:  # noqa: BLE001 - 落库失败不吞掉真实预处理状态
+            pass
+    return result
+
+
+def _direct_window(value: Any, duration: float) -> dict[str, float]:
+    import math
+
+    if not isinstance(value, dict):
+        raise ValueError("direct_window_required")
+    try:
+        start = float(value["t_start"])
+        end = float(value["t_end"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("direct_window_invalid") from exc
+    if (not math.isfinite(start) or not math.isfinite(end) or start < 0 or
+            end <= start or end > duration + 1e-3):
+        raise ValueError("direct_window_out_of_scope")
+    return {"t_start": start, "t_end": end}
+
+
+def _invalid_fingerprint_plan(plan: dict[str, Any], exc: ValueError) -> dict[str, Any]:
+    detail = str(exc)
     return {
         **plan,
-        "mode": "direct",
-        "reason_code": "catalog_build_out_of_scope",
-        "reason_zh": plan["reason_zh"] + "；建档尚未接入，本次退化为直接勘查",
-        "reason_en": plan["reason_en"] + "; catalog build is not wired yet, "
-                                        "falling back to a direct pass",
-        "capability_gap": gaps_mod.catalog_build_out_of_scope().to_dict(),
+        "ready": False,
+        "status": "blocked",
+        "mode": "preprocessing",
+        "direct": False,
+        "reason_code": "catalog_fingerprint_invalid",
+        "preprocessing": {
+            "status": "blocked",
+            "reason_code": "catalog_fingerprint_invalid",
+            "reason_zh": f"目录 BUILD 指纹不完整：{detail}；未回退到 direct。",
+            "reason_en": f"the catalog BUILD fingerprint is incomplete: {detail}; no direct fallback",
+        },
+        "next_actions": [{
+            "action": "complete_catalog_fingerprint",
+            "available": True,
+            "automatic": False,
+            "interface": "SessionCatalog.preprocess",
+            "detail_zh": "补齐真实内容 hash、时基与七项版本指纹后重试 BUILD。",
+            "detail_en": "supply the real content hash, timebase and all seven version fields, then retry BUILD",
+        }],
     }
 
 
@@ -212,8 +381,68 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
              catalog_override: str = "", resolved: Any = None,
              investigation_id: str = "", initial_state: Any = None,
              conversation_id: str = "",
-             should_cancel: Any = None, on_state: Any = None) -> RunResult:
-    """跑一次勘查（脚本策略）。调用方负责鉴权与视频归属校验。"""
+             should_cancel: Any = None, on_state: Any = None,
+             session_catalog: Any = None, catalog_builder: Any = None,
+             catalog_goal: str = "timeline", catalog_auto_start: bool | None = None,
+             user_selected_direct: bool = False,
+             direct_window: dict[str, float] | None = None,
+             offline_replay: bool = False,
+             session_delegate: Any = None) -> Any:
+    """Shadow entry: delegate to the one Session, replay explicitly, or fail closed.
+
+    The default branch runs before media/index lookup, Planner construction, model
+    synthesis, callbacks and every legacy state write.  A delegate receives the
+    original request exactly once and its result is returned without a compatibility
+    plan or a second executor.  ``offline_replay=True`` is the only way to enter the
+    old implementation, including its catalog preprocessing behavior.
+    """
+    if offline_replay and session_delegate is not None:
+        raise ValueError("offline_replay and session_delegate are mutually exclusive")
+    if session_delegate is not None and not callable(session_delegate):
+        raise TypeError("session_delegate must be callable")
+    if not offline_replay and session_delegate is None:
+        raise LegacyLoopCapabilityGap()
+    request = {
+        "db": db,
+        "settings": settings,
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+        "video": video,
+        "question": question,
+        "preset": preset,
+        "lang": lang,
+        "max_steps": max_steps,
+        "catalog_override": catalog_override,
+        "resolved": resolved,
+        "investigation_id": investigation_id,
+        "initial_state": initial_state,
+        "conversation_id": conversation_id,
+        "should_cancel": should_cancel,
+        "on_state": on_state,
+        "session_catalog": session_catalog,
+        "catalog_builder": catalog_builder,
+        "catalog_goal": catalog_goal,
+        "catalog_auto_start": catalog_auto_start,
+        "user_selected_direct": user_selected_direct,
+        "direct_window": direct_window,
+    }
+    if session_delegate is not None:
+        return session_delegate(request)
+    return _replay_once(**request)
+
+
+def _replay_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str,
+                 video: dict[str, Any], question: str, preset: str = "standard",
+                 lang: str = "zh", max_steps: int = 0,
+                 catalog_override: str = "", resolved: Any = None,
+                 investigation_id: str = "", initial_state: Any = None,
+                 conversation_id: str = "",
+                 should_cancel: Any = None, on_state: Any = None,
+                 session_catalog: Any = None, catalog_builder: Any = None,
+                 catalog_goal: str = "timeline", catalog_auto_start: bool | None = None,
+                 user_selected_direct: bool = False,
+                 direct_window: dict[str, float] | None = None) -> RunResult:
+    """Run the historical executor only after the public explicit replay opt-in."""
     video_id = str(video.get("id") or "")
     path = None
     rel = str(video.get("rel_path") or "")
@@ -238,14 +467,34 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
         except Exception:  # noqa: BLE001 - 索引状态读不到就当没有
             has_index = False
 
+    threshold_s = float(getattr(settings, "investigation_index_threshold_s", 300.0))
     plan = bootstrap_mod.plan(
-        duration, has_index=has_index,
-        threshold_s=float(getattr(settings, "investigation_index_threshold_s", 300.0)),
+        duration, has_index=has_index, threshold_s=threshold_s,
         override=catalog_override)
-    if plan["mode"] == "build_index_first":
-        # 建档不在本规格范围内（033）；这里如实说明并按"直接勘查"继续，
-        # 绝不假装已经建好目录。
-        plan = _catalog_fallback_plan(plan)
+    override = str(catalog_override or "").strip().lower()
+    direct_requested = bool(user_selected_direct or override == "direct")
+    if direct_window is not None and not direct_requested:
+        raise ValueError("user_selected_direct_required")
+    selected_window = _direct_window(direct_window, duration) if direct_window is not None else None
+    catalog_required = ((not has_index and duration > max(1.0, threshold_s)) or
+                        override == "catalog")
+    if direct_requested and catalog_required and selected_window is None:
+        raise ValueError("direct_window_required")
+    if selected_window is not None:
+        plan = {
+            **plan,
+            "mode": "direct_pass",
+            "reason_code": "explicit_user_window",
+            "reason_zh": (f"用户显式选择只查看 {selected_window['t_start']:.3f}–"
+                          f"{selected_window['t_end']:.3f}s 单窗口；不冒充目录"),
+            "reason_en": (f"the user explicitly selected only the {selected_window['t_start']:.3f}-"
+                          f"{selected_window['t_end']:.3f}s window; this is not a catalog"),
+            "user_selected": True,
+            "scope": "single_window",
+            "window": selected_window,
+            "catalog_equivalent": False,
+            "direct": True,
+        }
 
     dims = budget_dims(settings, preset)
     model_name = str(getattr(resolved, "fast_model", "") or "")
@@ -272,6 +521,46 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
                 scope={**dict(state.raw.get("scope") or {}),
                        "conversation_id": conversation_id})
         state = state.evolve(fingerprint=fingerprint)
+
+    projection_tokens = int(getattr(settings, "investigation_projection_max_tokens", 6000))
+    if plan["mode"] == "build_index_first":
+        from ...catalog.ready import GOAL_STAGES, ready_for
+
+        goal = str(catalog_goal or "").strip().lower()
+        if goal not in GOAL_STAGES:
+            raise ValueError("catalog_goal_unknown")
+        catalog = _catalog_for_run(
+            settings, video_id,
+            session_catalog=session_catalog, catalog_builder=catalog_builder)
+        auto_start = (bool(getattr(settings, "investigation_catalog_auto_start", False))
+                      if catalog_auto_start is None else bool(catalog_auto_start))
+        request_fingerprint = _catalog_fingerprint(video, fingerprint, catalog.generation)
+        try:
+            catalog_plan = ready_for(
+                goal,
+                catalog.store,
+                artifacts=catalog.artifacts,
+                session_catalog=catalog,
+                auto_queue=True,
+                investigation_id=state.investigation_id,
+                fingerprint=request_fingerprint,
+                scope={"tenant_id": tenant_id, "user_id": user_id, "video_id": video_id,
+                       "question": question, "conversation_id": conversation_id},
+                auto_start=auto_start,
+            )
+        except ValueError as exc:
+            catalog_plan = ready_for(
+                goal, catalog.store, artifacts=catalog.artifacts,
+                session_catalog=catalog, auto_start=auto_start)
+            catalog_plan = _invalid_fingerprint_plan(catalog_plan, exc)
+        plan = {**plan, **catalog_plan,
+                "bootstrap_reason_code": str(plan.get("reason_code") or "")}
+        if not plan.get("ready"):
+            return _preprocessing_result(
+                state, plan, db=db, tenant_id=tenant_id, user_id=user_id,
+                conversation_id=conversation_id, projection_tokens=projection_tokens,
+                on_state=on_state)
+
     snaps = snapshot_mod.Snapshots()
     snaps.push(state)
     describer = build_describer(resolved, lang=lang)
@@ -280,18 +569,20 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     ports = RealPorts(path=path, db=db, tenant_id=tenant_id, user_id=user_id,
                       video_id=video_id, index=index, lang=lang,
                       describer=describer, question=question, settings=settings)
-    projection_tokens = int(getattr(settings, "investigation_projection_max_tokens", 6000))
     views = [render_mod.render(state, max_tokens=projection_tokens)]
 
     import math
 
-    whole = {"t_start": 0.0, "t_end": math.floor(float(duration) * 1000.0) / 1000.0}
-    planner = build_planner(resolved, lang=lang)
+    whole = (dict(selected_window) if selected_window is not None else
+             {"t_start": 0.0, "t_end": math.floor(float(duration) * 1000.0) / 1000.0})
+    planner = (None if plan.get("mode") == "direct_pass" else
+               build_planner(resolved, lang=lang, offline_replay=True))
     plan = {**plan, "planner": "model" if planner is not None else "heuristic"}
 
     state, failure = _drive(state, ports, planner, question=question, lang=lang,
                             projected=projection_tokens, views=views, max_steps=max_steps,
-                            whole=whole, snaps=snaps, should_cancel=should_cancel,
+                            whole=whole, focus_window=selected_window,
+                            snaps=snaps, should_cancel=should_cancel,
                             on_state=on_state)
     if failure:
         raise RuntimeError(f"invariant_or_rollback_failed:{failure}")
@@ -324,21 +615,39 @@ def run_once(*, db: Database | None, settings: Any, tenant_id: str, user_id: str
     return result
 
 
-#: 没有模型时的固定策略：先零 token 目录，再对开头做一次真实取样。
+#: 没有模型时的固定策略：先零 token 目录，再对开头或显式所选窗口做一次真实取样。
 def _heuristic_action(state: InvestigationState, whole: dict[str, float],
-                      duration: float) -> dict[str, Any] | None:
+                      duration: float, focus_window: dict[str, float] | None = None,
+                      ) -> dict[str, Any] | None:
     import math
 
     if not state.free_signal_passed:
+        if focus_window:
+            english = str((state.raw.get("question") or {}).get("lang") or "") == "en"
+            why = ("read only the explicitly selected window; do not build or claim a full catalog"
+                   if english else "只读取显式选择的窗口，不建立也不宣称全片目录")
+            expect = ("obtain window-local leads, not a whole-video catalog" if english else
+                      "只得到窗口内线索，不得到全片目录")
+        else:
+            english = False
+            why = "先建立/读取全片目录"
+            expect = "得到镜头清单"
         return {"op": "catalog", "args": {"span": whole},
-                "why": {"text": "先建立/读取全片目录", "lang": "zh"},
-                "expect": {"text": "得到镜头清单", "lang": "zh"}, "purpose": "explore"}
+                "why": {"text": why, "lang": "en" if english else "zh"},
+                "expect": {"text": expect, "lang": "en" if english else "zh"},
+                "purpose": "explore"}
     if not any(o.get("op") == "focus" for o in state.observations):
         end = math.floor(min(8.0, float(duration)) * 1000.0) / 1000.0
-        return {"op": "focus", "args": {"span": {"t_start": 0.0, "t_end": end},
-                                        "frames": 8},
-                "why": {"text": "对开头做一次真实取样", "lang": "zh"},
-                "expect": {"text": "拿到像素与时间戳", "lang": "zh"}, "purpose": "explore"}
+        span = focus_window or {"t_start": 0.0, "t_end": end}
+        english = str((state.raw.get("question") or {}).get("lang") or "") == "en"
+        why = ("inspect the explicitly selected single window" if focus_window and english else
+               "对显式选择的单窗口做一次真实取样" if focus_window else "对开头做一次真实取样")
+        expect = ("obtain pixels and timestamps from this window only" if focus_window and english else
+                  "只拿到所选窗口的像素与时间戳" if focus_window else "拿到像素与时间戳")
+        return {"op": "focus", "args": {"span": span, "frames": 8},
+                "why": {"text": why, "lang": "en" if english else "zh"},
+                "expect": {"text": expect, "lang": "en" if english else "zh"},
+                "purpose": "explore"}
     return None
 
 
@@ -346,7 +655,8 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
            lang: str, projected: int, views: list[dict[str, Any]], max_steps: int,
            whole: dict[str, float], snaps: Any,
            should_cancel: Any = None,
-           on_state: Any = None) -> tuple[InvestigationState, str]:
+           on_state: Any = None,
+           focus_window: dict[str, float] | None = None) -> tuple[InvestigationState, str]:
     """主循环：模型选动作 → 五道闸门 → 执行 → 并入 → 校验。
 
     `max_steps` 是**成本护栏**，不是"看不出就不看"的借口：撞到上限时答案会明确
@@ -377,7 +687,8 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
                 focus_goal=str((target or {}).get("question_zh") or ""))
             state = _drain_usage(state, planner)
             if action is None:
-                action = _heuristic_action(state, whole, state.duration_s)
+                action = _heuristic_action(state, whole, state.duration_s,
+                                           focus_window=focus_window)
                 # P0-5：模型没给出动作是"可归因的降级"，不是"什么都没发生"。
                 state = state.add_step(
                     phase="check", op="planner", decision="fallback",
@@ -411,8 +722,11 @@ def _drive(state: InvestigationState, ports: Any, planner: Any, *, question: str
                 ((this_obs.get("payload") or {}).get("fields") or {}).get("summary_zh") or "")
         state = execute_mod.merge_observation(state, executed, decision.action)
         if state.status == "created":
+            covered = max(0.0, float(whole.get("t_end") or 0.0) -
+                          float(whole.get("t_start") or 0.0))
+            ratio = min(1.0, covered / max(1e-9, state.duration_s))
             state = state.start(first_op=str(decision.action.get("op") or "catalog"),
-                                coverage_ratio=1.0)
+                                coverage_ratio=ratio)
         state, reason, issues = snapshot_mod.attempt(state, snaps)
         if reason:
             return state, f"{reason}:{issues[:1]}"
@@ -466,11 +780,27 @@ def _revise(state: InvestigationState, planner: Any, target: dict[str, Any],
     return state.evolve(open_questions=goals)
 
 
+def _structured_evidence_kind(obs: Mapping[str, Any]) -> str:
+    fields = ((obs.get("payload") or {}).get("fields") or {})
+    kind = str(obs.get("kind") or obs.get("observation_type") or fields.get("kind") or "").lower()
+    if kind in {"measurement", "measure"}:
+        return "measurement"
+    if kind in {"detection", "tracking", "track", "measurement_observation"}:
+        return "tracking"
+    if any(key in fields for key in (
+        "measurement", "measurements", "gap_px", "track_pair", "entity_pair",
+        "tracks", "track_breaks", "detection_count", "unique_track_count",
+    )):
+        return "measurement" if any(key in fields for key in (
+            "measurement", "measurements", "gap_px", "track_pair", "entity_pair")) else "tracking"
+    return ""
+
+
 def _interpreted(state: InvestigationState) -> list[dict[str, Any]]:
     out = []
     for obs in state.observations:
         fields = ((obs.get("payload") or {}).get("fields") or {})
-        if not obs.get("degraded") and fields.get("interpreted"):
+        if not obs.get("degraded") and (fields.get("interpreted") or _structured_evidence_kind(obs)):
             out.append(obs)
     return out
 
@@ -625,7 +955,8 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
                         if not o.get("degraded")
                         and bool(((o.get("payload") or {}).get("fields") or {}).get("interpreted"))),
                        None)
-    sampled = next((o for o in obs if not o.get("degraded")), None)
+    sampled = next((o for o in obs if not o.get("degraded") and not _structured_evidence_kind(o)), None)
+    structured = next((o for o in obs if not o.get("degraded") and _structured_evidence_kind(o)), None)
     failed = next((o for o in obs if o.get("degraded")), None)
     limits_zh: list[str] = []
     limits_en: list[str] = []
@@ -672,6 +1003,36 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
             evidence=[_pointer(interpreted)], kind="conclusion", status="unreviewed",
             confidence="low", measurement=measurement,
             model_quotes=[q for q in quotes if q]))
+    if not claims and structured is not None:
+        fields = ((structured.get("payload") or {}).get("fields") or {})
+        span = structured.get("span") or {}
+        kind = _structured_evidence_kind(structured)
+        if fields.get("summary_zh"):
+            text_zh = str(fields["summary_zh"])
+            text_en = str(fields.get("summary_en") or fields["summary_zh"])
+        elif kind == "measurement":
+            text_zh = "结构化测量证据已纳入综合；其有效性与对象对以原始测量记录为准。"
+            text_en = "Structured measurement evidence is included; validity and the target pair follow the original record."
+        else:
+            text_zh = (
+                f"检测/跟踪证据已纳入综合：{fields.get('detection_count', 'unknown')} 次检测，"
+                f"{fields.get('unique_track_count', 'unknown')} 条 tracklet；不据此确认唯一身份。")
+            text_en = (
+                f"Detection/tracking evidence is included: {fields.get('detection_count', 'unknown')} detections, "
+                f"{fields.get('unique_track_count', 'unknown')} tracklets; unique identity is not inferred.")
+        measurement = triplet.measurement_for([structured], float(span.get("t_start") or 0.0),
+                                              float(span.get("t_end") or 0.0))
+        if measurement is None:
+            measurement = triplet.not_applicable(
+                "本条为结构化检测/跟踪证据，未绑定额外定量测量",
+                "structured detection/tracking evidence without an additional quantitative measurement")
+        claims.append(tr.build_claim(
+            statement_zh=text_zh,
+            statement_en=text_en,
+            t_start=float(span.get("t_start") or 0.0), t_end=float(span.get("t_end") or 0.0),
+            evidence=[_pointer(structured)], kind="measurement" if kind == "measurement" else "evidence",
+            status="unreviewed", confidence="low", measurement=measurement,
+            model_quotes=triplet.model_quotes_of(structured)))
     elif not claims and sampled is not None:
         span = sampled.get("span") or {}
         count = int((sampled.get("frames") or {}).get("count") or 0)
@@ -717,7 +1078,7 @@ def _finish(state: InvestigationState, *, lang: str, plan: dict[str, Any],
         limits_zh.append("有步骤因模型未给出动作而退回脚本策略（已在轨迹留痕）")
         limits_en.append("some steps fell back to the scripted policy because the model "
                          "returned no action (traced)")
-    if plan.get("mode") == "direct":
+    if plan.get("mode") in ("direct", "direct_pass"):
         limits_zh.append(plan.get("reason_zh") or "")
         limits_en.append(plan.get("reason_en") or "")
     # 独立复核（033 T117 / FR-062–065）：只复核将进正文的结论，≤5 条；
@@ -761,4 +1122,11 @@ def estimate(*, settings: Any, video: dict[str, Any], preset: str = "standard") 
     }
 
 
-__all__ = ["RunResult", "budget_dims", "estimate", "run_once"]
+__all__ = [
+    "LegacyLoopCapabilityGap",
+    "RunResult",
+    "budget_dims",
+    "estimate",
+    "legacy_loop_capability_gap",
+    "run_once",
+]

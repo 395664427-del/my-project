@@ -34,7 +34,7 @@ CHILD_STATUSES = ("pending", "running", "completed", "failed", "cancelled")
 PARENT_STATUSES = ("pending", "running", "completed", "failed", "cancelled")
 
 #: claim 状态（与 031 裁决同词，不新造词）。
-CLAIM_STATES = ("confirmed", "rejected", "unknown")
+CLAIM_STATES = ("confirmed", "rejected", "suspected", "unreviewed", "unknown")
 
 #: 合并三态（与 claim/裁决的词区分开，避免"没证据"被读成"否定"）。
 MERGE_STATES = ("agree", "conflict", "insufficient_evidence")
@@ -108,7 +108,7 @@ def normalize_claim(claim: Mapping[str, Any]) -> dict[str, Any]:
     statement_zh = str(claim.get("statement_zh") or "").strip()
     statement_en = str(claim.get("statement_en") or "").strip()
     evidence = _deep(list(claim.get("evidence") or []))
-    if state in ("confirmed", "rejected"):
+    if state in ("confirmed", "rejected", "suspected", "unreviewed"):
         if not statement_zh or not statement_en:
             raise MultisourceError(f"claim {claim_id} 是 {state}，必须给双语陈述")
         if not evidence:
@@ -767,7 +767,7 @@ def _merge_verdict(claim_key: str, sources: Sequence[dict[str, Any]]) -> dict[st
                     "reason_en": ("all child runs rejected the claim; this is a consistent negative "
                                   "across sources, not absence of evidence.")})
     else:
-        unknown = sorted({row["video_id"] for row in provided if row["state"] == "unknown"})
+        unknown = sorted({row["video_id"] for row in provided if row["state"] in {"unknown", "unreviewed", "suspected"}})
         missing_zh = "、".join(missing)
         unknown_zh = "、".join(unknown)
         row.update({

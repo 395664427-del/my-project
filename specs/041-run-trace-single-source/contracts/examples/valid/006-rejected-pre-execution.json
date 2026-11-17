@@ -1,0 +1,27 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_reject_001",
+  "event_id": "evt_reject_001",
+  "seq": 2,
+  "event_type": "rejected",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_reject_001",
+  "turn_id": "turn_reject_001",
+  "invocation_id": "call_write_001",
+  "parent_invocation_id": null,
+  "working_set_revision": 3,
+  "idempotency_key": "demo.write.rejected.v1",
+  "request_hash": "sha256:0b9b38ad17485fe8a870d6f700b1f8763932117fd85cffbb7c846ae72086fd30",
+  "occurred_at": "2026-11-16T02:01:00Z",
+  "recorded_at": "2026-11-16T02:01:00Z",
+  "caused_by_event_id": "evt_reject_plan_001",
+  "producer": {"component": "confirmation-service", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "rejection_kind": "pre_execution",
+    "reason": {"code": "confirmation_rejected", "text": {"zh": "用户拒绝了写操作，工具未执行。", "en": "The user rejected the write operation; the tool was not executed."}, "evidence_refs": [{"kind": "human_review", "id": "human_demo_001"}]},
+    "state_effect": "not_executed",
+    "late_result": null
+  }
+}

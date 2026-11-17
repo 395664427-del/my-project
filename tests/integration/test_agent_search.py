@@ -43,7 +43,6 @@ def test_a1_answer_has_citations_and_coverage(tmp_path, monkeypatch) -> None:
     result = core.handle_turn(
         db, settings, None, tenant_id=tenant["id"], user_id=user["id"],
         conversation_id="conv_test", text="找白色面包车", lang="zh",
-        video_ids=["v1"],
     )
     assert result["ladder"]["level"] == "A1"
     assert result["task_id"] == ""
@@ -67,7 +66,6 @@ def test_a1_unavailable_is_not_written_as_no_result(tmp_path, monkeypatch) -> No
     result = core.handle_turn(
         db, settings, None, tenant_id=tenant["id"], user_id=user["id"],
         conversation_id="conv_test", text="找白色面包车", lang="zh",
-        video_ids=["v1"],
     )
     text = result["answer"]["text"]["zh"]
     assert "不可用" in text

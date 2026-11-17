@@ -53,7 +53,7 @@ def test_planned_window_is_executed_instead_of_peak(tmp_path) -> None:
         resolved=SimpleNamespace(fast_model="m"), settings=None,
         video={"id": "v1", "duration_s": 10.0}, run_id="run-x", video_path=path)
     ev = adapter.tool_evidence(
-        video_id="v1", t_start=3.0, t_end=5.0, kind="zoom",
+        video_id="v1", t_start=3.0, t_end=5.0, kind="dense_frames",
         scene="road_traffic", honor_window=True)
     assert ev.ok and ev.meta["window_mode"] == "planned"
     assert all(2.9 <= t <= 5.2 for t in ev.timestamps)
@@ -71,16 +71,27 @@ def test_scene_policy_clamps_deep_window(tmp_path) -> None:
 
 
 def test_negative_memory_drops_covered_windows_and_checks_version() -> None:
+    scope = {"time": {"start_s": 0.0, "end_s": 4.0},
+             "tenant_id": "t", "user_id": "u", "video_id": "v1"}
     fresh = {
+        "record_id": "neg_fresh",
         "kind": "negative",
-        "scope": {"time": {"start_s": 0.0, "end_s": 4.0}},
+        "status": "active",
+        "validity": "active",
+        "scope": scope,
+        "index_generation": "v1",
         "coverage": {"index_version": "v1"},
+        "evidence_ids": ["obs_1"],
+        "provenance": {"evidence_ids": ["obs_1"], "version": "v1"},
+        "approval_status": "approved",
+        "approved_by": "reviewer_a",
+        "approved_at": "2026-11-16T00:00:00Z",
+        "approval_scope": scope,
     }
-    stale = {
-        "kind": "negative",
-        "scope": {"time": {"start_s": 10.0, "end_s": 12.0}},
-        "coverage": {"index_version": "v0"},
-    }
+    stale = {**fresh, "record_id": "neg_stale", "index_generation": "v0",
+             "coverage": {"index_version": "v0"},
+             "scope": {**scope, "time": {"start_s": 10.0, "end_s": 12.0}},
+             "approval_scope": {**scope, "time": {"start_s": 10.0, "end_s": 12.0}}}
     controller = _controller(None, FakeMemory([fresh, stale]))
     controller._index_version = "v1"
     controller._load_memory()
@@ -137,4 +148,4 @@ def test_prompt_tells_agent_not_to_ask_for_seconds() -> None:
 
     prompt = _system_prompt(SimpleNamespace(context={}), "zh", None, eyes_available=True)
     assert "不要向用户要秒数" in prompt
-    assert "scan" in prompt
+    assert "inspect_video_window" in prompt

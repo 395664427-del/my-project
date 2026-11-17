@@ -46,7 +46,7 @@ def test_crop_window_writes_a_playable_clip(tmp_path, clip) -> None:
     out = tmp_path / "out"
     got = m.crop_window(clip, 0.5, 1.5, out_dir=out)
     assert got["ok"] is True, got
-    assert (out / f"crop_0.5-1.5.mp4").is_file()
+    assert (out / "crop_0.5-1.5.mp4").is_file()
     assert got["duration_s"] == pytest.approx(1.0, abs=0.05)
     assert got["width"] == 320 and got["height"] == 180
 

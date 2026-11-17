@@ -35,8 +35,17 @@ def test_long_video_chat_returns_202_and_writes_back_failure(client: TestClient)
     body = r.json()
     assert body["requested_mode"] == "investigation"
     assert body["job_id"] and body["investigation_id"]
+    # T063: chat message, job and Session use the same deterministic Session ID.
+    from panoptes.agent import core
+
+    expected_session_id = core._session_id_for(
+        client.app.state.db.one("SELECT tenant_id FROM users WHERE username = ?", ("jamespang",))["tenant_id"],
+        client.app.state.db.one("SELECT id FROM users WHERE username = ?", ("jamespang",))["id"],
+        body["conversation"]["id"], "")
+    assert body["investigation_id"] == expected_session_id
     assistant = body["messages"][1]
     assert assistant["payload"]["execution_status"] == "queued"
+    assert assistant["payload"]["investigation_id"] == expected_session_id
 
     # TestClient 会等 BackgroundTask 结束；媒体缺失 → 作业 failed，消息必须回写成失败。
     conv = client.get(f"/api/conversations/{body['conversation']['id']}", headers=H)

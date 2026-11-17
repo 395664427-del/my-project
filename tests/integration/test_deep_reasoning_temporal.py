@@ -93,7 +93,7 @@ class StubInterpreter:
 
 
 def _run(tmp_path: Path, *, plan=None, interpreter=None, vision=None, budget=None,
-         index=None, question="第一次出现是几分几秒？") -> object:
+         index=None, question="第一次出现是几分几秒？", offline_replay=True) -> object:
     db = Database(tmp_path / "t.db")
     controller = ReasoningController(
         db=db, tenant_id="t1", user_id="u1", video=VIDEO, question=question,
@@ -101,7 +101,7 @@ def _run(tmp_path: Path, *, plan=None, interpreter=None, vision=None, budget=Non
         index=index or StubIndex(), vision=vision or StubVision(),
         interpreter=interpreter or StubInterpreter(),
         budget=budget or ReasoningBudget(rounds=2, max_frames=30, max_vision_calls=4),
-        lang="zh")
+        lang="zh", offline_replay=offline_replay)
     outcome = controller.run()
     outcome._db = db  # type: ignore[attr-defined]
     return outcome
@@ -163,7 +163,7 @@ def test_budget_stops_the_loop(tmp_path: Path) -> None:
     assert outcome.state.cost["calls"] >= 1
 
 
-def test_t6_refutation_writes_negative_finding(tmp_path: Path) -> None:
+def test_t6_retired_controller_does_not_auto_write_negative_finding(tmp_path: Path) -> None:
     question = "警察开了几枪？"
     outcome = _run(
         tmp_path, question=question,
@@ -174,9 +174,10 @@ def test_t6_refutation_writes_negative_finding(tmp_path: Path) -> None:
              "change_score": 0.2, "attributes": {}},
         ]),
         interpreter=StubInterpreter(
-            time_s=None, premise="refuted", answer="画面中没有警车，也没有开枪"))
-    text = outcome.answer["text"]["zh"]
-    assert "不成立" in text
+            time_s=None, premise="refuted", answer="画面中没有警车，也没有开枪"),
+        offline_replay=False)
+    assert outcome.answer["status"] == "capability_gap"
+    assert outcome.answer["execution_status"] == "not_executed"
     rows = outcome._db.query(
         "SELECT subject FROM negative_findings WHERE tenant_id = 't1'")
-    assert rows, "覆盖充分的反证必须写入负记忆"
+    assert not rows, "未审批的旧控制器不得自动写入负记忆；需唯一Session审批流程"

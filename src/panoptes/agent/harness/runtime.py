@@ -306,6 +306,19 @@ class HarnessRuntime:
         callback = self._loop.submit(_register(), timeout=10)
         return AgentCallbackEvent, callback
 
+    @staticmethod
+    def _configure_model_limits(config: Any) -> None:
+        """Bind every ReAct model call to the approved HTTP/output envelope.
+
+        openjiuwen defaults to three additional OpenAI-SDK retries and no output
+        limit. Two additional retries mean at most three HTTP attempts; the
+        explicit token limit prevents an unbounded provider-side response.
+        """
+        if config.model_client_config is None or config.model_config_obj is None:
+            raise ValueError("ReAct model limits require complete client/request config")
+        config.model_client_config.max_retries = 2
+        config.model_config_obj.max_tokens = 2000
+
     def _configure_tls(self, config: Any) -> None:
         if not bool(getattr(self.settings, "agent_verify_ssl", True)):
             return
@@ -374,6 +387,7 @@ class HarnessRuntime:
                       .configure_prompt_template([{
                           "role": "system", "content": req.system_prompt,
                       }]))
+            self._configure_model_limits(config)
             self._configure_tls(config)
             if config.model_config_obj is not None:
                 config.model_config_obj.temperature = 0.2

@@ -1,0 +1,769 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/source-frame-locator.schema.json",
+  "title": "SourceFrameLocatorManifest",
+  "description": "Measured source timing, source-frame locators and seek errors. Raw PTS and normalized media time are separate clocks; container fps/duration are hints only. Unknown errors are null, never zero.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "timing",
+    "frames",
+    "seeks"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "timing": {
+      "$ref": "#/$defs/SourceTimingEvidence"
+    },
+    "frames": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/SourceFrameLocator"
+      }
+    },
+    "seeks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SeekMeasurement"
+      }
+    },
+    "acquisition": {
+      "anyOf": [
+        {"$ref": "#/$defs/FrameAcquisitionCounts"},
+        {"type": "null"}
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"timing": {"properties": {"origin": {"const": "current_attempt"}}}}},
+      "then": {"required": ["acquisition"], "properties": {"acquisition": {"$ref": "#/$defs/FrameAcquisitionCounts"}}}
+    }
+  ],
+  "$defs": {
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zh",
+        "en"
+      ],
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        }
+      }
+    },
+    "NullableReason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Reason"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "kind",
+        "sha256"
+      ],
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        }
+      }
+    },
+    "CodecTimeBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "properties": {
+        "numerator": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "SourceFrameLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "stream_index",
+        "timebase_id",
+        "timebase_version",
+        "presentation_index",
+        "decode_index",
+        "pts_ticks",
+        "codec_time_base",
+        "source_start_pts_ticks",
+        "pts_time_s",
+        "normalized_t_s",
+        "frame_artifact_ref",
+        "decode_status",
+        "seek_measurement_id",
+        "clock_source",
+        "calibration_ref",
+        "estimated",
+        "estimation_reason",
+        "boundary_eligible"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stream_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "presentation_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "decode_index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "pts_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "codec_time_base": {
+          "$ref": "#/$defs/CodecTimeBase"
+        },
+        "source_start_pts_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pts_time_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Raw presentation time; may be negative or non-zero."
+        },
+        "normalized_t_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Media-relative presentation time after measured source-origin normalization."
+        },
+        "frame_artifact_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decode_status": {
+          "enum": [
+            "decoded",
+            "decode_error",
+            "dropped",
+            "unavailable"
+          ]
+        },
+        "seek_measurement_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^seek_[A-Za-z0-9_-]+$"
+        },
+        "clock_source": {
+          "enum": [
+            "decoded_pts",
+            "packet_pts",
+            "verified_cfr",
+            "synthesized_unverified"
+          ]
+        },
+        "calibration_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "estimated": {
+          "type": "boolean"
+        },
+        "estimation_reason": {
+          "$ref": "#/$defs/NullableSourceFrameReason"
+        },
+        "boundary_eligible": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "clock_source": {
+                "enum": [
+                  "decoded_pts",
+                  "packet_pts"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "pts_ticks": {
+                "type": "integer"
+              },
+              "pts_time_s": {
+                "type": "number"
+              },
+              "normalized_t_s": {
+                "type": "number"
+              },
+              "estimated": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clock_source": {
+                "const": "verified_cfr"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "calibration_ref": {
+                "type": "string"
+              },
+              "estimated": {
+                "const": true
+              },
+              "normalized_t_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clock_source": {
+                "const": "synthesized_unverified"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "estimated": {
+                "const": true
+              },
+              "estimation_reason": {
+                "$ref": "#/$defs/SourceFrameReason"
+              },
+              "boundary_eligible": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decode_status": {
+                "const": "decoded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "frame_artifact_ref": {
+                "$ref": "#/$defs/ArtifactRef"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "boundary_eligible": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "boundary_eligible": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "decode_status": {
+                "const": "decoded"
+              },
+              "normalized_t_s": {
+                "type": "number"
+              },
+              "clock_source": {
+                "enum": [
+                  "decoded_pts",
+                  "packet_pts",
+                  "verified_cfr"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SourceTimingEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "timing_id",
+        "source_id",
+        "timebase_id",
+        "timebase_version",
+        "fps_mode",
+        "first_pts_ticks",
+        "last_pts_ticks",
+        "source_start_time_s",
+        "decoded_frame_count",
+        "measured_duration_s",
+        "frame_interval_stats",
+        "duplicate_or_nonmonotonic_pts",
+        "frame_manifest_ref",
+        "method",
+        "validity",
+        "origin"
+      ],
+      "properties": {
+        "timing_id": {
+          "type": "string",
+          "pattern": "^tim_[A-Za-z0-9_-]+$"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fps_mode": {
+          "enum": [
+            "cfr",
+            "vfr",
+            "unknown"
+          ]
+        },
+        "first_pts_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "last_pts_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source_start_time_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decoded_frame_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "measured_duration_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "frame_interval_stats": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min_s",
+            "max_s",
+            "mean_s",
+            "p50_s",
+            "p95_s"
+          ],
+          "properties": {
+            "min_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "max_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "mean_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "p50_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "p95_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "duplicate_or_nonmonotonic_pts": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "frame_manifest_ref": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "method": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capability_id",
+            "capability_version",
+            "parameters_hash"
+          ],
+          "properties": {
+            "capability_id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_.-]{1,127}$"
+            },
+            "capability_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parameters_hash": {
+              "type": "string",
+              "minLength": 8
+            }
+          }
+        },
+        "validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown"
+          ]
+        },
+        "origin": {
+          "enum": [
+            "independent_decoder",
+            "current_attempt",
+            "legacy_unverified"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "fps_mode": {
+                "const": "cfr"
+              },
+              "validity": {
+                "const": "valid"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "decoded_frame_count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "first_pts_ticks": {
+                "type": "integer"
+              },
+              "last_pts_ticks": {
+                "type": "integer"
+              },
+              "source_start_time_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "independent_decoder"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "validity": {
+                "const": "valid"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FrameAcquisitionCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decoded_frame_count", "model_input_frame_count", "retry_model_input_frame_count", "semantic_success_frame_count", "actual_input_manifest_ref"],
+      "properties": {
+        "decoded_frame_count": {"type": "integer", "minimum": 0},
+        "model_input_frame_count": {"type": "integer", "minimum": 0, "description": "Inputs before HTTP retries; repeated source frames in separate calls are counted per call."},
+        "retry_model_input_frame_count": {"type": "integer", "minimum": 0, "description": "Additional model-input frames caused by ordinary or compatibility retries."},
+        "semantic_success_frame_count": {"type": "integer", "minimum": 0},
+        "actual_input_manifest_ref": {
+          "anyOf": [{"$ref": "#/$defs/ArtifactRef"}, {"type": "null"}]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"model_input_frame_count": {"minimum": 1}}},
+          "then": {"properties": {"actual_input_manifest_ref": {"$ref": "#/$defs/ArtifactRef"}}}
+        }
+      ],
+      "description": "Decoded, model-input, retry-input and semantic-success counts are distinct. Runtime also requires semantic_success <= model_input + retry and decoded_count == timing.decoded_frame_count."
+    },
+    "SeekMeasurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seek_measurement_id",
+        "requested_t_s",
+        "landed_frame",
+        "seek_mode",
+        "signed_error_s",
+        "abs_error_s",
+        "tolerance_ref",
+        "validity",
+        "unknown_reason"
+      ],
+      "properties": {
+        "seek_measurement_id": {
+          "type": "string",
+          "pattern": "^seek_[A-Za-z0-9_-]+$"
+        },
+        "requested_t_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "landed_frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceFrameLocator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seek_mode": {
+          "enum": [
+            "sequential",
+            "accurate_seek",
+            "keyframe_seek",
+            "unknown"
+          ]
+        },
+        "signed_error_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "abs_error_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "tolerance_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown"
+          ]
+        },
+        "unknown_reason": {
+          "$ref": "#/$defs/NullableReason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "validity": {
+                "const": "valid"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "landed_frame": {
+                "$ref": "#/$defs/SourceFrameLocator"
+              },
+              "signed_error_s": {
+                "type": "number"
+              },
+              "abs_error_s": {
+                "type": "number"
+              },
+              "unknown_reason": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "signed_error_s": {
+                "type": "null"
+              },
+              "abs_error_s": {
+                "type": "null"
+              },
+              "unknown_reason": {
+                "$ref": "#/$defs/Reason"
+              }
+            }
+          }
+        }
+      ],
+      "description": "For valid measurements runtime checks signed_error_s=landed_frame.normalized_t_s-requested_t_s and abs_error_s=abs(signed_error_s). Failures never use zero."
+    },
+    "SourceFrameReason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        }
+      }
+    },
+    "NullableSourceFrameReason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SourceFrameReason"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

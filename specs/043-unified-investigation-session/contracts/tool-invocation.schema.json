@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/tool-invocation.schema.json",
+  "title": "ToolInvocation",
+  "description": "One model-proposed tool invocation and its actual execution projection. Trace events belong to upstream 041.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "invocation_id", "tenant_id", "user_id", "investigation_id", "working_set_revision", "run_id", "parent_invocation_id", "child_invocation_ids", "question_id", "hypothesis_id", "capability_id", "capability_version", "provider_id", "provider_version", "arguments", "arguments_hash", "why", "expected_evidence_gain", "estimated_cost", "estimated_budget_left", "actual_budget_left", "permission", "confirmation", "coverage_intent", "plan_status", "plan_rejection", "execution_status", "execution", "trace_ref", "invocation_event_refs", "spend_policy", "idempotency_key", "created_at", "planned_at", "as_of"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "invocation_id": {"type": "string", "pattern": "^call_[A-Za-z0-9_-]+$"},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "user_id": {"type": "string", "minLength": 1},
+    "investigation_id": {"type": "string", "pattern": "^inv_[A-Za-z0-9_-]+$"},
+    "working_set_revision": {"type": "integer", "minimum": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "parent_invocation_id": {"type": ["string", "null"], "pattern": "^call_[A-Za-z0-9_-]+$"},
+    "child_invocation_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^call_[A-Za-z0-9_-]+$"}},
+    "question_id": {"type": "string", "pattern": "^q_[A-Za-z0-9_-]+$"},
+    "hypothesis_id": {"type": ["string", "null"], "pattern": "^hyp_[A-Za-z0-9_-]+$"},
+    "capability_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,127}$"},
+    "capability_version": {"type": "string", "minLength": 1},
+    "provider_id": {"type": "string", "minLength": 1},
+    "provider_version": {"type": "string", "minLength": 1},
+    "arguments": {"type": "object", "additionalProperties": true, "description": "Validated against the provider input schema. {} is valid only when that schema has no required inputs; parameterized tools reject empty placeholders. Secret values are forbidden."},
+    "arguments_hash": {"type": "string", "minLength": 8},
+    "why": {"$ref": "#/$defs/LocalizedText"},
+    "expected_evidence_gain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "target_question_ids", "gap_kind"],
+      "properties": {
+        "description": {"$ref": "#/$defs/LocalizedText"},
+        "target_question_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^q_[A-Za-z0-9_-]+$"}},
+        "gap_kind": {"enum": ["time", "space", "entity", "modality", "measurement", "alternative_hypothesis", "verification", "delivery"]}
+      }
+    },
+    "estimated_cost": {"$ref": "#/$defs/Usage"},
+    "estimated_budget_left": {"$ref": "#/$defs/Usage"},
+    "actual_budget_left": {"anyOf": [{"$ref": "#/$defs/Usage"}, {"type": "null"}]},
+    "permission": {"enum": ["read", "spend", "write"]},
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "status", "confirmed_by", "confirmed_at", "reason_code"],
+      "properties": {
+        "required": {"type": "boolean"},
+        "status": {"enum": ["not_required", "pending", "approved", "rejected", "expired"]},
+        "confirmed_by": {"type": ["string", "null"]},
+        "confirmed_at": {"type": ["string", "null"], "format": "date-time"},
+        "reason_code": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]{1,63}$"}
+      },
+      "allOf": [
+        {"if": {"properties": {"required": {"const": false}}}, "then": {"properties": {"status": {"const": "not_required"}}}},
+        {"if": {"properties": {"required": {"const": true}}}, "then": {"properties": {"status": {"enum": ["pending", "approved", "rejected", "expired"]}}}},
+        {"if": {"properties": {"status": {"const": "approved"}}}, "then": {"properties": {"confirmed_by": {"type": "string"}, "confirmed_at": {"type": "string"}}}}
+      ]
+    },
+    "coverage_intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partition", "window", "roi", "modality", "question_id", "max_gap_target_s", "semantic_required", "measurement_required"],
+      "properties": {
+        "partition": {"enum": ["inspected", "measured", "sampled", "indexed"]},
+        "window": {"$ref": "#/$defs/Window"},
+        "roi": {"$ref": "#/$defs/ROI"},
+        "modality": {"enum": ["visual", "audio", "ocr", "asr", "metadata"]},
+        "question_id": {"type": "string", "pattern": "^q_[A-Za-z0-9_-]+$"},
+        "max_gap_target_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "semantic_required": {"type": "boolean"},
+        "measurement_required": {"type": "boolean"}
+      }
+    },
+    "plan_status": {"enum": ["proposed", "approved", "rejected", "superseded"]},
+    "plan_rejection": {"$ref": "#/$defs/NullableReason"},
+    "execution_status": {"enum": ["not_executed", "executing", "succeeded", "failed", "cancelled", "late_rejected"]},
+    "execution": {"$ref": "#/$defs/NullableExecution"},
+    "trace_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trace_id", "run_id", "contract_version", "last_event_id", "last_seq"],
+      "properties": {
+        "trace_id": {"type": "string", "minLength": 1},
+        "run_id": {"type": "string", "minLength": 1},
+        "contract_version": {"const": "panoptes.trace_event@1"},
+        "last_event_id": {"type": "string", "minLength": 1},
+        "last_seq": {"type": "integer", "minimum": 1}
+      }
+    },
+    "invocation_event_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["planned_event_id", "started_event_id", "finished_event_id"],
+      "properties": {
+        "planned_event_id": {"type": ["string", "null"]},
+        "started_event_id": {"type": ["string", "null"]},
+        "finished_event_id": {"type": ["string", "null"]}
+      }
+    },
+    "spend_policy": {
+      "anyOf": [{"$ref": "#/$defs/SpendPolicy"}, {"type": "null"}]
+    },
+    "idempotency_key": {"type": "string", "minLength": 8},
+    "created_at": {"type": "string", "format": "date-time"},
+    "planned_at": {"type": "string", "format": "date-time"},
+    "as_of": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"permission": {"const": "write"}}},
+      "then": {"properties": {"confirmation": {"properties": {"required": {"const": true}}}}}
+    },
+    {
+      "if": {"properties": {"permission": {"const": "spend"}}},
+      "then": {"properties": {"spend_policy": {"$ref": "#/$defs/SpendPolicy"}}}
+    },
+    {
+      "if": {"properties": {"permission": {"const": "spend"}, "confirmation": {"properties": {"status": {"const": "approved"}}}}},
+      "then": {"properties": {"spend_policy": {"properties": {"approval_ref": {"type": "string"}, "approval_kind": {"enum": ["user", "tenant_policy"]}}}}}
+    },
+    {
+      "if": {
+        "properties": {
+          "permission": {"const": "spend"},
+          "spend_policy": {
+            "anyOf": [
+              {"properties": {"estimated_amount": {"type": "null"}}},
+              {"properties": {"currency": {"type": "null"}}},
+              {"properties": {"threshold_amount": {"type": "null"}}},
+              {"properties": {"balance_state": {"const": "unknown"}}}
+            ]
+          }
+        }
+      },
+      "then": {"properties": {"confirmation": {"properties": {"required": {"const": true}}}}}
+    },
+    {
+      "if": {"properties": {"permission": {"const": "spend"}, "spend_policy": {"properties": {"threshold_exceeded": {"const": true}}}}},
+      "then": {"properties": {"confirmation": {"properties": {"required": {"const": true}}}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"enum": ["executing", "succeeded", "failed", "cancelled", "late_rejected"]}, "confirmation": {"properties": {"required": {"const": true}}}}},
+      "then": {"properties": {"confirmation": {"properties": {"status": {"const": "approved"}}}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"const": "executing"}}},
+      "then": {"properties": {"execution": {"$ref": "#/$defs/Execution"}, "plan_status": {"enum": ["approved", "rejected", "superseded"]}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"enum": ["succeeded", "failed", "cancelled", "late_rejected"]}}},
+      "then": {"properties": {"execution": {"$ref": "#/$defs/Execution", "properties": {"cost_entry_ids": {"minItems": 1}}}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"const": "not_executed"}}},
+      "then": {"properties": {"execution": {"type": "null"}, "actual_budget_left": {"type": "null"}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"const": "succeeded"}}},
+      "then": {"properties": {"execution": {"properties": {"ended_at": {"type": "string"}, "late_result_status": {"const": "accepted_before_cutoff"}, "error": {"type": "null"}}}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"enum": ["failed", "cancelled", "late_rejected"]}}},
+      "then": {"properties": {"execution": {"properties": {"error": {"$ref": "#/$defs/Reason"}}}}}
+    },
+    {
+      "if": {"properties": {"execution_status": {"const": "late_rejected"}}},
+      "then": {
+        "properties": {
+          "plan_status": {"enum": ["approved", "rejected", "superseded"]},
+          "execution": {
+            "properties": {
+              "late_result_status": {"enum": ["rejected_cancelled", "rejected_superseded", "rejected_revision"]}
+            }
+          }
+        }
+      },
+      "description": "Approval at actual start is proven by the accepted 041 planned/executed causal chain; the current plan may since have been rejected or superseded."
+    }
+  ],
+  "$defs": {
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "Reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "text", "evidence_ids"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "text": {"$ref": "#/$defs/LocalizedText"},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "NullableReason": {"anyOf": [{"$ref": "#/$defs/Reason"}, {"type": "null"}]},
+    "NullableNumber": {"type": ["number", "null"], "minimum": 0},
+    "Usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_calls", "input_tokens", "output_tokens", "cpu_s", "wall_s", "decoded_frames", "storage_bytes"],
+      "properties": {
+        "model_calls": {"$ref": "#/$defs/NullableNumber"},
+        "input_tokens": {"$ref": "#/$defs/NullableNumber"},
+        "output_tokens": {"$ref": "#/$defs/NullableNumber"},
+        "cpu_s": {"$ref": "#/$defs/NullableNumber"},
+        "wall_s": {"$ref": "#/$defs/NullableNumber"},
+        "decoded_frames": {"$ref": "#/$defs/NullableNumber"},
+        "storage_bytes": {"$ref": "#/$defs/NullableNumber"}
+      }
+    },
+    "Window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_start", "t_end", "timebase_id", "timebase_version"],
+      "properties": {
+        "t_start": {"type": "number", "minimum": 0},
+        "t_end": {"type": "number", "exclusiveMinimum": 0},
+        "timebase_id": {"type": "string", "minLength": 1},
+        "timebase_version": {"type": "string", "minLength": 1}
+      }
+    },
+    "ROI": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "coordinate_space", "bbox", "polygon", "frame_width", "frame_height", "srid", "target_entity_ids", "target_tracklet_ids"],
+      "properties": {
+        "kind": {"enum": ["full_frame", "bounding_box", "polygon", "not_applicable"]},
+        "coordinate_space": {"enum": ["normalized_xyxy", "pixel_xyxy", "normalized_polygon", "pixel_polygon", "srid", "not_applicable"]},
+        "bbox": {"type": ["array", "null"], "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+        "polygon": {"type": ["array", "null"], "minItems": 3, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}},
+        "frame_width": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+        "frame_height": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+        "srid": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+        "target_entity_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "target_tracklet_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "bounding_box"}}}, "then": {"properties": {"bbox": {"type": "array"}, "coordinate_space": {"enum": ["normalized_xyxy", "pixel_xyxy"]}}}},
+        {"if": {"properties": {"kind": {"const": "polygon"}}}, "then": {"properties": {"polygon": {"type": "array"}, "coordinate_space": {"enum": ["normalized_polygon", "pixel_polygon", "srid"]}}}},
+        {"if": {"properties": {"kind": {"enum": ["full_frame", "not_applicable"]}}}, "then": {"properties": {"bbox": {"type": "null"}, "polygon": {"type": "null"}}}}
+      ]
+    },
+    "SpendPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy_ref", "threshold_amount", "estimated_amount", "threshold_exceeded", "currency", "balance_state", "approval_ref", "approval_kind"],
+      "properties": {
+        "policy_ref": {"type": "string", "minLength": 1},
+        "threshold_amount": {"type": ["number", "null"], "minimum": 0},
+        "estimated_amount": {"type": ["number", "null"], "minimum": 0},
+        "threshold_exceeded": {"type": "boolean", "description": "Derived by the invocation wrapper as estimated_amount >= threshold_amount when both are known; callers cannot use a self-reported false to bypass confirmation."},
+        "currency": {"type": ["string", "null"], "pattern": "^[A-Z]{3}$"},
+        "balance_state": {"enum": ["known", "unknown"]},
+        "approval_ref": {"type": ["string", "null"], "minLength": 8},
+        "approval_kind": {"enum": ["user", "tenant_policy", null]}
+      },
+      "description": "Runtime compares estimated_amount with the frozen tenant/user spend threshold. Unknown price, amount, currency or balance requires confirmation and blocks non-essential spend until approved; unknown is never zero."
+    },
+    "Execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started_at", "ended_at", "engine", "actual_arguments", "actual_arguments_hash", "observation_ids", "coverage_observation_ids", "cost_entry_ids", "error", "attempt", "late_result_status"],
+      "properties": {
+        "started_at": {"type": "string", "format": "date-time"},
+        "ended_at": {"type": ["string", "null"], "format": "date-time"},
+        "engine": {"type": "string", "minLength": 1},
+        "actual_arguments": {"type": "object", "additionalProperties": true, "description": "Actual typed arguments; {} is allowed only for a provider schema with no required inputs."},
+        "actual_arguments_hash": {"type": "string", "minLength": 8},
+        "observation_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^obs_[A-Za-z0-9_-]+$"}},
+        "coverage_observation_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^cov_[A-Za-z0-9_-]+$"}},
+        "cost_entry_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "May be empty while executing. Terminal execution requires at least one entry; unknown usage is represented by the 041 unknown_dimensions entry, never by a fabricated zero."},
+        "error": {"$ref": "#/$defs/NullableReason"},
+        "attempt": {"type": "integer", "minimum": 1},
+        "late_result_status": {"enum": ["not_late", "accepted_before_cutoff", "rejected_cancelled", "rejected_superseded", "rejected_revision"]}
+      }
+    },
+    "NullableExecution": {"anyOf": [{"$ref": "#/$defs/Execution"}, {"type": "null"}]}
+  }
+}

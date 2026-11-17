@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
 from panoptes.platform import modelconfig, repo  # noqa: E402
+from panoptes.agent import run_events  # noqa: E402
 from panoptes.platform.app import create_app  # noqa: E402
 from panoptes.platform.config import PlatformSettings  # noqa: E402
 
@@ -126,14 +127,24 @@ def test_fourth_evidence_call_is_rejected_in_the_real_loop(settings, tmp_path, m
             assert len(calls) >= 4, trace
             assert any("budget_exceeded" in str(t.get("summary") or "") for t in calls), calls
 
-            run = db.one(
-                "SELECT id FROM agent_runs WHERE role = 'assistant' "
-                "ORDER BY started_at DESC LIMIT 1")
-            steps = db.query(
-                "SELECT name, status, summary FROM agent_steps WHERE run_id = ? ORDER BY seq",
-                (run["id"],))
-            tool_steps = [s for s in steps if s["name"] == "inspect_video_window"]
-            assert len(tool_steps) >= 4, steps
-            assert any("budget_exceeded" in str(s["summary"] or "") for s in tool_steps)
+            row = db.one(
+                "SELECT trace_id FROM agent_run_events WHERE tenant_id = ? AND user_id = ?"
+                " AND trace_id IS NOT NULL ORDER BY seq DESC LIMIT 1",
+                (user["tenant_id"], user["id"]),
+            )
+            assert row, "041 must contain the ReAct execution trace"
+            projection = run_events.trace_projection(
+                db, user["tenant_id"], user["id"], row["trace_id"],
+            )
+            tool_steps = []
+            for event in projection["events"]:
+                if event["event_type"] != "observed":
+                    continue
+                for observation in (event["payload"].get("observations") or []):
+                    typed = observation.get("typed_payload") or {}
+                    if typed.get("record_kind") == "step" and typed.get("name") == "inspect_video_window":
+                        tool_steps.append(typed)
+            assert len(tool_steps) >= 4, projection["invocations"]
+            assert any("budget_exceeded" in json.dumps(item, ensure_ascii=False) for item in tool_steps)
     finally:
         srv.shutdown()

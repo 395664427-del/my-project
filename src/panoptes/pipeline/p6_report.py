@@ -14,9 +14,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import datetime
 from json import JSONDecoder
+from typing import Any
 
+from ..evidence.memory import filter_withdrawn
 from ..i18n import strings as i18n
 from ..models.event import ConfirmationState, EventLabel, EventType
 from ..models.evidence import MeasurementValidity
@@ -536,8 +539,49 @@ def _smallmodel_meta(report: Report, lang: str, t) -> tuple[str, str]:
     return camera, sep.join(parts)
 
 
-def render_markdown(report: Report, *, lang: str | None = None) -> str:
-    """渲染六章 Markdown 报告；结论/场景/证据链都用表格与短段落，原始 JSON 不直接进正文。"""
+def project_current_report(
+    report: Report,
+    *,
+    withdrawn_records: Iterable[Any],
+) -> Report:
+    """Project a new report without mutating the historical ``Report`` object.
+
+    Current generation must pass the owner's withdrawal facts explicitly.  The
+    default render path remains a byte-for-byte historical projection; it never
+    silently rewrites yesterday's body.  Omitted current events leave a bilingual
+    limitation and require reinvestigation rather than becoming "not detected".
+    """
+    events = filter_withdrawn(
+        report.events, record_kind="event", withdrawn=withdrawn_records
+    )
+    removed = len(report.events) - len(events)
+    if not removed:
+        return report
+    limitation = (
+        f"[[zh]]有 {removed} 条事件因记忆撤回未进入本次报告；相关子问题需重新调查，"
+        "历史报告只标记 stale，不改写正文。[[/zh]]"
+        f"[[en]]{removed} event(s) were omitted from this current report because of "
+        "memory withdrawal; dependent questions require reinvestigation. Historical "
+        "reports are only marked stale and their bodies are not rewritten.[[/en]]"
+    )
+    return report.model_copy(update={
+        "events": events,
+        "limitations": [*report.limitations, limitation],
+    })
+
+
+def render_markdown(
+    report: Report,
+    *,
+    lang: str | None = None,
+    withdrawn_records: Iterable[Any] | None = None,
+) -> str:
+    """渲染六章 Markdown；当前读可显式排除撤回记忆，历史正文默认不变。"""
+    withdrawn_count = 0
+    if withdrawn_records is not None:
+        before = len(report.events)
+        report = project_current_report(report, withdrawn_records=withdrawn_records)
+        withdrawn_count = before - len(report.events)
     lang = lang or report.lang
     t = lambda key, **kw: i18n.t(key, lang, **kw)  # noqa: E731
     zh = lang == "zh"
@@ -664,6 +708,26 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
         confidence_value = "—"
         action = t("summary.none_detected")
 
+    withdrawal_note = ""
+    if withdrawn_count:
+        withdrawal_note = (
+            f"部分结果：已排除 {withdrawn_count} 条撤回记忆，相关子问题必须重新调查；"
+            "不得据此宣称未检出。"
+            if zh else
+            f"Partial result: {withdrawn_count} withdrawn memor"
+            f"{'y' if withdrawn_count == 1 else 'ies'} excluded; dependent questions "
+            "must be reinvestigated. This is not a not-detected conclusion."
+        )
+        explicit = {
+            **explicit,
+            "headline": withdrawal_note,
+            "state": "部分结果 / 需重新调查" if zh else "Partial / reinvestigation required",
+            "not_detected": "—",
+            "has_scope": False,
+        }
+        scene["overall"] = withdrawal_note
+        action = withdrawal_note
+
     lines.append(f"**{t('report.glance')}**")
     lines.append("")
     lines.append(
@@ -725,7 +789,9 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
                 f"{i18n.state_name(e.state.value, lang)}{close}"
             )
     else:
-        lines.append(f"- **{t('summary.conclusion')}**: {t('summary.none_detected')}")
+        lines.append(
+            f"- **{t('summary.conclusion')}**: {withdrawal_note or t('summary.none_detected')}"
+        )
     lines.append("")
 
     # ---- 二、事件时间线 ----
@@ -749,7 +815,7 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
                 f"{_cell(_validity_text(e, lang))} |"
             )
     else:
-        lines.append(t("summary.none_detected"))
+        lines.append(withdrawal_note or t("summary.none_detected"))
     lines.append("")
 
     # ---- 三、逐事件证据链 ----
@@ -942,7 +1008,7 @@ def render_markdown(report: Report, *, lang: str | None = None) -> str:
             quant_rows.append((
                 t("report.metric_verdict"),
                 f"`{measurement.verdict.value}`",
-                _near_nature(event, t),
+                _near_nature(e, t),
             ))
         elif measurement is not None:
             quant_rows.append((

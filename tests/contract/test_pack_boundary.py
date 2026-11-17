@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from panoptes.agent import planning
 from panoptes.agent.recipes import builtin as recipes
 from panoptes.packs import loader as packs
 from panoptes.platform.db import Database
@@ -38,16 +37,14 @@ def test_core_layers_do_not_hardcode_domain_packs() -> None:
         assert not hits, f"{relative} 含领域包硬编码：{hits}"
 
 
-def test_planning_selects_recipe_from_pack_not_if_else() -> None:
+def test_recipe_is_declarative_and_not_selected_by_if_else() -> None:
     from panoptes.agent import intent
 
-    class Decision:
-        level = "A3"
-
     record = intent.classify("水位超限了吗", context={"video_ids": ["v1"], "pack": "water_level"})
-    recipe_id, _version, steps = planning._recipe_for(record, Decision(), "water_level")
-    assert recipe_id == "water_level.probe.v1"
-    assert [step["id"] for step in steps] == ["probe", "measure", "report"]
+    assert record.slots.pack == "water_level"
+    recipe = recipes.recipes_for("water_level")[0]
+    assert recipe.recipe_id == "water_level.probe.v1"
+    assert [step.id for step in recipe.steps] == ["probe", "measure", "report"]
 
 
 def test_maturity_cannot_skip_and_auto_needs_baseline(tmp_path) -> None:

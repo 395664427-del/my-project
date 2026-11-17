@@ -62,8 +62,9 @@ def test_unknown_reason_code_echoes_instead_of_inventing() -> None:
 
 def test_core_and_frontend_use_the_plan_not_the_ladder() -> None:
     core = (REPO / "src/panoptes/agent/core.py").read_text(encoding="utf-8")
-    assert "tools=list(run_plan.ops)" in core
-    assert "confirmation=bool(run_plan.requires_confirmation)" in core
+    assert "InvestigationSession" in core
+    assert "session_result = service.turn(" in core
+    assert "tools=list(run_plan.ops)" not in core
     chat = (REPO / "web/app/views/chat.js").read_text(encoding="utf-8")
     assert "chat.chain.plan" in chat
     assert "chat.chain.ladder" not in chat

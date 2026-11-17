@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from ..agent import core, memory, planning, run_record, run_events
+from ..agent import core, memory, planning, run_record
 from ..config import RunConfig
 from ..llm.client import LLMClient
 from ..llm.credentials import Gateway
@@ -407,10 +407,16 @@ def _maybe_defer_chat_investigation(
     duration = float(video.get("duration_s") or 0.0)
     if duration < threshold:
         return None
+    # T063: the chat turn, the background job and the Session state share one
+    # deterministic Session ID.  A random per-job id would make the written-back
+    # message point at a different Session than the one the conversation resumes.
+    session_id = core._session_id_for(
+        p.tenant_id, p.user_id, conversation_id, "")
     job = jobs_runner.create_job(
         db, tenant_id=p.tenant_id, user_id=p.user_id, video_id=str(video["id"]),
         question=text, preset="standard", lang=lang, max_steps=5,
-        model_profile_id=profile_id, conversation_id=conversation_id)
+        model_profile_id=profile_id, conversation_id=conversation_id,
+        investigation_id=session_id)
     assistant = repo.add_message(
         db, conversation_id=conversation_id, tenant_id=p.tenant_id, user_id=p.user_id,
         role="assistant", kind="agent",
@@ -547,6 +553,7 @@ def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
             "oracle_level": oracle,
             "match": plan.legacy_label == oracle,
             "requires_confirmation": bool(plan.requires_confirmation),
+            "reason_codes": list(plan.reason_codes),
             "reasons": list(plan.reasons),
             "applied": False,
         }
@@ -1305,34 +1312,33 @@ def mount_agent_api(
                         or scene_guard.probe(settings, resolved, db, tenant_id=p.tenant_id,
                                              user_id=p.user_id, video=guard_video, lang=lang)
                     pack_id = str(existing.get("pack_id") or "traffic")
-                    if probe and not scene_guard.fit(pack_id, probe["domain"]) \
-                            and probe["domain"] in ("rail_transit", "indoor_public"):
-                        # 铁路场景有对口包：改走监测口径，而不是拒绝用户。
-                        # 默认轨道带（画面中部横带）——没有绘制区域时的显式兜底，报告会声明。
-                        gw = int((guard_video or {}).get("width") or 1280)
-                        gh = int((guard_video or {}).get("height") or 720)
-                        rail_zone = [{
-                            "name": "track_band_default",
-                            "polygon": [[0, int(gh * 0.42)], [gw, int(gh * 0.42)],
-                                        [gw, int(gh * 0.74)], [0, int(gh * 0.74)]],
-                        }]
-                        indoor = probe["domain"] == "indoor_public"
-                        submit_override = {
-                            "mode": "monitoring",
-                            "pack": "zone_intrusion" if indoor else "rail_intrusion",
-                            # 室内没有"股道"，用全画面作为默认监测区；仍如实声明未绘制。
-                            "zones": ([{"name": "full_frame_default",
-                                        "polygon": [[0, 0], [gw, 0], [gw, gh], [0, gh]]}]
-                                      if indoor else rail_zone),
-                        }
-                        reroute_note = f"scene={probe['domain']} pack=traffic->rail_intrusion evidence={probe['evidence']}"
-                    elif probe and not scene_guard.fit(pack_id, probe["domain"]):
-                        # T153：不再 422。声明"未使用领域判据"，改走通用扫描观察；
-                        # 领域结论仍需要匹配的场景包（在 note 里说清楚）。
-                        plan_scene = scene_guard.generic_fallback(probe)
-                        submit_override = {"mode": "scan", "pack": "generic"}
-                        reroute_note = (f"scene={probe['domain']} domain_criteria=off "
-                                        "generic_scan")
+                    if probe and not scene_guard.fit(pack_id, probe["domain"]):
+                        override = scene_guard.monitoring_reroute(
+                            pack_id,
+                            probe["domain"],
+                            int((guard_video or {}).get("width") or 1280),
+                            int((guard_video or {}).get("height") or 720),
+                        )
+                        if override is not None:
+                            submit_override = override
+                            reroute_note = f"scene={probe['domain']} pack=traffic->monitoring evidence={probe['evidence']}"
+                        else:
+                            # 043 T064：场景检查只形成知识/能力缺口，绝不返回固定的
+                            # task.mode/pack 执行回退。确认令牌尚未消耗、任务尚未提交；
+                            # 由同一 ReAct（或用户换匹配包）决定后续工具。
+                            plan_scene = scene_guard.scene_context(
+                                probe, pack_id=pack_id)
+                            raise api_error(
+                                "capability_gap", 422,
+                                lang,
+                                detail_zh=plan_scene["capability_gap"]["detail_zh"],
+                                detail_en=plan_scene["capability_gap"]["detail_en"],
+                                details={
+                                    "scene_guard": plan_scene,
+                                    "capability_gaps": [plan_scene["capability_gap"]],
+                                    "alternatives": plan_scene["tool_context"]["candidate_packs"],
+                                },
+                            )
             except Exception as exc:  # noqa: BLE001
                 # 门禁自身故障不得阻塞确认；只有能力缺口要向上抛。
                 if type(exc).__name__ == "ApiError":
@@ -1651,7 +1657,7 @@ def mount_agent_api(
         except ValueError:
             after = 0
         after = max(0, after)
-        persistent = bool(run_events.list_events(db, p.tenant_id, p.user_id, run_id, limit=1))
+        persistent = bool(run_record.compat_events(db, p.tenant_id, p.user_id, run_id, limit=1))
         accept = str(request.headers.get("Accept") or "")
         # 只有客户端**明确要 SSE**时才开流；否则一律回 JSON 快照。
         # 反例（2026-11-01 修）：浏览器 fetch 默认 Accept: */*，若走到流分支，
@@ -1662,7 +1668,7 @@ def mount_agent_api(
                 return lang_response(request, {"run_id": run_id, "items": [], "next_after_seq": after,
                                                "execution_status": "legacy", "terminal": True}, p)
             limit = max(1, min(int(request.query_params.get("limit") or 200), 500))
-            items = run_events.list_events(db, p.tenant_id, p.user_id, run_id,
+            items = run_record.compat_events(db, p.tenant_id, p.user_id, run_id,
                                            after_seq=after, limit=limit)
             view = execution.run_view(db, p.tenant_id, p.user_id, run_id) or {}
             return lang_response(request, {
@@ -1676,7 +1682,7 @@ def mount_agent_api(
             if persistent:
                 cursor = after
                 while not await request.is_disconnected():
-                    events = run_events.list_events(
+                    events = run_record.compat_events(
                         db, p.tenant_id, p.user_id, run_id, after_seq=cursor)
                     if not events:
                         yield ": heartbeat\n\n"
@@ -1984,7 +1990,7 @@ def mount_agent_api(
     async def agent_memory_search(request: Request):
         """跨视频记忆检索（T104）：只读、租户+属主收窄、缺 embedder 显式降级。"""
         p = principal_of(request)
-        lang = lang_of(request, p)
+        lang_of(request, p)
         from ..agent import memory_recall
 
         raw_kinds = str(request.query_params.get("kinds") or "")
@@ -2013,6 +2019,11 @@ def mount_agent_api(
         from ..platform import memory_withdraw
 
         try:
+            if not memory_withdraw.record_exists(
+                db, tenant_id=p.tenant_id, user_id=p.user_id, kind=kind, record_id=record_id,
+            ):
+                request.state.request_id = "memory_withdraw_not_found"
+                raise api_error("not_found", 404, lang, detail="record_id")
             out = memory_withdraw.withdraw_and_propagate(
                 db, settings, tenant_id=p.tenant_id, user_id=p.user_id,
                 kind=kind, record_id=record_id, reason=str(body.get("reason") or ""))
@@ -2864,6 +2875,25 @@ def mount_agent_api(
             raise api_error("not_found", 404, lang, detail="run_id")
         snapshot = execution.latest_snapshot(db, p.tenant_id, p.user_id, run_id)
         trace = (snapshot or {}).get("trace") or (record.get("plan") or {}).get("reasoning")
+        # 043 cutover: the authoritative trace is the 041 append-only stream.  A
+        # legacy/deep projection may only carry a plan_version stub; expose the
+        # read-only 041 events explicitly instead of pretending it is trace@2.
+        if trace and not trace.get("schema_version"):
+            from ..agent import run_events
+
+            trace_id = run_record.trace_id_for_run(db, p.tenant_id, p.user_id, run_id)
+            if trace_id:
+                events = run_events.read_trace(
+                    db, p.tenant_id, p.user_id, trace_id, after_seq=0, limit=2000)
+                trace = {
+                    **trace,
+                    "schema_version": "panoptes.trace@1",
+                    "trace_id": trace_id,
+                    "events": events,
+                    "authority": "041_append_only",
+                    "note_zh": "这是 041 只读 Trace 投影；不是 reasoning.trace@2。",
+                    "note_en": "Read-only 041 Trace projection; not reasoning.trace@2.",
+                }
         requested_version = str(request.query_params.get("version") or "")
         native_version = 2 if str((trace or {}).get("schema_version") or "") == "reasoning.trace@2" else 1
         if requested_version and int(requested_version) != native_version:

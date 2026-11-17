@@ -162,18 +162,30 @@ def _check_harness_search() -> list[dict[str, Any]]:
                    "ReAct search tools wired")]
 
 
-def _check_asr() -> list[dict[str, Any]]:
-    from .tools import registry
-    from .loop import catalogue
+def _check_asr(*, service: Any = None) -> list[dict[str, Any]]:
+    """Read backend/version facts without probing media or invoking transcription.
 
-    entry = catalogue.by_op("search_speech") or {}
-    status = registry.STATUS.get("search_speech", "missing")
-    if status == "missing":
-        return [_check("asr", "info",
-                       "无音频管线：对白/声音不可用（电影剧情只能到共视级）",
-                       "no audio pipeline: dialogue/sound unavailable",
-                       {"catalog_status": entry.get("status")})]
-    return [_check("asr", "ok", "ASR/语音检索已接入", "ASR/speech search wired")]
+    Configuration is deliberately ``degraded`` rather than ``ok``: the five-real-
+    material Gate is separate.  Missing ASR/diarization remains a structured gap.
+    """
+    from .loop import asr as asr_state
+    from .session.audio_tools import audio_capability_status
+    from ..capabilities.providers.diarization import diarization_capability_status
+
+    projection = audio_capability_status(service)
+    projection["five_states"] = asr_state.five_state_catalog()
+    projection["diarization"] = diarization_capability_status()
+    available = bool(projection.get("available"))
+    audio_state = "speaker_unknown" if available else "backend_missing"
+    check = _check(
+        "asr",
+        str(projection.get("status") or ("degraded" if available else "info")),
+        str(projection.get("summary_zh") or asr_state.state_payload(audio_state)["reason"]["zh"]),
+        str(projection.get("summary_en") or asr_state.state_payload(audio_state)["reason"]["en"]),
+        projection,
+    )
+    check["audio_state"] = audio_state
+    return [check]
 
 
 def _check_investigation(settings: Any) -> list[dict[str, Any]]:

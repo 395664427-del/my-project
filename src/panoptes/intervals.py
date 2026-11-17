@@ -141,7 +141,7 @@ def total_us(intervals: Iterable[Interval]) -> int:
 
 def is_disjoint(intervals: Iterable[Interval]) -> bool:
     items = sorted(intervals)
-    return all(a.end_us <= b.start_us for a, b in zip(items, items[1:]))
+    return all(a.end_us <= b.start_us for a, b in zip(items, items[1:], strict=False))
 
 
 __all__ = [

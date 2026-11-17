@@ -1,14 +1,13 @@
 """Recoverable async execution and immutable answer snapshots for reasoning runs."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
 import uuid
 
 from ...platform import repo
 from ...platform.db import Database, now_iso
 from ...platform.security import gen_id
-from .. import core, run_record, run_events
+from .. import core, run_record
 from .planner import build_task_graph
 from .task_contract import build_question_contract
 
@@ -39,10 +38,6 @@ def accept(db: Database, settings, *, tenant_id: str, user_id: str,
     record["async_context"] = {"text": text, "lang": lang, "video_ids": video_ids,
                                "profile_id": profile_id, "assistant_message_id": assistant_message_id}
     run_record.write(db, record, var_dir=settings.var_dir)
-    run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                      event_type="run_accepted", payload={"status": "queued"})
-    run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                      event_type="plan_created", payload={"plan_version": graph["plan_version"]})
     return record
 
 
@@ -57,62 +52,20 @@ def _cancel_requested(db: Database, tenant_id: str, user_id: str, run_id: str) -
 
 def claim_execution(db: Database, *, tenant_id: str, user_id: str, run_id: str,
                     worker_id: str = "", lease_ttl_s: int = 300) -> bool:
-    """Atomically claim execution lease for (run_id, plan_version) across workers/replicas."""
+    """Claim through 041 idempotency; preserve snapshot and terminal-state guards."""
     owner = worker_id or f"worker_{uuid.uuid4().hex[:10]}"
-    now = datetime.now(timezone.utc)
-    now_str = now.isoformat(timespec="seconds")
-    expires_str = (now + timedelta(seconds=max(10, int(lease_ttl_s)))).isoformat(timespec="seconds")
-    with db.tx() as cur:
-        cur.execute(
-            "SELECT record_json FROM agent_run_records"
-            " WHERE run_id = ? AND tenant_id = ? AND user_id = ?",
-            (run_id, tenant_id, user_id),
-        )
-        row = cur.fetchone()
-        if not row:
-            return False
-        record = json.loads(dict(row)["record_json"])
-        plan = dict(record.get("plan") or {})
-        status = str(plan.get("status") or "queued")
-        if status in TERMINAL or status == "cancelling":
-            return False
-        plan_version = str(plan.get("plan_version") or "legacy")
-        cur.execute(
-            "SELECT trace_json FROM reasoning_answer_snapshots"
-            " WHERE run_id = ? AND tenant_id = ? AND user_id = ?"
-            " ORDER BY answer_version DESC LIMIT 1",
-            (run_id, tenant_id, user_id),
-        )
-        snap_row = cur.fetchone()
-        if snap_row:
-            try:
-                snap_trace = json.loads(dict(snap_row)["trace_json"] or "{}")
-            except ValueError:
-                snap_trace = {}
-            if str(snap_trace.get("plan_version") or "") == plan_version and status != "queued":
-                return False
-        lease = plan.get("execution_lease") or {}
-        if (lease.get("owner") and lease.get("owner") != owner
-                and lease.get("plan_version") == plan_version
-                and str(lease.get("expires_at") or "") > now_str):
-            return False
-        plan["status"] = "running"
-        plan["updated_at"] = now_iso()
-        plan["execution_lease"] = {
-            "owner": owner,
-            "plan_version": plan_version,
-            "acquired_at": now_str,
-            "expires_at": expires_str,
-        }
-        record["plan"] = plan
-        record["status"] = "running"
-        cur.execute(
-            "UPDATE agent_run_records SET status = ?, record_json = ?"
-            " WHERE run_id = ? AND tenant_id = ? AND user_id = ?",
-            ("running", json.dumps(record, ensure_ascii=False, default=str),
-             run_id, tenant_id, user_id),
-        )
-    return True
+    record = run_record.get(db, tenant_id, user_id, run_id)
+    if not record:
+        return False
+    plan = dict(record.get("plan") or {})
+    plan_version = str(plan.get("plan_version") or "legacy")
+    latest = latest_snapshot(db, tenant_id, user_id, run_id)
+    if latest and str((latest.get("trace") or {}).get("plan_version") or "") == plan_version \
+            and str(plan.get("status") or "queued") != "queued":
+        return False
+    return run_record.acquire_execution_lease(
+        db, tenant_id, user_id, run_id, worker_id=owner, lease_ttl_s=lease_ttl_s,
+    ) is not None
 
 
 def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
@@ -132,8 +85,7 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
     context = _context(record)
     plan = dict(record.get("plan") or {})
     active_plan_version = str(plan.get("plan_version") or "")
-    run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                      event_type="task_started", payload={"node_id": "node_ingest", "status": "running"})
+    run_record.mark_execution_started(db, tenant_id, user_id, run_id)
     try:
         result = core.handle_turn(
             db, settings, box, tenant_id=tenant_id, user_id=user_id,
@@ -163,7 +115,38 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
             final_plan["task_graph"] = graph
         snapshot = save_snapshot(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
                                  answer=answer, trace=trace)
-        run_record.patch(db, tenant_id, user_id, run_id, plan=final_plan, status=final_status)
+        actual_cost = dict(answer.get("cost_v2") or trace.get("cost") or {})
+        if actual_cost:
+            final_plan["reasoning"] = {
+                **dict(final_plan.get("reasoning") or {}), "cost": actual_cost,
+            }
+        # 043 cutover: core.handle_turn owns the 041 trace and may already have
+        # appended the terminal run/turn events.  Reopening that trace from this
+        # async adapter is forbidden; keep the durable answer snapshot and use
+        # the terminal RunRecord as the projection instead of double-finishing.
+        latest = run_record.get(db, tenant_id, user_id, run_id) or {}
+        already_terminal = str(latest.get("status") or "") in TERMINAL
+        if not already_terminal:
+            run_record.record_delivery(
+                db, tenant_id, user_id, run_id, kind="answer_snapshot_ready",
+                ref_id=snapshot["snapshot_id"], answer_version=snapshot["answer_version"],
+            )
+            run_record.record_delivery(
+                db, tenant_id, user_id, run_id, kind="answer_ready",
+                ref_id=snapshot["snapshot_id"], answer_version=snapshot["answer_version"],
+            )
+            try:
+                run_record.patch(db, tenant_id, user_id, run_id, plan=final_plan,
+                                 status=final_status)
+            except Exception as exc:  # noqa: BLE001 - only a closed trace is tolerated
+                if getattr(exc, "code", "") != "invalid_trace_transition":
+                    raise
+                latest = run_record.get(db, tenant_id, user_id, run_id) or {}
+                final_plan = dict(latest.get("plan") or final_plan)
+                final_status = str(latest.get("status") or final_status)
+        else:
+            final_plan = dict(latest.get("plan") or final_plan)
+            final_status = str(latest.get("status") or final_status)
         with db.tx() as cur:
             cur.execute(
                 "UPDATE reasoning_corrections SET target_answer_version = ?, status = 'completed'"
@@ -171,15 +154,6 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
                 " AND target_answer_version IS NULL",
                 (snapshot["answer_version"], run_id, run_id, tenant_id, user_id),
             )
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="answer_snapshot_ready",
-                          payload={"answer_version": snapshot["answer_version"]})
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="answer_ready", payload={"answer_version": snapshot["answer_version"]})
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="run_cancelled" if cancelled else
-                          "run_degraded" if final_status == "degraded" else "run_completed",
-                          payload={"status": final_status})
         payload = dict(answer.get("async_payload") or {})
         payload.update({"answer": answer, "run_id": run_id, "result": result,
                         "execution_status": final_status, "answer_version": snapshot["answer_version"],
@@ -208,9 +182,7 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
         failed_plan["status"] = "failed"
         failed_plan["updated_at"] = now_iso()
         failed_plan.pop("execution_lease", None)
-        run_record.patch(db, tenant_id, user_id, run_id, plan=failed_plan, status="failed")
-        # 宪法 V：失败必须可诊断——只记类名等于把线索丢了。消息走 redact，栈打 stderr
-        # （平台日志），事件里只留 redact 后的一行摘要，不含 prompt/凭证/本地路径。
+        # Keep a redacted diagnostic summary in the event result, never raw prompts.
         import traceback as _tb
 
         from ...llm.credentials import redact
@@ -218,9 +190,10 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
         summary = redact(f"{type(exc).__name__}: {exc}")[:300]
         print(f"[reasoning] run {run_id} failed: {summary}\n"
               + _tb.format_exc(limit=8), file=__import__("sys").stderr)
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="run_failed", payload={"code": type(exc).__name__,
-                                                            "message": summary, "status": "failed"})
+        run_record.patch(
+            db, tenant_id, user_id, run_id, plan=failed_plan, status="failed",
+            error_code=type(exc).__name__, error_summary=summary,
+        )
         repo.update_message(db, conversation_id=str(record.get("conversation_id") or ""),
                             message_id=str(context.get("assistant_message_id") or ""),
                             tenant_id=tenant_id, user_id=user_id,
@@ -276,14 +249,10 @@ def cancel(db: Database, *, tenant_id: str, user_id: str, run_id: str) -> dict |
         plan["status"] = "cancelling"
         plan["updated_at"] = now_iso()
         run_record.patch(db, tenant_id, user_id, run_id, plan=plan)
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="cancellation_requested", payload={"status": "cancelling"})
         return run_record.get(db, tenant_id, user_id, run_id)
     plan["status"] = "cancelled"
     plan["updated_at"] = now_iso()
     run_record.patch(db, tenant_id, user_id, run_id, plan=plan)
-    run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                      event_type="run_cancelled", payload={"status": "cancelled"})
     return run_record.get(db, tenant_id, user_id, run_id)
 
 
@@ -311,7 +280,7 @@ def run_view(db: Database, tenant_id: str, user_id: str, run_id: str) -> dict | 
         "evidence_status": trace.get("evidence_status") or "pending",
         "premise_status": trace.get("premise_status") or "unknown",
         "current_round": len(trace.get("rounds") or []),
-        "last_event_seq": run_events.last_seq(db, tenant_id, user_id, run_id),
+        "last_event_seq": run_record.last_event_seq(db, tenant_id, user_id, run_id),
         "cost": trace.get("cost") or EMPTY_COST,
         "links": {"self": base, "events": base + "/events", "trace": base + "/trace",
                   "plan": base + "/plan", "corrections": base + "/corrections",
@@ -331,20 +300,11 @@ def pending_runs(db: Database) -> list[dict]:
     "question is required"，把成功的计划记录改写成 failed（2026-10-26 实测：
     报告页因此显示"Agent 运行记录：失败"）。统计/监测记录同理，由任务终态同步。
     """
-    rows = db.query("SELECT tenant_id, user_id, run_id, record_json FROM agent_run_records"
-                    " WHERE status IN ('queued', 'running', 'cancelling') ORDER BY created_at")
-    out: list[dict] = []
-    for row in rows:
-        row = dict(row)
-        try:
-            record = json.loads(row.get("record_json") or "{}")
-        except (TypeError, ValueError):
-            continue
-        if not record.get("async_context") or record.get("task_id"):
-            continue
-        out.append({"tenant_id": row["tenant_id"], "user_id": row["user_id"],
-                    "run_id": row["run_id"]})
-    return out
+    return [
+        {"tenant_id": record["tenant_id"], "user_id": record["user_id"],
+         "run_id": record["run_id"]}
+        for record in run_record.pending_async_records(db)
+    ]
 
 
 def _node_kind(use: str) -> str:
@@ -496,23 +456,10 @@ def create_correction(db: Database, settings, *, tenant_id: str, user_id: str, r
             "updated_at": now_iso(),
         })
         updated_context = {**context, "text": corrected_text}
-        with db.tx() as cur:
-            cur.execute(
-                "SELECT record_json FROM agent_run_records"
-                " WHERE run_id = ? AND tenant_id = ? AND user_id = ?",
-                (run_id, tenant_id, user_id),
-            )
-            row = cur.fetchone()
-            rec = json.loads(dict(row)["record_json"]) if row else dict(source)
-            rec["plan"] = target_plan
-            rec["status"] = "queued"
-            rec["async_context"] = updated_context
-            cur.execute(
-                "UPDATE agent_run_records SET status = ?, record_json = ?"
-                " WHERE run_id = ? AND tenant_id = ? AND user_id = ?",
-                ("queued", json.dumps(rec, ensure_ascii=False, default=str),
-                 run_id, tenant_id, user_id),
-            )
+        run_record.patch(
+            db, tenant_id, user_id, run_id, plan=target_plan,
+            status="queued", async_context=updated_context,
+        )
         correction = {
             "correction_id": correction_id, "run_id": run_id, "source_run_id": run_id,
             "target_run_id": run_id, "source_answer_version": source_version,
@@ -528,15 +475,7 @@ def create_correction(db: Database, settings, *, tenant_id: str, user_id: str, r
                         " correction_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                         (correction_id, run_id, tenant_id, user_id, source_version, run_id, None,
                          current_version, json.dumps(correction, ensure_ascii=False), "queued", correction["created_at"]))
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="user_correction_recorded",
-                          payload={"correction_id": correction_id, "status": "queued", "mode": "in_place"})
-        run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                          event_type="plan_updated",
-                          payload={"plan_version": target_plan["plan_version"],
-                                   "supersedes_plan_version": current_version,
-                                   "changed_node_ids": target_plan["change_diff"]["changed_node_ids"]})
-        target = run_record.get(db, tenant_id, user_id, run_id) or rec
+        target = run_record.get(db, tenant_id, user_id, run_id)
         return target, correction
 
     if source_status == "cancelling":
@@ -578,9 +517,4 @@ def create_correction(db: Database, settings, *, tenant_id: str, user_id: str, r
                     " correction_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (correction_id, run_id, tenant_id, user_id, source_version, target_id, None,
                      current_version, json.dumps(correction, ensure_ascii=False), "queued", correction["created_at"]))
-    run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=run_id,
-                      event_type="user_correction_recorded",
-                      payload={"correction_id": correction_id, "status": "queued"})
-    run_events.append(db, tenant_id=tenant_id, user_id=user_id, run_id=target_id,
-                      event_type="plan_updated", payload={"plan_version": target_plan["plan_version"]})
     return target, correction

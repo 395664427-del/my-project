@@ -38,7 +38,16 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Iterable, Mapping
 
-from .quality import QualityCheck, gate as quality_gate, utc_now
+from .quality import (
+    QualityCheck,
+    QualityReport,
+    gate as quality_gate,
+    source_quality_gate,
+    utc_now,
+)
+from ..agent.session.budget import BudgetError, BudgetLedger
+from ..evidence.coverage import CoverageCube
+from ..media.source_frames import SourceFrameLocatorManifest
 
 #: 幂等键长度（sha256 前 16 位十六进制）。
 STAGE_KEY_LEN = 16
@@ -228,6 +237,131 @@ class StageRun:
         return self.record.error
 
 
+@dataclass(frozen=True)
+class SourceStageResult:
+    """043 T090 provider result for measured source-quality projection.
+
+    The provider still owns its model/algorithm Artifact.  This object only hands the
+    existing stage runner references to the three authoritative fact sources:
+
+    - T166 ``source_frame_manifest`` for raw PTS/timing/seek and acquisition;
+    - T069 ``coverage_cube`` + ``coverage_ids`` for actual typed coverage;
+    - T016 ``budget_ledger`` + 041 ``cost_events`` for actual/unknown usage.
+
+    ``output`` is returned in memory exactly like a normal ``run_stage`` value.  No
+    ArtifactStore is touched.  ``checkpoint`` and ``model_free_text`` are compact stage
+    metadata, not a replacement model artifact.
+    """
+
+    output: Any = None
+    source_frame_manifest: SourceFrameLocatorManifest | Mapping[str, Any] | None = None
+    coverage_cube: CoverageCube | None = None
+    coverage_ids: tuple[str, ...] = ()
+    budget_ledger: BudgetLedger | None = None
+    cost_events: tuple[Mapping[str, Any], ...] = ()
+    checks: tuple[QualityCheck, ...] = ()
+    container_hints: Mapping[str, Any] = field(default_factory=dict)
+    model_free_text: str | None = None
+    checkpoint: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "coverage_ids", tuple(str(value) for value in self.coverage_ids))
+        object.__setattr__(self, "cost_events", tuple(self.cost_events))
+        object.__setattr__(self, "checks", tuple(self.checks))
+        if not isinstance(self.container_hints, Mapping):
+            raise TypeError("container_hints 必须是映射")
+        if not isinstance(self.checkpoint, Mapping):
+            raise TypeError("checkpoint 必须是映射")
+
+
+def _json_copy(value: Any) -> Any:
+    """Copy compact metadata and reject NaN/non-JSON values before CatalogStore writes."""
+    return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
+
+
+def _source_cost_events(
+    result: SourceStageResult,
+) -> tuple[Mapping[str, Any] | None, tuple[str, ...], str]:
+    """Project actual 041 costs even when a later source-quality gate fails."""
+    event_ids = tuple(
+        str(event.get("event_id") or "")
+        for event in result.cost_events
+        if isinstance(event, Mapping) and str(event.get("event_id") or "")
+    )
+    if not result.cost_events:
+        snapshot = result.budget_ledger.snapshot() if result.budget_ledger is not None else None
+        return snapshot, event_ids, "cost_events_required"
+    if result.budget_ledger is None:
+        return None, event_ids, "budget_ledger_required"
+    error = ""
+    try:
+        result.budget_ledger.consume_trace_events(list(result.cost_events))
+    except BudgetError as exc:
+        # The ledger rejects an invalid event atomically.  Keep any earlier real costs
+        # and expose the exact domain code rather than inventing a zero-cost entry.
+        error = exc.code
+    return result.budget_ledger.snapshot(), event_ids, error
+
+
+def _finish_source_stage(
+    building: StageRecord,
+    result: SourceStageResult,
+    *,
+    gate: GateFn | None,
+    clock: Clock,
+) -> StageRun:
+    snapshot, event_ids, cost_error = _source_cost_events(result)
+    checks = list(result.checks)
+    if gate is not None:
+        checks.extend(gate(result.output))
+    report: QualityReport = source_quality_gate(
+        stage=building.stage,
+        source_frame_manifest=result.source_frame_manifest,
+        coverage_cube=result.coverage_cube,
+        coverage_ids=result.coverage_ids,
+        budget_snapshot=snapshot,
+        cost_event_ids=event_ids,
+        cost_error=cost_error,
+        checks=checks,
+        container_hints=result.container_hints,
+        model_free_text=result.model_free_text,
+        clock=clock,
+    )
+    payload = report.to_dict()
+    meta = dict(building.meta)
+    meta.update({
+        "source_frame_manifest_ref": payload["source_frame_manifest_ref"],
+        "coverage_ids": list(result.coverage_ids),
+        "cost": payload["cost"],
+        "compact_declared": True,
+        "compact_declaration": payload["compact_declaration"],
+        "model_free_text": payload["model_free_text"],
+        "checkpoint": _json_copy(result.checkpoint),
+        "artifact_write": "not_performed_by_source_stage",
+    })
+    # Prove the entire compact record is persistable before returning READY.  This does
+    # not serialize pixels, model output or a second Artifact; it is only stage metadata.
+    _json_copy({"quality": payload, "meta": meta})
+    if not report.ok:
+        failed = replace(
+            building,
+            status=StageStatus.FAILED,
+            finished_at=clock(),
+            error=f"quality_gate_failed: {', '.join(report.failed) or 'no_checks'}",
+            quality=payload,
+            meta=meta,
+        )
+        return StageRun(record=failed, value=None)
+    ready = replace(
+        building,
+        status=StageStatus.READY,
+        finished_at=clock(),
+        quality=payload,
+        meta=meta,
+    )
+    return StageRun(record=ready, value=result.output)
+
+
 def run_stage(
     record: StageRecord | None,
     key: str,
@@ -244,7 +378,8 @@ def run_stage(
     参数：
     - `record`：上次的记录（没有就 `None`）；
     - `key`：本次算出的阶段键（空键直接报错，否则幂等无从判断）；
-    - `fn`：真正干活的函数；返回值只在内存里交给 `StageRun.value`；
+    - `fn`：真正干活的函数；普通返回值只在内存里交给 `StageRun.value`。返回
+      `SourceStageResult` 时，额外核对 T166/T069/T016 并写紧凑源质量报告；
     - `gate`：可选，接收 `fn()` 返回值并产出质量检查项；**任一失败即整段 failed**；
     - `clock`：可注入的时间源（测试确定化用）；
     - `on_start`：在调用 `fn` **之前**收到 `building` 记录（store 用它先落盘，
@@ -291,6 +426,10 @@ def run_stage(
         )
         return StageRun(record=failed, value=None)
 
+    if isinstance(value, SourceStageResult):
+        # T090 is additive: ordinary artifact callables keep the legacy path below.
+        return _finish_source_stage(building, value, gate=gate, clock=clock)
+
     if gate is not None:
         checks = list(gate(value))
         report = quality_gate(checks, clock=clock)
@@ -319,6 +458,7 @@ __all__ = [
     "StageRecord",
     "StageRun",
     "StageStatus",
+    "SourceStageResult",
     "coerce_status",
     "run_stage",
     "should_run",

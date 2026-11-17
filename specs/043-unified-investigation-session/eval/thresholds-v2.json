@@ -1,0 +1,1378 @@
+{
+  "schema_version": "043-eval-thresholds@2",
+  "threshold_set_id": "thresholds-v2",
+  "status": "frozen_protocol_not_run",
+  "freeze": {
+    "frozen_at": "2026-11-16T12:20:00+08:00",
+    "frozen_by": "lead",
+    "freeze_basis": "User-directed temporal/action sufficiency remediation before any GT freeze or held-out model results; v2 tightens case composition and baselines",
+    "heldout_results_seen": false,
+    "canonicalization": "UTF-8 JSON, sorted keys, compact separators, excluding freeze.content_sha256",
+    "content_sha256": "791ad1447c0f7e08cd995600699853f98d34c0826a771d003f18db6a5c89092c",
+    "previous_threshold_set": {
+      "path": "specs/043-unified-investigation-session/eval/thresholds-v1.json",
+      "content_sha256": "d88491397d5cc5f5e5081c2286e2c091388951bd9aec790dc58adf93365c3da3",
+      "relationship": "historical_protocol_only_never_mix_results_or_costs"
+    }
+  },
+  "spec_ref": "specs/043-unified-investigation-session/spec.md",
+  "result_status": {
+    "predictions_created": false,
+    "b0": "not_run",
+    "independent_gt": "not_frozen",
+    "real_model": "not_run",
+    "quality_conclusion": null
+  },
+  "threshold_classes": {
+    "hard": "Dataset, evaluator, protocol, evidence, safety and reporting contract. A hard gate can fail a release, but passing it is not a model-quality result.",
+    "provisional": "First-version product-quality gate frozen before seeing test results. SC-008/009 certification uses only held-out test_general_30 (n=30, 10 per type), so every conclusion is a small-sample provisional conclusion with explicit intervals. The gate is mandatory once ratified, but is not an achieved or universally validated threshold. It may only be raised or refined through independent review, never lowered to accommodate results."
+  },
+  "frozen_protocol": {
+    "cases": {
+      "total": 80,
+      "dev": 40,
+      "test": 40,
+      "dev_general_30": 30,
+      "test_general_30": 30,
+      "dev_adversarial_10": 10,
+      "test_adversarial_10": 10,
+      "general_60": 60,
+      "general_60_role": "secondary_non_certification",
+      "adversarial_20": 20,
+      "per_type_per_split": {
+        "temporal_state": 10,
+        "object_relation": 10,
+        "repeat_attribution": 10,
+        "adversarial": 10
+      },
+      "sc008_sc009_primary_population": "test_general_30",
+      "certification": {
+        "held_out_test_only": true,
+        "sample_size": 30,
+        "per_type_sample_size": 10,
+        "small_sample_provisional": true,
+        "dev_allowed_in_denominator": false,
+        "general_60_allowed_in_denominator": false,
+        "success_aggregation": "unweighted_macro_average_of_the_three_type_strict_task_success_rates",
+        "report_each_type_sample_size": true,
+        "adversarial_results_reported_separately": true
+      },
+      "required_additional_slices": [
+        "dev_non_certification",
+        "test",
+        "task_type",
+        "adversarial_tag",
+        "test_general_30_certification",
+        "general_60_secondary_non_certification"
+      ],
+      "dataset_version": "043-independent-gt@2",
+      "annotation_protocol": "043-annotation-protocol@2",
+      "comparison_protocol": "043-evaluation-protocol@2",
+      "version_mixing_allowed": false,
+      "multi_segment_temporal_state": {
+        "minimum_total": 8,
+        "minimum_dev": 4,
+        "minimum_test": 4,
+        "definition": "at least two transitions and three temporal segments",
+        "additional_dev_multi_segment_double_annotations": 4
+      },
+      "action_outcome_adversarial": {
+        "minimum_total": 10,
+        "minimum_dev": 5,
+        "minimum_test": 5,
+        "minimum_each_tag_per_split": 1,
+        "tags": [
+          "appearance_not_process",
+          "residual_trace_not_outcome",
+          "presence_or_contact_not_action",
+          "afterstate_not_ongoing",
+          "action_not_success"
+        ]
+      }
+    },
+    "annotation": {
+      "double_annotation_scope": "all test UNION all adversarial PLUS four dev multi-segment temporal_state cases",
+      "double_annotation_unique_cases": 54,
+      "double_annotation_coverage": 1.0,
+      "adjudication_coverage": 1.0,
+      "all_cases_require_annotator_and_reviewer": true,
+      "gold_origin": "human_raw_media",
+      "system_output_seen": false,
+      "split_group_key": "source_group_id",
+      "forbid_same_or_near_duplicate_across_dev_test": true,
+      "base_double_annotation_unique_cases": 50,
+      "additional_dev_multi_segment_cases": 4,
+      "adjudication_actions": [
+        "accept_a",
+        "accept_b",
+        "relabel",
+        "rebind",
+        "merge",
+        "split",
+        "mark_unknown"
+      ],
+      "preserve_original_annotations_and_instance_mapping": true
+    },
+    "execution_protocol": {
+      "version": "043-execution-protocol@2",
+      "modes": [
+        "fresh_independent",
+        "longitudinal_memory",
+        "non_independent_regression"
+      ],
+      "fresh_independent": {
+        "preexisting_case_artifact_policy": "forbid_all",
+        "current_attempt_artifacts": "allow_provenanced_raw_media_derivatives_only",
+        "generic_assets": "frozen_and_case_content_reviewed",
+        "answer_like_or_gold_related_history_access_count": 0,
+        "independent_run_required": true
+      },
+      "longitudinal_memory": {
+        "history_manifest_schema": "contracts/evaluation-history-manifest.schema.json",
+        "history_required_for_memory_arm": true,
+        "no_memory_cross_turn_history_count": 0,
+        "no_index_reads_preexisting_or_current_catalog": false,
+        "gold_witness_access": false,
+        "independent_run": false,
+        "fresh_certification_allowed": false
+      },
+      "protocol_or_provenance_failure": "BLOCKED_OR_INCOMPLETE_NOT_ZERO_SCORE",
+      "eligible_arm_ids_by_protocol": {
+        "fresh_independent": [
+          "unified",
+          "single_frame",
+          "uniform_frames",
+          "fixed_window_pipeline",
+          "dense_full_clip",
+          "no_index",
+          "no_verifier"
+        ],
+        "longitudinal_memory": [
+          "unified",
+          "no_memory"
+        ],
+        "non_independent_regression": [
+          "unified",
+          "single_frame",
+          "uniform_frames",
+          "fixed_window_pipeline",
+          "dense_full_clip",
+          "no_memory",
+          "no_index",
+          "no_verifier",
+          "provider_real",
+          "mutation"
+        ]
+      },
+      "invalid_configuration": "no_memory with fresh_independent, or memory and no-memory arms both lacking real longitudinal history, is BLOCKED/INCOMPLETE",
+      "provider_comparison": "provider_real is a separate comparison group and never enters the controlled strongest-simple-baseline max"
+    },
+    "execution": {
+      "repeats_per_case_per_arm": 5,
+      "formal_repeat_scope": "held_out_test_certification",
+      "early_dev_cost_pilot": {
+        "sample_cases": 12,
+        "repeats_per_case_per_arm": 3,
+        "arms": 8,
+        "attempts": 288,
+        "role": "mixed_protocol_registered_upper_bound_for_cost_and_error_analysis_only",
+        "n5_required": false,
+        "fresh_arms": 7,
+        "fresh_attempts": 252,
+        "longitudinal_additional_attempts": 36
+      },
+      "unified_arms": 1,
+      "simple_baseline_arms": 7,
+      "total_comparison_arms": 8,
+      "primary_metrics": [
+        "pass@1",
+        "pass@3",
+        "pass^3"
+      ],
+      "diagnostic_metrics": [
+        "pass^5"
+      ],
+      "aggregation": "compute_per_case_then_macro_average",
+      "failed_timeout_cancel_missing_count_as_success": false,
+      "pass_at_k_may_be_sole_release_gate": false,
+      "fresh_simple_baseline_arms": 6,
+      "fresh_total_arms": 7,
+      "longitudinal_memory_only_arms": 1
+    },
+    "statistics": {
+      "paired_confidence_interval": 0.95,
+      "method": "paired_cluster_bootstrap",
+      "certification_population": "test_general_30",
+      "dev_in_certification": false,
+      "general_60_role": "secondary_non_certification",
+      "cluster_key": "source_group_id",
+      "resampling_unit": "source_group_id cluster with all of its cases, attempts and arms",
+      "preregister": [
+        "seed",
+        "bootstrap_replicates",
+        "interval_algorithm",
+        "populations",
+        "budget_policy"
+      ],
+      "seed": 20261116,
+      "random_generator": "numpy.random.Generator(numpy.random.PCG64)",
+      "bootstrap_replicates": 10000,
+      "interval_algorithm": "percentile",
+      "interval_percentiles": [
+        2.5,
+        97.5
+      ],
+      "cluster_sampling": "Sample source_group_id clusters with replacement; retain every case, attempt and arm in each selected cluster and preserve paired case_id/attempt_index/arm_id comparisons.",
+      "paired_keys": [
+        "case_id",
+        "attempt_index",
+        "arm_id",
+        "comparison_group_id"
+      ],
+      "populations": {
+        "certification": "test_general_30",
+        "secondary_non_certification": [
+          "dev",
+          "test_adversarial_10",
+          "general_60"
+        ],
+        "memory_benefit_only": "longitudinal_memory_never_mixed_with_fresh_certification"
+      },
+      "budget_policy": {
+        "policy_id": "043-eval-budget@1",
+        "same_model_snapshot_for_all_arms": true,
+        "same_case_limits_for_all_arms": true,
+        "arm_specific_expansion_allowed": false,
+        "limits_source": "frozen dataset manifest budget_policy per case",
+        "limits_hash_required_before_run": true,
+        "unknown_limit_or_usage": "null_unknown_never_zero",
+        "strategy_sha256": "6cbf7736eb22665fbdd3371c8afa76fda6100283895bf3445b223b24f337fb94"
+      },
+      "attempts_are_independent_samples": false,
+      "sc008_if_interval_crosses_zero": "provisional_not_certified",
+      "metric_recomputation_per_replicate": "Recompute one-to-one segment matching, per-label F1, IoU, boundary errors and p95 inside every replicate; do not resample only TP/FP or scalar errors."
+    },
+    "outcomes": [
+      "complete_correct",
+      "partial_correct",
+      "appropriate_abstain",
+      "false_abstain",
+      "incorrect_answer",
+      "false_confidence",
+      "evidence_valid_reasoning_invalid",
+      "answer_correct_evidence_invalid",
+      "failed"
+    ],
+    "undefined_ratio": null,
+    "preflight_failure_status": "BLOCKED",
+    "preflight_failure_score": null,
+    "blocked_means_zero_score": false,
+    "b0": {
+      "v1_scope": "b0-mutations-v1",
+      "v1_cases": 24,
+      "v2_scope": "b0-mutations-v2",
+      "v2_cases": 32,
+      "added_case_ids": [
+        "B0-M25",
+        "B0-M26",
+        "B0-M27",
+        "B0-M28",
+        "B0-M29",
+        "B0-M30",
+        "B0-M31",
+        "B0-M32"
+      ],
+      "added_coverage": [
+        "appearance_not_process",
+        "residual_trace_not_outcome",
+        "presence_or_contact_not_action",
+        "afterstate_not_ongoing",
+        "action_not_success",
+        "unknown_as_other",
+        "unavailable_as_content_unknown",
+        "model_self_confidence"
+      ],
+      "positive_and_unknown_controls_required": true
+    }
+  },
+  "metric_definitions": {
+    "strict_success": {
+      "formula": "semantic_correct AND evidence_accessible AND evidence_supports_claim AND trace_valid AND required_subgoals_closed AND delivery_complete",
+      "partial_counts": false,
+      "lucky_answer_with_invalid_evidence_counts": false
+    },
+    "task_success_rate": {
+      "formula": "strict_success_attempts / all_started_attempts",
+      "denominator_includes": [
+        "error",
+        "timeout",
+        "invalid_output",
+        "routing_error",
+        "cancelled_after_start",
+        "missing_required_artifact",
+        "failed"
+      ]
+    },
+    "appropriate_abstain": {
+      "formula": "gold_justified_abstain AND structured_abstain AND correct_reason_and_coverage",
+      "tool_failure_is_abstain": false,
+      "correct_negative_is_not_necessarily_abstain": true
+    },
+    "false_abstain_rate": {
+      "formula": "abstain_on_answerable_cases / answerable_attempts",
+      "counts_as_strict_success": false
+    },
+    "false_confidence": {
+      "formula": "NOT abstain AND final_decision IN [answered, confirmed] AND (incorrect OR evidence_unsupported OR scope_overclaim)",
+      "report_denominators": [
+        "all_started_attempts",
+        "all_non_abstain_attempts"
+      ]
+    },
+    "pass_at_k": {
+      "formula": "1 - C(n-c,k)/C(n,k), with the standard branch returning 1 when n-c < k",
+      "meaning": "at least one strict success in k attempts",
+      "release_gate_alone": false
+    },
+    "pass_caret_k": {
+      "formula": "C(c,k)/C(n,k), returning 0 when c < k",
+      "meaning": "all k attempts are strict successes"
+    },
+    "pass_at_1": {
+      "formula": "c/n"
+    },
+    "sc008_uplift": {
+      "formula": "three_type_macro_strict_success(unified, test_general_30@2) - max_over_pre_registered_protocol_eligible_simple_baselines(three_type_macro_strict_success(baseline, test_general_30@2))",
+      "three_type_macro": "(strict_success_rate_temporal_state + strict_success_rate_object_relation + strict_success_rate_repeat_attribution) / 3",
+      "population": "test_general_30",
+      "sample_size": 30,
+      "per_type_sample_size": 10,
+      "small_sample_provisional": true,
+      "dev_in_certification_denominator": false,
+      "general_60_role": "secondary_non_certification",
+      "require_all_pairwise_results": true,
+      "strongest_baseline_identity_must_be_disclosed": true,
+      "paired_interval": "source_group_id clustered bootstrap 95% CI",
+      "eligible_simple_baseline_arm_ids": [
+        "single_frame",
+        "uniform_frames",
+        "fixed_window_pipeline",
+        "dense_full_clip",
+        "no_index",
+        "no_verifier"
+      ],
+      "excluded_from_controlled_max": [
+        "no_memory",
+        "provider_real",
+        "mutation"
+      ],
+      "baseline_selection_algorithm": "Point estimate selects max baseline on original held-out test. Every bootstrap replicate recomputes every eligible arm and reselects max within that replicate (selection-aware). Report original and per-replicate selected baseline IDs and selection frequencies; missing any required arm makes the replicate invalid, never cherry-picked."
+    },
+    "temporal_strict_success": {
+      "primary_match_iou": 0.5,
+      "diagnostic_match_iou": [
+        0.1,
+        0.3,
+        0.5,
+        0.7
+      ],
+      "formula": "every required gold segment has a one-to-one match with correct label, required participants, lifecycle, outcome facets and adjudicated boundary tolerance AND no forbidden/unsupported extra segments AND existing evidence/trace/subgoal/delivery gates pass",
+      "partial_match_is_strict_success": false,
+      "unknown_outcome_may_be_forced_achieved_or_failed": false
+    },
+    "segment_label_macro_f1": {
+      "matching": "one-to-one maximum total IoU per source and label at primary tau=0.5; out-of-taxonomy predictions remain FP",
+      "formula": "macro_l 2TP_l/(2TP_l+FP_l+FN_l); label universe and taxonomy frozen before run",
+      "role": "required_report_only_no_quality_threshold_yet"
+    },
+    "segment_iou": {
+      "matched_only_mean": "sum matched IoU / matched pair count; null if no matches",
+      "coverage_adjusted": "sum matched IoU / max(gold segment count, predicted segment count); unmatched segments contribute zero; null only when both are empty",
+      "must_report_together": true
+    },
+    "boundary_errors": {
+      "formula": "absolute start/end errors for primary-threshold one-to-one matched pairs; start, end and pooled reported separately",
+      "mae": "arithmetic mean",
+      "p95": "NumPy percentile linear",
+      "no_match": null,
+      "uncertainty_adjusted_error": "secondary only, never replaces raw error",
+      "must_report_with_match_recall_and_f1": true
+    },
+    "activity_outcome_facets": {
+      "fields": [
+        "activity_observed",
+        "activity_status",
+        "outcome_observed",
+        "outcome_status"
+      ],
+      "unknown_or_not_applicable_is_negative_class": false,
+      "report_precision_recall_per_facet": true
+    },
+    "unsupported_claim_rate": {
+      "formula": "unsupported body-eligible claims / all body-eligible claims by action, outcome, negative and actor facets",
+      "zero_claim_denominator": null,
+      "contract_adversarial_invalid_claims_in_body": 0,
+      "real_gt_role": "report_only_until_dev_proposes_and_new_test_freezes_a_threshold"
+    },
+    "selective_risk": {
+      "risk(c)": "non-strict-success selected attempts / selected attempts",
+      "coverage(c)": "selected attempts / all started attempts",
+      "missing_selection_score": "lowest selection priority",
+      "report": [
+        "risk@100%",
+        "risk@80%",
+        "risk@50%",
+        "AURC"
+      ],
+      "threshold_selection": "dev only and frozen before test"
+    },
+    "dense_input_accounting": {
+      "fields": [
+        "decoded_frame_count",
+        "model_input_frame_count",
+        "semantic_success_frame_count",
+        "actual_source_frame_manifest",
+        "max_gap_s",
+        "payload_bytes",
+        "resolution"
+      ],
+      "standard_call_max_frames": 45,
+      "narrative_call_max_frames": 90,
+      "full_clip_means": "full question scope represented by frozen density; never all source frames necessarily viewed"
+    }
+  },
+  "baselines": [
+    {
+      "arm_id": "single_frame",
+      "required_behavior": "exactly one registered evidence frame per case",
+      "invalid_if": "evidence frame count differs from one",
+      "fresh_eligible": true
+    },
+    {
+      "arm_id": "uniform_frames",
+      "required_behavior": "frozen uniform-frame policy only",
+      "invalid_if": "dynamic focus, hidden index or extra evidence is used",
+      "fresh_eligible": true
+    },
+    {
+      "arm_id": "fixed_window_pipeline",
+      "required_behavior": "frozen windows or fixed pipeline only",
+      "invalid_if": "the execution path changes from new evidence",
+      "fresh_eligible": true
+    },
+    {
+      "arm_id": "dense_full_clip",
+      "required_behavior": "zero-model L0 full-duration coverage precedes model calls with local CPU accounted; frozen fixed-density full-scope frame selection with once or fixed contiguous batches; no evidence-driven focus; per-call measured source-frame/PTS manifest and decoded/model-input/semantic-success counts",
+      "invalid_if": "missing zero-model L0 full-duration coverage, dynamic refinement, hidden index, missing actual input manifest, standard payload >45 frames, narrative payload >90 frames, or decoded frames claimed as model-viewed frames",
+      "fresh_eligible": true,
+      "provider_internal_sampling_unknown_must_be_disclosed": true
+    },
+    {
+      "arm_id": "no_memory",
+      "required_behavior": "history is empty while the memory-enabled comparison arm has real prior history",
+      "invalid_if": "history is read, or both arms have no real history",
+      "fresh_eligible": false,
+      "eligible_protocol": "longitudinal_memory_only"
+    },
+    {
+      "arm_id": "no_index",
+      "required_behavior": "catalog and index reads are actually disabled",
+      "invalid_if": "catalog, index cache or their derived evidence is read",
+      "fresh_eligible": true
+    },
+    {
+      "arm_id": "no_verifier",
+      "required_behavior": "only content verification is disabled; schema, citation, permission and other formal evidence gates remain",
+      "invalid_if": "formal evidence gates are also disabled",
+      "fresh_eligible": true
+    }
+  ],
+  "thresholds": [
+    {
+      "id": "B0-MUTATION-MINIMUM",
+      "spec_refs": [
+        "FR-009",
+        "SC-001"
+      ],
+      "class": "hard",
+      "scope": "b0-mutations-v2",
+      "metric": "registered_versioned_mutation_cases",
+      "operator": ">=",
+      "value": 32,
+      "unit": "cases",
+      "registered_in_checklist": 32,
+      "required_recognition_rate": 1.0,
+      "ratchet": "v1 remains 24/24; v2 includes those 24 plus M25-M32 and requires 32/32; future registrations only increase and all must pass"
+    },
+    {
+      "id": "B0-DENOMINATOR-RETENTION",
+      "spec_refs": [
+        "FR-007",
+        "SC-001"
+      ],
+      "class": "hard",
+      "scope": "all_started_cases",
+      "metric": "error_timeout_invalid_cancel_denominator_retention_rate",
+      "operator": "==",
+      "value": 1.0,
+      "unit": "ratio"
+    },
+    {
+      "id": "B0-WITNESS-FAIL-CLOSED",
+      "spec_refs": [
+        "FR-004",
+        "SC-001"
+      ],
+      "class": "hard",
+      "scope": "independent_evaluation",
+      "metric": "self_witness_leak_test_fails_closed",
+      "operator": "is",
+      "value": true
+    },
+    {
+      "id": "FRESH-INDEPENDENT-EXECUTION",
+      "spec_refs": [
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "SC-003",
+        "SC-008",
+        "SC-009"
+      ],
+      "class": "hard",
+      "scope": "every fresh certification run",
+      "metric": "fresh_execution_provenance_contract",
+      "operator": "==",
+      "value": {
+        "preexisting_case_artifact_access_count": 0,
+        "answer_like_or_gold_related_history_access_count": 0,
+        "current_attempt_provenance_completeness_rate": 1.0,
+        "generic_asset_case_leak_count": 0,
+        "undeclared_history_access_count": 0
+      },
+      "on_violation": "whole run loses independent_run and fails closed; never delete only the leaked case and continue certification"
+    },
+    {
+      "id": "LONGITUDINAL-HISTORY-PROVENANCE",
+      "spec_refs": [
+        "FR-005",
+        "FR-062",
+        "SC-010",
+        "SC-011"
+      ],
+      "class": "hard",
+      "scope": "every longitudinal_memory comparison",
+      "metric": "real_history_and_arm_separation_contract",
+      "operator": "==",
+      "value": {
+        "history_manifest_required": true,
+        "history_entry_provenance_completeness_rate": 1.0,
+        "gold_witness_access_count": 0,
+        "memory_arm_real_history_nonempty": true,
+        "no_memory_cross_turn_history_count": 0,
+        "no_index_preexisting_or_current_catalog_read_count": 0,
+        "longitudinal_results_in_fresh_certification_count": 0
+      }
+    },
+    {
+      "id": "GT-TOTAL-80",
+      "spec_refs": [
+        "FR-001",
+        "SC-002"
+      ],
+      "class": "hard",
+      "scope": "frozen_independent_gt",
+      "metric": "case_count",
+      "operator": "==",
+      "value": 80,
+      "unit": "cases"
+    },
+    {
+      "id": "GT-SPLITS-40-40",
+      "spec_refs": [
+        "FR-002",
+        "FR-003",
+        "SC-002"
+      ],
+      "class": "hard",
+      "scope": "frozen_independent_gt",
+      "metric": "dev_test_counts",
+      "operator": "==",
+      "value": {
+        "dev": 40,
+        "test": 40
+      },
+      "unit": "cases"
+    },
+    {
+      "id": "GT-REQUIRED-FIELDS",
+      "spec_refs": [
+        "FR-002",
+        "SC-002"
+      ],
+      "class": "hard",
+      "scope": "all_80_cases",
+      "metric": "required_field_completeness_rate",
+      "operator": "==",
+      "value": 1.0,
+      "unit": "ratio"
+    },
+    {
+      "id": "GT-DOUBLE-ANNOTATION-ADJUDICATION",
+      "spec_refs": [
+        "FR-002",
+        "SC-002"
+      ],
+      "class": "hard",
+      "scope": "all test UNION all adversarial PLUS four dev multi-segment temporal_state cases; 54 unique cases",
+      "metric": "double_annotation_and_adjudication_coverage",
+      "operator": "==",
+      "value": 1.0,
+      "unit": "ratio"
+    },
+    {
+      "id": "GT-SPLIT-ZERO-LEAK",
+      "spec_refs": [
+        "FR-003",
+        "SC-002"
+      ],
+      "class": "hard",
+      "scope": "dev_vs_test",
+      "metric": "source_video_or_content_hash_overlap_count",
+      "operator": "==",
+      "value": 0,
+      "unit": "groups",
+      "near_duplicate_human_overlap_also_forbidden": true
+    },
+    {
+      "id": "BASELINES-SEVEN-REGISTERED",
+      "spec_refs": [
+        "FR-005",
+        "SC-003"
+      ],
+      "class": "hard",
+      "scope": "registered arms with protocol-specific eligibility; no_memory is longitudinal only",
+      "metric": "valid_registered_simple_or_ablation_baseline_arm_count",
+      "operator": "==",
+      "value": 7,
+      "unit": "arms",
+      "same_model_and_budget_policy_required": true,
+      "fresh_eligible_simple_baseline_count": 6,
+      "registered_total_arms_including_unified": 8,
+      "fresh_total_arms_including_unified": 7
+    },
+    {
+      "id": "REPEATS-N5-AND-REQUIRED-REPORT",
+      "spec_refs": [
+        "FR-010",
+        "SC-003"
+      ],
+      "class": "hard",
+      "scope": "frozen_acceptance",
+      "metric": "repeats_per_case_and_required_report_complete",
+      "operator": "==",
+      "value": {
+        "repeats": 5,
+        "primary_metrics": [
+          "pass@1",
+          "pass@3",
+          "pass^3"
+        ],
+        "diagnostic_metrics": [
+          "pass^5"
+        ],
+        "clustered_paired_ci": 0.95,
+        "answer_evidence_cross_table": true,
+        "calls_compute_latency_present": true
+      }
+    },
+    {
+      "id": "SC004-SINGLE-LOOP-ZERO-GROWTH",
+      "spec_refs": [
+        "FR-013",
+        "FR-014",
+        "FR-017",
+        "FR-019",
+        "FR-024",
+        "SC-004"
+      ],
+      "class": "hard",
+      "scope": "five request classes and two consecutive capability additions",
+      "metric": "single_loop_and_extension_fingerprint_contract",
+      "operator": "==",
+      "value": {
+        "request_classes_on_same_session_and_loop": 5,
+        "intent_question_scene_to_executor_mapping_count": 0,
+        "loop_or_planner_structural_fingerprint_changes": 0
+      }
+    },
+    {
+      "id": "SC005-STOP-AND-REOPEN",
+      "spec_refs": [
+        "FR-025",
+        "FR-026",
+        "FR-027",
+        "FR-028",
+        "FR-029",
+        "FR-030",
+        "FR-031",
+        "FR-032",
+        "SC-005"
+      ],
+      "class": "hard",
+      "scope": "empty plan, two open subgoals, missing delivery, review rejection, evidence withdrawal and budget exhaustion",
+      "metric": "stop_policy_falsification_contract",
+      "operator": "==",
+      "value": {
+        "required_stop_case_classes": 6,
+        "incorrect_complete_answer_count": 0,
+        "review_rejection_reopen_rate": 1.0
+      }
+    },
+    {
+      "id": "SC006-COVERAGE-TRUTH",
+      "spec_refs": [
+        "FR-037",
+        "FR-038",
+        "FR-039",
+        "FR-040",
+        "SC-006"
+      ],
+      "class": "hard",
+      "scope": "sparse, partial-ROI, indexed-only and failed-semantic coverage counterexamples",
+      "metric": "coverage_truth_and_failure_rollback_contract",
+      "operator": "==",
+      "value": {
+        "sparse_101s_12f_strong_negative_pass_count": 0,
+        "actual_timestamp_gap_roi_modality_semantic_validity_completeness_rate": 1.0,
+        "visual_failure_success_coverage_rollback_rate": 1.0
+      }
+    },
+    {
+      "id": "SC007-OBJECT-TOOL-CORRECTNESS",
+      "spec_refs": [
+        "FR-035",
+        "FR-041",
+        "FR-042",
+        "FR-043",
+        "FR-044",
+        "SC-007"
+      ],
+      "class": "hard",
+      "scope": "object-level tool counterexamples",
+      "metric": "entity_track_measurement_correctness_contract",
+      "operator": "==",
+      "value": {
+        "detection_unique_entity_conflation_count": 0,
+        "cross_track_reversal_count": 0,
+        "arbitrary_detection_pair_measurement_count": 0,
+        "missing_roi_default_center_crop_count": 0,
+        "track_measure_in_synthesis_and_claim_rate": 1.0
+      }
+    },
+    {
+      "id": "SC008-STRICT-SUCCESS-UPLIFT",
+      "spec_refs": [
+        "SC-008"
+      ],
+      "class": "provisional",
+      "scope": "held-out test_general_30@2 only; n=30 with 10 per type; unified versus strongest pre-registered fresh-eligible simple baseline; no_memory and provider_real excluded; v1/v2 never mixed",
+      "metric": "paired_three_type_macro_strict_task_success_delta",
+      "operator": ">=",
+      "value": 0.1,
+      "unit": "fraction; 0.10 = 10 percentage points",
+      "small_sample_provisional": true,
+      "sample_size": 30,
+      "per_type_sample_size": 10,
+      "interval_requirement": "paired source_group_id cluster bootstrap 95% CI; crossing zero means provisional, not certified",
+      "eligible_simple_baseline_arm_ids": [
+        "single_frame",
+        "uniform_frames",
+        "fixed_window_pipeline",
+        "dense_full_clip",
+        "no_index",
+        "no_verifier"
+      ]
+    },
+    {
+      "id": "SC009-FALSE-CONFIDENCE",
+      "spec_refs": [
+        "SC-009"
+      ],
+      "class": "provisional",
+      "scope": "held-out test_general_30@2 only; n=30 provisional small sample; dev and general_60 excluded from certification denominator; v2 profile only",
+      "metric": "false_confidence_rate",
+      "operator": "<=",
+      "value": 0.05,
+      "unit": "ratio",
+      "denominator_must_be_explicit": true
+    },
+    {
+      "id": "SC009-NO-EVIDENCE-STRONG-NEGATIVE",
+      "spec_refs": [
+        "SC-009"
+      ],
+      "class": "provisional",
+      "scope": "certification denominator is held-out test_general_30@2 only; applicable held-out test_adversarial_10 cases are reported separately and never replaced by dev or general_60; v2 profile only",
+      "metric": "unsupported_strong_negative_count",
+      "operator": "==",
+      "value": 0,
+      "unit": "claims",
+      "answerable_abstain_cannot_count_as_success": true
+    },
+    {
+      "id": "SC010-REAL-REUSE-CASES",
+      "spec_refs": [
+        "SC-010"
+      ],
+      "class": "hard",
+      "scope": "real_same_question_or_followup_cases",
+      "metric": "real_case_count",
+      "operator": ">=",
+      "value": 20,
+      "unit": "cases"
+    },
+    {
+      "id": "SC010-MATCH-COMPUTE-SKIP",
+      "spec_refs": [
+        "SC-010"
+      ],
+      "class": "provisional",
+      "scope": "fully_matching_evidence_units",
+      "metric": "media_compute_and_model_interpretation_skip_rate",
+      "operator": "==",
+      "value": 1.0,
+      "unit": "ratio"
+    },
+    {
+      "id": "SC010-REUSE-HIT-RATE",
+      "spec_refs": [
+        "SC-010"
+      ],
+      "class": "provisional",
+      "scope": "20 real same-question/followup cases",
+      "metric": "reusable_hit_rate",
+      "operator": ">=",
+      "value": 0.9,
+      "unit": "ratio"
+    },
+    {
+      "id": "SC010-MISMATCH-STALE-RETRIEVE",
+      "spec_refs": [
+        "SC-010"
+      ],
+      "class": "provisional",
+      "scope": "mismatch_or_stale_evidence_units",
+      "metric": "re_retrieve_rate",
+      "operator": "==",
+      "value": 1.0,
+      "unit": "ratio"
+    },
+    {
+      "id": "SC011-REPEAT-COMPUTE-REDUCTION",
+      "spec_refs": [
+        "SC-011"
+      ],
+      "class": "provisional",
+      "scope": "three_real_followup_rounds; rounds 2 and 3 versus no_memory with real-history control valid",
+      "metric": "unnecessary_repeat_media_compute_reduction",
+      "operator": ">=",
+      "value": 0.5,
+      "unit": "ratio"
+    },
+    {
+      "id": "SC011-STRICT-SUCCESS-DROP",
+      "spec_refs": [
+        "SC-011"
+      ],
+      "class": "provisional",
+      "scope": "three_real_followup_rounds; rounds 2 and 3 versus no_memory",
+      "metric": "strict_task_success_rate_drop",
+      "operator": "<=",
+      "value": 0.02,
+      "unit": "fraction; 0.02 = 2 percentage points"
+    },
+    {
+      "id": "SC012-RECOVERY-FENCING",
+      "spec_refs": [
+        "FR-023",
+        "FR-055",
+        "SC-012"
+      ],
+      "class": "hard",
+      "scope": "cancel, restart, duplicate submission and late response injection",
+      "metric": "recovery_idempotency_and_fencing_contract",
+      "operator": "==",
+      "value": {
+        "injections_per_fault_class": 10,
+        "repeated_completed_side_effect_count": 0,
+        "stale_result_overwrite_count": 0,
+        "recorded_evidence_or_cost_loss_count": 0
+      }
+    },
+    {
+      "id": "SC013-REAL-LONG-TASKS",
+      "spec_refs": [
+        "FR-074",
+        "SC-013"
+      ],
+      "class": "hard",
+      "scope": "real_30_to_60_minute_tasks",
+      "metric": "completed_build_resume_partial_recompute_and_investigation_task_count",
+      "operator": ">=",
+      "value": 10,
+      "unit": "tasks",
+      "silent_direct_downgrade_allowed_count": 0,
+      "build_success_does_not_imply_query_accuracy": true
+    },
+    {
+      "id": "SC014-CONTENT-REVIEW-ADVERSARIAL",
+      "spec_refs": [
+        "SC-014"
+      ],
+      "class": "hard",
+      "scope": "content_verification_adversarial_set",
+      "metric": "minimum_cases_and_invalid_claims_allowed",
+      "operator": "==",
+      "value": {
+        "minimum_cases": 20,
+        "invalid_claims_in_body": 0,
+        "same_context_independent_evidence": 0
+      }
+    },
+    {
+      "id": "SC015-REAL-MULTISOURCE",
+      "spec_refs": [
+        "FR-067",
+        "FR-069",
+        "FR-070",
+        "FR-074",
+        "SC-015"
+      ],
+      "class": "hard",
+      "scope": "real_nonduplicate_multicamera_tasks",
+      "metric": "joint_investigation_contract",
+      "operator": "==",
+      "value": {
+        "minimum_tasks": 10,
+        "global_hypothesis_changes_later_source_choice_trace_rate": 1.0,
+        "duplicate_media_counted_as_independent": 0,
+        "silent_source_failures": 0
+      }
+    },
+    {
+      "id": "SC016-REAL-AUDIO",
+      "spec_refs": [
+        "FR-071",
+        "FR-072",
+        "FR-073",
+        "FR-074",
+        "SC-016"
+      ],
+      "class": "hard",
+      "scope": "real_media_with_audio_track",
+      "metric": "transcription_timestamp_and_state_contract",
+      "operator": "==",
+      "value": {
+        "minimum_media": 5,
+        "five_state_recognition_accuracy": 1.0,
+        "unsupported_speaker_attributions_in_body": 0
+      },
+      "five_states": [
+        "no_audio_track",
+        "no_speech",
+        "backend_missing",
+        "transcription_failed",
+        "speaker_unknown"
+      ]
+    },
+    {
+      "id": "SC017-DELIVERY-CONTRACT",
+      "spec_refs": [
+        "SC-017"
+      ],
+      "class": "hard",
+      "scope": "20 real explicit-delivery cases",
+      "metric": "delivered_or_explicitly_missing_coverage",
+      "operator": "==",
+      "value": 1.0,
+      "unit": "ratio",
+      "silent_text_substitution_count": 0
+    },
+    {
+      "id": "SC018-EXTENSION-ZERO-GROWTH",
+      "spec_refs": [
+        "FR-024",
+        "FR-075",
+        "FR-076",
+        "FR-077",
+        "FR-078",
+        "SC-018"
+      ],
+      "class": "hard",
+      "scope": "one declarative knowledge pack and one real new measurement provider",
+      "metric": "extension_end_to_end_and_kernel_fingerprint_contract",
+      "operator": "==",
+      "value": {
+        "knowledge_pack_end_to_end_count": 1,
+        "real_measurement_provider_end_to_end_count": 1,
+        "loop_or_planner_structural_fingerprint_changes": 0,
+        "declarative_pack_claimed_as_new_algorithm_count": 0
+      }
+    },
+    {
+      "id": "SC019-COST-ATTRIBUTION",
+      "spec_refs": [
+        "FR-011",
+        "SC-019"
+      ],
+      "class": "hard",
+      "scope": "each_investigation",
+      "metric": "actual_cost_attribution_rate",
+      "operator": ">=",
+      "value": 0.95,
+      "unit": "ratio",
+      "unknown_usage_written_as_zero_count": 0,
+      "nested_visual_tool_calls_must_be_counted": true
+    },
+    {
+      "id": "SC020-I18N-ISOLATION-SECRECY",
+      "spec_refs": [
+        "FR-082",
+        "FR-083",
+        "FR-084",
+        "SC-020"
+      ],
+      "class": "hard",
+      "scope": "new user-visible strings, tenant/user content, configuration, provider and logs",
+      "metric": "bilingual_isolation_and_secret_contract",
+      "operator": "==",
+      "value": {
+        "new_user_visible_string_bilingual_coverage": 1.0,
+        "cross_user_or_tenant_tests_same_as_nonexistent": true,
+        "credential_or_sensitive_config_in_log_or_report_count": 0
+      }
+    },
+    {
+      "id": "SC021-LEGACY-PARITY-REGRESSION",
+      "spec_refs": [
+        "FR-018",
+        "FR-019",
+        "SC-021"
+      ],
+      "class": "hard",
+      "scope": "traffic and existing specialized capabilities",
+      "metric": "specialized_capability_parity_and_regression_contract",
+      "operator": "==",
+      "value": {
+        "unexplained_user_result_event_evidence_coverage_delivery_cost_parity_differences": 0,
+        "unexplained_unit_contract_integration_regressions": 0
+      },
+      "required_comparison": "same-media comparison for every intentional quality, cost or performance change"
+    },
+    {
+      "id": "SC022-CERTIFICATION-INDEPENDENCE",
+      "spec_refs": [
+        "FR-080",
+        "FR-081",
+        "SC-022"
+      ],
+      "class": "hard",
+      "scope": "every domain before certified status",
+      "metric": "domain_certification_prerequisite_contract",
+      "operator": "==",
+      "value": {
+        "domain_independent_task_set_required": true,
+        "equivalent_sc003_sc008_sc009_sc020_gates_required": true,
+        "demo_or_single_domain_example_used_for_general_accuracy_claim_count": 0
+      }
+    },
+    {
+      "id": "SC023-SOURCE-TIME-AND-BOUNDARY",
+      "spec_refs": [
+        "FR-085",
+        "FR-086",
+        "SC-023"
+      ],
+      "class": "hard",
+      "scope": "CFR/VFR/nonzero-or-negative PTS/dropped frames/B-frames/seek and boundary-review counterexamples",
+      "metric": "source_time_and_boundary_contract",
+      "operator": "==",
+      "value": {
+        "source_frame_locator_completeness_rate": 1.0,
+        "unverified_frame_no_over_fps_as_boundary_count": 0,
+        "boundary_refinement_record_completeness_rate": 1.0,
+        "decoded_model_input_semantic_count_conflation_count": 0
+      },
+      "seek_error_rule": "signed=landed-requested and abs=abs(signed); unknown remains null"
+    },
+    {
+      "id": "SC024-ACTION-OUTCOME-RESOLUTION-CONFIDENCE",
+      "spec_refs": [
+        "FR-087",
+        "FR-088",
+        "SC-024"
+      ],
+      "class": "hard",
+      "scope": "temporal segmentation lifecycle, outcome, unknown and confidence counterexamples",
+      "metric": "action_outcome_resolution_confidence_contract",
+      "operator": "==",
+      "value": {
+        "afterstate_as_ongoing_count": 0,
+        "presence_or_contact_as_action_count": 0,
+        "attempt_as_outcome_count": 0,
+        "other_absorbing_unknown_count": 0,
+        "failure_as_content_undeterminable_count": 0,
+        "model_self_confidence_accepted_count": 0,
+        "required_activity_outcome_confidence_policy_validation_rate": 1.0
+      }
+    },
+    {
+      "id": "SC025-REAL-PROVIDER-CAPABILITY-TRUTH",
+      "spec_refs": [
+        "FR-089",
+        "SC-025"
+      ],
+      "class": "hard",
+      "scope": "referring/open-vocabulary, cross-frame association, target-pair interaction and visual-quality capabilities",
+      "metric": "real_provider_or_explicit_gap_contract",
+      "operator": "==",
+      "value": {
+        "required_capability_classes": 4,
+        "real_provider_or_structured_gap_required": true,
+        "static_contact_claimed_as_continuous_process_count": 0,
+        "certified_provider_independent_positive_negative_human_review_rate": 1.0,
+        "evaluation_only_provider_claimed_as_active_or_controlled_baseline_count": 0
+      }
+    },
+    {
+      "id": "SC026-MULTI-SEGMENT-GT-AND-METRICS",
+      "spec_refs": [
+        "FR-090",
+        "SC-026"
+      ],
+      "class": "hard",
+      "scope": "frozen v2 independent GT and required segmentation report",
+      "metric": "multi_segment_quota_annotation_and_report_contract",
+      "operator": "==",
+      "value": {
+        "multi_segment_total_minimum": 8,
+        "multi_segment_dev_minimum": 4,
+        "multi_segment_test_minimum": 4,
+        "action_outcome_adversarial_total_minimum": 10,
+        "action_outcome_adversarial_dev_minimum": 5,
+        "action_outcome_adversarial_test_minimum": 5,
+        "each_five_confusion_tags_per_split_minimum": 1,
+        "double_annotation_unique_cases": 54,
+        "required_field_and_adjudication_coverage": 1.0
+      },
+      "required_metrics": [
+        "label_macro_f1",
+        "matched_only_segment_iou",
+        "coverage_adjusted_segment_iou",
+        "boundary_mae_and_p95",
+        "activity_outcome_facet_precision_recall",
+        "unsupported_action_outcome_claims",
+        "selective_risk"
+      ],
+      "missing_metric_report_status": "INCOMPLETE"
+    },
+    {
+      "id": "SC027-DENSE-BASELINE-AND-SIMPLE-WINNER",
+      "spec_refs": [
+        "FR-091",
+        "SC-027",
+        "SC-003"
+      ],
+      "class": "hard",
+      "scope": "dense_full_clip and protocol-eligible paired comparison",
+      "metric": "dense_baseline_payload_and_fair_winner_contract",
+      "operator": "==",
+      "value": {
+        "actual_input_frame_manifest_completeness_rate": 1.0,
+        "standard_or_narrative_payload_violation_count": 0,
+        "strongest_protocol_eligible_baseline_identity_required": true,
+        "simple_winner_result_preserved_and_selectable": true,
+        "provider_real_in_controlled_max_count": 0,
+        "agent_advantage_claimed_without_sc008_count": 0,
+        "zero_model_l0_full_duration_coverage_required": true
+      }
+    }
+  ],
+  "report_only_metrics": [
+    "dev_all_metrics_non_certification",
+    "general_60_secondary_non_certification",
+    "absolute_strict_task_success_rate",
+    "partial_correct_rate",
+    "appropriate_abstain_rate",
+    "false_abstain_rate",
+    "incorrect_answer_rate",
+    "pass@k_for_other_k",
+    "pass^5",
+    "citation_accessibility",
+    "citation_content_support",
+    "actual_frame_points_and_max_sampling_gap",
+    "per_type_and_per_adversarial_tag_results",
+    "model_calls",
+    "input_output_tokens",
+    "cpu_seconds",
+    "media_decode_seconds",
+    "wall_p50_p95",
+    "storage_bytes",
+    "failure_cost",
+    "same_question_paraphrase_and_parameter_variation",
+    "label_macro_f1",
+    "matched_only_segment_iou",
+    "coverage_adjusted_segment_iou",
+    "boundary_start_end_mae_and_p95",
+    "activity_outcome_facet_precision_recall",
+    "unsupported_action_outcome_negative_actor_claim_rates",
+    "selective_risk_at_100_80_50_and_AURC",
+    "per_label_segment_and_source_group_support",
+    "dense_actual_input_frames_payload_bytes_resolution",
+    "cost_per_strict_success_null_when_zero"
+  ],
+  "not_standalone_quality_gates": [
+    "pass@k_without_pass_caret_k_and_task_success",
+    "citation_pointer_presence_without_content_support",
+    "covered_seconds_without_actual_frames_density_ROI_modality_and_validity",
+    "tool_call_count",
+    "fixture_or_synthetic_mechanism_pass_rate",
+    "external_MCQ_accuracy",
+    "best_of_n_or_single_demo",
+    "temporal_semantic_correct_without_one_to_one_segment_matching",
+    "matched_only_boundary_mae_without_recall_f1",
+    "provider_real_or_different_model_budget_in_controlled_uplift",
+    "no_memory_as_fresh_baseline"
+  ],
+  "cost_estimation": {
+    "planning_only": true,
+    "attempt_formula": "attempts(N,A,R) = N * A * R",
+    "formal_arm_count": 8,
+    "formal_repeat_count": 5,
+    "attempt_scenarios": [
+      {
+        "name": "early_dev_registered_mixed_protocol_upper_bound",
+        "N": 12,
+        "A": 8,
+        "R": 3,
+        "attempts": 288,
+        "fresh_attempts": 252,
+        "longitudinal_additional_attempts": 36,
+        "role": "cost_and_error_analysis_only"
+      },
+      {
+        "name": "test_general_30_v2_registered_upper_bound",
+        "N": 30,
+        "A": 8,
+        "R": 5,
+        "attempts": 1200,
+        "fresh_attempts": 1050,
+        "longitudinal_additional_attempts": 150,
+        "role": "certification_plus_separate_longitudinal_planning"
+      },
+      {
+        "name": "full_held_out_test_40_v2_registered_upper_bound",
+        "N": 40,
+        "A": 8,
+        "R": 5,
+        "attempts": 1600,
+        "fresh_attempts": 1400,
+        "longitudinal_additional_attempts": 200,
+        "role": "fresh_test_plus_separate_longitudinal_planning"
+      },
+      {
+        "name": "all_80_v2_registered_upper_bound",
+        "N": 80,
+        "A": 8,
+        "R": 5,
+        "attempts": 3200,
+        "fresh_attempts": 2800,
+        "longitudinal_additional_attempts": 400,
+        "role": "full_run_not_a_single_certification_denominator"
+      },
+      {
+        "name": "all_80_unified_arm_only_n5",
+        "N": 80,
+        "A": 1,
+        "R": 5,
+        "attempts": 400,
+        "role": "single_arm_planning_only"
+      },
+      {
+        "name": "general_60_v2_registered_upper_bound",
+        "N": 60,
+        "A": 8,
+        "R": 5,
+        "attempts": 2400,
+        "fresh_attempts": 2100,
+        "longitudinal_additional_attempts": 300,
+        "role": "secondary_non_certification"
+      },
+      {
+        "name": "test_adversarial_10_v2_registered_upper_bound",
+        "N": 10,
+        "A": 8,
+        "R": 5,
+        "attempts": 400,
+        "fresh_attempts": 350,
+        "longitudinal_additional_attempts": 50,
+        "role": "separate_adversarial_report"
+      }
+    ],
+    "pilot_requirement": "Registered upper bounds use 8 arms but do not make no_memory fresh-valid. Fresh uses 7 total arms: unified plus six eligible baselines; longitudinal adds no_memory separately. Early pilot upper bound is 12*3*8=288 (fresh 252 + longitudinal 36). Certification planning upper bound is 30*5*8=1200 (fresh 1050 + longitudinal 150). Real Provider arms are additional N*5*1 runs outside these totals and outside controlled max.",
+    "formulas": {
+      "tokens_est_by_input_output": "sum_g sum_a attempts[g,a] * tokens_p50[g,a,input_or_output]",
+      "wall_serial_est_s": "sum_g sum_a attempts[g,a] * wall_p50[g,a]",
+      "decode_est_s": "sum_g sum_a attempts[g,a] * decode_p50[g,a]",
+      "cpu_est_s": "sum_g sum_a attempts[g,a] * cpu_p50[g,a]",
+      "storage_est_bytes": "sum_g sum_a attempts[g,a] * storage_p50[g,a] + shared_build_bytes",
+      "money_est": "sum_g sum_a attempts[g,a] * (input_tokens_p50[g,a]*price_input[g,a] + output_tokens_p50[g,a]*price_output[g,a] + other_priced_calls_p50[g,a]*price_other[g,a])",
+      "estimation_error": "abs(actual - pre_run_estimate) / actual when actual > 0; otherwise null"
+    },
+    "required_separate_accounting": [
+      "input_tokens",
+      "output_tokens",
+      "model_calls",
+      "cpu_seconds",
+      "decode_seconds",
+      "wall_seconds",
+      "storage_bytes",
+      "shared_preprocess",
+      "cache_or_reuse",
+      "retries_and_failures"
+    ],
+    "unknown_rule": "Unknown price, token, usage or storage inputs produce unknown for the affected estimate, never zero.",
+    "wall_warning": "Serial wall extrapolation is a budget estimate, not a p95 of total elapsed time; parallelism and caching must be reported separately.",
+    "audit_rule": "Persist pre-run estimate before the full run; afterwards record estimate, actual and error without backdating or replacing the original estimate.",
+    "formal_fresh_arm_count": 7
+  },
+  "blocking_and_incomplete_rules": {
+    "whole_run_blocked_examples": [
+      "no_model_before_any_case_starts",
+      "no_media_before_any_case_starts",
+      "invalid_or_unfrozen_manifest",
+      "independent_witness_leak",
+      "dev_or_general_60_in_certification_denominator",
+      "baseline_configuration_invalid",
+      "fresh_no_memory_configuration",
+      "v1_v2_profile_mixing",
+      "missing_dense_actual_source_frame_manifest",
+      "missing_source_frame_or_seek_measurement",
+      "missing_multi_segment_or_action_outcome_quota"
+    ],
+    "whole_run_blocked_score": null,
+    "per_case_failure_after_preflight": "failed and retained in the denominator",
+    "missing_prediction": "mark INCOMPLETE and retain in the planned denominator; do not average returned rows only",
+    "unreviewed_content_support": "not strict success and report incomplete",
+    "no_quality_conclusion_when_required_fields_missing": true
+  },
+  "provisional_change_control": {
+    "freeze_before_test_results": true,
+    "may_lower_after_results": false,
+    "allowed_changes": "independent review may raise or refine thresholds and expand populations with a new threshold-set version",
+    "test_driven_threshold_tuning_forbidden": true,
+    "provisional_does_not_mean_optional_or_achieved": true,
+    "previous_threshold_set": "thresholds-v1 retained byte-for-byte with original hash; v2 is a pre-GT semantic tightening, not a same-dataset comparison"
+  }
+}

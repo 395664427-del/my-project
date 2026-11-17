@@ -1,0 +1,116 @@
+{
+  "name": "traffic_report",
+  "version": "1.0.0",
+  "title": {
+    "zh": "交通事故取证报告（候选复合技能）",
+    "en": "Traffic forensic report (candidate compound skill)"
+  },
+  "when_to_use": {
+    "zh": [
+      "交通事故报告",
+      "碰撞取证报告",
+      "交通事件测量报告",
+      "traffic report"
+    ],
+    "en": [
+      "traffic accident report",
+      "collision forensic report",
+      "traffic measurement report"
+    ]
+  },
+  "tools": [
+    "run_pipeline"
+  ],
+  "steps": [
+    {
+      "id": "pipeline.p0",
+      "zh": "复用既有 P0 素材体检；实际执行必须形成同 Trace 的子调用。",
+      "en": "Reuse existing P0 media profiling; actual execution must form a child invocation in the same Trace.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "P0 的实际参数、结果与成本可回溯。",
+      "acceptance_en": "Actual P0 arguments, result and cost are traceable."
+    },
+    {
+      "id": "pipeline.p1",
+      "zh": "复用既有 P1 广域初筛；不得把计划步骤当成已执行。",
+      "en": "Reuse existing P1 broad screening; planned steps never count as executed.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "P1 子调用真实终态可回溯。",
+      "acceptance_en": "The actual P1 child terminal state is traceable."
+    },
+    {
+      "id": "pipeline.p2",
+      "zh": "复用既有 P2 聚焦判读，保留模型原话与证据。",
+      "en": "Reuse existing P2 focused review, retaining model quotes and evidence.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "模型原话、证据引用与真实成本完整。",
+      "acceptance_en": "Model quotes, evidence references and actual cost are complete."
+    },
+    {
+      "id": "pipeline.p3",
+      "zh": "复用既有 P3 连续观察，失败不得改写为未见异常。",
+      "en": "Reuse existing P3 continuity review; failure is never rewritten as no anomaly observed.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "覆盖、失败与局限按实际结果记录。",
+      "acceptance_en": "Coverage, failures and limitations reflect actual results."
+    },
+    {
+      "id": "pipeline.p4",
+      "zh": "复用既有 P4 定量测量，保留测量对象、方法与有效性。",
+      "en": "Reuse existing P4 quantitative measurement, retaining targets, method and validity.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "测量与原阶段产物一致；无 parity 证据不得声称零差异。",
+      "acceptance_en": "Measurements match the original stage; zero difference is not claimed without parity evidence."
+    },
+    {
+      "id": "pipeline.p5",
+      "zh": "复用既有 P5 定型与标注，疑似/未复核不得升级为确认。",
+      "en": "Reuse existing P5 consolidation and annotation; suspected/unreviewed never becomes confirmed.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "事件状态、证据三元组与标注产物可回溯。",
+      "acceptance_en": "Event states, evidence triplets and annotated artifacts are traceable."
+    },
+    {
+      "id": "pipeline.p6",
+      "zh": "复用既有 P6 中英报告；报告只给初步线索并建议人工复核。",
+      "en": "Reuse existing P6 bilingual reporting; the report offers preliminary leads and recommends human review.",
+      "tool": "run_pipeline",
+      "acceptance_zh": "中英报告、事件、测量与成本产物真实存在。",
+      "acceptance_en": "Chinese/English reports, events, measurements and cost artifacts actually exist."
+    }
+  ],
+  "deliverables": [
+    "events",
+    "measurements",
+    "report.zh.md",
+    "report.en.md"
+  ],
+  "report_template": "report_template.md",
+  "eval_ref": "specs/043-unified-investigation-session/eval/certification.md",
+  "maturity": "candidate",
+  "compound": {
+    "capability_id": "compound.pipeline.p0_p6",
+    "step_capability_ids": [
+      "pipeline.p0",
+      "pipeline.p1",
+      "pipeline.p2",
+      "pipeline.p3",
+      "pipeline.p4",
+      "pipeline.p5",
+      "pipeline.p6"
+    ],
+    "trace_contract": "041",
+    "execution_adapter": "CompoundSkillExecutor"
+  },
+  "certification": {
+    "status": "BLOCKED",
+    "accepted_evidence_tasks": [
+      "T147",
+      "T159"
+    ],
+    "real_execution_evidence_required": true,
+    "mechanism_tests_can_certify": false,
+    "checklist_ref": "specs/043-unified-investigation-session/eval/certification.md",
+    "parity_status": "NOT_RUN"
+  }
+}

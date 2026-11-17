@@ -44,6 +44,7 @@ from . import (artifacts, conversations, health as health_mod,
 from .agent_api import mount_agent_api
 from .catalog_api import mount_catalog_api
 from .film_api import mount_film_api
+from .evaluation_api import mount_evaluation_api
 from .investigations_api import mount_investigations_api
 from .playbooks_api import mount_playbooks_api
 from .config import PlatformSettings, get_settings
@@ -3226,6 +3227,19 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         app, settings=settings, db=db, principal_of=principal_of,
         lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
         box=box,
+    )
+
+    from .capabilities_api import mount_capabilities_api
+
+    mount_capabilities_api(
+        app, principal_of=principal_of, lang_response=lang_response,
+        lang_of=_lang, api_error=ApiError,
+    )
+
+    # 043 独立评测（默认真实执行 BLOCKED；只接受显式离线假执行）
+    mount_evaluation_api(
+        app, settings=settings, db=db, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
     )
 
     # 030 场景 Playbook（读接口 / validate / dry-run；写接口未实现）

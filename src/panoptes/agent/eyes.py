@@ -35,6 +35,7 @@ class Doubt:
     t_start: float = 0.0
     t_end: float = 0.0
     bbox: tuple[int, int, int, int] | None = None
+    coordinate_space: str = "pixel_xywh"
     note: str = ""
     #: 032：帧数不再由调用点写死 12。0 = 用工具默认；调用方按"时长 × fps"算。
     max_frames: int = 0
@@ -121,6 +122,33 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                           "coverage_note": "均匀取样，不代表没有漏掉短事件"})
 
 
+def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, int, str]:
+    """Resolve an explicit ROI; never substitute a central crop for a missing target."""
+    if doubt.bbox is None:
+        raise ValueError("roi_required")
+    values = [float(value) for value in doubt.bbox]
+    if len(values) != 4 or any(value != value for value in values):
+        raise ValueError("roi_invalid")
+    space = str(doubt.coordinate_space or "pixel_xywh").strip().lower()
+    if space not in {"pixel_xywh", "pixel_xyxy", "normalized_xywh", "normalized_xyxy"}:
+        raise ValueError("roi_coordinate_space_invalid")
+    if space.startswith("normalized_"):
+        values = [values[0] * width, values[1] * height, values[2] * width, values[3] * height]
+    if space.endswith("_xyxy"):
+        x0, y0, x1, y1 = values
+        x, y, bw, bh = x0, y0, x1 - x0, y1 - y0
+    else:
+        x, y, bw, bh = values
+    if bw <= 0 or bh <= 0:
+        raise ValueError("roi_empty")
+    x0, y0 = max(0, int(round(x))), max(0, int(round(y)))
+    x1 = min(width, int(round(x + bw)))
+    y1 = min(height, int(round(y + bh)))
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("roi_out_of_bounds")
+    return x0, y0, x1 - x0, y1 - y0, space
+
+
 def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
               fps: float = 0.0) -> Evidence:
     """裁切 + 放大 + 连续帧：回答"这块到底是啥"。"""
@@ -128,13 +156,11 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
     w, h, _fps = _video_meta(path)
     if w <= 0 or h <= 0:
         return Evidence(tool="zoom", unavailable="视频无法解码")
-    if doubt.bbox is not None:
-        x, y, bw, bh = doubt.bbox
-        note = "按疑点框裁切"
-    else:
-        # 没有明确框：取画面中部（"先看看中间这块"）
-        x, y, bw, bh = int(w * 0.25), int(h * 0.25), int(w * 0.5), int(h * 0.5)
-        note = "未给疑点框，取画面中部"
+    try:
+        x, y, bw, bh, space = _resolve_roi(doubt, w, h)
+    except ValueError as exc:
+        return Evidence(tool="zoom", unavailable=str(exc))
+    note = "按明确 ROI/目标框裁切"
     region = FocusRegion(x=x, y=y, w=bw, h=bh,
                          t_start=float(doubt.t_start), t_end=float(doubt.t_end),
                          area_ratio=(bw * bh) / float(max(1, w * h)), reason="doubt")
@@ -143,6 +169,7 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
         fps=float(fps) if float(fps or 0) > 0 else 6.0, max_frames=max_frames)
     return Evidence(tool="zoom", frames_b64=frames, timestamps=stamps, note=note,
                     meta={"scale": scale, "region": [x, y, bw, bh],
+                          "coordinate_space": space,
                           "t0": stamps[0] if stamps else None,
                           "t1": stamps[-1] if stamps else None})
 

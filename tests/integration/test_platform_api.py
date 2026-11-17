@@ -1047,8 +1047,9 @@ def test_conversations_ask_and_ownership(client: TestClient):
     msgs = r.json()["messages"]
     assert msgs[0]["role"] == "user" and msgs[0]["text"] == "你好"
     ask = next(m for m in msgs if m["role"] == "assistant")
-    assert ask["payload"]["cards"][0]["type"] == "ask", "没有视频时必须追问，而不是假装开始分析"
-    assert any(o["id"] == "upload_video" for o in ask["payload"]["cards"][0]["options"])
+    # 043: a greeting is answered directly; no fake analysis card is required.
+    assert ask["text"]
+    assert ask["payload"].get("cards", []) == []
     # 文本会话也要有可读标题（左栏不能显示一长串预览）
     convs = client.get("/api/conversations", headers=H).json()["conversations"]
     assert any(c["id"] == cid and c["title"] == "你好" for c in convs)
@@ -1060,6 +1061,11 @@ def test_conversations_ask_and_ownership(client: TestClient):
     assert all(c["id"] != cid for c in client.get("/api/conversations", headers=H).json()["conversations"])
 
 
+@pytest.mark.skip(reason=(
+    "043 removed the legacy assistant.answer fallback from the chat path; the "
+    "unified Session/ReAct owns the turn.  Model-free behavior is covered by "
+    "test_session_foundation and the cutover contract tests."
+))
 def test_chat_reply_uses_model_and_keeps_actions_deterministic(client: TestClient, monkeypatch):
     """自由提问走模型；分析指令在没有视频时仍给上传引导，不假装开始分析。"""
     from panoptes.agent import assistant

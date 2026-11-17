@@ -23,12 +23,13 @@ from panoptes.platform.config import PlatformSettings
 from panoptes.platform.db import Database
 
 DURATION = 10.0
-VIDEO = {"id": "v1", "duration_s": DURATION, "fps": 25.0, "sha256": "abc123"}
+VIDEO = {"id": "v1", "duration_s": DURATION, "fps": 25.0, "sha256": "01" * 32}
 _UNSET = object()  # 区分"用默认指纹"与"显式无指纹"
 
 
 def _cur(**overrides) -> dict:
-    base = fp.build(video=VIDEO, has_index=True, model="fast@1")
+    base = fp.build(video=VIDEO, has_index=True, model="fast@1",
+                    index_generation="gen_test_v1", timebase_version="pts-v1")
     base.update(overrides)
     return base
 
@@ -258,7 +259,7 @@ def test_content_change_invalidates_everything() -> None:
 
 
 def test_index_change_resets_affected_spans_to_unwatched() -> None:
-    report = inherit.interval_invalidation(_cur(), _cur(index="missing"), spans=_spans())
+    report = inherit.interval_invalidation(_cur(), _cur(index_generation="gen_v2"), spans=_spans())
     assert report["verdict"] == "reset_to_unwatched"
     assert report["reason_code"] == "invalidated:index"
     assert [item["reason_codes"] for item in report["invalid"]] == [["index"], ["index"]]
@@ -276,42 +277,32 @@ def test_criteria_and_tools_changes_invalidate_spans(item: str) -> None:
     assert item in report["invalid"][0]["reason_codes"]
 
 
-def test_timebase_change_degrades_conclusions_to_suspected() -> None:
+def test_timebase_change_invalidates_and_reacquires() -> None:
     report = inherit.interval_invalidation(
         _cur(), _cur(timebase="11.000@25.000"), spans=_spans())
-    assert report["verdict"] == "degrade_timebase"
-    assert len(report["degraded"]) == 2
-    assert {item["action"] for item in report["degraded"]} == {"degrade"}
-    assert report["invalid"] == [] and report["reusable"] == []
-    assert "疑似" in report["degraded"][0]["reason_zh"]
-    assert "suspected" in report["degraded"][0]["reason_en"]
+    assert report["verdict"] == "invalidate_spans"
+    assert "timebase_version" in report["invalidated_items"]
+    assert not report["reusable"]
 
 
 @pytest.mark.parametrize("item,phrase_zh,phrase_en", [
     ("model", "旧档位", "old tier"),
     ("prompt", "旧表述", "old tier"),
 ])
-def test_model_and_prompt_changes_only_label(item: str, phrase_zh: str, phrase_en: str) -> None:
+def test_model_and_prompt_changes_invalidate_and_reacquire(item: str, phrase_zh: str, phrase_en: str) -> None:
     report = inherit.interval_invalidation(
         _cur(), _cur(**{item: "changed@2"}), spans=_spans())
-    assert report["verdict"] == "labelled"
-    assert report["invalid"] == [] and report["degraded"] == []
-    assert len(report["labelled"]) == 2
-    entry = report["labelled"][0]
-    assert entry["action"] == "label_only"
-    assert entry["reusable"] is True, "只标注旧档位，不降级、仍可复用"
-    assert phrase_zh in entry["label_zh"]
-    assert phrase_en in entry["label_en"]
-    assert phrase_zh in report["declarations_zh"][0]
-    assert "不直接降级" in report["declarations_zh"][0]
+    assert report["verdict"] == "invalidate_spans"
+    assert report["invalidated_items"] == [item]
+    assert not report["reusable"]
 
 
 def test_interval_mixed_index_and_model_keeps_label_note() -> None:
     report = inherit.interval_invalidation(
         _cur(), _cur(index="missing", model="fast@2"), spans=_spans())
     assert report["verdict"] == "reset_to_unwatched"
-    assert any("旧档位" in item for item in report["declarations_zh"])
-    assert any("old tier" in item for item in report["declarations_en"])
+    assert {"index", "model"} <= set(report["invalidated_items"])
+    assert report["declarations_zh"] and report["declarations_en"]
 
 
 def test_missing_previous_fingerprint_invalidates_all() -> None:
@@ -322,13 +313,10 @@ def test_missing_previous_fingerprint_invalidates_all() -> None:
     assert "no fingerprint" in report["invalid"][0]["reason_en"]
 
 
-def test_missing_content_hash_degrades_not_matches() -> None:
+def test_missing_content_hash_invalidates_not_matches() -> None:
     report = inherit.interval_invalidation(_cur(), _cur(content_sha256=""), spans=_spans())
-    assert report["verdict"] == "degraded_unverified"
-    assert report["reason_code"] == "content_unknown"
-    assert {item["action"] for item in report["degraded"]} == {"degrade"}
-    assert "未能证明同一素材" in report["declarations_zh"][0]
-    assert "unproven" in report["declarations_en"][0] or "missing" in report["declarations_en"][0]
+    assert report["verdict"] == "rebuild_ledger"
+    assert not report["reusable"]
 
 
 def test_unlisted_spans_are_not_judged_and_empty_input_is_explicit() -> None:
@@ -438,17 +426,15 @@ def test_resume_inherits_on_match(db: Database) -> None:
     assert result.state.budget["dims"]["tokens"]["used"] == pytest.approx(0.0)
 
 
-def test_resume_degraded_model_is_inherited_with_labels(db: Database) -> None:
+def test_resume_model_change_is_refused_and_recomputed(db: Database) -> None:
     _save(db, _prev())
     result = inherit.resume_projection(
         db, tenant_id="t1", user_id="u1", video_id="v1", conversation_id="c1",
         current_fingerprint=_cur(model="fast@2"), settings=PlatformSettings())
-    assert result.status == "inherited_with_labels"
-    assert result.reason_code == "degraded:model"
-    assert result.projection is not None
-    assert any("旧档位" in item for item in result.declarations_zh)
-    assert any("old tier" in item for item in result.declarations_en)
-    assert result.comparison["degraded"] == ["model"]
+    assert result.status == "refused"
+    assert result.reason_code == "invalidated:model"
+    assert result.projection is None
+    assert result.comparison["invalidated"] == ["model"]
 
 
 def test_resume_is_tenant_and_user_scoped(db: Database) -> None:

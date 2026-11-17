@@ -161,6 +161,24 @@ def delete_version(db: Database, tenant_id: str, user_id: str, video_id: str,
         return int(cur.rowcount or 0)
 
 
+def delete_level(db: Database, tenant_id: str, user_id: str, video_id: str,
+                 level: str) -> int:
+    """删除某视频某一层的**全部**分段（重建前调用）。
+
+    为什么不是 `delete_version`：场景段 `segment_id` 就是 `scene_id`（跨版本稳定），
+    而 `temporal_segments.segment_id` 是全局主键——同一部片重建时，新版本号也挡不住
+    主键冲突（UNIQUE constraint failed）。要么把版本编进 id（会改所有下游引用），
+    要么重建前清掉这一层；本函数选后者，并在 validation 里写明"历史版本不保留"。
+    """
+    with db.tx() as cur:
+        cur.execute(
+            "DELETE FROM temporal_segments WHERE tenant_id = ? AND user_id = ?"
+            " AND video_id = ? AND level = ?",
+            (tenant_id, user_id, video_id, str(level)),
+        )
+        return int(cur.rowcount or 0)
+
+
 def list_segments(db: Database, tenant_id: str, user_id: str, video_id: str, *,
                   start_s: float = 0.0, end_s: float | None = None, level: str = "",
                   version: str = "", limit: int = 500) -> list[dict]:

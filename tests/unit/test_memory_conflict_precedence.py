@@ -14,6 +14,7 @@ def _controller(*, time_hint, negatives, observations=None):
     controller._negative_skips = []
     controller._conflicts = []
     controller._memory_disabled = False
+    controller._index_version = "gen_test_v1"
     controller.lang = "zh"
     controller.run_id = "run_conflict1"
     controller.video_id = "v1"
@@ -25,7 +26,29 @@ def _controller(*, time_hint, negatives, observations=None):
     return controller
 
 
-NEGATIVE = [{"record_id": "neg_009", "scope": {"time": {"start_s": 5, "end_s": 8}}}]
+def _active_negative(record_id: str, start: float, end: float) -> dict:
+    scope = {
+        "time": {"start_s": start, "end_s": end},
+        "tenant_id": "t1", "user_id": "u1", "video_id": "v1",
+    }
+    return {
+        "record_id": record_id,
+        "kind": "negative",
+        "status": "active",
+        "validity": "active",
+        "scope": scope,
+        "index_generation": "gen_test_v1",
+        "coverage": {"index_version": "gen_test_v1"},
+        "evidence_ids": ["obs_1"],
+        "provenance": {"evidence_ids": ["obs_1"], "version": "v1"},
+        "approval_status": "approved",
+        "approved_by": "reviewer_a",
+        "approved_at": "2026-11-16T00:00:00Z",
+        "approval_scope": scope,
+    }
+
+
+NEGATIVE = [_active_negative("neg_009", 5, 8)]
 
 
 def test_user_named_window_beats_negative_memory() -> None:

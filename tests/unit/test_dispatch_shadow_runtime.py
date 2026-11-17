@@ -24,7 +24,8 @@ def test_shadow_records_match_without_changing_result() -> None:
     assert shadow["applied"] is False
     assert shadow["oracle_level"] == "A2"
     assert shadow["legacy_label"] == "A2" and shadow["match"] is True
-    assert shadow["tools"], "影子必须给出工具计划，而不是只给标签"
+    assert shadow["tools"] == [], "043 后 dispatch 不再给出静态工具计划"
+    assert shadow["reason_codes"] == ["session_facade", "confirmation_per_invocation"]
     assert out["answer"] == {"text": "ok"}  # 执行结果不变
 
 
@@ -63,8 +64,7 @@ def test_shadow_reuses_core_dispatch_when_recorded() -> None:
         "routing": {"level": "A2",
                     "dispatch": {"version": "dispatch.toolplan@2",
                                  "legacy_label": "A2",
-                                 "tools": ["video.select_frames", "vlm.frame_qa",
-                                           "answer.compose"],
+                                 "tools": [],
                                  "budget": {"calls": 4, "watched_frames": 24},
                                  "requires_confirmation": False,
                                  "reason_codes": ["video_agent_loop"]},
@@ -75,4 +75,5 @@ def test_shadow_reuses_core_dispatch_when_recorded() -> None:
     shadow = out["dispatch_shadow"]
     assert shadow["source"] == "core" and shadow["applied"] is True
     assert shadow["match"] is True
+    assert shadow["tools"] == []
     assert shadow["reason_codes"] == ["video_agent_loop"]
