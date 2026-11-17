@@ -1499,37 +1499,78 @@ def _session_graph(contract, current=None):
         },
         "evidence_ids": [],
     }
-    node = {
-        "question_id": question_id,
-        "parent_id": None,
-        "text": {"zh": contract.goal.zh, "en": contract.goal.en},
-        "requirement": "required",
-        "dependencies": (),
-        "acceptance_criteria": (AcceptanceCriterion(
-            criterion_id=f"criterion_{question_id}",
-            kind="evidence",
-            description=SessionText(
-                zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
-                en="The answer must cite actual current or inherited evidence; open work is not complete success.",
-            ),
-            evidence_policy_ref=contract.evidence_policy.policy_id,
-        ).model_dump(mode="python"),),
-        "required_evidence": RequiredEvidence(
-            claim_types=("scene_attribute",),
-            observation_kinds=("visual", "tool_output"),
-            measurement_requirement="not_applicable",
-            measurement_not_applicable_reason=reason,
-            min_independent_sources=1,
-        ).model_dump(mode="python"),
-        "delivery_ids": delivery_ids,
-        "allowed_terminal_states": ("satisfied", "falsified"),
-        "status": "investigating",
-        "status_reason": None,
-        "reopened_from_question_id": None,
-        "evidence_ids": (),
-    }
-    questions = [*list(previous.get("questions") or []), node]
-    root_ids = [*list(previous.get("root_question_ids") or []), question_id]
+    # T171：同一轮不得产生两个 required 开放节点。
+    # 首轮 `service.create` 与 `service.turn` 各调用一次本函数；追问轮也会再调一次。
+    # 若每次都追加一个 required+investigating 节点，必需子问题永远闭合不了，
+    # StopPolicy 也就永远不可能给出 answered。这里改为**复用**仍然开放的
+    # required 节点并刷新它的目标与验收判据——同一调查会话持续追查的是
+    # 同一个未闭合子问题，而不是每次新开一个。
+    reusable = None
+    for item in (previous.get("questions") or []):
+        if str(item.get("requirement") or "") != "required":
+            continue
+        allowed = tuple(item.get("allowed_terminal_states") or ("satisfied", "falsified"))
+        if str(item.get("status") or "") in allowed:
+            continue
+        reusable = item
+        break
+    if reusable is not None:
+        question_id = str(reusable.get("question_id") or "")
+        node = {
+            **dict(reusable),
+            "text": {"zh": contract.goal.zh, "en": contract.goal.en},
+            "acceptance_criteria": (AcceptanceCriterion(
+                criterion_id=f"criterion_{question_id}",
+                kind="evidence",
+                description=SessionText(
+                    zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
+                    en="The answer must cite actual current or inherited evidence; open work "
+                        "is not complete success.",
+                ),
+                evidence_policy_ref=contract.evidence_policy.policy_id,
+            ).model_dump(mode="python"),),
+            "delivery_ids": delivery_ids,
+        }
+        questions = [
+            node if str(item.get("question_id") or "") == question_id else item
+            for item in (previous.get("questions") or [])
+        ]
+        root_ids = list(previous.get("root_question_ids") or [])
+        if question_id not in root_ids:
+            root_ids.append(question_id)
+    else:
+        node = {
+            "question_id": question_id,
+            "parent_id": None,
+            "text": {"zh": contract.goal.zh, "en": contract.goal.en},
+            "requirement": "required",
+            "dependencies": (),
+            "acceptance_criteria": (AcceptanceCriterion(
+                criterion_id=f"criterion_{question_id}",
+                kind="evidence",
+                description=SessionText(
+                    zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
+                    en="The answer must cite actual current or inherited evidence; open work is "
+                        "not complete success.",
+                ),
+                evidence_policy_ref=contract.evidence_policy.policy_id,
+            ).model_dump(mode="python"),),
+            "required_evidence": RequiredEvidence(
+                claim_types=("scene_attribute",),
+                observation_kinds=("visual", "tool_output"),
+                measurement_requirement="not_applicable",
+                measurement_not_applicable_reason=reason,
+                min_independent_sources=1,
+            ).model_dump(mode="python"),
+            "delivery_ids": delivery_ids,
+            "allowed_terminal_states": ("satisfied", "falsified"),
+            "status": "investigating",
+            "status_reason": None,
+            "reopened_from_question_id": None,
+            "evidence_ids": (),
+        }
+        questions = [*list(previous.get("questions") or []), node]
+        root_ids = [*list(previous.get("root_question_ids") or []), question_id]
     return QuestionGraph.model_validate({
         "question_graph_id": f"qg_{contract.investigation_id.removeprefix('inv_')}_r{revision}",
         "investigation_id": contract.investigation_id,

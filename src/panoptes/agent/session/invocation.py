@@ -183,6 +183,9 @@ def observation_envelope(value: Any) -> dict[str, Any]:
         "timestamps": copy.deepcopy(raw["timestamps"]),
         "roi": copy.deepcopy(raw["roi"]),
         "method": copy.deepcopy(raw["method"]),
+        # T171：证据图要能从信封还原出 typed Observation，而 Observation 的
+        # 工具调用出处是必填字段——信封必须带上它，否则只能降级成"无出处观测"。
+        "tool_invocation_id": raw.get("tool_invocation_id"),
     })
     if measurement is not None:
         measurement_raw = measurement.model_dump(mode="json")

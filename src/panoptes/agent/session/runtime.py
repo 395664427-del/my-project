@@ -1038,6 +1038,10 @@ class SessionRuntimeAdapter:
             history=history,
         )
         result = self.harness.run(request)
+        # 只有在本轮没有更权威的图时才自建：模型显式 propose_stop 时加载的图
+        # （内容复核后的版本）优先，不能被自建的候选图覆盖。
+        if self._evidence_graph is None:
+            self._evidence_graph = self._build_evidence_graph(result)
         return SessionRuntimeResult(
             harness=result,
             working_set=self.working_set,
@@ -1050,6 +1054,32 @@ class SessionRuntimeAdapter:
             evidence_graph=self.evidence_graph,
             progress_assessments=self.progress_assessments,
         )
+
+    def _build_evidence_graph(self, harness_result: Any) -> EvidenceGraph | None:
+        """T171: assemble the typed evidence graph of this turn.
+
+        The graph is built from the observations the trace already carries, so it
+        can never claim more than the tools actually produced.  A turn without
+        evidence yields no claim at all — the StopPolicy then reports
+        ``evidence_graph_empty`` instead of a polished but unsupported answer.
+        """
+        from .graph_builder import build_turn_evidence_graph
+
+        try:
+            cube = dict(self.working_set.coverage_cube or {})
+            raw = cube.get("source_observations") or {}
+            envelopes = [dict(item) for item in raw.values() if isinstance(item, Mapping)]
+            return build_turn_evidence_graph(
+                investigation_id=str(self.invocations.investigation_id),
+                tenant_id=str(self.invocations.tenant_id),
+                user_id=str(self.invocations.user_id),
+                policy_version=str(getattr(self.invocations, "config_hash", "") or "session.policy@1"),
+                question_graph=self.working_set.question_graph,
+                envelopes=envelopes,
+                answer_text=str(getattr(harness_result, "text", "") or ""),
+            )
+        except Exception:  # noqa: BLE001 - 证据图构建失败必须降级为"无图"，不得造图
+            return None
 
     def propose_stop(
         self,

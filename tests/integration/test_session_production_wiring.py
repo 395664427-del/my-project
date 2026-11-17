@@ -202,3 +202,40 @@ def test_multi_video_for_each_still_runs_through_its_explicit_side_path(
     assert len(calls) == 1
     assert len(calls[0]["video_ids"]) == 2
     assert result.get("answer") is not None
+
+
+def test_first_turn_creates_exactly_one_required_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T171 反例：首轮不得产生两个 required 开放节点。
+
+    `service.create` 与 `service.turn` 都会构建一次问题图；若每次都追加一个
+    required+investigating 节点，必需子问题永远闭合不了。
+    """
+    settings, db, videos = _platform(tmp_path, monkeypatch)
+    fake = _FakeSessionReAct()
+    result = core.handle_turn(
+        db, settings, None,
+        tenant_id=videos[0]["tenant_id"], user_id=videos[0]["user_id"],
+        conversation_id=CONVERSATION, text=QUESTION, lang="zh",
+        video_ids=[videos[0]["id"]],
+        session_turn_runner=_runner(fake),
+        session_tools=_descriptors(),
+    )
+    from panoptes.agent.session.store import InvestigationSessionStore
+
+    store = InvestigationSessionStore(
+        db, tenant_id=videos[0]["tenant_id"], user_id=videos[0]["user_id"])
+    sessions = store.list_sessions()
+    assert sessions, "会话未建立"
+    working_set = store.current_working_set(sessions[0]["investigation_id"])
+    assert working_set is not None
+    graph = working_set.question_graph.model_dump(mode="python")
+    questions = list(graph.get("questions") or [])
+    required = [item for item in questions if item.get("requirement") == "required"]
+    assert len(required) == 1, [item.get("question_id") for item in questions]
+    assert required[0].get("status") == "investigating"
+    questions = list(graph.get("questions") or [])
+    required = [item for item in questions if item.get("requirement") == "required"]
+    assert len(required) == 1, [item.get("question_id") for item in questions]
+    assert required[0].get("status") == "investigating"
