@@ -4,7 +4,13 @@
 
 **Created**: 2026-11-09
 
-**Status**: Draft
+**Status**: Draft（规格 + 计划完成；**实现按 tasks.md 勾选为准**，两个锚点源形态不同，见下文）
+
+**Implementation Status（2026-11-17 对账）**: 本规格覆盖**两个**外部锚点源——TempCompass（冲突对 + 单帧基线对照，
+形态为 parquet + 随包视频）与 MINERVA（带人工 reasoning 轨迹 + 视频不可托管，形态为 JSON + YouTube ID）。
+**MINERVA 的数据侧已落地**（工具、题表、选集、溯源、视频 manifest、边界测试）；**TempCompass 侧尚未落地**
+（`src/panoptes/eval/anchor.py` 与 `scripts/eval_anchor.py` 尚不存在）。**两个锚点都跑过真实推理并给出成绩
+之前，任何产物里都不允许出现锚点成绩数字。** 任务与 FR 的追溯见 [tasks.md](./tasks.md)。
 
 **Input**: 系统评审与外部调研的共同结论——"**所有数字都来自自产 GT**"是当前最致命的问题：唯一真实事件级实测是 0/5（**口径**：2026-10-20 的 5 段种子中 4 段正样本未按 GT 定型、1 段负样本 0 事件**判对**；把负样本算进召回分母会失真，因此**任何引用都必须带这条括注，且不得写成「0/5 召回率」**）；`dr_v1` 60 题里 56 题期望拒答；窗口级 GT 的 gold 取自平台自身报告；`citation_rate` 的 `accessible` 是硬编码 `True`。在此之前，任何"变好了"的说法都不可证伪。
 
@@ -34,11 +40,48 @@
 
 **它为什么正好打在我们的要害上**：我们的核心主张是"**跨时推理、不是看几帧然后编**"。TempCompass 的冲突对**只**能靠时间信息区分——如果我们的系统在两段上给出**相同答案**，就等于当众承认自己在吃静态偏见。
 
+### 为什么选 MINERVA（第二个锚点源，已核实）
+
+> 2026-11-17 增补。TempCompass 的**冲突对**设计是 042 的核心实验，但它的形态假设
+> （parquet + 随包视频 + `pyarrow` 可选依赖）在本仓库**尚未落地**；MINERVA 是**数据侧已经跑通**的
+> 第二个锚点源。**两个都保留**：TempCompass 保留"冲突对 + 单帧基线对照"实验，MINERVA 提供
+> "带人工 reasoning 轨迹 + 视频不可托管"的过程可核形状。二者失败模式不同，
+> **不得合并分母、不得互相替对方背书**。
+
+| 项 | 事实（一手核实） |
+|---|---|
+| 出处 | Google DeepMind `neptune` 仓库 · MINERVA（arXiv:2505.00681） |
+| 标注 | `https://storage.googleapis.com/neptunedata/minerva.json`——本机落地 **1269 题 / 184 视频**，**100% 带人工 reasoning 轨迹（含 mm:ss 时间戳）**；`https://storage.googleapis.com/neptunedata/neptune_full.json`——**2955 题 / 2175 视频**，带技能标签、**无** reasoning 轨迹 |
+| 题型 | 5 选 1（Counting / Object Recognition / Event Occurence / Listening / Temporal Reasoning / Reading / Numerical Reasoning / Spatial Perception / Cause and Effect / Counterfactual …） |
+| 许可 | **CC BY 4.0**（`neptune` 仓库声明，适用标注与配套材料）；**视频本身是 YouTube 上的第三方内容** |
+| 视频托管 | **不托管**——只给 YouTube ID。本项目**不重分发**视频 |
+| 关键设计 | 每题带**人工 reasoning 轨迹** → 可与模型自报的证据时间做**区间重合**核对（"过程可核"），这是 TempCompass 没有的形状 |
+| 论文量级 | 论文报告 1515 题 / 223 视频（人类 92.54 / 最佳模型 66.20；见本仓库 `specs/012-video-deep-reasoning/research.md` 的登记）。**本机 `minerva.json` 是其子集（1269 题 / 184 视频）**——对外引用必须写清用的是哪一份 |
+
+**本机现状（2026-11-17 核实）**：
+
+| 产物 | 位置 | 状态 |
+|---|---|---|
+| 工具 | `scripts/anchor_minerva.py`（`prepare` / `videos` / `status`；`prepare --require-local` 只选本地已有视频；`videos` 用 yt-dlp 断点续传并写 manifest） | ✅ 存在 |
+| 标注 | `var/anchors/minerva/{minerva.json,neptune_full.json}` | ✅ 已落地 |
+| 题表 | `var/anchors/minerva/items_minerva.jsonl` | ✅ **1269 行** |
+| 选集 | `var/anchors/minerva/selection.json` | ✅ **66 题 / 22 视频**，三档时长 **18 / 24 / 24**（<5min / 5–15min / >15min），**本地零缺失** |
+| 视频 | `var/anchors/minerva/videos/` | ✅ **30 个 mp4，约 1.5GB**（全部 gitignore，不入库） |
+| 溯源 | `var/anchors/minerva/SOURCE.json`（URL / 时间 / sha256 / 许可 / notice）、`videos.manifest.json` | ✅ 存在 |
+
+**诚实边界（必须写进报告"已知局限"）**：
+
+- YouTube 下载在早期一轮 24 个视频里有 **3 个失败**（`videos.manifest.json` 记 `timeout` 与分片残留；
+  终端原始报错为 `Please sign in` / `The page needs to be reloaded` 的登录墙与机器人校验）。**无 cookie 无解**，
+  因此选集用 `--require-local` 收敛到 **22 视频 / 66 题**——**这是可复现性限制，不是"已跑全量"**。
+- MINERVA 是**选择题**锚点，**不是**事件级 GT；它的成绩只能表述为"外部锚点上的选择题准确率"。
+- MINERVA 属 `non_independent_regression` / 外部锚点，**不得**进入 043 的 SC-008 / SC-009 认证分母。
+
 ## 关键决定
 
 | # | 问题 | 决定 | 理由 |
 |---|---|---|---|
-| D1 | 只用一个 benchmark 够不够？ | **够**，先用一个跑透；第二个（TemporalBench/Vinoground）列为可选扩展 | 多 benchmark 会稀释注意力；先把"能跑通 + 有对照"做出来 |
+| D1 | 锚点源用几个？ | **两个，形态不同、互不替代**：TempCompass（**冲突对 + 单帧基线对照**的唯一来源，parquet + 随包视频）、MINERVA（**带人工 reasoning 轨迹 + 视频不可托管**的过程可核来源，JSON + YouTube ID）。第三个（TemporalBench/Vinoground）仍列可选扩展 | 把两种形态塞进一条管线会把两边的失败模式混在一起；分开保留才能分别如实记录失败，也才能分别写清许可边界（CC BY-NC vs CC BY） |
 | D2 | 我们的自由文本怎么对到选项？ | **锚点模式提示词**要求直接给选项字母；匹配失败即**拒答**，拒答**计入分母**（不许丢弃） | 丢样本是最常见的作弊方式 |
 | D3 | 要不要用 LLM 当裁判？ | MCQ / yes-no **禁止**（规则判定）；caption 类才允许，且必须标注"二手裁判" | 用另一个模型当 GT 等于把别人的偏见当尺子 |
 | D4 | 怎么证明"我们真的用了时间"？ | **同系统单帧基线**：同题同视频只给 1 帧，比较 `pair_acc` 与 `same_answer_rate` | 这是唯一不依赖外部系统的内部对照 |
@@ -54,9 +97,12 @@
 | 答案映射与规则判分 | ✅ | 含拒答处理 |
 | **单帧基线对照** | ✅ | 本规格的核心 |
 | 报告契约（与内部 0/5 同表） | ✅ | 缺一不得对外引用 |
+| **第二个锚点源（MINERVA：JSON + YouTube ID + yt-dlp）** | ✅ | **数据侧已落地**（题表 / 选集 / 溯源 / 视频 manifest）；判分、报告与真实运行**未做** |
+| MINERVA 的视频再分发 | ❌ | 视频是 YouTube 第三方内容，只作内部评测输入，**不重分发** |
+| MINERVA 成绩进入 043 认证分母 | ❌ | MINERVA 属 `non_independent_regression` / 外部锚点，不进 043 的 SC-008 / SC-009 |
 | 第二个 benchmark（TemporalBench / Vinoground） | ⚠️ 可选 | 首个跑透后再加 |
 | captioning 类的 LLM 裁判 | ❌ | 首版不做 |
-| 用锚点成绩对外宣称产品准确率 | ❌ | **禁止**：CC BY-NC 数据 + MCQ 口径 ≠ 安防召回率 |
+| 用锚点成绩对外宣称产品准确率 | ❌ | **禁止**：CC BY-NC 数据 + MCQ 口径 ≠ 安防召回率；MINERVA 同理（选择题口径 ≠ 事件级召回） |
 | 训练 / 微调 / 权重 | ❌ | 不做 |
 
 ## User Scenarios & Testing
@@ -100,13 +146,34 @@
 1. **Given** 一份锚点报告，**When** 打开首页，**Then** 首屏即见三行对照表，每行标 GT 来源。
 2. **Given** 内部指标缺失（如未重跑 0/5），**When** 生成报告，**Then** 该行写"未测"，不得留空或推测。
 
+---
+
+### User Story 4 - 研究员：第二个锚点源（MINERVA）能跑，且它的边界写在明处 (Priority: P2)
+
+用 MINERVA（5 选 1、每题带人工 reasoning 轨迹与时间戳）做**第二个外部锚点**：
+数据可复现地落到本机、许可写清、选集口径公开、失败逐条登记；成绩只能以
+"外部锚点上的选择题准确率"出现，**不得**进入 043 的认证分母。
+
+**Why this priority**: TempCompass 的冲突对实验需要一个尚未落地的大件（parquet + 随包视频）；
+MINERVA 的数据侧已经跑通，能立刻给仓库一个**真实的第二个锚点形状**，也让"外部尺子"这件事
+不再押在单一数据集上。
+
+**Independent Test**: 在**已有本地视频**的选集上，零网络重跑"prepare → 题表 → 选集"，
+得到同一份题表行数、同一份选集题数/视频数与同一份许可声明；下载失败的条目逐条可查。
+
+**Acceptance Scenarios**:
+
+1. **Given** 标注 JSON 已下载，**When** 跑 `prepare`，**Then** 产出题表（`items_*.jsonl`）、选集（`selection.json`，含三档时长分布与题数/视频数）与溯源（`SOURCE.json`，含 URL / 时间 / sha256 / 许可）。
+2. **Given** 某视频因登录墙 / 机器人校验取不到，**When** 跑 `videos`，**Then** 该条在 manifest 里记为失败并带原因，**不得**静默丢弃；选集收敛到本地实际可用的子集，报告必须写明"这是收敛后的子集，不是全量"。
+3. **Given** MINERVA 侧产出任何对外文案，**When** 检查措辞，**Then** 只出现"外部锚点上的选择题准确率"，且**不出现**产品准确率 / 事件召回率 / 安防结论；**并显式声明不进 043 的 SC-008 / SC-009 认证分母**。
+
 ## Requirements
 
 ### 数据与许可
 
 - **FR-001**: 系统 MUST 提供一条可复现的数据获取命令，把 TempCompass 的题目 parquet 与视频包下载到 `var/anchors/tempcompass/`，并记录 URL、下载时间、文件 hash。
 - **FR-002**: 数据 MUST NOT 进入版本库；`.gitignore` 必须覆盖 `var/anchors/`；仓库内只允许存"版本 + hash + 获取脚本"。
-- **FR-003**: 许可 MUST 被显式记录（CC BY-NC 4.0，仅学术研究），并在任何产出的报告头部自动带上该声明。
+- **FR-003**: 许可 MUST 被显式记录，并**按锚点源分别声明**（TempCompass = **CC BY-NC 4.0，仅学术研究**；MINERVA / Neptune = **CC BY 4.0**），并在任何产出的报告头部自动带上该声明。把两者混写成同一个许可的产物视为不合规。
 - **FR-004**: 数据完整性 MUST 可校验（文件数 / 视频可解码抽查 ≥10 条）；校验失败 MUST 中止并报出缺哪个文件。
 
 ### 运行与映射
@@ -130,13 +197,22 @@
 
 - **FR-016**: 报告 MUST 首屏给出三行对照：外部锚点 / 内部 0/5 / 窗口级 GT，各自标注 GT 来源与是否独立。
 - **FR-017**: 内部指标未测时 MUST 写"未测"，MUST NOT 用外部成绩替代或推测。
-- **FR-018**: 报告 MUST NOT 把 MCQ 准确率表述为事件召回率或产品准确率；措辞固定为"外部基准上的选择题准确率"。
+- **FR-018**: 报告 MUST NOT 把 MCQ 准确率表述为事件召回率或产品准确率；措辞固定为"外部基准上的选择题准确率"（锚点路径上的同义固定措辞为"**外部锚点上的选择题准确率**" / "multiple-choice accuracy on an external anchor (external benchmark)"）。二者指同一口径，**任一锚点源都不得改写成别的说法**。
 - **FR-019**: 任何对外文案引用锚点成绩时，MUST 同时引用拒答率与单帧基线对照，缺一不得引用。
 
 ### 成本与可复现
 
 - **FR-020**: 每次运行 MUST 输出总耗时、总 token、每题均耗；纳入现有成本口径。
 - **FR-021**: 同配置重跑的 `acc` 差异 MUST ≤1pp；超出 MUST 报"不稳定"并给出可能原因（模型抖动 / 超时 / 拒答波动）。
+
+### 第二个锚点源：MINERVA（数据集身份、许可、复现性、口径）
+
+- **FR-022**: 每个锚点源 MUST 记录**数据集身份与溯源**：来源 URL、论文/仓库出处、获取时间、文件 sha256 与条目计数（题数、视频数）；溯源 MUST 落在与数据同目录的 `SOURCE.json`，仓库内只留"版本 + hash + 获取脚本"（与 FR-002 一致）。
+- **FR-023**: 许可 MUST **按锚点源分别声明**：TempCompass = **CC BY-NC 4.0（仅学术研究）**；MINERVA / Neptune = **CC BY 4.0**（`neptune` 仓库声明）。任何把两者混写成同一个许可的产物视为不合规；许可声明 MUST 同时出现在报告头部与 `SOURCE.json`。
+- **FR-024**: 锚点源**不托管视频**时（MINERVA 只给 YouTube ID），系统 MUST 如实记录**复现性限制**：视频不随数据集分发、获取依赖第三方平台、失败逐条登记原因；选集 MUST 收敛到**本地实际可用的子集**并声明收敛后口径，**不得**把收敛后的子集说成"全量"。
+- **FR-025**: MINERVA 侧的成绩 MUST 以固定措辞表述为"**外部锚点上的选择题准确率**"（en: "multiple-choice accuracy on an external anchor (external benchmark)"）；MUST NOT 表述为产品准确率、事件召回率、时间定位准确率或安防结论。MINERVA 属 `non_independent_regression` / 外部锚点，**MUST NOT** 进入 043 的 SC-008 / SC-009 认证分母。
+- **FR-026**: 抽样与选集 MUST 声明：MINERVA 侧按**视频时长三档**（<5min / 5–15min / >15min，以 reasoning 轨迹最晚时间戳作代理）分层，每视频题数与题型去重规则公开；抽样只用于跑通管线，**MUST NOT** 被表述为准确率声明。
+- **FR-027**: 任何失败（下载失败、超时、登录墙/机器人校验、字段缺失、超限）MUST 逐条写入可核对的记录（manifest / 逐题记录），MUST NOT 被静默丢弃或用空值掩盖。
 
 ### Key Entities
 
@@ -145,6 +221,10 @@
 - **锚点运行（Anchor Run）**：一次完整评测，含配置快照、逐题记录、汇总指标。
 - **逐题记录（Item Record）**：题号、维度、系统答案、是否拒答、证据帧、成本。
 - **对照表（Comparison Table）**：外部锚点 / 内部实测 / 窗口级 GT 三行并列。
+- **锚点题表（Anchor Items）**：规范化后的一行一题（`item_id` / `dataset` / `video_id` / `question` / `options` / `answer_key` / `reasoning` / `reasoning_timestamps` / `duration_bucket` / `evaluation_protocol`）。
+- **溯源清单（SOURCE.json）**：某个锚点源的 URL / 获取时间 / sha256 / 许可 / 用途声明。
+- **视频清单（Video Manifest）**：每个 YouTube ID 的获取结果（`ok` / `failed` + 原因 + sha256），失败条目**逐条保留**。
+- **选集（Selection）**：从题表里挑出的可跑子集（题数 / 视频数 / 时长分档 / 是否本地齐备）。
 
 ## Success Criteria
 
@@ -161,6 +241,7 @@
 - **SC-007**: 报告首屏三行对照表 100% 存在，且内部行未测时显示"未测"。
 - **SC-008**: 报告头部许可声明 100% 存在；对外引用缺少拒答率或单帧对照的次数为 0。
 - **SC-009**: 单题平均耗时与 token 可查询；全量 1580 题的总成本可预估，**口径**：开跑前按“抽样 n 题实测 × 外推倍数”落盘一份预估（含 token 与墙钟），全量跑完后与实测比对，**误差 ≤20%**；预估文件缺失或跑完才补写即判不通过。
+- **SC-010**: MINERVA 侧 MUST 产出可核对的**选集与溯源记录**（题表行数、选集题数/视频数与时长分档、下载失败条数与原因、许可声明与 sha256），并 MUST 在任何产物中保持 FR-025 的固定措辞。**本 SC 不含任何准确率阈值**：真实推理未跑前 MUST NOT 出现锚点成绩数字；跑过后也不得把该数字写成产品指标。**MINERVA 成绩 MUST NOT 计入 043 的 SC-008 / SC-009 分母。**
 
 ## Assumptions
 
@@ -170,3 +251,11 @@
 - **许可假设**：CC BY-NC 允许研究与评测使用；我们不重分发数据、不基于其训练、不对外宣称产品能力。
 - **系统假设**：现有对话入口能处理"给一段视频 + 一道题"的最小场景；若某维度需要新工具（如 order 需要时间线），本规格**只暴露缺口，不在锚点里补功能**。
 - **风险假设**：短视频 + 无音轨 + 我们的"无对白"设定，可能与 benchmark 的预期输入形式不完全一致；这类偏差 MUST 在报告"已知局限"中写明，不得隐去。
+
+### MINERVA 侧的追加假设（2026-11-17）
+
+- **溯源假设**：两个标注 JSON 公开直连、无需鉴权（本机已落地并记录 sha256）；本机 `minerva.json` 为论文 1515 题的**子集**（**1269 题 / 184 视频**），`neptune_full.json` 为 **2955 题 / 2175 视频**——引用时必须写清用的是哪一份，不得混用论文量级。
+- **视频假设**：视频**不可随数据集分发**，获取依赖第三方平台；同一 YouTube ID 在不同时间/出口可能取不到（登录墙 / 机器人校验，本机实测 3/24 失败，无 cookie 无解）。因此"可复现"的准确含义是"**给定本地已落盘的视频 + 已记录的 sha256** 可复现"，而不是"任何人重跑都能拿到同一批视频"。
+- **口径假设**：MINERVA 的 reasoning 轨迹是**人工**过程标注，可用于"模型自报的证据时间是否落在人工认为相关的区间"这一**过程核对**；它**不是**事件级 GT，因此不改变 042/043 的任何产品指标口径，也不进 043 的认证分母。
+- **许可假设**：MINERVA / Neptune 标注按 `neptune` 仓库声明为 **CC BY 4.0**；**视频是 YouTube 第三方内容**，我们只作内部学术评测输入、**不重分发**、不基于其训练。
+- **分工假设**：TempCompass 承担"冲突对 + 单帧基线"（US2），MINERVA 承担"过程可核 + 不可托管视频"（US4）；**两者的数字不得合并成一个分母，也不得互相替代**。
