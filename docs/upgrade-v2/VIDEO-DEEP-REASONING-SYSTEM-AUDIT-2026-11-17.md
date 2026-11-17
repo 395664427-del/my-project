@@ -338,6 +338,7 @@ tests/unit/session/test_check_session_architecture.py::test_repository_baseline_
 | P0-6 | **旧评测器停用或修复** | `deep_reasoning.py` 空转仍报 `measured` | 旧评测器全部改为 `status="retired"` 或接入新链；**任何评测器在 0 次模型调用时不得写 `measured`**；`run_ablation.py` 的无记忆臂硬编码 0 分必须改成 `blocked(not_run)` |
 | P0-7 | **提交 + 分支隔离** | 23k 行未提交；指纹门变红 | 043/041 与 4 个新包分批提交；`scripts/check_session_architecture.py` 指纹门在 CI 对**提交树**而非工作树生效 |
 | P0-8 | **"可完成性"三阻断**（见 §9.2） | ①首轮重复两个 required 开放问题；②没有问题关闭路径；③默认路径不产 EvidenceGraph → `answered` 不可达 | 一个简单视觉问题能 `answered`；一个假前提能合理拒答；一个无解问题必须 `partial` 而非永远 `investigating`；首轮不得出现两个 required 节点 |
+| **P0-8b** | **第四道门（2026-11-17 实现中实测确认）** | `EvidenceGraph.add_claim` 要求 `citation.content_support=="supported"` 才允许正文 Claim，且复核层须 `execution_status=="performed"` 且内容层真读过像素 → **"默认路径能合法 `answered`"是 T171+T172 的联合出口，单做 T171 达不到** | T172 完成后正文 Claim 才可进正文 → 必需子问题才可闭合 → 停止门才可能返回 `answered`。T171 单独完成时的诚实终态是 `unknown`/`partial` 且原因码精确（`body_claim_missing`），**不是**虚假的完整回答 |
 | P0-9 | **复用必须按证据等级过滤** | `indexed` 被算作可复用成功分区，`indexed-only` 覆盖可能被当成语义问题已解决 | 复用扣减必须要求 `inspected` + `semantic_status=succeeded` + 与当前 Claim 类型/evidence policy 相容；`catalog/incremental.py` 增加分区白名单参数并补反例测试 |
 
 ### P1：不做就还不能跨域（建议 1–3 个月）
@@ -580,6 +581,62 @@ Kimi 的 §8 说了"不能说明"清单，但**没有提到两个当前正在发
 
 **两份报告都不主张的（说明这是共识）：不要开新场景包、不要写新 Planner、不要加新 schema。**
 Kimi 那句"**你们当前最缺的不是'不能错误回答'的门，而是在这套严格门禁下，仍然能够正确完成一次调查的能力**"——这句话与本报告 §0.1 的结论是同一件事的两种说法，我完全采纳，并把它作为整个 P0 阶段的一句话目标。
+
+---
+
+## 11. 2026-11-17 实施记录：S1 → S2 → S3 已落地
+
+> 本节记录 `/speckit-implement` 在本轮实际完成的三个步骤。**结论先行**：三步都落地、门禁全绿、
+> 但**"默认路径能合法 `answered`" 尚未达成**——实现过程中发现这是 **T171 + T172 的联合出口**。
+
+| 步 | 任务 | commit | 落地内容 | 状态 |
+|---|---|---|---|---|
+| **S1** | T176 | `3e82b04` | `scripts/check_session_status.py`（状态行由 checkbox 派生，`--check` 判漂移、`--write` 自愈并保留尾部手写上下文）；架构指纹改对**提交树**计算（并发写不再把门禁打红）；追溯门复用同一正则；plan/registry 同步；认领 T177/T178/T179 | ✅ |
+| **S2** | T170 | `3c0e07c` | 唯一生产组合根 `build_session_turn_runner`；模型解析/端点/工具/预算抽成共享 `_prepare`（两条执行面不再各说各话）；`SessionTurnResult.harness` 保住答案投影；`_default_runner` 删除单视频 legacy ReAct → 显式 `capability_gap`；多视频 for-each 保留为显式旁路 | ✅ |
+| **S3** | T171 | `458edd1` | `_session_graph` 改为**复用**开放的 required 节点（首轮不再两个 required）；新增 `agent/session/graph_builder.py` 产出**真实** typed EvidenceGraph（Observation→Citation→Claim→四层复核记录）；041 观测信封补 `tool_invocation_id` 使 typed Observation 可还原 | ✅（部分，见下） |
+
+### 11.1 实施中确认的关键依赖（本报告新增结论）
+
+> **`answered` 不是 T171 一项能打开的。**
+
+实现 S3 时实测到 `EvidenceGraph.add_claim` 的契约：**正文 Claim 必须同时满足**
+`citation.content_support == "supported"`、复核层 `execution_status == "performed"`、
+且内容层**真的读过像素**（`stop.py:603-650` 的 `verification_not_performed` /
+`content_read_required` 分支）。因此：
+
+```
+T171（证据图 + Claim + 子问题闭合） ──┐
+                                     ├──► 默认路径可合法 answered
+T172（已执行的内容复核）           ──┘
+```
+
+T171 单独完成时，默认路径的**诚实终态**是 `unknown`/`partial` 且原因码精确
+（`body_claim_missing` / `verification_not_performed`），**而不是**虚假的完整回答。
+这比原来"笼统 unknown + 没有图"前进了一大步（现在能说清缺什么），但**不等于**已能结案。
+
+### 11.2 当前默认路径的真实状态（与实现前对照）
+
+| 维度 | 实现前（2026-11-16 审计） | 现在（2026-11-17） |
+|---|---|---|
+| 默认聊天的执行器 | legacy `answer_with_fallback` | **SessionRuntimeAdapter**（唯一组合根） |
+| 未装配时的行为 | 静默走旧路径 | **显式 `capability_gap`** + 原因码 |
+| 必需的开放子问题 | 2 个（create + turn 各建一次） | **1 个**（复用开放节点） |
+| 交给停止门的 evidence_graph | `None` | **真实 typed 图**（Observation/Citation/Claim/复核记录） |
+| 停止门的失败原因 | 笼统 unknown | **精确**（`body_claim_missing` / `verification_not_performed`） |
+| 回答从哪来 | Reply 投影 | `SessionTurnResult.harness` → `core._reply_from_runtime` |
+| 状态计数权威 | 三处（139/169、133/36 等） | **一处**（tasks.md 状态行，脚本强制） |
+| 架构指纹 | 工作树（并发写就红） | **提交树** |
+| 默认路径能否 `answered` | 结构上不可能 | **仍不可能**——但缺口已收敛到"内容复核未执行"一项 |
+
+### 11.3 下一步（顺序不可换）
+
+1. **T172**（四层复核接线 + typed 否定门接线）→ 这是 `answered` 的最后一个前置。
+2. **T174**（复用按证据等级过滤，`indexed` 不得抵消语义缺口）。
+3. **T175**（接线门禁 CI：公开能力无生产调用者即判红）。
+4. **T173 / T177 / T178 / T179**（评测器退役、SC-009 阈值、shadow 路径、REAL_RUN 执行器）。
+5. **T071–T086 的接线部分**（实体时间线跨轮继承 → 宪法 XI）。
+
+**仍不得开始**：T064 cutover / T158–T159 质量评分 / T162 canary。
 
 ---
 
