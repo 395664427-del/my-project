@@ -44,7 +44,19 @@ GROUP_TESTS = {
 
 #: tasks.md 状态行声明的任务总数（"共 **N** 项任务"）。由 T176 规定为唯一权威：
 #: 状态行必须由脚本生成，追溯检查以它为准，不得在脚本里另写一个硬编码数字。
-DECLARED_TASK_COUNT_RE = re.compile(r"共\s*\*\*(\d+)\*\*\s*项任务")
+#: 正则来自 check_session_status.py，两个门禁共用同一份定义。
+def _status_module():
+    import importlib.util
+
+    path = ROOT / "scripts" / "check_session_status.py"
+    spec = importlib.util.spec_from_file_location("check_session_status_shared", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+DECLARED_TASK_COUNT_RE = _status_module().COUNT_RE
 
 
 def _group(task_id: str) -> str:

@@ -55,7 +55,7 @@
 | **040** | `film-narrative-index` | 电影叙事索引：镜头→场景→幕 + 角色簇/泳道 + 关系图 + build-query 双形态 | **规格完成**（45 FR / 15 SC + design） |
 | 041 | `run-trace-single-source` | 单一追加式 TraceEvent 账本（对应宪法 XII） | **T003–T005 writer/reader 与 V31 已实现；其余适配/迁移任务待做** |
 | **042** | `eval-external-anchor` | 外部锚点评测（TempCompass 冲突视频 + 单帧基线对照） | **规格完成**（spec/design/checklist） |
-| **043** | `unified-investigation-session` | 统一调查会话：单一 ReAct 执行核、证据/覆盖正确性、复用恢复、长视频多源与独立评测 | **规格/计划/任务已编制，未实现** |
+| **043** | `unified-investigation-session` | 统一调查会话：单一 ReAct 执行核、证据/覆盖正确性、复用恢复、长视频多源与独立评测 | **离线机制基本收口**（Session facade/service/API、证据图、覆盖、停止契约、B0 v1 24/24 + v2 32/32、041 Trace adapter）；**生产接线与质量未完成**——默认路径尚未统一组合根、实体时间线未跨轮继承、独立 GT 为 0、生产 cutover 未开始。完成状态以 `specs/043-unified-investigation-session/tasks.md` 状态行为唯一权威 |
 
 > **为什么不再"预留"**：预留是这次冲突的根因。未落目录的编号不进本表，最多在需求池里写成文字标题。
 

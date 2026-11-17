@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -73,9 +74,49 @@ def test_repository_baseline_is_real_and_default_gate_passes(gate) -> None:
         assert item["symbols"], item["path"]
         assert all(symbol["disposition"] in {"retain", "migrate-revalidate", "retire"}
                    for symbol in item["symbols"].values())
-    assert architecture["combined_fingerprint"] == gate.combined_fingerprint(
-        gate.fingerprint_sources(REPO, architecture["fingerprint_symbols"]))
+    # T176: the fingerprint is compared against the **committed tree**, so an
+    # unrelated session editing the working tree cannot turn this gate red.
+    tree_root = gate.materialize_tree(REPO, "HEAD")
+    assert tree_root is not None, "committed tree must be materializable"
+    try:
+        assert architecture["combined_fingerprint"] == gate.combined_fingerprint(
+            gate.fingerprint_sources(
+                REPO, architecture["fingerprint_symbols"], source_root=tree_root))
+    finally:
+        shutil.rmtree(tree_root, ignore_errors=True)
     assert gate.main([]) == 0
+
+
+def test_fingerprint_ignores_concurrent_working_tree_edits(gate, tmp_path: Path) -> None:
+    """T176: 提交树指纹不受工作区并发改动影响。"""
+    relative = "src/panoptes/agent/core.py"
+    source = "def handle_turn(run_plan):\n    return 0\n"
+    target = tmp_path / relative
+    target.parent.mkdir(parents=True)
+    target.write_text(source, encoding="utf-8")
+    symbols = {relative: ["handle_turn"]}
+    baseline = {
+        "schema_version": "session-architecture-baseline@1",
+        "source_scope": [relative],
+        "use_default_discovery": False,
+        "discovery_roots": [],
+        "discovery_files": [],
+        "fingerprint_symbols": symbols,
+        "symbol_fingerprints": {relative: gate.fingerprint_source(source, ["handle_turn"])},
+        "combined_fingerprint": gate.combined_fingerprint(
+            {relative: gate.fingerprint_source(source, ["handle_turn"])}),
+        "legacy_findings": [],
+    }
+    worktree = gate.fingerprint_sources(tmp_path, symbols)
+    # 被审符号的函数体变化 → 工作树指纹变化
+    target.write_text(source.replace("return 0", "return 1"), encoding="utf-8")
+    changed = gate.fingerprint_sources(tmp_path, symbols)
+    assert changed != worktree
+    # 但提交树（此处用只读副本模拟 HEAD）不受影响
+    committed = tmp_path / "committed"
+    (committed / relative).parent.mkdir(parents=True, exist_ok=True)
+    (committed / relative).write_text(source, encoding="utf-8")
+    assert gate.fingerprint_sources(tmp_path, symbols, source_root=committed) == worktree
 
 
 def test_new_shape_branch_is_caught(gate) -> None:

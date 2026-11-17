@@ -213,7 +213,8 @@ src/panoptes/
 scripts/
 ├── eval_investigation.py         # B0/baseline/GT/replay/pass^k，不进入产品路径
 ├── check_investigation_eval_manifest.py # v2 跨文件配额/隔离/双标与 dense 逐调用事实校验
-├── check_session_architecture.py # 唯一循环、注册表、路由/账本零增长指纹
+├── check_session_architecture.py # 唯一循环、注册表、路由/账本零增长指纹（指纹对提交树计算）
+├── check_session_status.py       # tasks.md 状态行生成与漂移检查（完成状态的唯一权威，T176）
 └── check_claims.py               # 质量/记忆收益声明必须有真实证据
 
 tests/

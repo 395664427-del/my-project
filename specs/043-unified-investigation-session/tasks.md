@@ -9,7 +9,7 @@ description: "Tasks for 043 unified investigation session"
 
 **Prerequisites**: [spec.md](./spec.md)、[plan.md](./plan.md)、[research.md](./research.md)、[migration-map.md](./migration-map.md)、[data-model.md](./data-model.md)、[contracts/](./contracts/)、[quickstart.md](./quickstart.md)
 
-**Status**: 共 **176** 项任务，当前 **139 项完成、37 项未完成**（逐项以本文 `[X]` 为准；**本行计数必须由脚本生成，不得手写**，见 T176）。T005 因缺当前工作树同指纹 REAL_RUN 保持 BLOCKED 且未勾选；T005 关闭前仅允许 offline-only 实现与机制测试，禁止 canary/cutover。B0 v1 24/24 与 v2 32/32 已实际运行通过，80 例独立 GT 与 54 例双标仍未采集。032/033 的旧 `[X]` 只表示资产可复用，不由本清单继承；凡审计发现生产语义未达标的资产均为 `migrate-revalidate`。
+**Status**: 共 **179** 项任务，当前 **140 项完成、39 项未完成**（逐项以本文 `[X]` 为准；**本行计数必须由脚本生成，不得手写**，见 T176）。T005 因缺当前工作树同指纹 REAL_RUN 保持 BLOCKED 且未勾选；T005 关闭前仅允许 offline-only 实现与机制测试，禁止 canary/cutover。B0 v1 24/24 与 v2 32/32 已实际运行通过，80 例独立 GT 与 54 例双标仍未采集。032/033 的旧 `[X]` 只表示资产可复用，不由本清单继承；凡审计发现生产语义未达标的资产均为 `migrate-revalidate`。
 
 > **2026-11-17 `/speckit-analyze` 追加 T170–T176（生产接线与可完成性）**：审计确认 043 的 91 FR / 27 SC
 > **名义覆盖率 100%，但"任务勾选"与"需求被满足"之间存在系统性断层**——已写好的库普遍没有生产调用者，
@@ -289,14 +289,27 @@ description: "Tasks for 043 unified investigation session"
 - [ ] T173 [P] [US1] 退役旧的四个放水评测器并加"零调用不得写 measured"硬门 于 `src/panoptes/eval/deep_reasoning.py`、`scripts/eval_evidence_loop.py`、`scripts/eval_investigation_qa.py`、`src/panoptes/eval/bench.py`、`scripts/run_ablation.py`（FR-007, FR-012，SC-001, SC-003）。**验收**：上述文件默认返回 `status="retired"` 或接入 043 新链（`deep_reasoning.py` 当前调用已退休的 `ReasoningController`，每题 `model_calls=0` 却仍写 `status="measured"`）；**任何评测器在 `model_calls == 0` 时不得输出 `measured`/`passed`**，必须输出 `blocked(no_model_call)`；失败、超时、非法输出、路由错误必须留在总分母；`run_ablation.py` 的 `no_memory` 臂不得硬编码 0 分，必须为 `blocked(not_run)`；`eval_evidence_loop.py` 不得自动绑定同源历史任务作为 gold 来源；新增逐条反例测试。
 - [ ] T174 [P] [US4] 复用扣减必须按证据等级过滤，`indexed` 不得抵消语义缺口 于 `src/panoptes/catalog/incremental.py`、`src/panoptes/agent/session/build.py`、`src/panoptes/agent/loop/evidence_units.py`（FR-053, FR-054, FR-060，SC-010）。**验收**：复用扣减只接受满足当前 Claim 类型证据政策的分区（至少要求 `inspected` 且 `semantic_status == "succeeded"`）；当前 `catalog/incremental.py` 的 `_SUCCESS_PARTITIONS` 含 `indexed` 且扣减只查"分区∈成功集 + 指纹匹配 + 时间相交"，必须收紧；活端点 `POST /api/investigation-sessions/{id}/long-video/query` 的复用结果必须携带所用分区与证据等级；新增反例：仅有 `indexed` 覆盖时仍必须产生语义观察缺口。
 - [ ] T175 [US7] 增加"生产接线门禁"：公开能力在生产路径无调用者即判红 于 `scripts/check_session_architecture.py`、`src/panoptes/agent/session/`、`src/panoptes/evidence/`（FR-017, FR-024, FR-078，SC-004）。**验收**：脚本遍历 `agent/session/` 与 `agent/evidence/` 的公开能力，逐个断言在 `platform/agent_api.py` 或 `agent/core.py` 的生产路径存在调用者，缺失即非零退出并列出缺口清单；输出机器可读 JSON 供 CI 消费；本门禁至少覆盖 `update_question_graph`、`update_hypotheses`、`EntityRegistry`、`adjudicate_candidate`、`MultiSourceCoordinator`、`observation_from_frames`、`CoverageCube.assess_negative` 与 `gap_scan.v1` 唯一口径；**该门禁本身必须先有"会失败"的基线用例**（当前 18 项能力生产调用者≈0）。
-- [ ] T176 [P] 状态单一来源、分支隔离与指纹门对提交树生效 于 `scripts/check_session_architecture.py`、`specs/043-unified-investigation-session/tasks.md`、`specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/validation.md`、`specs/043-unified-investigation-session/plan.md`（FR-012, FR-024，SC-021）。**验收**：完成状态只以 `tasks.md` 勾选为准，`spec.md` 与 `validation.md` 的状态行改为引用 `tasks.md`，不得再内嵌独立计数（当前同一特性存在 139/169、133/36 两个官方数字）；架构指纹对**提交树**（`git archive` 或独立 worktree）计算，使并发工作区改动不再使门禁变红；每个开发会话使用独立分支或 worktree；任务清单不得要求 `git add -A`；新增脚本 `scripts/check_session_status.py` 生成 tasks 状态行并被 CI 调用。
+- [X] T176 [P] 状态单一来源、分支隔离与指纹门对提交树生效 于 `scripts/check_session_architecture.py`、`specs/043-unified-investigation-session/tasks.md`、`specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/validation.md`、`specs/043-unified-investigation-session/plan.md`（FR-012, FR-024，SC-021）。**验收**：完成状态只以 `tasks.md` 勾选为准，`spec.md` 与 `validation.md` 的状态行改为引用 `tasks.md`，不得再内嵌独立计数（当前同一特性存在 139/169、133/36 两个官方数字）；架构指纹对**提交树**（`git archive` 或独立 worktree）计算，使并发工作区改动不再使门禁变红；每个开发会话使用独立分支或 worktree；任务清单不得要求 `git add -A`；新增脚本 `scripts/check_session_status.py` 生成 tasks 状态行并被 CI 调用。
 
 **Checkpoint**: T170–T176 全绿，且 T171 的反例证明"默认路径可以合法 `answered`"之后，才允许进入 T064 cutover。
 **顺序约束**: T176 先于 T162/T165；T170 → T171 → T172/T174 → T175；T173 可并行。
 
 ---
 
-## Phase 11: Polish & Cross-Cutting Concerns
+## Phase 11: 门禁修复与认证前置（2026-11-17 analyze 追加）
+
+**Purpose**: 修复三个**在动手之前就会挡住门禁**的缺陷：认证阈值在声明样本量下统计不可达、
+影子对照路径永久降级、SC-021 没有可执行路径。这三项都不是新功能，是让既有门禁真的能跑。
+
+- [ ] T177 [P] [US1] 修正 SC-009 的认证口径，使其在声明的样本量下统计可达 于 `specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/eval/thresholds-v2.json`、`specs/043-unified-investigation-session/checklists/evaluator-trust.md`（FR-010, FR-012, SC-003, SC-009）。**验收**：在 held-out `test_general_30`（n=30）上，即使 0 例错误确认，单侧 95% 上界也约为 9.5%，**在数学上无法支撑"错误确认率不超过 5%"**；必须二选一并写进 spec 与 thresholds-v2：① 认证总体扩到 ≥60 个独立 `source_group_id`（并同步 v2 数据集组成、冻结 manifest 与成本预估）；② 判据改为"单侧 95% 上界低于 X%"，n=30 只作 provisional 诊断。**不得下调阈值迁就结果**（宪法 VI）。新增反例测试：n=30/0 错必须判"未达 5%"，n=60/0 错必须判"可达"。
+- [ ] T178 [US2] 修复 legacy 影子对照路径，使 FR-019 要求的"影子对照"真实可执行 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/agent/loop/service.py`、`src/panoptes/agent/session/service.py`（FR-019, FR-021, FR-024, SC-004, SC-021）。**验收**：当前 `platform/agent_api.py` 的 `_investigation_reply` 调用 legacy `loop/service.py::run_once` 时既不传 `offline_replay` 也不传 `session_delegate`，而 `run_once` 在两者皆无时必抛 `LegacyLoopCapabilityGap` → `PANOPTES_INVESTIGATION_MODE=shadow` **永久降级**，影子对照从未真正产出对照结果，FR-019 的迁移期对照证据因此不存在。必须修复为：影子模式真实产出旧/新两份结果对照（`applied=false`），失败时如实记录原因而不是直接降级；新增反例测试断言 shadow 模式能返回一条真实对照记录。**T178 是 T064 cutover 与 T162 演练的前置**。
+- [ ] T179 [US6] 为 SC-021 提供可执行的 REAL_RUN parity 执行器 于 `scripts/run_parity_real_run.py`、`scripts/run_unified_parity_attempt.py`、`specs/043-unified-investigation-session/contracts/parity-baseline.json`、`specs/043-unified-investigation-session/validation.md`（FR-019, FR-021, SC-021）。**验收**：两个脚本当前实跑只做门禁校验后返回 `blocked_real_run_result(gate)` 并 `return 4`，是**门禁骨架而不是执行器**；必须实现真实执行——固定素材与配置下跑旧/新两条路径，产出九维硬比较结果与同指纹校验，缺素材或缺成本批准时按 BLOCKED 口径如实记录（**不得写"0 差异"**）；新增反例测试断言"脚本能产出一次真实对照"。
+
+**Checkpoint**: T177–T179 未完成前，T158/T159 的质量报告不得发布，T064/T162 不得开始。
+
+---
+
+## Phase 12: Polish & Cross-Cutting Concerns
 
 **Purpose**: 全量追溯、真实质量门、安全、回归、恢复和发布收口。
 
@@ -331,6 +344,7 @@ description: "Tasks for 043 unified investigation session"
 - **US6 长时多源音频**: 依赖 US2–US5 G2；库层 T120–T134 可分组并行，T137 必须等真实素材与质量门。
 - **US7 扩展**: T138–T147 可在 G2 后并行；T148 必须等 G2 和 Provider 安全门。**T175 是 T148 的直接前置**（接线门禁必须先能判红）。
 - **生产接线与可完成性**: T170–T176 依赖 T009–T024 且不依赖真实素材，可与 US2–US7 并行；**但 T170–T176 未全绿前，T064/T158/T159/T162 一律不得开始**。
+- **门禁修复与认证前置**: T177–T179 依赖 T043/T169 的冻结工具与既有脚本，可立即开始；**T177 是 T158/T159 前置，T178/T179 是 T064/T162 前置**。
 - **Polish**: T152 可提前维护；T158/T159 必须等 US2–US5、T166–T169 与 v2 GT 冻结；T160 等 US6；T164/T165 最后。**T176 先行**，因为 T163"从干净环境执行全部离线 Gate"依赖它。
 
 ### Parallel Workstreams
@@ -366,8 +380,8 @@ Stream H（接线）: T176 → T170 → T171 → (T172 ∥ T174) → T175   ← 
 
 | 范围 | 承接任务 |
 |---|---|
-| FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012 独立评测 | T004, T025–T044, T158–T159, T173 |
-| FR-013, FR-014, FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-023, FR-024 统一会话与执行 | T002–T003, T006–T024, T045–T064, T138/T144, T170/T175/T176 |
+| FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012 独立评测 | T004, T025–T044, T158–T159, T173, T177 |
+| FR-013, FR-014, FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-023, FR-024 统一会话与执行 | T002–T003, T006–T024, T045–T064, T138/T144, T170/T175/T176, T178/T179 |
 | FR-025, FR-026, FR-027, FR-028, FR-029, FR-030, FR-031, FR-032 子目标/假设/停止 | T010–T011, T019, T046–T058, T108, T171 |
 | FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050 证据/覆盖/工具 | T014–T015, T065–T086, T172 |
 | FR-051, FR-052, FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061, FR-062 预处理/复用/记忆 | T087–T103, T117–T119, T174 |
@@ -375,14 +389,14 @@ Stream H（接线）: T176 → T170 → T171 → (T172 ∥ T174) → T175   ← 
 | FR-067, FR-068, FR-069, FR-070, FR-071, FR-072, FR-073, FR-074 多源与音频 | T116–T137 |
 | FR-075, FR-076, FR-077, FR-078, FR-079, FR-080, FR-081, FR-082, FR-083, FR-084 扩展/安全/双语 | T023, T138–T151, T156 |
 | FR-085–FR-086 源帧/边界；FR-087–FR-088 动作结果/分段；FR-089 Provider；FR-090–FR-091 GT/基线 | T036–T044, T166–T169, T069–T090, T104–T115, T140–T143, T158–T159 |
-| SC-001, SC-002, SC-003 评测可信 | T004, T025–T044, T158–T159, T173 |
+| SC-001, SC-002, SC-003 评测可信 | T004, T025–T044, T158–T159, T173, T177 |
 | SC-004, SC-005, SC-006, SC-007 循环/停止/覆盖/工具 | T008, T024, T045–T086, T170/T171/T172/T175 |
-| SC-008, SC-009 真实单视频质量 | T034, T043–T044, T084, T158–T159 |
+| SC-008, SC-009 真实单视频质量 | T034, T043–T044, T084, T158–T159, T177 |
 | SC-010, SC-011, SC-012, SC-013 复用/恢复/长视频 | T087–T103, T116–T119, T160–T161 |
 | SC-014 内容复核 | T104–T115, T159 |
 | SC-015, SC-016 多源/音频 | T120–T137, T160 |
 | SC-017, SC-018, SC-019 交付/扩展/成本 | T016, T055, T059, T111, T138–T145, T158/T161 |
-| SC-020, SC-021, SC-022 安全/回归/认证 | T145–T151, T153–T157, T164–T165 |
+| SC-020, SC-021, SC-022 安全/回归/认证 | T145–T151, T153–T157, T164–T165, T178/T179 |
 | SC-023 源时基/边界；SC-024 动作/结果/置信度；SC-025 Provider；SC-026 多段 GT/指标；SC-027 密帧/公平基线 | T034–T044, T166–T169, T069–T090, T104–T115, T140–T143, T158–T159 |
 
 ## Notes

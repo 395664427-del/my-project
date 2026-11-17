@@ -223,6 +223,7 @@
         "T033",
         "T034",
         "T043",
+        "T177",
         "T158"
       ],
       "test_files": [
@@ -276,6 +277,7 @@
         "T043",
         "T173",
         "T176",
+        "T177",
         "T158",
         "T164"
       ],
@@ -480,6 +482,8 @@
         "T053",
         "T054",
         "T064",
+        "T178",
+        "T179",
         "T162"
       ],
       "test_files": [
@@ -488,7 +492,8 @@
         "tests/unit/session/test_legacy_migration.py",
         "tests/integration/test_session_single_loop.py",
         "tests/integration/test_session_stop_reopen.py",
-        "tests/regression/test_session_cutover.py"
+        "tests/regression/test_session_cutover.py",
+        "tests/contract/test_investigation_session_api.py"
       ],
       "evidence_status": "blocked"
     },
@@ -533,6 +538,8 @@
         "T051",
         "T062",
         "T064",
+        "T178",
+        "T179",
         "T155"
       ],
       "test_files": [
@@ -618,6 +625,7 @@
         "T170",
         "T175",
         "T176",
+        "T178",
         "T162"
       ],
       "test_files": [
@@ -633,7 +641,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/contract/test_investigation_session_api.py"
       ],
       "evidence_status": "blocked"
     },
@@ -2076,6 +2085,7 @@
         "T043",
         "T086",
         "T173",
+        "T177",
         "T158",
         "T159"
       ],
@@ -2112,7 +2122,8 @@
         "T064",
         "T144",
         "T170",
-        "T175"
+        "T175",
+        "T178"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -2128,7 +2139,8 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/unit/session/test_check_session_architecture.py",
+        "tests/contract/test_investigation_session_api.py"
       ],
       "evidence_status": "blocked"
     },
@@ -2239,6 +2251,7 @@
       "kind": "SC",
       "text": "在同一 `test_general_30` 的 fresh 认证运行上，错误确认率不超过 5%，无证据强否定为 0；可解任务的合理拒答不得计入严格成功，10 个 test 对抗任务单列假前提正确拒答与无证据强否定。阈值为首版 provisional 产品门，冻结后不得根据结果下调。",
       "tasks": [
+        "T177",
         "T158",
         "T159"
       ],
@@ -2501,6 +2514,8 @@
         "T064",
         "T145",
         "T176",
+        "T178",
+        "T179",
         "T153",
         "T154",
         "T157"
@@ -5361,7 +5376,7 @@
     },
     {
       "task_id": "T176",
-      "checked": false,
+      "checked": true,
       "text": " [P] 状态单一来源、分支隔离与指纹门对提交树生效 于 `scripts/check_session_architecture.py`、`specs/043-unified-investigation-session/tasks.md`、`specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/validation.md`、`specs/043-unified-investigation-session/plan.md`（FR-012, FR-024，SC-021）。**验收**：完成状态只以 `tasks.md` 勾选为准，`spec.md` 与 `validation.md` 的状态行改为引用 `tasks.md`，不得再内嵌独立计数（当前同一特性存在 139/169、133/36 两个官方数字）；架构指纹对**提交树**（`git archive` 或独立 worktree）计算，使并发工作区改动不再使门禁变红；每个开发会话使用独立分支或 worktree；任务清单不得要求 `git add -A`；新增脚本 `scripts/check_session_status.py` 生成 tasks 状态行并被 CI 调用。",
       "requirements": [
         "FR-012",
@@ -5377,6 +5392,54 @@
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_capability_registry.py",
         "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T177",
+      "checked": false,
+      "text": " [P] [US1] 修正 SC-009 的认证口径，使其在声明的样本量下统计可达 于 `specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/eval/thresholds-v2.json`、`specs/043-unified-investigation-session/checklists/evaluator-trust.md`（FR-010, FR-012, SC-003, SC-009）。**验收**：在 held-out `test_general_30`（n=30）上，即使 0 例错误确认，单侧 95% 上界也约为 9.5%，**在数学上无法支撑\"错误确认率不超过 5%\"**；必须二选一并写进 spec 与 thresholds-v2：① 认证总体扩到 ≥60 个独立 `source_group_id`（并同步 v2 数据集组成、冻结 manifest 与成本预估）；② 判据改为\"单侧 95% 上界低于 X%\"，n=30 只作 provisional 诊断。**不得下调阈值迁就结果**（宪法 VI）。新增反例测试：n=30/0 错必须判\"未达 5%\"，n=60/0 错必须判\"可达\"。",
+      "requirements": [
+        "FR-010",
+        "FR-012",
+        "SC-003",
+        "SC-009"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T178",
+      "checked": false,
+      "text": " [US2] 修复 legacy 影子对照路径，使 FR-019 要求的\"影子对照\"真实可执行 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/agent/loop/service.py`、`src/panoptes/agent/session/service.py`（FR-019, FR-021, FR-024, SC-004, SC-021）。**验收**：当前 `platform/agent_api.py` 的 `_investigation_reply` 调用 legacy `loop/service.py::run_once` 时既不传 `offline_replay` 也不传 `session_delegate`，而 `run_once` 在两者皆无时必抛 `LegacyLoopCapabilityGap` → `PANOPTES_INVESTIGATION_MODE=shadow` **永久降级**，影子对照从未真正产出对照结果，FR-019 的迁移期对照证据因此不存在。必须修复为：影子模式真实产出旧/新两份结果对照（`applied=false`），失败时如实记录原因而不是直接降级；新增反例测试断言 shadow 模式能返回一条真实对照记录。**T178 是 T064 cutover 与 T162 演练的前置**。",
+      "requirements": [
+        "FR-019",
+        "FR-021",
+        "FR-024",
+        "SC-004",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T179",
+      "checked": false,
+      "text": " [US6] 为 SC-021 提供可执行的 REAL_RUN parity 执行器 于 `scripts/run_parity_real_run.py`、`scripts/run_unified_parity_attempt.py`、`specs/043-unified-investigation-session/contracts/parity-baseline.json`、`specs/043-unified-investigation-session/validation.md`（FR-019, FR-021, SC-021）。**验收**：两个脚本当前实跑只做门禁校验后返回 `blocked_real_run_result(gate)` 并 `return 4`，是**门禁骨架而不是执行器**；必须实现真实执行——固定素材与配置下跑旧/新两条路径，产出九维硬比较结果与同指纹校验，缺素材或缺成本批准时按 BLOCKED 口径如实记录（**不得写\"0 差异\"**）；新增反例测试断言\"脚本能产出一次真实对照\"。",
+      "requirements": [
+        "FR-019",
+        "FR-021",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_foundation.py",
+        "tests/contract/test_investigation_session_api.py"
       ],
       "evidence_status": "mechanism_tested"
     }

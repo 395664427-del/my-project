@@ -24,9 +24,14 @@ import argparse
 import ast
 import copy
 import hashlib
+import io
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -456,16 +461,66 @@ def fingerprint_source(source: str, symbols: Iterable[str] | None = None) -> dic
     return result
 
 
-def fingerprint_sources(repo_root: Path, symbols_by_path: dict[str, list[str]]) -> dict[str, dict[str, str]]:
+def fingerprint_sources(repo_root: Path, symbols_by_path: dict[str, list[str]],
+                       *, source_root: Path | None = None) -> dict[str, dict[str, str]]:
+    """Fingerprint the reviewed symbols.
+
+    ``source_root`` selects where the files are read from.  T176 requires the
+    architecture fingerprint to be computed against the **committed tree**, so
+    that an unrelated session editing the working tree cannot turn this gate
+    red.  The forbidden-pattern scan below still runs on the working tree,
+    because in-progress code must not be able to introduce a banned pattern.
+    """
+    base = source_root or repo_root
     result: dict[str, dict[str, str]] = {}
     for relative, symbols in sorted(symbols_by_path.items()):
-        path = repo_root / relative
+        path = base / relative
         if not path.is_file():
             result[relative] = {name: hashlib.sha256(b"<missing-file>").hexdigest()
                                 for name in symbols}
             continue
         result[relative] = fingerprint_source(path.read_text(encoding="utf-8"), symbols)
     return result
+
+
+def materialize_tree(repo_root: Path, ref: str) -> Path | None:
+    """Materialize a committed tree into a temporary directory.
+
+    Returns ``None`` when git is unavailable, the ref does not exist, or the
+    archive cannot be extracted safely.  Callers fall back to the working tree
+    and record that fallback in the report; the gate never silently pretends
+    the committed tree was inspected.
+    """
+    if not ref or ref.upper() == "WORKTREE":
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "archive", "--format=tar", ref],
+            capture_output=True, check=False)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    target = Path(tempfile.mkdtemp(prefix="session-tree-"))
+    try:
+        with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as archive:
+            for member in archive.getmembers():
+                name = member.name.replace("\\", "/")
+                if name.startswith("/") or ".." in Path(name).parts:
+                    continue
+                if not member.isfile():
+                    continue
+                destination = target / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                source = archive.extractfile(member)
+                if source is None:
+                    continue
+                with destination.open("wb") as handle:
+                    shutil.copyfileobj(source, handle)
+    except (OSError, tarfile.TarError):
+        shutil.rmtree(target, ignore_errors=True)
+        return None
+    return target
 
 
 def combined_fingerprint(fingerprints: dict[str, dict[str, str]]) -> str:
@@ -527,9 +582,12 @@ def evaluate(findings: list[Finding], fingerprints: dict[str, dict[str, str]],
 
 
 def evaluate_repository(repo_root: Path, baseline: dict[str, Any], *,
-                        session_only: bool = False) -> dict[str, Any]:
+                        session_only: bool = False,
+                        fingerprint_root: Path | None = None) -> dict[str, Any]:
     findings, scanned = scan_repository(repo_root, baseline)
-    fingerprints = fingerprint_sources(repo_root, baseline.get("fingerprint_symbols") or {})
+    fingerprints = fingerprint_sources(
+        repo_root, baseline.get("fingerprint_symbols") or {},
+        source_root=fingerprint_root)
     report = evaluate(findings, fingerprints, baseline, session_only=session_only)
     domain_findings = domain_boundary_findings(repo_root, scanned)
     report["scanned_files"] = len(scanned)
@@ -587,6 +645,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="explicit architecture baseline; never rewritten")
     parser.add_argument("--legacy-baseline", type=Path, default=None,
                         help="explicit legacy inventory; never rewritten")
+    parser.add_argument("--tree", default="HEAD",
+                        help="git ref whose committed tree the fingerprint is computed "
+                             "against (T176: concurrent working-tree edits must not "
+                             "turn this gate red). Use WORKTREE to opt out.")
     args = parser.parse_args(argv)
     repo_root = args.repo_root.resolve()
     architecture_path = args.architecture_baseline or (
@@ -599,8 +661,22 @@ def main(argv: list[str] | None = None) -> int:
         architecture = _load(architecture_path)
         legacy = _load(legacy_path)
         validate_baselines(legacy, architecture)
-        report = evaluate_repository(repo_root, architecture,
-                                     session_only=bool(args.session_only))
+        tree_root = materialize_tree(repo_root, args.tree)
+        try:
+            report = evaluate_repository(
+                repo_root, architecture,
+                session_only=bool(args.session_only),
+                fingerprint_root=tree_root)
+        finally:
+            if tree_root is not None:
+                shutil.rmtree(tree_root, ignore_errors=True)
+        report["fingerprint_tree"] = (
+            args.tree.upper() if tree_root is not None else "WORKTREE_FALLBACK")
+        report["fingerprint_tree_note"] = (
+            "fingerprint computed from the committed tree; forbidden-pattern scan "
+            "still runs on the working tree"
+            if tree_root is not None else
+            "committed tree unavailable; fingerprint fell back to the working tree")
     except (OSError, ValueError) as exc:
         print(f"session-architecture: configuration error: {exc}", file=sys.stderr)
         return 2
