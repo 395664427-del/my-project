@@ -35,19 +35,79 @@ def build_judge(resolved, *, lang: str = "zh", timeout_s: float = 60.0, max_toke
 
     def judge(context: dict) -> str:
         prompt = verifier.render_prompt(context, lang=lang)
-        result = client.call_text(
-            [{"role": "user", "content": prompt}], model=model,
-            max_tokens=int(max_tokens), timeout=float(timeout_s), temperature=0.0,
-        )
+        frames, texts = _readable_content(context.get("reads") or ())
+        if frames:
+            # T172：内容复核必须真的看到像素。纯文本复核不是内容复核。
+            result = client.call_vision(
+                frames, prompt, model=model, max_tokens=int(max_tokens),
+                timeout=float(timeout_s), temperature=0.0)
+        elif texts:
+            result = client.call_text(
+                [{"role": "user", "content": prompt + "\n\n【已读取的证据内容】\n" + "\n".join(texts)}],
+                model=model, max_tokens=int(max_tokens), timeout=float(timeout_s), temperature=0.0)
+        else:
+            # 没有可读内容就不能声称复核过：让上层把该层记为 not_performed，
+            # 而不是把"没看像素"记成 performed。
+            raise RuntimeError("reviewer_content_not_readable")
         judge.usage.append(result)
+        judge.image_counts.append(len(frames))
         if not getattr(result, "ok", False):
             raise RuntimeError("reviewer_call_failed")
         return str(getattr(result, "text", "") or "")
 
     judge.usage = []
+    judge.image_counts = []
     judge.model = model
     judge.prompt_version = verifier.PROMPT_VERSION
     return judge
+
+
+#: 一次内容复核最多带多少帧（宪法性能基线：标准档 ≤45 帧，叙事档 ≤90 帧）。
+MAX_REVIEW_FRAMES = 24
+
+
+def _readable_content(reads) -> tuple[list[str], list[str]]:
+    """Split the review reads into (frames, texts).
+
+    A content review that cannot point at a single readable byte has not
+    reviewed anything; the caller turns that into an explicit unreviewed
+    result instead of a silent pass.
+    """
+    frames: list[str] = []
+    texts: list[str] = []
+    for read in reads or ():
+        content = getattr(read, "content", None)
+        if content is None and isinstance(read, dict):
+            content = read.get("content")
+        if content is None:
+            continue
+        if isinstance(content, str):
+            (frames if _looks_like_frame(content) else texts).append(content)
+            continue
+        if isinstance(content, dict):
+            for key in ("frames", "frames_b64", "images"):
+                value = content.get(key)
+                if isinstance(value, (list, tuple)):
+                    frames.extend(str(item) for item in value if isinstance(item, str))
+                    break
+            for key in ("text", "texts", "content", "value"):
+                value = content.get(key)
+                if isinstance(value, str) and value.strip():
+                    texts.append(value)
+                    break
+            continue
+        if isinstance(content, (list, tuple)):
+            for item in content:
+                if not isinstance(item, str):
+                    continue
+                (frames if _looks_like_frame(item) else texts).append(item)
+    return frames[:MAX_REVIEW_FRAMES], texts
+
+
+def _looks_like_frame(value: str) -> bool:
+    """Base64 JPEG payloads are long; short strings are text, not pixels."""
+    stripped = value.strip()
+    return len(stripped) > 256
 
 
 def cost_entries(judge) -> list[dict]:
@@ -55,8 +115,10 @@ def cost_entries(judge) -> list[dict]:
     from . import cost as cost_mod
 
     entries = []
-    for usage in getattr(judge, "usage", None) or []:
+    counts = list(getattr(judge, "image_counts", None) or [])
+    for index, usage in enumerate(getattr(judge, "usage", None) or []):
         latency = getattr(usage, "latency_s", None)
+        image_count = counts[index] if index < len(counts) else 0
         entries.append(cost_mod.new_entry(
             role="verifier",
             status="ok" if getattr(usage, "ok", False) else "error",
@@ -64,7 +126,7 @@ def cost_entries(judge) -> list[dict]:
             prompt_version=str(getattr(judge, "prompt_version", "") or ""),
             input_tokens=getattr(usage, "input_tokens", None),
             output_tokens=getattr(usage, "output_tokens", None),
-            image_count=0,
+            image_count=int(image_count or 0),
             wall_ms=(float(latency) * 1000.0) if latency is not None else None,
             error_type=None if getattr(usage, "ok", False) else "reviewer_error",
         ))

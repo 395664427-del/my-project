@@ -1003,13 +1003,7 @@
         "tests/property/test_coverage_cube.py",
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_verification.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1465,13 +1459,7 @@
         "tests/contract/test_investigation_session_api.py",
         "tests/falsification/test_content_verifier.py",
         "tests/contract/test_verification_api.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_coverage_truth.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1486,19 +1474,15 @@
         "T110",
         "T112",
         "T115",
-        "T172"
+        "T172",
+        "T180"
       ],
       "test_files": [
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
         "tests/falsification/test_content_verifier.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_coverage_truth.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py",
+        "tests/unit/session/test_verifier_judge_multimodal.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1518,13 +1502,7 @@
         "tests/contract/test_investigation_session_api.py",
         "tests/unit/session/test_verification.py",
         "tests/falsification/test_content_verifier.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_coverage_truth.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1538,20 +1516,16 @@
         "T110",
         "T114",
         "T115",
-        "T172"
+        "T172",
+        "T180"
       ],
       "test_files": [
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
         "tests/falsification/test_content_verifier.py",
         "tests/regression/test_verifier_independence.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_coverage_truth.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py",
+        "tests/unit/session/test_verifier_judge_multimodal.py"
       ],
       "evidence_status": "blocked"
     },
@@ -2186,13 +2160,7 @@
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
         "tests/property/test_coverage_cube.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_verification.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -2361,6 +2329,7 @@
         "T114",
         "T115",
         "T172",
+        "T180",
         "T159"
       ],
       "test_files": [
@@ -2368,13 +2337,8 @@
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
         "tests/regression/test_verifier_independence.py",
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_coverage_truth.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py",
+        "tests/integration/test_session_typed_coverage_gap.py",
+        "tests/unit/session/test_verifier_judge_multimodal.py",
         "tests/integration/test_session_foundation.py"
       ],
       "evidence_status": "blocked"
@@ -5286,7 +5250,7 @@
     {
       "task_id": "T172",
       "checked": false,
-      "text": " [P] [US3] 将四层复核与 typed 否定门接入生产路径 于 `src/panoptes/agent/session/review_adjudication.py`、`src/panoptes/agent/loop/verifier_judge.py`、`src/panoptes/agent/session/stop.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/evidence/coverage.py`（FR-040, FR-063, FR-064, FR-065, FR-066，SC-006, SC-014）。**验收**：T172 是默认路径达到 `answered` 的**最后一个前置**——`EvidenceGraph.add_claim` 要求引用已被内容复核支持（`citation.content_support==\"supported\"`），且复核层的 `execution_status==\"performed\"` 且内容层真的读过像素；`review_adjudication.adjudicate_candidate` 在生产路径必须存在调用者（当前为 0），正文与高风险 Claim 至少执行 formal + content 两层，verification 记录的 `execution_status` 不再一律 `not_performed`；`verifier_judge.build_judge` 的 judge 必须是多模态内容调用（当前为 `client.call_text` 且 `image_count=0`，与本任务文字\"实际多模态内容调用\"不符），同一模型同上下文的二次回答不得计为独立证据；live session 的 `coverage_cube` 必须以 `CoverageObservation` 承载，使 `CoverageCube.assess_negative` 能读到 `records`/`source_observations`（当前 live cube 是普通 dict 投影，还原后 `records=0` 导致强否定恒 deny）；新增反例：12 帧/101s 必须 deny、202 帧@0.5fps 必须 allow。",
+      "text": " [P] [US3] 把**四层复核**与**类型化否定门**真正接进生产路径 （剩余范围；裁判本身的多模态化已由 T180 落地）于 `src/panoptes/agent/session/review_adjudication.py`、`src/panoptes/agent/session/verify.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/stop.py`、`src/panoptes/agent/session/invocation.py`、`src/panoptes/agent/tools/`、`src/panoptes/evidence/coverage.py`（FR-040, FR-063, FR-064, FR-065, FR-066，SC-006, SC-014）。**验收**：① `review_adjudication.adjudicate_candidate` 在生产路径存在调用者，正文与高风险 Claim 至少执行 formal + content 两层，verification 记录的 `execution_status` 不再一律 `not_performed`；② **会话路径必须产出类型化覆盖**——当前 `session_coverage_delta` 在 `agent_runtime.py` 只有 pop、没有生产者，实测活路径的 `coverage_cube` 里 `records=0`、`source_observations=0`，还原后的权威立方体没有任何 CoverageObservation，强否定门在活路径上是**盲的**（不是投影有损，是从未产生）；需要建立工具→会话的类型化覆盖契约（帧点、最大空洞、ROI、模态、方法、问题、有效性、调查/调用/轮次身份），使 `CoverageCube.from_snapshot` 能还原出真实记录；③ 同一模型同上下文不得计为独立证据。**缺口钉子**：`tests/integration/test_session_typed_coverage_gap.py` 两条 strict xfail 在接通后会 XPASS 并让测试失败，提醒摘掉标记。",
       "requirements": [
         "FR-040",
         "FR-063",
@@ -5297,14 +5261,7 @@
         "SC-014"
       ],
       "test_files": [
-        "tests/integration/test_session_single_loop.py",
-        "tests/integration/test_session_object_questions.py",
-        "tests/unit/session/test_verification.py",
-        "tests/unit/session/test_coverage_truth.py",
-        "tests/falsification/test_investigation_b0.py",
-        "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_capability_registry.py",
-        "tests/unit/session/test_check_session_architecture.py"
+        "tests/integration/test_session_typed_coverage_gap.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -5440,6 +5397,20 @@
       "test_files": [
         "tests/integration/test_session_foundation.py",
         "tests/contract/test_investigation_session_api.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T180",
+      "checked": true,
+      "text": " [US3] 内容复核的裁判必须**真的看到像素**：从复核上下文的实际读取中取出帧，有帧走多模态调用、只有文本走文本调用、读不到任何内容则显式失败（不得记成已复核），成本条目记录真实帧数 于 `src/panoptes/agent/loop/verifier_judge.py`（FR-064, FR-066，SC-014）。**验收**：`tests/unit/session/test_verifier_judge_multimodal.py` ——有像素时必须走多模态调用（且不得退化成纯文本）、纯文本证据走文本调用、读不到内容时抛 `reviewer_content_not_readable`、成本条目 `image_count` 为真实帧数。",
+      "requirements": [
+        "FR-064",
+        "FR-066",
+        "SC-014"
+      ],
+      "test_files": [
+        "tests/unit/session/test_verifier_judge_multimodal.py"
       ],
       "evidence_status": "mechanism_tested"
     }

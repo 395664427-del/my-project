@@ -593,6 +593,7 @@ Kimi 那句"**你们当前最缺的不是'不能错误回答'的门，而是在�
 |---|---|---|---|---|
 | **S1** | T176 | `3e82b04` | `scripts/check_session_status.py`（状态行由 checkbox 派生，`--check` 判漂移、`--write` 自愈并保留尾部手写上下文）；架构指纹改对**提交树**计算（并发写不再把门禁打红）；追溯门复用同一正则；plan/registry 同步；认领 T177/T178/T179 | ✅ |
 | **S2** | T170 | `3c0e07c` | 唯一生产组合根 `build_session_turn_runner`；模型解析/端点/工具/预算抽成共享 `_prepare`（两条执行面不再各说各话）；`SessionTurnResult.harness` 保住答案投影；`_default_runner` 删除单视频 legacy ReAct → 显式 `capability_gap`；多视频 for-each 保留为显式旁路 | ✅ |
+| **S4** | T180（T172 的一半） | 本次 | 内容复核裁判真的看像素；有帧走多模态、无内容显式失败、成本记真实帧数 | ✅ |
 | **S3** | T171 | `458edd1` | `_session_graph` 改为**复用**开放的 required 节点（首轮不再两个 required）；新增 `agent/session/graph_builder.py` 产出**真实** typed EvidenceGraph（Observation→Citation→Claim→四层复核记录）；041 观测信封补 `tool_invocation_id` 使 typed Observation 可还原 | ✅（部分，见下） |
 
 ### 11.1 实施中确认的关键依赖（本报告新增结论）
@@ -614,7 +615,37 @@ T171 单独完成时，默认路径的**诚实终态**是 `unknown`/`partial` �
 （`body_claim_missing` / `verification_not_performed`），**而不是**虚假的完整回答。
 这比原来"笼统 unknown + 没有图"前进了一大步（现在能说清缺什么），但**不等于**已能结案。
 
-### 11.2 当前默认路径的真实状态（与实现前对照）
+### 11.3 T172 实施中发现的两条硬事实（2026-11-17 追加）
+
+实施 T172 时拿到运行时证据，补两条此前只有"代码看起来不对"级别的事实：
+
+**① 会话路径的类型化覆盖**根本没有生产者**——不是投影有损。**
+`agent_runtime.py:376` 只 `clean.pop("session_coverage_delta", ())`，全仓**没有任何工具产出它**。
+实测一次真实会话轮次后的工作集立方体：
+
+```
+cube keys: [as_of, coverage_cube_id, failed_history, investigation_id,
+            negative_assessments, observation_ids, partitions, revision]
+partitions: {failed:0, indexed:0, inspected:0, measured:0, sampled:2, unknown:0}
+records: 0        source_observations: 0
+CoverageCube.from_snapshot(cube).records == 0
+```
+
+⇒ `StopPolicy` 的**权威立方体**在任何会话轮次后都是空的，
+`CoverageCube.assess_negative` 读不到任何 `CoverageObservation`，
+**强否定门在活路径上是盲的**（不是"可能被绕过"，是"永远看不到数据"）。
+这比昨日审计写的"live cube 是普通 dict 投影导致恒 deny"更严重一档：
+**需要先建立"工具 → 会话"���类型化覆盖契约**（帧点/空洞/ROI/模态/方法/问题/有效性 +
+调查·调用·轮次身份），才能谈否定门接线。
+
+**② 内容复核的裁判此前是纯文本，却把内容层记成 `performed`。**
+`verifier_judge.build_judge` 原来只调 `client.call_text(...)`、成本条目 `image_count=0`，
+而 `stop.py` 的内容层只检查"有没有 verification 记录"，不检查"有没有真的读过像素"。
+已由 **T180** 修复：裁判从复核上下文的实际读取取帧，有帧走 `call_vision`、
+只有文本走 `call_text`、**读不到任何内容则显式失败**（`reviewer_content_not_readable`），
+成本条目记录真实帧数。
+
+### 11.4 当前默认路径的真实状态（与实现前对照）
 
 | 维度 | 实现前（2026-11-16 审计） | 现在（2026-11-17） |
 |---|---|---|
@@ -628,9 +659,10 @@ T171 单独完成时，默认路径的**诚实终态**是 `unknown`/`partial` �
 | 架构指纹 | 工作树（并发写就红） | **提交树** |
 | 默认路径能否 `answered` | 结构上不可能 | **仍不可能**——但缺口已收敛到"内容复核未执行"一项 |
 
-### 11.3 下一步（顺序不可换）
+### 11.5 下一步（顺序不可换）
 
-1. **T172**（四层复核接线 + typed 否定门接线）→ 这是 `answered` 的最后一个前置。
+1. **T172 剩余范围**（`adjudicate_candidate` 进会话轮次 + **工具→会话的类型化覆盖契约**）
+   → 这是 `answered` 的最后一个前置；其中"类型化覆盖契约"是新增的、此前未被识别的前置。
 2. **T174**（复用按证据等级过滤，`indexed` 不得抵消语义缺口）。
 3. **T175**（接线门禁 CI：公开能力无生产调用者即判红）。
 4. **T173 / T177 / T178 / T179**（评测器退役、SC-009 阈值、shadow 路径、REAL_RUN 执行器）。
