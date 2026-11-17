@@ -228,9 +228,14 @@ def build_turn_evidence_graph(
             observations.append(observation)
     for observation in observations:
         graph.add_observation(observation)
-    if not observations:
-        # 没有证据就没有 Claim：空图必须让停止门看见"证据为空"，而不是造一个
-        # 看起来完整、实则无引用的结论。
+    supporting = [
+        item for item in observations
+        if item.validity.state == "valid" and item.semantic_status != "failed"
+    ]
+    if not supporting:
+        # 没有有效/非失败证据就没有 Claim：空图让停止门看见"证据不足"，
+        # 而中间某次 tool_unavailable/vision_failed 的审计 Observation 保留在 graph.observations，
+        # 不污染后续已成功观测的引用。
         graph.status = "active"
         return graph
 
@@ -242,7 +247,7 @@ def build_turn_evidence_graph(
         claim_types = tuple(
             getattr(getattr(question, "required_evidence", None), "claim_types", ()) or ())
         claim_type = str(claim_types[0] if claim_types else "scene_attribute")
-        evidence_ids = [item.observation_id for item in observations]
+        evidence_ids = [item.observation_id for item in supporting]
         claim_id = f"clm_{investigation_id.removeprefix('inv_')}_{index}"
         citation_ids = [f"cit_{investigation_id.removeprefix('inv_')}_{index}"]
         verification_id = f"ver_{investigation_id.removeprefix('inv_')}_{index}"
@@ -277,9 +282,9 @@ def build_turn_evidence_graph(
             status="suspected",
             lifecycle_state="active",
             scope=Scope(
-                source_ids=sorted({item.source_id for item in observations}),
-                windows=[item.window for item in observations],
-                rois=[item.roi for item in observations],
+                source_ids=sorted({item.source_id for item in supporting}),
+                windows=[item.window for item in supporting],
+                rois=[item.roi for item in supporting],
             ),
             question_ids=[question_id],
             evidence_ids=evidence_ids,
@@ -296,7 +301,7 @@ def build_turn_evidence_graph(
             citation_id=citation_ids[0],
             claim_id=claim_id,
             evidence_refs=[EvidenceRef(kind="observation", id=item.observation_id)
-                           for item in observations],
+                           for item in supporting],
             locators=[CitationLocator(
                 source_id=item.source_id,
                 window=item.window,
@@ -313,7 +318,7 @@ def build_turn_evidence_graph(
                     )
                 ),
                 access_state="not_checked",
-            ) for item in observations],
+            ) for item in supporting],
             content_support="not_checked",
             verification_ids=[verification_id],
         )

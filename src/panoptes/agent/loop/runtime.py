@@ -357,6 +357,66 @@ def _indices(values: Sequence[int] | None, size: int) -> list[int] | None:
     return result
 
 
+def synthesized_source_frames(
+    *,
+    source_id: str,
+    observation_id: str,
+    timebase_id: str,
+    timebase_version: str,
+    timestamps: Sequence[float],
+    frame_artifact_refs: Sequence[Any],
+    reason: Any = None,
+    as_dicts: bool = False,
+) -> list[Any]:
+    """Build monotonic collision-free legacy_unverified SourceFrameLocators."""
+    from ...media.source_frames import (
+        ArtifactRef as MediaArtifactRef,
+        LocalizedText,
+        SourceFrameReason,
+        legacy_unverified_frame,
+    )
+
+    fallback_reason = reason or SourceFrameReason(
+        code="legacy_unverified",
+        text=LocalizedText(
+            zh="旧工具只有估计时刻，没有可验证的源帧 PTS",
+            en="Legacy tool timestamp without verifiable source-frame PTS",
+        ),
+    )
+    obs_slot = int(hashlib.sha256(str(observation_id).encode("utf-8")).hexdigest()[:4], 16)
+    next_presentation = 0
+    locators: list[Any] = []
+    for index, at in enumerate(timestamps):
+        artifact = frame_artifact_refs[index] if index < len(frame_artifact_refs) else None
+        if artifact is None:
+            locators.append(None)
+            continue
+        artifact_payload = (
+            artifact.model_dump(mode="json")
+            if hasattr(artifact, "model_dump") else dict(artifact)
+        )
+        legacy_presentation = max(
+            next_presentation,
+            max(0, round(float(at) * 1000)) * 100_000_000 + obs_slot * 1000 + index,
+        )
+        next_presentation = legacy_presentation + 1
+        locators.append(legacy_unverified_frame(
+            source_id=source_id,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+            presentation_index=legacy_presentation,
+            normalized_t_s=float(at),
+            frame_artifact_ref=MediaArtifactRef(**artifact_payload),
+            reason=fallback_reason,
+        ))
+    if as_dicts:
+        return [
+            loc.model_dump(mode="json") if hasattr(loc, "model_dump") else loc
+            for loc in locators
+        ]
+    return locators
+
+
 def observation_from_frames(
     *,
     investigation_id: str,
@@ -406,10 +466,8 @@ def observation_from_frames(
         ObservedInstant,
     )
     from ...media.source_frames import (
-        ArtifactRef as MediaArtifactRef,
         LocalizedText,
         SourceFrameReason,
-        legacy_unverified_frame,
     )
 
     times = [float(value) for value in timestamps]
@@ -453,26 +511,26 @@ def observation_from_frames(
     )
     points: list[ObservedInstant] = []
     retained_indices = list(range(size)) if semantic_status != "succeeded" else list(success_indices or [])
+    synthesized = (
+        synthesized_source_frames(
+            source_id=source_id,
+            observation_id=observation_id,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+            timestamps=times,
+            frame_artifact_refs=frame_artifact_refs,
+            reason=reason,
+        )
+        if source_frames is None and frame_artifact_refs is not None else None
+    )
     for index in retained_indices:
         at = times[index]
         if not window.t_start <= at < window.t_end:
             raise ValueError("actual frame timestamp outside coverage window")
-        locator = source_frames[index] if source_frames is not None else None
-        artifact = frame_artifact_refs[index] if frame_artifact_refs is not None else None
-        if source_frames is None and artifact is not None:
-            artifact_payload = (
-                artifact.model_dump(mode="json")
-                if hasattr(artifact, "model_dump") else dict(artifact)
-            )
-            locator = legacy_unverified_frame(
-                source_id=source_id,
-                timebase_id=timebase_id,
-                timebase_version=timebase_version,
-                presentation_index=index,
-                normalized_t_s=at,
-                frame_artifact_ref=MediaArtifactRef(**artifact_payload),
-                reason=reason,
-            )
+        locator = (
+            source_frames[index] if source_frames is not None
+            else (synthesized[index] if synthesized is not None else None)
+        )
         frame_no = None
         if locator is not None and locator.clock_source != "synthesized_unverified":
             frame_no = locator.presentation_index

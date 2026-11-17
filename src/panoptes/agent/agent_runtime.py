@@ -117,6 +117,10 @@ class _Scope:
     #: T172：当轮工具产出的非持久化原始内容载荷（像素帧/测量结果/检测等），
     #: 仅在内存供 Turn-scoped 复核读者经权限校验后读取，不写死到持久模型上下文。
     review_payloads: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Typed coverage deltas produced inside perception helpers for 041 trace emission.
+    pending_coverage_deltas: list[dict[str, Any]] = field(default_factory=list)
+    #: Decoded frame count from local CV perception/measurement helpers for exact cost accounting.
+    pending_decoded_frames: int | None = None
 
 
 def _record_review_payload(
@@ -346,6 +350,47 @@ def _take_cost_entries(scope: _Scope) -> list[dict]:
     return entries
 
 
+_NON_MEDIA_ZERO_TOKEN_TOOLS = frozenset({
+    "update_question_graph",
+    "update_hypotheses",
+    "get_current_time",
+    "calculate",
+    "get_conversation_context",
+    "list_my_capabilities",
+    "list_my_videos",
+    "list_my_tasks",
+    "list_scenario_packs",
+    "get_task_status",
+    "get_task_events",
+    "get_task_report",
+})
+
+
+_ZERO_FRAMES_ERROR_CODES = frozenset({
+    "detector_unavailable",
+    "tool_unavailable",
+    "roi_required",
+    "no_frames",
+    "no_pairs",
+    "video_missing",
+    "media_missing",
+})
+
+
+def _take_coverage_deltas(scope: _Scope) -> list[dict[str, Any]]:
+    deltas = list(getattr(scope, "pending_coverage_deltas", ()) or ())
+    if hasattr(scope, "pending_coverage_deltas"):
+        scope.pending_coverage_deltas.clear()
+    return deltas
+
+
+def _take_decoded_frames(scope: _Scope) -> int | None:
+    count = getattr(scope, "pending_decoded_frames", None)
+    if hasattr(scope, "pending_decoded_frames"):
+        scope.pending_decoded_frames = None
+    return count
+
+
 def _session_outcome(
     scope: _Scope,
     name: str,
@@ -364,6 +409,7 @@ def _session_outcome(
     if not isinstance(payload, dict):
         payload = {"error": "invalid_tool_result", "detail": str(payload)[:120]}
     entries = _take_cost_entries(scope)
+    pending_decoded = _take_decoded_frames(scope)
     supplied = payload.get("cost_entries")
     if isinstance(supplied, list):
         entries.extend(dict(item) for item in supplied if isinstance(item, dict))
@@ -379,24 +425,46 @@ def _session_outcome(
     if not unique:
         spec = TOOL_CATALOG.get(name)
         model_tool = str(getattr(spec, "cost", "") or "") == "model"
+        pre_model_rejection = (
+            model_tool and str(payload.get("error") or "") in _ZERO_FRAMES_ERROR_CODES
+        )
+        non_media_local = (not model_tool) and name in _NON_MEDIA_ZERO_TOKEN_TOOLS
+        reported_frames = (
+            pending_decoded if (not model_tool and pending_decoded is not None)
+            else (None if model_tool else _reported_count(payload.get("frames")))
+        )
+        if reported_frames is None and (
+            pre_model_rejection or (
+                not model_tool and (
+                    non_media_local or str(payload.get("error") or "") in _ZERO_FRAMES_ERROR_CODES
+                )
+            )
+        ):
+            reported_frames = 0
+        known_zero_model = (not model_tool) or pre_model_rejection
+        known_zero_storage = non_media_local or reported_frames is not None
         unique.append(cost_entry(
-            kind="tool",
+            kind="local_compute" if (not model_tool and reported_frames) else "tool",
             capability_id=name,
-            # A model-capable tool with no instrumented result is unknown, never
-            # a convenient zero.  Validation before a provider call is also kept
-            # conservative so future call sites cannot silently escape metering.
-            model_calls=None if model_tool else 0,
-            input_tokens=None if model_tool else 0,
-            output_tokens=None if model_tool else 0,
+            # A model-capable or uninstrumented media tool is kept unknown, never
+            # a convenient zero. Only explicit pre-call argument/tool rejections
+            # (with no provider attempt), measured frame counts, and non-media
+            # zero-token graph/metadata tools record explicit zeros.
+            model_calls=0 if known_zero_model else None,
+            input_tokens=0 if known_zero_model else None,
+            output_tokens=0 if known_zero_model else None,
             cpu_s=max(0.0, time.process_time() - cpu_started),
             wall_s=max(0.0, time.monotonic() - wall_started),
-            decoded_frames=None,
-            storage_bytes=None,
+            decoded_frames=reported_frames,
+            storage_bytes=0 if known_zero_storage else None,
         ))
     clean = dict(payload)
     clean.pop("cost_entries", None)
     raw_observations = clean.pop("session_observations", ())
-    coverage_delta = clean.pop("session_coverage_delta", ())
+    coverage_delta = list(clean.pop("session_coverage_delta", ()) or ())
+    pending_deltas = _take_coverage_deltas(scope)
+    if not coverage_delta and pending_deltas:
+        coverage_delta = pending_deltas
     working_set_block = clean.get("working_set")
     if isinstance(working_set_block, dict):
         # The tools publish their coverage under `working_set`; the 041 delta
@@ -404,7 +472,7 @@ def _session_outcome(
         # reach the invocation wrapper, and removed so it never enters model context.
         lifted_delta = working_set_block.pop("session_coverage_delta", ()) or ()
         if not coverage_delta:
-            coverage_delta = lifted_delta
+            coverage_delta = list(lifted_delta)
         lifted_obs = working_set_block.pop("session_observations", ()) or ()
         if not raw_observations:
             raw_observations = lifted_obs
@@ -999,6 +1067,7 @@ def _perception_session_observations(
         return []
     cube = _coverage_cube(scope)
     timestamps = [float(item[0]) for item in frames]
+    frame_artifacts = _cv_frame_artifacts(frames)
     timebase_id = str(video.get("timebase_id") or "tb_legacy_video")
     timebase_version = str(video.get("timebase_version") or "legacy")
     raw_window = result.get("window")
@@ -1014,18 +1083,27 @@ def _perception_session_observations(
         timebase_id=timebase_id,
         timebase_version=timebase_version,
     )
+    source_id = str(video.get("id") or "unknown")
+    det_obs_id = f"obs_{uuid.uuid4().hex[:20]}"
+    trk_obs_id = f"obs_{uuid.uuid4().hex[:20]}"
     common = {
         "investigation_id": cube.investigation_id,
         "tenant_id": scope.tenant_id,
         "user_id": scope.user_id,
-        "source_id": str(video.get("id") or "unknown"),
+        "source_id": source_id,
         "window": window,
         "timestamps": timestamps,
-        "raw_artifact_refs": _cv_frame_artifacts(frames),
+        "raw_artifact_refs": frame_artifacts,
+        "acquisition": {
+            "decoded_frame_count": len(frames),
+            "model_input_frame_count": 0,
+            "semantic_success_frame_count": 0,
+            "actual_input_manifest_ref": None,
+        },
         "content_hash": str(
             video.get("content_hash")
             or video.get("sha256")
-            or hashlib.sha256(str(video.get("id") or "unknown").encode("utf-8")).hexdigest(),
+            or hashlib.sha256(source_id.encode("utf-8")).hexdigest(),
         ),
         "roi": loop_runtime.full_frame_roi(
             target_tracklet_ids=list(target_tracklet_ids or []),
@@ -1033,8 +1111,17 @@ def _perception_session_observations(
     }
     detection = detection_observation(
         result,
-        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        observation_id=det_obs_id,
         tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+        source_frames=loop_runtime.synthesized_source_frames(
+            source_id=source_id,
+            observation_id=det_obs_id,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+            timestamps=timestamps,
+            frame_artifact_refs=frame_artifacts,
+            as_dicts=True,
+        ),
         method=loop_runtime.method_for_tool(tool, {
             "window": [window.t_start, window.t_end],
             "target": (result.get("target") or {}).get("request"),
@@ -1043,22 +1130,41 @@ def _perception_session_observations(
     )
     tracking = tracking_observation(
         result,
-        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        observation_id=trk_obs_id,
         tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+        source_frames=loop_runtime.synthesized_source_frames(
+            source_id=source_id,
+            observation_id=trk_obs_id,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+            timestamps=timestamps,
+            frame_artifact_refs=frame_artifacts,
+            as_dicts=True,
+        ),
         method=loop_runtime.method_for_tool("track_window", {
             "window": [window.t_start, window.t_end],
             "track_ids": [track.get("track_id") for track in result.get("tracks") or []],
         }),
         **common,
     )
+    det_cov = _note_tool_coverage(
+        scope, video, tool=tool, start_s=window.t_start, end_s=window.t_end,
+        frames=len(frames), observation=detection, partition="indexed",
+        question_text=scope.user_text or tool,
+    )
+    if det_cov.get("session_coverage_delta"):
+        scope.pending_coverage_deltas.extend(list(det_cov["session_coverage_delta"]))
+    scope.pending_decoded_frames = len(frames)
     _record_review_payload(scope, detection.observation_id, {
         "tool": tool,
         "detections": list(result.get("detections") or ()),
         "tracks": list(result.get("tracks") or ()),
+        "text": f"tool={tool} detections={len(result.get('detections') or ())} tracks={len(result.get('tracks') or ())}",
     })
     _record_review_payload(scope, tracking.observation_id, {
         "tool": "track_window",
         "tracks": list(result.get("tracks") or ()),
+        "text": f"tool=track_window tracks={len(result.get('tracks') or ())}",
     })
     return [detection, tracking]
 
@@ -1078,25 +1184,28 @@ def _measurement_session_evidence(
 
     cube = _coverage_cube(scope)
     timestamps = [float(item[0]) for item in frames]
+    frame_artifacts = _cv_frame_artifacts(frames)
     timebase_id = str(video.get("timebase_id") or "tb_legacy_video")
     timebase_version = str(video.get("timebase_version") or "legacy")
     question = scope.user_text or "measure_gap_window"
+    source_id = str(video.get("id") or "unknown")
+    obs_id = f"obs_{uuid.uuid4().hex[:20]}"
     evidence = adapt_measurement_result(
         result,
         measurement_id=str(result.get("measurement_id") or f"mea_{uuid.uuid4().hex[:20]}"),
         question_id=loop_runtime.question_id_for(question),
         targets=targets,
         quantity="gap",
-        observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+        observation_id=obs_id,
         investigation_id=cube.investigation_id,
         tenant_id=scope.tenant_id,
         user_id=scope.user_id,
         tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
-        source_id=str(video.get("id") or "unknown"),
+        source_id=source_id,
         content_hash=str(
             video.get("content_hash")
             or video.get("sha256")
-            or hashlib.sha256(str(video.get("id") or "unknown").encode("utf-8")).hexdigest(),
+            or hashlib.sha256(source_id.encode("utf-8")).hexdigest(),
         ),
         window=Window(
             t_start=max(0.0, min(timestamps)),
@@ -1105,6 +1214,15 @@ def _measurement_session_evidence(
             timebase_version=timebase_version,
         ),
         timestamps=timestamps,
+        source_frames=loop_runtime.synthesized_source_frames(
+            source_id=source_id,
+            observation_id=obs_id,
+            timebase_id=timebase_id,
+            timebase_version=timebase_version,
+            timestamps=timestamps,
+            frame_artifact_refs=frame_artifacts,
+            as_dicts=True,
+        ),
         method=loop_runtime.method_for_tool("measure_gap_window", {
             "track_pair": [target.get("tracklet_id") for target in targets],
             "method": "bbox_gap_pixel_heuristic",
@@ -1112,12 +1230,14 @@ def _measurement_session_evidence(
         roi=loop_runtime.full_frame_roi(
             target_tracklet_ids=[str(target.get("tracklet_id")) for target in targets],
         ),
-        raw_artifact_refs=_cv_frame_artifacts(frames),
+        raw_artifact_refs=frame_artifacts,
     )
     _record_review_payload(scope, evidence.observation.observation_id, {
         "tool": "measure_gap_window",
         "measurement": evidence.measurement.model_dump(mode="json"),
+        "text": f"tool=measure_gap_window validity={evidence.measurement.validity}",
     })
+    scope.pending_decoded_frames = len(frames)
     return evidence
 
 

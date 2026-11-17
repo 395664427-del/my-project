@@ -12,6 +12,7 @@ call a model gateway, persist a revision or choose an investigation path.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -1200,10 +1201,17 @@ def _judge_verdict(value: Any) -> Verdict | None:
 
 def _parse_judge_response(raw: Any) -> dict[str, Any] | None:
     if isinstance(raw, str):
+        text = raw.strip()
         try:
-            raw = json.loads(raw)
+            raw = json.loads(text)
         except ValueError:
-            return None
+            match = re.search(r"\{.*\}", text, re.S)
+            if not match:
+                return None
+            try:
+                raw = json.loads(match.group(0))
+            except ValueError:
+                return None
     if not isinstance(raw, Mapping):
         return None
     source = raw.get("aspects")

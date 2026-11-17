@@ -915,3 +915,14 @@ def test_unresolved_alternative_must_be_preserved_in_claim_reasoning() -> None:
     assert result.body_eligible is False
     assert "alternative_explanation_missing" in _codes(result)
     assert result.record["reasoning"]["verdict"] == "undecidable"
+
+
+def test_parse_judge_response_accepts_fenced_json_and_rejects_prose() -> None:
+    from panoptes.agent.session.verify import _parse_judge_response
+
+    fenced = '```json\n{"aspects":{"occurrence":{"content":"supported","reasoning":"supported"}},"reason":{"zh":"ok","en":"ok"}}\n```'
+    parsed = _parse_judge_response(fenced)
+    assert parsed is not None
+    assert parsed["aspects"]["occurrence"] == {"content": "supported", "reasoning": "supported"}
+    assert _parse_judge_response("plain narrative without json") is None
+    assert _parse_judge_response("{not valid json}") is None

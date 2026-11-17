@@ -222,6 +222,14 @@ def test_runtime_detect_then_measure_uses_the_same_pair_and_typed_session_eviden
     assert detected["unique_track_count"] == 2
     assert detected["candidate_entity_count"] == 2
     assert detected["entity_count"] is None
+    det_outcome, det_code = agent_runtime._session_outcome(
+        scope, "detect_window", detected, cpu_started=0.0, wall_started=0.0,
+    )
+    assert det_code == ""
+    assert det_outcome.coverage_delta, "detect_window must emit typed coverage_delta"
+    assert det_outcome.observations[0]["typed_payload"]["timestamps"][0]["source_frame"] is not None
+    assert det_outcome.cost_entries[0]["usage"]["unknown_dimensions"] == []
+    assert det_outcome.cost_entries[0]["usage"]["decoded_frames"] == detected["frames"]
     pair = [track["track_id"] for track in detected["tracks"]]
 
     wrong = json.loads(asyncio.run(tools["measure_gap_window"].invoke({

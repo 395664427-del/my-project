@@ -595,3 +595,225 @@ def test_agent_runtime_inspect_tool_pipes_pixels_through_scope_review_payloads(
     assert ("model-fast" in [c[1] for c in vision_calls]) and ("model-strong" in [c[1] for c in vision_calls])
     reviewer_call = [c for c in vision_calls if c[1] == "model-strong"][-1]
     assert reviewer_call[0] == [frame_b64], "内容复核必须收到 inspect_video_window 解出的同一帧像素"
+
+
+def test_multi_window_legacy_observations_do_not_collide_in_citation_review(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multiple legacy_unverified windows must preserve unique presentation_index values so formal review succeeds."""
+    import test_session_single_loop as fixtures
+    from panoptes.agent import eyes_tools
+
+    settings, db, videos = fixtures._platform(tmp_path, monkeypatch)
+    video = videos[0]
+    media_file = pathlib.Path(settings.var_dir) / str(video["rel_path"])
+    media_file.parent.mkdir(parents=True, exist_ok=True)
+    media_file.write_bytes(b"dummy_mp4_header")
+
+    frame_w1, _ = _sample_pixel_frame_b64()
+    frame_w2_bytes = base64.b64encode(b"\x89PNG\r\n\x1a\nwindow2_pixels").decode("ascii")
+    vision_calls: list[tuple[list[str], str]] = []
+
+    class _FakeResp:
+        def __init__(self, text: str) -> None:
+            self.ok = True
+            self.text = text
+            self.input_tokens = 12
+            self.output_tokens = 8
+            self.attempts = 1
+            self.latency_s = 0.01
+
+    def _fake_vision(self, frames, prompt, **kwargs):
+        vision_calls.append((list(frames), str(kwargs.get("model") or "")))
+        if str(kwargs.get("model") or "") == "model-strong":
+            return _FakeResp('```json\n{"aspects":{"occurrence":{"content":"supported","reasoning":"supported"}},"reason":{"zh":"一致","en":"Aligned"}}\n```')
+        return _FakeResp("observed vehicles")
+
+    monkeypatch.setattr("panoptes.llm.client.LLMClient.call_vision", _fake_vision, raising=False)
+
+    def _fake_inspect(*args, tool="scan", start_s=0.0, end_s=6.0, **kwargs):
+        if float(start_s or 0.0) < 5.0:
+            stamps = [0.0, 2.0]
+            frames = [frame_w1, frame_w1]
+        else:
+            stamps = [6.0, 8.0]
+            frames = [frame_w2_bytes, frame_w2_bytes]
+        return (
+            {"timestamps": stamps},
+            SimpleNamespace(tool=str(tool), timestamps=stamps, frames_b64=frames, source_frames=None, meta={}),
+        )
+
+    monkeypatch.setattr(eyes_tools, "inspect_window", _fake_inspect)
+    resolved = SimpleNamespace(
+        configured=True, vision=True, fast_model="model-fast", strong_model="model-strong",
+        base_url="http://127.0.0.1:9/v1", api_key="test-key", source="test",
+    )
+    scope = agent_runtime._Scope(  # noqa: SLF001
+        db=db, settings=settings, tenant_id=video["tenant_id"], user_id=video["user_id"],
+        lang="zh", context={"video_id": video["id"], "video_ids": [video["id"]]},
+        conversation_id="conv_multi_legacy", user_text="前10秒有什么车辆？",
+    )
+    descriptors = agent_runtime.session_tool_descriptors(
+        scope, "run_multi_legacy", resolved=resolved, model="model-fast",
+        tool_names=("inspect_video_window", "update_question_graph"),
+    )
+    holder: dict[str, Any] = {}
+
+    def _run_multi(turn_context):
+        from panoptes.agent.session.stop import StopPolicy
+
+        scope.coverage_investigation_id = turn_context.working_set.investigation_id
+        scope.coverage_question_id = turn_context.working_set.question_graph.questions[-1].question_id
+        scope.session_context = turn_context
+
+        class _FakeHarness(HarnessRuntime):
+            def __init__(self) -> None:
+                super().__init__(SimpleNamespace(agent_runtime="openjiuwen", agent_concurrency=1, agent_verify_ssl=False))
+
+            def run(self, request: HarnessRequest) -> HarnessResult:
+                obs_ids: list[str] = []
+                for idx, (t0, t1) in enumerate(((0.0, 6.0), (6.0, 10.0))):
+                    env = fixtures._envelope("inspect_video_window", "video_qa", idx, scope.coverage_question_id)
+                    env["arguments"] = {"tool": "dense_frames", "start_s": t0, "end_s": t1, "question": "有什么车辆？"}
+                    parsed = json.loads(request.tools["inspect_video_window"]._func(**env))
+                    assert not parsed.get("error"), parsed
+                    for ob in parsed.get("session_observations") or []:
+                        oid = (ob.get("evidence") or {}).get("id")
+                        if oid:
+                            obs_ids.append(oid)
+                close_env = fixtures._envelope("update_question_graph", "video_qa", 2, scope.coverage_question_id)
+                close_env["arguments"] = {
+                    "action": "transition",
+                    "question_id": scope.coverage_question_id,
+                    "status": "satisfied",
+                    "reason_zh": "已查看 0-10 秒多窗口画面。",
+                    "reason_en": "Inspected 0-10s multi-window frames.",
+                    "evidence_ids": obs_ids,
+                }
+                closed = json.loads(request.tools["update_question_graph"]._func(**close_env))
+                assert not closed.get("error"), closed
+                return HarnessResult(
+                    ok=True, text="0到10秒画面均可见车辆。", engine_path="openjiuwen.ReActAgent",
+                    usage={"input_tokens": 20, "output_tokens": 10},
+                )
+
+        adapter = SessionRuntimeAdapter(
+            _FakeHarness(),
+            invocations=turn_context.invocations,
+            working_set=turn_context.working_set,
+            stop_policy=StopPolicy(),
+            working_set_writer=turn_context.working_set_writer,
+            resolved=resolved,
+            review_payloads=scope.review_payloads,
+        )
+        scope.session_context = adapter.session_context
+        res = adapter.run(query="前10秒有什么车辆？", system_prompt="Inspect.", model="model-fast", resolved=resolved)
+        holder["res"] = res
+        return res
+
+    out = core.handle_turn(
+        db, settings, None,
+        tenant_id=video["tenant_id"], user_id=video["user_id"],
+        conversation_id="conv_multi_legacy", text="前10秒有什么车辆？", lang="zh",
+        video_ids=[video["id"]], run_id="run_multi_legacy",
+        session_turn_runner=_run_multi, session_tools=descriptors,
+    )
+    reviewer_calls = [c for c in vision_calls if c[1] == "model-strong"]
+    assert reviewer_calls, "多窗口 legacy 观察不得因 presentation_index 碰撞而阻断多模态内容复核"
+    assert len(reviewer_calls[0][0]) == 4
+    ver = holder["res"].evidence_graph.verifications[-1]
+    assert ver["formal"]["verdict"] == "supported"
+    assert ver["content"]["verdict"] == "supported"
+    assert ver["independent"]["verdict"] == "supported"
+    session_out = out.get("session") or {}
+    assert out.get("status") == "answered", (
+        f"degradations={out.get('degradations')} session_stop={session_out.get('stop_decision')}"
+    )
+    assert session_out.get("stop_status") == "answered"
+
+
+def test_failed_intermediate_observation_does_not_poison_valid_claim_citations() -> None:
+    """Failed observations remain in EvidenceGraph.observations without blocking valid citations."""
+    from datetime import UTC, datetime
+    from panoptes.agent.loop import runtime as loop_runtime
+    from panoptes.agent.session.contracts import QuestionGraph
+    from panoptes.agent.session.graph_builder import build_turn_evidence_graph, review_turn_evidence_graph
+    from panoptes.agent.session.invocation import observation_envelope
+    from panoptes.agent.session.verify import ProducerIdentity, ReviewerIdentity
+
+    now = datetime.now(UTC)
+    frame_b64, frame_art = _sample_pixel_frame_b64()
+    valid_obs = loop_runtime.observation_from_frames(
+        investigation_id="inv_mix", tenant_id="t1", user_id="u1",
+        observation_id="obs_valid_1", tool_invocation_id="call_valid_1",
+        source_id="v_demo", timebase_id="tb_legacy_video", timebase_version="legacy",
+        window=Window(t_start=0.0, t_end=2.0, timebase_id="tb_legacy_video", timebase_version="legacy"),
+        roi=loop_runtime.full_frame_roi(), modality="visual",
+        method=loop_runtime.method_for_tool("scan", {"start_s": 0.0, "end_s": 2.0}),
+        timestamps=[0.5], decoded_frame_count=1, model_input_frame_count=1, semantic_success_frame_count=1,
+        frame_artifact_refs=[frame_art], observation_type="visual",
+        semantic_status="succeeded", validity="valid",
+        payload_fields={"tool": "scan", "observation": "vehicle present"},
+        content_hash="sha256:" + "b" * 64,
+    )
+    failed_obs = loop_runtime.observation_from_frames(
+        investigation_id="inv_mix", tenant_id="t1", user_id="u1",
+        observation_id="obs_failed_1", tool_invocation_id="call_failed_1",
+        source_id="v_demo", timebase_id="tb_legacy_video", timebase_version="legacy",
+        window=Window(t_start=2.0, t_end=4.0, timebase_id="tb_legacy_video", timebase_version="legacy"),
+        roi=loop_runtime.full_frame_roi(), modality="visual",
+        method=loop_runtime.method_for_tool("dense_frames", {"start_s": 2.0, "end_s": 4.0}),
+        timestamps=[2.5], decoded_frame_count=1, model_input_frame_count=1, semantic_success_frame_count=0,
+        frame_artifact_refs=[frame_art], observation_type="visual",
+        semantic_status="failed", validity="unknown", validity_reason_code="vision_failed",
+        payload_fields={"tool": "dense_frames", "error": "vision_failed"},
+        content_hash="sha256:" + "b" * 64,
+    )
+    qg = QuestionGraph.model_validate({
+        "question_graph_id": "qg_mix", "investigation_id": "inv_mix", "revision": 1, "as_of": now,
+        "root_question_ids": ["q_1"], "status": "open",
+        "questions": [{
+            "question_id": "q_1", "parent_id": None, "requirement": "required", "status": "satisfied",
+            "text": {"zh": "画面里有什么", "en": "What is in the video"},
+            "acceptance_criteria": [{
+                "criterion_id": "crit_1", "kind": "evidence",
+                "description": {"zh": "需证据", "en": "Need evidence"},
+                "evidence_policy_ref": "policy/session-core@1",
+            }],
+            "required_evidence": {
+                "claim_types": ["scene_attribute"],
+                "observation_kinds": ["visual"],
+                "measurement_requirement": "not_applicable",
+                "measurement_not_applicable_reason": {
+                    "code": "measurement_not_needed",
+                    "text": {"zh": "无需测量", "en": "No measurement required"},
+                    "evidence_ids": [],
+                },
+                "min_independent_sources": 1,
+            },
+        }],
+    })
+    cube = CoverageCube(coverage_cube_id="cc_mix", investigation_id="inv_mix")
+    cube.commit(valid_obs, coverage_id="cov_mix_ok", question_id="q_1", partition="sampled")
+    cube.commit(failed_obs, coverage_id="cov_mix_fail", question_id="q_1", partition="failed", semantic_failure_code="vision_failed")
+    graph = build_turn_evidence_graph(
+        investigation_id="inv_mix", tenant_id="t1", user_id="u1", policy_version="1",
+        question_graph=qg,
+        envelopes=[observation_envelope(valid_obs), observation_envelope(failed_obs)],
+        answer_text="Visible car.", model="model-fast",
+    )
+    assert len(graph.observations) == 2
+    assert graph.claims[0].evidence_ids == ["obs_valid_1"]
+    judge_calls: list[Any] = []
+    reviewed, _ = review_turn_evidence_graph(
+        graph, tenant_id="t1", user_id="u1",
+        producer=ProducerIdentity(provider_id="p", model_id="model-fast", prompt_id="a@1", context_hash="sha256:" + "a" * 64, method_id="react"),
+        reviewer=ReviewerIdentity(kind="model", reviewer_id="verifier:model-strong", provider_id="p", model_id="model-strong", prompt_id="v@1", context_hash="sha256:" + "c" * 64, method_id="mm", basis="different_model"),
+        judge=lambda req: (judge_calls.append(req), {"aspects": {"occurrence": {"content": "supported", "reasoning": "supported"}}, "reason": {"zh": "ok", "en": "ok"}})[1],
+        coverage_cube=cube,
+        raw_payloads={"obs_valid_1": {"frames": [frame_b64], "observation": "vehicle present"}},
+    )
+    assert len(judge_calls) == 1
+    assert reviewed.verifications[-1]["formal"]["verdict"] == "supported"
+    assert reviewed.verifications[-1]["content"]["verdict"] == "supported"
+    assert reviewed.claims[-1].body_eligible is True
