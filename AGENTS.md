@@ -494,7 +494,12 @@ python web/tools/smoke.py
   （`omni_v1` 不是 re-ID 空间，余弦中位 0.887–0.919 高于阈值 0.86）；**无 GT，不得宣称准确率**；
   2 小时片成本为单例实测非分布；`v_xcw` 在平台库中是合成 videos 行（`rel_path` 指仓库外），媒体端不可用；
   场景表 `place`/`action` 来自模型推断，`place_inferred=1`；ASR/对白仍缺。
-- 042 外部锚点：规格/计划/41 任务，**未跑**；不得把 MCQ 成绩当产品准确率。
+- 042 外部锚点：**两个锚点源**——TempCompass（CC BY-NC 4.0，parquet+随包视频，冲突对/单帧基线，
+  **代码未落地**）与 **MINERVA**（**CC BY 4.0**，JSON+YouTube ID+yt-dlp，**数据侧已落地**：
+  1269 题题表 / 66 题·22 视频选集 / 30 个 mp4 / SOURCE.json；**判分与报告未做**）。
+  tasks **53 项，已勾选 11**。**未跑过任何一次完整评测**（validation.md 不存在）；
+  不得把锚点成绩说成产品准确率——固定口径为「外部锚点上的选择题准确率」；
+  MINERVA **不进 043 的 SC-008/009 认证分母**。
 - 043 统一调查会话：**离线机制已基本收口，真实质量与生产 cutover 未完成**。
   `agent/session/` 已是唯一生命周期/工具调用/证据/预算/停止恢复 facade；`core.handle_turn` 对视频
   统一进入同一个 `InvestigationSession`，聊天与后台作业共享按 tenant+user+conversation 稳定的
