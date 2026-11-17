@@ -754,7 +754,7 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615",
+      "_make_tools": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
@@ -930,7 +930,7 @@
       "mount_agent_api": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
     }
   },
-  "combined_fingerprint": "cae1e482c539e1284e4406226359cacfed3b20de9af656a2e56b971fc30023d7",
+  "combined_fingerprint": "e79dfc96d7555e2eab6167a08791c0327e6b0400159f888eaf388808203f7712",
   "session_only": {
     "max_findings_per_rule": 0,
     "allowed_findings": [],
@@ -1342,6 +1342,22 @@
           "after": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615"
         }
       }
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T184/T185: (1) 接进唯一主循环链的子问题图/假设集两个状态工具——模型提议、会话拥有身份并在自己的 revision 通道落地，工具只注册在会话工具带；(2) 修 ROI 取值路径——dict ROI 此前被 tuple(roi) 解包成键名元组，放大永久 tool_unavailable；越界不再静默夹紧，改为可判定原因码。两处都**不新增执行引擎、不新增运行存储、不新增第二条写入路径**，会话仍是唯一生命周期所有者。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615",
+          "after": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6"
+        }
+      },
+      "evidence": [
+        "tests/unit/session/test_session_object_tools.py: 14 passed（派生样板、造证拒绝、双语门、状态机拒绝、竞争解释、合并通道）",
+        "tests/unit/test_eyes_tools.py: 40 passed（归一化/像素/percent/非法形状/越界/布局冲突 + 经 _make_tools 注册的 dict ROI 端到端）",
+        "tests/unit/session/test_detect_tool.py + tests/unit/session/test_zoom_roi.py: 全绿",
+        "check_session_architecture.py --check: 本次复核后回到 OK"
+      ]
     }
   ]
 }
