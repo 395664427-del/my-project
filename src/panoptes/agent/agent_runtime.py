@@ -108,6 +108,26 @@ class _Scope:
     visual_track_results: dict[str, dict] = field(default_factory=dict)
 
 
+@dataclass
+class _Prepared:
+    """One prepared ReAct turn: model, tool catalogue, prompt and budget.
+
+    T170: ``scope`` is ``None`` exactly when the turn cannot run at all; the
+    ``failure`` pair then carries the honest reason code and detail.  Both the
+    plain ReAct path and the InvestigationSession path consume this same object
+    so the two can never disagree about model, endpoint, tools or budget.
+    """
+
+    scope: Any = None
+    resolved: Any = None
+    model: str = ""
+    tools: dict = field(default_factory=dict)
+    system_prompt: str = ""
+    budget: Any = None
+    run_id: str = ""
+    failure: tuple[str, str] = ("", "")
+
+
 
 def cost_entry(
     *,
@@ -425,6 +445,76 @@ def session_tool_descriptors(
             permission="write" if spec.write else "read",
         ))
     return descriptors
+
+
+class SessionRuntimeUnavailable(RuntimeError):
+    """T170: the Session composition root cannot be assembled; fail closed."""
+
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(reason)
+        self.reason = str(reason or "session_runtime_unavailable")
+        self.detail = str(detail or "")
+
+
+def build_session_turn_runner(
+    runtime: "PanoptesAgentRuntime", db: Database, settings: PlatformSettings,
+    box: SecretBox, *, tenant_id: str, user_id: str, profile_id: str, lang: str,
+    text: str, history: list[dict] | None = None, context: dict | None = None,
+    conversation_id: str = "", timeout_s: float | None = None,
+    tool_execution_policy: dict | None = None,
+    stop_policy: Any = None, evidence_graph_loader: Any = None,
+) -> tuple[Callable[[Any], Any], tuple[Any, ...]]:
+    """T170: the single production composition root for a video investigation.
+
+    Returns ``(session_turn_runner, session_tools)``.
+
+    * ``session_tools`` are the very same ReAct tool bodies projected into the
+      043 typed catalogue — the model keeps choosing tools itself, but every
+      call now goes through the Session invocation wrapper, the unified budget
+      ledger and the 041 trace writer.
+    * ``session_turn_runner`` builds a :class:`SessionRuntimeAdapter` over the
+      session's own invocation wrapper and working set, so the Session facade
+      stays the single lifecycle owner.
+
+    Raising :class:`SessionRuntimeUnavailable` means the turn cannot run at
+    all (no model, blocked endpoint, SDK-less runtime).  The caller must
+    degrade explicitly; it must never fall back to another executor.
+    """
+    from .session.runtime import SessionRuntimeAdapter
+
+    prepared = runtime._prepare(
+        db, settings, box, tenant_id=tenant_id, user_id=user_id,
+        profile_id=profile_id, lang=lang, text=text, history=history,
+        context=context, conversation_id=conversation_id,
+        timeout_s=timeout_s, tool_execution_policy=tool_execution_policy)
+    if prepared.scope is None:
+        raise SessionRuntimeUnavailable(prepared.failure[0], prepared.failure[1])
+
+    descriptors = tuple(session_tool_descriptors(
+        prepared.scope, prepared.run_id,
+        resolved=prepared.resolved, model=prepared.model))
+
+    def session_turn_runner(turn_context: Any) -> Any:
+        adapter = SessionRuntimeAdapter(
+            runtime,
+            invocations=turn_context.invocations,
+            working_set=turn_context.working_set,
+            stop_policy=stop_policy,
+            working_set_writer=turn_context.working_set_writer,
+            evidence_graph_loader=evidence_graph_loader,
+        )
+        return adapter.run(
+            query=text,
+            system_prompt=prepared.system_prompt,
+            model=prepared.model,
+            resolved=prepared.resolved,
+            budget=prepared.budget,
+            lang=lang,
+            history=history,
+            conversation_id=conversation_id,
+        )
+
+    return session_turn_runner, descriptors
 
 
 def _json(payload: dict) -> str:
@@ -2927,36 +3017,42 @@ class PanoptesAgentRuntime:
         self.harness.shutdown()
 
     # -- execution -----------------------------------------------------
-    def run(self, db: Database, settings: PlatformSettings, box: SecretBox, *,
-            tenant_id: str, user_id: str, profile_id: str, lang: str,
-            text: str, history: list[dict] | None = None,
-            context: dict | None = None, conversation_id: str = "",
-            timeout_s: float | None = None,
-            tool_execution_policy: dict | None = None) -> Reply:
-        """跑一次 ReAct 循环；失败返回带原因的 `Reply`，不启动第二执行器。"""
+    def _prepare(self, db: Database, settings: PlatformSettings, box: SecretBox, *,
+                 tenant_id: str, user_id: str, profile_id: str, lang: str,
+                 text: str, history: list[dict] | None = None,
+                 context: dict | None = None, conversation_id: str = "",
+                 timeout_s: float | None = None,
+                 tool_execution_policy: dict | None = None,
+                 run_id: str | None = None) -> "_Prepared":
+        """Resolve the model, validate the endpoint and build the tool scope.
+
+        T170: the plain ReAct path and the InvestigationSession path must never
+        disagree about which model, endpoint, tool catalogue, prompt or budget
+        they use, so the prologue lives in exactly one place.  A missing model,
+        a blocked endpoint or an SDK-less runtime returns a failed preparation
+        and the caller must fail closed — never fall back to another executor.
+        """
         if self.mode == "off":
-            return Reply(ok=False, reason="disabled", engine="openjiuwen.ReActAgent")
+            return _Prepared(failure=("disabled", ""))
         if not self._ensure_sdk():
-            return Reply(ok=False, reason="sdk_unavailable",
-                         error=self.import_error, engine="openjiuwen.ReActAgent")
+            return _Prepared(failure=("sdk_unavailable", str(self.import_error or "")))
         try:
             resolved = modelconfig.resolve(
                 db, settings, box, user_id=user_id, lang=lang,
                 fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_FAST_MODEL,
                 profile_id=profile_id or "",
             )
-        except Exception as exc:
-            return Reply(ok=False, reason="failed", error=redact(str(exc))[:200],
-                         engine="openjiuwen.ReActAgent")
+        except Exception as exc:  # noqa: BLE001 - 解析失败必须显式失败
+            return _Prepared(failure=("model_resolve_failed", redact(str(exc))[:200]))
         if not resolved.configured or not (resolved.base_url and resolved.api_key):
-            return Reply(ok=False, reason="no_model", engine="openjiuwen.ReActAgent")
+            return _Prepared(failure=("no_model", ""))
         blocked = modelconfig.validate_endpoint(resolved.base_url, settings)
         if blocked:
-            return Reply(ok=False, reason=blocked, engine="openjiuwen.ReActAgent")
+            return _Prepared(failure=(str(blocked), ""))
 
         model = assistant.pick_model(resolved)
         self._last_vision = bool(getattr(resolved, "vision", False) and resolved.api_key)
-        run_id = uuid.uuid4().hex[:10]
+        run_id = run_id or uuid.uuid4().hex[:10]
         scope = _Scope(
             db=db, settings=settings, tenant_id=tenant_id, user_id=user_id,
             lang="en" if lang == "en" else "zh", context=dict(context or {}),
@@ -3015,6 +3111,33 @@ class PanoptesAgentRuntime:
             max_tool_calls=tool_calls,
             timeout_s=run_timeout,
         )
+        return _Prepared(
+            scope=scope, resolved=resolved, model=model, tools=tools,
+            system_prompt=system_prompt, budget=budget, run_id=run_id)
+
+    def run(self, db: Database, settings: PlatformSettings, box: SecretBox, *,
+            tenant_id: str, user_id: str, profile_id: str, lang: str,
+            text: str, history: list[dict] | None = None,
+            context: dict | None = None, conversation_id: str = "",
+            timeout_s: float | None = None,
+            tool_execution_policy: dict | None = None) -> Reply:
+        """跑一次 ReAct 循环；失败返回带原因的 `Reply`，不启动第二执行器。"""
+        prepared = self._prepare(
+            db, settings, box, tenant_id=tenant_id, user_id=user_id,
+            profile_id=profile_id, lang=lang, text=text, history=history,
+            context=context, conversation_id=conversation_id,
+            timeout_s=timeout_s, tool_execution_policy=tool_execution_policy)
+        if prepared.scope is None:
+            return Reply(ok=False, reason=prepared.failure[0],
+                         error=prepared.failure[1], engine="openjiuwen.ReActAgent")
+        scope = prepared.scope
+        resolved = prepared.resolved
+        model = prepared.model
+        tools = prepared.tools
+        system_prompt = prepared.system_prompt
+        budget = prepared.budget
+        run_id = prepared.run_id
+        ctx_pack = str((scope.context or {}).get("pack") or "")
         req = HarnessRequest(
             role="assistant",
             query=text,

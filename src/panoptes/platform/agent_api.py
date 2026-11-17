@@ -1018,6 +1018,46 @@ def mount_agent_api(
         # 不再等 `investigation_mode=shadow` 才接线——默认 auto 也走 ReAct；
         # 内核（investigation）只是这个循环里可选的先试引擎。
         loop_enabled = bool(runtime_on and getattr(settings, "agent_loop_enabled", True))
+
+        # 032/FR-036：追问必须能承接上文（同一会话的纯文本历史）。
+        from ..agent.assistant import conversation_history
+        from ..agent.memory import compact_history
+
+        try:
+            prior = compact_history(conversation_history(
+                db, conversation_id,
+                before_id=str(user_msg.get("id") or "")))
+        except Exception:  # noqa: BLE001 - 历史读取失败不阻塞取证
+            prior = []
+
+        # T170：唯一生产组合根。默认聊天由 SessionRuntimeAdapter 执行——同一批
+        # ReAct 工具，但调用全部经 Session 调用包装器、统一预算账本与 041 轨迹。
+        # 装配失败必须显式降级，不得回退到旧 ReAct 执行面。
+        session_turn_runner = None
+        session_tools: tuple[Any, ...] = ()
+        session_runtime_error = ""
+        if runtime_on and video_ids:
+            try:
+                from ..agent.session.stop import StopPolicy
+
+                session_turn_runner, session_tools = (
+                    agent_runtime_mod.build_session_turn_runner(
+                        runtime, db, settings, box,
+                        tenant_id=p.tenant_id, user_id=p.user_id,
+                        profile_id=str(body.get("model_profile_id") or ""),
+                        lang=lang, text=text, history=prior,
+                        context=dict(context), conversation_id=conversation_id,
+                        stop_policy=StopPolicy(),
+                    ))
+            except agent_runtime_mod.SessionRuntimeUnavailable as exc:
+                session_runtime_error = f"{exc.reason}: {exc.detail}"[:240]
+            except Exception as exc:  # noqa: BLE001 - 装配失败必须显式，不得静默
+                from ..llm.credentials import redact
+
+                session_runtime_error = redact(str(exc))[:240]
+        if session_runtime_error:
+            context["session_runtime_error"] = session_runtime_error
+
         if loop_enabled or kernel_enabled:
             react_context = dict(context)
             react_context["goal"] = text
@@ -1123,15 +1163,8 @@ def mount_agent_api(
                             "reason_code": "shadow_sampled_out",
                         })
 
-                from ..agent.assistant import conversation_history
-                from ..agent.memory import compact_history
-
-                try:
-                    prior = compact_history(conversation_history(
-                        db, conversation_id,
-                        before_id=str(user_msg.get("id") or "")))
-                except Exception:  # noqa: BLE001 - 历史读取失败不阻塞取证
-                    prior = []
+                # 032 / FR-036：追问必须能承接上文。历史已在本轮入口统一取过
+                # （T170 组合根与此处共用同一份，避免两次读库得到不同上下文）。
                 fallback = agent_runtime_mod.answer_with_fallback(
                     runtime, db, settings, box,
                     user_id=p.user_id, tenant_id=p.tenant_id,
@@ -1161,6 +1194,8 @@ def mount_agent_api(
                 profile_id=str(body.get("model_profile_id") or ""),
                 requested_ladder=str(body.get("ladder") or ""),
                 observe_agent=observe_agent,
+                session_turn_runner=session_turn_runner,
+                session_tools=session_tools,
             )
         except Exception as exc:  # noqa: BLE001 - 统一映射为稳定错误码
             _error(api_error, exc, lang)

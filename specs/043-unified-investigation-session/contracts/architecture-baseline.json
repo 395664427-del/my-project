@@ -760,7 +760,7 @@
   ],
   "symbol_fingerprints": {
     "src/panoptes/agent/agent_runtime.py": {
-      "PanoptesAgentRuntime.run": "cb478ece2951dcf3d6e14d76142b7394335723edccf86670c41f75bc6f709ee6",
+      "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_make_tools": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23",
       "_note_tool_coverage": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83",
@@ -769,7 +769,7 @@
       "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
     },
     "src/panoptes/agent/core.py": {
-      "_a2_answer_from_react": "aef52260887cf4f12e6fffad51534438c8adf71b8bad21586afc4c28756668e2",
+      "_a2_answer_from_react": "168cc854a4b19425ef8a5af7570623d412f5e119844a50c4795ba04f6b9c0602",
       "_deep_reasoning": "3202fbcd9c04e1b5cc54a1c1dd1e15d81c6d612c064ca728ec26920386014579",
       "_finish_run": "8a2286faff51e84bf96cb802778a37cb7ae8c11a97822b28147dd8e82cd036c6",
       "_observe_reply_route": "c8b9aa4e3bbca9fe1c6221d6f850be95d926f4d36b73d206df1c28cff63991f3",
@@ -777,7 +777,7 @@
       "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
       "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
       "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
-      "handle_turn": "d65ede7e0f30d956cdd609b69febe9c1a23c31ad2ba9b46c29fc01a5ad139b38"
+      "handle_turn": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9"
     },
     "src/panoptes/agent/harness/budget.py": {
       "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
@@ -935,10 +935,10 @@
       "_investigation_reply": "d207bc6f17c6fcbba5779f55811d4eb2fdf9f71a1bc6a0d4564ab58f904fa43e",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46"
+      "mount_agent_api": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
     }
   },
-  "combined_fingerprint": "4af0e7f1d49d681f23c7fc1aae47176f9798c2ef392f17eefc390b306a405f32",
+  "combined_fingerprint": "f9d1a4e84f038d5a78c962b866ea728007c920caf6dbcf7b33d9bfb1108b54db",
   "session_only": {
     "max_findings_per_rule": 0,
     "allowed_findings": [],
@@ -1308,6 +1308,28 @@
         "tests/contract scoped: passed",
         "security/architecture/i18n checks passed"
       ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T170 唯一生产组合根：① 把模型解析、端点校验、工具作用域、系统提示与预算抽成 共享的 _prepare，PanoptesAgentRuntime.run 与新的 build_session_turn_runner 共用同一次解析，杜绝两条执行面各说各话；② core.handle_turn 的 _default_runner 删除 legacy ReAct 分支，改为显式 capability_gap（多视频 for-each 保留为显式旁路并标注待收编）；③ 降级文案改为按本轮真实原因码驱动，不再写死某种配置。未新增执行引擎、run store、状态 writer 或题型/意图/关键词分支。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "cb478ece2951dcf3d6e14d76142b7394335723edccf86670c41f75bc6f709ee6",
+          "after": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "aef52260887cf4f12e6fffad51534438c8adf71b8bad21586afc4c28756668e2",
+          "after": "168cc854a4b19425ef8a5af7570623d412f5e119844a50c4795ba04f6b9c0602"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "d65ede7e0f30d956cdd609b69febe9c1a23c31ad2ba9b46c29fc01a5ad139b38",
+          "after": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46",
+          "after": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
+        }
+      }
     }
   ]
 }

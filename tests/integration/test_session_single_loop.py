@@ -22,6 +22,7 @@ from panoptes.agent.harness import HarnessRequest, HarnessResult, HarnessRuntime
 from panoptes.agent.session.budget import DIMENSIONS
 from panoptes.agent.session.invocation import ExecutionOutcome, ToolDescriptor
 from panoptes.agent.session.runtime import SessionRuntimeAdapter
+from panoptes.agent.session.service import SessionTurnResult
 from panoptes.platform import repo
 from panoptes.platform.config import PlatformSettings
 from panoptes.platform.db import Database
@@ -679,6 +680,44 @@ def test_non_video_assistant_does_not_create_an_investigation_session(
     assert dict(db.one("SELECT COUNT(*) AS n FROM investigations"))["n"] == 0
 
 
+def _typed_observation_runner(observation: dict[str, Any]):
+    """T170：一个只回写 typed observation 的 session runner。
+
+    生产执行器是 SessionRuntimeAdapter；core 从 runner 返回值的 ``harness``
+    投影用户可见答案，从 ``working_set`` 投影 typed 证据。
+    """
+
+    def run(context):
+        working_set = context.working_set
+        cube = dict(working_set.coverage_cube or {})
+        previous_revision = int(cube.get("revision") or 0)
+        cube.setdefault("source_observations", {})["cov_compat"] = observation
+        cube["revision"] = previous_revision + 1
+        working_set = working_set.next_revision(
+            trace_cursor=working_set.trace_cursor,
+            as_of=working_set.as_of,
+            new_working_set_id=f"wrk_compat_r{working_set.revision + 1}",
+            coverage_cube=cube,
+        )
+        harness = HarnessResult(
+            ok=True,
+            text="兼容 ReAct 回答",
+            reason="",
+            error="",
+            engine_path="openjiuwen.ReActAgent",
+            tool_trace=[{
+                "tool": "inspect_video_window",
+                "ok": True,
+                "summary": "scan 0.0-2.0s 2 frames",
+            }],
+            run_id=context.run_id,
+            usage={"input_tokens": 1, "output_tokens": 1},
+        )
+        return SessionTurnResult(working_set=working_set, harness=harness)
+
+    return run
+
+
 def test_observe_agent_compatibility_writer_preserves_typed_observation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -699,17 +738,6 @@ def test_observe_agent_compatibility_writer_preserves_typed_observation(
         question_id="q_turn_1",
     )
     observation = outcome.observations[0]
-    reply = Reply(
-        ok=True,
-        text="兼容 ReAct 回答",
-        engine="openjiuwen.ReActAgent",
-        tool_trace=[{
-            "tool": "inspect_video_window",
-            "ok": True,
-            "summary": "scan 0.0-2.0s 2 frames",
-        }],
-        working_set={"coverage_cube": {"source_observations": {"cov_compat": observation}}},
-    )
     result = core.handle_turn(
         db,
         settings,
@@ -720,7 +748,10 @@ def test_observe_agent_compatibility_writer_preserves_typed_observation(
         text="观察视频",
         video_ids=[videos[0]["id"]],
         run_id="run_compat_observe_agent",
-        observe_agent=lambda **kwargs: reply,
+        # T170：生产执行器是 SessionRuntimeAdapter；这条断言保护的是"typed 证据
+        # 不得被 writer 清空"，与用哪个执行器无关，因此按新的 runner 契约注入。
+        session_turn_runner=_typed_observation_runner(observation),
+        session_tools=(),
     )
     evidence_id = observation["evidence"]["id"]
     assert evidence_id in result["run"]["evidence_ids"]

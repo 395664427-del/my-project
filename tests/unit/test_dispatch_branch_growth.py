@@ -29,8 +29,9 @@ SCRIPT = REPO / "scripts" / "dispatch_fingerprint.py"
 BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
-#: 冻结的分发指纹（2026-11-12 T145 重定；改 baseline 必须同步这里与 change_log）。
-FROZEN_COMBINED = "6064f4d912f1eebb"
+#: 冻结的分发指纹（2026-11-17 T170 迁移：单视频默认聊天迁到唯一生产组合根；
+#: 改 baseline 必须同步这里与 change_log）。
+FROZEN_COMBINED = "fb252129dbe2c6ef"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {

@@ -9,7 +9,9 @@ import pytest
 
 from panoptes.agent import core
 from panoptes.agent.assistant import Reply
+from panoptes.agent.harness import HarnessResult
 from panoptes.agent.loop import evidence_units
+from panoptes.agent.session.service import SessionTurnResult
 from panoptes.agent.session.reuse import (
     FINGERPRINT_ITEMS,
     evaluate_unit,
@@ -376,7 +378,43 @@ def _seed_core_unit(db: Database, video: dict, **changes) -> dict:
     return unit
 
 
-def _core_turn(settings, db: Database, video: dict, observe_agent, run_id: str) -> dict:
+def _session_runner(double):
+    """T170：把 Reply 形态的替身适配成新的 session runner 契约。
+
+    生产执行器现在是 SessionRuntimeAdapter：core 从 runner 返回值的 ``harness``
+    投影用户可见答案，从 ``working_set`` 投影 typed 证据与覆盖率。测试替身必须
+    遵守同一条契约，否则它证明的是一条已经不存在的执行路径。
+    """
+
+    def run(context):
+        reply = double()
+        working_set = context.working_set
+        legacy = dict(getattr(reply, "working_set", {}) or {})
+        if legacy.get("coverage_cube"):
+            cube = dict(working_set.coverage_cube or {})
+            previous_revision = int(cube.get("revision") or 0)
+            cube.update(legacy["coverage_cube"])
+            # 快照合并要求覆盖立方体的代际严格递增（宪法：同一事实只前进不回退）。
+            cube["revision"] = previous_revision + 1
+            working_set = working_set.next_revision(
+                trace_cursor=working_set.trace_cursor,
+                as_of=working_set.as_of,
+                new_working_set_id=f"wrk_reuse_test_r{working_set.revision + 1}",
+                coverage_cube=cube,
+            )
+        harness = HarnessResult(
+            ok=reply.ok, text=reply.text, reason=reply.reason, error=reply.error,
+            engine_path=reply.engine or "openjiuwen.ReActAgent",
+            tool_trace=list(reply.tool_trace or []),
+            run_id=context.run_id,
+            usage={"input_tokens": 1, "output_tokens": 1},
+        )
+        return SessionTurnResult(working_set=working_set, harness=harness)
+
+    return run
+
+
+def _core_turn(settings, db: Database, video: dict, executor, run_id: str) -> dict:
     return core.handle_turn(
         db,
         settings,
@@ -388,7 +426,8 @@ def _core_turn(settings, db: Database, video: dict, observe_agent, run_id: str) 
         lang="zh",
         video_ids=[video["id"]],
         run_id=run_id,
-        observe_agent=observe_agent,
+        session_turn_runner=_session_runner(executor),
+        session_tools=(),
     )
 
 

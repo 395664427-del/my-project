@@ -8,7 +8,7 @@
       "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "21426159f8174ceb"
+      "handle_turn": "88b1864963e79786"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -42,8 +42,8 @@
       "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "6064f4d912f1eebb",
-  "checked_at": "2026-11-17T01:17:55Z",
+  "combined": "fb252129dbe2c6ef",
+  "checked_at": "2026-11-17T02:19:13Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -181,6 +181,101 @@
       },
       "after": {
         "combined": "928e682bd8324023"
+      }
+    },
+    {
+      "at": "2026-11-17",
+      "kind": "dispatch_migration",
+      "issue": "043 T170",
+      "reason_zh": "单视频默认聊天从旧 ReAct 执行面迁到唯一生产组合根（SessionRuntimeAdapter）：core.handle_turn 的 _default_runner 删除了 legacy ReAct 分支，改为显式 capability_gap；多视频 for-each 保留为显式旁路并标注待收编。这是执行面删除与迁移，不是新增「题型/意图/关键词 → 执行器」分支。",
+      "reason_en": "Migrate the single-video default chat from the legacy ReAct executor to the single production composition root (SessionRuntimeAdapter): the legacy ReAct branch inside core.handle_turn's _default_runner is removed and replaced by an explicit capability_gap; the multi-video for-each stays an explicitly labelled side path pending collection. An executor deletion and migration, not a new question-type/intent/keyword-to-executor branch.",
+      "before": {
+        "combined": "6064f4d912f1eebb",
+        "modules": {
+          "panoptes.agent.core": {
+            "_LOOK_QUESTION_RE": "b8a53c8aaca742cb",
+            "_explicit_seconds": "e3b0c44298fc1c14",
+            "_open_exploration": "146928eeece9feea",
+            "_scene_domain": "8211d53b14386427",
+            "_should_react_observe": "5d3dc4913d02308a",
+            "handle_turn": "21426159f8174ceb"
+          },
+          "panoptes.agent.intent_rules": {
+            "_ACT": "dec43ecf21d9b526",
+            "_ANALYZE": "fba9947f992a0ca8",
+            "_CN_NUMBERS": "3905989e7788e60d",
+            "_COMPARE": "b954ada3b0025276",
+            "_DEEP": "56aa7c7b14b1fe64",
+            "_GREETING": "e0db0643df64351a",
+            "_HELP": "469615bfd0e1446a",
+            "_IDENTITY": "a94951f8f9195c9f",
+            "_LIABILITY": "e9bbfc69f16d1476",
+            "_METADATA": "fcea081a6990335f",
+            "_OBSERVE": "b4b4da7a8a6c7e85",
+            "_OBSERVE_STRONG": "1b82d480335f59fa",
+            "_PRODUCT_UI": "06d22db55e3826f3",
+            "_REPORT": "6e374f7153413040",
+            "_SEARCH": "a16ab2d0a391c61f",
+            "_THANKS": "d03ae6913c5f2f2c",
+            "_VIDEO_CONTENT": "d686d3ca18e653a6",
+            "_hits": "e3b0c44298fc1c14",
+            "_mentions_library": "e3b0c44298fc1c14",
+            "_video_scope": "b08860a3a0bcc656",
+            "product_ui_question": "6e1b2f3b2a1bfc75",
+            "rule_classify": "5fc4d48c94915dc4"
+          },
+          "panoptes.agent.loop.dispatch": {
+            "CONFIRM_CALL_THRESHOLD": "8678e7ae143c4c33",
+            "OPS": "177954f1d45d4b92",
+            "SPEND_OPS": "cdde0f19e2622aef",
+            "dispatch": "e3b0c44298fc1c14",
+            "legacy_label_for_shape": "e3b0c44298fc1c14"
+          }
+        }
+      },
+      "after": {
+        "combined": "fb252129dbe2c6ef",
+        "modules": {
+          "panoptes.agent.core": {
+            "_LOOK_QUESTION_RE": "b8a53c8aaca742cb",
+            "_explicit_seconds": "e3b0c44298fc1c14",
+            "_open_exploration": "146928eeece9feea",
+            "_scene_domain": "8211d53b14386427",
+            "_should_react_observe": "5d3dc4913d02308a",
+            "handle_turn": "88b1864963e79786"
+          },
+          "panoptes.agent.intent_rules": {
+            "_ACT": "dec43ecf21d9b526",
+            "_ANALYZE": "fba9947f992a0ca8",
+            "_CN_NUMBERS": "3905989e7788e60d",
+            "_COMPARE": "b954ada3b0025276",
+            "_DEEP": "56aa7c7b14b1fe64",
+            "_GREETING": "e0db0643df64351a",
+            "_HELP": "469615bfd0e1446a",
+            "_IDENTITY": "a94951f8f9195c9f",
+            "_LIABILITY": "e9bbfc69f16d1476",
+            "_METADATA": "fcea081a6990335f",
+            "_OBSERVE": "b4b4da7a8a6c7e85",
+            "_OBSERVE_STRONG": "1b82d480335f59fa",
+            "_PRODUCT_UI": "06d22db55e3826f3",
+            "_REPORT": "6e374f7153413040",
+            "_SEARCH": "a16ab2d0a391c61f",
+            "_THANKS": "d03ae6913c5f2f2c",
+            "_VIDEO_CONTENT": "d686d3ca18e653a6",
+            "_hits": "e3b0c44298fc1c14",
+            "_mentions_library": "e3b0c44298fc1c14",
+            "_video_scope": "b08860a3a0bcc656",
+            "product_ui_question": "6e1b2f3b2a1bfc75",
+            "rule_classify": "5fc4d48c94915dc4"
+          },
+          "panoptes.agent.loop.dispatch": {
+            "CONFIRM_CALL_THRESHOLD": "8678e7ae143c4c33",
+            "OPS": "177954f1d45d4b92",
+            "SPEND_OPS": "cdde0f19e2622aef",
+            "dispatch": "e3b0c44298fc1c14",
+            "legacy_label_for_shape": "e3b0c44298fc1c14"
+          }
+        }
       }
     }
   ]

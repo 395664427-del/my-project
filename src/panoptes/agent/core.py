@@ -722,9 +722,11 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
     if cov:
         text = (text + agent_loop_runtime.answer_footer(cov, lang=lang)).strip()
     if degraded:
+        # T170：降级原因必须由本轮真实状态码驱动，不能写死成某种配置；
+        # 装配失败（capability_gap）与内核未完成取证是两种不同的降级。
         limitations = [
-            "本回答由勘查内核接管，但本轮**没有完成取证**；按配置（investigation_only）"
-            "未回退旧路径。这不是“没有异常”。",
+            "本轮调查**没有完成取证**：未能产出可用的取证结果，"
+            "因此下面的内容不代表“没有异常”。",
             f"原因码：{str(getattr(reply, 'reason', '') or 'unknown')}。",
         ]
     elif engine == "panoptes.EvidenceUnitReuse":
@@ -2050,28 +2052,42 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     reuse_policy = ""
 
     def _default_runner(turn_context):
+        """T170: the single-video legacy ReAct fallback is gone; fail closed instead.
+
+        The only production executor for a single-video turn is the
+        ``SessionRuntimeAdapter`` the caller wires through
+        ``session_turn_runner``.  When it is missing there is no second
+        executor to fall back to: the turn must say so explicitly instead of
+        quietly running the old ReAct path with a different accounting of
+        coverage, cost and trace.
+
+        The multi-video for-each stays an explicit side path for now — each
+        child runs the same loop and the parent merges them.  It is collected
+        into the unified session by the multi-source tasks and is deliberately
+        **not** routed through this fallback.
+        """
+        if len(videos) > 1 and observe_agent is not None:
+            reply = observe_agent(
+                text=text, video_id=str(sources[0].source_id),
+                video_ids=[item.source_id for item in sources], lang=lang,
+                prior_coverage=dict(context.get("prior_coverage") or {}),
+                duration_s=float(videos[0].get("duration_s") or 0.0),
+                tier=agent_loop_runtime.tier_for_context(context),
+            )
+            captured["reply"] = reply
+            return SessionTurnResult(
+                updates=_legacy_runner_updates(turn_context.working_set, reply),
+                stop_kwargs={} if reply.ok else {"stop_reason": "capability_blocked"},
+            )
         reply = Reply(
-            ok=False, reason="provider_unavailable", error="provider_unavailable",
-            engine="openjiuwen.ReActAgent",
+            ok=False, reason="capability_gap",
+            error="investigation_session_runtime_unavailable",
+            engine="panoptes.InvestigationSession",
         )
-        if observe_agent is not None:
-            try:
-                reply = observe_agent(
-                    text=text, video_id=str(sources[0].source_id),
-                    video_ids=[item.source_id for item in sources], lang=lang,
-                    prior_coverage=dict(context.get("prior_coverage") or {}),
-                    duration_s=float(videos[0].get("duration_s") or 0.0),
-                    tier=agent_loop_runtime.tier_for_context(context),
-                )
-            except Exception as exc:  # honest failure; no second answer executor
-                reply = Reply(
-                    ok=False, reason="failed", error=redact(str(exc))[:240],
-                    engine="openjiuwen.ReActAgent",
-                )
         captured["reply"] = reply
         return SessionTurnResult(
-            updates=_legacy_runner_updates(turn_context.working_set, reply),
-            stop_kwargs={} if reply.ok else {"stop_reason": "capability_blocked"},
+            updates={},
+            stop_kwargs={"stop_reason": "capability_blocked"},
         )
 
     runner = session_turn_runner or _default_runner

@@ -134,6 +134,11 @@ class SessionTurnResult:
     evidence_graph: EvidenceGraph | None = None
     stop_kwargs: Mapping[str, Any] = field(default_factory=dict)
     execution_outcome: ExecutionOutcome | None = None
+    #: T170: the HarnessResult of the single ReAct turn, when the caller ran one
+    #: through the SessionRuntimeAdapter.  ``core._reply_from_runtime`` reads it
+    #: to project the user-visible answer; without it the Session path could
+    #: execute but never answer.
+    harness: Any = None
 
 
 @dataclass
@@ -1360,6 +1365,7 @@ class InvestigationSession:
                 working_set=working_set,
                 evidence_graph=getattr(raw, "evidence_graph", None),
                 stop_kwargs=getattr(raw, "stop_kwargs", {}) or {},
+                harness=getattr(raw, "harness", None),
             )
         raise TypeError("turn_runner must return SessionTurnResult, a mapping, or SessionRuntimeResult")
 

@@ -5233,7 +5233,7 @@
     },
     {
       "task_id": "T170",
-      "checked": false,
+      "checked": true,
       "text": " [P] [US2] 建立唯一生产组合根：默认聊天与后台作业统一使用 `SessionRuntimeAdapter` 装配，禁止退回 legacy `_default_runner` 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/platform/app.py`、`src/panoptes/agent/core.py`、`src/panoptes/agent/jobs/runner.py`（FR-013, FR-014, FR-017, FR-024，SC-004）。**验收**：`platform/agent_api.py` 必须传入 `session_turn_runner` 与 `session_tools`（当前只传 `observe_agent`，见 `agent_api.py:1153-1164`）；`SessionRuntimeAdapter` 必须在生产 `create_app` 中实例化（当前只出现在 tests/unit/session 下的单元测试中）；`core.py::_default_runner` 的 legacy ReAct 分支删除或降级为显式 `capability_gap`；新增反例断言默认聊天**不得**进入 `agent_runtime.answer_with_fallback` 的旧 ReAct 路径。",
       "requirements": [
         "FR-013",
