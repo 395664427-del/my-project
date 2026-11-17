@@ -116,3 +116,7 @@ deliverables/
 
 # ---- 原型媒体（含影片截图，版权与体积原因不入库）----
 docs/upgrade-v2/prototypes/media/
+
+# ---- 电影叙事 v2 运行期派生产物（抽帧/关键帧缓存；只登记索引，媒体不入库）----
+var_v2/
+web/film-data/frames/
