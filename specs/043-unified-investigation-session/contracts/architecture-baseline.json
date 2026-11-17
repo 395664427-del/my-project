@@ -754,7 +754,7 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23",
+      "_make_tools": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
@@ -930,7 +930,7 @@
       "mount_agent_api": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
     }
   },
-  "combined_fingerprint": "85c39520c29720afb4d4d1f3560d6b3c3e50ac7619848a423c21b18084f2a156",
+  "combined_fingerprint": "cae1e482c539e1284e4406226359cacfed3b20de9af656a2e56b971fc30023d7",
   "session_only": {
     "max_findings_per_rule": 0,
     "allowed_findings": [],
@@ -1330,6 +1330,16 @@
         "src/panoptes/agent/agent_runtime.py:_note_tool_coverage": {
           "before": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83",
           "after": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54"
+        }
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "T183：zoom 的 roi 与 measure 的 track_pair/entity_pair 改用可生成 schema 的类型注解（此前 Any 注解让这些参数在模型侧没有 type，模型传不了，空间/位置推理与对象对测量无法执行）；同时把视频时长放进作用域上下文，供墙钟按视频长度伸缩。未新增执行引擎、run store、状态 writer 或题型分支。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23",
+          "after": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615"
         }
       }
     }
