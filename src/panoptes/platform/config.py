@@ -228,6 +228,10 @@ class PlatformSettings:
         "PANOPTES_AGENT_MAX_ITERATIONS", 10)))
     agent_timeout_s: int = field(default_factory=lambda: max(5, _env_int(
         "PANOPTES_AGENT_TIMEOUT_S", 40)))
+    #: 2026-11-17（MINERVA 锚点实测）：有视觉能力的调查轮，墙钟按**视频时长**伸缩
+    #: （60s + 1.2×时长），但不超过这个上限。固定墙钟会让长视频必然被砍。
+    agent_max_turn_timeout_s: int = field(default_factory=lambda: max(60, _env_int(
+        "PANOPTES_AGENT_MAX_TURN_TIMEOUT_S", 600)))
     agent_concurrency: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_CONCURRENCY", 2)))
     #: 028：开放问题（"到底有没有事故"）是否允许 agent 自主粗看→精看。

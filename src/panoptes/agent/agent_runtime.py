@@ -1203,6 +1203,12 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 eyes_video = repo.get_video(scope.db, scope.tenant_id, video_id, scope.user_id)
             except Exception:
                 eyes_video = None
+        if eyes_video is not None:
+            try:
+                scope.context["video_duration_s"] = float(
+                    eyes_video.get("duration_s") or 0.0)
+            except (TypeError, ValueError):
+                pass
     def _owned_video(video_id: str = "") -> dict[str, Any] | None:
         """只解析当前账号自己的视频：显式 id > 会话附件；不多跳一次猜测。"""
         vid = str(video_id or (eyes_video or {}).get("id") or "").strip()
@@ -1264,7 +1270,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                            + eyes_tools.policy_hint(eyes_policy, scope.lang)))
         def inspect_video_window(tool: str = "", start_s: float = 0, end_s: float = 0,
                                  question: str = "", max_frames: int = 0,
-                                 fps: float = 0, roi: Any = None,
+                                 fps: float = 0, roi: dict = None,
                                  coordinate_space: str = "pixel_xywh") -> str:
             t0 = time.time()
             zh = scope.lang != "en"
@@ -1814,8 +1820,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         @_tag
         @tool(name="measure_gap_window", description=TOOL_SPECS["measure_gap_window"])
         def measure_gap_window(start_s: float = 0, end_s: float = 0,
-                               video_id: str = "", track_pair: Any = None,
-                               entity_pair: Any = None) -> str:
+                               video_id: str = "", track_pair: list = None,
+                               entity_pair: list = None) -> str:
             t0 = time.time()
             zh = scope.lang != "en"
             if track_pair is None and entity_pair is None:
@@ -3166,9 +3172,18 @@ class PanoptesAgentRuntime:
         has_video_context = bool(
             (scope.context or {}).get("video_id") or (scope.context or {}).get("video_ids"))
         eyes_expected = bool(self._last_vision and has_video_context)
-        run_timeout = max(base_timeout, 130.0) if eyes_expected else base_timeout
-        scope.deadline_monotonic = time.monotonic() + run_timeout
         tools = _make_tools(scope, run_id, resolved=resolved, model=model)
+        run_timeout = base_timeout
+        if eyes_expected:
+            # 2026-11-17（MINERVA 锚点实测）：固定的 130s 墙钟让**任何**长视频都
+            # 必然被砍——411s 的视频已经跑不完，更谈不上 15 分钟档。墙钟随视频时长
+            # 伸缩（有硬上限，成本仍可控）。时长只有在解析出视频之后才知道，
+            # 所以这一步必须排在 _make_tools 之后。
+            video_seconds = float((scope.context or {}).get("video_duration_s") or 0.0)
+            cap = float(getattr(settings, "agent_max_turn_timeout_s", 600.0) or 600.0)
+            scaled = 60.0 + 1.2 * video_seconds
+            run_timeout = max(base_timeout, min(cap, scaled))
+        scope.deadline_monotonic = time.monotonic() + run_timeout
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
         # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 130s。
         eyes_available = "inspect_video_window" in tools
