@@ -110,6 +110,9 @@ class _Scope:
     #: 而不是 legacy 占位身份或文本哈希出来的 question id。
     coverage_investigation_id: str = ""
     coverage_question_id: str = ""
+    #: 043：统一调查会话的实时状态读取器（会话适配器提供）。
+    #: 只有在会话轮次里才会被安装；状态工具在别处一律诚实拒绝。
+    session_context: Any = None
 
 
 @dataclass
@@ -414,7 +417,8 @@ def session_tool_descriptors(
     """
     from .session.invocation import ToolDescriptor, ToolExecutionError
 
-    tools = _make_tools(scope, run_id, resolved=resolved, model=model)
+    tools = _make_tools(
+        scope, run_id, resolved=resolved, model=model, session_state=True)
     selected = set(tool_names) if tool_names is not None else set(tools)
     unknown = selected - set(tools)
     if unknown:
@@ -531,6 +535,9 @@ def build_session_turn_runner(
             working_set_writer=turn_context.working_set_writer,
             evidence_graph_loader=evidence_graph_loader,
         )
+        # 状态工具读的是**活的**会话状态：适配器每次合并后都会换新快照，
+        # 所以这里交出的是适配器本身，而不是本轮开始时的那一份。
+        prepared.scope.session_context = adapter.session_context
         return adapter.run(
             query=text,
             system_prompt=prepared.system_prompt,
@@ -1152,7 +1159,7 @@ def task_event_payload(cards: list[dict], *, limit: int = 20) -> list[dict]:
 
 
 def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
-                model: str = "") -> dict[str, Any]:
+                model: str = "", *, session_state: bool = False) -> dict[str, Any]:
     from openjiuwen.core.foundation.tool.tool import tool
 
     def _tag(fn):
@@ -1267,7 +1274,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         @_tag
         @tool(name="inspect_video_window",
               description=(TOOL_SPECS["inspect_video_window"] + " "
-                           + eyes_tools.policy_hint(eyes_policy, scope.lang)))
+                           + eyes_tools.policy_hint(eyes_policy, scope.lang) + " "
+                           + eyes_tools.roi_hint(scope.lang)))
         def inspect_video_window(tool: str = "", start_s: float = 0, end_s: float = 0,
                                  question: str = "", max_frames: int = 0,
                                  fps: float = 0, roi: dict = None,
@@ -1299,10 +1307,13 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 return _record(scope, "inspect_video_window", t0, {
                     "error": "roi_required",
                     "reason_code": "roi_required",
-                    "hint": ("zoom 必须给出明确 ROI/目标框及坐标基准（pixel_xywh、pixel_xyxy、"
-                             "normalized_xywh 或 normalized_xyxy）；不会默认裁中央 50%。" if zh else
-                             "zoom requires an explicit ROI/bbox and coordinate space "
-                             "(pixel_xywh, pixel_xyxy, normalized_xywh or normalized_xyxy); "
+                    "hint": ("zoom 必须给出明确 ROI：roi={'bbox':[x1,y1,x2,y2]}（左上—右下）"
+                             "或 roi={'x':x,'y':y,'w':w,'h':h}（左上+宽高），"
+                             "coordinate_space 取 pixel / normalized(0–1) / percent(0–100)；"
+                             "不会默认裁中央 50%。" if zh else
+                             "zoom requires an explicit ROI: roi={'bbox':[x1,y1,x2,y2]} or "
+                             "roi={'x':x,'y':y,'w':w,'h':h}, with coordinate_space pixel / "
+                             "normalized (0-1) / percent (0-100); "
                              "a central 50% crop is never substituted."),
                 }, ok=False)
             start, end, _window_note = eyes_tools.clamp_window(
@@ -1393,9 +1404,19 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             summary = f"{chosen} {start:.1f}-{end:.1f}s"
             payload["evidence_tool"] = chosen
             if payload.get("error") == "tool_unavailable":
-                payload["hint"] = ("这个工具这次不可用；如实说明，不要用常识补画面。" if zh
-                                   else "This tool is unavailable now; say so instead of guessing.")
-                payload["working_set"] = _coverage("tool_unavailable")
+                reason_code = str(payload.get("reason_code") or "")
+                if reason_code.startswith("roi_"):
+                    # ROI 契约错误 = 模型自己写错了：改对就能重试，
+                    # 不得写成"工具不可用"（那会让模型放弃放大，空间推理直接失效）。
+                    payload["hint"] = (
+                        (str(payload.get("reason_zh") or "") + " 请按 reason_code 改正 ROI 后重试。")
+                        if zh else
+                        (str(payload.get("reason_en") or "") + " Fix the ROI per reason_code and retry.")
+                    )
+                else:
+                    payload["hint"] = ("这个工具这次不可用；如实说明，不要用常识补画面。" if zh
+                                       else "This tool is unavailable now; say so instead of guessing.")
+                payload["working_set"] = _coverage(reason_code or "tool_unavailable")
                 return _record(scope, "inspect_video_window", t0, payload, ok=False)
             if payload.get("error") == "no_frames":
                 payload["hint"] = ("这段区间没有解出帧；如实说明，不要猜测。" if zh
@@ -1615,6 +1636,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "window": [round(float(frames[0][0]), 2), round(float(frames[-1][0]), 2)],
                 "frames": len(frames),
                 "method": result.get("method") or "yolox_s_coco_640",
+                # 感知层的框是 x,y,w,h（xywh），而 ROI 契约里 `bbox` 是 xyxy。
+                # 不说清楚，模型会把检测框直接抄进 roi= 裁到错误位置。
+                "bbox_format": "xywh",
+                "coordinate_space": "pixel",
                 "note": (result.get("note") or
                          ("YOLOX COCO 闭集；检测数与 tracklet/实体分开，开放指称不可用。"
                           if zh else
@@ -2870,6 +2895,150 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     if web_fetch_enabled:
         tools["web_fetch"] = web_fetch
 
+    def _session_state() -> dict[str, Any] | None:
+        """The live session state, or None when this turn is not a session turn."""
+
+        provider = getattr(scope, "session_context", None)
+        if provider is None:
+            return None
+        try:
+            context = provider()
+        except Exception:  # pragma: no cover - a broken provider must not kill the turn
+            return None
+        return context if isinstance(context, dict) else None
+
+    def _state_tool_error(scope: _Scope, name: str, t0: float, code: str,
+                          zh: str, en: str) -> str:
+        return _record(scope, name, t0, {
+            "error": code,
+            "reason_code": code,
+            "detail_zh": zh,
+            "detail_en": en,
+        }, ok=False)
+
+    @_tag
+    @tool(name="update_question_graph", description=TOOL_SPECS["update_question_graph"])
+    def update_question_graph(
+        action: str = "", question_id: str = "", parent_question_id: str = "",
+        text_zh: str = "", text_en: str = "", requirement: str = "optional",
+        status: str = "", reason_zh: str = "", reason_en: str = "",
+        evidence_ids: list = None,
+    ) -> str:
+        """Change the session's own sub-question graph."""
+
+        t0 = time.time()
+        context = _session_state()
+        if context is None:
+            return _state_tool_error(
+                scope, "update_question_graph", t0, "session_state_unavailable",
+                "本次调用不在统一调查会话内，无法修改子问题图。",
+                "This call is not inside a unified investigation session; "
+                "the question graph cannot be changed.",
+            )
+        from .session.object_tools import ObjectToolError, apply_question_action
+
+        working_set = context["working_set"]
+        try:
+            graph = apply_question_action(
+                working_set.question_graph,
+                action=action,
+                question_id=question_id,
+                parent_question_id=parent_question_id,
+                text_zh=text_zh,
+                text_en=text_en,
+                requirement=requirement,
+                status=status,
+                reason_zh=reason_zh,
+                reason_en=reason_en,
+                evidence_ids=list(evidence_ids or ()),
+                known_evidence_ids=context.get("observation_ids") or frozenset(),
+            )
+        except ObjectToolError as exc:
+            return _record(scope, "update_question_graph", t0, exc.as_payload(), ok=False)
+        return _record(scope, "update_question_graph", t0, {
+            "ok": True,
+            "session_state": {"question_graph": graph.model_dump(mode="json")},
+            "question_graph_revision": graph.revision,
+            "questions": [
+                {
+                    "question_id": node.question_id,
+                    "parent_id": node.parent_id,
+                    "requirement": node.requirement,
+                    "status": node.status,
+                }
+                for node in graph.questions
+            ],
+        }, summary=f"question graph r{graph.revision}: {len(graph.questions)} questions")
+
+    @_tag
+    @tool(name="update_hypotheses", description=TOOL_SPECS["update_hypotheses"])
+    def update_hypotheses(
+        action: str = "", hypothesis_id: str = "", question_id: str = "",
+        statement_zh: str = "", statement_en: str = "",
+        alternative_zh: str = "", alternative_en: str = "",
+        alternative_relation: str = "counter",
+        reason_zh: str = "", reason_en: str = "",
+        unknown_zh: str = "", unknown_en: str = "",
+        next_capability_id: str = "", next_arguments: dict = None,
+        next_why_zh: str = "", next_why_en: str = "",
+        evidence_ids: list = None,
+    ) -> str:
+        """Change the session's own hypothesis set."""
+
+        t0 = time.time()
+        context = _session_state()
+        if context is None:
+            return _state_tool_error(
+                scope, "update_hypotheses", t0, "session_state_unavailable",
+                "本次调用不在统一调查会话内，无法修改假设集。",
+                "This call is not inside a unified investigation session; "
+                "the hypothesis set cannot be changed.",
+            )
+        from .session.object_tools import ObjectToolError, apply_hypothesis_action
+
+        working_set = context["working_set"]
+        try:
+            hypothesis_set = apply_hypothesis_action(
+                working_set.hypothesis_set,
+                working_set.question_graph,
+                action=action,
+                hypothesis_id=hypothesis_id,
+                question_id=question_id,
+                statement_zh=statement_zh,
+                statement_en=statement_en,
+                alternative_zh=alternative_zh,
+                alternative_en=alternative_en,
+                alternative_relation=alternative_relation,
+                reason_zh=reason_zh,
+                reason_en=reason_en,
+                unknown_zh=unknown_zh,
+                unknown_en=unknown_en,
+                next_capability_id=next_capability_id,
+                next_arguments=dict(next_arguments or {}),
+                next_why_zh=next_why_zh,
+                next_why_en=next_why_en,
+                evidence_ids=list(evidence_ids or ()),
+                known_evidence_ids=context.get("observation_ids") or frozenset(),
+            )
+        except ObjectToolError as exc:
+            return _record(scope, "update_hypotheses", t0, exc.as_payload(), ok=False)
+        return _record(scope, "update_hypotheses", t0, {
+            "ok": True,
+            "session_state": {"hypothesis_set": hypothesis_set.model_dump(mode="json")},
+            "hypothesis_set_revision": hypothesis_set.revision,
+            "hypotheses": [
+                {
+                    "hypothesis_id": item.hypothesis_id,
+                    "question_id": item.question_id,
+                    "status": item.status,
+                }
+                for item in hypothesis_set.hypotheses
+            ],
+        }, summary=(
+            f"hypothesis set r{hypothesis_set.revision}: "
+            f"{len(hypothesis_set.hypotheses)} hypotheses"
+        ))
+
     @_tag
     @tool(name="list_my_capabilities", description=TOOL_SPECS["list_my_capabilities"])
     def list_my_capabilities() -> str:
@@ -2878,6 +3047,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             "assistant", set(tools) | {"list_my_capabilities"}, unavailable)
         return _record(scope, "list_my_capabilities", t0, payload)
     tools["list_my_capabilities"] = list_my_capabilities
+    if session_state:
+        # 043：子问题图与假设集是会话自己的状态，模型只能"提议"，由会话落地。
+        tools["update_question_graph"] = update_question_graph
+        tools["update_hypotheses"] = update_hypotheses
     # `tool()` only constructs LocalFunction objects. Filter BEFORE returning to
     # HarnessRuntime._build_agent, which is the first Runner.resource_mgr.add_tool
     # and agent.ability_manager.add call site; no other SDK catalog is involved here.

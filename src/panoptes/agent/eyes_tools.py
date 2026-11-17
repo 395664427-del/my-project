@@ -145,13 +145,22 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
 
 def _doubt(tool: str, start_s: float, end_s: float,
            max_frames: int = 0, fps: float = 0.0,
-           roi: tuple[float, float, float, float] | list[float] | None = None,
+           roi: Any = None,
            coordinate_space: str = "pixel_xywh") -> eyes.Doubt:
+    """把工具参数变成 `eyes.Doubt`；ROI 形状/坐标系在这里就按契约解析。
+
+    ROI 只对 `zoom` 有意义（其它工具不使用它），因此只有 zoom 会因非法 ROI 失败。
+    解析失败抛 `eyes.RoiError`（带可判定原因码），由 `run_tool` 转成 unavailable。
+    """
     kind = {"zoom": "small_object", "dense_frames": "fast", "scan": "scan",
             "posture": "posture", "motion_map": "motion", "pose": "pose"}[tool]
+    bbox: tuple[float, float, float, float] | None = None
+    space = "pixel_xywh"
+    if tool == "zoom" and roi is not None:
+        bbox, space = eyes.parse_roi_request(roi, coordinate_space)
     return eyes.Doubt(kind=kind, t_start=start_s, t_end=end_s,
-                      bbox=tuple(roi) if roi is not None else None,
-                      coordinate_space=coordinate_space,
+                      bbox=bbox,
+                      coordinate_space=space,
                       note=f"{tool} {start_s:.2f}-{end_s:.2f}s",
                       max_frames=max(0, int(max_frames or 0)),
                       fps=max(0.0, float(fps or 0.0)))
@@ -159,21 +168,91 @@ def _doubt(tool: str, start_s: float, end_s: float,
 
 def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
              max_frames: int = 0, fps: float = 0.0,
-             roi: tuple[float, float, float, float] | list[float] | None = None,
+             roi: Any = None,
              coordinate_space: str = "pixel_xywh") -> eyes.Evidence:
     """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。
 
     032：`max_frames` / `fps` 为 0 时沿用工具默认；调用方按"时长 × 想要的帧率"
     显式传值，不再被写死的 12 帧限制（FR-020）。
+
+    ROI 契约违规（形状/坐标系/数值非法）在这里就变成带原因码的 unavailable，
+    不进解码，也不猜一个"差不多"的位置。
     """
-    return eyes.run(video_path, _doubt(
-        tool, start_s, end_s, max_frames, fps, roi=roi, coordinate_space=coordinate_space))
+    try:
+        doubt = _doubt(tool, start_s, end_s, max_frames, fps, roi=roi,
+                       coordinate_space=coordinate_space)
+    except eyes.RoiError as exc:
+        return eyes.Evidence(tool=tool, unavailable=exc.code,
+                             meta={"reason_code": exc.code,
+                                   "reason_zh": exc.detail_zh,
+                                   "reason_en": exc.detail_en})
+    return eyes.run(video_path, doubt)
+
+
+#: 非 ROI 类失败的"不可用"文案 → 稳定原因码（其余按原样透传，不假装成功）。
+_REASON_CODES: dict[str, str] = {
+    "视频无法解码": "video_undecodable",
+    "视频没有可用帧": "video_no_frames",
+    "没有可用帧": "video_no_frames",
+    "姿态模型未配置（perception/pose 仍是空壳）": "pose_model_unavailable",
+}
+
+
+def reason_code_for(unavailable: str) -> str:
+    """把 `Evidence.unavailable` 映射成**可判定**的原因码。
+
+    ROI 契约错误本身就是原因码（roi_*），原样透传；其余按已知文案映射，
+    未知文案归 `tool_failed`（至少可判定，且 `reason` 里保留原文）。
+    """
+    text = str(unavailable or "").strip()
+    if not text:
+        return "tool_failed"
+    if text.startswith("roi_"):
+        return text
+    if text in _REASON_CODES:
+        return _REASON_CODES[text]
+    if text.startswith("检测器不可用"):
+        return "detector_unavailable"
+    if text.startswith("未注册的工具"):
+        return "tool_not_registered"
+    if ":" in text and text.split(":", 1)[0].endswith("Error"):
+        return "tool_exception"
+    return "tool_failed"
+
+
+def roi_hint(lang: str = "zh") -> str:
+    """拼给模型看的 ROI 契约说明（工具描述的一部分）。
+
+    模型必须知道 `roi` 能长什么样、`coordinate_space` 有哪些取值，否则它只能猜。
+    """
+    if lang == "en":
+        return (
+            "ROI (only for zoom): roi={'bbox': [x1, y1, x2, y2]} (top-left + bottom-right) "
+            "or roi={'x': x, 'y': y, 'w': w, 'h': h} (top-left + size); add "
+            "'format': 'xyxy'|'xywh' to force the layout. coordinate_space: 'pixel' "
+            "(decoded frame pixels), 'normalized' (0-1) or 'percent' (0-100). "
+            "Invalid ROI returns a reason_code (roi_shape_unsupported, "
+            "roi_coordinate_space_invalid, roi_value_invalid, roi_empty, "
+            "roi_out_of_bounds, roi_partially_out_of_bounds) - fix it and retry; "
+            "the frame size is echoed in 'frame_size'."
+        )
+    return (
+        "ROI（仅 zoom 需要）：roi={'bbox': [x1, y1, x2, y2]}（左上+右下）或 "
+        "roi={'x': x, 'y': y, 'w': w, 'h': h}（左上+宽高）；要强制布局就加 "
+        "'format': 'xyxy'|'xywh'。coordinate_space 取 'pixel'（解码帧像素）、"
+        "'normalized'（0–1）或 'percent'（0–100）。ROI 非法会回一个可判定的 reason_code"
+        "（roi_shape_unsupported / roi_coordinate_space_invalid / roi_value_invalid / "
+        "roi_empty / roi_out_of_bounds / roi_partially_out_of_bounds），请改对后重试；"
+        "真实帧尺寸在 'frame_size' 里。"
+    )
 
 
 def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: float,
                      requested: tuple[float | None, float | None],
                      window: tuple[float, float], policy: ScenePolicy,
-                     lang: str = "zh", window_note: str = "") -> dict[str, Any]:
+                     lang: str = "zh", window_note: str = "",
+                     roi_request: Any = None,
+                     coordinate_space: str = "pixel_xywh") -> dict[str, Any]:
     """工具 → 模型的事实载荷。`observation` 由调用方在视觉调用后填入。"""
     zh = lang != "en"
     start, end = window
@@ -205,6 +284,15 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         payload["scale"] = meta.get("scale")
         payload["region"] = meta.get("region")
         payload["coordinate_space"] = meta.get("coordinate_space")
+        payload["roi"] = {
+            "requested": roi_request,
+            "requested_coordinate_space": coordinate_space,
+            "layout": meta.get("roi_layout"),
+            "resolved_coordinate_space": meta.get("coordinate_space"),
+            "frame_size": meta.get("frame_size"),
+            "region_xywh": meta.get("region"),
+            "crop_region_xywh": meta.get("crop_region"),
+        }
     if evidence.tool in ("dense_frames", "scan"):
         payload["fps"] = meta.get("fps")
     if evidence.tool == "posture":
@@ -230,12 +318,17 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                    end_s: float | None, duration_s: float, policy: ScenePolicy,
                    lang: str = "zh", video_id: str = "",
                    max_frames: int = 0, fps: float = 0.0,
-                   roi: tuple[float, float, float, float] | list[float] | None = None,
+                   roi: Any = None,
                    coordinate_space: str = "pixel_xywh") -> tuple[dict[str, Any], eyes.Evidence]:
     """钳窗口 → 跑工具 → 组载荷。失败已写进 `payload["error"]`，不抛异常。
 
     这是 024 的"取证一次"最小单元：对话闭包与单测走同一条路径，
     避免"测试里一套、运行时另一套"。
+
+    失败原因必须**可判定**：`payload["reason_code"]` 给稳定原因码，
+    `payload["reason_zh"] / ["reason_en"]` 给中英双语说明。
+    `payload["error"]` 仍是 `tool_unavailable`（运行时按它短路，不再发起视觉调用），
+    具体是哪一类不可用，看 `reason_code`。
     """
     start, end, note = clamp_window(duration_s, start_s, end_s, policy, tool=tool)
     evidence = run_tool(video_path, tool=tool, start_s=start, end_s=end,
@@ -244,11 +337,24 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
     payload = evidence_payload(
         evidence, video_id=video_id, duration_s=duration_s,
         requested=(start_s, end_s), window=(start, end), policy=policy,
-        lang=lang, window_note=note,
+        lang=lang, window_note=note, roi_request=roi,
+        coordinate_space=coordinate_space,
     )
     if evidence.unavailable:
+        meta = evidence.meta or {}
+        code = reason_code_for(evidence.unavailable)
         payload["error"] = "tool_unavailable"
         payload["reason"] = evidence.unavailable
+        payload["reason_code"] = code
+        payload["reason_zh"] = str(meta.get("reason_zh") or evidence.unavailable)
+        payload["reason_en"] = str(meta.get("reason_en") or evidence.unavailable)
+        if code.startswith("roi_"):
+            payload["roi_retryable"] = True
+            payload["hint"] = (
+                "ROI 不合法：请按 roi 契约改正后重试（reason_code 说明了具体哪一项）。"
+                if lang != "en" else
+                "The ROI is invalid: fix it per the roi contract and retry "
+                "(reason_code says which part).")
     elif tool != "motion_map" and not evidence.frames_b64:
         payload["error"] = "no_frames"
     elif tool == "motion_map":

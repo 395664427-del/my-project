@@ -278,3 +278,146 @@ def test_measure_gap_window_degrades_without_pairs(video_env) -> None:
     payload = json.loads(out)
     assert payload.get("error") in ("detector_unavailable", "no_pairs") or \
         payload.get("method") == "bbox_gap_pixel_heuristic"
+
+
+# ── ROI 坐标契约（T183 之后的真实缺陷：模型传 dict roi → tool_unavailable）────
+#
+# 模型侧的 `roi` 参数是 JSON object（{"type":"object"}），会传
+# {"bbox": [...]} / {"x","y","w","h"} 这类形状；后端必须认这些形状，
+# 认不得时必须给**可判定的原因码** + 中英双语说明，而不是无信息的 unavailable。
+
+
+def _zoom(tmp_path, roi, coordinate_space="pixel_xywh", lang="zh"):
+    video = _video(tmp_path)
+    return eyes_tools.inspect_window(
+        video, tool="zoom", start_s=0.0, end_s=1.0, duration_s=6.0,
+        policy=eyes_tools.scene_policy("road_traffic"), lang=lang,
+        roi=roi, coordinate_space=coordinate_space)
+
+
+def test_roi_dict_with_bbox_is_accepted_as_xyxy(tmp_path) -> None:
+    """模型最常传的形状：{"bbox": [x1, y1, x2, y2]}（左上、右下）。"""
+    payload, evidence = _zoom(tmp_path, {"bbox": [10, 20, 100, 120]})
+    assert evidence.ok, payload
+    assert payload["frames"] >= 1
+    assert payload["region"] == [10, 20, 90, 100]
+    assert payload["coordinate_space"] == "pixel_xyxy"
+    assert payload["roi"]["layout"] == "xyxy"
+    assert payload["roi"]["frame_size"] == [320, 180]
+
+
+def test_roi_dict_with_xywh_keys_is_accepted(tmp_path) -> None:
+    payload, evidence = _zoom(tmp_path, {"x": 10, "y": 20, "w": 90, "h": 100})
+    assert evidence.ok, payload
+    assert payload["region"] == [10, 20, 90, 100]
+    assert payload["coordinate_space"] == "pixel_xywh"
+
+
+def test_roi_normalized_bbox_is_converted_with_the_declared_space(tmp_path) -> None:
+    """coordinate_space='normalized'（0–1）：与缩略图基准无关，最稳。"""
+    payload, evidence = _zoom(tmp_path, {"bbox": [0.1, 0.1, 0.5, 0.6]},
+                              coordinate_space="normalized")
+    assert evidence.ok, payload
+    assert payload["region"] == [32, 18, 128, 90]
+    assert payload["coordinate_space"] == "normalized_xyxy"
+
+
+def test_roi_coordinate_space_inside_the_dict_wins(tmp_path) -> None:
+    payload, evidence = _zoom(
+        tmp_path, {"bbox": [0.1, 0.1, 0.5, 0.6], "coordinate_space": "normalized"})
+    assert evidence.ok, payload
+    assert payload["region"] == [32, 18, 128, 90]
+    assert payload["roi"]["requested_coordinate_space"] == "pixel_xywh"
+    assert payload["roi"]["resolved_coordinate_space"] == "normalized_xyxy"
+
+
+def test_roi_percent_space_is_supported(tmp_path) -> None:
+    payload, evidence = _zoom(tmp_path, {"bbox": [10, 20, 90, 100]},
+                              coordinate_space="percent")
+    assert evidence.ok, payload
+    assert payload["region"] == [32, 36, 256, 144]
+    assert payload["coordinate_space"] == "percent_xyxy"
+
+
+def test_roi_format_key_overrides_the_layout(tmp_path) -> None:
+    payload, evidence = _zoom(tmp_path, {"bbox": [10, 20, 90, 100], "format": "xywh"})
+    assert evidence.ok, payload
+    assert payload["region"] == [10, 20, 90, 100]
+    assert payload["coordinate_space"] == "pixel_xywh"
+
+
+def test_roi_list_input_keeps_the_legacy_layout_convention(tmp_path) -> None:
+    payload, evidence = _zoom(tmp_path, [0.1, 0.1, 0.5, 0.6],
+                              coordinate_space="normalized_xyxy")
+    assert evidence.ok, payload
+    assert payload["region"] == [32, 18, 128, 90]
+    assert payload["coordinate_space"] == "normalized_xyxy"
+
+
+@pytest.mark.parametrize(
+    ("roi", "space", "code"),
+    [
+        ({"foo": 1}, "pixel_xywh", "roi_shape_unsupported"),
+        ({"bbox": [1, 2, 3]}, "pixel_xywh", "roi_shape_unsupported"),
+        ({"bbox": [1, 2, 3, "x"]}, "pixel_xywh", "roi_value_invalid"),
+        ({"bbox": [1, 2, 3, None]}, "pixel_xywh", "roi_value_invalid"),
+        ({"bbox": [10, 20, 100, 120]}, "unknown_space", "roi_coordinate_space_invalid"),
+        ({"bbox": [10, 20, 100, 120]}, "normalized_xyxy", "roi_out_of_bounds"),
+        ({"bbox": [-50, 20, 100, 120]}, "pixel_xywh", "roi_partially_out_of_bounds"),
+        ({"bbox": [10, 20, 0, 120]}, "pixel_xywh", "roi_empty"),
+        ({"bbox": [10, 20, 90, 100], "coordinate_space": "pixel_xywh"},
+         "pixel_xywh", "roi_layout_conflict"),
+    ],
+)
+def test_invalid_roi_returns_a_decidable_reason_code(tmp_path, roi, space, code) -> None:
+    """非法 ROI 必须明确失败：可判定原因码 + 中英双语 detail，不得静默裁错位置。"""
+    payload, evidence = _zoom(tmp_path, roi, coordinate_space=space)
+    assert not evidence.ok
+    assert evidence.frames_b64 == []
+    assert payload["error"] == "tool_unavailable"
+    assert payload["reason_code"] == code
+    assert payload["reason"] == code
+    assert payload["reason_zh"] and payload["reason_en"]
+    assert payload["region"] is None
+    assert payload.get("roi_retryable") is True
+
+
+def test_roi_missing_is_reported_with_the_contract(tmp_path) -> None:
+    payload, evidence = _zoom(tmp_path, None)
+    assert not evidence.ok
+    assert payload["reason_code"] == "roi_required"
+    assert "normalized" in payload["reason_zh"]
+    assert "normalized" in payload["reason_en"]
+
+
+def test_roi_failure_detail_is_bilingual(tmp_path) -> None:
+    """失败载荷同时带中英双语说明（宪法 IV），与请求语言无关。"""
+    zh, _ = _zoom(tmp_path, {"bbox": [10, 20, 100, 120]},
+                  coordinate_space="unknown_space", lang="zh")
+    en, _ = _zoom(tmp_path, {"bbox": [10, 20, 100, 120]},
+                  coordinate_space="unknown_space", lang="en")
+    assert zh["reason_code"] == en["reason_code"] == "roi_coordinate_space_invalid"
+    assert zh["reason_zh"] and zh["reason_en"]
+    assert zh["reason_zh"] != zh["reason_en"]
+    assert "coordinate_space" in zh["reason_zh"]
+    assert "coordinate_space" in zh["reason_en"]
+
+
+def test_roi_hint_tells_the_model_the_legal_shapes() -> None:
+    hint = eyes_tools.roi_hint("zh")
+    assert "bbox" in hint and "normalized" in hint and "percent" in hint
+    assert "roi_" in hint
+    en = eyes_tools.roi_hint("en")
+    assert "bbox" in en and "normalized" in en and "percent" in en
+
+
+def test_zoom_through_the_runtime_tool_accepts_a_dict_roi(video_env) -> None:
+    """端到端（真实注册路径）：模型传 dict roi 时必须真的裁出画面。"""
+    tools = agent_runtime._make_tools(
+        _scope(video_env), "run-roi-dict", resolved=_resolved(), model="vision-model")
+    payload = _invoke(tools, tool="zoom", start_s=0.0, end_s=1.0,
+                      roi={"bbox": [10, 20, 100, 120]}, coordinate_space="pixel_xywh")
+    # 真实运行时会继续做视觉调用；这里只断言 ROI 这一层已经通了
+    # （没有 roi_* 原因码，且裁切区被回显）。
+    assert not str(payload.get("reason_code", "")).startswith("roi_")
+    assert payload.get("region") == [10, 20, 90, 100]

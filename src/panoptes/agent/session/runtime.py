@@ -53,7 +53,8 @@ from .progress import (
     ProgressAssessment,
     ProgressTracker,
 )
-from .state import EvidenceGraphRef, TraceRef, WorkingSet
+from .contracts import QuestionGraph
+from .state import EvidenceGraphRef, HypothesisSet, TraceRef, WorkingSet
 from .stop import StopDecision, StopPolicy
 
 _SESSION_REQUIRED = (
@@ -259,6 +260,16 @@ class ToolObservationHook:
         self._observation_ids: set[str] = set()
         self._coverage_ids: set[str] = set()
 
+    @property
+    def observation_ids(self) -> frozenset[str]:
+        """Ids of the observations this session has already accepted.
+
+        A model may only cite evidence that already exists here; it cannot mint
+        a citation id for something nobody observed.
+        """
+
+        return frozenset(self._observation_ids)
+
     def _events(self) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         after_seq = 0
@@ -374,6 +385,44 @@ class ToolObservationHook:
                     coverage_ids.add(coverage_id)
                     coverage.append(copy.deepcopy(item))
         return observations, coverage
+
+    def _session_state_update(
+        self,
+        family: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Collect a state proposal published by a state tool.
+
+        The tool proposes; this session applies.  Only a succeeded invocation
+        may propose, and the proposal is re-validated here before it is merged
+        into the next WorkingSet revision — a tool cannot smuggle state past
+        the revision fence or the domain validators.
+        """
+
+        for view in family:
+            finished = view.get("finished")
+            if not finished:
+                continue
+            payload = finished.get("payload") or {}
+            if payload.get("status") != "succeeded":
+                continue
+            result = payload.get("result")
+            if not isinstance(result, dict):
+                continue
+            proposal = result.get("session_state")
+            if not isinstance(proposal, dict):
+                continue
+            updates: dict[str, Any] = {}
+            if proposal.get("question_graph"):
+                updates["question_graph"] = QuestionGraph.model_validate(
+                    proposal["question_graph"],
+                )
+            if proposal.get("hypothesis_set"):
+                updates["hypothesis_set"] = HypothesisSet.model_validate(
+                    proposal["hypothesis_set"],
+                )
+            if updates:
+                return updates
+        return {}
 
     @staticmethod
     def _coverage_segment(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -597,6 +646,9 @@ class ToolObservationHook:
                 head_claim_ids=reference.head_claim_ids,
             )
 
+        session_state = self._session_state_update(family)
+        if session_state:
+            updates.update(session_state)
         merged = False
         if updates:
             cursor = run_events.trace_ref(
@@ -701,6 +753,21 @@ class SessionRuntimeAdapter:
     @property
     def working_set(self) -> WorkingSet:
         return self.observations.working_set
+
+    def session_context(self) -> dict[str, Any]:
+        """The live session state a state tool may read.
+
+        A tool reads the current question graph, hypothesis set and the ids of
+        the observations this session has already accepted.  It does not write
+        here: the write goes through the tool's own proposal and the session's
+        revision fence.
+        """
+
+        return {
+            "working_set": self.working_set,
+            "observation_ids": self.observations.observation_ids,
+            "investigation_id": self.working_set.investigation_id,
+        }
 
     @property
     def accepted_invocations(self) -> tuple[dict[str, Any], ...]:

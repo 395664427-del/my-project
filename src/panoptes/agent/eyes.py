@@ -18,6 +18,8 @@
 from __future__ import annotations
 
 import base64
+import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -25,6 +27,221 @@ from typing import Any, Callable
 import cv2
 
 from .roi_focus import FocusRegion, extract_focus_frames
+
+# ── ROI 契约（模型能传什么，后端就认什么） ─────────────────────────────────
+# 工具参数 `roi` 是 JSON object，模型会传下面这些形状之一；后端逐个认，不猜：
+#
+#   {'bbox': [x1, y1, x2, y2]}           → xyxy（左上角、右下角）
+#   {'x': x, 'y': y, 'w': w, 'h': h}      → xywh（左上角、宽、高）
+#   {'x0':..,'y0':..,'x1':..,'y1':..}     → xyxy
+#   {'left':..,'top':..,'width':..,'height':..} → xywh
+#   [x1, y1, x2, y2]（四元组）             → 布局与坐标系由 coordinate_space 决定
+#
+# 坐标系 `coordinate_space`：
+#   'pixel'      解码帧的真实像素
+#   'normalized' 0–1 归一化（与缩略图基准无关，最稳）
+#   'percent'    0–100 百分比
+#   也接受带布局后缀的写法：pixel_xywh / pixel_xyxy / normalized_xywh /
+#   normalized_xyxy / percent_xywh / percent_xyxy。
+#
+# 失败一律带**可判定原因码**（roi_*）+ 中英双语说明：越界/非法绝不静默裁一个
+# "差不多"的位置（宪法 V 诚实降级）。
+ROI_SPACES: tuple[str, ...] = ("pixel", "normalized", "percent")
+ROI_LAYOUTS: tuple[str, ...] = ("xyxy", "xywh")
+
+_SPACE_ALIASES: dict[str, str] = {
+    "pixel": "pixel", "pixels": "pixel", "px": "pixel",
+    "normalized": "normalized", "normalised": "normalized",
+    "norm": "normalized", "relative": "normalized", "rel": "normalized",
+    "percent": "percent", "percentage": "percent", "pct": "percent",
+}
+_LAYOUT_ALIASES: dict[str, str] = {
+    "xyxy": "xyxy", "x1y1x2y2": "xyxy", "ltrb": "xyxy",
+    "xywh": "xywh", "ltwh": "xywh", "x_y_w_h": "xywh",
+}
+
+_ROI_REQUIRED_ZH = (
+    "zoom 需要明确的 ROI：请给出 roi={'bbox': [x1, y1, x2, y2]}（左上—右下）或 "
+    "roi={'x': x, 'y': y, 'w': w, 'h': h}（左上+宽高），并用 coordinate_space 标明 "
+    "pixel（解码帧像素）/ normalized（0–1）/ percent（0–100）。不会默认裁中央区域。"
+)
+_ROI_REQUIRED_EN = (
+    "zoom needs an explicit ROI: pass roi={'bbox': [x1, y1, x2, y2]} (top-left, "
+    "bottom-right) or roi={'x': x, 'y': y, 'w': w, 'h': h} (top-left + size), and set "
+    "coordinate_space to pixel (decoded frame pixels) / normalized (0-1) / percent "
+    "(0-100). No central crop is ever substituted."
+)
+_ROI_SHAPE_ZH = (
+    "ROI 形状不认识：只支持 {'bbox': [x1,y1,x2,y2]}、{'x','y','w','h'}、"
+    "{'x0','y0','x1','y1'}、{'left','top','width','height'} 或 4 个数字的列表；"
+    "收到的是 {received}。"
+)
+_ROI_SHAPE_EN = (
+    "Unrecognised ROI shape: only {'bbox': [x1,y1,x2,y2]}, {'x','y','w','h'}, "
+    "{'x0','y0','x1','y1'}, {'left','top','width','height'} or a 4-number list are "
+    "accepted; got {received}."
+)
+_ROI_VALUE_ZH = "ROI 数值非法：四个坐标必须是有限数字（不能是字符串、None、NaN 或无穷）。"
+_ROI_VALUE_EN = ("Invalid ROI values: the four coordinates must be finite numbers "
+                 "(not strings, None, NaN or infinity).")
+_ROI_SPACE_ZH = (
+    "未知 coordinate_space：只支持 pixel（解码帧像素）、normalized（0–1）、"
+    "percent（0–100），或带布局后缀的 pixel_xywh / pixel_xyxy / normalized_xywh / "
+    "normalized_xyxy / percent_xywh / percent_xyxy；收到的是 '{received}'。"
+)
+_ROI_SPACE_EN = (
+    "Unknown coordinate_space: only pixel (decoded frame pixels), normalized (0-1), "
+    "percent (0-100), or the layout-suffixed forms pixel_xywh / pixel_xyxy / "
+    "normalized_xywh / normalized_xyxy / percent_xywh / percent_xyxy are accepted; "
+    "got '{received}'."
+)
+
+
+class RoiError(ValueError):
+    """ROI 契约违规：原因码可判定 + 中英双语说明。"""
+
+    def __init__(self, code: str, detail_zh: str = "", detail_en: str = "") -> None:
+        super().__init__(code)
+        self.code = code
+        self.detail_zh = detail_zh
+        self.detail_en = detail_en
+
+
+def parse_coordinate_space(value: Any) -> tuple[str, str | None]:
+    """`coordinate_space` → (space, layout)；layout=None 表示"由 ROI 形状决定"。
+
+    未知取值抛 `RoiError('roi_coordinate_space_invalid')`（不猜、不降级成像素）。
+    """
+    text = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not text:
+        raise RoiError("roi_coordinate_space_invalid",
+                       _ROI_SPACE_ZH.replace("{received}", ""), _ROI_SPACE_EN.replace("{received}", ""))
+    head, _, tail = text.partition("_")
+    space = _SPACE_ALIASES.get(head)
+    layout = _LAYOUT_ALIASES.get(tail) if tail else None
+    if space is None:
+        # 整体再试一次（"unknown_space" 这类既不是空间也不是布局）
+        space = _SPACE_ALIASES.get(text)
+        layout = None
+    if space is None:
+        raise RoiError("roi_coordinate_space_invalid",
+                       _ROI_SPACE_ZH.replace("{received}", text),
+                       _ROI_SPACE_EN.replace("{received}", text))
+    if tail and layout is None:
+        raise RoiError("roi_coordinate_space_invalid",
+                       _ROI_SPACE_ZH.replace("{received}", text),
+                       _ROI_SPACE_EN.replace("{received}", text))
+    return space, layout
+
+
+def _short(value: Any, limit: int = 120) -> str:
+    try:
+        text = repr(value)
+    except Exception:  # noqa: BLE001 - 只为拼提示，不能因 repr 失败而崩
+        text = "<unprintable>"
+    return text[:limit]
+
+
+def _raw_values(data: dict[str, Any]) -> tuple[list[Any], str | None]:
+    """取出 ROI 的四个原始数值 + 键名隐含的布局（不解释数值含义）。"""
+    keys = set(data)
+    for names, layout in (
+        (("x", "y", "w", "h"), "xywh"),
+        (("left", "top", "width", "height"), "xywh"),
+        (("x0", "y0", "x1", "y1"), "xyxy"),
+        (("x", "y", "x2", "y2"), "xyxy"),
+    ):
+        if set(names) <= keys:
+            return [data[name] for name in names], layout
+    if "bbox" in data:
+        box = data["bbox"]
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            raise RoiError("roi_shape_unsupported",
+                           _ROI_SHAPE_ZH.replace("{received}", _short(data)),
+                           _ROI_SHAPE_EN.replace("{received}", _short(data)))
+        return list(box), "xyxy"
+    raise RoiError("roi_shape_unsupported",
+                   _ROI_SHAPE_ZH.replace("{received}", _short(data)),
+                   _ROI_SHAPE_EN.replace("{received}", _short(data)))
+
+
+def parse_roi_request(roi: Any, coordinate_space: str = "pixel_xywh") -> tuple[tuple[float, float, float, float], str]:
+    """模型给的 ROI → (四个数值, 规范坐标系 "<space>_<layout>")。
+
+    失败抛 `RoiError`：`code` 可判定，`detail_zh`/`detail_en` 给人看。
+    """
+    if roi is None:
+        raise RoiError("roi_required", _ROI_REQUIRED_ZH, _ROI_REQUIRED_EN)
+    if isinstance(roi, str):
+        text = roi.strip()
+        if not text.startswith("{"):
+            raise RoiError("roi_shape_unsupported",
+                           _ROI_SHAPE_ZH.replace("{received}", _short(roi)),
+                           _ROI_SHAPE_EN.replace("{received}", _short(roi)))
+        try:
+            roi = json.loads(text)
+        except ValueError as exc:
+            raise RoiError("roi_shape_unsupported",
+                           _ROI_SHAPE_ZH.replace("{received}", _short(roi)),
+                           _ROI_SHAPE_EN.replace("{received}", _short(roi))) from exc
+
+    space, space_layout = parse_coordinate_space(coordinate_space)
+    layout = space_layout
+    if isinstance(roi, dict):
+        data = {str(key).strip().lower(): value for key, value in roi.items()}
+        # dict 自己的 coordinate_space 更具体：空间取它，布局后缀只在不与键名冲突时采纳。
+        inner = data.get("coordinate_space")
+        inner_layout: str | None = None
+        if inner is not None:
+            space, inner_layout = parse_coordinate_space(inner)
+        values, key_layout = _raw_values(data)
+        explicit = data.get("format") or data.get("layout")
+        if explicit is not None:
+            chosen = _LAYOUT_ALIASES.get(str(explicit).strip().lower())
+            if chosen is None:
+                raise RoiError("roi_shape_unsupported",
+                               _ROI_SHAPE_ZH.replace("{received}", _short(data)),
+                               _ROI_SHAPE_EN.replace("{received}", _short(data)))
+            layout = chosen
+        elif inner_layout and key_layout and inner_layout != key_layout:
+            raise RoiError(
+                "roi_layout_conflict",
+                ("ROI 键名与 coordinate_space 的布局冲突：键名表示 {keys}，"
+                 "coordinate_space='{space}' 表示 {space_layout}；请统一后重传"
+                 "（bbox 表示 xyxy，x/y/w/h 表示 xywh）。"
+                 ).format(keys=key_layout, space=inner, space_layout=inner_layout),
+                ("The ROI keys and the coordinate_space layout disagree: the keys mean "
+                 "{keys} while coordinate_space='{space}' means {space_layout}; make "
+                 "them consistent and resend (bbox means xyxy, x/y/w/h means xywh)."
+                 ).format(keys=key_layout, space=inner, space_layout=inner_layout))
+        else:
+            layout = inner_layout or key_layout
+            if layout is None:
+                raise RoiError("roi_shape_unsupported",
+                               _ROI_SHAPE_ZH.replace("{received}", _short(data)),
+                               _ROI_SHAPE_EN.replace("{received}", _short(data)))
+    elif isinstance(roi, (list, tuple)):
+        if len(roi) != 4:
+            raise RoiError("roi_shape_unsupported",
+                           _ROI_SHAPE_ZH.replace("{received}", _short(roi)),
+                           _ROI_SHAPE_EN.replace("{received}", _short(roi)))
+        values = list(roi)
+        layout = layout or "xywh"
+    else:
+        raise RoiError("roi_shape_unsupported",
+                       _ROI_SHAPE_ZH.replace("{received}", _short(roi)),
+                       _ROI_SHAPE_EN.replace("{received}", _short(roi)))
+
+    numbers: list[float] = []
+    for value in values:
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise RoiError("roi_value_invalid", _ROI_VALUE_ZH, _ROI_VALUE_EN) from exc
+        if not math.isfinite(number):
+            raise RoiError("roi_value_invalid", _ROI_VALUE_ZH, _ROI_VALUE_EN)
+        numbers.append(number)
+    return (numbers[0], numbers[1], numbers[2], numbers[3]), f"{space}_{layout}"
 
 
 @dataclass
@@ -123,30 +340,68 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
 
 
 def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, int, str]:
-    """Resolve an explicit ROI; never substitute a central crop for a missing target."""
+    """Resolve an explicit ROI; never substitute a central crop for a missing target.
+
+    失败抛 `RoiError`：原因码可判定（roi_required / roi_value_invalid /
+    roi_coordinate_space_invalid / roi_empty / roi_out_of_bounds /
+    roi_partially_out_of_bounds），并带中英双语说明。越界不静默裁剪——宁可失败。
+    """
     if doubt.bbox is None:
-        raise ValueError("roi_required")
-    values = [float(value) for value in doubt.bbox]
-    if len(values) != 4 or any(value != value for value in values):
-        raise ValueError("roi_invalid")
-    space = str(doubt.coordinate_space or "pixel_xywh").strip().lower()
-    if space not in {"pixel_xywh", "pixel_xyxy", "normalized_xywh", "normalized_xyxy"}:
-        raise ValueError("roi_coordinate_space_invalid")
-    if space.startswith("normalized_"):
+        raise RoiError("roi_required", _ROI_REQUIRED_ZH, _ROI_REQUIRED_EN)
+    try:
+        values = [float(value) for value in doubt.bbox]
+    except (TypeError, ValueError) as exc:
+        raise RoiError("roi_value_invalid", _ROI_VALUE_ZH, _ROI_VALUE_EN) from exc
+    if len(values) != 4:
+        raise RoiError("roi_shape_unsupported",
+                       _ROI_SHAPE_ZH.replace("{received}", _short(doubt.bbox)),
+                       _ROI_SHAPE_EN.replace("{received}", _short(doubt.bbox)))
+    if any(not math.isfinite(value) for value in values):
+        raise RoiError("roi_value_invalid", _ROI_VALUE_ZH, _ROI_VALUE_EN)
+    space, layout = parse_coordinate_space(doubt.coordinate_space)
+    layout = layout or "xywh"
+    if space == "normalized":
         values = [values[0] * width, values[1] * height, values[2] * width, values[3] * height]
-    if space.endswith("_xyxy"):
+    elif space == "percent":
+        values = [values[0] * width / 100.0, values[1] * height / 100.0,
+                  values[2] * width / 100.0, values[3] * height / 100.0]
+    if layout == "xyxy":
         x0, y0, x1, y1 = values
         x, y, bw, bh = x0, y0, x1 - x0, y1 - y0
     else:
         x, y, bw, bh = values
     if bw <= 0 or bh <= 0:
-        raise ValueError("roi_empty")
-    x0, y0 = max(0, int(round(x))), max(0, int(round(y)))
-    x1 = min(width, int(round(x + bw)))
-    y1 = min(height, int(round(y + bh)))
+        raise RoiError("roi_empty",
+                       "ROI 宽高为零或负数，裁不出区域。",
+                       "The ROI has zero or negative width/height; nothing can be cropped.")
+    # 边界：完全在画面外 → 失败；超出容差 → 失败（不静默裁到画面里）。
+    tol_x = max(2.0, width * 0.01)
+    tol_y = max(2.0, height * 0.01)
+    rx0, ry0, rx1, ry1 = x, y, x + bw, y + bh
+    where = (f"frame={width}x{height}px roi_px=[{rx0:.1f},{ry0:.1f},"
+             f"{rx1:.1f},{ry1:.1f}] space={space}_{layout}")
+    if rx1 <= 0 or ry1 <= 0 or rx0 >= width or ry0 >= height:
+        raise RoiError(
+            "roi_out_of_bounds",
+            f"ROI 完全落在画面之外（{where}）。请给出画面内的坐标。",
+            f"The ROI lies entirely outside the frame ({where}). Use coordinates inside the frame.")
+    if rx0 < -tol_x or ry0 < -tol_y or rx1 > width + tol_x or ry1 > height + tol_y:
+        raise RoiError(
+            "roi_partially_out_of_bounds",
+            (f"ROI 超出画面边界（{where}，容差 {tol_x:.0f}x{tol_y:.0f}px）；"
+             "为避免裁错位置已拒绝，请改成画面内的坐标。"),
+            (f"The ROI exceeds the frame border ({where}, tolerance "
+             f"{tol_x:.0f}x{tol_y:.0f}px); it was rejected rather than cropping the "
+             "wrong area - use coordinates inside the frame."))
+    x0 = max(0, int(round(rx0)))
+    y0 = max(0, int(round(ry0)))
+    x1 = min(width, int(round(rx1)))
+    y1 = min(height, int(round(ry1)))
     if x1 <= x0 or y1 <= y0:
-        raise ValueError("roi_out_of_bounds")
-    return x0, y0, x1 - x0, y1 - y0, space
+        raise RoiError("roi_empty",
+                       "ROI 宽高为零或负数，裁不出区域。",
+                       "The ROI has zero or negative width/height; nothing can be cropped.")
+    return x0, y0, x1 - x0, y1 - y0, f"{space}_{layout}"
 
 
 def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
@@ -155,21 +410,35 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
     path = Path(str(video))
     w, h, _fps = _video_meta(path)
     if w <= 0 or h <= 0:
-        return Evidence(tool="zoom", unavailable="视频无法解码")
+        return Evidence(tool="zoom", unavailable="视频无法解码",
+                        meta={"reason_code": "video_undecodable",
+                              "reason_zh": "视频无法解码（拿不到真实帧尺寸，ROI 无法换算）。",
+                              "reason_en": "The video cannot be decoded, so the ROI cannot be "
+                                           "converted against real frame pixels."})
     try:
         x, y, bw, bh, space = _resolve_roi(doubt, w, h)
-    except ValueError as exc:
-        return Evidence(tool="zoom", unavailable=str(exc))
+    except RoiError as exc:
+        return Evidence(tool="zoom", unavailable=exc.code,
+                        meta={"reason_code": exc.code,
+                              "reason_zh": exc.detail_zh,
+                              "reason_en": exc.detail_en,
+                              "frame_size": [w, h],
+                              "coordinate_space": str(doubt.coordinate_space or "")})
     note = "按明确 ROI/目标框裁切"
     region = FocusRegion(x=x, y=y, w=bw, h=bh,
                          t_start=float(doubt.t_start), t_end=float(doubt.t_end),
                          area_ratio=(bw * bh) / float(max(1, w * h)), reason="doubt")
+    # 与 roi_focus.extract_focus_frames 的默认 pad 保持一致：报告真实裁切区。
+    crop = region.padded(0.2, w, h)
     frames, stamps, scale = extract_focus_frames(
         path, region, frame_w=w, frame_h=h,
         fps=float(fps) if float(fps or 0) > 0 else 6.0, max_frames=max_frames)
     return Evidence(tool="zoom", frames_b64=frames, timestamps=stamps, note=note,
                     meta={"scale": scale, "region": [x, y, bw, bh],
+                          "crop_region": [crop.x, crop.y, crop.w, crop.h],
                           "coordinate_space": space,
+                          "roi_layout": space.split("_", 1)[-1],
+                          "frame_size": [w, h],
                           "t0": stamps[0] if stamps else None,
                           "t1": stamps[-1] if stamps else None})
 

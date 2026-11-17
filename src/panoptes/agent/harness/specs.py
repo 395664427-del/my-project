@@ -331,10 +331,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "window or how many. Args: start_s, end_s, video_id (optional)."
         ),
         boundary=(
-            "COCO 6-class fallback detector only (person, bicycle, car, motorcycle, bus, truck); "
-            "vans/e-bikes/riders/fallen people are not distinguishable. Pixel boxes are not "
-            "calibrated measurements and are not an event conclusion. Read-only and scoped to "
-            "the current user's video."
+            "YOLOX COCO 80-class closed-set detector only (covers person, vehicles, bags, "
+            "phones, cups, sports gear, etc.; open-vocabulary referring expressions remain "
+            "unavailable). Pixel boxes are not calibrated measurements and are not an event "
+            "conclusion. Read-only and scoped to the current user's video."
         ),
         cost=ZERO_TOKEN,
         stage="P2",
@@ -521,6 +521,51 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         boundary="Proposal only. External side effects require explicit user confirmation.",
         write=True,
+        idempotent=False,
+    ),
+    "update_question_graph": ToolSpec(
+        name="update_question_graph",
+        description=(
+            "Change THIS investigation's own sub-question graph. Actions: 'add' (split the open "
+            "required sub-question into a new one), 'transition' (move a sub-question to another "
+            "status), 'reopen' (re-open a closed sub-question because new evidence arrived). "
+            "Args: action, question_id, parent_question_id, text_zh, text_en, requirement, "
+            "status, reason_zh, reason_en, evidence_ids. text_zh AND text_en are both required. "
+            "evidence_ids must be observation ids you have already received (for example obs_... "
+            "from an earlier tool result) — you cannot cite evidence that was never observed. "
+            "The investigation id and every question id are owned by the session."
+        ),
+        boundary=(
+            "Mutates this investigation's own sub-question graph — not the user's data and not "
+            "the platform. The session's own state machine refuses an illegal status transition, "
+            "refuses to delete a required sub-question and refuses evidence it has not accepted, "
+            "and returns the reason instead of applying a partial change. Do not close a "
+            "sub-question you have not actually seen evidence for."
+        ),
+        cost=ZERO_TOKEN,
+        idempotent=False,
+    ),
+    "update_hypotheses": ToolSpec(
+        name="update_hypotheses",
+        description=(
+            "Change THIS investigation's own hypothesis set. Actions: 'add' (state a hypothesis "
+            "together with the competing explanation it has to be told apart from), 'support', "
+            "'falsify', 'undetermined' (record what is still unknown plus a falsifiable next "
+            "action), 'withdraw'. Args: action, hypothesis_id, question_id, statement_zh, "
+            "statement_en, alternative_zh, alternative_en, alternative_relation, reason_zh, "
+            "reason_en, unknown_zh, unknown_en, next_capability_id, next_arguments, next_why_zh, "
+            "next_why_en, evidence_ids. statement/alternative/reason/unknown texts must each carry "
+            "BOTH zh and en. evidence_ids must be observation ids you have already received. "
+            "'add' always creates the hypothesis together with its competing explanation; if you "
+            "cannot name one, use 'undetermined' with a next action instead of inventing a rival."
+        ),
+        boundary=(
+            "Mutates this investigation's own hypothesis set — not the user's data and not the "
+            "platform. 'supported' and 'falsified' are refused without evidence; 'undetermined' is "
+            "refused without an explicit unknown and a falsifiable next action; a hypothesis may "
+            "not be its own alternative. The session owns the investigation id."
+        ),
+        cost=ZERO_TOKEN,
         idempotent=False,
     ),
     # -- Opsis（阶段内决策；本迭代只接 P2）---------------------------------
@@ -722,6 +767,8 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "count_instances",
         "measure_gap_window",
         "read_frame_text",
+        "update_question_graph",
+        "update_hypotheses",
     ),
     "opsis": ("get_pack_policy", "get_budget_state", "get_l0_signals",
               "get_p2_evidence"),
