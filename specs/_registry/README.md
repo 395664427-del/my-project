@@ -37,8 +37,8 @@
 | 029 | `extension-contract` | 统一扩展契约与能力目录 | 契约落地、端到端未跑 |
 | 030 | `scenario-playbook` | 场景 Playbook 与动态工作流 | 部分实现 |
 | 031 | `adjudication-contract` | 裁决契约（三态 / 判据 / 分档） | 契约落地、准确率未验证 |
-| 032 | `analyst-agent-core` | 勘查员内核（`InvestigationState` + 五转移） | 46/106 任务 |
-| 033 | `agent-capability-system` | 能力系统（DI 判据 + 跨时五对象） | 规格完成（v3） |
+| 032 | `analyst-agent-core` | 勘查员内核（`InvestigationState` + 五转移） | 46/106 任务（其余多数已被 Const v1.4.0 + 043 吸收取代，见 `032/tasks.md` 对账标记） |
+| 033 | `agent-capability-system` | 能力系统（DI 判据 + 跨时五对象 + `dispatch-baseline.json`） | `plan`/`tasks`/`validation` 与指纹基线已补齐（`tasks` 151/156，余 5 项待真实 Gate） |
 
 ## 2. 作废与空缺
 
@@ -53,9 +53,11 @@
 | # | 目录 | 主题 | 状态 |
 |---|---|---|---|
 | **040** | `film-narrative-index` | 电影叙事索引：镜头→场景→幕 + 角色簇/泳道 + 关系图 + build-query 双形态 | **规格完成**（45 FR / 15 SC + design） |
-| 041 | `run-trace-single-source` | 单一追加式 TraceEvent 账本（对应宪法 XII） | **T003–T005 writer/reader 与 V31 已实现；其余适配/迁移任务待做** |
-| **042** | `eval-external-anchor` | 外部锚点评测（TempCompass 冲突视频 + 单帧基线对照；**MINERVA 带人工 reasoning 轨迹的视频推理锚点**） | **规格完成 + MINERVA 数据侧已落地**（spec/design/checklist；tasks 53 项已勾选 11；1269 题题表 / 66 题·22 视频选集 / 视频 manifest / SOURCE.json）；**评测未跑**（判分器与 validation.md 均不存在） |
-| **043** | `unified-investigation-session` | 统一调查会话：单一 ReAct 执行核、证据/覆盖正确性、复用恢复、长视频多源与独立评测 | **离线机制基本收口**（Session facade/service/API、证据图、覆盖、停止契约、B0 v1 24/24 + v2 32/32、041 Trace adapter）；**生产接线与质量未完成**——默认路径尚未统一组合根、实体时间线未跨轮继承、独立 GT 为 0、生产 cutover 未开始。完成状态以 `specs/043-unified-investigation-session/tasks.md` 状态行为唯一权威 |
+| 041 | `run-trace-single-source` | 单一追加式 TraceEvent 账本（对应宪法 XII） | **T001–T005、V31 与 `043` adapter 已实现；全量 `RunRecord` / `RunLog` cutover 待做** |
+| **042** | `eval-external-anchor` | 外部锚点评测（TempCompass 冲突视频 + 单帧基线对照；**MINERVA 带人工 reasoning 轨迹的视频推理锚点**） | **规格对齐 Const v1.4.0（入口迁移至 `InvestigationSession`/`SessionRuntimeAdapter`）+ MINERVA 数据侧已落地**（53 项已勾选 11）；**评测与判分未跑** |
+| **043** | `unified-investigation-session` | 统一调查会话：单一 ReAct 执行核、证据/覆盖正确性、复用恢复、长视频多源与独立评测 | **核心主链 + T170–T172/T174/T176/T180–T185/T187 与 V30 已实现**（唯一组合根、四层像素复核接线、COCO-80 闭集解锁、复用等级过滤）；**仍开放 T173/T175/T177–T179/T186、实体跨轮继承、真实网关与独立 GT=0**。唯一权威计数见 `specs/043-unified-investigation-session/tasks.md` 状态行 |
+| **044** | `benchmark-vlx-harness` | 后台竞争结果对比与 Harness 成熟度评估：VLX-VR 外部基准适配、相似度/真实质量、规划与工具执行审计、报告专业性和遵从性；无前台、无生产执行入口 | **离线实现与验证完成（44/45）**：152 项测试、scoped Ruff、隔离与秘密扫描通过；真实外部调用在新凭证、endpoint、预算和素材批准前保持 BLOCKED |
+| **045** | `dynamic-visual-harness` | 双翼动态视觉推理 Harness：Wing A 开放视觉感知原语（开放词汇/参考图指称、外观 ReID 候选、持握/交接归因、轻量实例掩码） + Wing B `openjiuwen` 动态工作流 Rails（`TaskPlanningRail` / `TaskCompletionRail` / `SubagentRail` / `SkillUseRail` / `ContextEngine` + Visual Working Memory） | **Draft 初稿（`spec.md` 已建立，代码未动；预留 V32）** |
 
 > **为什么不再"预留"**：预留是这次冲突的根因。未落目录的编号不进本表，最多在需求池里写成文字标题。
 
@@ -82,6 +84,8 @@
 | 动作生命周期 | `candidate` / `ongoing` / `completed` / `interrupted` / `undeterminable`；与 Claim 三态、Coverage、QuestionNode 正交 | 043 FR-087 | activity_status | 用 confirmed/suspected/unreviewed 表示动作；由后态/接触/尝试自动完成或成功 |
 | 时间分段结果状态 | `resolved` / `other` / `content_undeterminable` / `observation_unavailable` | 043 FR-088 | resolution_status | other 吸收未知；采样/视觉/Provider 失败冒充内容无法判断；unknown 当低置信 other |
 | Provider 准入门 | `draft` / `disabled` / `evaluation_only` / `active` / `withdrawn`；evaluation_only 仅安全门通过、质量门 pending 的沙箱对照 | 043 FR-089 | Provider 状态 | evaluation_only 冒充生产 active/certified；real Provider 混入同模型简单基线 max |
+| 外部基准适配器 | 仅在后台评测中调用外部竞品并保存可评分结果的适配器；不是生产 Provider，不参与 Agent 规划、工具执行或裁决 | 044 | 外部对照臂 / benchmark adapter | 注册为生产模型档案或聊天工具；竞品输出当 gold；另建第二执行循环 |
+| Harness 审计结论 | `pass` / `fail` / `not_run`；每项必须带真实轨迹或产物证据，`not_run` 不得折算为 pass 或 0 分 | 044 | 机制审计状态 | 用 fixture 覆盖真实质量；用测试数量宣称成熟；隐藏未执行项 |
 | 评测协议代际 | 当前 `043-evaluation-protocol@2` + `thresholds-v2`；v1 仅历史，配置/成本/成绩不混报 | 043 R26/R27 | v2 评测协议 | 名称同为 test_general_30 就宣称同一题集；fresh 使用 no_memory |
 | 重复观察 | 探索性同区间同工具重复拒绝；`purpose=verify/fill_gap` 可有新证据目的地重看并单列成本 | 宪法 M-3、043 M-03a | 复核重看 / 补缺重看 | 以“复核”为名机械重复；一律禁止或一律允许 |
 | 合并态 | `agree` / `conflict` / `insufficient_evidence` | 033 | 一致 / 冲突 / 缺证据 | `denied`（claim 词，不得用于合并） |
@@ -128,10 +132,11 @@
 | **23** | **已分配未实现**：`live_candidates` / `live_verifications` / **`live_alert_state`** / `live_runtime_metrics` | **017** |
 | **24** | **已实现（2026-11-10）**：`film_shots` / `film_scenes` / `film_characters` / `film_appearances` / `entity_relations` / `film_indexes` + 8 索引 | **040** |
 | **25–29** | 时基/空间、调查作业、会话接续、记忆撤回、问题级 EvidenceUnit | **032/033（已实现）** |
-| **30** | InvestigationSession 工作状态、问题/假设/证据图与交付状态（只增、可逆；Trace 仍归 041） | **043（规划，未实现）** |
+| **30** | **已实现（043 T012）**：InvestigationSession 工作状态、问题/假设/证据图与交付状态（只增、可逆；Trace 仍归 041） | **043（已实现）** |
 | **31** | TraceEvent envelope 加法扩列、`agent_trace_heads` 原子游标与 runtime 唯一索引；旧行保持 NULL/只读 | **041（T003 已实现）** |
+| **32** | **预留（按需）**：`045 dynamic-visual-harness` 视觉工作记忆 / 外观特征 / Rails 持久化扩列（暂未定表结构；下一可用号） | **045（预留）** |
 
-- 下一个可用号：**V32**。
+- 下一个可用号：**V32**（预留给 `045` 按需使用；实际未建表前不分配，若 `045` 不建表则由后续 spec 顺延）。
 - 042 明确**不建表、不迁移**（`run_once(db=None)`），不占号段。
 - **2026-11-10 起，版本号之间不再有隐性顺序依赖**：迁移守卫从 `_version(db) < N`
   （`MAX(version)` 水位线）改为 `_needs(db, N)`（该 version 行是否存在）。
@@ -144,6 +149,9 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-17 | **043 P0 接线与 SDD 治理对账 + 登记 045**：① `043` **T172/T174/T187** 实现并完成机制/集成验证（四层独立像素复核接入 `SessionRuntimeAdapter`/`graph_builder`/`agent_runtime`，摘除 `xfail`；`indexed` 禁止抵消语义复用；`detect_window` 解除 COCO-80 交通 6 类锁；`core.py#L2440` 收窄至 `status == "answered"` 才落 `EvidenceUnit`；`check_session_architecture.py` 支持无 `git-lfs` 排除 `.gitattributes` LFS 路径保持 `HEAD` 提交树指纹）；② 同步 `033`/`041`/`042`/`043`/`V30` 状态，迁移 `042` 至 `InvestigationSession` / Const v1.4.0，补 `032/tasks.md` 吸收标记，更新宪法 M-4/M-5/M-7 与 `session/README.md`；③ 正式登记 **045 `dynamic-visual-harness`**（开放视觉感知原语 + `openjiuwen` 动态工作流 Rails 与 Visual Working Memory）并新建 `specs/045-dynamic-visual-harness/spec.md`（预留 V32，代码未动）。 |
+| 2026-11-17 | 登记 **044 `benchmark-vlx-harness`**：独立后台竞争结果对比与 Harness 成熟度评估；明确外部基准适配器不是生产 Provider，审计结论只使用 `pass/fail/not_run`。首版只接 VLX-VR，无前台和生产入口；真实调用需新凭证、endpoint、成本与素材批准。 |
+| 2026-11-17 | **044 离线实现与验证完成（44/45）**：相似度、043 配对质量、九维 Harness 审计、报告盲评、SSE/stop、临时外发与 quarantine、L0 预检全部落地；152 项测试、scoped Ruff、隔离与秘密扫描通过。T044 真实回归继续 BLOCKED，未使用聊天中暴露的令牌，不宣称真实接入、双方优势或 Harness 成熟认证。 |
 | 2026-11-16 | **041 T003–T005 基础实现**：登记并实现 V31 `agent_run_events` 12 个加法列、`agent_trace_heads` 与 runtime partial unique indexes；旧 `reasoning.run_event@1` 行和接口保持原行为。新增唯一 `append_trace_event` writer（schema/语义/递归安全、canonical request 幂等、head 同事务、因果/状态机、任意长度 parent 环与断链拒绝）及 tenant+user reader、`after_seq`、TraceRef 和只读投影；跨属主/不存在同形 `trace_not_found`。未改 RunRecord/RunLog/agent_api，后续 T006+ 与 043 联测仍未完成。T001–T005 已由 lead 复核并勾选：组合回归 116 passed，离线门 8/8 合法、7/7 非法，lint/diff 检查通过。 |
 | 2026-11-16 | **043 通用时间分段充分性修订**：登记 SourceFrameLocator、动作五态、时间分段四态、Provider evaluation_only、B0 v2=32/32 与评测协议 v2；新增 T166–T169，FR/SC 调整为 91/27。原 80 例尚未采集，v2 收紧多段/五类反例配额、54 例双标和七注册基线；fresh/longitudinal 有效臂分离，source_group_id 同时用于 split/bootstrap，v1/v2 不混报。仅 SDD/离线契约，生产 T009+ 未启动。 |
 | 2026-11-16 | **041 最小 SDD 建立**：`run-trace-single-source` 现有 spec/plan/21 项后续任务、TraceEvent Schema 与 8 合法/7 非法实例；离线验证 8/8、7/7 通过。状态改为“最小 SDD/契约完成，writer 未实现”；043 T003 可关闭，043 T009 仍被产品 writer/迁移/并发与迟到联测阻塞。本文档任务不占迁移号，下一候选仍为 V31。 |

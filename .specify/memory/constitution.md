@@ -265,10 +265,10 @@ Deferred TODOs: 无
 | M-1 | 032 补修订记录：原语 12→13、claim 扩三元组 | `specs/032-analyst-agent-core/revisions/2026-11-09-primitive-13-and-claim-triplet.md` | **已完成** |
 | M-2 | 建立编号/术语注册表，宣布 018–020 未立项、034–039 作废 | `specs/_registry/README.md` | **已完成** |
 | M-3 | 裁定 012 FR-064 与 032 FR-013 的「重复观察」冲突：复核/验证目的允许重看，成本单列 | 注册表术语表 + 两 spec 修订记录 | 待做 |
-| M-4 | 引用可访问率改真解析；指标去硬编码 | `eval/deep_reasoning.py`、`agent/reasoning/citations.py` | 待做 |
-| M-5 | 分发冻结基线登记（符号范围 + 指纹） | `contracts/dispatch-baseline.json` | 待做 |
+| M-4 | 引用可访问率改真解析；指标去硬编码 | `eval/deep_reasoning.py`、`agent/reasoning/citations.py`、`eval/investigation/citations.py`、`session/verify.py` | **部分完成（新链路已真实解析并经 043 T172 接线，待 T173 退役旧 `deep_reasoning.py`）** |
+| M-5 | 分发冻结基线登记（符号范围 + 指纹） | `specs/033-agent-capability-system/contracts/dispatch-baseline.json`、`scripts/dispatch_fingerprint.py`、`tests/unit/test_dispatch_*.py` | **已完成** |
 | M-6 | 能力目录「声明数 == handler 数」收敛 | `capabilities/nodes.py` 或删除无 handler 条目 | 待做 |
-| M-7 | 033 补齐 `plan.md` / `tasks.md` / `validation.md` | 同目录 | 待做 |
+| M-7 | 033 补齐 `plan.md` / `tasks.md` / `validation.md` | 同目录（当前 151/156 完成） | **已完成** |
 
 **Version**: 1.4.0 | **Ratified**: 2026-10-19 | **Last Amended**: 2026-11-11
 

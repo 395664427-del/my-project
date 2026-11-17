@@ -76,7 +76,7 @@
 
 **Independent Test**: 用已下载数据 + `replay` 连续判分两次差异为 0；有网关时同配置真实重跑 `acc` 差 ≤1pp（超出标"不稳定"，见 SC-006）。
 
-- [ ] T016 [US1] 在 `scripts/eval_anchor.py run` 调既有入口 `panoptes.agent.loop.service.run_once(db=None, ...)`（video/rel_path/resolved 范式照 `scripts/eval_investigation_qa.py`），逐题追加写 `var/anchors/tempcompass/runs/<run_id>/predictions.jsonl`，已存在题号跳过、`--force` 重跑（FR-005, FR-009）
+- [ ] T016 [US1] 在 `scripts/eval_anchor.py run` 调统一会话入口 `panoptes.agent.core.handle_turn`（驱动 `InvestigationSession` / `SessionRuntimeAdapter` + 独立临时 DB，不碰已退役 `agent/loop/service.py::run_once`），逐题追加写 `var/anchors/tempcompass/runs/<run_id>/predictions.jsonl`，已存在题号跳过、`--force` 重跑（FR-005, FR-009）
 - [ ] T017 [US1] 补全逐题记录字段（video_id/dim/question/answer_text/choice/refusal/wall_s/tokens_in/tokens_out/tokens_unknown/evidence_frames/error），失败题写同一文件不丢；evidence_frames 取 `answer.claims[].evidence` 的 `frame_range` 与时间区间；写入 `src/panoptes/eval/anchor.py` 的记录器与 `var/anchors/tempcompass/runs/<run_id>/predictions.jsonl`（FR-009, FR-020, SC-005）
 - [ ] T018 [US1] 产出 `run.json` 配置快照：模型 label/快强档、preset、prompt 版本与 sha256、工具开关、抽样方式、数据集 manifest hash、git commit（FR-010）
 - [ ] T019 [US1] 实现 `--sample 300 --seed N --sample-by dim` 分层抽样，抽样结果与每维 n 写入 `run.json` 与报告；禁止抽样跑完后改口称"全量"（SC-001）
@@ -95,8 +95,8 @@
 
 **Independent Test**: 同一批 300 题产出两组 `pair_acc`/`same_answer_rate`，差值可手工复算；`baseline_1frame` 块与主表并存。
 
-- [ ] T024 [US2] 在 `src/panoptes/agent/loop/service.py` 给 `run_once` 增 `single_frame_t: float | None = None`：命中时只执行一次 1 帧 `focus`（`src/panoptes/media/frames.py::extract(max_frames=1, dedup=False)`），仍走 `transitions.answer` 同一契约；默认 None 不影响既有调用（FR-005, FR-011）
-- [ ] T025 [US2] 在 `scripts/eval_anchor.py run --baseline-1frame --at mid` 实现基线臂：同题/同视频/同 prompt/同 preset，取中点帧，写 `predictions-1frame.jsonl`；断言主臂调用不含 `single_frame_t`（FR-011）
+- [ ] T024 [US2] 在 `src/panoptes/agent/core.py` / `src/panoptes/agent/session/runtime.py`（会话评测工具策略，不改已退役 `agent/loop/service.py::run_once`）增可选 `single_frame_t: float | None = None`：命中时只执行一次 1 帧单点视觉提取（`src/panoptes/media/frames.py::extract(max_frames=1, dedup=False)`），仍走同一 `SessionRuntimeAdapter` + `EvidenceGraph` / `StopPolicy` 契约；默认 `None` 不改变意图分发或产品主链路（FR-005, FR-011）
+- [ ] T025 [US2] 在 `scripts/eval_anchor.py run --baseline-1frame --at mid` 实现基线臂：同一 `core.handle_turn` → `SessionRuntimeAdapter` 入口/同题/同 prompt/同模型档案，取中点帧，写 `predictions-1frame.jsonl`；断言主臂调用 `single_frame_t is None`（FR-011）
 - [ ] T026 [US2] 在 `scripts/eval_anchor.py items` 落冲突对 `pair_id`：依据 parquet 原始对字段或数据集官方构造规则（同一素材的正放/倒放/变速/换序），规则写 `eval/anchor/SCHEMA.md`；不得由"答案相同"反推配对（FR-012, SC-003）
 - [ ] T027 [US2] 在 `src/panoptes/eval/anchor.py` 实现 `pair_acc`（两段都对）与 `same_answer_rate`（映射后选项 token 相同；双拒答计相同），缺一段记 `pair_missing` 单列不丢（FR-012, SC-003, SC-004）
 - [ ] T028 [US2] 在 `src/panoptes/eval/anchor.py` 增加单帧对照节：`pair_acc` 差、`same_answer_rate` 差、逐维对照；任何维度低于基线必须逐条列出并解释，不许只报平均（FR-013, FR-019）

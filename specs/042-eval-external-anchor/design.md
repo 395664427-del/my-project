@@ -11,7 +11,7 @@
 | # | 改动 | 原设计怎么写 | 现在怎么写 | 为什么（FR/SC 或代码事实） | 落到哪些文件 |
 |---|---|---|---|---|---|
 | 1 | `evidence_rate` 降级 | §5 把它与 `acc`/`pair_acc` 并列在 `overall`，当成一项质量指标 | 改标为「回答契约的强制属性」：无 error 时恒为 100%，不得进入准确率类结论 | 代码事实：`agent/loop/transitions.py::answer()` 的 `evidence_required` 闸门；与 D-1/D-8 同类，登记为 `specs/_registry/README.md` 的 D-9 | design §5；plan §4.2/R6；tasks T012/T017/T038 |
-| 2 | 单帧基线的唯一代码触点 | §4 只说「同一个系统的退化版」，**没写改哪里**；还写基线提示词要改「你只有 1 帧」的说明，等于第二个触点 | 明确唯一触点是 `agent/loop/service.py::run_once` 的 `single_frame_t`（默认 `None`），只做 1 帧 focus，不新增分发；**提示词不改**（帧数差异由证据策略体现）；主臂守卫 `single_frame_t is None` | FR-005 与 FR-011 的张力必须显式裁决；没有这个参数，基线只能换系统，差异无法归因到时间信息 | design §4；plan §4.3/Complexity Tracking；tasks T024/T025 |
+| 2 | 单帧基线的唯一代码触点（2026-11-17 迁移对齐） | 原先写改 `agent/loop/service.py::run_once` 的 `single_frame_t`（该入口已随 Const v1.4.0 / 043 T170 退役） | 唯一触点改为统一会话评测工具策略的可选 `single_frame_t: float | None = None`（经 `core.handle_turn` / `SessionRuntimeAdapter`），只做 1 帧抽取，不新增分发；**提示词不改**；主臂守卫 `single_frame_t is None` | FR-005 与 FR-011 要求同一主循环退化；旧 `loop/service.py::run_once` 已退役 | design §4；plan §4.3/Complexity Tracking；tasks T016/T024/T025 |
 | 3 | `replay` 与真实重跑分口径 | §2/§5 把「离线可跑」与「重跑一致」混为一谈，隐含「数据离线 = 推理离线」 | `replay` = 判分离线（同一 predictions 重算，差必须为 0）；真实重跑 = 需模型档案（≤1pp）；SC-001/SC-006 分别归属；§7/§8 的「离线可跑」同步加限定 | 推理走外部网关，**数据离线 ≠ 推理离线**；混写会把 `BLOCKED(no_model)` 当成 0 分 | design §2.1/§5/§7/§8；plan Technical Context/R10；tasks T020/T021 |
 | 4 | 删掉 A5 的不实工期 | §8 给 A5 一个明显偏短的工期（只写「多数时间在跑」） | 改为量级：900+ 次模型运行（1580+300+300）、单题几十秒 → 十几小时到一天；实测前不对外承诺 | 原估计与运行次数、单题时延不自洽 | design §8；plan R8；tasks T036/T037 |
 | 5 | 内部 0/5 必须带括注 | §9 完全没写内部行口径，容易被读成「0/5 召回」；§5 的 JSON 示例也还写着裸的 `0/5` | 固定写「0/5」+「4 段正样本未按 GT 定型、1 段负样本 0 事件正确」，不得写成「0/5 召回」；§5 对照表同步改 | `specs/002-agent-runtime/validation-2026-10-20.md` 的逐段表；负样本计入召回分母会失真。spec 正文不改 | design §5/§9；plan §4.4；tasks T013 |
@@ -120,9 +120,9 @@
 
 基线不是"另一个模型"，是**同一个系统的退化版**。只有这样才能说"差异来自时间信息"。
 
-**唯一产品代码触点（2026-11-09 修订）**：原设计只说"同一个系统的退化版"，没写改哪里，也没写怎么防止它变成"给锚点开小灶"。补：唯一做法是在 `src/panoptes/agent/loop/service.py::run_once` 增加默认 `None` 的 `single_frame_t` 参数（**注意：`run_once` 在 `agent/loop/`，不在 `agent/reasoning/`**），命中时只执行一次 1 帧 `focus`，仍走 `transitions.answer` 同一答案契约；**不新增意图/任务分发分支**。守卫测试断言主臂调用必须 `single_frame_t is None`、基线臂证据恰好 1 帧。
+**唯一产品代码触点（2026-11-09 初定，2026-11-17 对齐 Const v1.4.0 / 043 T170）**：原方案拟在 `agent/loop/service.py::run_once` 加 `single_frame_t`，但该旧入口已随 043 T170 退役。现唯一触点为统一会话入口（`core.handle_turn` → `SessionRuntimeAdapter`）上的可选评测证据策略参数 `single_frame_t: float | None = None`，命中时只执行一次 1 帧抽取，仍走 `EvidenceGraph` / `StopPolicy` 同一契约；**不新增意图/任务分发分支**。守卫测试断言主臂调用必须 `single_frame_t is None`、基线臂证据恰好 1 帧。
 
-替代方案为什么更差：① 另写一个脚本 → 差异里混入实现差异，无法把差别归因到"时间信息"；② 另选一个模型 → 违反"同一系统退化版"，对照直接失效；③ 走 A2 观察路径 → 提示词与综合步骤不同，公平性更弱。三者都不如"同入口 + 关掉时间维"。
+替代方案为什么更差：① 另写一个脚本 → 差异里混入实现差异，无法把差别归因到"时间信息"；② 另选一个模型 → 违反"同一系统退化版"，对照直接失效；③ 沿用已退役的 `loop/service.py::run_once` → 与 Const v1.4.0 唯一执行循环冲突。三者都不如"同会话入口 + 关掉时间维"。
 
 ---
 

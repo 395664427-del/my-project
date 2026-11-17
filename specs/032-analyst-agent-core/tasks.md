@@ -8,6 +8,8 @@
 
 **Organization**: 按 spec 的 6 个用户故事分组，每个阶段是独立可测的增量。阶段 A（拆墙）不依赖任何新架构，可先单独上线。
 
+> **2026-11-17 `/speckit-analyze` 边界对齐**：032 完成于 Const v1.2/v1.3 早期，目前保留 **46/106 已完成 `[X]`** 与 **60 项未勾 `[ ]`**。按 Const **v1.4.0** 与 **043 统一调查会话**，以下旧路径已被 **043 吸收取代（标记为 `[SUPERSEDED / ABSORBED by 043]`）**，不再回到 `agent/loop/service.py::run_once`、`loop/store.py`、`loop/governor.py`、`loop/stop.py` 或 `tools/answer.py`、`tools/review.py` 重造第二执行循环/平行台账；仍然独立开放的能力（如基于真测量引擎的 `gap_scan.v1`、`memory` 长期跨会话召回、长片压测等）见各任务注释，具体执行统一归口至 [043 tasks.md](../043-unified-investigation-session/tasks.md) 与 [045 spec.md](../045-dynamic-visual-harness/spec.md)。
+
 **路径约定**: 单仓库，源码在 `src/panoptes/`，测试在 `tests/`。
 
 ## Format: `[ID] [P?] [Story] Description`
@@ -95,7 +97,7 @@
 - [X] T041 [US1] 覆盖**六分区**与平账更新（`inspected`/`measured`/`sampled`/`indexed`/`failed`/`unknown`，每次 merge 后恒等）在 `src/panoptes/agent/loop/coverage.py`（FR-038/039/040；六分区见 `revisions/2026-11-10-coverage-six-partitions.md`）
 - [X] T042 [US1] 勘查受理与估算端点 `POST /api/investigations`、`POST /api/investigations/estimate` 在 `src/panoptes/platform/investigations_api.py`（api.md §1/§2）
 - [X] T043 [US1] 状态快照与取答案端点 `GET /api/investigations/{id}`、`GET /{id}/answer` 在 `src/panoptes/platform/investigations_api.py`（api.md §3/§5）
-- [ ] T044 [US1] 路由接入：`core.handle_turn` 的开放问题分支改走 `loop`（保留 `reason_code=agent_explore`）在 `src/panoptes/agent/core.py` — **未做**：会动 A0–A4 现有分支，风险大于本轮收益；当前产品入口是 `/api/investigations`
+- [ ] T044 [US1] `[SUPERSEDED by 043 T170 / Const v1.4.0]` 路由接入：`core.handle_turn` 的开放问题分支已改走统一会话 `InvestigationSession` + `SessionRuntimeAdapter`（不再接入已退役的 `agent/loop/service.py::run_once`）
 - [X] T045 [US1] 双语状态文案（角色名、拒绝原因、缺口说明、`kind=failed` 的原因码）在 `src/panoptes/i18n/strings.py`（FR-064）
 - [X] T046 [US1] 无目录时的时长分流（≤阈值直接勘查并声明"未建档"；>阈值先建档且进度可见、可中途改选）在 `src/panoptes/agent/loop/bootstrap.py`（FR-069/070）
 - [X] T047 [US1] 集成测试：quickstart S2（分流）与 S3（覆盖平账，含正控）在 `tests/integration/test_coverage_and_gate.py`
@@ -108,23 +110,25 @@
 
 **Goal**: 复核员只读证据、不看推理链，三态输出；不支持的结论被打回而非免责发布。
 
+> **[ABSORBED by 033 / 043 T104–T115 & T172]**：本阶段 `T048–T057` 已转移并实装在 `043` 统一会话的四层独立复核通道（`src/panoptes/agent/session/verify.py`、`review_adjudication.py`、`graph_builder.py`、`roles/verifier.py`、`loop/verifier_judge.py`）；`tools/review.py`、`tools/answer.py`、`loop/store.py` 不再单独闭环。
+
 **Independent Test**: 构造 10 条结论（5 条证据不足），检查不足者全部未进正文且给出"缺什么"。
 
 ### Tests for User Story 2
 
-- [ ] T048 [P] [US2] 契约测试：`review.args` 不能携带推理链、confirmed 进正文必须有 `supported` 在 `tests/contract/test_verify_isolation.py`
-- [ ] T049 [P] [US2] 集成测试：quickstart S6（三态与两次未过降级）在 `tests/integration/test_verifier.py`
+- [ ] T048 [P] [US2] `[ABSORBED by 043 T104–T115 & T172]` 契约测试：`review.args` 不能携带推理链、confirmed 进正文必须有 `supported`（现由 `tests/unit/session/test_verification.py` / `tests/unit/session/test_review_adjudication.py` 承接）
+- [ ] T049 [P] [US2] `[ABSORBED by 043 T172]` 集成测试：quickstart S6（三态与隔离复核，现由 `tests/integration/test_session_typed_coverage_gap.py` 承接）
 
 ### Implementation for User Story 2
 
-- [ ] T050 [P] [US2] 角色五元组目录（investigator / verifier / examiner）在 `src/panoptes/agent/roles/catalog.py`（FR-001/003）
-- [ ] T051 [P] [US2] 复核员六段式提示在 `src/panoptes/agent/roles/prompts/verifier.py`（FR-004）
-- [ ] T052 [P] [US2] 勘查员六段式提示在 `src/panoptes/agent/roles/prompts/investigator.py`（FR-004）
-- [ ] T053 [US2] 六段式渲染器：稳定前缀（角色 + 环境模板 + 工具箱）与动态段分离，供缓存使用在 `src/panoptes/agent/roles/render.py`（FR-004/005）
-- [ ] T054 [US2] `review` 原语：独立上下文、只传结论与证据、返回三态 + 原话在 `src/panoptes/agent/tools/review.py`（FR-027/049/050）
-- [ ] T055 [US2] 把复核闸门前移到 `answer`：正文 `confirmed` 必须有 `supported` 在 `src/panoptes/agent/tools/answer.py`（FR-050）
-- [ ] T056 [US2] 两次复核不过降级为"疑似"并写入局限（FR-051）在 `src/panoptes/agent/tools/answer.py`
-- [ ] T057 [US2] 角色标识与提示版本落库（`investigations` 与 `run_record`）（FR-006）在 `src/panoptes/agent/loop/store.py`
+- [ ] T050 [P] [US2] `[SUPERSEDED by 033 / 043]` 角色五元组目录（已收敛至 `session/verify.py` + `roles/verifier.py` + `roles/pixel_review.py` + `roles/artifact_review.py`）
+- [ ] T051 [P] [US2] `[ABSORBED by roles/verifier.py + 043]` 复核员提示（已实装于 `agent/roles/verifier.py` `v-verifier@1.1.0` 分面复核包）
+- [ ] T052 [P] [US2] `[ABSORBED by 043]` 勘查员提示与工具目录由 `agent/session/runtime.py` + `agent/harness/specs.py` 承担
+- [ ] T053 [US2] `[ABSORBED by harness / roles]` 六段式渲染器由 `verifier.render_prompt` + harness 组装替代
+- [ ] T054 [US2] `[SUPERSEDED by 043 T172]` `review` 原语（`tools/registry.py` 已将旧 `review` 标 `degraded`，每轮由 `adjudicate_candidate` 强制执行四层复核）
+- [ ] T055 [US2] `[SUPERSEDED by 043 T171/T172]` 正文门禁前移已由 `EvidenceGraph.add_claim` + `StopPolicy` 承担
+- [ ] T056 [US2] `[ABSORBED by 043 T108/T172]` 未通过复核保持 `body_eligible=False` 并重开子问题（`StopPolicy` + `verify.py`）
+- [ ] T057 [US2] `[SUPERSEDED by 041 / 043 V30]` 角色标识与提示版本改记入 `041 TraceEvent` 与 `VerificationRecord`（不再写 legacy `loop/store.py`）
 
 **Checkpoint**: US1 + US2 同时可用——能勘查，也能证明结论站得住。
 
@@ -138,21 +142,23 @@
 
 ### Tests for User Story 3
 
-- [ ] T058 [P] [US3] 集成测试：quickstart 追问场景（第二次勘查零视觉调用）在 `tests/integration/test_followup_reuse.py`
-- [ ] T059 [P] [US3] 单测：压缩后 token 下降 ≥50% 且结论不丢在 `tests/unit/test_memory_compress.py`
+> **[PARTIALLY ABSORBED by 043 WorkingSet / V30]**：记忆/实体/撤回主链不得再建第二份平行台账（Const XII），跨轮状态已收口到 `agent/session/`（V30）与 `agent/session/incremental.py`（T174）；仅实体跨轮继承（043 T186/T093）与 `gap_scan.v1` 真引擎替换仍开放。
+
+- [ ] T058 [P] [US3] 集成测试：quickstart 追问场景（第二次勘查零视觉调用）在 `tests/integration/test_followup_reuse.py`（与 `043 T091–T103` / `test_session_reuse.py` 协同）
+- [ ] T059 [P] [US3] `[ABSORBED by 043 WorkingSet compression / 045 ContextEngine]` 单测：压缩后 token 下降 ≥50% 且结论不丢在 `tests/unit/test_memory_compress.py`
 
 ### Implementation for User Story 3
 
-- [ ] T060 [P] [US3] `events` 仓储与读写（晋升产物）在 `src/panoptes/memory/events.py`（FR-030）
-- [ ] T061 [P] [US3] `entities` 仓储（含轨迹与外观特征）在 `src/panoptes/memory/entities.py`（FR-030）
-- [ ] T062 [P] [US3] 扩展 `observations`：补 `thought`/`action`/`superseded_by`（只存引用，不存提示词原文）在 `src/panoptes/memory/observations.py`
-- [ ] T063 [US3] 晋升与撤回：仅"已确认 + 证据完整 + 版本齐备"可晋升；撤回传播到检索与报告在 `src/panoptes/memory/promote.py`（FR-034/035）
-- [ ] T064 [US3] 记忆压缩：合并已确认观测、折叠结论、保留否证在 `src/panoptes/memory/compress.py`（FR-033）
-- [ ] T065 [US3] 向量召回：用现有 `retrieval/embeddings` 替换词重叠打分在 `src/panoptes/memory/recall.py`（FR-037）
-- [ ] T066 [US3] 跨轮状态持久化（已看窗口 / 已确认结论 / 否证 / 待回看 / 未覆盖）在 `src/panoptes/agent/loop/store.py`（FR-036）
-- [ ] T067 [US3] `track` 原语：接 `perception/mot.py`，返回轨迹与身份一致性；能力缺失时返回 `unavailable` 在 `src/panoptes/agent/tools/track.py`（FR-021）
-- [ ] T068 [US3] `measure` 原语换真引擎：调用 `perception/engine.analyze_candidates` 的窄范围入口，删除 `bbox_gap` 假实现（FR-022）
-- [ ] T069 [US3] 撤回后检索与报告不再命中（在检索命中处校验 `events.status`）
+- [ ] T060 [P] [US3] `[SUPERSEDED by 043 Claim/EvidenceGraph]` `events` 仓储与读写（以 `WorkingSet` / `EvidenceGraph` 为唯一真值，不建平行 `memory/events.py` 台账）
+- [ ] T061 [P] [US3] `[SUPERSEDED by 043 T186 / EntityGraph]` `entities` 仓储归并进 `WorkingSet.EntityGraph`（V30），不在 `memory/entities.py` 另立实体台账
+- [ ] T062 [P] [US3] `[ABSORBED by 041 TraceEvent + 043 Observation]` 扩展 `observations` 只保留与 `EvidenceGraph` 对齐的只读引用
+- [ ] T063 [US3] `[ABSORBED by 043 T091/T102/T174]` 晋升与撤回由 `EvidenceGraph` 修订链与 `catalog/incremental` 负责
+- [ ] T064 [US3] `[ABSORBED by 043 Compression + 045 ContextEngine]` 记忆压缩转由 `WorkingSet.compression` 与 `045` Visual Working Memory 执行
+- [ ] T065 [US3] 向量召回：用现有 `retrieval/embeddings`（`omni_v1`）替换词重叠打分在 `src/panoptes/memory/recall.py`（FR-037；需保持 043 复用政策过滤）
+- [ ] T066 [US3] `[SUPERSEDED by 043 WorkingSet + V30]` 跨轮状态持久化已收口到 `agent/session/store.py`（不再写入 legacy `agent/loop/store.py`）
+- [ ] T067 [US3] `track` 原语：接 `perception/mot.py` 与 `045` 开放词汇指称/外观 ReID，返回真实几何轨迹与身份候选在 `src/panoptes/agent/tools/track.py`（FR-021；闭集 COCO-80 解锁已先在 `tools/detect.py` 落地）
+- [ ] T068 [US3] `measure` 原语换真引擎：调用 `gap_scan.v1` / `perception/engine.analyze_candidates` 窄范围测量替换 `bbox_gap` 像素启发式在 `src/panoptes/agent/agent_runtime.py`（FR-022）
+- [ ] T069 [US3] `[ABSORBED by 043 T102/T149]` 撤回后检索与报告不再命中由 `WorkingSet` 修订与 `EvidenceUnit` / `session` 撤回传播承接
 
 **Checkpoint**: 同一素材的第二个问题明显更便宜。
 
@@ -162,23 +168,25 @@
 
 **Goal**: 预算是可见、可解释、可扩张的软治理，不是静默硬墙。
 
+> **[ABSORBED by 043 T013 / T100 / T101]**：唯一预算账本已收口到 `agent/session/budget.py` + `WorkingSet.budget_ledger` + `session/budget_review.py`（`loop/governor.py` 非生产唯一预算权威）。
+
 **Independent Test**: 一次含扩张的勘查结束后，轨迹每步有余额，每次扩张有理由与增量。
 
 ### Tests for User Story 4
 
-- [ ] T070 [P] [US4] 集成测试：quickstart S8（80% 二选一、扩张留痕、不限需 ack）在 `tests/integration/test_budget_governance.py`
-- [ ] T071 [P] [US4] 契约测试：`unlimited` 缺 `ack_estimate` 被拒在 `tests/contract/test_budget_schema.py`
+- [ ] T070 [P] [US4] `[ABSORBED by 043 budget tests]` 集成测试：quickstart S8（现由 `tests/unit/session/test_session_budget_review.py` 承接）
+- [ ] T071 [P] [US4] `[ABSORBED by 043 budget schema]` 契约测试：`unlimited` 缺 `ack_estimate` 被拒（归口 043 budget ledger schema）
 
 ### Implementation for User Story 4
 
-- [ ] T072 [US4] 三档预设（快 / 标准 / 彻底）按时长推导默认预算在 `src/panoptes/agent/loop/governor.py`（FR-045）
-- [ ] T073 [US4] 估算端点返回预估消耗与租户剩余额度在 `src/panoptes/platform/investigations_api.py`（api.md §1）
-- [ ] T074 [US4] 80% 阈值二选一：`answer.args.decision ∈ {finish_with_gaps, request_extension}`，扩张带 `why_zh/why_en` 与增量（FR-046/047）
-- [ ] T075 [US4] "不限"知情确认流程（`ack_estimate` 落库并进轨迹）（FR-045）在 `src/panoptes/agent/loop/governor.py`
-- [ ] T076 [US4] 租户配额与宪法预算断路器接线（触顶降级写入局限章节）在 `src/panoptes/agent/loop/governor.py`（FR-048）
-- [ ] T077 [US4] 进度事件携带 `budget_used` 与 `budget_total` 在 `src/panoptes/agent/jobs/progress.py`（FR-054）
+- [ ] T072 [US4] `[SUPERSEDED by 043 budget.py]` 三档预设按时长推导默认预算在 `src/panoptes/agent/loop/governor.py`
+- [ ] T073 [US4] 估算端点返回预估消耗与租户剩余额度在 `src/panoptes/platform/investigations_api.py`（api.md §1；现需对齐 043 `WorkingSet.budget_ledger`）
+- [ ] T074 [US4] `[ABSORBED by 043 budget_review.py]` 80% 阈值扩张决策由 `session/budget_review.py` 承接
+- [ ] T075 [US4] `[SUPERSEDED by 043 budget.py]` "不限"知情确认归口至 `041 TraceEvent` 与 `WorkingSet.budget_ledger`
+- [ ] T076 [US4] `[ABSORBED by 043 budget.py]` 租户配额与宪法预算断路器接线归口至 `agent/session/budget.py`
+- [ ] T077 [US4] `[ABSORBED by 041 / SSE]` 进度事件携带预算信息在 `041 TraceEvent` 与 `/api/investigation-sessions/{id}/events`
 - [ ] T078 [US4] 前端预算条与扩张理由展示（最小 DOM，不改协议）在 `web/app/reasoning-workbench.js`
-- [ ] T079 [US4] 双语扩张理由与预算文案（FR-064）在 `src/panoptes/i18n/strings.py`
+- [ ] T079 [US4] `[ABSORBED by 043 T155]` 双语扩张理由与预算文案在 `src/panoptes/i18n/strings.py`
 
 **Checkpoint**: 任何一次勘查都能回答"花了多少、为什么"。
 
@@ -193,16 +201,16 @@
 ### Tests for User Story 5
 
 - [ ] T080 [P] [US5] 集成测试：quickstart S7（回粗自我纠正）与 S5（反空转）在 `tests/integration/test_ascend_and_loops.py`（**043 承接，032 不再单独关闭**：由 [043 T046/T058](../043-unified-investigation-session/tasks.md) 的停止重开与证据增益反例重验）
-- [ ] T081 [P] [US5] 单测：足迹判定（同原语 + 重叠 >50% 视为重复；`purpose=verify` 放行）在 `tests/unit/test_visited.py`
+- [ ] T081 [P] [US5] `[ABSORBED by 043 T058/T065]` 单测：足迹判定在 `tests/unit/test_visited.py`（已由 `agent/session/progress.py` 重复动作检测承接）
 
 ### Implementation for User Story 5
 
-- [ ] T082 [P] [US5] `ascend` 原语：回到父窗口 / 更粗粒度，记录回退原因在 `src/panoptes/agent/loop/ascend.py`（FR-026）
-- [ ] T083 [P] [US5] `revisit` 原语：回到某时刻，受足迹约束，`purpose` 必填在 `src/panoptes/agent/tools/revisit.py`（FR-025）
-- [ ] T084 [US5] 足迹与反空转：重复请求在 `decide` 阶段拒绝并留痕在 `src/panoptes/agent/loop/visited.py`（FR-013）
+- [ ] T082 [P] [US5] `[ABSORBED by 045 / WorkingSet]` `ascend` 回粗控制转移至 `045` dynamic workflow Rail 与唯一 `SessionRuntimeAdapter`（不再在 `loop/ascend.py` 另建状态机）
+- [ ] T083 [P] [US5] `[ABSORBED by inspect_video_window / 043]` `revisit` 受覆盖/进展门约束于统一工具集，不保留独立 `tools/revisit.py`
+- [ ] T084 [US5] `[ABSORBED by 043 T058 / progress.py]` 足迹与反空转由 `agent/session/progress.py` 与 `041 Trace` 承担
 - [ ] T085 [US5] 边际收益检测（连续两次无新增证据 → 回粗或收尾）在 `src/panoptes/agent/loop/stop.py`（FR-012；**043 承接**：由 [043 T058](../043-unified-investigation-session/tasks.md) 统一实现动作证据增益与无进展恢复，旧 `_should_stop` 不作为生产停止门）
-- [ ] T086 [US5] 改判记录 `corrections[]`（推翻什么、依据什么）在 `src/panoptes/agent/tools/answer.py`（FR-072 可报告性）
-- [ ] T087 [US5] 覆盖增量在回粗后正确回填（父窗口由 `indexed` 升为 `inspected`）在 `src/panoptes/agent/loop/coverage.py`（**043 承接并重验**：由 [043 T069–T071](../043-unified-investigation-session/tasks.md) 以实际帧点/ROI/模态/问题/有效性和失败回滚替代仅按窗口秒数升级；未通过前保持未关闭）
+- [ ] T086 [US5] `[ABSORBED by 043 Claim.correction]` 改判记录归口 `EvidenceGraph` Revision & `Claim.correction`（不再由 `tools/answer.py` 书写）
+- [ ] T087 [US5] 覆盖增量在回粗后正确回填（父窗口由 `indexed` 升为 `inspected`）在 `src/panoptes/agent/loop/coverage.py`（**043 承接并重验**：由 [043 T069–T071 + T174](../043-unified-investigation-session/tasks.md) 以实际帧点/ROI/模态/问题/有效性、失败回滚与政策级过滤替代旧秒数覆盖；`043` 测绿后旧路径不再启用）
 
 **Checkpoint**: 系统能承认并修正自己的判断。
 
@@ -216,18 +224,20 @@
 
 ### Tests for User Story 6
 
-- [ ] T088 [P] [US6] 集成测试：quickstart S9（断连 / 重启 / 幂等）在 `tests/integration/test_job_recovery.py`
-- [ ] T089 [P] [US6] 集成测试：quickstart S10（不变量违反 → 回滚一次 → 仍失败则终止不出结论）在 `tests/integration/test_invariant_rollback.py`
+> **[PARTIALLY ABSORBED by 043 T019/T060/T162/T170 & 041 Trace]**：后台作业组合根已接 `SessionRuntimeAdapter`（043 T170）；事件流由 `agent_api.py` + `041 TraceEvent` 承担；断连恢复/不变量回滚演练由 `043 T162` 接管。
+
+- [ ] T088 [P] [US6] `[ABSORBED by 043 T162]` 集成测试：quickstart S9（断连 / 重启 / 幂等）
+- [ ] T089 [P] [US6] `[ABSORBED by 043 T019/T162]` 集成测试：quickstart S10（不变量违反与 CAS 回滚）
 
 ### Implementation for User Story 6
 
-- [ ] T090 [P] [US6] 作业仓储与状态机（`investigation_jobs`）在 `src/panoptes/agent/jobs/runner.py`（FR-053）
-- [ ] T091 [P] [US6] 进度事件与订阅端 `GET /api/investigations/{id}/events`（**仅显式 `Accept: text/event-stream` 才开流**）在 `src/panoptes/agent/jobs/progress.py`（FR-054）
-- [ ] T092 [US6] 快照续跑：从最后一致状态恢复，已完成外部调用复用（FR-055）在 `src/panoptes/agent/jobs/runner.py`
-- [ ] T093 [US6] 幂等键接线（复用 `platform/idempotency.py`），重复提交返回既有作业（FR-056）
-- [ ] T094 [US6] 取消与重试端点 `POST /{id}/cancel`、`POST /{id}/retry`（api.md §8/§9）
+- [ ] T090 [P] [US6] 作业仓储与状态机（`investigation_jobs`）在 `src/panoptes/agent/jobs/runner.py`（FR-053；已接入 043 `T170` 组合根）
+- [ ] T091 [P] [US6] `[ABSORBED by 041 / agent_api.py]` 进度事件与 SSE 流已收口为 `GET /api/agent/runs/{id}/events` / `/api/investigation-sessions/{id}/events`（仅显式 `Accept: text/event-stream` 开流）
+- [ ] T092 [US6] `[ABSORBED by 043 V30 + service.rebuild]` 快照续跑由 `InvestigationSession.rebuild` + V30 承担
+- [ ] T093 [US6] 幂等键接线（复用 `platform/idempotency.py` / `041` 幂等约束），重复提交返回既有作业/会话（FR-056）
+- [ ] T094 [US6] 取消与重试端点 `POST /{id}/cancel`、`POST /{id}/retry`
 - [ ] T095 [US6] 服务重启恢复：worker 启动时重放未完成作业（FR-055/057）在 `src/panoptes/platform/worker.py`
-- [ ] T096 [US6] 失败保留已完成观测与覆盖，不整份丢弃（FR-057）在 `src/panoptes/agent/jobs/runner.py`
+- [ ] T096 [US6] `[ABSORBED by 043 V30]` 失败保留已完成观测与覆盖已由 `WorkingSet` / `TraceEvent` 原子投影承接
 
 **Checkpoint**: 六条用户故事全部可用。
 
@@ -237,16 +247,16 @@
 
 **Purpose**: 回归、可证伪闸门、判断力阶梯、文档收口。
 
-- [ ] T097 [P] 回归比对脚本：同素材同配置比对事件数 / 测量值 / 类型（**不得用时延**）在 `scripts/compare_p06_regression.py`（SC-012、FR-065）
-- [ ] T098 [P] Kill 检查点执行脚本与记录模板（10 段盲测 + 评审人排除实现者）在 `scripts/kill_check.py`（plan.md 硬门）
+- [ ] T097 [P] `[ABSORBED by 043 T157/T179]` 回归比对脚本迁移至 `scripts/run_parity_real_run.py` 与 `eval/investigation/`
+- [ ] T098 [P] `[ABSORBED by 043 US1 + T043/T159]` Kill / 独立人工盲测门迁移至 043 80+54 独立 GT 协议
 - [ ] T099 [P] 判断力阶梯 L1：跨通道冲突队列（测量 vs 视觉 vs OCR 不一致样本自动入队）在 `scripts/collect_conflicts.py`
-- [ ] T100 [P] 判断力阶梯 L2：`negative_findings` 扩为"已看过且确认无事件"，进目录供后续少看在 `src/panoptes/memory/events.py`
-- [ ] T101 [P] i18n 完整性测试：所有面向用户状态文案 zh/en 齐备（缺失即失败）在 `tests/unit/test_i18n_investigation.py`
-- [ ] T102 删除旧路径：`core.py` 内联 A2 精看分支（`core.py:360-419`），统一走 `inspect_window`（修 AGENTS.md:270 的漂移）
-- [ ] T103 性能压测：2 小时视频单次勘查（记录墙钟 / token / 帧数，写入 validation）在 `scripts/bench_investigation.py`
-- [ ] T104 更新 `AGENTS.md`、`docs/architecture.md`、能力目录与边界文档（禁止宣称"全链路 agent"）
-- [ ] T105 跑 `quickstart.md` 十个场景并归档结果到 `specs/032-analyst-agent-core/validation.md`
-- [ ] T106 全量质量门：`ruff check src tests` + `pytest tests/unit tests/contract tests/integration`
+- [ ] T100 [P] `[ABSORBED by 043 CoverageCube.assess_negative]` 强否定发现已迁入 `CoverageCube.assess_negative` + `WorkingSet`
+- [ ] T101 [P] `[ABSORBED by 043 T155]` i18n 完整性测试收口到 `scripts/check_i18n.py --check`
+- [ ] T102 `[SUPERSEDED by 043 T170]` 旧内联 A2 分支及 legacy `_default_runner` 已随统一组合根降级/退役
+- [ ] T103 `[ABSORBED by 043 T115-T137/T160]` 长视频性能压测迁移至 `043` US6 真实长视频门禁（10×30–60min）
+- [ ] T104 `[ABSORBED by 043 T164]` 更新 `AGENTS.md`、`docs/architecture.md` 与能力边界文档归口 043 Phase 12
+- [ ] T105 `[ABSORBED by 043 validation.md]` 验证归档迁移至 `specs/043-unified-investigation-session/validation.md`
+- [ ] T106 `[ABSORBED by 043 T153/T154/T163]` 全量离线/集成质量门归口 043 Phase 12
 
 ---
 

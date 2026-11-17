@@ -21,7 +21,7 @@ design.md 已定的决策（锚点模式提示词、拒答计错、单帧基线�
 
 ## Summary
 
-装一把不是自己造的尺子：把 TempCompass（CC BY-NC 4.0，仅学术研究）的题与视频下载到本机 `var/anchors/tempcompass/`，用**现有勘查入口**（`panoptes.agent.loop.service.run_once`，与 `scripts/eval_investigation_qa.py` 同一条调用范式）逐题跑；再跑一次**同入口的单帧基线**；产出逐题记录、`acc / refusal_rate / pair_acc / same_answer_rate`（外加分维度、证据覆盖率、洗牌差、成本）与**首屏三行对照表**（外部锚点 / 内部 0/5 / 窗口级 GT）。
+装一把不是自己造的尺子：把 TempCompass（CC BY-NC 4.0，仅学术研究）的题与视频下载到本机 `var/anchors/tempcompass/`，经统一调查会话入口（`panoptes.agent.core.handle_turn` → `InvestigationSession` / `SessionRuntimeAdapter`；旧 `agent/loop/service.py::run_once` 已随 043 T170 退役）逐题跑；再跑一次**同入口的单帧基线**；产出逐题记录、`acc / refusal_rate / pair_acc / same_answer_rate`（外加分维度、证据覆盖率、洗牌差、成本）与**首屏三行对照表**（外部锚点 / 内部 0/5 / 窗口级 GT），判分与统计口径与 `src/panoptes/eval/investigation/` 共享分类纪律（但不混入 043 SC-008/009 认证分母）。
 
 **第二个锚点源 MINERVA（CC BY 4.0）走另一条路径**：标注 JSON 直连 → `items_minerva.jsonl` 题表 → 三档时长分层的选集 `selection.json` → YouTube 视频（yt-dlp 断点续传，**视频不随数据集托管、不重分发**）→ `SOURCE.json` / `videos.manifest.json` 溯源与失败登记。**它的判分与报告尚未做**（见阶段 A6）。
 
@@ -41,7 +41,7 @@ MVP 是「300 题抽样 + 单帧基线 + 可对外引用的报告」；全量 15
 **Language/Version**: Python 3.11+（仓库既定；不新增语言运行时）
 
 **Primary Dependencies**:
-- 既有：`panoptes.agent.loop.service.run_once`（勘查入口）、`panoptes.media.frames.extract`（抽帧）、`panoptes.media.probe.probe`（解码体检）、`panoptes.platform.modelconfig`（模型档案解析）、`panoptes.eval.fingerprint`（`data_sha256` / `digest`）、`requests`（已装）。
+- 既有：`panoptes.agent.core.handle_turn` + `InvestigationSession` / `SessionRuntimeAdapter`（统一会话主循环入口；旧 `loop/service.py::run_once` 已退役）、`panoptes.eval.investigation`（共享评测分类与引用/评分契约对齐）、`panoptes.media.frames.extract`（抽帧）、`panoptes.media.probe.probe`（解码体检）、`panoptes.platform.modelconfig`（模型档案解析）、`panoptes.eval.fingerprint`（`data_sha256` / `digest`）、`requests`（已装）。
 - 新增**可选**依赖：`pyarrow`（只读 parquet）。放进 `pyproject.toml` 的 optional extra `anchor`，不进基础镜像；缺失时脚本报明确的安装提示，**不得**静默跳过题目。
 - 下载复用 `scripts/fetch_datasets.py` 已有的 `curl -C -` 断点续传、`SOURCE.json`（URL/时间/sha256/许可）与 `--accept-research-only` 许可闸门；只新增一条数据集登记与 per-entry `dest` 支持。
 - **MINERVA 段额外依赖**：`yt-dlp`（**外部命令，非 Python 依赖**）用于取回 YouTube 视频；标注侧只需标准库 `json`（**无 parquet、无 `pyarrow`**）。
@@ -49,7 +49,7 @@ MVP 是「300 题抽样 + 单帧基线 + 可对外引用的报告」；全量 15
 **Storage**:
 - 只写文件系统：`var/anchors/tempcompass/{parquet,videos}/`、`manifest.json`、`items.jsonl`、`runs/<run_id>/{run.json,predictions.jsonl,predictions-1frame.jsonl,metrics.json,report.md,citation.md}`。
 - **MINERVA 段**：`var/anchors/minerva/{minerva.json,neptune_full.json,items_*.jsonl,selection.json,SOURCE.json,videos.manifest.json,videos/}`。
-- **不建表、不迁移、不写平台库**（`run_once(db=None)`，与 `eval_investigation_qa.py` 一致）。
+- **不新建表、不迁移、不污染平台业务库**（评测可使用临时 SQLite db 支撑 `InvestigationSession` 单题状态后丢弃，不写生产 DB，对应 T004/038）。
 - `var/anchors/` 显式进 `.gitignore`；仓库内只允许脚本、`README`、提示词模板、来源说明与 `SCHEMA.md`（纯文本，无原始数据）。
 
 **Testing**: pytest（`tests/unit`、`tests/contract`、`tests/integration`）；真实网关与真实媒体运行**不进默认 CI**；集成测试用注入的假 runner + 3 题文本 fixture，零网络、零视频。
@@ -63,7 +63,7 @@ MVP 是「300 题抽样 + 单帧基线 + 可对外引用的报告」；全量 15
 **Constraints**:
 - 许可红线：**按锚点源分别声明**（TempCompass = CC BY-NC 4.0 仅内部评测；MINERVA / Neptune = CC BY 4.0）；**数据与权重不入库**；锚点代码不得进入产品运行路径；报告固定许可声明；不得把 MCQ 准确率说成事件召回率/产品准确率。
 - 反作弊三条写死：拒答计错并计入分母；映射失败不丢题；MCQ/yes-no 用规则判定，**禁止 LLM 当裁判**。
-- 不改分发：主路径只调用既有 `run_once`，不新增意图/任务/场景包分支；唯一的代码触点是一个默认关闭的证据策略参数（见 Complexity Tracking）。
+- 不改分发：主路径只调用统一会话主循环（`core.handle_turn` / `SessionRuntimeAdapter`），不新增意图/任务/场景包分支，不增加 `dispatch-baseline.json` 范围；唯一代码触点是评测执行策略可选的 `single_frame_t` 参数（见 Complexity Tracking）。
 - 规模：multi-choice 1580（主口径）/ yes-no 2453（只做判分支持，不排运行）/ 首跑抽样 ≥300；数据约 419MB。
 - **MINERVA 段**：视频**不可托管**——只取 YouTube ID，视频本身是 YouTube 第三方内容，**只作内部学术评测输入、不重分发**；下载失败必须逐条登记原因，选集收敛到本地实际可用的子集并声明收敛口径。
 
@@ -71,21 +71,22 @@ MVP 是「300 题抽样 + 单帧基线 + 可对外引用的报告」；全量 15
 
 ## Constitution Check
 
-*GATE: 已按仓库当前**已批准**的宪法 v1.3.0（原则 I–XII）逐条核对。*
+*GATE: 已按仓库当前**已批准**的宪法 **v1.4.0**（2026-11-11 修订，原则 I–XII；原则 X =「唯一执行循环」）逐条核对。*
 
 | 原则 | 本规格如何满足 | 落点 / 证据 |
 |---|---|---|
-| **I 证据链优先** | 锚点结果只进评测产物，不进事件报告正文；逐题记录必须落系统原话与 `evidence` 指针（`claims[].evidence`，含 `frame_range`/`t_start/t_end`）；无证据的题记为错误，不写成"答对"。 | T011/T017；报告逐题表；`transitions.answer()` 现有证据闸门 |
-| **II 免费信号先行** | 不新增管线、不绕过 L0；评测跑的是现有入口的既有路径；判分（字母/选项匹配、配对、分维度）是纯本地规则、零 token。 | T010/T011；`run_once` 未改免费信号路径 |
+| **I 证据链优先** | 锚点结果只进评测产物，不进事件报告正文；逐题记录必须落系统原话与 `evidence` 指针（`claims[].evidence`，含 `frame_range`/`t_start/t_end`）；无证据的题记为错误，不写成"答对"。 | T011/T017；报告逐题表；`SessionRuntimeAdapter` / `EvidenceGraph` 现有证据闸门 |
+| **II 免费信号先行** | 不新增管线、不绕过 L0；评测跑的是统一会话入口的既有路径；判分（字母/选项匹配、配对、分维度）是纯本地规则、零 token。 | T010/T011；会话执行不改免费信号路径 |
 | **III 判别式做测量 / 通用模型做语义** | 本规格不引入任何新模型：语义仍由现有通用 VLM 产出；评测只做**规则测量**（映射、计数、差值）。单帧基线是"同系统退化版"，不是另一个模型。 | T010/T011/T024；T003 断言判分模块不 import `panoptes.llm` |
 | **IV 双语完备** | 不新增产品 UI 字符串。报告正文中文；**固定口径句**（"外部基准上的选择题准确率" / 锚点路径同义写法"外部锚点上的选择题准确率" / "multiple-choice accuracy on an external anchor (external benchmark)"）与许可声明以 zh/en 双行常量固化；`metrics.json` 用英文键名（design §5 已定）。 | T001/T012/T033/T048 |
 | **V 诚实降级** | timeout/parse_error/refusal 全部落逐题记录并计入分母；无模型记 `BLOCKED`；内部指标缺失写"未测"；达不到 SC 写"未证明"；降级/跳过进报告"已知局限"。 | T013/T017/T021/T032/T041 |
 | **VI 对照组与回归纪律** | 单帧基线就是本规格的对照组；prompt/模型/参数全部进 `run.json`；两次重跑差异 >1pp 标"不稳定"并归因；数据版本 + hash 固定。 | T006/T018/T021 |
 | **VII 场景包边界** | 不新增/不改场景包、不改 P0–P6；锚点是评测装置，不进 `scenario/packs/`。 | 无改动 |
-| **VIII 凭证纪律** | 模型 Key 只经既有 `modelconfig.resolve` 进内存；评测产物只记录模型 label/档位，不落 base_url 口令、不落任何 Key；不读 `.env`/`credentials/`。 | T018；`scripts/eval_investigation_qa.py::_resolve_model` 范式 |
+| **VIII 凭证纪律** | 模型 Key 只经既有 `modelconfig.resolve` 进内存；评测产物只记录模型 label/档位，不落 base_url 口令、不落任何 Key；不读 `.env`/`credentials/`。 | T018；`modelconfig.resolve` + 内存 Key |
 | **IX 不以内部阶段/档位拒绝任务** | 锚点不新增档位闸门；系统给什么能力就测什么能力，能力缺口如实记 `error`/局限，不降级冒充通过。 | T016/T017 |
+| **X 唯一执行循环** | 锚点经统一会话入口（`core.handle_turn` → `InvestigationSession` / `SessionRuntimeAdapter`）驱动唯一执行循环与共享评测分类，不另建第二执行器或专用分发分支。 | T003/T016/T024/T025；`dispatch-baseline.json` |
 
-> **关于 spec 里的「宪法 X」**：FR-005 引用的 X 已于 2026-11-10 随宪法 v1.3.0 批准生效（原则 X「决策权归属」）。本计划按 v1.3.0（I–XII）过门禁，「不改分发、不改原语」同时是 033 D1 与原则 X 的硬约束。
+> **关于宪法版本升级（v1.3.0 → v1.4.0）**：FR-005 引用的 X 已于 2026-11-11 修订为**唯一执行循环**（旧 `agent/loop/service.py::run_once` 已退役）。本计划按 v1.4.0（I–XII）过门禁，「不改分发、统一走会话执行核」同时满足 033/043 与原则 X 的硬约束。
 
 **结论**: 无 MUST 级违反。两个需要显式记账的实现张力（单帧基线旋钮、离线重跑的语义）见 Complexity Tracking 与风险表。
 
@@ -129,9 +130,11 @@ scripts/
 
 src/panoptes/
 ├── eval/
-│   ├── anchor.py                # 新：manifest/items 规范化、答案映射、判分、报告、固定措辞常量
+│   ├── anchor.py                # 新：manifest/items 规范化、答案映射、判分、报告、固定措辞常量（对齐 eval/investigation/ 分类口径）
 │   └── fingerprint.py           # 复用：data_sha256 / digest（不改）
-└── agent/loop/service.py        # 改：run_once 增 single_frame_t（默认 None，仅基线臂使用）
+└── agent/
+    ├── core.py                  # 会话入口（core.handle_turn → InvestigationSession）；评测策略传 single_frame_t（默认 None）
+    └── session/runtime.py       # SessionRuntimeAdapter：仅当 single_frame_t 非 None 时限定工具策略为单帧对照臂
 
 eval/anchor/                     # 纯文本，入库；不含任何原始数据
 ├── README.md                    # 许可与用途声明（按锚点源分别声明）+ 口径句 zh/en + 043 分母排除
@@ -192,10 +195,10 @@ var/anchors/minerva/               # 运行时生成，不入库（2026-11-17 �
 
 ### 4.3 锚点运行与单帧基线
 
-- **主臂**：`run_once(db=None, settings, tenant_id="eval", user_id="eval", video={id:"local:<stem>", rel_path:"anchors/tempcompass/videos/<file>", duration_s, fps}, question=<锚点模式题面>, preset="standard", lang="zh", resolved=<平台档案>)`。除 `question` 文本外不向系统注入任何评测专用逻辑；不新增分发分支。
+- **主臂**：经统一会话入口（`panoptes.agent.core.handle_turn` → `InvestigationSession` / `SessionRuntimeAdapter`，配合独立临时测试库）传入 `video={id, rel_path, duration_s, fps}`、`text=<锚点模式题面>`、`lang="zh"`、`resolved=<平台档案>`；判分状态机与拒绝分类复用 `eval/investigation/` 口径。除 `text` 题面外不向系统注入任何评测专用逻辑；不新增分发分支，不传递 `single_frame_t`。
 - **题面**：`eval/anchor/prompt_v1.md` 渲染 = 原题 + 选项 + "本节为外部基准评测：请直接输出选项字母与本段证据时间"。失败映射即拒答（T010）。
-- **基线臂**：同一入口、同一 preset、同一题面、同一条视频，只把证据策略设为"中点 1 帧"（`single_frame_t`），工具退化为单次看图。基线不是另一个模型，也不重写答案契约。
-- **公平性守卫**：集成/单测断言主臂调用不含 `single_frame_t`；基线臂必须恰好 1 帧证据。
+- **基线臂**：同一 `core.handle_turn` / `SessionRuntimeAdapter` 入口、同一题面、同一条视频，只经评测策略注入"中点 1 帧"（`single_frame_t`），把工具策略收窄为单帧观察；不另设模型、不重写 `EvidenceGraph` / `StopPolicy` 契约。
+- **公平性守卫**：集成/单测断言主臂调用 `single_frame_t is None`；基线臂必须恰好 1 帧证据；`eval/anchor/` 产出的数字不混入 `eval/investigation/` 的 043 SC-008/009 认证分母。
 
 ### 4.4 首屏三行对照（FR-016/FR-017）
 
@@ -288,14 +291,14 @@ var/anchors/minerva/               # 运行时生成，不入库（2026-11-17 �
 | R6 | `evidence_rate` 因契约强制恒为 100%，被误当质量指标 | 报告脚注写明"由回答契约强制，非独立质量指标"；真正的失败形态是 error/timeout | 不把 100% 当"证据质量已达标" |
 | R7 | 位置偏见 | 洗牌对照 + |delta|>5pp 标风险 | 报告中逐维列出并解释 |
 | R8 | 全量成本超预算 | 先 300 抽样；全量可断点续跑、分批。**量级**：1580 全量 + 300 基线 + 300 洗牌 ≈ **900+ 次模型运行**，单题几十秒 → **十几小时到一天**（T037 先估算、T038 实测回填）；**实测前不得对外承诺工期** | 只交抽样报告，明确"全量未跑" |
-| R9 | `single_frame_t` 被质疑为"锚点专用捷径"（FR-005） | 默认 None、仅基线臂使用、主臂断言未传；不新增分发分支；在 Complexity Tracking 记账 | 退路：改用 A2 单帧观察路径，代价是提示词/流程一致性下降（公平性更弱） |
+| R9 | `single_frame_t` 被质疑为"锚点专用捷径"（FR-005） | 默认 None、仅作为评测会话工具策略传给基线臂、主臂断言未传；不新增分发分支（符合 `dispatch-baseline.json` 与 Const v1.4.0 X）；在 Complexity Tracking 记账 | 退路：改用显式 1-frame evidence 预算窗口配置，保持同主循环口径 |
 | R10 | 「离线重跑」语义含混（推理仍需网关） | 明确区分：`replay` = 判分离线；真实重跑 = 需模型档案 | 报告写清"离线指数据与判分" |
 | R11 | **MINERVA 的视频不可复现地依赖 YouTube**（登录墙 / 机器人校验；本机实测 3/24 失败，无 cookie 无解） | 逐条记 `videos.manifest.json`；`--require-local` 收敛选集；报告写"收敛后的子集，不是全量"（FR-024/FR-027） | 只交本地已落盘的子集；无法复现时写"给定本地视频 + sha256 可复现"，不承诺任何人重跑都能拿到同一批视频 |
 | R12 | **两个锚点的许可不同**（CC BY-NC 4.0 vs CC BY 4.0），容易被混写成同一个 | FR-023 强制按源分别声明；`SOURCE.json`、README、报告头三处一致；边界测试断言两串许可各就各位 | 发现混写即视为不合规，产物作废重出 |
 | R13 | **MINERVA 成绩被当成产品准确率**（选择题口径 ≠ 事件召回） | FR-025 固定措辞；README 列出禁止表述；**显式声明不进 043 的 SC-008 / SC-009 认证分母** | 一旦出现产品口径表述，撤回该产物 |
 | R14 | **MINERVA 侧只有数据侧、判分未做**，容易被当成"已跑锚点" | 阶段 A6 出口判据写明"判分/报告完成前不得出现 MINERVA 成绩数字"；`validation.md` 未建即视为未跑 | 只报数据侧事实（题表/选集/失败/许可），不报任何成绩 |
 
-**总回退**：所有运行产物在 `var/anchors/`，删目录即清空；TempCompass 侧代码改动集中在 1 个新模块 + 2 个脚本 + `run_once` 的 1 个默认关闭参数；MINERVA 侧改动集中在 1 个独立脚本（`scripts/anchor_minerva.py`，只读写 `var/anchors/minerva/`）；无 DB 迁移、无前端改动、无场景包改动。
+**总回退**：所有运行产物在 `var/anchors/`，删目录即清空；TempCompass 侧代码改动集中在 1 个新模块 + 2 个脚本 + 统一会话评测策略的 1 个默认关闭 `single_frame_t` 参数（不碰已退役的 `agent/loop/service.py::run_once`）；MINERVA 侧改动集中在 1 个独立脚本（`scripts/anchor_minerva.py`，只读写 `var/anchors/minerva/`）；无业务 DB 迁移、无前端改动、无场景包改动。
 
 ---
 
@@ -303,7 +306,7 @@ var/anchors/minerva/               # 运行时生成，不入库（2026-11-17 �
 
 | 偏离/新增 | 为什么需要 | 更简方案为何否决 |
 |---|---|---|
-| `run_once` 新增 `single_frame_t` 证据策略（默认 None） | FR-011 要求"同一系统的退化版"作对照；只有同入口、同题面、同 preset，差异才能归因到"时间信息" | ① 另写脚本/另选模型做基线 → 差异混入实现差异，对照失去意义；② 用 `max_steps=1` 逼循环自己选一帧 → 不可确定，基线不可复现；③ 用 A2 观察路径 → 提示词与综合步骤不同，公平性更弱。保留 guard test 限制其只服务基线臂 |
+| 统一会话评测策略新增 `single_frame_t`（默认 `None`） | FR-011 要求"同一系统的退化版"作对照；只有同一 `core.handle_turn` → `SessionRuntimeAdapter` 主循环、同题面、同证据契约，差异才能归因到"时间信息" | ① 另写脚本/另选模型做基线 → 差异混入实现差异，对照失去意义；② 用 `max_steps=1` 逼循环自己选一帧 → 不可确定，基线不可复现；③ 沿用已退役的 `loop/service.py::run_once` → 与 Const v1.4.0 / 043 T170 矛盾。保留 guard test 限制其只服务基线臂 |
 | `pyarrow` 作为可选依赖 | 题表来自 parquet；仓库现有依赖不含 parquet 读取能力 | 预先把 parquet 转成 JSONL 仍需一次 parquet 读取，且会把 419MB 数据的中间产物扩散到仓库；可选依赖 + 明确报错最小 |
 | 报告首屏三行 vs 产品首页 | spec US3 写"打开首页"，design §5 写"报告首页"。本计划取 design 口径 | 改产品首页要动 005/033 的 UI 与双语字符串，超出"评测装置"范围；且首页展示不改变测量结论 |
 | **MINERVA 段不引入 `pyarrow`**（只用标准库 `json`；视频靠外部命令 `yt-dlp`） | MINERVA 的标注是公开 JSON，不是 parquet；`pyarrow` 只服务 TempCompass 段 | ① 强行把 MINERVA 转成 parquet 再复用 TempCompass 规范化 → 多一道无谓转换，还把两边的失败模式混在一起；② 用 `datasets` 库 → 引入重依赖且与仓库现有 `fetch_datasets.py` 风格不一致。MINERVA 保持"纯标准库 + yt-dlp"，失败信息直接落在 `videos.manifest.json` |
