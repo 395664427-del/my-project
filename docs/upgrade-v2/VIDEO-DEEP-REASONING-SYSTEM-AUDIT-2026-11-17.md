@@ -593,7 +593,8 @@ Kimi 那句"**你们当前最缺的不是'不能错误回答'的门，而是在�
 |---|---|---|---|---|
 | **S1** | T176 | `3e82b04` | `scripts/check_session_status.py`（状态行由 checkbox 派生，`--check` 判漂移、`--write` 自愈并保留尾部手写上下文）；架构指纹改对**提交树**计算（并发写不再把门禁打红）；追溯门复用同一正则；plan/registry 同步；认领 T177/T178/T179 | ✅ |
 | **S2** | T170 | `3c0e07c` | 唯一生产组合根 `build_session_turn_runner`；模型解析/端点/工具/预算抽成共享 `_prepare`（两条执行面不再各说各话）；`SessionTurnResult.harness` 保住答案投影；`_default_runner` 删除单视频 legacy ReAct → 显式 `capability_gap`；多视频 for-each 保留为显式旁路 | ✅ |
-| **S4** | T180（T172 的一半） | 本次 | 内容复核裁判真的看像素；有帧走多模态、无内容显式失败、成本记真实帧数 | ✅ |
+| **S4** | T180（T172 的一半） | `09a0450` | 内容复核裁判真的看像素；有帧走多模态、无内容显式失败、成本记真实帧数 | ✅ |
+| **S5** | T181（T172 的另一半） | 本次 | 「工具→会话」类型化覆盖契约：真实工具发出 041 形状的 coverage_delta；覆盖绑定本次调查与子问题；会话还原 typed CoverageObservation 与源观测；会话 schema 增 `records`/`source_observations` | ✅ |
 | **S3** | T171 | `458edd1` | `_session_graph` 改为**复用**开放的 required 节点（首轮不再两个 required）；新增 `agent/session/graph_builder.py` 产出**真实** typed EvidenceGraph（Observation→Citation→Claim→四层复核记录）；041 观测信封补 `tool_invocation_id` 使 typed Observation 可还原 | ✅（部分，见下） |
 
 ### 11.1 实施中确认的关键依赖（本报告新增结论）
@@ -619,7 +620,7 @@ T171 单独完成时，默认路径的**诚实终态**是 `unknown`/`partial` �
 
 实施 T172 时拿到运行时证据，补两条此前只有"代码看起来不对"级别的事实：
 
-**① 会话路径的类型化覆盖**根本没有生产者**——不是投影有损。**
+**① 会话路径的类型化覆盖**根本没有生产者**——不是投影有损**（已由 **T181** 修复）。**
 `agent_runtime.py:376` 只 `clean.pop("session_coverage_delta", ())`，全仓**没有任何工具产出它**。
 实测一次真实会话轮次后的工作集立方体：
 

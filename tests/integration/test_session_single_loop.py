@@ -196,8 +196,25 @@ def _outcome(
     suggested_next_tool: str | None,
     question_id: str,
 ) -> ExecutionOutcome:
+    """Build a real typed Observation + CoverageObservation (T172 contract).
+
+    The fake must use the *production* builders: a delta that only the test can
+    produce proves a contract that does not exist in production.
+    """
+    from datetime import UTC, datetime
+
+    from panoptes.agent.session.invocation import observation_envelope
+    from panoptes.evidence.graph import (
+        Observation,
+        ObservationPayload,
+        ObservationValidity,
+        ROI,
+        Window,
+    )
+
     name = descriptor.capability_id
-    evidence = {"kind": "observation", "id": f"obs_{request_kind}_{name}"}
+    observation_id = f"obs_{request_kind}_{name}"
+    evidence = {"kind": "observation", "id": observation_id}
     result = {
         "summary": f"observed:{request_kind}:{name}",
         "suggested_next_tool": suggested_next_tool,
@@ -213,33 +230,49 @@ def _outcome(
     if name == "inspect_video_window":
         result["citations"] = [{
             "citation_id": f"cit_{request_kind}_{name}",
-            "observation_id": evidence["id"],
+            "observation_id": observation_id,
             "accessible": True,
             "locator": {"time": 0.5, "ref": "frame-1"},
         }]
-    observation = {
-        "evidence": evidence,
-        "observation_type": "visual" if name == "inspect_video_window" else "tool_output",
-        "source_id": str(arguments.get("video_id") or arguments.get("task_id") or "src_test"),
-        "content_hash": "sha256:" + "a" * 64,
-        "validity": "valid",
-        "semantic_status": "succeeded",
-        "typed_payload": result,
-        "artifact_refs": [],
-    }
+    intent = _coverage_intent(question_id)
+    window = Window.model_validate(intent["window"])
+    observation = Observation(
+        observation_id=observation_id,
+        investigation_id="inv_session_test",
+        tenant_id="tenant_session_test",
+        user_id="user_session_test",
+        observation_type="visual" if name == "inspect_video_window" else "tool_output",
+        tool_invocation_id=None,
+        source_id=str(arguments.get("video_id") or arguments.get("task_id") or "src_test"),
+        content_hash="sha256:" + "a" * 64,
+        timebase_id=window.timebase_id,
+        window=window,
+        timestamps=[{"t": 0.5, "frame_no": 1, "observation_id": observation_id,
+                     "source_frame": None}],
+        roi=ROI.model_validate(intent["roi"]),
+        modality="visual",
+        method=descriptor.method_ref,
+        payload=ObservationPayload(summary=None, quotes=[], fields=dict(result)),
+        validity=ObservationValidity(state="valid"),
+        semantic_status="succeeded",
+        created_at=datetime.now(UTC),
+    )
+    # 041 的 coverage_delta 是封闭 schema：只带"覆盖了什么"，不带归属身份
+    # 与源观测（归属由会话绑定，源观测走 observations 通道）。
     coverage = {
         "coverage_id": f"cov_{request_kind}_{name}",
         "question_id": question_id,
         "partition": "sampled",
-        "window": _coverage_intent(question_id)["window"],
-        "timestamps": [{"t": 0.5, "frame_no": 1, "observation_id": evidence["id"]}],
+        "window": intent["window"],
+        "timestamps": [{"t": 0.5, "frame_no": 1, "observation_id": observation_id}],
         "max_gap_s": 3.5,
-        "roi": _coverage_intent(question_id)["roi"],
+        "roi": observation.roi.model_dump(mode="json"),
         "modality": "visual",
-        "method": descriptor.method_ref,
+        "method": (descriptor.method_ref.model_dump(mode="json")
+                   if hasattr(descriptor.method_ref, "model_dump") else dict(descriptor.method_ref)),
         "semantic_status": "succeeded",
         "measurement_validity": "not_applicable",
-        "evidence_refs": [evidence],
+        "evidence_refs": [{"kind": "observation", "id": observation_id}],
         "record_status": "committed",
         "supersedes": [],
         "derivation": "tool_result",
@@ -261,7 +294,7 @@ def _outcome(
         ),
     }
     return ExecutionOutcome(
-        observations=(observation,),
+        observations=(observation_envelope(observation),),
         coverage_delta=(coverage,),
         cost_entries=(cost,),
         budget_left=_usage(),

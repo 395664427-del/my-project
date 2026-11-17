@@ -945,13 +945,15 @@
         "T015",
         "T024",
         "T069",
-        "T082"
+        "T082",
+        "T181"
       ],
       "test_files": [
         "tests/property/test_coverage_cube.py",
         "tests/integration/test_session_foundation.py",
         "tests/unit/session/test_coverage_truth.py",
-        "tests/contract/session/test_temporal_action_contracts.py"
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_session_coverage_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -963,13 +965,15 @@
         "T015",
         "T024",
         "T069",
-        "T082"
+        "T082",
+        "T181"
       ],
       "test_files": [
         "tests/property/test_coverage_cube.py",
         "tests/integration/test_session_foundation.py",
         "tests/unit/session/test_coverage_truth.py",
-        "tests/contract/session/test_temporal_action_contracts.py"
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/unit/session/test_session_coverage_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -997,13 +1001,13 @@
         "T015",
         "T071",
         "T082",
-        "T172"
+        "T181"
       ],
       "test_files": [
         "tests/property/test_coverage_cube.py",
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
-        "tests/integration/test_session_typed_coverage_gap.py"
+        "tests/unit/session/test_session_coverage_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -2153,14 +2157,14 @@
         "T070",
         "T071",
         "T082",
-        "T172"
+        "T181"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
         "tests/property/test_coverage_cube.py",
-        "tests/integration/test_session_typed_coverage_gap.py"
+        "tests/unit/session/test_session_coverage_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -5250,14 +5254,12 @@
     {
       "task_id": "T172",
       "checked": false,
-      "text": " [P] [US3] 把**四层复核**与**类型化否定门**真正接进生产路径 （剩余范围；裁判本身的多模态化已由 T180 落地）于 `src/panoptes/agent/session/review_adjudication.py`、`src/panoptes/agent/session/verify.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/stop.py`、`src/panoptes/agent/session/invocation.py`、`src/panoptes/agent/tools/`、`src/panoptes/evidence/coverage.py`（FR-040, FR-063, FR-064, FR-065, FR-066，SC-006, SC-014）。**验收**：① `review_adjudication.adjudicate_candidate` 在生产路径存在调用者，正文与高风险 Claim 至少执行 formal + content 两层，verification 记录的 `execution_status` 不再一律 `not_performed`；② **会话路径必须产出类型化覆盖**——当前 `session_coverage_delta` 在 `agent_runtime.py` 只有 pop、没有生产者，实测活路径的 `coverage_cube` 里 `records=0`、`source_observations=0`，还原后的权威立方体没有任何 CoverageObservation，强否定门在活路径上是**盲的**（不是投影有损，是从未产生）；需要建立工具→会话的类型化覆盖契约（帧点、最大空洞、ROI、模态、方法、问题、有效性、调查/调用/轮次身份），使 `CoverageCube.from_snapshot` 能还原出真实记录；③ 同一模型同上下文不得计为独立证据。**缺口钉子**：`tests/integration/test_session_typed_coverage_gap.py` 两条 strict xfail 在接通后会 XPASS 并让测试失败，提醒摘掉标记。",
+      "text": " [P] [US3] 把**四层复核**接进生产路径（类型化覆盖契约已由 T181 落地，剩余范围）于 `src/panoptes/agent/session/review_adjudication.py`、`src/panoptes/agent/session/verify.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/stop.py`、`src/panoptes/agent/roles/pixel_review.py`、`src/panoptes/agent/roles/artifact_review.py`（FR-063, FR-064, FR-065, FR-066，SC-014）。**验收**：① `review_adjudication.adjudicate_candidate` 在生产路径存在调用者，正文与高风险 Claim 至少执行 formal + content 两层，verification 记录的 `execution_status` 不再一律 `not_performed`；② 复核者实际读取像素与原始产物（`PixelReviewReader` / `ScopedEvidenceReader`），并按 FR-066 拒绝把同模型同上下文的二次回答计为独立证据；③ 同一模型同上下文不得计为独立证据。**缺口钉子**：`tests/integration/test_session_typed_coverage_gap.py` 的 `test_production_path_actually_runs_the_content_review` 仍是 strict xfail，接通后会 XPASS 并让测试失败，提醒摘掉标记。",
       "requirements": [
-        "FR-040",
         "FR-063",
         "FR-064",
         "FR-065",
         "FR-066",
-        "SC-006",
         "SC-014"
       ],
       "test_files": [
@@ -5411,6 +5413,21 @@
       ],
       "test_files": [
         "tests/unit/session/test_verifier_judge_multimodal.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T181",
+      "checked": true,
+      "text": " [US3] 建立**「工具 → 会话」的类型化覆盖契约**，让会话的权威立方体不再是空的：真实工具提交类型化覆盖后随 041 schema 形状的 `coverage_delta` 发出；作用域的覆盖绑定到本次调查与本次子问题；会话把 delta 绑成 typed CoverageObservation 并还原源观测；会话 schema 的 `coverage_cube` 增加 `records` 与 `source_observations` 于 `src/panoptes/agent/agent_runtime.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/graph_builder.py`、`specs/043-unified-investigation-session/contracts/investigation-session.schema.json`（FR-037, FR-038, FR-040，SC-006）。**验收**：活路径的工作集立方体带 `records` 与 `source_observations`，`CoverageCube.from_snapshot` 能还原出真实 CoverageObservation；强否定门读得到真实帧点与最大空洞——**101 秒只判读 12 帧必须被拒**、**密帧覆盖消除密度阻断**（`tests/unit/session/test_session_coverage_contract.py`）；类型化 Observation 的成功判读必须带采集事实（解码/模型输入/语义成功三个数分列）。",
+      "requirements": [
+        "FR-037",
+        "FR-038",
+        "FR-040",
+        "SC-006"
+      ],
+      "test_files": [
+        "tests/unit/session/test_session_coverage_contract.py"
       ],
       "evidence_status": "mechanism_tested"
     }

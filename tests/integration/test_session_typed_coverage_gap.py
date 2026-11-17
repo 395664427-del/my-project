@@ -47,18 +47,18 @@ def _session_and_cube(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
     return working_set
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="043 T172 未完成：会话路径没有类型化覆盖的生产者"
-           "（`session_coverage_delta` 无产出者），因此 StopPolicy 的权威立方体"
-           "读不到任何 CoverageObservation，强否定门在活路径上是盲的。",
-)
 def test_live_session_cube_carries_typed_coverage_records(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """T172：会话路径必须产出类型化覆盖（工具 → 会话的覆盖契约）。
+
+    这条断言原本是一条 strict xfail 的缺口钉子；接通后 XPASS 强制把它转成
+    真断言——否则"缺口已修"这件事本身没有留下任何证据。
+    """
     working_set = _session_and_cube(tmp_path, monkeypatch)
     cube = dict(working_set.coverage_cube or {})
     assert cube.get("records"), "会话路径的类型化覆盖记录为空"
+    assert cube.get("source_observations"), "会话路径没有覆盖记录的源观测"
     restored = CoverageCube.from_snapshot(cube)
     assert restored.records, "还原后的权威立方体没有任何 CoverageObservation"
 

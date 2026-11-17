@@ -396,6 +396,7 @@ class ToolObservationHook:
         new_records: list[dict[str, Any]],
         *,
         as_of: str,
+        observations: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         if not new_records:
             return None
@@ -404,6 +405,13 @@ class ToolObservationHook:
         cube.setdefault("failed_history", [])
         cube.setdefault("negative_assessments", [])
         cube.setdefault("observation_ids", [])
+        # T172：会话的权威立方体必须带类型化记录与它们的源观测，
+        # 否则 CoverageCube.from_snapshot 还原出来是空的，强否定门永远看不到数据。
+        cube.setdefault("records", [])
+        cube.setdefault("source_observations", {})
+        cube["coverage_cube_id"] = str(
+            cube.get("coverage_cube_id") or f"cc_{self.invocations.investigation_id}")
+        cube["investigation_id"] = str(self.invocations.investigation_id)
         superseded = {
             old_id
             for item in new_records
@@ -429,10 +437,114 @@ class ToolObservationHook:
             cube["observation_ids"].append(coverage_id)
             if item["partition"] == "failed":
                 cube["failed_history"].append(copy.deepcopy(segment))
+            # T172：把类型化记录与它的源观测写进权威立方体。
+            record = self._typed_coverage_record(
+                item, observations=observations or [], as_of=as_of)
+            if record is not None:
+                cube["records"] = [
+                    existing for existing in cube["records"]
+                    if str(existing.get("coverage_id") or "") != coverage_id
+                ]
+                cube["records"].append(record)
+                source = item.get("source_observation")
+                if isinstance(source, dict):
+                    cube["source_observations"][coverage_id] = copy.deepcopy(source)
+                else:
+                    typed_source = self._source_observation(item, observations or [])
+                    if typed_source is not None:
+                        cube["source_observations"][coverage_id] = typed_source
         cube["observation_ids"] = list(dict.fromkeys(cube["observation_ids"]))
         cube["revision"] = int(cube["revision"]) + 1
         cube["as_of"] = as_of
         return cube
+
+    def _source_observation(self, item: Mapping[str, Any],
+                            observations: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Rebuild the typed source Observation of one coverage delta."""
+        from .graph_builder import observation_from_envelope
+
+        wanted = {
+            str(ref.get("id") or "")
+            for ref in item.get("evidence_refs") or []
+            if str(ref.get("kind") or "") == "observation"
+        }
+        for envelope in observations:
+            evidence = envelope.get("evidence") or {}
+            if str(evidence.get("id") or "") not in wanted:
+                continue
+            typed = observation_from_envelope(
+                envelope,
+                investigation_id=str(self.invocations.investigation_id),
+                tenant_id=str(self.invocations.tenant_id),
+                user_id=str(self.invocations.user_id),
+            )
+            if typed is not None:
+                return typed.model_dump(mode="json")
+        return None
+
+    def _typed_coverage_record(
+        self,
+        item: Mapping[str, Any],
+        *,
+        observations: list[dict[str, Any]],
+        as_of: str,
+    ) -> dict[str, Any] | None:
+        """Bind one 041 coverage delta to the session and type it.
+
+        The 041 delta deliberately carries no owner identity — the session owns
+        it.  Binding here is the "tool → session" contract: the delta says
+        *what was covered*, the session says *whose investigation it is*.
+        """
+        from ...evidence.coverage import CoverageObservation, Control
+        from datetime import datetime as _dt
+
+        source = self._source_observation(item, observations)
+        if source is None:
+            return None
+        payload = {
+            "coverage_id": item["coverage_id"],
+            "investigation_id": str(self.invocations.investigation_id),
+            "tenant_id": str(self.invocations.tenant_id),
+            "user_id": str(self.invocations.user_id),
+            "working_set_revision": int(self.working_set.revision),
+            "question_id": item["question_id"],
+            "observation_ids": [
+                str(ref.get("id") or "")
+                for ref in item.get("evidence_refs") or []
+                if str(ref.get("kind") or "") == "observation"
+            ],
+            "tool_invocation_id": None,
+            "source_id": str(source.get("source_id") or "unknown"),
+            "timebase_id": str(item["window"]["timebase_id"]),
+            "window": item["window"],
+            "timestamps": [
+                {"t": point["t"], "frame_no": point.get("frame_no"),
+                 "observation_id": point["observation_id"], "source_frame": None}
+                for point in item.get("timestamps") or []
+            ],
+            "max_gap_s": item.get("max_gap_s"),
+            "roi": item["roi"],
+            "modality": item["modality"],
+            "method": item["method"],
+            "partition": item["partition"],
+            "semantic_status": item["semantic_status"],
+            "semantic_failure_code": None,
+            "measurement_validity": item["measurement_validity"],
+            "measurement_ids": [],
+            "control": Control(status="not_required", control_id=None,
+                              evidence_ids=[], reason_code=None).model_dump(mode="python"),
+            "record_status": "committed",
+            "revision": 1,
+            "supersedes": list(item.get("supersedes") or []),
+            "as_of": as_of,
+            "created_at": as_of,
+            "derivation": item.get("derivation") or "tool_result",
+        }
+        try:
+            record = CoverageObservation.model_validate(payload)
+        except Exception:  # noqa: BLE001 - 不可还原的记录不进权威立方体
+            return None
+        return record.model_dump(mode="json")
 
     def observe(self, invocation_id: str) -> ObservationMerge:
         """Project one invocation after ToolInvocationWrapper has terminalized it."""
@@ -472,7 +584,8 @@ class ToolObservationHook:
         updates: dict[str, Any] = {}
         if cost_changed:
             updates["budget_ledger"] = self.ledger.snapshot()
-        coverage_cube = self._coverage_update(coverage, as_of=as_of)
+        coverage_cube = self._coverage_update(
+            coverage, as_of=as_of, observations=observations)
         if coverage_cube is not None:
             updates["coverage_cube"] = coverage_cube
         if observations:

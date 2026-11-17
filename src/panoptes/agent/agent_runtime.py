@@ -106,6 +106,10 @@ class _Scope:
     #: 043 T073/T074：同一视频跨工具/窗口复用真实 MOT 与最近 tracklet 投影。
     visual_trackers: dict[str, Any] = field(default_factory=dict)
     visual_track_results: dict[str, dict] = field(default_factory=dict)
+    #: T172：会话路径的类型化覆盖必须属于本次调查与本次子问题，
+    #: 而不是 legacy 占位身份或文本哈希出来的 question id。
+    coverage_investigation_id: str = ""
+    coverage_question_id: str = ""
 
 
 @dataclass
@@ -456,6 +460,18 @@ class SessionRuntimeUnavailable(RuntimeError):
         self.detail = str(detail or "")
 
 
+def _scope_question_id(turn_context: Any) -> str:
+    """The required question this turn answers (T172 coverage binding)."""
+    try:
+        graph = turn_context.working_set.question_graph
+    except AttributeError:
+        return ""
+    for question in getattr(graph, "questions", []) or []:
+        if str(getattr(question, "requirement", "")) == "required":
+            return str(getattr(question, "question_id", "") or "")
+    return ""
+
+
 def build_session_turn_runner(
     runtime: "PanoptesAgentRuntime", db: Database, settings: PlatformSettings,
     box: SecretBox, *, tenant_id: str, user_id: str, profile_id: str, lang: str,
@@ -495,6 +511,11 @@ def build_session_turn_runner(
         resolved=prepared.resolved, model=prepared.model))
 
     def session_turn_runner(turn_context: Any) -> Any:
+        # T172：把作用域里的类型化覆盖绑定到本次调查与本次子问题——
+        # 否则覆盖记录会挂在一个 legacy 占位身份下，会话根本认不出来。
+        prepared.scope.coverage_investigation_id = str(
+            getattr(turn_context, "investigation_id", "") or "")
+        prepared.scope.coverage_question_id = _scope_question_id(turn_context)
         adapter = SessionRuntimeAdapter(
             runtime,
             invocations=turn_context.invocations,
@@ -641,9 +662,60 @@ def _coverage_cube(scope: _Scope):
 
         scope.coverage_cube = CoverageCube(
             coverage_cube_id=f"cc_{scope.coverage_cube_key}",
-            investigation_id=f"inv_legacy_{scope.coverage_cube_key}",
+            # T172：会话路径的覆盖必须属于**本次调查**，而不是一个 legacy 占位身份。
+            investigation_id=(scope.coverage_investigation_id
+                              or f"inv_legacy_{scope.coverage_cube_key}"),
         )
     return scope.coverage_cube
+
+
+def _session_coverage_delta(scope: _Scope, coverage_id: str) -> list[dict[str, Any]]:
+    """Project the typed coverage just committed into the 041 delta.
+
+    T172: the Session path needs the *typed* CoverageObservation — with its
+    actual frame points, maximum sampling gap, ROI, modality, method and
+    validity — otherwise the authoritative cube it restores stays empty and every
+    strong-negative gate is blind.
+
+    The delta follows the 041 TraceEvent schema exactly (it is a closed schema:
+    no extra keys), so the owner identity and the source Observation travel by
+    their own channels — the session binds the identity, and the Observation
+    travels in the event's ``observations`` payload.
+    """
+    cube = scope.coverage_cube
+    if cube is None:
+        return []
+    delta: list[dict[str, Any]] = []
+    for record in cube.records:
+        if record.coverage_id != coverage_id:
+            continue
+        if not record.timestamps or record.max_gap_s is None:
+            continue
+        delta.append({
+            "coverage_id": record.coverage_id,
+            "question_id": record.question_id,
+            "partition": record.partition,
+            "window": record.window.model_dump(mode="json"),
+            "timestamps": [
+                {"t": point.t, "frame_no": point.frame_no,
+                 "observation_id": point.observation_id}
+                for point in record.timestamps
+            ],
+            "max_gap_s": float(record.max_gap_s),
+            "roi": record.roi.model_dump(mode="json"),
+            "modality": record.modality,
+            "method": record.method.model_dump(mode="json"),
+            "semantic_status": record.semantic_status,
+            "measurement_validity": record.measurement_validity,
+            "evidence_refs": [
+                {"kind": "observation", "id": observation_id}
+                for observation_id in record.observation_ids
+            ],
+            "record_status": "committed",
+            "supersedes": list(record.supersedes),
+            "derivation": record.derivation,
+        })
+    return delta
 
 
 def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
@@ -680,7 +752,8 @@ def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
             cube,
             observation,
             coverage_id=coverage_id or f"cov_{uuid.uuid4().hex[:20]}",
-            question_id=loop_runtime.question_id_for(question_text or scope.user_text or tool),
+            question_id=(scope.coverage_question_id
+                         or loop_runtime.question_id_for(question_text or scope.user_text or tool)),
             question_text=question_text or scope.user_text,
             partition=partition or loop_runtime._TOOL_LANES.get(tool, "failed"),
             measurement_validity=measurement_validity,
@@ -688,6 +761,9 @@ def _note_tool_coverage(scope: _Scope, video: dict | None, *, tool: str,
             semantic_failure_code=(error or None) if (partition == "failed" or error) else None,
         )
         result["coverage_id"] = record.coverage_id
+        # T172：把刚提交的类型化覆盖记录交给会话（041 delta），否则会话的权威
+        # 立方体永远是空的，强否定门在活路径上是盲的。
+        result["session_coverage_delta"] = _session_coverage_delta(scope, record.coverage_id)
     if compensate_coverage_id:
         cube = _coverage_cube(scope)
         compensation = loop_runtime.compensate_observation(

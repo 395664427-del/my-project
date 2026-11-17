@@ -536,9 +536,9 @@
     {
       "rule": "state_writer",
       "path": "src/panoptes/agent/agent_runtime.py",
-      "line": 559,
+      "line": 721,
       "symbol": "_note_tool_coverage",
-      "key": "state_writer|src/panoptes/agent/agent_runtime.py|_note_tool_coverage|FunctionDef|759c046245c56c55",
+      "key": "state_writer|src/panoptes/agent/agent_runtime.py|_note_tool_coverage|FunctionDef|73ff656129e2e867",
       "detail": "a legacy/local investigation-state writer remains authoritative"
     },
     {
@@ -688,14 +688,6 @@
     {
       "rule": "state_writer",
       "path": "src/panoptes/agent/reasoning/controller.py",
-      "line": 0,
-      "symbol": "ReasoningController._write_memory",
-      "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._write_memory|retired|538f6c880c38c9e1bd13ef991b92e9eceae97e5b96b69bd4991e3757c2c8aede",
-      "detail": "retired legacy memory writer; kept in the frozen legacy inventory so removal is not mistaken for a gap"
-    },
-    {
-      "rule": "state_writer",
-      "path": "src/panoptes/agent/reasoning/controller.py",
       "line": 1090,
       "symbol": "ReasoningController._persist_observations",
       "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._persist_observations|FunctionDef|b098aecf86a1478f",
@@ -763,7 +755,7 @@
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_make_tools": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23",
-      "_note_tool_coverage": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83",
+      "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
       "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
@@ -938,7 +930,7 @@
       "mount_agent_api": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
     }
   },
-  "combined_fingerprint": "f9d1a4e84f038d5a78c962b866ea728007c920caf6dbcf7b33d9bfb1108b54db",
+  "combined_fingerprint": "85c39520c29720afb4d4d1f3560d6b3c3e50ac7619848a423c21b18084f2a156",
   "session_only": {
     "max_findings_per_rule": 0,
     "allowed_findings": [],
@@ -1328,6 +1320,16 @@
         "src/panoptes/platform/agent_api.py:mount_agent_api": {
           "before": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46",
           "after": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
+        }
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T172「工具→会话」的类型化覆盖契约：① 真实工具在提交类型化覆盖后，把 041 schema 形状的 coverage_delta 随载荷发出（此前 session_coverage_delta 只有 pop 没有生产者，会话的权威立方体永远是空的）；② 作用域的类型化覆盖绑定到本次调查与本次子问题，不再挂 legacy 占位身份；③ 会话侧把 delta 绑成 typed CoverageObservation 并还原源观测，使 CoverageCube.from_snapshot 能还原出真实记录、强否定门不再盲。未新增执行引擎、run store、状态 writer 或题型分支。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_note_tool_coverage": {
+          "before": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83",
+          "after": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54"
         }
       }
     }

@@ -102,6 +102,12 @@ def observation_from_envelope(
     validity_state = str(envelope.get("validity") or "unknown")
     if validity_state not in {"valid", "invalid", "unknown"}:
         validity_state = "unknown"
+    # 信封里的 summary 可能是工具结果的普通文本，也可能是 typed Reason；
+    # 只有后者能还原成 ObservationPayload.summary，文本一律不冒充理由码。
+    summary_raw = fields.get("summary")
+    summary = summary_raw if isinstance(summary_raw, Mapping) and "code" in summary_raw else None
+    quotes_raw = fields.get("quotes")
+    quotes = list(quotes_raw) if isinstance(quotes_raw, (list, tuple)) else []
     try:
         return Observation(
             observation_id=observation_id,
@@ -119,8 +125,8 @@ def observation_from_envelope(
             modality=str(fields.get("modality") or "visual"),
             method=method,
             payload=ObservationPayload(
-                summary=fields.get("summary"),
-                quotes=list(fields.get("quotes") or []),
+                summary=summary,
+                quotes=quotes,
                 fields={key: value for key, value in fields.items()
                         if key not in {"summary", "quotes", "acquisition"}},
                 acquisition=fields.get("acquisition"),
