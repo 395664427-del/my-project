@@ -30,7 +30,21 @@ GROUP_TESTS = {
     "long": ["tests/unit/session/test_long_video_catalog.py", "tests/integration/test_session_multisource.py", "tests/unit/session/test_audio_transcription.py"],
     "extension": ["tests/unit/session/test_knowledge_pack.py", "tests/unit/session/test_provider_manifest.py", "tests/unit/session/test_provider_security.py"],
     "polish": ["tests/integration/test_session_foundation.py", "tests/contract/test_investigation_session_api.py"],
+    "wiring": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
+    ],
 }
+
+#: tasks.md 状态行声明的任务总数（"共 **N** 项任务"）。由 T176 规定为唯一权威：
+#: 状态行必须由脚本生成，追溯检查以它为准，不得在脚本里另写一个硬编码数字。
+DECLARED_TASK_COUNT_RE = re.compile(r"共\s*\*\*(\d+)\*\*\s*项任务")
 
 
 def _group(task_id: str) -> str:
@@ -51,6 +65,10 @@ def _group(task_id: str) -> str:
         return "long"
     if number <= 151:
         return "extension"
+    if number <= 165:
+        return "polish"
+    if number <= 176:
+        return "wiring"
     return "polish"
 
 
@@ -137,8 +155,12 @@ def validate(matrix: dict[str, Any], *, require_files: bool = True) -> dict[str,
                 if not (ROOT / relative).exists():
                     errors.append(f"missing_test_file:{task['task_id']}:{relative}")
     task_ids = {item["task_id"] for item in tasks}
-    if len(task_ids) != 169:
-        errors.append(f"task_count:{len(task_ids)}!=169")
+    declared = DECLARED_TASK_COUNT_RE.search(
+        (FEATURE / "tasks.md").read_text(encoding="utf-8"))
+    if declared is None:
+        errors.append("declared_task_count:missing")
+    elif len(task_ids) != int(declared.group(1)):
+        errors.append(f"task_count:{len(task_ids)}!={declared.group(1)}")
     return {
         "ok": not errors,
         "errors": errors,

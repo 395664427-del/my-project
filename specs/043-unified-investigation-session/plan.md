@@ -53,13 +53,13 @@
 | **III 测量 vs 语义** | ✅ PASS（实现门） | Provider/工具卡声明层、输入输出、单位和有效性；检测/轨迹/几何只出测量，VLM 只出语义；计数由实例台账与判据支撑；冲突并列。 |
 | **IV 双语完备** | ✅ PASS（实现门） | 新状态、错误、理由、Provider 健康和交付状态同批 zh/en；`check_i18n.py` 与契约测试纳入 Gate。 |
 | **V 诚实降级** | ✅ PASS（实现门） | 失败回滚覆盖；缺目录排队/阻塞而非 direct；partial/unknown/blocked 与完整回答分离；失败、拒答、超时保留分母。 |
-| **VI 对照组与回归** | ⚠️ 条件通过 | **实现前约束**：B0 mutation tests 先通过；80 个独立任务与七类基线冻结；多段/动作结果配额和完整范围密帧基线纳入同一认证；旧专用能力 parity 硬门；提示词/模型/参数变化跑同素材对照。未跑真实 GT 前只称机制验证。 |
+| **VI 对照组与回归** | ⚠️ 条件通过 | **实现前约束**：B0 mutation tests 先通过；80 个独立任务与七类基线冻结；多段/动作结果配额和完整范围密帧基线纳入同一认证；旧专用能力 parity 硬门；提示词/模型/参数变化跑同素材对照。未跑真实 GT 前只称机制验证。**2026-11-17 复核新增阻断**：`src/panoptes/eval/` 与 `scripts/` 下四个旧评测器仍允许失败不入分母、不拒答无条件满分、同源 witness 回路与异常折空预测，且 `deep_reasoning.py` 在 `model_calls == 0` 时仍写 `status="measured"` → 由 **T173** 退役后方可称评测可信。 |
 | **VII 场景包边界** | ✅ PASS | P0–P6 与阶段门面作为复合技能；领域词/阈值/判据只在 Knowledge Pack；stage 工具声明覆盖、失败与成本，整段产物保持回归。 |
 | **VIII 凭证纪律** | ✅ PASS | 不读取/打印敏感配置；Provider 子进程最小环境、签名与资源限制；日志/快照不含密钥；外部内容只作不可信数据。 |
 | **IX 不以阶段/档位拒绝任务** | ✅ PASS | NLU 只提约束，用户显式产物进入 TaskContract；缺能力给具体 gap 和替代；只读低成本确认不打扰，写/高成本按工具确认。 |
-| **X 决策权归属** | ⚠️ 现状不满足；目标设计可过门 | 当前 intent/shape 仍选择执行器。目标由 openjiuwen 唯一循环执行；无 intent/shape→执行器、无静态工具序列；新增能力只改目录/Provider/知识，结构指纹零变化。未 cutover 前不得标 PASS。 |
-| **XI 记忆与时间线** | ⚠️ 条件通过 | **实现前约束**：WorkingSet 继承实体/时间线/台账/假设/Claim；七项指纹含真实索引版本；撤回覆盖所有读路径；学习须审批。 |
-| **XII 单一事实轨迹** | ⚠️ 条件通过 | **上游约束**：先落 041 最小 Trace 契约与 writer；043 只存 WorkingSet projection/revision；planned/executed 分离，成本与覆盖 delta 随实际事件写入。 |
+| **X 决策权归属** | ⚠️ 执行面已达成；门禁未闭合 | **2026-11-17 复核**：`loop/dispatch.py` 已降为纯预算投影（`OPS=()`、`SPEND_OPS=()`），`core.handle_turn` 已无 `run_plan.shape`（`del requested_ladder`），旧 InvestigationLoop 与 012 控制器已 fail-closed 为离线回放 → **执行面满足"唯一执行循环"**。剩余三项未闭合：① `agent/composer.py`（按 `level` 塑形回答）、`agent/routing.py`、前端 `reasoning-workbench.js`/`evidence.js` 仍显示 A0/A2/A4 文案；② FR-014 未定义"执行器映射"是否覆盖展示层标签，致 SC-004 不可判定；③ legacy shadow 路径（`agent_api.py` 的 `_investigation_reply` → `loop/service.py::run_once`）因未传 `offline_replay`/`session_delegate` 必抛 `LegacyLoopCapabilityGap`，**影子对照当前无法执行** → T064/T162 缺证据来源。由 **T170/T175** 与 FR-014 范围澄清收口。 |
+| **XI 记忆与时间线** | 🔴 当前未满足 → GATE | **2026-11-17 复核**：负记忆审批门禁、七项真实指纹、撤回全读路径、零相关过滤已落地；但 `loop/inherit.py` 仍把 `entities` 列入 `NOT_INHERITED`（`meta.dropped` 明写），`EntityRegistry` 在生产路径无实例化 → **实体时间线与实例台账未跨轮继承**，宪法 XI 的验收门（"任一跨时问题必须能由时间线与台账回答"）不可判定。由 **T171** 收口。 |
+| **XII 单一事实轨迹** | 🔴 当前未满足 → GATE | **2026-11-17 复核**：041 Trace writer/reader 与 planned/executed 分离已落地；但默认聊天一次 turn 内存在三套运行身份——`core.py` 的 `gen_id("run_")`、`agent_runtime.py` 的 `uuid.uuid4().hex[:10]`、`run_record.py` 自算的 `trc_runrecord_…` → **041 尚未成为默认回答全过程的唯一事实源**。由 **T170**（单一组合根与统一 run_id）+ **T176**（指纹对提交树生效）收口。 |
 
 **门禁结论**：设计无不可接受的宪法冲突。VI/XI/XII 的条件已转换为 Phase 1–2 的阻塞任务；未完成前不得进入真实质量发布或生产 cutover。
 
@@ -255,6 +255,7 @@ tests/
 | 阶段 | 参考周期（4–6 人） | 主要交付 | 强制退出条件 |
 |---|---:|---|---|
 | **P0 规格与基线冻结** | W0–W1 | 注册、现状 parity、B0 设计、标注协议、阈值预注册、041 最小契约 | 无未登记编号/术语；基线可重放；阈值在成绩前冻结 |
+| **P0.5 生产接线与可完成性**（2026-11-17 analyze 追加） | W1–W2（**不依赖真实素材，可立即开始**） | T170–T176：唯一生产组合根、生产综合链与子问题闭合、四层复核与 typed 否定门接线、旧评测器退役、复用按证据等级过滤、接线门禁、状态单一来源与指纹对提交树生效 | **G0.5**：T170–T176 全绿，且 T171 反例证明默认路径可合法 `answered`。**未过此门不得开始 T064 cutover / T158–T159 质量评分 / T162 canary 演练** |
 | **P1 评测可信 + correctness** | W1–W4 | B0 通过、80 GT 首轮标注、统一 Session、停止/覆盖/工具/复用/记忆修复 | **G1**：SC-001/004–007/010/012/019/020 机制门全绿；旧专用回归无退化 |
 | **P2 可信单视频** | M2–M3 | 三类题型、EvidenceGraph、真实 PTS/边界精修、动作/结果分段、内容复核、增量 BUILD、真实交付 | **G2**：SC-002/003/005–012/014/017/021/023–027；SC-008/009 有冻结真实报告，未达则 assisted/provisional |
 | **P3 长时、多源、音频** | M3–M6 | 30–60 分钟 QUERY、跨块实体、联合多源、真实 ASR/音视关联 | **G3**：SC-013/015/016；真实素材，无副本冒充；成本曲线与恢复证据齐全 |
@@ -340,12 +341,16 @@ tests/
 
 | 原则 | 设计后结论 | 必须保留到 tasks/validation 的证据 |
 |---|---|---|
-| I / III / V | PASS | Claim 类型政策、typed evidence、覆盖失败回滚、partial/unknown 语义测试 |
+| I / III / V | PASS（III 附 Provider 前置） | Claim 类型政策、typed evidence、覆盖失败回滚、partial/unknown 语义测试；四类 Provider 缺口必须结构化声明而非冒充 |
 | II / VII | PASS | BUILD/免费信号顺序、阶段工具产物零差异、领域词不进入内核 |
 | IV / VIII / IX | PASS | 双语、隔离/凭证、按工具确认与具体 capability gap 契约 |
-| VI | CONDITION → GATE | B0 先过；GT/基线/thresholds 冻结；真实结果未跑前只标机制 |
-| X | CURRENT FAIL → TARGET GATE | 当前生产仍有 intent/shape 路由；目标要求唯一 ReAct writer、无 intent/shape 路由、新增能力零指纹变化，cutover 前不得标 PASS |
-| XI | CONDITION → GATE | WorkingSet 全量继承、真实索引版本、审批与所有读路径撤回 |
-| XII | CONDITION → GATE | 041 writer 先就绪；043 只存 projection；planned/executed/成本可回放 |
+| VI | **CONDITION → GATE（新增 T173）** | B0 先过；GT/基线/thresholds 冻结；真实结果未跑前只标机制；**旧四个放水评测器必须退役，且 `model_calls == 0` 不得写 `measured`** |
+| X | **执行面 PASS / 门禁未闭合 → GATE（新增 T170/T175）** | 唯一执行循环已达成；剩余为展示层 A 标签、FR-014 范围未定义、legacy shadow 路径永久降级；cutover 前不得标 PASS |
+| XI | **当前 FAIL → GATE（新增 T171）** | 实体时间线/实例台账必须跨轮继承；七项真实索引版本；审批与所有读路径撤回 |
+| XII | **当前 FAIL → GATE（新增 T170/T176）** | 默认路径必须只有一个 run/trace 身份；041 writer 先就绪；planned/executed/成本可回放；指纹对提交树生效 |
+
+**结论**：可以进入 `/speckit-tasks`。**2026-11-17 `/speckit-analyze` 复核结论**：上表的"条件/FAIL"项已在
+`tasks.md` 中落为 **T170–T176（生产接线与可完成性）**，并成为 T064 cutover、T158/T159 质量评分、
+T162 canary 演练的直接前置。任何 Gate 的条件项不得在任务中写成"已完成"或以 fixture 代替真实验收。
 
 **结论**：可以进入 `/speckit-tasks`。任何 Gate 的条件项不得在任务中写成“已完成”或以 fixture 代替真实验收。

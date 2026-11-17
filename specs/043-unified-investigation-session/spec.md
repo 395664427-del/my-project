@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-16
 
-**Status**: 规格、架构计划、契约与 169 项任务已编制并完成一致性复审；当前完成 **139/169**，包括 G0 Setup、041 Trace adapter、Foundation、单 ReAct Session facade/service/API、证据/预算/继承/复用、复合工具、B0、独立评测与内容复核等离线机制实现；T005 当前 parity 为 BLOCKED，生产 cutover、长时多源、真实 Provider、独立 GT、真实模型质量与发布验收仍未完成
+**Status**: 规格、架构计划、契约与任务清单已编制并完成一致性复审；**完成状态以 [tasks.md](./tasks.md) 逐项 `[X]` 为唯一权威，本文件不内嵌计数**（避免同一特性出现多个官方数字，见 T176）。已覆盖 G0 Setup、041 Trace adapter、Foundation、单 ReAct Session facade/service/API、证据/预算/继承/复用、复合工具、B0、独立评测与内容复核等离线机制实现；T005 当前 parity 为 BLOCKED，生产 cutover、长时多源、真实 Provider、独立 GT、真实模型质量与发布验收仍未完成。2026-11-17 `/speckit-analyze` 追加 T170–T176（生产接线与可完成性），因其为 cutover 与质量评分的前置。
 
 **Input**: 依据《[视频深度推理系统审计](../../docs/upgrade-v2/VIDEO-DEEP-REASONING-SYSTEM-AUDIT-2026-11-16.md)》制定完整改造方案。目标不是继续堆叠检测、场景包或固定流程，而是让同一个调查 Agent 围绕用户目标反复取证、维护实体与假设、正确使用测量和知识、支持追问与恢复，并以独立评测证明其灵活性、通用性、准确性和成本收益。
 

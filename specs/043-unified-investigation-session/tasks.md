@@ -9,7 +9,12 @@ description: "Tasks for 043 unified investigation session"
 
 **Prerequisites**: [spec.md](./spec.md)、[plan.md](./plan.md)、[research.md](./research.md)、[migration-map.md](./migration-map.md)、[data-model.md](./data-model.md)、[contracts/](./contracts/)、[quickstart.md](./quickstart.md)
 
-**Status**: 共 169 项任务，当前 **133 项完成、36 项未完成**（逐项以本文 `[X]` 为准）。T005 因缺当前工作树同指纹 REAL_RUN 保持 BLOCKED 且未勾选；T005 关闭前仅允许 offline-only 实现与机制测试，禁止 canary/cutover。B0 v1 24/24 与 v2 32/32 已实际运行通过，80 例独立 GT 与 54 例双标仍未采集。032/033 的旧 `[X]` 只表示资产可复用，不由本清单继承；凡审计发现生产语义未达标的资产均为 `migrate-revalidate`。
+**Status**: 共 **176** 项任务，当前 **139 项完成、37 项未完成**（逐项以本文 `[X]` 为准；**本行计数必须由脚本生成，不得手写**，见 T176）。T005 因缺当前工作树同指纹 REAL_RUN 保持 BLOCKED 且未勾选；T005 关闭前仅允许 offline-only 实现与机制测试，禁止 canary/cutover。B0 v1 24/24 与 v2 32/32 已实际运行通过，80 例独立 GT 与 54 例双标仍未采集。032/033 的旧 `[X]` 只表示资产可复用，不由本清单继承；凡审计发现生产语义未达标的资产均为 `migrate-revalidate`。
+
+> **2026-11-17 `/speckit-analyze` 追加 T170–T176（生产接线与可完成性）**：审计确认 043 的 91 FR / 27 SC
+> **名义覆盖率 100%，但"任务勾选"与"需求被满足"之间存在系统性断层**——已写好的库普遍没有生产调用者，
+> 且默认聊天路径在结构上无法 `answered`。T170–T176 专门关闭这个断层，**是 T064/T158/T162 的前置**，
+> 不得因 30 个未勾任务里没有它们就跳过。新增后总任务数 169 → 176。
 
 **Tests**: 规格要求契约、反例、属性、集成和真实 Gate。每个实现任务先附能失败的反例测试；真实模型/媒体验收不得以 fixture 代替。
 
@@ -271,7 +276,27 @@ description: "Tasks for 043 unified investigation session"
 
 ---
 
-## Phase 10: Polish & Cross-Cutting Concerns
+## Phase 10: 生产接线与可完成性（2026-11-17 analyze 追加，Gate 前置）
+
+**Purpose**: 关闭"库已写好但没有生产调用者"与"默认路径结构上无法正确结案"两个断层。
+**Gate**: 本阶段 7 项全部关闭前，**不得**执行 T064 cutover、T158/T159 质量评分、T162 canary 演练。
+**验收通则（适用于本阶段每一项）**: 「该能力在**指定生产入口**必须存在调用者」——只有纯函数、单测、
+契约或离线 fixture **不构成完成**。每项必须附一条**会失败的**反例测试。
+
+- [ ] T170 [P] [US2] 建立唯一生产组合根：默认聊天与后台作业统一使用 `SessionRuntimeAdapter` 装配，禁止退回 legacy `_default_runner` 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/platform/app.py`、`src/panoptes/agent/core.py`、`src/panoptes/agent/jobs/runner.py`（FR-013, FR-014, FR-017, FR-024，SC-004）。**验收**：`platform/agent_api.py` 必须传入 `session_turn_runner` 与 `session_tools`（当前只传 `observe_agent`，见 `agent_api.py:1153-1164`）；`SessionRuntimeAdapter` 必须在生产 `create_app` 中实例化（当前只出现在 tests/unit/session 下的单元测试中）；`core.py::_default_runner` 的 legacy ReAct 分支删除或降级为显式 `capability_gap`；新增反例断言默认聊天**不得**进入 `agent_runtime.answer_with_fallback` 的旧 ReAct 路径。
+- [ ] T171 [US2] 实现生产综合链 `Observation → Measurement/Relation → Claim → Citation → Verification → Question transition → EvidenceGraph → StopPolicy`，并让"成功时关闭子问题"成为生产路径的一部分 于 `src/panoptes/agent/core.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/service.py`、`src/panoptes/agent/session/question_tools.py`、`src/panoptes/evidence/adapters.py`（FR-025, FR-026, FR-027, FR-029, FR-033, FR-034, FR-035, FR-055，SC-005, SC-007, SC-019）。**验收**：首轮**只**创建一个 QuestionGraph 节点（当前 `core.py` 在 `service.create` 与 `service.turn` 各建一次图，`_session_graph` 保留旧节点并追加，导致两个 required 且 investigating 的开放节点）；默认 runner 必须回传 EvidenceGraph 与 Question 状态迁移，不得以"不闭合 open question"结束（当前 `core.py` 显式注释如此）；`StopPolicy` 在默认路径可返回 `answered`；新增反例：简单视觉问题 → `answered`；假前提 → 合理拒答；无解问题 → `partial`/`unknown` 而非永久 `investigating`。
+- [ ] T172 [P] [US3] 将四层复核与 typed 否定门接入生产路径 于 `src/panoptes/agent/session/review_adjudication.py`、`src/panoptes/agent/loop/verifier_judge.py`、`src/panoptes/agent/session/stop.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/evidence/coverage.py`（FR-040, FR-063, FR-064, FR-065, FR-066，SC-006, SC-014）。**验收**：`review_adjudication.adjudicate_candidate` 在生产路径必须存在调用者（当前为 0），正文与高风险 Claim 至少执行 formal + content 两层，verification 记录的 `execution_status` 不再一律 `not_performed`；`verifier_judge.build_judge` 的 judge 必须是多模态内容调用（当前为 `client.call_text` 且 `image_count=0`，与本任务文字"实际多模态内容调用"不符），同一模型同上下文的二次回答不得计为独立证据；live session 的 `coverage_cube` 必须以 `CoverageObservation` 承载，使 `CoverageCube.assess_negative` 能读到 `records`/`source_observations`（当前 live cube 是普通 dict 投影，还原后 `records=0` 导致强否定恒 deny）；新增反例：12 帧/101s 必须 deny、202 帧@0.5fps 必须 allow。
+- [ ] T173 [P] [US1] 退役旧的四个放水评测器并加"零调用不得写 measured"硬门 于 `src/panoptes/eval/deep_reasoning.py`、`scripts/eval_evidence_loop.py`、`scripts/eval_investigation_qa.py`、`src/panoptes/eval/bench.py`、`scripts/run_ablation.py`（FR-007, FR-012，SC-001, SC-003）。**验收**：上述文件默认返回 `status="retired"` 或接入 043 新链（`deep_reasoning.py` 当前调用已退休的 `ReasoningController`，每题 `model_calls=0` 却仍写 `status="measured"`）；**任何评测器在 `model_calls == 0` 时不得输出 `measured`/`passed`**，必须输出 `blocked(no_model_call)`；失败、超时、非法输出、路由错误必须留在总分母；`run_ablation.py` 的 `no_memory` 臂不得硬编码 0 分，必须为 `blocked(not_run)`；`eval_evidence_loop.py` 不得自动绑定同源历史任务作为 gold 来源；新增逐条反例测试。
+- [ ] T174 [P] [US4] 复用扣减必须按证据等级过滤，`indexed` 不得抵消语义缺口 于 `src/panoptes/catalog/incremental.py`、`src/panoptes/agent/session/build.py`、`src/panoptes/agent/loop/evidence_units.py`（FR-053, FR-054, FR-060，SC-010）。**验收**：复用扣减只接受满足当前 Claim 类型证据政策的分区（至少要求 `inspected` 且 `semantic_status == "succeeded"`）；当前 `catalog/incremental.py` 的 `_SUCCESS_PARTITIONS` 含 `indexed` 且扣减只查"分区∈成功集 + 指纹匹配 + 时间相交"，必须收紧；活端点 `POST /api/investigation-sessions/{id}/long-video/query` 的复用结果必须携带所用分区与证据等级；新增反例：仅有 `indexed` 覆盖时仍必须产生语义观察缺口。
+- [ ] T175 [US7] 增加"生产接线门禁"：公开能力在生产路径无调用者即判红 于 `scripts/check_session_architecture.py`、`src/panoptes/agent/session/`、`src/panoptes/evidence/`（FR-017, FR-024, FR-078，SC-004）。**验收**：脚本遍历 `agent/session/` 与 `agent/evidence/` 的公开能力，逐个断言在 `platform/agent_api.py` 或 `agent/core.py` 的生产路径存在调用者，缺失即非零退出并列出缺口清单；输出机器可读 JSON 供 CI 消费；本门禁至少覆盖 `update_question_graph`、`update_hypotheses`、`EntityRegistry`、`adjudicate_candidate`、`MultiSourceCoordinator`、`observation_from_frames`、`CoverageCube.assess_negative` 与 `gap_scan.v1` 唯一口径；**该门禁本身必须先有"会失败"的基线用例**（当前 18 项能力生产调用者≈0）。
+- [ ] T176 [P] 状态单一来源、分支隔离与指纹门对提交树生效 于 `scripts/check_session_architecture.py`、`specs/043-unified-investigation-session/tasks.md`、`specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/validation.md`、`specs/043-unified-investigation-session/plan.md`（FR-012, FR-024，SC-021）。**验收**：完成状态只以 `tasks.md` 勾选为准，`spec.md` 与 `validation.md` 的状态行改为引用 `tasks.md`，不得再内嵌独立计数（当前同一特性存在 139/169、133/36 两个官方数字）；架构指纹对**提交树**（`git archive` 或独立 worktree）计算，使并发工作区改动不再使门禁变红；每个开发会话使用独立分支或 worktree；任务清单不得要求 `git add -A`；新增脚本 `scripts/check_session_status.py` 生成 tasks 状态行并被 CI 调用。
+
+**Checkpoint**: T170–T176 全绿，且 T171 的反例证明"默认路径可以合法 `answered`"之后，才允许进入 T064 cutover。
+**顺序约束**: T176 先于 T162/T165；T170 → T171 → T172/T174 → T175；T173 可并行。
+
+---
+
+## Phase 11: Polish & Cross-Cutting Concerns
 
 **Purpose**: 全量追溯、真实质量门、安全、回归、恢复和发布收口。
 
@@ -299,13 +324,14 @@ description: "Tasks for 043 unified investigation session"
 - **Setup**: T001–T008；T003 是文档上游，**041 T004/T005/T011 是 T009 的直接实现上游**，041 T012/T013 是生产 cutover 上游；T004/T005/T008 是后续质量和迁移基线。T005 未关闭时只允许 offline-only 实现与机制测试，不得 canary/cutover。
 - **Foundational**: T009–T024 阻塞所有故事；T009→T020，T010/T011→T012/T013/T020，T014/T015→T019，T017→T018。
 - **US1 评测**: T025–T038 可与基础实现并行；T169 形成 v2/B0/匹配器后，T039–T042 并行采集，T043 提供 lint/freeze/API/报告工具，T044 冻结后才能正式评分；T032 B0 v1 与 T169 B0 v2 必须先于任何质量声明。
-- **US2 统一循环**: 依赖 T009–T024；T045/T046 先失败，T047–T054 先统一执行，T055–T064 再交付/cutover。
-- **US3 证据工具**: 与 US2 可并行开发库层，T166→T167→T069→T070→T071，T168→T077；T067/T084/T086 依赖对应 Session 接口，T090 复用 T166。
-- **US4 复用恢复**: 依赖 T011–T020 与 US2 生产接线；T087 先失败，T091→T092，T093→T101/T102。
+- **US2 统一循环**: 依赖 T009–T024；T045/T046 先失败，T047–T054 先统一执行，T055–T064 再交付/cutover。**T170–T171 是 T064 的直接前置**（默认路径必须先能合法 `answered`）。
+- **US3 证据工具**: 与 US2 可并行开发库层，T166→T167→T069→T070→T071，T168→T077；T067/T084/T086 依赖对应 Session 接口，T090 复用 T166。**T172 是 T115 的直接前置**（四层复核与 typed 否定门必须先在生产路径存在）。
+- **US4 复用恢复**: 依赖 T011–T020 与 US2 生产接线；T087 先失败，T091→T092，T093→T101/T102。**T174 是 T103 的直接前置**（复用不得用 indexed 抵消语义缺口）。
 - **US5 内容复核**: T104–T107 可并行但需消费 T168 动作/结果分面，T108 依赖 US2 reopen，T110/T112 依赖 T169 与 US1/US3 评分。
 - **US6 长时多源音频**: 依赖 US2–US5 G2；库层 T120–T134 可分组并行，T137 必须等真实素材与质量门。
-- **US7 扩展**: T138–T147 可在 G2 后并行；T148 必须等 G2 和 Provider 安全门。
-- **Polish**: T152 可提前维护；T158/T159 必须等 US2–US5、T166–T169 与 v2 GT 冻结；T160 等 US6；T164/T165 最后。
+- **US7 扩展**: T138–T147 可在 G2 后并行；T148 必须等 G2 和 Provider 安全门。**T175 是 T148 的直接前置**（接线门禁必须先能判红）。
+- **生产接线与可完成性**: T170–T176 依赖 T009–T024 且不依赖真实素材，可与 US2–US7 并行；**但 T170–T176 未全绿前，T064/T158/T159/T162 一律不得开始**。
+- **Polish**: T152 可提前维护；T158/T159 必须等 US2–US5、T166–T169 与 v2 GT 冻结；T160 等 US6；T164/T165 最后。**T176 先行**，因为 T163"从干净环境执行全部离线 Gate"依赖它。
 
 ### Parallel Workstreams
 
@@ -317,6 +343,7 @@ Stream D（记忆）: T091/T093/T095 → T087–T103
 Stream E（复核）: T104–T115
 Stream F（长时/多源/音频）: G2 后 T116–T137
 Stream G（扩展）: G2 后 T138–T151
+Stream H（接线）: T176 → T170 → T171 → (T172 ∥ T174) → T175   ← 独立于真实素材，可立即开始
 ```
 
 ### 4–6 人建议分工
@@ -329,26 +356,27 @@ Stream G（扩展）: G2 后 T138–T151
 ## Implementation Strategy
 
 1. **MVP-0 可信尺子**: Setup + Foundation 契约 + US1 B0/GT/基线；没有它，不发布质量结论。
-2. **MVP-1 correctness**: US2 + US3 + US4，先让系统正确停止、引用、复用和恢复。
-3. **MVP-2 可信单视频**: 加 US5，运行 T158/T159；未达 SC-008, SC-009 则停在修复。
-4. **M3 后扩展**: US6 真实长时/多源/音频，再 US7 领域复制。
-5. **任何阶段**: 旧 `[X]` 不直接继承，真实失败不删，provisional 阈值不事后下调，未测不写成通过。
+2. **MVP-0.5 生产接线与可完成性（2026-11-17 analyze 追加）**: T170–T176；**不依赖真实素材，可立即开始**。目的：让已写好的库真正接到生产路径，并让默认路径在严格门禁下**能够合法完成一次调查**。未完成前不进入 cutover 与质量评分。
+3. **MVP-1 correctness**: US2 + US3 + US4，先让系统正确停止、引用、复用和恢复。
+4. **MVP-2 可信单视频**: 加 US5，运行 T158/T159；未达 SC-008, SC-009 则停在修复。
+5. **M3 后扩展**: US6 真实长时/多源/音频，再 US7 领域复制。
+6. **任何阶段**: 旧 `[X]` 不直接继承，真实失败不删，provisional 阈值不事后下调，未测不写成通过。
 
 ## FR / SC Coverage Index
 
 | 范围 | 承接任务 |
 |---|---|
-| FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012 独立评测 | T004, T025–T044, T158–T159 |
-| FR-013, FR-014, FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-023, FR-024 统一会话与执行 | T002–T003, T006–T024, T045–T064, T138/T144 |
-| FR-025, FR-026, FR-027, FR-028, FR-029, FR-030, FR-031, FR-032 子目标/假设/停止 | T010–T011, T019, T046–T058, T108 |
-| FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050 证据/覆盖/工具 | T014–T015, T065–T086 |
-| FR-051, FR-052, FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061, FR-062 预处理/复用/记忆 | T087–T103, T117–T119 |
-| FR-063, FR-064, FR-065, FR-066 分层复核 | T104–T115 |
+| FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012 独立评测 | T004, T025–T044, T158–T159, T173 |
+| FR-013, FR-014, FR-015, FR-016, FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-023, FR-024 统一会话与执行 | T002–T003, T006–T024, T045–T064, T138/T144, T170/T175/T176 |
+| FR-025, FR-026, FR-027, FR-028, FR-029, FR-030, FR-031, FR-032 子目标/假设/停止 | T010–T011, T019, T046–T058, T108, T171 |
+| FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050 证据/覆盖/工具 | T014–T015, T065–T086, T172 |
+| FR-051, FR-052, FR-053, FR-054, FR-055, FR-056, FR-057, FR-058, FR-059, FR-060, FR-061, FR-062 预处理/复用/记忆 | T087–T103, T117–T119, T174 |
+| FR-063, FR-064, FR-065, FR-066 分层复核 | T104–T115, T172 |
 | FR-067, FR-068, FR-069, FR-070, FR-071, FR-072, FR-073, FR-074 多源与音频 | T116–T137 |
 | FR-075, FR-076, FR-077, FR-078, FR-079, FR-080, FR-081, FR-082, FR-083, FR-084 扩展/安全/双语 | T023, T138–T151, T156 |
 | FR-085–FR-086 源帧/边界；FR-087–FR-088 动作结果/分段；FR-089 Provider；FR-090–FR-091 GT/基线 | T036–T044, T166–T169, T069–T090, T104–T115, T140–T143, T158–T159 |
-| SC-001, SC-002, SC-003 评测可信 | T004, T025–T044, T158–T159 |
-| SC-004, SC-005, SC-006, SC-007 循环/停止/覆盖/工具 | T008, T024, T045–T086 |
+| SC-001, SC-002, SC-003 评测可信 | T004, T025–T044, T158–T159, T173 |
+| SC-004, SC-005, SC-006, SC-007 循环/停止/覆盖/工具 | T008, T024, T045–T086, T170/T171/T172/T175 |
 | SC-008, SC-009 真实单视频质量 | T034, T043–T044, T084, T158–T159 |
 | SC-010, SC-011, SC-012, SC-013 复用/恢复/长视频 | T087–T103, T116–T119, T160–T161 |
 | SC-014 内容复核 | T104–T115, T159 |

@@ -1,6 +1,6 @@
 # Validation: 统一调查会话（043）
 
-**Status**: 当前完成 **139/169**（以 tasks.md 逐项勾选为准）；G0 Setup 的 T001/T002/T003/T004/T006/T007/T008 已完成，T005 当前 parity 为 BLOCKED；041 T001–T019 已完成，043 Foundation、单 ReAct Session facade/service/API、证据/预算/继承/复用、B0 与独立内容复核等离线机制已实现；生产 cutover、长时多源、真实 Provider、独立 GT、真实模型质量与发布验收仍未完成。
+**Status**: 完成状态**以 [tasks.md](./tasks.md) 逐项 `[X]` 为唯一权威，本文件不内嵌计数**（见 T176）。G0 Setup 的 T001/T002/T003/T004/T006/T007/T008 已完成，T005 当前 parity 为 BLOCKED；041 T001–T019 已完成，043 Foundation、单 ReAct Session facade/service/API、证据/预算/继承/复用、B0 与独立内容复核等离线机制已实现；**生产 cutover、长时多源、真实 Provider、独立 GT、真实模型质量与发布验收仍未完成**；2026-11-17 `/speckit-analyze` 追加 T170–T176（生产接线与可完成性），未全绿前不得开始 T064/T158/T162。
 
 
 ## 2026-11-17 离线收口 / Offline closeout
@@ -15,7 +15,7 @@
 - **T161**：新增 `src/panoptes/eval/investigation/cost_report.py` 与 `tests/unit/session/test_cost_report.py`，覆盖长视频/多源/音频分型曲线、恢复墙钟、match 复用、三轮记忆投影、直接 VLM 归因和性能预算；未知维度保持 `null`，未配置预算不判通过。
 - **T164**：`AGENTS.md`、`docs/architecture.md` 与 043 状态已按实际证据更新，区分机制/真实/独立 GT/未测。
 - **T157 缺陷修复**：电影 BUILD 零裁片不再抛 `CharacterError`；`eval/gt_compare.py` 空根目录不再 `ok=true`，仓外路径不再 `relative_to` 崩溃。`tests/regression/test_legacy_capabilities_043.py` 已去掉 xfail 并通过。真实 gt_v2 模型质量仍 `UNMEASURED`，T157 保持未勾选。
-- **T154**：`tests/contract` 全量退出 0，`tests/property` 全量退出 0；`tests/integration` 仍含迁移中的旧契约/历史控制器用例，未认证全绿。
+- **T154**：`tests/contract` 全量退出 0，`tests/property` 全量退出 0；`tests/integration` 仍有旧契约/历史控制器/真实 P0–P6 golden 用例，未认证全绿。最后全量 integration 运行在 `tests/integration/test_playbook_golden.py` 的真实管线线程中挂起（faulthandler 显示 `p4_measure`/`contact.segment_track`），已终止；这不是“通过”。
 - **T155**：`web/tools/check_session_workbench.py` 13/13 离线检查通过；`scripts/check_i18n.py --check` 563 keys / missing=0；`python web/tools/smoke.py` 因本机未安装 Playwright Chromium 而失败，真实浏览器 `UNMEASURED`。
 
 ### 仍未完成 / 不得写成通过

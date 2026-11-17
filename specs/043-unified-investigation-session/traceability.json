@@ -148,6 +148,7 @@
         "T025",
         "T027",
         "T043",
+        "T173",
         "T158"
       ],
       "test_files": [
@@ -155,6 +156,13 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/integration/test_eval_baseline_guards.py",
         "tests/contract/test_evaluation_api.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/integration/test_session_foundation.py",
         "tests/contract/test_investigation_session_api.py"
       ],
@@ -266,6 +274,8 @@
         "T032",
         "T035",
         "T043",
+        "T173",
+        "T176",
         "T158",
         "T164"
       ],
@@ -276,6 +286,13 @@
         "tests/falsification/test_investigation_b0.py",
         "tests/integration/test_eval_baseline_guards.py",
         "tests/contract/test_evaluation_api.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/contract/test_investigation_session_api.py"
       ],
       "evidence_status": "blocked"
@@ -293,7 +310,8 @@
         "T045",
         "T051",
         "T062",
-        "T063"
+        "T063",
+        "T170"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -304,7 +322,14 @@
         "tests/integration/test_session_single_loop.py",
         "tests/unit/session/test_no_static_dispatch.py",
         "tests/integration/test_session_stop_reopen.py",
-        "tests/contract/test_investigation_session_api.py"
+        "tests/contract/test_investigation_session_api.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -321,7 +346,8 @@
         "T050",
         "T051",
         "T052",
-        "T064"
+        "T064",
+        "T170"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -330,7 +356,14 @@
         "tests/integration/test_session_single_loop.py",
         "tests/unit/session/test_no_static_dispatch.py",
         "tests/integration/test_session_stop_reopen.py",
-        "tests/regression/test_session_cutover.py"
+        "tests/regression/test_session_cutover.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -383,7 +416,9 @@
         "T018",
         "T045",
         "T050",
-        "T138"
+        "T138",
+        "T170",
+        "T175"
       ],
       "test_files": [
         "tests/unit/session/",
@@ -395,7 +430,14 @@
         "tests/integration/test_session_stop_reopen.py",
         "tests/unit/session/test_knowledge_pack.py",
         "tests/unit/session/test_provider_manifest.py",
-        "tests/unit/session/test_provider_security.py"
+        "tests/unit/session/test_provider_security.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -573,6 +615,9 @@
         "T052",
         "T064",
         "T144",
+        "T170",
+        "T175",
+        "T176",
         "T162"
       ],
       "test_files": [
@@ -581,7 +626,14 @@
         "tests/integration/test_session_single_loop.py",
         "tests/integration/test_session_stop_reopen.py",
         "tests/regression/test_session_cutover.py",
-        "tests/unit/session/test_extension_zero_growth.py"
+        "tests/unit/session/test_extension_zero_growth.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -592,13 +644,21 @@
       "tasks": [
         "T010",
         "T046",
-        "T048"
+        "T048",
+        "T171"
       ],
       "test_files": [
         "tests/unit/session/test_contracts.py",
         "tests/unit/session/test_stop_policy.py",
         "tests/integration/test_session_stop_reopen.py",
-        "tests/integration/test_session_single_loop.py"
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -609,13 +669,21 @@
       "tasks": [
         "T010",
         "T046",
-        "T048"
+        "T048",
+        "T171"
       ],
       "test_files": [
         "tests/unit/session/test_contracts.py",
         "tests/unit/session/test_stop_policy.py",
         "tests/integration/test_session_stop_reopen.py",
-        "tests/integration/test_session_single_loop.py"
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -629,7 +697,8 @@
         "T053",
         "T055",
         "T056",
-        "T062"
+        "T062",
+        "T171"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -637,7 +706,14 @@
         "tests/unit/session/test_stop_policy.py",
         "tests/integration/test_session_stop_reopen.py",
         "tests/integration/test_session_single_loop.py",
-        "tests/contract/test_investigation_session_api.py"
+        "tests/contract/test_investigation_session_api.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -668,7 +744,8 @@
         "T019",
         "T046",
         "T057",
-        "T108"
+        "T108",
+        "T171"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -677,7 +754,13 @@
         "tests/integration/test_session_stop_reopen.py",
         "tests/integration/test_session_single_loop.py",
         "tests/unit/session/test_verification.py",
-        "tests/contract/test_investigation_session_api.py"
+        "tests/contract/test_investigation_session_api.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -750,14 +833,21 @@
         "T014",
         "T051",
         "T065",
-        "T085"
+        "T085",
+        "T171"
       ],
       "test_files": [
         "tests/unit/session/test_evidence_graph.py",
         "tests/integration/test_session_single_loop.py",
         "tests/integration/test_session_stop_reopen.py",
         "tests/unit/session/test_coverage_truth.py",
-        "tests/contract/session/test_temporal_action_contracts.py"
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -772,7 +862,8 @@
         "T014",
         "T066",
         "T085",
-        "T086"
+        "T086",
+        "T171"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -782,7 +873,14 @@
         "tests/unit/session/test_evidence_graph.py",
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
-        "tests/integration/test_eval_evidence_matrix.py"
+        "tests/integration/test_eval_evidence_matrix.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -793,14 +891,21 @@
       "tasks": [
         "T014",
         "T051",
-        "T067"
+        "T067",
+        "T171"
       ],
       "test_files": [
         "tests/unit/session/test_evidence_graph.py",
         "tests/integration/test_session_single_loop.py",
         "tests/integration/test_session_stop_reopen.py",
         "tests/unit/session/test_coverage_truth.py",
-        "tests/contract/session/test_temporal_action_contracts.py"
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -882,12 +987,20 @@
       "tasks": [
         "T015",
         "T071",
-        "T082"
+        "T082",
+        "T172"
       ],
       "test_files": [
         "tests/property/test_coverage_cube.py",
         "tests/unit/session/test_coverage_truth.py",
-        "tests/contract/session/test_temporal_action_contracts.py"
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1092,13 +1205,21 @@
       "tasks": [
         "T087",
         "T091",
-        "T100"
+        "T100",
+        "T174"
       ],
       "test_files": [
         "tests/integration/test_session_reuse.py",
         "tests/unit/session/test_memory_guards.py",
         "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_inherit_working_set.py"
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1111,6 +1232,7 @@
         "T092",
         "T100",
         "T103",
+        "T174",
         "T161"
       ],
       "test_files": [
@@ -1118,6 +1240,13 @@
         "tests/unit/session/test_memory_guards.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/integration/test_session_foundation.py",
         "tests/contract/test_investigation_session_api.py"
       ],
@@ -1134,7 +1263,8 @@
         "T021",
         "T087",
         "T093",
-        "T101"
+        "T101",
+        "T171"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -1145,7 +1275,14 @@
         "tests/integration/test_session_reuse.py",
         "tests/unit/session/test_memory_guards.py",
         "tests/unit/session/test_reuse.py",
-        "tests/unit/session/test_inherit_working_set.py"
+        "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1225,7 +1362,8 @@
       "tasks": [
         "T087",
         "T098",
-        "T118"
+        "T118",
+        "T174"
       ],
       "test_files": [
         "tests/integration/test_session_reuse.py",
@@ -1234,7 +1372,14 @@
         "tests/unit/session/test_inherit_working_set.py",
         "tests/unit/session/test_long_video_catalog.py",
         "tests/integration/test_session_multisource.py",
-        "tests/unit/session/test_audio_transcription.py"
+        "tests/unit/session/test_audio_transcription.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1303,13 +1448,21 @@
         "T110",
         "T111",
         "T113",
-        "T115"
+        "T115",
+        "T172"
       ],
       "test_files": [
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
         "tests/falsification/test_content_verifier.py",
-        "tests/contract/test_verification_api.py"
+        "tests/contract/test_verification_api.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1323,12 +1476,20 @@
         "T107",
         "T110",
         "T112",
-        "T115"
+        "T115",
+        "T172"
       ],
       "test_files": [
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
-        "tests/falsification/test_content_verifier.py"
+        "tests/falsification/test_content_verifier.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1341,12 +1502,20 @@
         "T108",
         "T110",
         "T112",
-        "T115"
+        "T115",
+        "T172"
       ],
       "test_files": [
         "tests/contract/test_investigation_session_api.py",
         "tests/unit/session/test_verification.py",
-        "tests/falsification/test_content_verifier.py"
+        "tests/falsification/test_content_verifier.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1359,13 +1528,21 @@
         "T109",
         "T110",
         "T114",
-        "T115"
+        "T115",
+        "T172"
       ],
       "test_files": [
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
         "tests/falsification/test_content_verifier.py",
-        "tests/regression/test_verifier_independence.py"
+        "tests/regression/test_verifier_independence.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1568,7 +1745,8 @@
         "T138",
         "T144",
         "T149",
-        "T151"
+        "T151",
+        "T175"
       ],
       "test_files": [
         "tests/unit/session/test_knowledge_pack.py",
@@ -1576,7 +1754,15 @@
         "tests/unit/session/test_provider_security.py",
         "tests/unit/session/test_extension_zero_growth.py",
         "tests/contract/test_provider_security.py",
-        "tests/contract/test_provider_manifest_api.py"
+        "tests/contract/test_provider_manifest_api.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1841,7 +2027,8 @@
         "T027",
         "T031",
         "T032",
-        "T169"
+        "T169",
+        "T173"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -1851,7 +2038,13 @@
         "tests/integration/test_eval_baseline_guards.py",
         "tests/fixtures/investigation_session/",
         "tests/unit/session/test_coverage_truth.py",
-        "tests/contract/session/test_temporal_action_contracts.py"
+        "tests/contract/session/test_temporal_action_contracts.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1882,6 +2075,7 @@
         "T169",
         "T043",
         "T086",
+        "T173",
         "T158",
         "T159"
       ],
@@ -1893,6 +2087,12 @@
         "tests/contract/session/test_temporal_action_contracts.py",
         "tests/contract/test_evaluation_api.py",
         "tests/integration/test_eval_evidence_matrix.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/integration/test_session_foundation.py",
         "tests/contract/test_investigation_session_api.py"
       ],
@@ -1910,7 +2110,9 @@
         "T050",
         "T051",
         "T064",
-        "T144"
+        "T144",
+        "T170",
+        "T175"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
@@ -1919,7 +2121,14 @@
         "tests/unit/session/test_no_static_dispatch.py",
         "tests/integration/test_session_stop_reopen.py",
         "tests/regression/test_session_cutover.py",
-        "tests/unit/session/test_extension_zero_growth.py"
+        "tests/unit/session/test_extension_zero_growth.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -1930,13 +2139,22 @@
       "tasks": [
         "T019",
         "T024",
-        "T046"
+        "T046",
+        "T171"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
         "tests/integration/test_session_service.py",
         "tests/unit/session/test_stop_policy.py",
-        "tests/integration/test_session_stop_reopen.py"
+        "tests/integration/test_session_stop_reopen.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1948,13 +2166,21 @@
         "T024",
         "T070",
         "T071",
-        "T082"
+        "T082",
+        "T172"
       ],
       "test_files": [
         "tests/integration/test_session_foundation.py",
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
-        "tests/property/test_coverage_cube.py"
+        "tests/property/test_coverage_cube.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -1970,14 +2196,21 @@
         "T075",
         "T083",
         "T084",
-        "T086"
+        "T086",
+        "T171"
       ],
       "test_files": [
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py",
         "tests/unit/session/test_tool_correctness.py",
         "tests/integration/test_session_object_questions.py",
-        "tests/integration/test_eval_evidence_matrix.py"
+        "tests/integration/test_eval_evidence_matrix.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/unit/session/test_verification.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     },
@@ -2023,6 +2256,7 @@
         "T087",
         "T092",
         "T103",
+        "T174",
         "T161"
       ],
       "test_files": [
@@ -2030,6 +2264,13 @@
         "tests/unit/session/test_memory_guards.py",
         "tests/unit/session/test_reuse.py",
         "tests/unit/session/test_inherit_working_set.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/integration/test_session_foundation.py",
         "tests/contract/test_investigation_session_api.py"
       ],
@@ -2106,6 +2347,7 @@
         "T112",
         "T114",
         "T115",
+        "T172",
         "T159"
       ],
       "test_files": [
@@ -2113,6 +2355,13 @@
         "tests/unit/session/test_verification.py",
         "tests/contract/test_investigation_session_api.py",
         "tests/regression/test_verifier_independence.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/integration/test_session_foundation.py"
       ],
       "evidence_status": "blocked"
@@ -2203,6 +2452,7 @@
         "T059",
         "T111",
         "T115",
+        "T171",
         "T161"
       ],
       "test_files": [
@@ -2214,7 +2464,12 @@
         "tests/integration/test_session_single_loop.py",
         "tests/integration/test_session_stop_reopen.py",
         "tests/unit/session/test_verification.py",
-        "tests/contract/test_investigation_session_api.py"
+        "tests/contract/test_investigation_session_api.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "blocked"
     },
@@ -2245,6 +2500,7 @@
         "T005",
         "T064",
         "T145",
+        "T176",
         "T153",
         "T154",
         "T157"
@@ -2256,6 +2512,14 @@
         "tests/unit/session/test_knowledge_pack.py",
         "tests/unit/session/test_provider_manifest.py",
         "tests/unit/session/test_provider_security.py",
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py",
         "tests/contract/test_investigation_session_api.py"
       ],
       "evidence_status": "blocked"
@@ -3364,7 +3628,7 @@
     },
     {
       "task_id": "T063",
-      "checked": false,
+      "checked": true,
       "text": " [US2] 让默认聊天与后台作业共享 Session ID、恢复和终态回写于 `src/panoptes/platform/agent_api.py`、`src/panoptes/agent/jobs/runner.py`（FR-013, FR-020, FR-023）",
       "requirements": [
         "FR-013",
@@ -4590,7 +4854,7 @@
     },
     {
       "task_id": "T146",
-      "checked": false,
+      "checked": true,
       "text": " [P] [US7] 将领域词、阈值、判据和提示词限制在 Knowledge Pack，增加核心领域词扫描于 `scenario/packs/`、`scripts/check_session_architecture.py`（FR-079）",
       "requirements": [
         "FR-079"
@@ -4685,7 +4949,7 @@
     },
     {
       "task_id": "T152",
-      "checked": false,
+      "checked": true,
       "text": " 生成并校验新 FR→旧 FR/任务→新任务→测试→真实证据全量追溯矩阵于 `specs/043-unified-investigation-session/traceability.json`、`scripts/check_session_traceability.py`，91 FR/27 SC 不得有无主项，纳入 T166–T169 与 v1/v2 隔离（全部 FR/SC）",
       "requirements": [],
       "test_files": [
@@ -4696,7 +4960,7 @@
     },
     {
       "task_id": "T153",
-      "checked": false,
+      "checked": true,
       "text": " [P] 运行 `ruff check src tests` 与 `pytest tests/unit -q`，修复本特性导致的失败并保存日志于 `specs/043-unified-investigation-session/validation.md`（SC-021）",
       "requirements": [
         "SC-021"
@@ -4739,7 +5003,7 @@
     },
     {
       "task_id": "T156",
-      "checked": false,
+      "checked": true,
       "text": " [P] 运行租户/用户、SSRF、提示注入、凭证、Provider 沙箱和秘密扫描于 `tests/security/`、`scripts/check_session_architecture.py`，越权与不存在同形（FR-083, FR-084，SC-020）",
       "requirements": [
         "FR-083",
@@ -4824,7 +5088,7 @@
     },
     {
       "task_id": "T161",
-      "checked": false,
+      "checked": true,
       "text": " 验证 match 复用、三轮记忆收益、直接 VLM 成本归因和性能预算于 `src/panoptes/eval/investigation/cost_report.py`（FR-022, FR-054, FR-062，SC-010, SC-011, SC-019）",
       "requirements": [
         "FR-022",
@@ -4867,7 +5131,7 @@
     },
     {
       "task_id": "T164",
-      "checked": false,
+      "checked": true,
       "text": " 根据实际证据更新 `AGENTS.md`、`docs/architecture.md`、`docs/upgrade-v2/` 与 043 spec/plan/tasks 状态，严格区分机制、真实、独立 GT 和未测（FR-012, FR-080，SC-022）",
       "requirements": [
         "FR-012",
@@ -4949,6 +5213,170 @@
       "test_files": [
         "tests/unit/session/test_coverage_truth.py",
         "tests/contract/session/test_temporal_action_contracts.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T170",
+      "checked": false,
+      "text": " [P] [US2] 建立唯一生产组合根：默认聊天与后台作业统一使用 `SessionRuntimeAdapter` 装配，禁止退回 legacy `_default_runner` 于 `src/panoptes/platform/agent_api.py`、`src/panoptes/platform/app.py`、`src/panoptes/agent/core.py`、`src/panoptes/agent/jobs/runner.py`（FR-013, FR-014, FR-017, FR-024，SC-004）。**验收**：`platform/agent_api.py` 必须传入 `session_turn_runner` 与 `session_tools`（当前只传 `observe_agent`，见 `agent_api.py:1153-1164`）；`SessionRuntimeAdapter` 必须在生产 `create_app` 中实例化（当前只出现在 tests/unit/session 下的单元测试中）；`core.py::_default_runner` 的 legacy ReAct 分支删除或降级为显式 `capability_gap`；新增反例断言默认聊天**不得**进入 `agent_runtime.answer_with_fallback` 的旧 ReAct 路径。",
+      "requirements": [
+        "FR-013",
+        "FR-014",
+        "FR-017",
+        "FR-024",
+        "SC-004"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T171",
+      "checked": false,
+      "text": " [US2] 实现生产综合链 `Observation → Measurement/Relation → Claim → Citation → Verification → Question transition → EvidenceGraph → StopPolicy`，并让\"成功时关闭子问题\"成为生产路径的一部分 于 `src/panoptes/agent/core.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/agent/session/service.py`、`src/panoptes/agent/session/question_tools.py`、`src/panoptes/evidence/adapters.py`（FR-025, FR-026, FR-027, FR-029, FR-033, FR-034, FR-035, FR-055，SC-005, SC-007, SC-019）。**验收**：首轮**只**创建一个 QuestionGraph 节点（当前 `core.py` 在 `service.create` 与 `service.turn` 各建一次图，`_session_graph` 保留旧节点并追加，导致两个 required 且 investigating 的开放节点）；默认 runner 必须回传 EvidenceGraph 与 Question 状态迁移，不得以\"不闭合 open question\"结束（当前 `core.py` 显式注释如此）；`StopPolicy` 在默认路径可返回 `answered`；新增反例：简单视觉问题 → `answered`；假前提 → 合理拒答；无解问题 → `partial`/`unknown` 而非永久 `investigating`。",
+      "requirements": [
+        "FR-025",
+        "FR-026",
+        "FR-027",
+        "FR-029",
+        "FR-033",
+        "FR-034",
+        "FR-035",
+        "FR-055",
+        "SC-005",
+        "SC-007",
+        "SC-019"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T172",
+      "checked": false,
+      "text": " [P] [US3] 将四层复核与 typed 否定门接入生产路径 于 `src/panoptes/agent/session/review_adjudication.py`、`src/panoptes/agent/loop/verifier_judge.py`、`src/panoptes/agent/session/stop.py`、`src/panoptes/agent/session/runtime.py`、`src/panoptes/evidence/coverage.py`（FR-040, FR-063, FR-064, FR-065, FR-066，SC-006, SC-014）。**验收**：`review_adjudication.adjudicate_candidate` 在生产路径必须存在调用者（当前为 0），正文与高风险 Claim 至少执行 formal + content 两层，verification 记录的 `execution_status` 不再一律 `not_performed`；`verifier_judge.build_judge` 的 judge 必须是多模态内容调用（当前为 `client.call_text` 且 `image_count=0`，与本任务文字\"实际多模态内容调用\"不符），同一模型同上下文的二次回答不得计为独立证据；live session 的 `coverage_cube` 必须以 `CoverageObservation` 承载，使 `CoverageCube.assess_negative` 能读到 `records`/`source_observations`（当前 live cube 是普通 dict 投影，还原后 `records=0` 导致强否定恒 deny）；新增反例：12 帧/101s 必须 deny、202 帧@0.5fps 必须 allow。",
+      "requirements": [
+        "FR-040",
+        "FR-063",
+        "FR-064",
+        "FR-065",
+        "FR-066",
+        "SC-006",
+        "SC-014"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T173",
+      "checked": false,
+      "text": " [P] [US1] 退役旧的四个放水评测器并加\"零调用不得写 measured\"硬门 于 `src/panoptes/eval/deep_reasoning.py`、`scripts/eval_evidence_loop.py`、`scripts/eval_investigation_qa.py`、`src/panoptes/eval/bench.py`、`scripts/run_ablation.py`（FR-007, FR-012，SC-001, SC-003）。**验收**：上述文件默认返回 `status=\"retired\"` 或接入 043 新链（`deep_reasoning.py` 当前调用已退休的 `ReasoningController`，每题 `model_calls=0` 却仍写 `status=\"measured\"`）；**任何评测器在 `model_calls == 0` 时不得输出 `measured`/`passed`**，必须输出 `blocked(no_model_call)`；失败、超时、非法输出、路由错误必须留在总分母；`run_ablation.py` 的 `no_memory` 臂不得硬编码 0 分，必须为 `blocked(not_run)`；`eval_evidence_loop.py` 不得自动绑定同源历史任务作为 gold 来源；新增逐条反例测试。",
+      "requirements": [
+        "FR-007",
+        "FR-012",
+        "SC-001",
+        "SC-003"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T174",
+      "checked": false,
+      "text": " [P] [US4] 复用扣减必须按证据等级过滤，`indexed` 不得抵消语义缺口 于 `src/panoptes/catalog/incremental.py`、`src/panoptes/agent/session/build.py`、`src/panoptes/agent/loop/evidence_units.py`（FR-053, FR-054, FR-060，SC-010）。**验收**：复用扣减只接受满足当前 Claim 类型证据政策的分区（至少要求 `inspected` 且 `semantic_status == \"succeeded\"`）；当前 `catalog/incremental.py` 的 `_SUCCESS_PARTITIONS` 含 `indexed` 且扣减只查\"分区∈成功集 + 指纹匹配 + 时间相交\"，必须收紧；活端点 `POST /api/investigation-sessions/{id}/long-video/query` 的复用结果必须携带所用分区与证据等级；新增反例：仅有 `indexed` 覆盖时仍必须产生语义观察缺口。",
+      "requirements": [
+        "FR-053",
+        "FR-054",
+        "FR-060",
+        "SC-010"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T175",
+      "checked": false,
+      "text": " [US7] 增加\"生产接线门禁\"：公开能力在生产路径无调用者即判红 于 `scripts/check_session_architecture.py`、`src/panoptes/agent/session/`、`src/panoptes/evidence/`（FR-017, FR-024, FR-078，SC-004）。**验收**：脚本遍历 `agent/session/` 与 `agent/evidence/` 的公开能力，逐个断言在 `platform/agent_api.py` 或 `agent/core.py` 的生产路径存在调用者，缺失即非零退出并列出缺口清单；输出机器可读 JSON 供 CI 消费；本门禁至少覆盖 `update_question_graph`、`update_hypotheses`、`EntityRegistry`、`adjudicate_candidate`、`MultiSourceCoordinator`、`observation_from_frames`、`CoverageCube.assess_negative` 与 `gap_scan.v1` 唯一口径；**该门禁本身必须先有\"会失败\"的基线用例**（当前 18 项能力生产调用者≈0）。",
+      "requirements": [
+        "FR-017",
+        "FR-024",
+        "FR-078",
+        "SC-004"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
+      ],
+      "evidence_status": "mechanism_tested"
+    },
+    {
+      "task_id": "T176",
+      "checked": false,
+      "text": " [P] 状态单一来源、分支隔离与指纹门对提交树生效 于 `scripts/check_session_architecture.py`、`specs/043-unified-investigation-session/tasks.md`、`specs/043-unified-investigation-session/spec.md`、`specs/043-unified-investigation-session/validation.md`、`specs/043-unified-investigation-session/plan.md`（FR-012, FR-024，SC-021）。**验收**：完成状态只以 `tasks.md` 勾选为准，`spec.md` 与 `validation.md` 的状态行改为引用 `tasks.md`，不得再内嵌独立计数（当前同一特性存在 139/169、133/36 两个官方数字）；架构指纹对**提交树**（`git archive` 或独立 worktree）计算，使并发工作区改动不再使门禁变红；每个开发会话使用独立分支或 worktree；任务清单不得要求 `git add -A`；新增脚本 `scripts/check_session_status.py` 生成 tasks 状态行并被 CI 调用。",
+      "requirements": [
+        "FR-012",
+        "FR-024",
+        "SC-021"
+      ],
+      "test_files": [
+        "tests/integration/test_session_single_loop.py",
+        "tests/integration/test_session_object_questions.py",
+        "tests/unit/session/test_verification.py",
+        "tests/unit/session/test_coverage_truth.py",
+        "tests/falsification/test_investigation_b0.py",
+        "tests/unit/session/test_reuse.py",
+        "tests/unit/session/test_capability_registry.py",
+        "tests/unit/session/test_check_session_architecture.py"
       ],
       "evidence_status": "mechanism_tested"
     }
