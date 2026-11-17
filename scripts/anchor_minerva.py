@@ -67,7 +67,13 @@ SOURCES: dict[str, dict[str, Any]] = {
 }
 
 #: 视频下载参数：分辨率与体积都要克制——我们只做内部评测。
-VIDEO_FORMAT = "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]"
+#:
+#: 优先取**渐进式单文件**（progressive）：分离的音视频流要合并，遇到损坏分片就会
+#: "Conversion failed / Invalid data"，而合并后的文件我们只用来取证，不值得为它冒风险。
+VIDEO_FORMAT = (
+    "best[height<=480][ext=mp4]/best[height<=480]"
+    "/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best"
+)
 VIDEO_OUT_TEMPLATE = "%(id)s.%(ext)s"
 
 _TIMESTAMP = re.compile(r"\b(\d{1,3}):([0-5]\d)\b")
@@ -158,7 +164,8 @@ def build_items(dataset: str, rows: Iterable[dict[str, Any]]) -> list[dict[str, 
 
 
 def select_dev_subset(items: list[dict[str, Any]], *, per_bucket: int = 8,
-                      per_bucket_questions: int = 3) -> dict[str, Any]:
+                      per_bucket_questions: int = 3,
+                      require_local: bool = False) -> dict[str, Any]:
     """Pick a stratified dev subset: three duration buckets × splits × skills.
 
     The subset is small on purpose — it exists to exercise the *pipeline*
@@ -166,6 +173,10 @@ def select_dev_subset(items: list[dict[str, Any]], *, per_bucket: int = 8,
     """
     by_video: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in items:
+        if require_local and not (ANCHOR_ROOT / "videos" / f"{item['video_id']}.mp4").is_file():
+            # The video is not on disk (YouTube refused it); a selection that
+            # points at a missing file cannot be run, so it is not selected.
+            continue
         by_video[item["video_id"]].append(item)
     chosen: list[dict[str, Any]] = []
     seen_videos: set[str] = set()
@@ -217,7 +228,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         encoding="utf-8")
 
     selection = select_dev_subset(
-        items, per_bucket=args.per_bucket, per_bucket_questions=args.per_bucket_questions)
+        items, per_bucket=args.per_bucket, per_bucket_questions=args.per_bucket_questions,
+        require_local=args.require_local)
     selection_path = ANCHOR_ROOT / "selection.json"
     selection_path.write_text(
         json.dumps(selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -295,14 +307,31 @@ def cmd_videos(args: argparse.Namespace) -> int:
             skipped += 1
             continue
         url = f"https://www.youtube.com/watch?v={video_id}"
+        # 清掉上一轮留下的分片残骸，否则会一直撞同一个坏分片。
+        for stale in videos_dir.glob(f"{video_id}.*"):
+            if stale.suffix == ".mp4":
+                continue
+            try:
+                stale.unlink()
+            except OSError:
+                pass
         command = [
             "yt-dlp", "--no-playlist", "--no-warnings",
+            "--retries", "5", "--fragment-retries", "10",
             "-f", VIDEO_FORMAT, "--merge-output-format", "mp4",
             "-o", str(videos_dir / VIDEO_OUT_TEMPLATE), url,
         ]
         print(f"[{video_id}] 下载中…")
         try:
             proc = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
+            # Fallback: some videos are served only to a different client, or the
+            # merged file is corrupt and needs a re-encode instead of a remux.
+            if proc.returncode != 0:
+                fallback = list(command)
+                fallback[1:1] = ["--extractor-args", "youtube:player_client=tv,web_safari"]
+                fallback += ["--recode-video", "mp4"]
+                proc = subprocess.run(fallback, capture_output=True, text=True,
+                                      timeout=args.timeout)
         except subprocess.TimeoutExpired:
             failed.append({"video_id": video_id, "reason": "timeout"})
             manifest[video_id] = {"status": "failed", "reason": "timeout"}
@@ -362,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument("--limit", type=int, default=0, help="只取前 N 条（调试用）")
     prepare.add_argument("--per-bucket", type=int, default=8, help="每档时长取几个视频")
     prepare.add_argument("--per-bucket-questions", type=int, default=3, help="每个视频取几道题")
+    prepare.add_argument("--require-local", action="store_true",
+                         help="只选本地已下载的视频（保证选集现在就能跑）")
     prepare.set_defaults(func=cmd_prepare)
 
     videos = sub.add_parser("videos", help="用 yt-dlp 取回选中的视频")
