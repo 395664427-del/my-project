@@ -914,7 +914,8 @@ def _cmd_eval(args) -> int:
         else:
             print(result.get("report_md") or "")
             print(f"评测产物: {result.get('out_dir')}")
-        return EXIT_BENCH_GATE if result.get("failures") else 0
+        status = str(result.get("status") or "")
+        return EXIT_BENCH_GATE if (result.get("failures") or status in {"retired", "blocked(no_model_call)"}) else 0
     if getattr(args, "eval_cmd", "") != "bench":
         return EXIT_USAGE
     from .eval import bench

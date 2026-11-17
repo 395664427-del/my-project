@@ -142,6 +142,286 @@ DOMAIN_TERMS = frozenset({
     "rail_intrusion", "train", "film",
 })
 
+PRODUCTION_ENTRY_MODULES: tuple[str, ...] = (
+    "panoptes.platform.agent_api",
+    "panoptes.agent.core",
+)
+
+# 043 T175: critical public capabilities that MUST remain reachable from
+# platform/agent_api.py or agent/core.py in production code.
+REQUIRED_PRODUCTION_CAPABILITIES: tuple[dict[str, str], ...] = (
+    {
+        "id": "update_question_graph",
+        "module": "panoptes.agent.session.question_tools",
+        "path": "src/panoptes/agent/session/question_tools.py",
+        "match_kind": "name",
+        "symbol": "update_question_graph",
+    },
+    {
+        "id": "update_hypotheses",
+        "module": "panoptes.agent.session.hypothesis_tools",
+        "path": "src/panoptes/agent/session/hypothesis_tools.py",
+        "match_kind": "name",
+        "symbol": "update_hypotheses",
+    },
+    {
+        "id": "EntityRegistry",
+        "module": "panoptes.agent.session.entity_tools",
+        "path": "src/panoptes/agent/session/entity_tools.py",
+        "match_kind": "name",
+        "symbol": "EntityRegistry",
+    },
+    {
+        "id": "adjudicate_candidate",
+        "module": "panoptes.agent.session.review_adjudication",
+        "path": "src/panoptes/agent/session/review_adjudication.py",
+        "match_kind": "name",
+        "symbol": "adjudicate_candidate",
+    },
+    {
+        "id": "MultiSourceCoordinator",
+        "module": "panoptes.agent.session.multisource",
+        "path": "src/panoptes/agent/session/multisource.py",
+        "match_kind": "name",
+        "symbol": "MultiSourceCoordinator",
+    },
+    {
+        "id": "observation_from_frames",
+        "module": "panoptes.agent.loop.runtime",
+        "path": "src/panoptes/agent/loop/runtime.py",
+        "match_kind": "name",
+        "symbol": "observation_from_frames",
+    },
+    {
+        "id": "CoverageCube.assess_negative",
+        "module": "panoptes.evidence.coverage",
+        "path": "src/panoptes/evidence/coverage.py",
+        "match_kind": "name",
+        "symbol": "assess_negative",
+    },
+    {
+        "id": "gap_scan.v1",
+        "module": "panoptes.signals.gap_scan",
+        "path": "src/panoptes/signals/gap_scan.py",
+        "match_kind": "symbol_or_import",
+        "symbol": "gap_scan",
+    },
+)
+
+WIRING_DISCOVERY_ROOTS: tuple[str, ...] = (
+    "src/panoptes/agent/session",
+    "src/panoptes/evidence",
+)
+
+
+def _module_name_for_source(repo_root: Path, file_path: Path) -> tuple[str, bool] | None:
+    src_root = repo_root / "src"
+    try:
+        rel = file_path.relative_to(src_root).with_suffix("")
+    except ValueError:
+        return None
+    parts = list(rel.parts)
+    if not parts:
+        return None
+    is_pkg = parts[-1] == "__init__"
+    if is_pkg:
+        parts = parts[:-1]
+    if not parts:
+        return None
+    return ".".join(parts), is_pkg
+
+
+def _resolve_import_module(cur_mod: str, is_pkg: bool, level: int, module: str | None) -> str:
+    if level == 0:
+        return module or ""
+    parts = cur_mod.split(".")
+    base = parts if is_pkg else parts[:-1]
+    if level > 1:
+        trim = level - 1
+        base = base[:-trim] if trim < len(base) else []
+    if module:
+        return ".".join([*base, module]) if base else module
+    return ".".join(base)
+
+
+def _build_production_graph(repo_root: Path) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """Build AST import + external-reference reachability graph across ``src/``."""
+    src_root = repo_root / "src"
+    mod_meta: dict[str, dict[str, Any]] = {}
+    if not src_root.is_dir():
+        return {}, set()
+    py_files = sorted(src_root.rglob("*.py"))
+    for path in py_files:
+        info = _module_name_for_source(repo_root, path)
+        if info is None:
+            continue
+        mod, is_pkg = info
+        mod_meta[mod] = {
+            "path": str(path.relative_to(repo_root)).replace("\\", "/"),
+            "is_pkg": is_pkg,
+            "imports": set(),
+            "names": set(),
+            "literals": set(),
+            "public_symbols": [],
+        }
+    for mod, meta in mod_meta.items():
+        path = repo_root / meta["path"]
+        try:
+            tree = normalized_tree(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for top in tree.body:
+            if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if not top.name.startswith("_"):
+                    meta["public_symbols"].append(top.name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                target = _resolve_import_module(mod, meta["is_pkg"], node.level, node.module)
+                if target in mod_meta:
+                    meta["imports"].add(target)
+                for alias in node.names:
+                    meta["names"].add(alias.name)
+                    sub = f"{target}.{alias.name}" if target else alias.name
+                    if sub in mod_meta:
+                        meta["imports"].add(sub)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in mod_meta:
+                        meta["imports"].add(alias.name)
+            elif isinstance(node, ast.Name):
+                meta["names"].add(node.id)
+            elif isinstance(node, ast.Attribute):
+                meta["names"].add(node.attr)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                meta["literals"].add(node.value)
+
+    reachable: set[str] = {root for root in PRODUCTION_ENTRY_MODULES if root in mod_meta}
+    queue = sorted(reachable)
+    while queue:
+        cur = queue.pop(0)
+        for nxt in sorted(mod_meta[cur]["imports"]):
+            if nxt not in reachable:
+                reachable.add(nxt)
+                queue.append(nxt)
+    return mod_meta, reachable
+
+
+def evaluate_production_wiring(
+    repo_root: Path,
+    baseline: dict[str, Any] | None = None,
+    *,
+    strict_wiring: bool = False,
+) -> dict[str, Any]:
+    """043 T175: assert public session/evidence capabilities have live production callers."""
+    mod_meta, reachable = _build_production_graph(repo_root)
+    roots_present = [root for root in PRODUCTION_ENTRY_MODULES if root in mod_meta]
+    base_cfg = (baseline or {}).get("wiring_baseline") or {}
+    known_critical = set(str(x) for x in (base_cfg.get("known_unwired_critical") or ()))
+    known_modules = set(str(x) for x in (base_cfg.get("known_unwired_modules") or ()))
+
+    critical_rows: list[dict[str, Any]] = []
+    gaps: list[dict[str, Any]] = []
+    for spec in REQUIRED_PRODUCTION_CAPABILITIES:
+        cid = spec["id"]
+        mod = spec["module"]
+        symbol = spec["symbol"]
+        mod_ok = mod in reachable
+        ext_mods = [m for m in reachable if m != mod]
+        if spec["match_kind"] == "literal":
+            caller_mods = sorted(
+                mod_meta[m]["path"] for m in ext_mods if symbol in mod_meta[m]["literals"]
+            )
+        elif spec["match_kind"] == "symbol_or_import":
+            caller_mods = sorted(
+                mod_meta[m]["path"]
+                for m in ext_mods
+                if mod in mod_meta[m]["imports"] or symbol in mod_meta[m]["names"]
+            )
+        else:
+            caller_mods = sorted(
+                mod_meta[m]["path"] for m in ext_mods if symbol in mod_meta[m]["names"]
+            )
+        wired = bool(mod_ok and caller_mods)
+        row = {
+            "id": cid,
+            "module": mod,
+            "path": spec["path"],
+            "symbol": symbol,
+            "wired": wired,
+            "module_reachable": mod_ok,
+            "caller_count": len(caller_mods),
+            "callers": caller_mods[:8],
+        }
+        critical_rows.append(row)
+        if not wired:
+            gaps.append({
+                "kind": "critical_capability",
+                "id": cid,
+                "path": spec["path"],
+                "symbol": symbol,
+                "reason": "no_production_caller",
+                "known_baseline_gap": cid in known_critical,
+            })
+
+    module_rows: list[dict[str, Any]] = []
+    for rel_root in WIRING_DISCOVERY_ROOTS:
+        root_dir = repo_root / rel_root
+        if not root_dir.is_dir():
+            continue
+        for file_path in sorted(root_dir.rglob("*.py")):
+            if file_path.name == "__init__.py":
+                continue
+            info = _module_name_for_source(repo_root, file_path)
+            if info is None:
+                continue
+            mod, _ = info
+            meta = mod_meta.get(mod)
+            if not meta or not meta["public_symbols"]:
+                continue
+            in_reach = mod in reachable
+            rel_path = meta["path"]
+            importers = sorted(
+                mod_meta[m]["path"]
+                for m in reachable
+                if m != mod and mod in mod_meta[m]["imports"]
+            )
+            wired = bool(in_reach and importers)
+            module_rows.append({
+                "module": mod,
+                "path": rel_path,
+                "public_symbols": list(meta["public_symbols"][:20]),
+                "wired": wired,
+                "caller_count": len(importers),
+                "callers": importers[:6],
+            })
+            if not wired:
+                gaps.append({
+                    "kind": "public_module",
+                    "id": mod,
+                    "path": rel_path,
+                    "symbol": ",".join(meta["public_symbols"][:5]),
+                    "reason": "unreachable_from_agent_api_or_core",
+                    "known_baseline_gap": mod in known_modules,
+                })
+
+    unbaselined_gaps = [item for item in gaps if not item["known_baseline_gap"]]
+    baseline_present = bool((baseline or {}).get("enforce_wiring", False))
+    enforced = strict_wiring or baseline_present
+    ok = (len(gaps) == 0) if strict_wiring else (len(unbaselined_gaps) == 0 if enforced else True)
+    return {
+        "ok": ok and bool(roots_present),
+        "mode": "wiring-only-zero" if strict_wiring else ("wiring-no-growth" if enforced else "wiring-advisory"),
+        "roots_present": roots_present,
+        "critical_capabilities": critical_rows,
+        "module_coverage": module_rows,
+        "gaps": gaps,
+        "unbaselined_gaps": unbaselined_gaps,
+        "wired_critical_count": sum(1 for row in critical_rows if row["wired"]),
+        "total_critical_count": len(critical_rows),
+        "wired_module_count": sum(1 for row in module_rows if row["wired"]),
+        "total_module_count": len(module_rows),
+    }
+
 
 def domain_boundary_findings(repo_root: Path, paths: Iterable[str]) -> list[Finding]:
     """Detect pack/domain words used as executable branches in generic code."""
@@ -483,27 +763,67 @@ def fingerprint_sources(repo_root: Path, symbols_by_path: dict[str, list[str]],
     return result
 
 
-def materialize_tree(repo_root: Path, ref: str) -> Path | None:
+def _lfs_exclude_pathspecs(repo_root: Path) -> list[str]:
+    attributes = repo_root / ".gitattributes"
+    if not attributes.is_file():
+        return []
+    excludes: list[str] = []
+    for raw in attributes.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        if any(token == "filter=lfs" for token in parts[1:]):
+            excludes.append(f":(exclude){parts[0]}")
+    return list(dict.fromkeys(excludes))
+
+
+def _git_archive_tar(
+    repo_root: Path, ref: str, pathspecs: Iterable[str] | None = None,
+) -> bytes | None:
+    cmd = ["git", "-C", str(repo_root), "archive", "--format=tar", ref]
+    specs = [str(item) for item in (pathspecs or ()) if str(item)]
+    if specs:
+        cmd.extend(["--", *specs])
+    try:
+        proc = subprocess.run(cmd, capture_output=True, check=False)
+    except OSError:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def materialize_tree(
+    repo_root: Path, ref: str, paths: Iterable[str] | None = None,
+) -> Path | None:
     """Materialize a committed tree into a temporary directory.
 
-    Returns ``None`` when git is unavailable, the ref does not exist, or the
-    archive cannot be extracted safely.  Callers fall back to the working tree
-    and record that fallback in the report; the gate never silently pretends
-    the committed tree was inspected.
+    When ``paths`` is provided only those committed source files are extracted.
+    If an unfiltered ``git archive`` fails (for example when ``git-lfs`` is not
+    installed on this host), LFS patterns from ``.gitattributes`` are excluded
+    rather than falling back to the mutable working tree.  Returns ``None``
+    when git is unavailable, the ref does not exist, or extraction fails.
     """
     if not ref or ref.upper() == "WORKTREE":
         return None
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(repo_root), "archive", "--format=tar", ref],
-            capture_output=True, check=False)
-    except OSError:
-        return None
-    if proc.returncode != 0:
+    requested = sorted({str(item) for item in (paths or ()) if str(item)})
+    payload = None
+    if requested:
+        payload = _git_archive_tar(repo_root, ref, requested)
+    else:
+        payload = _git_archive_tar(repo_root, ref)
+        if payload is None:
+            excludes = _lfs_exclude_pathspecs(repo_root)
+            if excludes:
+                payload = _git_archive_tar(repo_root, ref, excludes)
+        if payload is None:
+            payload = _git_archive_tar(repo_root, ref, ["*.py", "*.json"])
+    if payload is None:
         return None
     target = Path(tempfile.mkdtemp(prefix="session-tree-"))
     try:
-        with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as archive:
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as archive:
             for member in archive.getmembers():
                 name = member.name.replace("\\", "/")
                 if name.startswith("/") or ".." in Path(name).parts:
@@ -583,6 +903,7 @@ def evaluate(findings: list[Finding], fingerprints: dict[str, dict[str, str]],
 
 def evaluate_repository(repo_root: Path, baseline: dict[str, Any], *,
                         session_only: bool = False,
+                        wiring_only: bool = False,
                         fingerprint_root: Path | None = None) -> dict[str, Any]:
     findings, scanned = scan_repository(repo_root, baseline)
     fingerprints = fingerprint_sources(
@@ -590,10 +911,17 @@ def evaluate_repository(repo_root: Path, baseline: dict[str, Any], *,
         source_root=fingerprint_root)
     report = evaluate(findings, fingerprints, baseline, session_only=session_only)
     domain_findings = domain_boundary_findings(repo_root, scanned)
+    wiring_report = evaluate_production_wiring(
+        repo_root, baseline, strict_wiring=wiring_only)
     report["scanned_files"] = len(scanned)
     report["scanned_findings"] = [item.as_dict() for item in findings]
     report["domain_boundary_findings"] = [item.as_dict() for item in domain_findings]
-    report["ok"] = bool(report["ok"] and not domain_findings)
+    report["wiring"] = wiring_report
+    if wiring_only:
+        report["mode"] = "wiring-only-zero"
+        report["ok"] = bool(wiring_report["ok"] and not domain_findings)
+    else:
+        report["ok"] = bool(report["ok"] and not domain_findings and wiring_report["ok"])
     return report
 
 
@@ -635,9 +963,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true",
-                      help="default: legacy no-growth plus unreviewed AST fingerprint drift")
+                      help="default: legacy no-growth plus unreviewed AST fingerprint drift and wiring check")
     mode.add_argument("--session-only", action="store_true",
                       help="strict target gate: every forbidden pattern must be zero")
+    mode.add_argument("--wiring-only", action="store_true",
+                      help="T175 strict gate: every tracked session/evidence public capability must have a live production caller")
     parser.add_argument("--json", action="store_true", help="emit the full machine-readable report")
     parser.add_argument("--repo-root", type=Path, default=REPO,
                         help="repository root (used by isolated offline tests)")
@@ -661,11 +991,16 @@ def main(argv: list[str] | None = None) -> int:
         architecture = _load(architecture_path)
         legacy = _load(legacy_path)
         validate_baselines(legacy, architecture)
-        tree_root = materialize_tree(repo_root, args.tree)
+        tree_root = materialize_tree(
+            repo_root,
+            args.tree,
+            paths=list((architecture.get("fingerprint_symbols") or {}).keys()),
+        )
         try:
             report = evaluate_repository(
                 repo_root, architecture,
                 session_only=bool(args.session_only),
+                wiring_only=bool(args.wiring_only),
                 fingerprint_root=tree_root)
         finally:
             if tree_root is not None:
@@ -683,8 +1018,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     elif report["ok"]:
-        print(f"OK session-architecture {report['mode']}: "
-              f"{report['scanned_files']} files, no unreviewed growth")
+        wiring = report.get("wiring") or {}
+        print(
+            f"OK session-architecture {report['mode']}: "
+            f"{report['scanned_files']} files, "
+            f"wiring {wiring.get('wired_critical_count', 0)}/{wiring.get('total_critical_count', 0)} critical, "
+            "no unreviewed growth"
+        )
     else:
         print(f"session-architecture: {report['mode']} failed", file=sys.stderr)
         for item in report["count_growth"]:
@@ -696,6 +1036,11 @@ def main(argv: list[str] | None = None) -> int:
         for item in report["fingerprint_changes"][:30]:
             print(f"  fingerprint {item['path']}:{item['symbol']} "
                   f"{item['before']} -> {item['after']}", file=sys.stderr)
+        wiring = report.get("wiring") or {}
+        gap_items = wiring.get("gaps") or [] if args.wiring_only else wiring.get("unbaselined_gaps") or []
+        for item in gap_items[:30]:
+            print(f"  wiring_gap {item['kind']} {item['id']} ({item['path']}): {item['reason']}",
+                  file=sys.stderr)
         if args.session_only:
             for item in report["zero_violations"][:30]:
                 print(f"  forbidden {item['rule']} {item['path']}:{item['line']} "

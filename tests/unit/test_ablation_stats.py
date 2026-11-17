@@ -105,8 +105,10 @@ def test_memory_fixture_timeline_answers_ordinals() -> None:
     assert timeline["ordinal_correct"] == 3
     assert timeline["new_windows"] == 0
     assert timeline["confidence_recorded"] == 3
-    assert no_memory["ordinal_correct"] == 0
-    assert no_memory["new_windows"] == 3
+    # T173: no_memory 臂不得硬编码 0 分，未跑实测必须标为 blocked(not_run)。
+    assert no_memory["status"] == "blocked(not_run)"
+    assert no_memory["ordinal_correct"] is None
+    assert no_memory["new_windows"] is None
     assert sample["fixture"]["expected_occurrences_s"] == [2.0, 9.0, 17.0]
 
 
@@ -128,7 +130,8 @@ def test_run_mechanism_marks_scope_and_repeats() -> None:
     mod = _load_module()
     report = mod._run_mechanism(("verifier",), 3)
     assert report["mode"] == "mechanism"
-    assert report["status"] == "ok"
+    # T173: gateway_calls == 0 时不得声称 passed/ok/measured，必须标 blocked(no_model_call)。
+    assert report["status"] == "blocked(no_model_call)"
     assert report["repeats"] == 3
     assert report["gateway_calls"] == 0
     assert report["scope"]["mechanism_only"] is True

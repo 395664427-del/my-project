@@ -303,7 +303,7 @@ def method_for_tool(tool: str, parameters: Mapping[str, Any] | None = None):
         capability_version="1.0.0",
         provider_id="legacy-agent-runtime",
         provider_version="1",
-        parameters_hash=hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16],
+        parameters_hash="sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest(),
     )
 
 

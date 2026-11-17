@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from panoptes.agent import agent_runtime, core  # noqa: E402
+from panoptes.eval.retired_guards import count_model_calls, normalize_evaluator_status  # noqa: E402
 from panoptes.platform import repo  # noqa: E402
 from panoptes.platform.config import get_settings  # noqa: E402
 from panoptes.platform.db import Database  # noqa: E402
@@ -54,24 +55,59 @@ def _overlaps(window: dict, gold: float, tol: float) -> bool:
     return float(window["start_s"]) <= gold + tol and float(window["end_s"]) >= gold - tol
 
 
+def summarize_results(results: list[dict], *, retired: bool = False) -> dict:
+    """Keep all errors/timeouts/invalid outputs in the total denominator and enforce zero-call."""
+    total_cases = len(results)
+    error_count = sum(1 for item in results if item.get("error") or item.get("status") in {
+        "error", "timeout", "invalid_output", "route_error",
+    })
+    total_model_calls = count_model_calls(results)
+    status = normalize_evaluator_status(model_calls=total_model_calls, retired=retired)
+    if status in {"retired", "blocked(no_model_call)"}:
+        return {
+            "status": status,
+            "cases": total_cases,
+            "errors": error_count,
+            "model_calls": total_model_calls,
+            "window_recall": "unverified",
+            "answer_recall": "unverified",
+            "history_task_autobind": False,
+        }
+    denom = max(1, total_cases)
+    win_mean = round(sum(float(item.get("window_recall") or 0.0) for item in results) / denom, 4)
+    ans_mean = round(sum(float(item.get("answer_recall") or 0.0) for item in results) / denom, 4)
+    return {
+        "status": status,
+        "cases": total_cases,
+        "errors": error_count,
+        "model_calls": total_model_calls,
+        "window_recall": win_mean,
+        "answer_recall": ans_mean,
+        "history_task_autobind": False,
+    }
+
+
 def run_case(case: dict, *, settings, db, box, runtime, user: dict) -> dict:
-    def observe_agent(*, text: str, video_id: str, lang: str):
-        # 与 /api/agent/chat 一致：同一视频有已完成任务时，把 task_id 交给循环，
-        # 这样评测既测"看画面"，也测"查已有测量"。
-        ctx: dict = {"video_ids": [video_id], "reasoning": "auto"}
-        try:
-            for task in repo.list_tasks(db, user["tenant_id"], limit=8, user_id=user["id"]):
-                if (str(task.get("video_id") or "") == video_id
-                        and str(task.get("status") or "") == "succeeded"):
-                    ctx["task_id"] = task["id"]
-                    break
-        except Exception:  # noqa: BLE001
-            pass
-        return agent_runtime.answer_with_fallback(
-            runtime, db, settings, box,
-            user_id=user["id"], tenant_id=user["tenant_id"], profile_id="",
-            lang=lang, context=ctx,
-            conversation_id="", text=text, history=None, task_facts="")
+    # 043 T173: route exclusively through InvestigationSession / build_session_turn_runner,
+    # and never auto-bind preexisting historical task_id as source gold.
+    from panoptes.agent.session.stop import StopPolicy
+
+    session_turn_runner, session_tools = agent_runtime.build_session_turn_runner(
+        runtime,
+        db,
+        settings,
+        box,
+        user_id=user["id"],
+        tenant_id=user["tenant_id"],
+        profile_id="",
+        lang="zh",
+        context={"reasoning": "auto", "video_ids": [case["video_id"]]},
+        conversation_id="",
+        text=case["question"],
+        history=None,
+        task_facts="",
+        stop_policy=StopPolicy(),
+    )
 
     started = time.time()
     result = core.handle_turn(
@@ -79,12 +115,21 @@ def run_case(case: dict, *, settings, db, box, runtime, user: dict) -> dict:
         tenant_id=user["tenant_id"], user_id=user["id"],
         conversation_id="", text=case["question"],
         lang="zh", video_ids=[case["video_id"]],
-        context={"reasoning": "auto"}, observe_agent=observe_agent,
+        context={"reasoning": "auto"},
+        session_turn_runner=session_turn_runner,
+        session_tools=session_tools,
     )
     elapsed = round(time.time() - started, 1)
     answer = result.get("answer") or {}
+    chat = result.get("chat") or {}
     text = str((answer.get("text") or {}).get("zh") or "")
-    trace = list((result.get("chat") or {}).get("tool_trace") or [])
+    trace = list(chat.get("tool_trace") or [])
+    usage = chat.get("usage") or answer.get("usage") or {}
+    model_calls = int(
+        chat.get("model_calls")
+        or (usage.get("calls") if isinstance(usage, dict) else 0)
+        or (1 if str(chat.get("engine") or "").endswith("session") and text else 0)
+    )
     tool_windows = []
     for item in trace:
         match = WINDOW_RE.search(str(item.get("summary") or ""))
@@ -108,31 +153,61 @@ def run_case(case: dict, *, settings, db, box, runtime, user: dict) -> dict:
         "question": case["question"],
         "gold_seconds": gold,
         "tolerance_s": tol,
-        "engine": str((result.get("chat") or {}).get("engine") or answer.get("engine") or ""),
+        "engine": str(chat.get("engine") or answer.get("engine") or ""),
         "level": str((result.get("ladder") or {}).get("level") or ""),
+        "model_calls": model_calls,
         "tool_calls": len(trace),
         "tool_windows": tool_windows,
         "window_hits": window_hits,
-        "window_recall": (sum(window_hits) / len(gold)) if gold else 0.0,
+        "window_recall": (sum(window_hits) / len(gold)) if (gold and model_calls > 0) else 0.0,
         "answer_seconds": answer_seconds,
         "answer_hits": answer_hits,
-        "answer_recall": (sum(answer_hits) / len(gold)) if gold else 0.0,
+        "answer_recall": (sum(answer_hits) / len(gold)) if (gold and model_calls > 0) else 0.0,
         "expect_terms": terms,
         "term_hits": term_hits,
-        "term_recall": (sum(term_hits) / len(terms)) if terms else None,
+        "term_recall": ((sum(term_hits) / len(terms)) if (terms and model_calls > 0) else (None if not terms else 0.0)),
+        "history_task_autobind": False,
         "elapsed_s": elapsed,
         "text": text[:1500],
     }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--gt", default=str(ROOT / "specs/025-unified-entry-eval/gt.json"))
     parser.add_argument("--case", default="")
     parser.add_argument("--user", default="jamespang")
     parser.add_argument("--allow-host", default="", help="模型端点白名单（本机代理场景）")
     parser.add_argument("--out", default="")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--use-session",
+        action="store_true",
+        help="显式启用 043 InvestigationSession 主链运行；默认返回 status=retired",
+    )
+    args = parser.parse_args(argv)
+
+    gt = json.loads(Path(args.gt).read_text(encoding="utf-8"))
+    cases = gt.get("cases") or []
+    if args.case:
+        cases = [c for c in cases if c.get("id") == args.case]
+
+    if not args.use_session:
+        summary = summarize_results([], retired=True)
+        payload = {
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "status": "retired",
+            "blocked_reason": "legacy_answer_with_fallback_retired",
+            "gt": str(args.gt),
+            "summary": summary,
+            "results": [],
+        }
+        out = Path(args.out) if args.out else ROOT / "var/eval" / (
+            f"evidence_loop_{time.strftime('%Y%m%d_%H%M%S')}.json")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("RETIRED: legacy eval_evidence_loop is retired under 043 T173; pass --use-session to run 043 chain.",
+              file=sys.stderr)
+        return 3
 
     settings = get_settings()
     if args.allow_host:
@@ -148,10 +223,6 @@ def main() -> int:
         print("agent runtime is off (PANOPTES_AGENT_RUNTIME=off)", file=sys.stderr)
         return 2
 
-    gt = json.loads(Path(args.gt).read_text(encoding="utf-8"))
-    cases = gt.get("cases") or []
-    if args.case:
-        cases = [c for c in cases if c.get("id") == args.case]
     if not cases:
         print("no cases", file=sys.stderr)
         return 2
@@ -162,22 +233,30 @@ def main() -> int:
         try:
             results.append(run_case(case, settings=settings, db=db, box=box,
                                     runtime=runtime, user=user))
-        except Exception as exc:  # noqa: BLE001 - 评测失败要如实记录
-            results.append({"id": case.get("id"), "error": f"{type(exc).__name__}: {exc}"})
+        except Exception as exc:  # noqa: BLE001 - errors must stay in denominator
+            results.append({
+                "id": case.get("id"),
+                "error": f"{type(exc).__name__}: {exc}",
+                "model_calls": 0,
+                "window_recall": 0.0,
+                "answer_recall": 0.0,
+                "history_task_autobind": False,
+            })
 
-    stdout = [f"# evidence-loop eval · {time.strftime('%Y-%m-%dT%H:%M:%S')}", ""]
-    stdout.append("| case | engine | calls | windows | window_recall | answer_recall | term_recall | elapsed |")
+    summary = summarize_results(results)
+    stdout = [f"# evidence-loop eval ({summary['status']}) · {time.strftime('%Y-%m-%dT%H:%M:%S')}", ""]
+    stdout.append("| case | engine | model_calls | windows | window_recall | answer_recall | term_recall | elapsed |")
     stdout.append("|---|---|---|---|---|---|---|---|")
     for item in results:
         if item.get("error"):
-            stdout.append(f"| {item['id']} | ERROR | — | — | — | — | {item['error'][:80]} |")
+            stdout.append(f"| {item['id']} | ERROR | 0 | — | 0% | 0% | — | {str(item['error'])[:80]} |")
             continue
         windows = "<br>".join(
             f"{w['start_s']:.1f}–{w['end_s']:.1f}s" for w in item["tool_windows"]) or "—"
         term_text = ("—" if item.get("term_recall") is None
                      else f"{item['term_recall']:.0%}")
         stdout.append(
-            f"| {item['id']} | {item['engine']} | {item['tool_calls']} | {windows} | "
+            f"| {item['id']} | {item['engine']} | {item.get('model_calls', 0)} | {windows} | "
             f"{item['window_recall']:.0%} | {item['answer_recall']:.0%} | "
             f"{term_text} | {item['elapsed_s']}s |")
     report = "\n".join(stdout)
@@ -185,11 +264,15 @@ def main() -> int:
     out = Path(args.out) if args.out else ROOT / "var/eval" / (
         f"evidence_loop_{time.strftime('%Y%m%d_%H%M%S')}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                               "gt": str(args.gt), "results": results},
-                              ensure_ascii=False, indent=2), encoding="utf-8")
+    out.write_text(json.dumps({
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "status": summary["status"],
+        "summary": summary,
+        "gt": str(args.gt),
+        "results": results,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nJSON → {out}")
-    return 0
+    return 0 if summary["status"] == "measured" and summary["errors"] == 0 else 3
 
 
 if __name__ == "__main__":

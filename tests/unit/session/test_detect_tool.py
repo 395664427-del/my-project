@@ -72,6 +72,19 @@ def test_target_only_filters_a_closed_class_and_never_resolves_open_reference() 
     assert filtered["target"]["status"] == "closed_class_filter"
     assert filtered["target"]["open_referring_resolved"] is False
 
+    bag_result = detect_tool.detect_window(
+        _frames(),
+        detections=[[_det("backpack"), _det("person", (24.0, 4.0, 8.0, 16.0))] for _ in range(3)],
+        tracker=create_tracker(gmc=False),
+        finish=False,
+        fps=10.0,
+        target="backpack",
+    )
+    assert bag_result["available"] is True
+    assert bag_result["target"]["status"] == "closed_class_filter"
+    assert bag_result["detection_count"] == 3
+    assert "backpack" in bag_result["closed_set_classes"]
+
     unresolved = _three_frame_result("the person on the left")
     assert unresolved["target"]["status"] == "unresolved"
     assert unresolved["target"]["open_referring_resolved"] is False

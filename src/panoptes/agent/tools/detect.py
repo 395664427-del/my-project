@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Sequence
 
+from ...smallmodel.detector import COCO_NAMES
 from . import track as track_tool
 
 METHOD = "yolox_s_coco_640"
-CLOSED_CLASSES = ("person", "bicycle", "car", "motorcycle", "bus", "truck")
+CLOSED_CLASSES: tuple[str, ...] = COCO_NAMES
 _DEDUPE_POLICY = "tracklets_are_candidates_until_explicit_dedupe.v1"
 _FRAGMENTATION_POLICY = "breaks_and_id_switches_do_not_merge.v1"
 

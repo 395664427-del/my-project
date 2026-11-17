@@ -92,6 +92,26 @@ def _manifest() -> SourceFrameLocatorManifest:
 
 def _coverage(*, coverage_id: str, start: float, end: float, roi: ROI | None = None, modality: str = "visual") -> CoverageObservation:
     observation_id = "obs_" + coverage_id.removeprefix("cov_")
+    frame = SourceFrameLocator(
+        source_id="v_test",
+        stream_index=0,
+        timebase_id="tb_test",
+        timebase_version="decoded-pts@1",
+        presentation_index=int(start * 2),
+        decode_index=int(start * 2),
+        pts_ticks=int(start * 1000),
+        codec_time_base=CodecTimeBase(numerator=1, denominator=1000),
+        source_start_pts_ticks=0,
+        pts_time_s=start,
+        normalized_t_s=start,
+        frame_artifact_ref=ArtifactRef(artifact_id=f"art_frame_{int(start * 2)}", kind="source_frame", sha256="b" * 64),
+        decode_status="decoded",
+        clock_source="decoded_pts",
+        calibration_ref=None,
+        estimated=False,
+        estimation_reason=None,
+        boundary_eligible=True,
+    )
     return CoverageObservation.model_validate({
         "coverage_id": coverage_id,
         "investigation_id": "inv_test",
@@ -113,7 +133,7 @@ def _coverage(*, coverage_id: str, start: float, end: float, roi: ROI | None = N
             "t": start,
             "frame_no": int(start * 2),
             "observation_id": observation_id,
-            "source_frame": None,
+            "source_frame": frame.model_dump(mode="json"),
         }],
         "max_gap_s": end - start,
         "roi": (roi or ROI(kind="full_frame", coordinate_space="not_applicable")).model_dump(mode="json"),
@@ -125,8 +145,8 @@ def _coverage(*, coverage_id: str, start: float, end: float, roi: ROI | None = N
             "provider_version": "1",
             "parameters_hash": "test-params@1",
         },
-        "partition": "indexed",
-        "semantic_status": "not_applicable",
+        "partition": "inspected" if modality == "visual" else "indexed",
+        "semantic_status": "succeeded" if modality == "visual" else "not_applicable",
         "semantic_failure_code": None,
         "measurement_validity": "not_applicable",
         "measurement_ids": [],
@@ -257,7 +277,7 @@ def test_roi_entity_and_modality_have_independent_gap_keys(tmp_path) -> None:
     assert "tracks" in visual_gap["stages"]
 
 
-def test_failed_coverage_is_a_gap_but_indexed_coverage_is_reused(tmp_path) -> None:
+def test_failed_and_indexed_only_coverage_remain_semantic_gaps(tmp_path) -> None:
     cube = CoverageCube(coverage_cube_id="cc_test", investigation_id="inv_test")
     failed = _coverage(coverage_id="cov_failed", start=0.0, end=5.0).model_copy(update={
         "partition": "failed",
@@ -265,12 +285,18 @@ def test_failed_coverage_is_a_gap_but_indexed_coverage_is_reused(tmp_path) -> No
         "semantic_failure_code": "vision_failed",
         "measurement_validity": "unknown",
     })
+    indexed = _coverage(coverage_id="cov_indexed", start=5.0, end=10.0).model_copy(update={
+        "partition": "indexed",
+        "semantic_status": "not_applicable",
+    })
     cube.append(failed)
+    cube.append(indexed)
     engine = IncrementalQuery(builder=SessionBuild(CatalogStore(tmp_path / "catalog", video_id="v_test")), coverage_cube=cube, fingerprint=FP)
-    plan = engine.plan(_scope(end=5.0))
-    assert len(plan.gaps) == 1
-    assert plan.gaps[0]["window"]["t_start"] == 0.0
-    assert plan.gaps[0]["window"]["t_end"] == 5.0
+    plan = engine.plan(_scope(end=10.0))
+    assert [(gap["window"]["t_start"], gap["window"]["t_end"]) for gap in plan.gaps] == [
+        (0.0, 10.0),
+    ]
+    assert plan.gaps[0]["reason_code"] == "indexed_insufficient_for_semantic_reuse"
     assert plan.reused == ()
 
 

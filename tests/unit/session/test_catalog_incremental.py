@@ -176,8 +176,8 @@ def _coverage(gap: dict, coverage_id: str) -> CoverageObservation:
             provider_version="1",
             parameters_hash="test-params@1",
         ).model_dump(mode="json"),
-        "partition": "indexed",
-        "semantic_status": "not_applicable",
+        "partition": "inspected" if modality == "visual" else "indexed",
+        "semantic_status": "succeeded" if modality == "visual" else "not_applicable",
         "semantic_failure_code": None,
         "measurement_validity": "not_applicable",
         "measurement_ids": [],
@@ -484,3 +484,47 @@ def test_execute_without_builder_is_blocked_not_a_full_build(tmp_path) -> None:
     assert result["full_build"] is False
     with pytest.raises(ValueError, match="non-empty"):
         _request(start=2.0, end=2.0)
+
+
+def test_t174_indexed_only_and_measurement_policy_filter_reuse(tmp_path) -> None:
+    """T174 反例：仅有 indexed 不得抵消语义缺口；需测量 Claim 不得仅用 inspected 扣减。"""
+    engine, builder, cube, _calls, _outcomes = _engine(
+        tmp_path,
+        handlers=lambda context, outcome: _covering_handler(context, outcome),
+    )
+    seeded = engine.execute(_request(start=0.0, end=2.0), build_id="build_seed_inspected")
+    assert seeded["status"] == "ready"
+
+    # Inject indexed-only coverage on 2.0..4.0 under the same fingerprint and question_id.
+    gap_2_4 = _request(start=2.0, end=4.0).to_dict()
+    indexed_gap = {"window": gap_2_4["window"], "roi": FULL.model_dump(mode="json"), "modality": "visual"}
+    indexed_cov = _coverage(indexed_gap, "cov_indexed_only").model_copy(update={
+        "partition": "indexed",
+        "semantic_status": "not_applicable",
+    })
+    cube.append(indexed_cov)
+
+    plan = engine.plan(_request(start=2.0, end=4.0))
+    assert len(plan.gaps) == 1
+    assert plan.reused == ()
+    assert plan.gaps[0]["reason_code"] == "indexed_insufficient_for_semantic_reuse"
+
+    # 0.0..2.0 has inspected/succeeded -> satisfies scene_attribute, fails mechanism (measurement required).
+    scene_plan = engine.plan(_request(start=0.0, end=2.0))
+    assert scene_plan.gaps == ()
+    assert scene_plan.reused[0]["partition"] == "inspected"
+    assert scene_plan.reused[0]["evidence_level"] == "visual_inspected"
+
+    meas_req = IncrementalRequest(
+        investigation_id="inv_test",
+        source_id="v_test",
+        question_id="q_root",
+        window=_window(0.0, 2.0),
+        rois=(FULL,),
+        modalities=("visual",),
+        fingerprint=copy.deepcopy(FP),
+        claim_type="mechanism",
+    )
+    mech_plan = engine.plan(meas_req)
+    assert len(mech_plan.gaps) == 1
+    assert mech_plan.gaps[0]["reason_code"] == "measurement_required_for_claim_policy"

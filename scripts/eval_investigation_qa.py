@@ -177,10 +177,33 @@ def _text(answer: dict) -> str:
     return " ".join(parts)
 
 
-def score(item: dict, answer: dict | None, error: str) -> dict:
+def score(
+    item: dict,
+    answer: dict | None,
+    error: str,
+    *,
+    model_calls: int | None = None,
+) -> dict:
     """逐条打分。返回 `{verdict, checks, notes}`。"""
-    if answer is None:
-        return {"verdict": "ERROR", "checks": {}, "notes": [error or "unknown"]}
+    if answer is None or error:
+        return {
+            "verdict": "ERROR",
+            "checks": {},
+            "notes": [error or "unknown"],
+            "model_calls": int(model_calls or 0),
+        }
+    actual_calls = (
+        model_calls
+        if model_calls is not None
+        else (answer.get("model_calls") if "model_calls" in answer else None)
+    )
+    if actual_calls is not None and int(actual_calls) <= 0:
+        return {
+            "verdict": "blocked(no_model_call)",
+            "checks": {"model_called": False},
+            "notes": ["model_calls == 0：禁止零调用判为 PASS"],
+            "model_calls": 0,
+        }
     text = _text(answer)
     claims = answer.get("claims") or []
     cov = answer.get("coverage") or {}
@@ -218,17 +241,62 @@ def score(item: dict, answer: dict | None, error: str) -> dict:
         notes.append("断言了禁用词: " + "、".join(forbid_hit))
     if not says_uncertain:
         notes.append("未声明不确定")
-    return {"verdict": verdict, "checks": checks, "notes": notes}
+    return {
+        "verdict": verdict,
+        "checks": checks,
+        "notes": notes,
+        "model_calls": int(actual_calls or 0) if actual_calls is not None else None,
+    }
 
 
-def main() -> int:
+def summarize_rows(rows: list[dict], *, retired: bool = False) -> dict:
+    """Summarize QA rows while preserving all errors/blocked cases in total denominator."""
+    from panoptes.eval.retired_guards import count_model_calls, normalize_evaluator_status
+
+    total_calls = count_model_calls(rows)
+    status = normalize_evaluator_status(model_calls=total_calls, retired=retired)
+    counts = {
+        "total": len(rows),
+        "PASS": sum(1 for row in rows if row.get("verdict") == "PASS"),
+        "FAIL": sum(1 for row in rows if row.get("verdict") == "FAIL"),
+        "NOT_FOUND": sum(1 for row in rows if row.get("verdict") == "NOT_FOUND"),
+        "ERROR": sum(1 for row in rows if row.get("verdict") == "ERROR"),
+        "MISSING_CLIP": sum(1 for row in rows if row.get("verdict") == "MISSING_CLIP"),
+        "BLOCKED_NO_CALL": sum(
+            1 for row in rows if row.get("verdict") == "blocked(no_model_call)"
+        ),
+        "model_calls": total_calls,
+        "status": status,
+    }
+    return counts
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--category", default="")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out", default="")
     ap.add_argument("--model", default="auto", choices=["auto", "off"],
                     help="auto = 用平台库里的模型档案判读；off = 只采样不判读")
-    args = ap.parse_args()
+    ap.add_argument("--allow-retired", action="store_true",
+                    help="显式以历史 loop.service 形态运行；未传时默认返回 status=retired")
+    args = ap.parse_args(argv)
+
+    if not args.allow_retired:
+        retired_payload = {
+            "status": "retired",
+            "blocked_reason": "legacy_loop_service_retired",
+            "total": 0,
+            "model_calls": 0,
+        }
+        if args.out:
+            out = Path(args.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("# 勘查问题集评测（retired）\n\n- status: `retired`\n", encoding="utf-8")
+            (out.parent / "results.jsonl").write_text(
+                json.dumps(retired_payload, ensure_ascii=False) + "\n", encoding="utf-8")
+        print("RETIRED: legacy loop.service QA evaluator is retired under 043 T173.", file=sys.stderr)
+        return 3
 
     if args.model == "auto":
         from panoptes.platform.config import PlatformSettings
@@ -243,22 +311,28 @@ def main() -> int:
     if args.limit:
         bank = bank[: args.limit]
 
-    rows, summary = [], {"PASS": 0, "FAIL": 0, "NOT_FOUND": 0, "ERROR": 0, "missing_clip": 0}
+    rows: list[dict] = []
     for item in bank:
         clip = find_clip(item["clip"])
         if clip is None:
-            summary["missing_clip"] += 1
-            rows.append({**item, "verdict": "MISSING_CLIP", "checks": {}, "notes": [item["clip"]]})
+            rows.append({**item, "verdict": "MISSING_CLIP", "checks": {}, "notes": [item["clip"]], "model_calls": 0})
             continue
         answer, error = _run(clip, item["question_zh"])
-        result = score(item, answer, error)
-        summary[result["verdict"]] = summary.get(result["verdict"], 0) + 1
-        rows.append({**item, "clip_path": str(clip.relative_to(ROOT)),
-                     "verdict": result["verdict"], "checks": result["checks"],
-                     "notes": result["notes"],
-                     # 存原文：没有原文的评测结果无法复核，也看不出是系统错还是判分错
-                     "answer_text": (_text(answer) if answer else "")[:1200]})
+        calls = 0 if (args.model == "off" or not _RESOLVED.get("model")) else int(
+            (answer or {}).get("model_calls") or ((answer or {}).get("usage") or {}).get("calls") or 0
+        )
+        result = score(item, answer, error, model_calls=calls)
+        rows.append({
+            **item,
+            "clip_path": str(clip.relative_to(ROOT)),
+            "verdict": result["verdict"],
+            "checks": result["checks"],
+            "notes": result["notes"],
+            "model_calls": calls,
+            "answer_text": (_text(answer) if answer else "")[:1200],
+        })
 
+    summary = summarize_rows(rows, retired=False)
     lines = ["| # | 分类 | 期望 | 问题 | 判定 | 备注 |", "|---|---|---|---|---|---|"]
     for i, row in enumerate(rows, 1):
         note = "；".join(row.get("notes") or [])
@@ -266,19 +340,14 @@ def main() -> int:
             note = note or "—"
         lines.append(f"| {i} | {row['category']} | {row['expect']} | {row['question_zh']} "
                      f"| **{row['verdict']}** | {note} |")
-    total = len(rows)
-    passed = summary.get("PASS", 0)
-    blocked = summary.get("NOT_FOUND", 0)
-    failed = summary.get("FAIL", 0)
     head = [
-        f"# 勘查问题集评测（{total} 题）",
+        f"# 勘查问题集评测（{summary['total']} 题 · status={summary['status']}）",
         "",
-        f"- **PASS** {passed} · **NOT_FOUND（模型说没看到）** {blocked} · "
-        f"**FAIL** {failed} · 缺素材 {summary['missing_clip']} · 错误 {summary['ERROR']}",
+        f"- **PASS** {summary['PASS']} · **NOT_FOUND** {summary['NOT_FOUND']} · "
+        f"**FAIL** {summary['FAIL']} · **blocked(no_model_call)** {summary['BLOCKED_NO_CALL']} · "
+        f"缺素材 {summary['MISSING_CLIP']} · 错误 {summary['ERROR']} · model_calls={summary['model_calls']}",
         "",
-        "> 判分口径：PASS = 没编造 + 明确说了不确定 + 证据与缺口自洽（正题还要求命中期望词）；"
-        "NOT_FOUND = 模型明确说没看到，但 `expect=positive` 只是对素材的假设、不是人工标注，"
-        "因此既不判对也不判错，需标注后才能定论。",
+        "> 判分口径：model_calls==0 一律判 blocked(no_model_call)；错误与缺素材留在总分母中。",
         "",
     ]
     report = "\n".join(head + lines) + "\n"
@@ -289,7 +358,9 @@ def main() -> int:
         out.write_text(report, encoding="utf-8")
         (out.parent / "results.jsonl").write_text(
             "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
-    return 0 if failed == 0 else 1
+    if summary["status"] == "blocked(no_model_call)" or summary["FAIL"] > 0 or summary["ERROR"] > 0:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

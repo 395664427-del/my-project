@@ -16,12 +16,15 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from ..agent.reasoning.budget import ReasoningBudget
 from ..agent.reasoning.coverage import counts as coverage_counts
+from .retired_guards import count_model_calls, normalize_evaluator_status, unverified_metrics
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_CASES = REPO / "eval/dr_v1.yaml"
@@ -284,8 +287,56 @@ def _real_case(case: dict, *, ablations: dict | None = None) -> dict:
     }
 
 
+def _score_error_case(case: dict, detail: str, *, error_kind: str = "runtime_error") -> dict:
+    """Keep failures, timeouts, invalid outputs, and route errors inside the denominator."""
+    return {
+        "case_id": case["case_id"],
+        "question_type": case["question_type"],
+        "acceptable": False,
+        "refusal_correct": False,
+        "temporal_error_s": None,
+        "coverage": None,
+        "citation_rate": None,
+        "calls": 0,
+        "tokens": 0,
+        "termination": error_kind,
+        "latency_s": None,
+        "error": True,
+        "error_detail": str(detail or error_kind)[:400],
+    }
+
+
 def _score_case(case: dict, result: dict) -> dict:
     text = result.get("answer_zh") or ""
+    cost = result.get("cost") or {}
+    calls = int(cost.get("calls") or result.get("model_calls") or 0)
+    has_error = bool(result.get("error")) or result.get("termination") in {
+        "error",
+        "timeout",
+        "invalid_output",
+        "route_error",
+    }
+    if has_error:
+        return _score_error_case(
+            case,
+            str(result.get("error_detail") or result.get("termination") or "error"),
+            error_kind=str(result.get("termination") or "error"),
+        )
+    if calls <= 0:
+        return {
+            "case_id": case["case_id"],
+            "question_type": case["question_type"],
+            "acceptable": False,
+            "refusal_correct": False,
+            "temporal_error_s": None,
+            "coverage": coverage_completeness(result.get("coverage")),
+            "citation_rate": None,
+            "calls": 0,
+            "tokens": int(cost.get("input_tokens") or 0),
+            "termination": "blocked(no_model_call)",
+            "latency_s": result.get("latency_s"),
+            "error": False,
+        }
     return {
         "case_id": case["case_id"],
         "question_type": case["question_type"],
@@ -294,25 +345,31 @@ def _score_case(case: dict, result: dict) -> dict:
         "temporal_error_s": temporal_error(text, case),
         "coverage": coverage_completeness(result.get("coverage")),
         "citation_rate": citation_rate(result.get("citations") or []),
-        "calls": int((result.get("cost") or {}).get("calls") or 0),
-        "tokens": int((result.get("cost") or {}).get("input_tokens") or 0),
+        "calls": calls,
+        "tokens": int(cost.get("input_tokens") or 0),
         "termination": result.get("termination"),
         "latency_s": result.get("latency_s"),
+        "error": False,
     }
 
 
-def _aggregate(rows: list[dict]) -> dict:
-    total = len(rows) or 1
+def _aggregate(rows: list[dict], *, total_cases: int | None = None) -> dict:
+    total = max(len(rows), int(total_cases or 0), 1)
     temporal = [row["temporal_error_s"] for row in rows
                 if row.get("temporal_error_s") is not None]
     citations = [row["citation_rate"] for row in rows
                  if row.get("citation_rate") is not None]
     coverage = [row["coverage"] for row in rows if row.get("coverage") is not None]
+    total_calls = count_model_calls(rows)
+    error_count = sum(1 for row in rows if row.get("error"))
     by_type: dict[str, list[dict]] = {}
     for row in rows:
         by_type.setdefault(row["question_type"], []).append(row)
     return {
-        "cases": len(rows),
+        "cases": max(len(rows), int(total_cases or 0)),
+        "denominator_cases": max(len(rows), int(total_cases or 0)),
+        "error_count": error_count,
+        "total_model_calls": total_calls,
         "acceptable_rate": round(sum(1 for row in rows if row["acceptable"]) / total, 4),
         "refusal_rate": round(
             sum(1 for row in rows if row["refusal_correct"]) / total, 4),
@@ -320,7 +377,7 @@ def _aggregate(rows: list[dict]) -> dict:
             round(sorted(temporal)[len(temporal) // 2], 3) if temporal else None),
         "citation_rate": round(sum(citations) / len(citations), 4) if citations else None,
         "coverage_mean": round(sum(coverage) / len(coverage), 4) if coverage else None,
-        "calls_median": sorted(row["calls"] for row in rows)[len(rows) // 2] if rows else 0,
+        "calls_median": sorted(int(row.get("calls") or 0) for row in rows)[len(rows) // 2] if rows else 0,
         "by_type": {
             key: {
                 "cases": len(items),
@@ -333,7 +390,9 @@ def _aggregate(rows: list[dict]) -> dict:
 
 def run(*, cases_path: str | Path = DEFAULT_CASES, out_dir: str | Path | None = None,
         limit: int = 0, allow_cost: bool = False,
-        ablations: dict | None = None) -> dict:
+        ablations: dict | None = None,
+        allow_retired: bool = False,
+        case_runner: Callable[..., dict[str, Any]] | None = None) -> dict:
     path = Path(cases_path)
     cases = load_cases(path)
     if limit and int(limit) > 0:
@@ -350,30 +409,90 @@ def run(*, cases_path: str | Path = DEFAULT_CASES, out_dir: str | Path | None = 
         return report
 
     started = time.monotonic()
-    results = []
+    if case_runner is None and not allow_retired:
+        # 043 T173: legacy ReasoningController is retired; refuse to fabricate "measured".
+        target = Path(out_dir) if out_dir else (
+            REPO / "var" / "eval" / "dr_v1" / time.strftime("%Y%m%d-%H%M%S"))
+        target.mkdir(parents=True, exist_ok=True)
+        metrics = unverified_metrics(
+            ("answer_acceptability", "temporal_error", "citation_resolvable",
+             "false_premise_refutation", "cost"),
+            cases_total=len(cases),
+            errors=0,
+            model_calls=0,
+        )
+        payload = {
+            "status": "retired",
+            "retired": True,
+            "blocked_reason": "retired_legacy_reasoning_controller",
+            "cases_path": str(path),
+            "cases": len(cases),
+            "model_calls": 0,
+            "ablations": ablations,
+            "metrics": metrics,
+            "results": [],
+            "failures": ["retired: legacy ReasoningController retired under 043 T173; supply a 043 InvestigationSession runner"],
+            "elapsed_s": round(time.monotonic() - started, 2),
+            "out_dir": str(target),
+            "report_md": _retired_report_md(len(cases), ablations),
+        }
+        (target / "summary.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        (target / "report.md").write_text(payload["report_md"], encoding="utf-8")
+        return payload
+
+    active_runner = case_runner or _real_case
+    results: list[dict[str, Any]] = []
     failures: list[str] = []
     for case in cases:
         try:
-            result = _real_case(case, ablations=ablations)
-        except Exception as exc:  # noqa: BLE001 - 单题失败必须记录，不污染全局
-            failures.append(f"{case['case_id']}: {type(exc).__name__}: {exc}")
+            result = active_runner(case, ablations=ablations)
+        except Exception as exc:  # noqa: BLE001 - 单题失败必须进总分母并记录
+            detail = f"{case['case_id']}: {type(exc).__name__}: {exc}"
+            failures.append(detail)
+            results.append(_score_error_case(case, detail))
             continue
-        results.append(_score_case(case, result))
-    metrics = _aggregate(results)
+        if not isinstance(result, dict):
+            detail = f"{case['case_id']}: invalid_output"
+            failures.append(detail)
+            results.append(_score_error_case(case, detail, error_kind="invalid_output"))
+            continue
+        scored = _score_case(case, result)
+        if scored.get("error"):
+            failures.append(f"{case['case_id']}: {scored.get('error_detail') or scored.get('termination')}")
+        results.append(scored)
+
+    total_calls = count_model_calls(results)
+    status = normalize_evaluator_status(model_calls=total_calls, retired=False)
+    if status == "blocked(no_model_call)":
+        failures.append("blocked(no_model_call): total model_calls == 0; cannot emit measured metrics")
+        metrics: dict[str, Any] = unverified_metrics(
+            ("answer_acceptability", "temporal_error", "citation_resolvable",
+             "false_premise_refutation", "cost"),
+            cases_total=len(cases),
+            errors=sum(1 for row in results if row.get("error")),
+            model_calls=0,
+        )
+        report_md = _blocked_report_md(len(cases), ablations, failures)
+    else:
+        metrics = _aggregate(results, total_cases=len(cases))
+        report_md = _measured_report_md(metrics, ablations)
+
     target = Path(out_dir) if out_dir else (
         REPO / "var" / "eval" / "dr_v1" / time.strftime("%Y%m%d-%H%M%S"))
     target.mkdir(parents=True, exist_ok=True)
     payload = {
-        "status": "measured",
+        "status": status,
         "cases_path": str(path),
         "cases": len(cases),
+        "model_calls": total_calls,
         "ablations": ablations,
         "metrics": metrics,
         "results": results,
         "failures": failures,
         "elapsed_s": round(time.monotonic() - started, 2),
         "out_dir": str(target),
-        "report_md": _measured_report_md(metrics, ablations),
+        "report_md": report_md,
     }
     (target / "summary.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -381,11 +500,34 @@ def run(*, cases_path: str | Path = DEFAULT_CASES, out_dir: str | Path | None = 
     return payload
 
 
+def _retired_report_md(cases_count: int, ablations: dict) -> str:
+    return "\n".join([
+        "# dr_v1 深推理评测（已退役 · retired）",
+        "",
+        f"- 题数：{cases_count}",
+        "- 状态：`retired`（旧 `ReasoningController` 已被 043 退役；禁止零调用冒充 `measured`）",
+        f"- 消融：{json.dumps(ablations, ensure_ascii=False)}",
+    ])
+
+
+def _blocked_report_md(cases_count: int, ablations: dict, failures: list[str]) -> str:
+    lines = [
+        "# dr_v1 深推理评测（已阻断 · blocked(no_model_call)）",
+        "",
+        f"- 题数：{cases_count}",
+        "- 状态：`blocked(no_model_call)`（模型调用次数为 0，禁止输出已测指标）",
+        f"- 消融：{json.dumps(ablations, ensure_ascii=False)}",
+    ]
+    if failures:
+        lines.extend(["", "## 失败与阻断", *[f"- {item}" for item in failures[:30]]])
+    return "\n".join(lines)
+
+
 def _measured_report_md(metrics: dict, ablations: dict) -> str:
     lines = [
         "# dr_v1 深推理评测（真实运行）",
         "",
-        f"- 题数：{metrics['cases']}",
+        f"- 题数：{metrics['cases']}（含分母失败数：{metrics.get('error_count', 0)}）",
         f"- 可接受率：{metrics['acceptable_rate']}",
         f"- 拒答正确率：{metrics['refusal_rate']}",
         f"- 时序误差中位数：{metrics['temporal_error_median_s']} s",

@@ -42,7 +42,7 @@ STATUS: dict[str, str] = {
     "search_speech": "degraded", # 生产目录只读检索已接；需 ready 的完整 ASR 产物
     "revisit": "ready",         # 复用 scan
     "ascend": "ready",          # 纯记账，不产生证据
-    "review": "missing",        # 需要模型
+    "review": "degraded",       # T172 已接 Session 四层复核；运行时需独立复核模型与可读原始证据
     "answer": "ready",
     "trace": "degraded",       # 复合原语：依赖 skim/track/measure/focus 的运行时条件
 }
@@ -74,7 +74,12 @@ MISSING_REASON: dict[str, tuple[str, str]] = {
         "complete word-timed ASR artifact, returns structured unavailable when the catalog backend "
         "or artifact is missing, and never treats no hit as evidence of absent speech",
     ),
-    "review": ("复核员角色尚未接入模型", "the verifier role is not wired to a model"),
+    "review": (
+        "已接调查会话四层复核（adjudicate_candidate + verifier_judge）；运行时需要独立"
+        "多模态复核模型与可读像素/产物，缺失或同模型同上下文时不得放行正文",
+        "wired into InvestigationSession four-layer adjudication; requires an independent "
+        "multimodal reviewer model and readable raw evidence at runtime, blocking body eligibility otherwise",
+    ),
     "trace": (
         "复合原语（skim→track→measure→focus）；任一步缺依赖会如实标 partial，"
         "不代表目标不存在",

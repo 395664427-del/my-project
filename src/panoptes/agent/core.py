@@ -1245,6 +1245,14 @@ def _reuse_citations(unit: dict) -> list[dict]:
     return citations
 
 
+def _eligible_evidence_unit_policy(
+    policy_ref: str | None,
+    stop_status: str,
+) -> str | None:
+    """Only StopPolicy-approved answered turns may persist cross-turn EvidenceUnits."""
+    return policy_ref if stop_status == "answered" else None
+
+
 def _remember_evidence_unit(
     db: Database, *, tenant_id: str, user_id: str, video_id: str, question: str,
     lang: str, answer: dict, run_id: str, fingerprint: dict | None = None,
@@ -2437,6 +2445,8 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         "session": session_result.session["working_set"],
         "coverage_cube": session_result.session["working_set"].get("coverage_cube") or {},
     }
+    # T171/T172：只有真正通过 StopPolicy 达到 answered（非 partial/degraded/待确认）
+    # 的结论才允许进入跨轮 EvidenceUnit 复用记忆（经 _eligible_evidence_unit_policy 收窄）。
     if not reuse_match and bool(getattr(reply, "ok", False)) and len(videos) == 1:
         stored_unit = _remember_evidence_unit(
             db,
@@ -2448,7 +2458,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             answer=answer,
             run_id=run_id,
             fingerprint=reuse_fingerprint,
-            acceptance_policy_ref=reuse_policy,
+            acceptance_policy_ref=_eligible_evidence_unit_policy(reuse_policy, status),
             t_start=reuse_window[0],
             t_end=reuse_window[1],
             method="agent_loop",

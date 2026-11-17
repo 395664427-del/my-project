@@ -75,4 +75,69 @@ def all_policies() -> dict[str, ClaimPolicy]:
     return dict(_DEFAULTS)
 
 
-__all__ = ["all_policies", "policy_for"]
+EVIDENCE_LEVEL_BY_PARTITION: dict[str, str] = {
+    "inspected": "visual_inspected",
+    "measured": "measured",
+    "sampled": "sampled",
+    "indexed": "indexed_only",
+    "failed": "failed",
+    "unknown": "unknown",
+}
+REUSABLE_PARTITIONS: frozenset[str] = frozenset({"inspected", "measured", "sampled"})
+
+
+def check_coverage_reuse_eligibility(
+    *,
+    partition: str,
+    semantic_status: str,
+    measurement_validity: str,
+    modality: str,
+    method: str = "semantic",
+    claim_type: ClaimType = "scene_attribute",
+    evidence_policy_ref: str | None = None,
+) -> tuple[bool, str, dict[str, str]]:
+    """T174: verify partition, semantic success, and ClaimPolicy compatibility for reuse."""
+    policy = policy_for(claim_type)
+    expected_policy_ref = evidence_policy_ref or policy.policy_ref
+    part = str(partition or "unknown")
+    sem = str(semantic_status or "unknown")
+    meas = str(measurement_validity or "unknown")
+    evidence_level = EVIDENCE_LEVEL_BY_PARTITION.get(part, "unknown")
+
+    if evidence_policy_ref and evidence_policy_ref != policy.policy_ref:
+        return False, "evidence_policy_mismatch", {}
+    if modality == "visual":
+        if part == "indexed":
+            return False, "indexed_insufficient_for_semantic_reuse", {}
+        if part not in REUSABLE_PARTITIONS:
+            return False, "partition_not_reusable", {}
+        if sem != "succeeded":
+            return False, "semantic_status_not_succeeded", {}
+        if method == "semantic" and part not in {"inspected", "measured"}:
+            return False, "evidence_level_insufficient", {}
+        if policy.measurement_requirement == "required":
+            if part != "measured" or meas != "valid":
+                return False, "measurement_required_for_claim_policy", {}
+    else:
+        if part not in REUSABLE_PARTITIONS and part != "indexed":
+            return False, "partition_not_reusable", {}
+        if sem not in {"succeeded", "not_applicable"}:
+            return False, "semantic_status_not_succeeded", {}
+        if part == "measured" and meas != "valid":
+            return False, "measurement_invalid", {}
+    return True, "", {
+        "partition": part,
+        "evidence_level": evidence_level,
+        "semantic_status": sem,
+        "measurement_validity": meas,
+        "evidence_policy_ref": expected_policy_ref,
+    }
+
+
+__all__ = [
+    "EVIDENCE_LEVEL_BY_PARTITION",
+    "REUSABLE_PARTITIONS",
+    "all_policies",
+    "check_coverage_reuse_eligibility",
+    "policy_for",
+]

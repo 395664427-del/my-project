@@ -117,6 +117,7 @@ def test_fingerprint_ignores_concurrent_working_tree_edits(gate, tmp_path: Path)
     (committed / relative).parent.mkdir(parents=True, exist_ok=True)
     (committed / relative).write_text(source, encoding="utf-8")
     assert gate.fingerprint_sources(tmp_path, symbols, source_root=committed) == worktree
+    assert gate.evaluate([], worktree, baseline)["ok"]
 
 
 def test_new_shape_branch_is_caught(gate) -> None:
@@ -369,3 +370,136 @@ def test_missing_symbol_is_a_fingerprint_change(gate) -> None:
     report = _evaluate(gate, baseline, "def other():\n    return 0\n")
     assert not report["ok"]
     assert report["fingerprint_changes"]
+
+
+def test_materialize_tree_excludes_lfs_paths_when_unfiltered_archive_fails(
+    gate, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    import io
+    import subprocess
+    import tarfile
+
+    (tmp_path / ".gitattributes").write_text("*.mp4 filter=lfs diff=lfs -text\n", encoding="utf-8")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        data = b"def f():\n    return 1\n"
+        info = tarfile.TarInfo("src/panoptes/agent/core.py")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    tar_bytes = buf.getvalue()
+    seen: list[list[str]] = []
+
+    def _fake_run(cmd, **_kwargs):
+        seen.append(list(cmd))
+        if ":(exclude)*.mp4" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=tar_bytes, stderr=b"")
+        return subprocess.CompletedProcess(cmd, 128, stdout=b"", stderr=b"git-lfs: command not found")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    tree_root = gate.materialize_tree(tmp_path, "HEAD")
+    assert tree_root is not None
+    try:
+        assert (tree_root / "src/panoptes/agent/core.py").is_file()
+    finally:
+        shutil.rmtree(tree_root, ignore_errors=True)
+    assert any(":(exclude)*.mp4" in cmd for cmd in seen)
+
+
+def _write_wiring_repo(gate, root: Path, *, wire_all: bool = False) -> tuple[Path, Path]:
+    files = {
+        "src/panoptes/platform/agent_api.py": (
+            "from panoptes.agent import core\n"
+            "def mount():\n"
+            "    return core.handle_turn()\n"
+        ),
+        "src/panoptes/agent/core.py": (
+            "from panoptes.agent.session.question_tools import update_question_graph\n"
+            "from panoptes.agent.session.hypothesis_tools import update_hypotheses\n"
+            "from panoptes.agent.session.review_adjudication import adjudicate_candidate\n"
+            "from panoptes.agent.session.multisource import MultiSourceCoordinator\n"
+            "from panoptes.agent.loop.runtime import observation_from_frames\n"
+            "from panoptes.evidence.coverage import CoverageCube\n"
+            "from panoptes.signals import gap_scan\n"
+            + ("from panoptes.agent.session.entity_tools import EntityRegistry\n" if wire_all else "")
+            + "def handle_turn():\n"
+            "    return (update_question_graph(), update_hypotheses(), adjudicate_candidate(), "
+            "MultiSourceCoordinator(), observation_from_frames(), CoverageCube().assess_negative(), "
+            "gap_scan.METHOD"
+            + (", EntityRegistry()" if wire_all else "")
+            + ")\n"
+        ),
+        "src/panoptes/agent/session/question_tools.py": "def update_question_graph():\n    return 1\n",
+        "src/panoptes/agent/session/hypothesis_tools.py": "def update_hypotheses():\n    return 1\n",
+        "src/panoptes/agent/session/entity_tools.py": "class EntityRegistry:\n    pass\n",
+        "src/panoptes/agent/session/review_adjudication.py": "def adjudicate_candidate():\n    return 1\n",
+        "src/panoptes/agent/session/multisource.py": "class MultiSourceCoordinator:\n    pass\n",
+        "src/panoptes/agent/loop/runtime.py": "def observation_from_frames():\n    return 1\n",
+        "src/panoptes/evidence/coverage.py": "class CoverageCube:\n    def assess_negative(self):\n        return 1\n",
+        "src/panoptes/signals/gap_scan.py": "METHOD = 'gap_scan.v1'\n",
+    }
+    for rel, content in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    core_src = files["src/panoptes/agent/core.py"]
+    arch_path = root / "arch.json"
+    legacy_path = root / "legacy.json"
+    arch_path.write_text(json.dumps({
+        "schema_version": "session-architecture-baseline@1",
+        "source_scope": ["src/panoptes/agent/core.py"],
+        "use_default_discovery": False,
+        "discovery_roots": [],
+        "discovery_files": [],
+        "fingerprint_symbols": {},
+        "symbol_fingerprints": {},
+        "combined_fingerprint": gate.combined_fingerprint({}),
+        "legacy_findings": [],
+        "enforce_wiring": True,
+        "wiring_baseline": {"known_unwired_critical": [], "known_unwired_modules": []},
+    }), encoding="utf-8")
+    legacy_path.write_text(json.dumps({
+        "schema_version": "legacy-execution-inventory@1",
+        "sources": [{
+            "path": "src/panoptes/agent/core.py",
+            "sha256": hashlib.sha256(core_src.encode()).hexdigest(),
+        }],
+    }), encoding="utf-8")
+    return arch_path, legacy_path
+
+
+def test_t175_wiring_gate_fails_on_unwired_baseline_and_passes_when_wired(
+    gate, tmp_path: Path,
+) -> None:
+    """T175: 公开能力无生产调用者即判红；全部接通后过门。"""
+    unwired_repo = tmp_path / "unwired"
+    arch, legacy = _write_wiring_repo(gate, unwired_repo, wire_all=False)
+    report = gate.evaluate_production_wiring(unwired_repo, strict_wiring=True)
+    assert not report["ok"]
+    assert any(item["id"] == "EntityRegistry" for item in report["gaps"])
+    assert gate.main([
+        "--wiring-only", "--repo-root", str(unwired_repo),
+        "--architecture-baseline", str(arch), "--legacy-baseline", str(legacy),
+        "--tree", "WORKTREE",
+    ]) == 1
+    assert gate.main([
+        "--check", "--repo-root", str(unwired_repo),
+        "--architecture-baseline", str(arch), "--legacy-baseline", str(legacy),
+        "--tree", "WORKTREE",
+    ]) == 1
+
+    wired_repo = tmp_path / "wired"
+    arch_w, legacy_w = _write_wiring_repo(gate, wired_repo, wire_all=True)
+    ok_report = gate.evaluate_production_wiring(wired_repo, strict_wiring=True)
+    assert ok_report["ok"]
+    assert ok_report["gaps"] == []
+    assert gate.main([
+        "--wiring-only", "--repo-root", str(wired_repo),
+        "--architecture-baseline", str(arch_w), "--legacy-baseline", str(legacy_w),
+        "--tree", "WORKTREE",
+    ]) == 0
+
+
+def test_t175_live_repo_wiring_only_exposes_only_remaining_gaps(gate) -> None:
+    """实库 --wiring-only 如实暴露 EntityRegistry 等尚待接入项并给出机器可读 JSON。"""
+    assert gate.main(["--wiring-only", "--tree", "WORKTREE", "--json"]) == 1
+    assert gate.main(["--check", "--tree", "WORKTREE"]) == 0

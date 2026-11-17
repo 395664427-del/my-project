@@ -184,8 +184,24 @@ def test_api_build_resume_replay_and_scoped_query(tmp_path: Path) -> None:
     )
     assert hit.status_code == 200
     assert hit.json()["status"] == "reused"
+    assert hit.json()["reused_partitions"] == ["inspected"]
+    assert hit.json()["reused_evidence_levels"] == ["visual_inspected"]
+    assert hit.json()["reused"][0]["partition"] == "inspected"
+    assert hit.json()["reused"][0]["evidence_level"] == "visual_inspected"
+    assert hit.json()["evidence_policy_ref"] == "043.claim-policy.scene_attribute@1"
     assert hit.json()["build"] is None
     assert harness.fake.calls == list(before_gap) + new_calls
+
+    # Same window under BUILD's q_root (indexed only) MUST NOT satisfy semantic reuse.
+    indexed_only = harness.client.post(
+        f"/api/investigation-sessions/{INV}/long-video/query",
+        json={"request": request(0.0, 600.0, question_id="q_root").model_dump(mode="json")},
+        headers={"Idempotency-Key": "long-query-0004"},
+    )
+    assert indexed_only.status_code == 200
+    assert indexed_only.json()["status"] != "reused"
+    assert indexed_only.json()["reused"] == []
+    assert indexed_only.json()["initial_incremental"]["gaps"][0]["reason_code"] == "indexed_insufficient_for_semantic_reuse"
 
 
 def test_api_cancel_resume_is_revision_fenced_and_tenant_safe(tmp_path: Path) -> None:

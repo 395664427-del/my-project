@@ -1037,9 +1037,10 @@ def mount_agent_api(
         session_tools: tuple[Any, ...] = ()
         session_runtime_error = ""
         if runtime_on and video_ids:
-            try:
-                from ..agent.session.stop import StopPolicy
+            from ..agent import agent_runtime as agent_runtime_mod
+            from ..agent.session.stop import StopPolicy
 
+            try:
                 session_turn_runner, session_tools = (
                     agent_runtime_mod.build_session_turn_runner(
                         runtime, db, settings, box,

@@ -22,6 +22,11 @@ from typing import Any
 from ..agent.session.reuse import canonical_fingerprint
 from ..evidence.coverage import PARTITIONS, PRIORITY, CoverageCube, CoverageObservation
 from ..evidence.graph import ROI, Window
+from ..evidence.policies import (
+    REUSABLE_PARTITIONS as _SUCCESS_PARTITIONS,
+    check_coverage_reuse_eligibility,
+    policy_for,
+)
 from ..media.source_frames import SourceFrameLocator, SourceFrameLocatorManifest
 from .stages import StageStatus, stage_key
 from .store import CatalogStore
@@ -29,7 +34,6 @@ from .store import CatalogStore
 INCREMENTAL_VERSION = "catalog-incremental@1"
 _BUILD_VERSION = "session-build@1"
 _MODALITIES = frozenset({"visual", "audio", "ocr", "asr", "metadata"})
-_SUCCESS_PARTITIONS = frozenset({"inspected", "measured", "sampled", "indexed"})
 _MODEL_STAGES = frozenset({"semantic", "ocr", "asr", "embed"})
 _STAGE_ORDER = ("timebase", "shots", "detect", "tracks", "ocr", "asr", "embed", "semantic")
 
@@ -64,6 +68,8 @@ class IncrementalRequest:
     fingerprint: Mapping[str, Any] | None = None
     question: str = ""
     method: str = "semantic"
+    claim_type: str = "scene_attribute"
+    evidence_policy_ref: str | None = None
 
     def __post_init__(self) -> None:
         if not self.investigation_id or not self.source_id or not self.question_id:
@@ -78,6 +84,7 @@ class IncrementalRequest:
             raise ValueError("unsupported or empty modalities")
         object.__setattr__(self, "modalities", modalities)
         object.__setattr__(self, "entity_ids", tuple(dict.fromkeys(str(item) for item in self.entity_ids)))
+        policy_for(self.claim_type)  # validate ClaimType eagerly
         if self.fingerprint is not None:
             object.__setattr__(
                 self,
@@ -97,6 +104,8 @@ class IncrementalRequest:
             "fingerprint": _json_copy(self.fingerprint),
             "question": self.question,
             "method": self.method,
+            "claim_type": self.claim_type,
+            "evidence_policy_ref": self.evidence_policy_ref,
         }
 
     def model_dump(self, *, mode: str = "json", **_kwargs: Any) -> dict[str, Any]:
@@ -118,6 +127,7 @@ class IncrementalRequest:
                 for name in (
                     "investigation_id", "source_id", "question_id", "window", "rois",
                     "modalities", "entity_ids", "fingerprint", "question", "method",
+                    "claim_type", "evidence_policy_ref",
                 )
                 if hasattr(value, name)
             }
@@ -630,6 +640,24 @@ class CatalogIncremental:
             "stages": list(stages_for(modality, roi, bool(request.entity_ids))),
         }
 
+    @staticmethod
+    def _reuse_eligible(
+        record: Any,
+        request: IncrementalRequest,
+        *,
+        modality: str,
+    ) -> tuple[bool, str, dict[str, Any]]:
+        """T174: filter reuse deduction by partition, semantic status and ClaimPolicy."""
+        return check_coverage_reuse_eligibility(
+            partition=str(getattr(record, "partition", "") or "unknown"),
+            semantic_status=str(getattr(record, "semantic_status", "") or "unknown"),
+            measurement_validity=str(getattr(record, "measurement_validity", "") or "unknown"),
+            modality=modality,
+            method=request.method,
+            claim_type=request.claim_type,  # type: ignore[arg-type]
+            evidence_policy_ref=request.evidence_policy_ref,
+        )
+
     def plan(self, value: IncrementalRequest | Any) -> IncrementalPlan:
         request = IncrementalRequest.from_scope(value, fingerprint=self.fingerprint)
         fingerprint = self._fingerprint(request)
@@ -661,8 +689,14 @@ class CatalogIncremental:
                         source_id=request.source_id,
                     )
                     remaining = [(request.window.t_start, request.window.t_end)]
+                    rejected_reasons: list[str] = []
                     for record in projection.active_records:
-                        if record.partition not in _SUCCESS_PARTITIONS:
+                        eligible, reject_code, meta = self._reuse_eligible(
+                            record, request, modality=modality,
+                        )
+                        if not eligible:
+                            if reject_code and record.partition != "failed":
+                                rejected_reasons.append(reject_code)
                             continue
                         if not self._binding_matches(record.coverage_id, bindings, fingerprint):
                             continue
@@ -671,7 +705,7 @@ class CatalogIncremental:
                             continue
                         entry = self._entry(request, request.window, roi, modality, *clipped)
                         entry.update({
-                            "partition": record.partition,
+                            **meta,
                             "coverage_ids": [record.coverage_id],
                             "fingerprint": copy.deepcopy(fingerprint),
                         })
@@ -719,6 +753,7 @@ class CatalogIncremental:
                         "coverage_withdrawn" if withdrawn
                         else "fingerprint_mismatch" if mismatched
                         else "coverage_failed" if failed
+                        else rejected_reasons[0] if rejected_reasons
                         else "coverage_gap"
                     )
                     for start, end in remaining:
@@ -783,12 +818,22 @@ class CatalogIncremental:
     ) -> dict[str, Any]:
         request = IncrementalRequest.from_scope(value, fingerprint=self.fingerprint)
         initial = self.plan(request)
+        policy = policy_for(request.claim_type)
+        reuse_summary = {
+            "reused": _json_copy(list(initial.reused)),
+            "reused_partitions": sorted({str(item.get("partition") or "") for item in initial.reused if item.get("partition")}),
+            "reused_evidence_levels": sorted({
+                str(item.get("evidence_level") or "") for item in initial.reused if item.get("evidence_level")
+            }),
+            "evidence_policy_ref": request.evidence_policy_ref or policy.policy_ref,
+        }
         if not initial.gaps:
             return {
                 "status": "reused",
                 "reason_code": "coverage_reused",
                 "initial_incremental": initial.to_dict(),
                 "incremental": initial.to_dict(),
+                **reuse_summary,
                 "build": None,
                 "full_build": False,
                 "media_recomputed": False,
@@ -800,6 +845,7 @@ class CatalogIncremental:
                 "reason_code": "catalog_builder_unavailable",
                 "initial_incremental": initial.to_dict(),
                 "incremental": initial.to_dict(),
+                **reuse_summary,
                 "build": None,
                 "full_build": False,
                 "media_recomputed": False,
@@ -851,6 +897,7 @@ class CatalogIncremental:
             "reason_code": reason,
             "initial_incremental": initial.to_dict(),
             "incremental": current.to_dict(),
+            **reuse_summary,
             "build": build,
             "full_build": False,
             "media_recomputed": bool(computed),

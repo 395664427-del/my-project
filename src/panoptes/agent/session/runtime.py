@@ -14,6 +14,7 @@ committed through the same revision fence as ``WorkingSet.merge_invocation_resul
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import uuid
 from collections.abc import Callable, Mapping
@@ -546,11 +547,15 @@ class ToolObservationHook:
         *what was covered*, the session says *whose investigation it is*.
         """
         from ...evidence.coverage import CoverageObservation, Control
-        from datetime import datetime as _dt
 
         source = self._source_observation(item, observations)
         if source is None:
             return None
+        source_frames_by_point = {
+            (float(pt.get("t")), str(pt.get("observation_id") or "")): pt.get("source_frame")
+            for pt in source.get("timestamps") or ()
+            if isinstance(pt, Mapping) and pt.get("t") is not None
+        }
         payload = {
             "coverage_id": item["coverage_id"],
             "investigation_id": str(self.invocations.investigation_id),
@@ -568,8 +573,14 @@ class ToolObservationHook:
             "timebase_id": str(item["window"]["timebase_id"]),
             "window": item["window"],
             "timestamps": [
-                {"t": point["t"], "frame_no": point.get("frame_no"),
-                 "observation_id": point["observation_id"], "source_frame": None}
+                {
+                    "t": point["t"],
+                    "frame_no": point.get("frame_no"),
+                    "observation_id": point["observation_id"],
+                    "source_frame": copy.deepcopy(
+                        source_frames_by_point.get((float(point["t"]), str(point["observation_id"]))),
+                    ),
+                }
                 for point in item.get("timestamps") or []
             ],
             "max_gap_s": item.get("max_gap_s"),
@@ -711,6 +722,13 @@ class SessionRuntimeAdapter:
         working_set_writer: WorkingSetWriter | None = None,
         evidence_graph_loader: EvidenceGraphLoader | None = None,
         progress_tracker: ProgressTracker | None = None,
+        resolved: Any = None,
+        review_judge: Any = None,
+        reviewer_identity: Any = None,
+        producer_identity: Any = None,
+        evidence_resolver: Any = None,
+        citation_resolver: Any = None,
+        review_payloads: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         # PanoptesAgentRuntime is accepted without calling its run()/pre-planning path.
         harness = getattr(runtime, "harness", runtime)
@@ -721,6 +739,17 @@ class SessionRuntimeAdapter:
         self.stop_policy = stop_policy
         self.evidence_graph_loader = evidence_graph_loader or (lambda _ref: None)
         self.progress_tracker = progress_tracker or ProgressTracker()
+        self._resolved = resolved
+        self._review_judge = review_judge
+        self._reviewer_identity = reviewer_identity
+        self._producer_identity = producer_identity
+        self._evidence_resolver = evidence_resolver
+        self._citation_resolver = citation_resolver
+        # Keep the live mapping provided by the turn scope (populated as tools execute
+        # during adapter.run), rather than snapshotting an empty dict at __init__ time.
+        self._review_payloads: Mapping[str, Mapping[str, Any]] = (
+            review_payloads if review_payloads is not None else {}
+        )
         if not isinstance(self.harness.registry, _SessionRoleRegistry):
             additions: list[ToolSpec] = []
             for descriptor in self.invocations.tools.values():
@@ -745,6 +774,7 @@ class SessionRuntimeAdapter:
         self._tool_counter = 0
         self._progress_assessments: list[ProgressAssessment] = []
         self._progress_by_invocation: dict[str, ProgressAssessment] = {}
+        self._review_cost_entries: list[dict[str, Any]] = []
         self._stop_decision: StopDecision | None = None
         self._stop_kwargs: dict[str, Any] = {}
         self._evidence_graph: EvidenceGraph | None = None
@@ -775,7 +805,10 @@ class SessionRuntimeAdapter:
 
     @property
     def audit_only_cost_entries(self) -> tuple[dict[str, Any], ...]:
-        return tuple(copy.deepcopy(self.observations.audit_only_cost_entries))
+        return tuple(copy.deepcopy([
+            *self.observations.audit_only_cost_entries,
+            *self._review_cost_entries,
+        ]))
 
     @property
     def unmerged_coverage(self) -> tuple[dict[str, Any], ...]:
@@ -1349,9 +1382,26 @@ class SessionRuntimeAdapter:
         )
         result = self.harness.run(request)
         # 只有在本轮没有更权威的图时才自建：模型显式 propose_stop 时加载的图
-        # （内容复核后的版本）优先，不能被自建的候选图覆盖。
-        if self._evidence_graph is None:
+        # 优先，不能被自建的候选图覆盖。之后对未复核草稿图统一执行 T172 四层内容复核。
+        built_from_turn = self._evidence_graph is None
+        if built_from_turn:
             self._evidence_graph = self._build_evidence_graph(result)
+        already_reviewed = (
+            not built_from_turn
+            and self._review_judge is None
+            and self._reviewer_identity is None
+            and self._graph_has_performed_verification(self._evidence_graph)
+        )
+        if not already_reviewed:
+            self._evidence_graph = self._adjudicate_evidence_graph(
+                self._evidence_graph,
+                model=model,
+                resolved=resolved if resolved is not None else self._resolved,
+                query=query,
+                lang=lang,
+                prompt_version=prompt_version,
+                conversation_id=conversation_id,
+            )
         return SessionRuntimeResult(
             harness=result,
             working_set=self.working_set,
@@ -1378,7 +1428,22 @@ class SessionRuntimeAdapter:
         try:
             cube = dict(self.working_set.coverage_cube or {})
             raw = cube.get("source_observations") or {}
-            envelopes = [dict(item) for item in raw.values() if isinstance(item, Mapping)]
+            by_id: dict[str, dict[str, Any]] = {}
+            for key, item in raw.items():
+                if isinstance(item, Mapping):
+                    obs_id = str(item.get("observation_id") or key)
+                    by_id[obs_id] = dict(item)
+            projection = self.observations.projection()
+            for view in (projection.get("invocations") or {}).values():
+                if view.get("execution_status") not in _ACCEPTED_EXECUTION:
+                    continue
+                for obs in view.get("observations") or ():
+                    if not isinstance(obs, Mapping):
+                        continue
+                    obs_id = str((obs.get("evidence") or {}).get("id") or obs.get("observation_id") or "")
+                    if obs_id and obs_id not in by_id:
+                        by_id[obs_id] = dict(obs)
+            envelopes = list(by_id.values())
             return build_turn_evidence_graph(
                 investigation_id=str(self.invocations.investigation_id),
                 tenant_id=str(self.invocations.tenant_id),
@@ -1390,6 +1455,119 @@ class SessionRuntimeAdapter:
             )
         except Exception:  # noqa: BLE001 - 证据图构建失败必须降级为"无图"，不得造图
             return None
+
+    @staticmethod
+    def _graph_has_performed_verification(graph: EvidenceGraph | None) -> bool:
+        if graph is None:
+            return False
+        for record in getattr(graph, "verifications", ()) or ():
+            item = (
+                record if isinstance(record, Mapping)
+                else record.model_dump(mode="python") if hasattr(record, "model_dump")
+                else {}
+            )
+            for name in ("formal", "content", "reasoning", "independent"):
+                layer = (
+                    item.get(name) if isinstance(item, Mapping)
+                    else getattr(record, name, None)
+                )
+                status = (
+                    layer.get("execution_status")
+                    if isinstance(layer, Mapping)
+                    else getattr(layer, "execution_status", None)
+                )
+                if status and str(status) != "not_performed":
+                    return True
+        return False
+
+    def _adjudicate_evidence_graph(
+        self,
+        graph: EvidenceGraph | None,
+        *,
+        model: str,
+        resolved: Any,
+        query: str,
+        lang: str,
+        prompt_version: str,
+        conversation_id: str,
+    ) -> EvidenceGraph | None:
+        """T172: wire four-layer content/formal/reasoning/independence review into the turn."""
+        if graph is None or not graph.claims:
+            return graph
+        from ..loop import verifier_judge
+        from ..roles import verifier as verifier_role
+        from .graph_builder import review_turn_evidence_graph
+        from .verify import ProducerIdentity, ReviewerIdentity
+
+        context_seed = json.dumps({
+            "investigation_id": str(self.invocations.investigation_id),
+            "run_id": str(self.invocations.run_id),
+            "conversation_id": conversation_id,
+            "query": query,
+        }, ensure_ascii=False, sort_keys=True)
+        producer_hash = "sha256:" + hashlib.sha256(context_seed.encode("utf-8")).hexdigest()
+        producer = self._producer_identity or ProducerIdentity(
+            provider_id=str(getattr(resolved, "source", "") or "panoptes.session"),
+            model_id=str(model or getattr(resolved, "fast_model", "") or "") or None,
+            prompt_id=str(prompt_version or "session.react@1"),
+            context_hash=producer_hash,
+            method_id="session.react.turn",
+        )
+        judge = self._review_judge
+        reviewer = self._reviewer_identity
+        if reviewer is None:
+            fast_model = str(getattr(resolved, "fast_model", "") or "")
+            strong_model = str(getattr(resolved, "strong_model", "") or "")
+            producer_model = str(
+                producer.model_id if isinstance(producer, ProducerIdentity)
+                else dict(producer).get("model_id") or ""
+            )
+            review_model = ""
+            if strong_model and strong_model != producer_model:
+                review_model = strong_model
+            elif fast_model and fast_model != producer_model:
+                review_model = fast_model
+            elif producer_model or fast_model or strong_model:
+                review_model = producer_model or strong_model or fast_model
+
+            if judge is None and resolved is not None and getattr(resolved, "configured", False) and review_model:
+                judge = verifier_judge.build_judge(resolved, lang=lang, model=review_model)
+
+            different_model = bool(review_model and producer_model and review_model != producer_model)
+            review_seed = json.dumps({
+                "role": "verifier",
+                "claim_ids": [item.claim_id for item in graph.claims],
+                "evidence_ids": sorted(
+                    eid for item in graph.claims for eid in item.evidence_ids
+                ),
+            }, ensure_ascii=False, sort_keys=True)
+            review_hash = "sha256:" + hashlib.sha256(review_seed.encode("utf-8")).hexdigest()
+            reviewer = ReviewerIdentity(
+                kind="model",
+                reviewer_id=f"verifier:{review_model or 'unavailable'}",
+                provider_id=str(getattr(resolved, "source", "") or "panoptes.verifier"),
+                model_id=review_model or None,
+                prompt_id=verifier_role.PROMPT_VERSION,
+                context_hash=review_hash if different_model else producer_hash,
+                method_id="session.content_review.multimodal",
+                basis="different_model" if different_model else "same_model_same_context",
+            )
+
+        reviewed, _results = review_turn_evidence_graph(
+            graph,
+            tenant_id=str(self.invocations.tenant_id),
+            user_id=str(self.invocations.user_id),
+            producer=producer,
+            reviewer=reviewer,
+            judge=judge,
+            coverage_cube=self.working_set.coverage_cube,
+            raw_payloads=self._review_payloads,
+            evidence_resolver=self._evidence_resolver,
+            citation_resolver=self._citation_resolver,
+        )
+        for entry in verifier_judge.cost_entries(judge):
+            self._review_cost_entries.append(entry)
+        return reviewed
 
     def propose_stop(
         self,

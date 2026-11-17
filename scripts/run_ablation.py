@@ -89,19 +89,31 @@ def _stats(values: list[float]) -> dict[str, float | int]:
 
 
 def _summarize_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
-    """把 N 次重复的 `{metrics, wall_ms?}` 归总成逐指标统计。"""
+    """把 N 次重复的 `{metrics, wall_ms?}` 归总成逐指标统计（blocked/not_run 臂不填伪 0 分）。"""
     if not runs:
         raise ValueError("no runs")
+    arm_statuses = {
+        str(run["metrics"].get("status"))
+        for run in runs
+        if isinstance(run["metrics"].get("status"), str)
+    }
     metric_names: list[str] = []
     for run in runs:
-        for name in run["metrics"]:
+        for name, value in run["metrics"].items():
+            if name in {"status", "blocked_reason"} or value is None:
+                continue
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                continue
             if name not in metric_names:
                 metric_names.append(name)
     summary: dict[str, Any] = {}
     for name in metric_names:
-        values = [run["metrics"][name] for run in runs if name in run["metrics"]]
-        summary[name] = _stats(values)
+        values = [run["metrics"][name] for run in runs if isinstance(run["metrics"].get(name), (int, float))]
+        if values:
+            summary[name] = _stats(values)
     result: dict[str, Any] = {"samples": runs, "summary": summary}
+    if arm_statuses:
+        result["status"] = sorted(arm_statuses)[0] if len(arm_statuses) == 1 else "mixed"
     if all("wall_ms" in run for run in runs):
         result["wall_ms"] = _stats([run["wall_ms"] for run in runs])
     return result
@@ -111,7 +123,9 @@ def _delta(control: dict[str, Any], treatment: dict[str, Any]) -> dict[str, Any]
     """逐指标比较两条臂的中位数；只给 delta，不替读者判定"更好"。"""
     deltas: dict[str, Any] = {}
     for name, stats in control.items():
-        if name not in treatment:
+        if name not in treatment or not isinstance(stats, dict) or not isinstance(treatment[name], dict):
+            continue
+        if "median" not in stats or "median" not in treatment[name]:
             continue
         base = float(stats["median"])
         other = float(treatment[name]["median"])
@@ -236,17 +250,18 @@ def _scenario_memory() -> dict[str, Any]:
     )
     current_state = timeline.current_state or "unknown"
 
-    # Null 记忆：没有跨轮载体，每个序数问题只能重新开一个窗口看（modeled, 不是实测）。
+    # 043 T173: 未执行真实历史/无记忆对照组时，不得硬编码 0 分，必须如实标为 blocked(not_run)。
     queries = 3
-    no_memory_frames = queries * int(FIXTURE["frames_per_window"])
     no_memory = {
+        "status": "blocked(not_run)",
+        "blocked_reason": "requires_paired_real_history_execution",
         "ordinal_queries": queries,
-        "ordinal_correct": 0,
-        "new_windows": queries,
-        "frames": no_memory_frames,
-        "unknown_answers": queries,
-        "current_state_correct": 0,
-        "confidence_recorded": 0,
+        "ordinal_correct": None,
+        "new_windows": None,
+        "frames": None,
+        "unknown_answers": None,
+        "current_state_correct": None,
+        "confidence_recorded": None,
     }
     with_timeline = {
         "ordinal_queries": queries,
@@ -469,12 +484,13 @@ def _run_mechanism(scenarios: tuple[str, ...], repeats: int) -> dict[str, Any]:
             "interpretation_zh": interpretation,
             "not_effect_size": True,
         }
-    return {
+        return {
         "schema_version": REPORT_SCHEMA,
         "tool_version": TOOL_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "mode": "mechanism",
-        "status": "ok",
+        "status": "blocked(no_model_call)",
+        "blocked_reason": "requires_model_gateway_and_real_video",
         "repeats": repeats,
         "gateway_calls": 0,
         "scope": _scope(),
@@ -561,6 +577,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--real", action="store_true",
         help="请求真实消融；当前实现不发起网关调用，只写 blocked 凭证",
     )
+    parser.add_argument(
+        "--mechanism", action="store_true",
+        help="显式运行机制级 fixture 演示（gateway_calls=0，状态仍为 blocked(no_model_call)）",
+    )
     return parser
 
 
@@ -572,6 +592,23 @@ def main(argv: list[str] | None = None) -> int:
         report = _blocked_report(scenarios, args.repeats)
         target = _write_json(out, report)
         print(f"BLOCKED: 真实消融未执行（需要模型网关）；已写 blocked 凭证: {target}",
+              file=sys.stderr)
+        return 3
+    if not args.mechanism:
+        retired = {
+            "schema_version": REPORT_SCHEMA,
+            "tool_version": TOOL_VERSION,
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "mode": "retired",
+            "status": "retired",
+            "blocked_reason": "legacy_ablation_retired_pass_043_memory_ablation",
+            "gateway_calls": 0,
+            "requested": {"scenarios": list(scenarios), "repeats": args.repeats},
+            "scope": _scope(),
+            "claim_gate": _claim_gate(),
+        }
+        target = _write_json(args.out or DEFAULT_REAL_OUT, retired)
+        print(f"RETIRED: 旧合成消融脚本已按 043 T173 默认退役；请使用 scripts/eval_investigation.py memory-ablation: {target}",
               file=sys.stderr)
         return 3
     try:

@@ -253,6 +253,10 @@ def _lookup_candidate(
     provenance = unit.get("provenance") or {}
     if unit.get("withdrawn") or provenance.get("withdrawn"):
         return {"unit": unit, "status": "stale", "reason": "evidence_unit_withdrawn"}
+    partition = unit.get("coverage_partition", provenance.get("coverage_partition"))
+    evidence_level = unit.get("evidence_level", provenance.get("evidence_level"))
+    if partition == "indexed" or evidence_level == "indexed_only":
+        return {"unit": unit, "status": "stale", "reason": "indexed_only_not_reusable"}
     if acceptance_policy_ref is not None:
         accepted = unit.get(
             "acceptance_policy_ref", provenance.get("acceptance_policy_ref")

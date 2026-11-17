@@ -17,12 +17,24 @@ from ..session.verify import (
 )
 
 
-def build_judge(resolved, *, lang: str = "zh", timeout_s: float = 60.0, max_tokens: int = 400):
-    """Compatibility factory for the legacy verifier role; unavailable means unreviewed."""
+def build_judge(
+    resolved,
+    *,
+    lang: str = "zh",
+    model: str | None = None,
+    timeout_s: float = 60.0,
+    max_tokens: int = 400,
+):
+    """Compatibility factory for the verifier role; unavailable means unreviewed."""
     if resolved is None or not getattr(resolved, "configured", False):
         return None
-    model = str(getattr(resolved, "fast_model", "") or getattr(resolved, "strong_model", "") or "")
-    if not model:
+    chosen_model = str(
+        model
+        or getattr(resolved, "fast_model", "")
+        or getattr(resolved, "strong_model", "")
+        or ""
+    )
+    if not chosen_model:
         return None
     from ...llm.client import LLMClient, RunConfig
     from ...llm.credentials import Gateway
@@ -30,7 +42,10 @@ def build_judge(resolved, *, lang: str = "zh", timeout_s: float = 60.0, max_toke
 
     client = LLMClient(
         Gateway(base_url=resolved.base_url, api_key=resolved.api_key, source=getattr(resolved, "source", "")),
-        RunConfig(lang=lang, timeout_s=float(timeout_s), max_retries=0, fast_model=model, strong_model=model),
+        RunConfig(
+            lang=lang, timeout_s=float(timeout_s), max_retries=0,
+            fast_model=chosen_model, strong_model=chosen_model,
+        ),
     )
 
     def judge(context: dict) -> str:
@@ -39,12 +54,12 @@ def build_judge(resolved, *, lang: str = "zh", timeout_s: float = 60.0, max_toke
         if frames:
             # T172：内容复核必须真的看到像素。纯文本复核不是内容复核。
             result = client.call_vision(
-                frames, prompt, model=model, max_tokens=int(max_tokens),
+                frames, prompt, model=chosen_model, max_tokens=int(max_tokens),
                 timeout=float(timeout_s), temperature=0.0)
         elif texts:
             result = client.call_text(
                 [{"role": "user", "content": prompt + "\n\n【已读取的证据内容】\n" + "\n".join(texts)}],
-                model=model, max_tokens=int(max_tokens), timeout=float(timeout_s), temperature=0.0)
+                model=chosen_model, max_tokens=int(max_tokens), timeout=float(timeout_s), temperature=0.0)
         else:
             # 没有可读内容就不能声称复核过：让上层把该层记为 not_performed，
             # 而不是把"没看像素"记成 performed。
@@ -57,7 +72,7 @@ def build_judge(resolved, *, lang: str = "zh", timeout_s: float = 60.0, max_toke
 
     judge.usage = []
     judge.image_counts = []
-    judge.model = model
+    judge.model = chosen_model
     judge.prompt_version = verifier.PROMPT_VERSION
     return judge
 

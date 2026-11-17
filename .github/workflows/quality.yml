@@ -27,6 +27,11 @@ jobs:
         run: uv run --frozen ruff check src tests
       - name: 密钥字面量扫描
         run: ./scripts/check-secrets.sh
+      - name: 043 工作树接线、状态与追溯门禁
+        run: |
+          uv run --frozen python scripts/check_session_architecture.py --check --tree WORKTREE --json
+          uv run --frozen python scripts/check_session_status.py --check --json
+          uv run --frozen python scripts/check_session_traceability.py --check --json
       - name: 单元 / 集成 / 契约（SQLite；不跑真实模型）
         run: |
           uv run --frozen pytest tests/unit tests/integration tests/contract -q \

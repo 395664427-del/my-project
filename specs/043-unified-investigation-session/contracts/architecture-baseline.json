@@ -754,7 +754,7 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6",
+      "_make_tools": "b5410ddbf3ea56f462cd86c0f40add4e87fe21bca6feb2fcb2fc6af56ee49a29",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
@@ -769,7 +769,7 @@
       "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
       "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
       "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
-      "handle_turn": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9"
+      "handle_turn": "16368e5004699d0d8b9d938aed051d029d45d6c6738bc199d22654f6f375ec6f"
     },
     "src/panoptes/agent/harness/budget.py": {
       "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
@@ -927,10 +927,28 @@
       "_investigation_reply": "d207bc6f17c6fcbba5779f55811d4eb2fdf9f71a1bc6a0d4564ab58f904fa43e",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
+      "mount_agent_api": "2ecc104fe10e7d1106d860a73e91e0fcad7209eca36ba13f87bdc4674da07a3a"
     }
   },
-  "combined_fingerprint": "e79dfc96d7555e2eab6167a08791c0327e6b0400159f888eaf388808203f7712",
+  "combined_fingerprint": "5072a95fa4cabbcf558553255d3a3ed44c8ad729ff9c4a31fa60a6928cc26c52",
+  "enforce_wiring": true,
+  "wiring_baseline": {
+    "policy": "043 T175: 7/8 critical capabilities are wired; EntityRegistry (T186) + 5 pre-existing offline helper modules stay explicitly inventoried for ratchet no-growth while --wiring-only remains strictly failing until 0 gaps.",
+    "known_unwired_critical": [
+      "EntityRegistry"
+    ],
+    "known_unwired_modules": [
+      "panoptes.agent.session.budget_review",
+      "panoptes.agent.session.entity_tools",
+      "panoptes.agent.session.incremental",
+      "panoptes.agent.session.independence",
+      "panoptes.evidence.conflicts"
+    ],
+    "owner_tasks": {
+      "EntityRegistry": "T186",
+      "panoptes.agent.session.entity_tools": "T186"
+    }
+  },
   "session_only": {
     "max_findings_per_rule": 0,
     "allowed_findings": [],
@@ -1357,6 +1375,29 @@
         "tests/unit/test_eyes_tools.py: 40 passed（归一化/像素/percent/非法形状/越界/布局冲突 + 经 _make_tools 注册的 dict ROI 端到端）",
         "tests/unit/session/test_detect_tool.py + tests/unit/session/test_zoom_roi.py: 全绿",
         "check_session_architecture.py --check: 本次复核后回到 OK"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 Batch 2 + T175 显式评审更新：① agent_runtime.py:_make_tools 将实帧与测量载荷经 _Scope.review_payloads 送入 T172 四层内容复核，并修复 inspect_evidence_frame 局部变量 resolved 遮蔽导致的 UnboundLocalError（不新增执行器或写入路径）；② core.py:handle_turn 经 _eligible_evidence_unit_policy 将 EvidenceUnit 写入收窄至 stop_status == 'answered'（阻止 partial/degraded 轮次污染跨轮复用记忆，AST 控制流未增第二内核）；③ platform/agent_api.py:mount_agent_api 补全 runtime_on 分支下缺失的 agent_runtime_mod 导入修复 /api/agent/chat 500 崩溃；④ 接入 T175 生产接线门禁与工作树接线棘轮（7/8 关键能力已接通，EntityRegistry 显式留归 T186 追踪且 --wiring-only 保持严格失败直到清零）。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6",
+          "after": "b5410ddbf3ea56f462cd86c0f40add4e87fe21bca6feb2fcb2fc6af56ee49a29"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9",
+          "after": "16368e5004699d0d8b9d938aed051d029d45d6c6738bc199d22654f6f375ec6f"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79",
+          "after": "2ecc104fe10e7d1106d860a73e91e0fcad7209eca36ba13f87bdc4674da07a3a"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth",
+        "scripts/check_session_architecture.py --wiring-only --json: exits 1 reporting remaining EntityRegistry(T186) + 5 module gaps",
+        "tests/unit, tests/integration, tests/contract: full suites verified after Batch 2 + T173 + T175"
       ]
     }
   ]

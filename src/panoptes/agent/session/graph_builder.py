@@ -19,10 +19,13 @@ deliberately conservative:
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import Any, Mapping, Sequence
 
+from ...evidence.coverage import CoverageCube
 from ...evidence.graph import (
+    ArtifactRef,
     Claim,
     ClaimPolicy,
     Citation,
@@ -40,6 +43,9 @@ from ...evidence.graph import (
     Scope,
     Window,
 )
+from ...evidence.policies import policy_for
+
+_HEX64 = re.compile(r"^[a-fA-F0-9]{64}$")
 
 
 def _as_mapping(value: Any) -> dict[str, Any]:
@@ -54,15 +60,28 @@ def _as_mapping(value: Any) -> dict[str, Any]:
 def observation_from_envelope(
     envelope: Mapping[str, Any], *, investigation_id: str, tenant_id: str, user_id: str,
 ) -> Observation | None:
-    """Rebuild a typed Observation from its 041 envelope.
+    """Rebuild a typed Observation from its 041 envelope or serialized Observation dict.
 
     The envelope keeps the fields the typed Observation needs (window,
     timestamps, ROI, method, summary, quotes, acquisition), so the graph can be
     built from what the trace already carries instead of a second accounting.
+    ``CoverageCube.source_observations`` already holds serialized ``Observation``
+    payloads; both shapes are normalized onto the target investigation owner.
     Returns ``None`` when the envelope is not an observation we can honour.
     """
     evidence = _as_mapping(envelope.get("evidence"))
     observation_id = str(evidence.get("id") or "")
+    if not observation_id and str(envelope.get("observation_id") or "").startswith("obs_"):
+        try:
+            payload = dict(envelope)
+            payload.update({
+                "investigation_id": investigation_id,
+                "tenant_id": tenant_id,
+                "user_id": user_id,
+            })
+            return Observation.model_validate(payload)
+        except Exception:  # noqa: BLE001 - 契约不满足的观测不进证据图
+            return None
     if not observation_id.startswith("obs_"):
         return None
     # 041 信封里 typed_payload 本身就是字段表（observation_envelope 把
@@ -108,6 +127,26 @@ def observation_from_envelope(
     summary = summary_raw if isinstance(summary_raw, Mapping) and "code" in summary_raw else None
     quotes_raw = fields.get("quotes")
     quotes = list(quotes_raw) if isinstance(quotes_raw, (list, tuple)) else []
+    raw_artifact_refs: list[ArtifactRef] = []
+    for raw_ref in envelope.get("artifact_refs") or ():
+        item = _as_mapping(raw_ref)
+        artifact_id = str(item.get("artifact_id") or item.get("id") or "").strip()
+        raw_digest = str(item.get("sha256") or item.get("content_hash") or "").removeprefix("sha256:")
+        if artifact_id and _HEX64.fullmatch(raw_digest):
+            raw_artifact_refs.append(ArtifactRef(
+                artifact_id=artifact_id,
+                kind=str(item.get("artifact_kind") or item.get("kind") or "observation_artifact"),
+                sha256=raw_digest.lower(),
+            ))
+    if not raw_artifact_refs:
+        for point in instants:
+            frame = point.get("source_frame")
+            if isinstance(frame, Mapping) and isinstance(frame.get("frame_artifact_ref"), Mapping):
+                try:
+                    raw_artifact_refs.append(ArtifactRef.model_validate(frame["frame_artifact_ref"]))
+                    break
+                except Exception:  # noqa: BLE001
+                    pass
     try:
         return Observation(
             observation_id=observation_id,
@@ -124,6 +163,7 @@ def observation_from_envelope(
             roi=roi,
             modality=str(fields.get("modality") or "visual"),
             method=method,
+            raw_artifact_refs=raw_artifact_refs,
             payload=ObservationPayload(
                 summary=summary,
                 quotes=quotes,
@@ -206,21 +246,24 @@ def build_turn_evidence_graph(
         claim_id = f"clm_{investigation_id.removeprefix('inv_')}_{index}"
         citation_ids = [f"cit_{investigation_id.removeprefix('inv_')}_{index}"]
         verification_id = f"ver_{investigation_id.removeprefix('inv_')}_{index}"
-        policy = ClaimPolicy(
-            claim_type=claim_type,
-            policy_ref=policy_version,
-            measurement_requirement="not_applicable",
-            measurement_not_applicable_reason=Reason(
-                code="measurement_not_required_for_this_claim",
-                text=LocalizedText(
-                    zh="本轮未要求定量测量；测量政策由具体 Claim 类型决定。",
-                    en="This turn did not require a quantitative measurement; the measurement "
-                        "policy belongs to the concrete claim type.",
+        try:
+            policy = policy_for(claim_type)  # type: ignore[arg-type]
+        except Exception:  # noqa: BLE001
+            policy = ClaimPolicy(
+                claim_type=claim_type,
+                policy_ref=policy_version,
+                measurement_requirement="not_applicable",
+                measurement_not_applicable_reason=Reason(
+                    code="measurement_not_required_for_this_claim",
+                    text=LocalizedText(
+                        zh="本轮未要求定量测量；测量政策由具体 Claim 类型决定。",
+                        en="This turn did not require a quantitative measurement; the measurement "
+                            "policy belongs to the concrete claim type.",
+                    ),
                 ),
-            ),
-            negative_assessment_ref=None,
-            triplet_required=False,
-        )
+                negative_assessment_ref=None,
+                triplet_required=False,
+            )
         claim = Claim(
             claim_id=claim_id,
             claim_key=f"clk_{investigation_id.removeprefix('inv_')}_{index}",
@@ -230,7 +273,7 @@ def build_turn_evidence_graph(
             recorded_at=moment,
             statement=statement,
             claim_type=claim_type,
-            # 没有复核就没有"已确认"：内容复核由 T172 接线。
+            # 没有复核就没有"已确认"：内容复核由 T172 review_turn_evidence_graph 接线。
             status="suspected",
             lifecycle_state="active",
             scope=Scope(
@@ -261,7 +304,14 @@ def build_turn_evidence_graph(
                     t=point.t, frame_no=point.frame_no, source_frame=point.source_frame)
                     for point in item.timestamps[:8]],
                 roi=item.roi,
-                artifact_ref=None,
+                artifact_ref=(
+                    item.raw_artifact_refs[0] if item.raw_artifact_refs
+                    else (
+                        item.timestamps[0].source_frame.frame_artifact_ref
+                        if item.timestamps and item.timestamps[0].source_frame is not None
+                        else None
+                    )
+                ),
                 access_state="not_checked",
             ) for item in observations],
             content_support="not_checked",
@@ -274,3 +324,331 @@ def build_turn_evidence_graph(
     graph.head_claim_ids = [item.claim_id for item in graph.claims]
     graph.status = "active"
     return graph
+
+
+class _TurnScopedEvidenceResolver:
+    """Tenant/user-scoped artifact, pixel, frame and citation resolver for one turn."""
+
+    def __init__(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        graph: EvidenceGraph,
+        coverage_cube: CoverageCube | Mapping[str, Any] | None = None,
+        raw_payloads: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> None:
+        self.tenant_id = tenant_id
+        self.user_id = user_id
+        self._observations = {obs.observation_id: obs for obs in graph.observations}
+        self._raw_payloads = {
+            str(key): dict(value)
+            for key, value in (raw_payloads or {}).items()
+            if isinstance(value, Mapping)
+        }
+        self._cube: CoverageCube | None = None
+        if isinstance(coverage_cube, CoverageCube):
+            self._cube = coverage_cube
+        elif isinstance(coverage_cube, Mapping) and coverage_cube.get("records"):
+            try:
+                self._cube = CoverageCube.from_snapshot(coverage_cube)
+            except Exception:  # noqa: BLE001
+                self._cube = None
+
+        self._artifacts: dict[str, dict[str, Any]] = {}
+        self._frames: dict[tuple[str, int], dict[str, Any]] = {}
+        self._media: dict[str, dict[str, Any]] = {}
+
+        for obs in graph.observations:
+            digest = str(obs.content_hash or "").removeprefix("sha256:").strip()
+            if _HEX64.fullmatch(digest):
+                self._media.setdefault(obs.source_id, {
+                    "source_id": obs.source_id,
+                    "tenant_id": tenant_id,
+                    "user_id": user_id,
+                    "content_hash": digest.lower(),
+                    "timebase_id": obs.timebase_id,
+                    "timebase_version": obs.window.timebase_version,
+                })
+            for ref in obs.raw_artifact_refs:
+                self._artifacts.setdefault(ref.artifact_id, {
+                    **ref.model_dump(mode="json"),
+                    "tenant_id": tenant_id,
+                    "user_id": user_id,
+                })
+            for point in obs.timestamps:
+                frame = point.source_frame
+                if frame is not None:
+                    self._frames.setdefault(
+                        (frame.source_id, int(frame.presentation_index)),
+                        {**frame.model_dump(mode="json"), "tenant_id": tenant_id, "user_id": user_id},
+                    )
+                    if frame.frame_artifact_ref is not None:
+                        self._artifacts.setdefault(frame.frame_artifact_ref.artifact_id, {
+                            **frame.frame_artifact_ref.model_dump(mode="json"),
+                            "tenant_id": tenant_id,
+                            "user_id": user_id,
+                        })
+        for cit in graph.citations:
+            for locator in cit.locators:
+                if locator.artifact_ref is not None:
+                    self._artifacts.setdefault(locator.artifact_ref.artifact_id, {
+                        **locator.artifact_ref.model_dump(mode="json"),
+                        "tenant_id": tenant_id,
+                        "user_id": user_id,
+                    })
+
+    def _authorized(self, tenant_id: str, user_id: str) -> bool:
+        return bool(tenant_id and user_id and tenant_id == self.tenant_id and user_id == self.user_id)
+
+    def read_evidence(self, *, tenant_id: str, user_id: str, evidence_id: str) -> Mapping[str, Any] | None:
+        if not self._authorized(tenant_id, user_id):
+            return None
+        obs = self._observations.get(str(evidence_id))
+        if obs is None or obs.tenant_id != tenant_id or obs.user_id != user_id:
+            return None
+        artifact = None
+        if obs.raw_artifact_refs:
+            artifact = obs.raw_artifact_refs[0].model_dump(mode="json")
+        else:
+            for point in obs.timestamps:
+                if point.source_frame is not None and point.source_frame.frame_artifact_ref is not None:
+                    artifact = point.source_frame.frame_artifact_ref.model_dump(mode="json")
+                    break
+        media_hash = str(obs.content_hash or "").removeprefix("sha256:").strip()
+        if not _HEX64.fullmatch(media_hash):
+            return None
+        extra = dict(self._raw_payloads.get(obs.observation_id) or {})
+        frames = [str(item) for item in (extra.get("frames") or ()) if str(item)]
+        source_frames = [
+            point.source_frame.model_dump(mode="json")
+            for point in obs.timestamps
+            if point.source_frame is not None
+        ]
+        fields = {
+            key: value
+            for key, value in (obs.payload.fields or {}).items()
+            if value is not None and key not in {"window", "timestamps", "roi", "method", "observation_id", "tool_invocation_id"}
+        }
+        content: dict[str, Any] = {}
+        if frames:
+            content["frames"] = frames
+        if source_frames:
+            content["source_frames"] = source_frames
+        elif extra.get("source_frames"):
+            content["source_frames"] = list(extra["source_frames"])
+        for key in ("measurement", "measurements", "detections", "tracks", "ocr", "asr", "text", "observation"):
+            if extra.get(key) is not None:
+                content[key] = extra[key]
+            elif fields.get(key) is not None:
+                content[key] = fields[key]
+        if not content and fields:
+            content.update(fields)
+        if not content and obs.payload.quotes:
+            content["model_quotes"] = list(obs.payload.quotes)
+        if not content or artifact is None:
+            return None
+        return {
+            "evidence_id": obs.observation_id,
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+            "artifact_ref": artifact,
+            "artifact_sha256": artifact["sha256"],
+            "media_content_sha256": media_hash.lower(),
+            "source_id": obs.source_id,
+            "timestamps": [float(point.t) for point in obs.timestamps],
+            "content": content,
+        }
+
+    def resolve_media(self, *, tenant_id: str, user_id: str, source_id: str) -> Mapping[str, Any] | None:
+        if not self._authorized(tenant_id, user_id):
+            return None
+        return self._media.get(str(source_id))
+
+    def resolve_frame(
+        self, *, tenant_id: str, user_id: str, source_id: str, presentation_index: int,
+    ) -> Mapping[str, Any] | None:
+        if not self._authorized(tenant_id, user_id):
+            return None
+        return self._frames.get((str(source_id), int(presentation_index)))
+
+    def resolve_artifact(self, *, tenant_id: str, user_id: str, artifact_id: str) -> Mapping[str, Any] | None:
+        if not self._authorized(tenant_id, user_id):
+            return None
+        return self._artifacts.get(str(artifact_id))
+
+    def resolve_coverage(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        source_id: str,
+        timebase_id: str,
+        timebase_version: str,
+        t_start: float,
+        t_end: float,
+    ) -> list[Mapping[str, Any]] | None:
+        if not self._authorized(tenant_id, user_id) or self._cube is None:
+            return None
+        superseded = {old for item in self._cube.records for old in item.supersedes}
+        matches: list[Mapping[str, Any]] = []
+        for record in self._cube.records:
+            if (
+                record.tenant_id != tenant_id
+                or record.user_id != user_id
+                or record.record_status != "committed"
+                or record.coverage_id in superseded
+                or record.source_id != source_id
+                or record.timebase_id != timebase_id
+                or record.window.timebase_version != timebase_version
+            ):
+                continue
+            if float(record.window.t_end) <= float(t_start) or float(record.window.t_start) >= float(t_end):
+                continue
+            matches.append(record.model_dump(mode="json"))
+        return matches
+
+
+def review_turn_evidence_graph(
+    graph: EvidenceGraph | None,
+    *,
+    tenant_id: str,
+    user_id: str,
+    producer: Any,
+    reviewer: Any,
+    judge: Any,
+    coverage_cube: CoverageCube | Mapping[str, Any] | None = None,
+    raw_payloads: Mapping[str, Mapping[str, Any]] | None = None,
+    evidence_resolver: Any = None,
+    citation_resolver: Any = None,
+    expected_media_hashes: Mapping[str, str] | None = None,
+    checked_at: datetime | None = None,
+) -> tuple[EvidenceGraph | None, list[Any]]:
+    """T172: run four-layer review & adjudication over every candidate Claim of one turn."""
+    if graph is None or not graph.claims:
+        return graph, []
+
+    from ...eval.investigation.score import ScoreInput
+    from ..roles.artifact_review import ScopedEvidenceReader
+    from ..roles.pixel_review import PixelReviewReader
+    from .review_adjudication import ReviewCandidate, adjudicate_candidate
+    from .verify import apply_verification_to_citation
+
+    moment = checked_at or datetime.now(UTC)
+    default_resolver = _TurnScopedEvidenceResolver(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        graph=graph,
+        coverage_cube=coverage_cube,
+        raw_payloads=raw_payloads,
+    )
+    active_evidence_resolver = evidence_resolver or default_resolver
+    active_citation_resolver = citation_resolver or default_resolver
+    pixel_reader = PixelReviewReader(active_evidence_resolver)
+    artifact_reader = ScopedEvidenceReader(active_evidence_resolver)
+    media_hashes = dict(expected_media_hashes or {})
+    if not media_hashes:
+        for obs in graph.observations:
+            digest = str(obs.content_hash or "").removeprefix("sha256:").strip()
+            if _HEX64.fullmatch(digest):
+                media_hashes.setdefault(obs.source_id, digest.lower())
+
+    # Pre-read scoped artifacts through PixelReviewReader / ScopedEvidenceReader
+    # so content review strictly consumes authorized reads (never prompts/CoT).
+    for obs in graph.observations:
+        if obs.observation_type == "visual":
+            pixel_reader.read_artifacts((obs.observation_id,), tenant_id=tenant_id, user_id=user_id)
+        else:
+            artifact_reader.read_artifacts((obs.observation_id,), tenant_id=tenant_id, user_id=user_id)
+
+    results: list[Any] = []
+    citations_by_id = {cit.citation_id: cit for cit in graph.citations}
+    verifications = [dict(item) for item in graph.verifications]
+    initial_heads = [
+        claim for claim in graph.claims if claim.claim_id in set(graph.head_claim_ids or ())
+    ] or list(graph.claims)
+
+    for claim in initial_heads:
+        candidate = ReviewCandidate(
+            claim=claim,
+            score=ScoreInput(
+                case_answerability="answerable",
+                expected_resolution="answer",
+                run_status="completed",
+                answer_correctness="correct",
+                final_decision="answered",
+                semantic_correct=True,
+                evidence_accessible=True,
+                evidence_supports_claim=True,
+                trace_valid=True,
+                reasoning_valid=True,
+                required_subgoals_closed=True,
+                delivery_complete=True,
+                scope_overclaim=False,
+                independent_run=False,
+                heldout_test=False,
+                certification_population="other",
+            ),
+            strict_success_candidate=True,
+        )
+        claim_citations = [citations_by_id[cid] for cid in claim.citation_ids if cid in citations_by_id]
+        adjudication = adjudicate_candidate(
+            candidate,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            evidence_resolver=active_evidence_resolver,
+            citation_resolver=active_citation_resolver,
+            citations=claim_citations,
+            expected_media_hashes=media_hashes,
+            producer=producer,
+            reviewer=reviewer,
+            judge=judge,
+            checked_at=moment,
+        )
+        results.append(adjudication)
+
+        target_claim_id = (
+            adjudication.revised_claim.claim_id
+            if adjudication.revised_claim is not None
+            else claim.claim_id
+        )
+        for citation in claim_citations:
+            verified_cit = apply_verification_to_citation(
+                citation, adjudication.verification,
+            )
+            if adjudication.revised_claim is not None and verified_cit.claim_id != target_claim_id:
+                verified_cit = verified_cit.model_copy(update={"claim_id": target_claim_id})
+            citations_by_id[citation.citation_id] = verified_cit
+        graph.citations = [citations_by_id[cit.citation_id] for cit in graph.citations]
+
+        ver_record = dict(adjudication.verification.record)
+        ver_record["claim_id"] = target_claim_id
+        ver_id = ver_record.get("verification_id")
+        if adjudication.revised_claim is not None:
+            retained = set(adjudication.revised_claim.verification_ids)
+            verifications = [
+                item for item in verifications
+                if (item.get("verification_id") in retained or item.get("verification_id") not in set(claim.verification_ids))
+                and item.get("verification_id") != ver_id
+            ]
+        else:
+            verifications = [
+                item for item in verifications
+                if item.get("verification_id") not in set(claim.verification_ids)
+                and item.get("verification_id") != ver_id
+            ]
+        verifications.append(ver_record)
+        graph.verifications = verifications
+
+        if adjudication.revised_claim is not None:
+            graph.add_claim(adjudication.revised_claim)
+        else:
+            # Attach the real verification_id to the candidate claim while keeping
+            # its status conservative (body_eligible remains False).
+            for index, existing in enumerate(graph.claims):
+                if existing.claim_id == claim.claim_id:
+                    graph.claims[index] = existing.model_copy(update={
+                        "verification_ids": [adjudication.verification.verification_id],
+                    })
+                    break
+    return graph, results

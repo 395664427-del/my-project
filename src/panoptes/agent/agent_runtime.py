@@ -25,6 +25,7 @@ import json
 import math
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -113,6 +114,21 @@ class _Scope:
     #: 043：统一调查会话的实时状态读取器（会话适配器提供）。
     #: 只有在会话轮次里才会被安装；状态工具在别处一律诚实拒绝。
     session_context: Any = None
+    #: T172：当轮工具产出的非持久化原始内容载荷（像素帧/测量结果/检测等），
+    #: 仅在内存供 Turn-scoped 复核读者经权限校验后读取，不写死到持久模型上下文。
+    review_payloads: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def _record_review_payload(
+    scope: _Scope,
+    observation_id: str,
+    payload: Mapping[str, Any],
+) -> None:
+    """Attach raw observation artifacts/payloads for turn-scoped content review."""
+    obs_id = str(observation_id or "").strip()
+    if not obs_id or not isinstance(payload, Mapping):
+        return
+    scope.review_payloads[obs_id] = dict(payload)
 
 
 @dataclass
@@ -381,13 +397,17 @@ def _session_outcome(
     clean.pop("cost_entries", None)
     raw_observations = clean.pop("session_observations", ())
     coverage_delta = clean.pop("session_coverage_delta", ())
-    if not coverage_delta:
+    working_set_block = clean.get("working_set")
+    if isinstance(working_set_block, dict):
         # The tools publish their coverage under `working_set`; the 041 delta
-        # has to be lifted out of there to reach the invocation wrapper.
-        # It is a trace fact, not model context — so it is removed on the way.
-        working_set_block = clean.get("working_set")
-        if isinstance(working_set_block, dict):
-            coverage_delta = working_set_block.pop("session_coverage_delta", ()) or ()
+        # (and optional fallback observation) has to be lifted out of there to
+        # reach the invocation wrapper, and removed so it never enters model context.
+        lifted_delta = working_set_block.pop("session_coverage_delta", ()) or ()
+        if not coverage_delta:
+            coverage_delta = lifted_delta
+        lifted_obs = working_set_block.pop("session_observations", ()) or ()
+        if not raw_observations:
+            raw_observations = lifted_obs
     from .session.invocation import observation_envelopes
 
     outcome = ExecutionOutcome(
@@ -534,6 +554,8 @@ def build_session_turn_runner(
             stop_policy=stop_policy,
             working_set_writer=turn_context.working_set_writer,
             evidence_graph_loader=evidence_graph_loader,
+            resolved=prepared.resolved,
+            review_payloads=prepared.scope.review_payloads,
         )
         # 状态工具读的是**活的**会话状态：适配器每次合并后都会换新快照，
         # 所以这里交出的是适配器本身，而不是本轮开始时的那一份。
@@ -870,7 +892,9 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
                     method_parameters: dict | None = None,
                     measurement_validity: str | None = None,
                     measurement_ids: list[str] | None = None,
-                    coverage_id: str = "") -> dict:
+                    coverage_id: str = "",
+                    raw_frames_b64: list[str] | None = None,
+                    observation_text: str = "") -> dict:
     """Build one actual frame Observation and commit its coverage atomically enough."""
     from ..evidence.graph import Window
     from .loop import runtime as loop_runtime
@@ -886,6 +910,9 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
         "question": question,
         **dict(method_parameters or {}),
     }
+    payload_fields: dict[str, Any] = {"tool": tool, "parameters": parameters}
+    if str(observation_text or "").strip():
+        payload_fields["observation"] = str(observation_text).strip()
     observation = loop_runtime.observation_from_frames(
         investigation_id=cube.investigation_id,
         tenant_id=scope.tenant_id,
@@ -917,14 +944,22 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
         validity=validity,
         validity_reason_code=failure_code or None,
         question_text=question,
-        payload_fields={"tool": tool, "parameters": parameters},
+        payload_fields=payload_fields,
         content_hash=str(
             video.get("content_hash")
             or video.get("sha256")
             or hashlib.sha256(str(video.get("id") or "unknown").encode("utf-8")).hexdigest(),
         ),
     )
-    return _note_tool_coverage(
+    review_payload: dict[str, Any] = {"tool": tool, "parameters": parameters}
+    if raw_frames_b64:
+        review_payload["frames"] = [str(item) for item in raw_frames_b64 if str(item)]
+    if source_frames:
+        review_payload["source_frames"] = list(source_frames)
+    if str(observation_text or "").strip():
+        review_payload["observation"] = str(observation_text).strip()
+    _record_review_payload(scope, observation.observation_id, review_payload)
+    coverage_result = _note_tool_coverage(
         scope,
         video,
         tool=tool,
@@ -940,6 +975,10 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
         measurement_validity=measurement_validity,
         measurement_ids=measurement_ids,
     )
+    from .session.invocation import observation_envelope
+
+    coverage_result["session_observations"] = [observation_envelope(observation)]
+    return coverage_result
 
 
 def _perception_session_observations(
@@ -1012,6 +1051,15 @@ def _perception_session_observations(
         }),
         **common,
     )
+    _record_review_payload(scope, detection.observation_id, {
+        "tool": tool,
+        "detections": list(result.get("detections") or ()),
+        "tracks": list(result.get("tracks") or ()),
+    })
+    _record_review_payload(scope, tracking.observation_id, {
+        "tool": "track_window",
+        "tracks": list(result.get("tracks") or ()),
+    })
     return [detection, tracking]
 
 
@@ -1033,7 +1081,7 @@ def _measurement_session_evidence(
     timebase_id = str(video.get("timebase_id") or "tb_legacy_video")
     timebase_version = str(video.get("timebase_version") or "legacy")
     question = scope.user_text or "measure_gap_window"
-    return adapt_measurement_result(
+    evidence = adapt_measurement_result(
         result,
         measurement_id=str(result.get("measurement_id") or f"mea_{uuid.uuid4().hex[:20]}"),
         question_id=loop_runtime.question_id_for(question),
@@ -1066,6 +1114,11 @@ def _measurement_session_evidence(
         ),
         raw_artifact_refs=_cv_frame_artifacts(frames),
     )
+    _record_review_payload(scope, evidence.observation.observation_id, {
+        "tool": "measure_gap_window",
+        "measurement": evidence.measurement.model_dump(mode="json"),
+    })
+    return evidence
 
 
 def _task_bundle(scope: _Scope, task_id: str = ""):
@@ -1399,6 +1452,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     question_text=str(question or scope.user_text or chosen),
                     roi=roi,
                     method_parameters={"fps": want_fps, "frames": len(stamps)},
+                    raw_frames_b64=frames_b64 if not failure_code else None,
+                    observation_text=str(payload.get("observation") or "") if not failure_code else "",
                 )
 
             summary = f"{chosen} {start:.1f}-{end:.1f}s"
@@ -2728,16 +2783,16 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         path = (run_dir / "frames" / name)
         frames_root = (run_dir / "frames").resolve()
         try:
-            resolved = path.resolve()
+            frame_path = path.resolve()
         except OSError:
-            resolved = path
-        if not resolved.is_relative_to(frames_root):
+            frame_path = path
+        if not frame_path.is_relative_to(frames_root):
             return _record(scope, "inspect_evidence_frame", t0, {
                 "error": "invalid_frame",
                 "hint": ("frame 必须位于本任务的 frames/ 目录内。" if scope.lang != "en"
                          else "frame must live under this task's frames/ directory."),
             }, ok=False)
-        if not resolved.is_file():
+        if not frame_path.is_file():
             available = sorted(p.name for p in (run_dir / "frames").glob("*") if p.is_file())[:12] \
                 if (run_dir / "frames").is_dir() else []
             return _record(scope, "inspect_evidence_frame", t0, {
@@ -2755,7 +2810,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         model_wall_started = time.monotonic()
         try:
             ok, data, error = _vision_tool_call(
-                vision_tool, {"image_path_or_url": str(resolved), "question": q, "include_ocr": True},
+                vision_tool, {"image_path_or_url": str(frame_path), "question": q, "include_ocr": True},
                 timeout_s=min(25.0, max(5.0, float(getattr(scope.settings, "agent_timeout_s", 40) or 40) - 8)),
             )
         except Exception:
@@ -3372,7 +3427,6 @@ class PanoptesAgentRuntime:
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))
-        ctx_pack = str((scope.context or {}).get("pack") or "")
         # 取证调用之外还要查任务/事件/报告；工具总上限 = 取证预算 + 少量查询余量。
         tool_calls = int(getattr(settings, "agent_max_tool_calls", 12) or 12)
         if eyes_available:

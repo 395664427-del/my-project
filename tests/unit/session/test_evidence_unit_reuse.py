@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -378,7 +379,88 @@ def _seed_core_unit(db: Database, video: dict, **changes) -> dict:
     return unit
 
 
-def _session_runner(double):
+def _reviewed_graph_for_reply(
+    reply: Reply, *, investigation_id: str, run_id: str, tenant_id: str, user_id: str,
+    video_id: str, question_id: str,
+):
+    if not getattr(reply, "allow_answered_for_reuse_test", False):
+        return None
+    from datetime import UTC, datetime
+    from panoptes.evidence.policies import policy_for
+    from panoptes.evidence.graph import (
+        ArtifactRef, Claim, Citation, CitationFrameRef, CitationLocator,
+        EvidenceGraph, EvidenceRef, LocalizedText, MethodRef, Observation, ObservationPayload,
+        ObservationValidity, ROI, SourceFrameLocator, Window,
+    )
+    now = datetime.now(UTC)
+    window = Window(t_start=0.0, t_end=4.0, timebase_id="tb_test", timebase_version="pts-v1")
+    roi = ROI(kind="full_frame", coordinate_space="not_applicable")
+    art = ArtifactRef(artifact_id="art_reuse_1", kind="source_frame", sha256="c" * 64)
+    obs = Observation(
+        observation_id="obs_core_live", investigation_id=investigation_id,
+        tenant_id=tenant_id, user_id=user_id, observation_type="visual",
+        tool_invocation_id=None, source_id=video_id, content_hash="a" * 64,
+        timebase_id="tb_test", window=window,
+        timestamps=[{"t": 1.0, "frame_no": 24, "observation_id": "obs_core_live",
+                     "source_frame": SourceFrameLocator(
+                         source_id=video_id, stream_index=0, timebase_id="tb_test",
+                         timebase_version="pts-v1", presentation_index=24, decode_index=24,
+                         pts_ticks=1000, codec_time_base={"numerator": 1, "denominator": 1000},
+                         source_start_pts_ticks=0, pts_time_s=1.0, normalized_t_s=1.0,
+                         frame_artifact_ref=art, decode_status="decoded",
+                         clock_source="decoded_pts", calibration_ref=None,
+                         estimated=False, estimation_reason=None, boundary_eligible=True,
+                     )}],
+        roi=roi, modality="visual",
+        method=MethodRef(capability_id="inspect_video_window", capability_version="1.0.0",
+                         provider_id="test", provider_version="1.0.0", parameters_hash="param_hash_1234"),
+        payload=ObservationPayload(summary=None, quotes=[], fields={}),
+        validity=ObservationValidity(state="valid"), semantic_status="succeeded", created_at=now,
+    )
+    graph = EvidenceGraph(
+        evidence_graph_id=f"evg_{run_id}", investigation_id=investigation_id,
+        tenant_id=tenant_id, user_id=user_id, revision=1, as_of=now,
+        status="active", policy_version="043.claim-policy.scene_attribute@1",
+    )
+    graph.add_observation(obs)
+    cit = Citation(
+        citation_id="cit_core_live", claim_id="clm_core_live",
+        evidence_refs=[EvidenceRef(kind="observation", id="obs_core_live")],
+        locators=[CitationLocator(
+            source_id=video_id, window=window,
+            frame_refs=[CitationFrameRef(
+                t=1.0, frame_no=24, source_frame=obs.timestamps[0].source_frame,
+            )], roi=roi,
+            artifact_ref=art, access_state="accessible",
+        )],
+        content_support="supported", verification_ids=["ver_core_live"],
+    )
+    graph.add_citation(cit)
+    performed = {
+        "execution_status": "performed", "verdict": "supported",
+        "method": "test.verify", "version": "1.0.0",
+        "reads": [{"read_status": "read", "evidence_ref": {"kind": "observation", "id": "obs_core_live"}}],
+    }
+    graph.verifications.append({
+        "verification_id": "ver_core_live", "claim_id": "clm_core_live",
+        "formal": dict(performed), "content": dict(performed),
+        "reasoning": dict(performed), "independent": dict(performed),
+    })
+    graph.add_claim(Claim(
+        claim_id="clm_core_live", claim_key="clk_core_live", revision=1, supersedes=[],
+        as_of=now, recorded_at=now,
+        statement=LocalizedText(zh=reply.text, en=reply.text),
+        claim_type="scene_attribute", status="suspected", lifecycle_state="active",
+        scope={"source_ids": [video_id], "windows": [window], "rois": [roi]},
+        question_ids=[question_id], evidence_ids=["obs_core_live"],
+        citation_ids=["cit_core_live"],
+        evidence_policy=policy_for("scene_attribute"),
+        verification_ids=["ver_core_live"], body_eligible=True, correction=None,
+    ))
+    return graph
+
+
+def _session_runner(double, *, video_id: str = ""):
     """T170：把 Reply 形态的替身适配成新的 session runner 契约。
 
     生产执行器现在是 SessionRuntimeAdapter：core 从 runner 返回值的 ``harness``
@@ -390,18 +472,36 @@ def _session_runner(double):
         reply = double()
         working_set = context.working_set
         legacy = dict(getattr(reply, "working_set", {}) or {})
+        changes: dict[str, Any] = {}
         if legacy.get("coverage_cube"):
             cube = dict(working_set.coverage_cube or {})
             previous_revision = int(cube.get("revision") or 0)
             cube.update(legacy["coverage_cube"])
             # 快照合并要求覆盖立方体的代际严格递增（宪法：同一事实只前进不回退）。
             cube["revision"] = previous_revision + 1
+            changes["coverage_cube"] = cube
+        if getattr(reply, "allow_answered_for_reuse_test", False):
+            qgraph = working_set.question_graph
+            updated_questions = tuple(
+                q.model_copy(update={"status": "satisfied"}) if q.requirement == "required" else q
+                for q in qgraph.questions
+            )
+            changes["question_graph"] = qgraph.model_copy(update={
+                "revision": qgraph.revision + 1, "questions": updated_questions,
+            })
+        if changes:
             working_set = working_set.next_revision(
                 trace_cursor=working_set.trace_cursor,
                 as_of=working_set.as_of,
                 new_working_set_id=f"wrk_reuse_test_r{working_set.revision + 1}",
-                coverage_cube=cube,
+                **changes,
             )
+        graph = _reviewed_graph_for_reply(
+            reply, investigation_id=working_set.investigation_id, run_id=context.run_id,
+            tenant_id=working_set.tenant_id, user_id=working_set.user_id,
+            video_id=video_id,
+            question_id=working_set.question_graph.questions[0].question_id,
+        )
         harness = HarnessResult(
             ok=reply.ok, text=reply.text, reason=reply.reason, error=reply.error,
             engine_path=reply.engine or "openjiuwen.ReActAgent",
@@ -409,7 +509,9 @@ def _session_runner(double):
             run_id=context.run_id,
             usage={"input_tokens": 1, "output_tokens": 1},
         )
-        return SessionTurnResult(working_set=working_set, harness=harness)
+        return SessionTurnResult(
+            working_set=working_set, harness=harness, evidence_graph=graph,
+        )
 
     return run
 
@@ -426,7 +528,7 @@ def _core_turn(settings, db: Database, video: dict, executor, run_id: str) -> di
         lang="zh",
         video_ids=[video["id"]],
         run_id=run_id,
-        session_turn_runner=_session_runner(executor),
+        session_turn_runner=_session_runner(executor, video_id=video["id"]),
         session_tools=(),
     )
 
@@ -483,7 +585,7 @@ def test_core_first_react_write_is_reused_by_the_next_identical_turn(
 
     def same_react(**_kwargs):
         calls.append("react")
-        return Reply(
+        reply = Reply(
             ok=True,
             text="fresh answer to be remembered",
             engine="openjiuwen.ReActAgent",
@@ -491,6 +593,8 @@ def test_core_first_react_write_is_reused_by_the_next_identical_turn(
                 "cov_core_live": observation,
             }}},
         )
+        reply.allow_answered_for_reuse_test = True
+        return reply
 
     first = _core_turn(settings, db, video, same_react, "run_t092_live_write")
     second = _core_turn(settings, db, video, same_react, "run_t092_live_reuse")
@@ -528,3 +632,19 @@ def test_core_stale_unit_calls_the_same_react_instead_of_a_direct_executor(
     assert calls == ["react"]
     assert result["answer"]["evidence_reuse"]["status"] == "stale"
     assert result["answer"]["text"]["zh"].startswith("fresh from the same ReAct")
+
+
+def test_core_incomplete_stop_status_never_writes_reusable_evidence_unit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """即使 Reply.ok=True，未通过 StopPolicy 达到 answered 的轮次也不得写入复用单元。"""
+    settings, db, video = _core_platform(tmp_path, monkeypatch)
+
+    def partial_react(**_kwargs):
+        return Reply(ok=True, text="unverified partial answer", engine="openjiuwen.ReActAgent")
+
+    result = _core_turn(settings, db, video, partial_react, "run_t092_partial_no_write")
+    assert result["status"] == "degraded"
+    assert "evidence_unit_id" not in result["answer"]
+    assert db.one("SELECT COUNT(*) AS n FROM evidence_units")["n"] == 0

@@ -263,8 +263,56 @@ def render_prompt(context: Mapping[str, Any], *, lang: str = "zh") -> str:
     zh = str(lang).lower() != "en"
     sections = ROLE["sections"]
     claim = context.get("claim") or {}
+    if "aspects" in context:
+        # 043 T104–T107/T172：分面多模态独立内容复核包（只含 claim + reads + aspects）。
+        statement = claim.get("statement") if isinstance(claim.get("statement"), Mapping) else {}
+        stmt_text = str(
+            (statement.get("zh" if zh else "en") or statement.get("zh") or statement.get("en"))
+            if statement else (
+                claim.get("statement_zh" if zh else "statement_en")
+                or claim.get("statement_zh") or claim.get("statement_en") or ""
+            )
+        )
+        lines: list[str] = [
+            sections["role_zh" if zh else "role_en"],
+            sections["rules_zh" if zh else "rules_en"],
+            "",
+            ("【主张】" if zh else "[CLAIM]") + " " + stmt_text,
+            ("【分面复核项】" if zh else "[ASPECTS]"),
+        ]
+        for item in context.get("aspects") or []:
+            if isinstance(item, Mapping):
+                lines.append(
+                    f"- {item.get('aspect')}: question_id={item.get('question_id')}, "
+                    f"evidence={list(item.get('required_evidence_ids') or [])}"
+                )
+        lines.append(("【实际读取证据】" if zh else "[ACTUAL READS]"))
+        for read in context.get("reads") or []:
+            eid = getattr(read, "evidence_id", None) or (
+                read.get("evidence_id") if isinstance(read, Mapping) else ""
+            )
+            stamps = getattr(read, "timestamps", None) or (
+                read.get("timestamps") if isinstance(read, Mapping) else ()
+            )
+            content = getattr(read, "content", None) or (
+                read.get("content") if isinstance(read, Mapping) else None
+            )
+            summary = ""
+            if isinstance(content, Mapping):
+                summary = ",".join(sorted(str(k) for k in content.keys() if k != "frames"))
+            lines.append(f"- {eid} t={list(stamps or [])[:8]} keys=[{summary}]")
+        lines.append(
+            '请严格只输出 JSON（禁止编造或附带推理链）：'
+            '{"aspects":{"<aspect>":{"content":"supported|unsupported|undecidable",'
+            '"reasoning":"supported|unsupported|undecidable"}},"reason":{"zh":"...","en":"..."}}'
+            if zh else
+            'Output JSON only (no fabricated evidence or CoT): '
+            '{"aspects":{"<aspect>":{"content":"supported|unsupported|undecidable",'
+            '"reasoning":"supported|unsupported|undecidable"}},"reason":{"zh":"...","en":"..."}}'
+        )
+        return "\n".join(line for line in lines if line.strip())
     criterion = context.get("criteria") or {}
-    lines: list[str] = [
+    lines = [
         sections["role_zh" if zh else "role_en"],
         sections["environment_zh" if zh else "environment_en"],
         sections["state_zh" if zh else "state_en"],

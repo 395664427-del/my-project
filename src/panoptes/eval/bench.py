@@ -19,6 +19,7 @@ from . import fingerprint as fp
 from . import metrics as metrics_mod
 from . import report as report_mod
 from .normalize import Prediction, load_predictions
+from .retired_guards import normalize_evaluator_status
 
 REPO = Path(__file__).resolve().parents[3]
 SCHEMA = (
@@ -35,6 +36,8 @@ class BenchResult:
     fingerprint: dict
     report_md: str = ""
     errors: list[str] = field(default_factory=list)
+    status: str = "blocked(no_model_call)"
+    model_calls: int = 0
 
 
 def run(
@@ -44,6 +47,7 @@ def run(
     predictions_dir: str | Path | None = None,
     out_dir: str | Path | None = None,
     allow_cost: bool = False,
+    allow_retired: bool = False,
     cfg=None,
     case_filter: list[str] | None = None,
 ) -> BenchResult:
@@ -63,13 +67,25 @@ def run(
     cases: list[metrics_mod.CaseResult] = []
     errors: list[str] = []
     wanted = set(case_filter or [])
+    total_model_calls = 0
+    retired_live = bool(predictions_dir is None and allow_cost and not allow_retired)
 
     for case in manifest["cases"]:
         if wanted and case["case_id"] not in wanted:
             continue
         gt_entry = gt_videos.get(case["gt_ref"])
         if gt_entry is None:
-            errors.append(f"{case['case_id']}: gt_ref {case['gt_ref']!r} 不存在")
+            msg = f"{case['case_id']}: gt_ref {case['gt_ref']!r} 不存在"
+            errors.append(msg)
+            cases.append(metrics_mod.CaseResult(
+                case_id=case["case_id"],
+                scene_type=case["scene_type"],
+                camera_mode=case["camera_mode"],
+                hard_negative=bool(case["hard_negative"]),
+                duration_s=0.0,
+                gt_events=[],
+                errors=[msg],
+            ))
             continue
         case_result = metrics_mod.CaseResult(
             case_id=case["case_id"],
@@ -85,19 +101,44 @@ def run(
             if (run_dir / "events.json").exists():
                 preds = load_predictions(run_dir)
             else:
-                case_result.errors.append(f"缺预测产物：{run_dir}")
+                err = f"缺预测产物：{run_dir}"
+                case_result.errors.append(err)
+                errors.append(f"{case['case_id']}: {err}")
+        elif retired_live:
+            err = "retired: legacy pipeline bench retired under 043 T173"
+            case_result.errors.append(err)
         elif allow_cost:
-            preds = _run_case(case, gt_entry, cfg, out)
+            preds, case_calls, case_err = _run_case(case, gt_entry, cfg, out)
+            total_model_calls += case_calls
+            if case_err:
+                case_result.errors.append(case_err)
+                errors.append(f"{case['case_id']}: {case_err}")
         else:
-            case_result.errors.append("无 predictions_dir 且未 --allow-cost：未执行")
+            err = "无 predictions_dir 且未 --allow-cost：未执行"
+            case_result.errors.append(err)
+            errors.append(f"{case['case_id']}: {err}")
         case_result.predictions = preds
         cases.append(case_result)
 
     metrics = metrics_mod.evaluate(cases)
-    failures = report_mod.gate_failures(
-        metrics,
-        required_cases=len(cases) if wanted else len(manifest["cases"]),
-    )
+    required_count = len(cases) if wanted else len(manifest["cases"])
+    failures = report_mod.gate_failures(metrics, required_cases=required_count)
+    if predictions_dir is not None:
+        status = "fixture_replay"
+    else:
+        status = normalize_evaluator_status(
+            model_calls=total_model_calls,
+            retired=retired_live,
+        )
+        if status in {"retired", "blocked(no_model_call)"} and not any(
+            item.startswith(status) for item in failures
+        ):
+            failures.append(f"{status}: model_calls={total_model_calls}")
+    if errors and "case_errors > 0" not in failures and predictions_dir is None:
+        failures.append(f"case_errors={len(errors)}")
+    metrics["status"] = status
+    metrics["model_calls"] = total_model_calls
+    metrics["error_count"] = len(errors)
     fingerprint = fp.build(
         manifest_path=manifest_path,
         gt_path=gt_path,
@@ -118,6 +159,7 @@ def run(
     return BenchResult(
         out_dir=out, metrics=metrics, failures=failures,
         fingerprint=fingerprint, report_md=text, errors=errors,
+        status=status, model_calls=total_model_calls,
     )
 
 
@@ -133,15 +175,15 @@ def _jsonable_config(cfg) -> dict:
     return out
 
 
-def _run_case(case: dict, gt_entry: dict, cfg, out: Path) -> list[Prediction]:
+def _run_case(case: dict, gt_entry: dict, cfg, out: Path) -> tuple[list[Prediction], int, str]:
+    from dataclasses import replace
+
     from ..config import RunConfig
     from ..pipeline.orchestrator import run_analysis
 
-    from dataclasses import replace
-
     video = _resolve_video(gt_entry)
     if video is None:
-        return []
+        return [], 0, f"missing_video:{gt_entry.get('file') or case['case_id']}"
     base = cfg or RunConfig()
     case_cfg = replace(
         base,
@@ -150,11 +192,23 @@ def _run_case(case: dict, gt_entry: dict, cfg, out: Path) -> list[Prediction]:
     )
     try:
         result = run_analysis(str(video), case_cfg)
-    except Exception:
-        return []
+    except Exception as exc:  # noqa: BLE001 - errors must stay in denominator
+        return [], 0, f"{type(exc).__name__}: {exc}"
+    calls = 0
+    run_log_path = result.out_dir / "run_log.json"
+    if run_log_path.is_file():
+        try:
+            run_log = json.loads(run_log_path.read_text(encoding="utf-8"))
+            calls = int(
+                (run_log.get("cost") or {}).get("calls")
+                or len(run_log.get("model_calls") or ())
+                or 0
+            )
+        except Exception:  # noqa: BLE001
+            calls = 0
     if result.out_dir.exists():
-        return load_predictions(result.out_dir)
-    return []
+        return load_predictions(result.out_dir), calls, ""
+    return [], calls, "missing_output_dir"
 
 
 def _resolve_video(gt_entry: dict) -> Path | None:

@@ -20,12 +20,16 @@ from typing import Any
 
 from ...evidence.coverage import CoverageCube
 from ...evidence.graph import ROI, Window
+from ...evidence.policies import (
+    check_coverage_reuse_eligibility,
+    policy_for,
+)
 from ..session.build import BUILD_STAGES, SessionBuild, disclose_model_free_text
 from .reuse import ReuseDecision, ReuseResult, unknown_cost
 
 _MODALITIES = frozenset({"visual", "audio", "ocr", "asr", "metadata"})
 _MODEL_STAGES = frozenset({"semantic", "ocr", "asr", "embed"})
-_SUCCESS_PARTITIONS = ("inspected", "measured", "sampled", "indexed")
+_SUCCESS_PARTITIONS = ("inspected", "measured", "sampled")
 
 
 def _full_roi() -> ROI:
@@ -44,6 +48,8 @@ class QueryScope:
     modalities: tuple[str, ...] = ("visual",)
     entity_ids: tuple[str, ...] = ()
     fingerprint: Mapping[str, Any] | None = None
+    claim_type: str = "scene_attribute"
+    evidence_policy_ref: str | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id or not self.question_id:
@@ -59,6 +65,7 @@ class QueryScope:
             raise ValueError("unsupported or empty modalities")
         object.__setattr__(self, "modalities", modalities)
         object.__setattr__(self, "entity_ids", tuple(dict.fromkeys(self.entity_ids)))
+        policy_for(self.claim_type)  # validate ClaimType eagerly
 
 
 @dataclass(frozen=True)
@@ -235,22 +242,37 @@ class IncrementalQuery:
                     )
                     remaining = [(scope.window.t_start, scope.window.t_end)]
                     covered: list[tuple[float, float]] = []
+                    rejected_reasons: list[str] = []
                     for partition in _SUCCESS_PARTITIONS:
                         for segment in projection.partitions[partition]:
+                            eligible, reject_code, meta = check_coverage_reuse_eligibility(
+                                partition=partition,
+                                semantic_status=str(getattr(segment, "semantic_status", "") or "unknown"),
+                                measurement_validity=str(getattr(segment, "measurement_validity", "") or "unknown"),
+                                modality=modality,
+                                method=scope.method,
+                                claim_type=scope.claim_type,  # type: ignore[arg-type]
+                                evidence_policy_ref=scope.evidence_policy_ref,
+                            )
+                            if not eligible:
+                                if reject_code:
+                                    rejected_reasons.append(reject_code)
+                                continue
                             clipped = _clip(segment, scope.window)
                             if clipped is None:
                                 continue
                             covered.append(clipped)
                             entry = _entry(scope.window, roi, modality, *clipped)
-                            entry["partition"] = partition
-                            entry["coverage_ids"] = list(segment.coverage_ids)
+                            entry.update({**meta, "coverage_ids": list(segment.coverage_ids)})
                             reused.append(entry)
                     for start, end in sorted(covered):
                         remaining = _subtract(remaining, start, end)
                     for start, end in remaining:
                         if end > start:
                             entry = _entry(scope.window, roi, modality, start, end)
-                            entry["reason_code"] = "coverage_gap"
+                            if projection.partitions["indexed"] and not rejected_reasons:
+                                rejected_reasons.append("indexed_insufficient_for_semantic_reuse")
+                            entry["reason_code"] = rejected_reasons[0] if rejected_reasons else "coverage_gap"
                             gaps.append(entry)
         # Same actual coverage can contribute to adjacent segment projections; keep
         # the public reused list deterministic and duplicate-free.
