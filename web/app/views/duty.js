@@ -6,7 +6,7 @@
    - 与全站一致：右侧「指令」抽屉仍在；本视图内再给一个"就地提问"入口（同一 agentChat 契约）
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
-import { Store, agentChat, getConversation } from "../api.js?v=20261028a";
+import { Store, agentChat, getConversation } from "../api.js?v=20261118d";
 import { icon, esc } from "../ui.js";
 
 registerDict({

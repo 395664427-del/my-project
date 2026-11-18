@@ -1,7 +1,7 @@
 /* 库视频播放页：检索命中片段后跳到这里，并在 t 秒处定位。
    只读已授权的 /api/videos/{id}/stream；不做任何转码或本地缓存。 */
 import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
-import { Store, listVideos } from "../api.js?v=20261028a";
+import { Store, listVideos } from "../api.js?v=20261118d";
 import { esc, card, empty, pageHead } from "../ui.js";
 
 registerDict({

@@ -23,7 +23,7 @@ import {
   adminListGuestTokens, adminCreateGuestToken, adminRevokeGuestToken,
   adminListTenants, adminUpdateTenant,
   adminAudit, adminGetSettings, adminSaveSettings,
-} from "../api.js?v=20261028a";
+} from "../api.js?v=20261118d";
 
 registerDict({
   zh: {

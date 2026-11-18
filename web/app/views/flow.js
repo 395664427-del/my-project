@@ -4,7 +4,7 @@
    - 纪律：DAG 分层与合法性由后端算（/api/recipes/<id>/graph），前端只负责画与编辑
    ========================================================================== */
 import { t } from "../i18n.js?v=20261028a";
-import { Store, getJson, req } from "../api.js?v=20261101a";
+import { Store, getJson, req } from "../api.js?v=20261118d";
 import { icon, esc, notice } from "../ui.js";
 
 const NODE_W = 150;

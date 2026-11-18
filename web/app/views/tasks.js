@@ -3,7 +3,7 @@
    状态、成本、事件数都来自任务摘要（服务端推导）；不显示任何"权限"暗示（预览模式无鉴权）
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
-import { listTasks, Store, statusLabel, banner } from "../api.js?v=20261028a";
+import { listTasks, Store, statusLabel, banner } from "../api.js?v=20261118d";
 import { fmtClock, fmtDuration, fmtInt, fmtPct, fmtRelative } from "../format.js";
 import { esc, icon, pill, stat, card, empty, notice, pageHead } from "../ui.js";
 

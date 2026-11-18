@@ -4,9 +4,9 @@ import {
   getAgentRun, getReasoningPlan, getReasoningTrace, getReasoningEvents, getReasoningAnswer,
   listReasoningArtifacts, getReasoningArtifactContent, cancelReasoningRun, correctReasoningRun,
   createReasoningReport, sendReasoningFeedback,
-} from "./api.js?v=20261028a";
+} from "./api.js?v=20261118d";
 import { normalizeCoverage } from "./reasoning.js?v=20261028a";
-import { answerCard } from "./cards.js?v=20261028a";
+import { answerCard } from "./cards.js?v=20261118d";
 import { esc, icon } from "./ui.js";
 
 registerDict({

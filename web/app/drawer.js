@@ -6,9 +6,9 @@
    - 与对话主控台共用同一套 Agent 入口/会话/消息/产出卡；不绕过意图与档位
    ========================================================================== */
 import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
-import { Store, listConversations, createConversation, getConversation, agentChat } from "./api.js?v=20261028a";
+import { Store, listConversations, createConversation, getConversation, agentChat } from "./api.js?v=20261118d";
 import { icon, esc } from "./ui.js";
-import { cardHtml, pickI18n } from "./cards.js?v=20261028a";
+import { cardHtml, pickI18n } from "./cards.js?v=20261118d";
 
 registerDict({
   zh: {

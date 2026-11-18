@@ -3,8 +3,8 @@
    - 数据来自 /api/evidence 与 /api/claims（服务端已按 task+tenant+user 收窄）
    - 只呈现 Observation/Claim 原文与引用；不在前端重算判定
    ========================================================================== */
-import { LANG, registerDict } from "./i18n.js";
-import { listEvidence, listClaims } from "./api.js";
+import { LANG, registerDict } from "./i18n.js?v=20261028a";
+import { listEvidence, listClaims } from "./api.js?v=20261118d";
 import { esc, icon } from "./ui.js";
 
 registerDict({

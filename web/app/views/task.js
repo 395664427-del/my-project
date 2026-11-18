@@ -4,7 +4,7 @@
    设计基准：design.md §8.1「视频分析工作台」与 §8.2「AR 证据卡与措辞红线」
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
-import { getTask, listTasks, mediaUrl, Store, statusLabel, lifecycleLabel, taskCalls } from "../api.js?v=20261028a";
+import { getTask, listTasks, mediaUrl, Store, statusLabel, lifecycleLabel, taskCalls } from "../api.js?v=20261118d";
 import { fmtClock, fmtClockMs, fmtDuration, fmtInt, fmtNum, fmtRelative, videoName } from "../format.js";
 import { esc, icon, pill, dotPill, card, notice, empty, kv, pageHead, stageBar, sparkline, localizeText } from "../ui.js";
 import { createPlayer } from "../player.js";

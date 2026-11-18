@@ -12,7 +12,7 @@
    ========================================================================== */
 import { t, LANG, toggleLang, registerDict } from "../i18n.js?v=20261028a";
 import { icon, esc, notice } from "../ui.js";
-import { Store, boot, login as apiLogin, register as apiRegister, guestLogin, ApiError } from "../api.js?v=20261028a";
+import { Store, boot, login as apiLogin, register as apiRegister, guestLogin, ApiError } from "../api.js?v=20261118d";
 
 /* ---------- 文案（zh / en 成对；中文为主识别，英文为地道文案而非直译） ---------- */
 registerDict({

@@ -8,7 +8,7 @@
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
 import { coverageCardHtml } from "../reasoning.js?v=20261028a";
-import { getTask, getTaskAgentRun, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261028a";
+import { getTask, getTaskAgentRun, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261118d";
 import { icon, esc, notice, sparkline, mdToHtml, localizeText, localizeDesc } from "../ui.js?v=20261028a";
 import { mountAgentEvidence } from "../evidence.js?v=20261028a";
 

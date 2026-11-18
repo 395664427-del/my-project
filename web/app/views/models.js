@@ -15,7 +15,7 @@ import {
   testModel, listAvailableModels, listKeys, createKey, revokeKey,
   listModelProfiles, createModelProfile, updateModelProfile, deleteModelProfile,
   testModelProfile, activateModelProfile,
-} from "../api.js?v=20261028a";
+} from "../api.js?v=20261118d";
 
 registerDict({
   zh: {

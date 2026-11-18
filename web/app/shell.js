@@ -11,7 +11,7 @@
    dev/demo 模式没有后端，不显示账号、也不假装登录，只在徽章里说清数据来源。
    ========================================================================== */
 import { t, LANG, setLang, toggleLang, audit, auditDom, registerDict } from "./i18n.js?v=20261028a";
-import { Store, boot, logout, listConversations, deleteConversation, updatePrefs } from "./api.js?v=20261028a";
+import { Store, boot, logout, listConversations, deleteConversation, updatePrefs } from "./api.js?v=20261118d";
 import { icon, esc, notice } from "./ui.js";
 
 const LOGO = "./assets/logo.png";

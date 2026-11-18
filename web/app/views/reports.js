@@ -5,7 +5,7 @@
    - 与「分析任务」分工：任务页看全过程，报告库只看可交付的报告
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
-import { listTasks, listPacks, evidenceExportUrl } from "../api.js?v=20261028a";
+import { listTasks, listPacks, evidenceExportUrl } from "../api.js?v=20261118d";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({

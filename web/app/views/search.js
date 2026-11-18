@@ -9,7 +9,7 @@ import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import {
   Store, listTasks, listVideos, uploadVideo, searchRecords, searchCapabilities,
   indexVideo, videoIndexStatus,
-} from "../api.js?v=20261028a";
+} from "../api.js?v=20261118d";
 import { fmtClock, fmtRelative } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead } from "../ui.js";
 

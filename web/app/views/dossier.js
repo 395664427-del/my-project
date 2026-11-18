@@ -4,7 +4,7 @@
    - 只给外观相似线索，不做身份确认/责任认定
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
-import { Store, listVideos, investigate } from "../api.js?v=20261028a";
+import { Store, listVideos, investigate } from "../api.js?v=20261118d";
 import { esc, icon, pill, card, notice, pageHead } from "../ui.js";
 
 registerDict({

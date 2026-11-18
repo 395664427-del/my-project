@@ -7,7 +7,7 @@
    - 通知偏好：本版本未接入（原型留了入口，这里不画假开关）
    ========================================================================== */
 import { t, LANG, setLang, registerDict } from "../i18n.js?v=20261028a";
-import { Store, logout, updatePrefs } from "../api.js?v=20261028a";
+import { Store, logout, updatePrefs } from "../api.js?v=20261118d";
 import { esc } from "../ui.js";
 import { motionPref, setMotionPref } from "../shell.js?v=20261028a";
 

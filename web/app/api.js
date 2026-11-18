@@ -24,7 +24,8 @@ export class ApiError extends Error {
   }
 }
 
-export const Store = {
+const _STORE_KEY = "__PANOPTES_API_STORE__";
+export const Store = (globalThis[_STORE_KEY] ||= {
   mode: "unknown",          // api | dev | demo
   origin: "",               // 数据面地址
   session: null,            // {user, tenant, role, lang, capabilities}（api 模式）
@@ -36,7 +37,7 @@ export const Store = {
   errors: [],
   updatedAt: null,
   lastError: null,
-};
+});
 
 // 语言头与界面语言严格对齐：服务端按 Accept-Language 协商错误消息等文案，
 // 若交给浏览器默认，切到 EN 后仍会收到中文报错（FR-032/034）。

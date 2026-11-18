@@ -16,7 +16,7 @@ import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
 import {
   ApiError, Store, canWrite, cancelTask, deleteVideo, getModelConfig, lifecycleLabel,
   listPacks, listTasks, listVideos, listModelProfiles, submitTask, uploadVideo,
-} from "../api.js?v=20261028a";
+} from "../api.js?v=20261118d";
 import { fmtDuration, fmtInt, fmtRelative } from "../format.js";
 import { bar, card, empty, esc, icon, kv, notice, pageHead, pill } from "../ui.js";
 

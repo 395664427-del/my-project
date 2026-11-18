@@ -3,7 +3,7 @@
    - 左：当前用户的勘查；右：答案（结论/证据/缺口）、覆盖、预算、能力清单
    - 纪律：一切数字来自 /api/investigations*，前端不重算覆盖与成本
    ========================================================================== */
-import { Store, req } from "../api.js";
+import { Store, req } from "../api.js?v=20261118d";
 import { esc } from "../ui.js";
 import { createSessionWorkbench } from "../session.js?v=20261118a";
 

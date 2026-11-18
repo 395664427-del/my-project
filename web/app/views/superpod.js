@@ -13,7 +13,7 @@ import {
   Store, listSuperpodRuns, getSuperpodRun, getSuperpodTasks, getSuperpodCoverage,
   getSuperpodBaseline, getSuperpodCapabilities, cancelSuperpodRun,
   createSuperpodRun, uploadImage, listVideos,
-} from "../api.js?v=20261028a";
+} from "../api.js?v=20261118d";
 import { icon, esc, notice, card, stat, pill } from "../ui.js";
 
 registerDict({

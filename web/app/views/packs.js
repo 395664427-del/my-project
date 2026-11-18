@@ -5,7 +5,7 @@
    - 纪律：启停只影响**新提交**的任务；参数不提供任意键写入；非管理员只读
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
-import { Store, getPacksPayload, updatePack, canWrite } from "../api.js?v=20261028a";
+import { Store, getPacksPayload, updatePack, canWrite } from "../api.js?v=20261118d";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({
