@@ -455,13 +455,14 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
         return Evidence(tool="dense_frames", unavailable="视频无法解码")
     t0 = max(0.0, float(doubt.t_start))
     span = max(0.4, float(doubt.t_end) - t0)
-    min_fps = 4.0 if span <= 6.5 else (2.0 if span <= 16.0 else 1.0)
+    min_fps = 5.0 if span <= 4.5 else (4.0 if span <= 6.5 else (2.5 if span <= 16.0 else 1.0))
     fps = float(fps) if float(fps or 0) > 0 else min(12.0, max(min_fps, max_frames / span))
-    frame_width = 960 if span <= 16.0 else 800
+    target_w = 1280 if span <= 16.0 else 960
+    frame_width = min(max(320, w), target_w) & ~1
     try:
         extracted = frames_mod.extract(path, t0, span, fps=fps, width=frame_width,
                                        dedup=False, max_frames=max_frames,
-                                       stamp_offset_s=t0)
+                                       quality=85, stamp_offset_s=t0)
     except Exception as exc:  # noqa: BLE001 - 工具失败必须显式降级
         return Evidence(tool="dense_frames", unavailable=f"{type(exc).__name__}")
     stamps = [round(t0 + float(t), 3) for t in (extracted.timestamps or [])]
@@ -666,13 +667,26 @@ def describe(evidence: Evidence, lang: str = "zh") -> str:
         return (f"These are {evidence.tool} evidence frames of one region ({span}, "
                 f"{len(evidence.frames_b64)} frames). The timestamps stamped on each image are absolute "
                 "seconds from the start of the video (e.g. t=12.4s); quote them as given, never renumber "
-                "from 0. Examine all visual, temporal, text/scoreboard, and numeric cues across frames; "
-                "describe only what is visible inside, distinguish direct pixel evidence from brief "
-                "inter-frame/cross-cut inference, and say 'cannot tell' when unclear.")
+                "from 0. Examine OSD clock/speed (HH:MM:SS, km/h), signs/plates, and frame-to-frame changes: "
+                "(1) Explicitly flag any backward clock jump, flashforward, or split-screen replay switch "
+                "(naming sub-panels Front/Left/Right/Rear) so earlier/later clips are never mixed; "
+                "(2) Judge vehicle motion ONLY against fixed road landmarks (crosswalk stripes, stop line, "
+                "curbs, poles, signs, buildings) plus camera speed—if vehicles move early in the window "
+                "and then stop or stay over the same road marking later, split those sub-ranges explicitly "
+                "(e.g. moving A–Bs, stationary/stopped B–Cs) rather than calling the whole window 'moving'; if two "
+                "vehicles overlap in an intersection/crosswalk and stay stopped for >1s, highlight potential "
+                "contact/post-crash standstill; "
+                "(3) Group identical consecutive frames into ranges instead of listing repetitive per-frame bullets "
+                "(stay concise, <=900 words). Say 'cannot tell' when unclear, describe only visible content, "
+                "and never infer outside the region.")
     return (f"这是一组 `{evidence.tool}` 取证帧（{span}，{len(evidence.frames_b64)} 帧），"
             "每张图左上角已标注视频绝对时间（如 t=12.4s），引用时必须沿用这些秒数，不要从 0 重新编号。"
-            "请结合画面动作、时序变化与记分牌/字幕/时钟等文本数字线索逐一说明：直接拍到的动作写明具体秒数与人物特征，"
-            "因切镜/帧间快速完成而可衔接的过程如实注明依据，看不清的地方写“看不清”，只描述区域内可见内容，禁止推断区域外、禁止编造窗口外内容。")
+            "请简明分段作答（合并连续相同状态的秒数，严禁逐帧刷屏重复同句话；总字数控制在 900 字以内）："
+            "① 先核对叠加时钟（HH:MM:SS）、车速（km/h）与路牌/车牌，若出现时钟回跳、片头闪前插叙或四路分屏（左/后/右/前），"
+            "必须明示切镜边界与各分屏所见，勿把不同车混成同一辆；"
+            "② 判断车辆是否在移动或停驻，**必须对照地面固定参照物（斑马线、停止线、护栏、路牌、建筑）与本车 km/h 读数**——"
+            "若同一窗口前半段在行驶、后半段突然减速或停在斑马线/路口不动，**必须分段写清移动时段与静止时段**，绝不能因前半段在动就把后半段也说成“并排行驶/直行”，更不能把本车停稳后镜头里静止的碰撞现场当成行驶中；"
+            "③ 若两车在路口/斑马线高度重叠、角度突变并随后原地驻停，必须重点指出疑似接触/事故停驻及双方进入路口前的来向；看不清写“看不清”，只描述区域内可见内容，禁止推断区域外。")
 
 
 def meta_line(evidence: Evidence, lang: str = "zh") -> str:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -320,7 +321,8 @@ class InvestigationSession:
         lease_store: ExecutionLeaseStore | None = None,
         config_hash: str = "investigation-session@1",
         clock: Callable[[], str] | None = None,
-        max_reentries: int = 2,
+        max_reentries: int = 1,
+        reentry_wall_budget_s: float = 185.0,
         cancellation_provider: Callable[[str], bool] | None = None,
     ) -> None:
         if isinstance(db, InvestigationSessionStore):
@@ -346,6 +348,7 @@ class InvestigationSession:
         if isinstance(max_reentries, bool) or not isinstance(max_reentries, int) or max_reentries < 0:
             raise ValueError("max_reentries must be a non-negative integer")
         self.max_reentries = max_reentries
+        self.reentry_wall_budget_s = max(0.0, float(reentry_wall_budget_s))
         self._cancellation_provider = cancellation_provider
         self._active: dict[str, _ActiveTurn] = {}
 
@@ -370,6 +373,7 @@ class InvestigationSession:
             config_hash=self.config_hash,
             clock=self.clock,
             max_reentries=self.max_reentries,
+            reentry_wall_budget_s=self.reentry_wall_budget_s,
             cancellation_provider=provider,
         )
 
@@ -1066,6 +1070,50 @@ class InvestigationSession:
                 config_hash=config_hash,
             )
 
+    @staticmethod
+    def _withdraw_cancelled_hypotheses(
+        hypothesis_set: HypothesisSet | None,
+        graph: QuestionGraph | None,
+        at: datetime,
+    ) -> HypothesisSet | None:
+        if hypothesis_set is None or graph is None:
+            return None
+        cancelled_qids = {
+            item.question_id for item in graph.questions if item.status == "cancelled"
+        }
+        if not cancelled_qids:
+            return None
+        changed = False
+        updated: list[Any] = []
+        for hyp in hypothesis_set.hypotheses:
+            if (
+                hyp.question_id in cancelled_qids
+                and hyp.status in {"proposed", "active", "undetermined"}
+            ):
+                updated.append(hyp.model_copy(update={
+                    "status": "withdrawn",
+                    "updated_at": at,
+                }))
+                changed = True
+            else:
+                updated.append(hyp)
+        if not changed:
+            return None
+        has_open = any(
+            h.status in {"proposed", "active", "undetermined"}
+            for h in updated
+        )
+        base_id = hypothesis_set.hypothesis_set_id.split("_cancel_r")[0]
+        return HypothesisSet.model_validate({
+            "hypothesis_set_id": f"{base_id}_cancel_r{hypothesis_set.revision + 1}",
+            "investigation_id": hypothesis_set.investigation_id,
+            "revision": hypothesis_set.revision + 1,
+            "as_of": at,
+            "status": "open" if has_open else "settled",
+            "hypotheses": tuple(updated),
+            "supersedes_set_id": hypothesis_set.hypothesis_set_id,
+        })
+
     def _turn_start_snapshot(
         self,
         current: WorkingSet,
@@ -1099,6 +1147,13 @@ class InvestigationSession:
         sanitized_graph = self._sanitize_graph_delivery_ids(effective_graph, effective_delivery)
         if graph is not None or sanitized_graph is not current.question_graph:
             changes["question_graph"] = sanitized_graph
+        withdrawn_hs = self._withdraw_cancelled_hypotheses(
+            current.hypothesis_set,
+            sanitized_graph,
+            _dt(str(event["occurred_at"])),
+        )
+        if withdrawn_hs is not None:
+            changes["hypothesis_set"] = withdrawn_hs
         # A new turn gets a fresh active projection while preserving every prior
         # cost entry.  Cumulative caps only grow via explicit approved expansion.
         ledger = self._restore_ledger(current.budget_ledger)
@@ -1410,6 +1465,7 @@ class InvestigationSession:
         decision: StopDecision | None = None
         pending_reopen_feedback: tuple[dict[str, Any], ...] = ()
         prior_evidence_graph: EvidenceGraph | None = None
+        drive_started_mono = time.monotonic()
         for reentry in range(self.max_reentries + 1):
             latest = self.store.current_working_set(investigation_id) or current
             if latest.trace_cursor.run_id != run_id:
@@ -1473,7 +1529,8 @@ class InvestigationSession:
             ]
             reopened.extend(new_reopened)
             must_reopen = reopened_graph.revision != current.question_graph.revision
-            if decision.continue_investigation and reentry < self.max_reentries:
+            reentry_budget_ok = (time.monotonic() - drive_started_mono) < self.reentry_wall_budget_s
+            if decision.continue_investigation and reentry < self.max_reentries and reentry_budget_ok:
                 pending_reopen_feedback = self._collect_reopen_feedback(decision, evidence_graph)
                 prior_evidence_graph = evidence_graph
                 current = self._append_reentry(
@@ -1487,8 +1544,8 @@ class InvestigationSession:
                     turn_id=turn_id,
                 )
                 continue
-            if reentry >= self.max_reentries and decision.continue_investigation:
-                kwargs["iteration_limit_reached"] = True
+            if decision.continue_investigation and (reentry >= self.max_reentries or not reentry_budget_ok):
+                kwargs["time_limit_reached" if not reentry_budget_ok else "iteration_limit_reached"] = True
                 decision = self._stop(current, evidence_graph, stop_reason=stop_reason, **kwargs)
             if must_reopen:
                 current = self._append_reentry(
@@ -1996,6 +2053,13 @@ class InvestigationSession:
             sanitized_graph = self._sanitize_graph_delivery_ids(eff_graph, eff_delivery)
             if "question_graph" in changes or sanitized_graph is not current.question_graph:
                 changes["question_graph"] = sanitized_graph
+            withdrawn_hs = self._withdraw_cancelled_hypotheses(
+                current.hypothesis_set,
+                sanitized_graph,
+                _dt(str(event["occurred_at"])),
+            )
+            if withdrawn_hs is not None:
+                changes["hypothesis_set"] = withdrawn_hs
         if not changes:
             return self._append_snapshot(current, self._next_snapshot(current, event))
         return self._append_snapshot(current, self._next_snapshot(current, event, **changes))

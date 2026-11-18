@@ -326,6 +326,7 @@ def _service(
     tools: tuple[ToolDescriptor, ...] = (),
     graph: Any = ...,
     leases: Any = None,
+    reentry_wall_budget_s: float = 185.0,
 ) -> InvestigationSession:
     return InvestigationSession(
         db,
@@ -336,6 +337,7 @@ def _service(
         lease_store=leases or InMemoryExecutionLeaseStore(),
         config_hash=CONFIG_HASH,
         max_reentries=2,
+        reentry_wall_budget_s=reentry_wall_budget_s,
     )
 
 
@@ -844,3 +846,30 @@ def test_resume_rebuilds_after_seq_without_replaying_side_effects_and_is_idempot
     assert duplicate.recovery_status == "replayed_incomplete"
     assert len(handler_calls) == 1
     assert len(runner_calls) == 1
+
+
+def test_reentry_wall_budget_stops_gracefully_with_time_limit_reached(tmp_path: Path) -> None:
+    db = Database(tmp_path / "wall-budget.db")
+    calls = []
+
+    def runner(context: Any) -> SessionTurnResult:
+        calls.append(context.reentry)
+        return SessionTurnResult(
+            evidence_graph=stop_fixtures._evidence_graph(
+                verifications=stop_fixtures._verification(unsupported_layer="content"),
+            ),
+        )
+
+    service = _service(db, runner, reentry_wall_budget_s=0.0)
+    service.create(**_create_kwargs(hypothesis_set=_hypotheses("reopen")))
+    result = service.turn(
+        INV,
+        task_contract=_contract(revision=2),
+        expected_working_set_revision=1,
+        idempotency_key="turn-wall-budget-stop-0001",
+    )
+    assert calls == [0]
+    assert result.stop_status == "partial"
+    assert result.stop_decision is not None
+    assert "time_limit_reached" in result.stop_decision.reason_codes
+    assert Q_ROOT in result.reopened_question_ids

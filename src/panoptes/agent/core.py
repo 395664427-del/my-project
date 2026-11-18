@@ -2691,6 +2691,8 @@ def _claim_is_verified(claim: Any, ver_by_id: Mapping[str, Mapping[str, Any]]) -
 def _claim_has_performed_rejection(
     claim: Any,
     ver_by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    layers_to_check: tuple[str, ...] = ("formal", "content", "reasoning", "independent"),
 ) -> bool:
     if str(getattr(claim, "status", "")) in {"falsified", "retracted"}:
         return True
@@ -2700,7 +2702,7 @@ def _claim_has_performed_rejection(
         if not isinstance(rec, Mapping):
             continue
         layers = rec.get("layers") if isinstance(rec.get("layers"), Mapping) else rec
-        for layer_name in ("formal", "content", "reasoning", "independent"):
+        for layer_name in layers_to_check:
             layer = layers.get(layer_name) if isinstance(layers, Mapping) else None
             if not isinstance(layer, Mapping):
                 continue
@@ -2710,6 +2712,37 @@ def _claim_has_performed_rejection(
             ):
                 return True
     return False
+
+
+def _clean_blocked_markdown(text: str) -> str:
+    """Drop unbalanced bold markers so truncated proposition splits render cleanly."""
+    cleaned = text.strip()
+    if cleaned.count("**") % 2 == 1:
+        cleaned = cleaned.replace("**", "")
+    return cleaned
+
+
+def _format_blocked_items(
+    items: list[dict[str, Any]],
+    *,
+    lang: str,
+    include_reason_for: set[str],
+) -> str:
+    other = "en" if lang == "zh" else "zh"
+    lines: list[str] = []
+    for item in items:
+        stmt = _clean_blocked_markdown(
+            str(item["statement"][lang] or item["statement"][other] or "")
+        )
+        if not stmt:
+            continue
+        if item.get("claim_id") in include_reason_for and isinstance(item.get("reason"), Mapping):
+            reason_txt = str(item["reason"].get(lang) or item["reason"].get(other) or "").strip()
+            if reason_txt:
+                suffix = f"（原因：{reason_txt}）" if lang == "zh" else f" (reason: {reason_txt})"
+                stmt = f"{stmt}{suffix}"
+        lines.append(f"- {stmt}")
+    return "\n".join(dict.fromkeys(lines))
 
 
 def reconcile_verified_answer_body(
@@ -2734,6 +2767,7 @@ def reconcile_verified_answer_body(
 
     verified_claims: list[dict[str, Any]] = []
     unverified_claims: list[dict[str, Any]] = []
+    substantive_rejected_ids: set[str] = set()
     has_performed_rejection = False
     for claim in heads:
         stmt_obj = getattr(claim, "statement", None)
@@ -2753,11 +2787,28 @@ def reconcile_verified_answer_body(
         else:
             if _claim_has_performed_rejection(claim, ver_by_id):
                 has_performed_rejection = True
+            if _claim_has_performed_rejection(
+                claim,
+                ver_by_id,
+                layers_to_check=("formal", "content", "reasoning"),
+            ):
+                substantive_rejected_ids.add(entry["claim_id"])
             corr = getattr(claim, "correction", None)
-            if corr is not None and getattr(corr, "reason", None) is not None:
+            corr_reason = (
+                corr.get("reason")
+                if isinstance(corr, Mapping)
+                else getattr(corr, "reason", None)
+            )
+            if corr_reason is not None:
                 entry["reason"] = {
-                    "zh": str(getattr(corr.reason, "zh", "") or ""),
-                    "en": str(getattr(corr.reason, "en", "") or ""),
+                    "zh": str(
+                        (corr_reason.get("zh") if isinstance(corr_reason, Mapping) else getattr(corr_reason, "zh", ""))
+                        or ""
+                    ),
+                    "en": str(
+                        (corr_reason.get("en") if isinstance(corr_reason, Mapping) else getattr(corr_reason, "en", ""))
+                        or ""
+                    ),
                 }
             unverified_claims.append(entry)
 
@@ -2771,6 +2822,13 @@ def reconcile_verified_answer_body(
     orig_zh = str(orig_text_map.get("zh") or "").strip()
     orig_en = str(orig_text_map.get("en") or orig_zh).strip()
     is_rich_md = ("\n|" in orig_zh) or ("##" in orig_zh)
+    if is_rich_md and not verified_claims and not substantive_rejected_ids:
+        lims = list(answer.get("limitations") or [])
+        note = "当前未启用独立双模型交叉复核，结论尚无独立模型背书。"
+        if note not in lims:
+            lims.append(note)
+        answer["limitations"] = lims
+        return answer
     if verified_claims:
         if is_rich_md:
             filtered_zh = orig_zh
@@ -2787,6 +2845,8 @@ def reconcile_verified_answer_body(
         else:
             zh_verified = "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
             en_verified = "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+        blocked_items = unverified_claims
+        reason_ids: set[str] = set()
     else:
         zh_verified = (
             orig_zh
@@ -2798,15 +2858,18 @@ def reconcile_verified_answer_body(
             if is_rich_md
             else "No proposition passed independent verification in this turn; items below are excluded from verified conclusions."
         )
+        # When keeping the full rich markdown body verbatim (e.g. single-model unreviewed peers),
+        # list only claims rejected by formal/content/reasoning review instead of duplicating
+        # every unreviewed sentence and flattened tail block right below the body.
+        blocked_items = (
+            [item for item in unverified_claims if item["claim_id"] in substantive_rejected_ids]
+            if is_rich_md and substantive_rejected_ids
+            else unverified_claims
+        )
+        reason_ids = substantive_rejected_ids if is_rich_md else set()
 
-    zh_blocked = "\n".join(
-        f"- {item['statement']['zh'] or item['statement']['en']}"
-        for item in unverified_claims
-    )
-    en_blocked = "\n".join(
-        f"- {item['statement']['en'] or item['statement']['zh']}"
-        for item in unverified_claims
-    )
+    zh_blocked = _format_blocked_items(blocked_items, lang="zh", include_reason_for=reason_ids)
+    en_blocked = _format_blocked_items(blocked_items, lang="en", include_reason_for=reason_ids)
     zh_text = f"{zh_verified}\n\n【未通过独立复核／待补证项（不作已验证结论）】\n{zh_blocked}".strip()
     en_text = f"{en_verified}\n\n[Unverified / Reopened Items — excluded from verified conclusions]\n{en_blocked}".strip()
     answer["text"] = {"zh": zh_text, "en": en_text}

@@ -394,14 +394,14 @@ class PlatformSettings:
     #: T-20261110-02：取证预算 = 视频时长比例 × 用户档位，并有下限保证
     #: 「1 次全片 motion_map + 若干次 scan/zoom」。
     agent_evidence_calls_per_minute: float = field(default_factory=lambda: max(0.1, _env_float(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 6.0)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 12.0)))
     agent_evidence_calls_floor: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 4)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 6)))
     agent_evidence_calls_cap: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_EVIDENCE_CALLS_CAP", 24)))
-    #: 单次取证的默认帧数（`eyes.py` 既往硬编码 12）。工具可逐次覆盖。
+    #: 单次取证的默认帧数（工具可逐次覆盖）。
     agent_evidence_frames: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_EVIDENCE_FRAMES", 12)))
+        "PANOPTES_AGENT_EVIDENCE_FRAMES", 20)))
     #: 单次取证允许模型申请的最大帧数。这是**载荷与成本**的物理上限（网关 >7MB 会写超时），
     #: 不是"不许看更多"的产品判断——要看更多就多发几次。
     agent_evidence_frames_max: int = field(default_factory=lambda: max(1, _env_int(

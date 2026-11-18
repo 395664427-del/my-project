@@ -206,8 +206,17 @@ def detect_window(
     summary = summarize_detections(
         tracked.get("detections") or [], tracked.get("tracks") or [], target=target,
     )
-    note_zh = "检测次数、真实 tracklet 与候选实体分开；未去重前不提供唯一实体数"
-    note_en = "detections, real tracklets and entity candidates are separate; unique entities require dedupe"
+    note_zh = (
+        "仅作当前窗稀疏轴对齐检测与轨迹候选（window_boxes 为本窗框，boxes 含跨窗累积历史）；"
+        "翻车/侧翻/浓烟遮挡或远距行人常出现漏检、多车粘连成单一框或长宽比变化不显著，"
+        "检测漏框或未翻转绝不否定高密度视觉帧中清晰可见的碰撞或侧翻。"
+    )
+    note_en = (
+        "Sparse axis-aligned detections and candidate tracklets only (window_boxes = this window; "
+        "boxes = cumulative session track); overturned, colliding, smoke-obscured cars or small "
+        "pedestrians frequently drop/merge boxes without aspect-ratio flips and never disconfirm "
+        "clear collisions or rollovers observed in dense_frames."
+    )
     if summary["capability_gap"]:
         note_zh = "目标超出闭集类别；未解析开放指称，候选类别仍保留供后续 Provider 使用"
         note_en = "the target exceeds closed classes; open reference is unresolved and candidate labels are preserved"

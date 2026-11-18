@@ -670,6 +670,7 @@ def build_session_turn_runner(
             resolved=prepared.resolved,
             review_payloads=prepared.scope.review_payloads,
             progress_cb=progress_cb,
+            video_duration_s=float((prepared.scope.context or {}).get("video_duration_s") or 0.0),
         )
         # 状态工具读的是**活的**会话状态：适配器每次合并后都会换新快照，
         # 所以这里交出的是适配器本身，而不是本轮开始时的那一份。
@@ -4618,7 +4619,7 @@ class PanoptesAgentRuntime:
             # 所以这一步必须排在 _make_tools 之后。
             video_seconds = float((scope.context or {}).get("video_duration_s") or 0.0)
             cap = float(getattr(settings, "agent_max_turn_timeout_s", 600.0) or 600.0)
-            scaled = 120.0 + 2.0 * video_seconds
+            scaled = max(280.0, 180.0 + 2.5 * video_seconds)
             run_timeout = max(base_timeout, min(cap, scaled))
         scope.deadline_monotonic = time.monotonic() + run_timeout
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
@@ -4642,13 +4643,60 @@ class PanoptesAgentRuntime:
                 "question asks about object positions, counts, key moments, screenshots, BBOX "
                 "overlays, or AR HUD boxes, call `detect_window` once on the localized time "
                 "window(s) so real bounding boxes and tracklets are grounded (skip re-calling it "
-                "for identical already-checked windows)."
+                "for identical already-checked windows). IMPORTANT: `detect_window` runs closed-set "
+                "COCO axis-aligned detection on sparse (~6) frames—overturned, crashing, or "
+                "smoke-obscured vehicles frequently drop boxes, merge tracks, or show mild aspect "
+                "ratios, so detector gaps or box merges NEVER disconfirm clear collisions/rollovers "
+                "observed in `dense_frames`. When visual frames and sparse boxes disagree, verify "
+                "the impact peak and aftermath directly in `dense_frames`/`zoom` (and check "
+                "`tracks[].window_boxes` for boxes from that specific window)."
                 if scope.lang == "en" else
                 "\n\n[本地小模型检测与截图证据补充]\n"
                 "当前已启用零 token 本地小模型检测器（`detect_window`）。当问题涉及具体目标位置、"
                 "数量、关键时刻、截图、BBOX 画框或 AR HUD 标注时，请对关键时间窗调用一次 "
-                "`detect_window` 获取真实像素框与轨迹（同一未变窗口不要重复调用）。"
+                "`detect_window` 获取真实像素框与轨迹（同一未变窗口不要重复调用）。若需调用 "
+                "`measure_gap_window` 测两车/两人像素间距，**必须先在同一个窄窗口（建议 ≤4s）调用 "
+                "`detect_window`，并把该次返回值里真实存在的两条 `track_id` 传给 `track_pair`**（不得猜 ID）。"
+                "重要边界：`detect_window` 仅在少数稀疏帧（约 6 帧）上运行 COCO 闭集轴对齐检测；车辆侧翻、"
+                "碰撞瞬间、浓烟遮挡或远距行人常出现漏框、双车粘连成单一框或长宽比变化温和，"
+                "**绝不能因为检测框缺失/粘连/未翻转而否定 `dense_frames` 视觉画面中清晰看到的碰撞或翻车**"
+                "——发生分歧时应继续用高密度视觉帧与放大检查事故发生瞬间及后续车道状态（读取当前窗框请看 "
+                "`tracks[].window_boxes`，`tracks[].boxes` 含跨窗历史）。"
             )
+        if eyes_available:
+            _clip_s = float((scope.context or {}).get("video_duration_s") or 0.0)
+            if 0.0 < _clip_s <= 45.0:
+                system_prompt += (
+                    f"\n\n[Short-Clip Coverage Note ({_clip_s:.1f}s)]\n"
+                    f"This clip is short ({_clip_s:.1f}s), and `dense_frames` is capped at <=8s per call. "
+                    f"First cover 0.0–{_clip_s:.1f}s sequentially in <=8s windows (e.g. 0–8, 8–16, 16–24, 24–{_clip_s:.1f}s) "
+                    "using `max_frames=16..20` per 8s chunk (>=2 fps) so neither head nor tail (`24–end`) is left uninspected. "
+                    "Do NOT spend limited visual budget on irrelevant tools like `get_task_events` (when no task exists) "
+                    "or distant background traffic-light zooms before finishing full-clip coverage. Once full coverage "
+                    "shows vehicles converging or stopping over a crosswalk, spend 1–2 follow-up calls on the EXACT "
+                    "impact/standstill contact center window (`2.5–3.5s` centered cleanly across the contact second, "
+                    "`max_frames=10..12`, high-detail) with `dense_frames` or vehicle `zoom` plus optionally one zero-token "
+                    "`detect_window` pass on that same narrow window. **CRITICAL**: if the video has both a "
+                    "full-screen single-camera view (early half) and a multi-panel split-screen replay (late half), "
+                    "ALWAYS prioritize the higher-resolution full-screen view for narrow contact/gap inspection, and "
+                    "align segments by OSD clock `HH:MM:SS` (never use a pre-impact replay moment to overturn an impact/"
+                    "standstill clearly seen in the full-screen view)."
+                    if scope.lang == "en" else
+                    f"\n\n[短视频完整取证说明（全长 {_clip_s:.1f}s）]\n"
+                    f"当前视频较短（共 {_clip_s:.1f}s），`dense_frames` 单次上限为 ≤8s。请**先按 ≤8s 分段连续看完全片**"
+                    f"（如 `0–8s`、`8–16s`、`16–24s`、`24–{_clip_s:.1f}s`），确保片尾（如 24s 至片尾）不被漏看；"
+                    "每个 8s 常规分段传 `max_frames=16..20`（保持 ≥2 fps 兼顾速度与覆盖）。"
+                    "**在未完成全片分段细看前，不要把有限的取证/推理轮次浪费在无关的 `get_task_events`（对话视频无任务）或远处红绿灯放大上。**"
+                    "全片分段看清后，若见两车在路口/斑马线交汇、叠压或停驻，再集中 1–2 次窄窗超密高精复核："
+                    "**将窗口居中跨过接触峰值秒数**（例如若在 ~10.5–12.5s 发生碰撞，请看 `10.0–13.0s`，不要只看边缘而把接触时刻切在窗外），"
+                    "传 **`max_frames=10..12`（自动高清 detail=high）** 做 `dense_frames` 或车辆接触区 `zoom`，"
+                    "必要时对同一窄窗跑一次零 token `detect_window` 辅助核对框轨迹。"
+                    "**重要切镜规则**：若视频前半段为单路全屏前视、后半段切换为四分屏小窗回放（左/后/右/前），"
+                    "窄窗高精复核与缩放**必须优先锁定清晰度更高的单路全屏主画面碰撞窗**（按叠加时钟 `HH:MM:SS` 对齐，"
+                    "切勿只拿低清四分屏小窗推翻全屏画面的碰撞与原地驻停），且四分屏回放通常从碰撞前几秒重播，"
+                    "不得把回放早段（如 22–24s 尚未碰撞瞬间）误当成未发生碰撞；"
+                    "对照斑马线/护栏/本车 `km/h` 确认碰撞瞬间、来车方向（区分右侧横穿支路与同向直行车道）与是否原地停驻。"
+                )
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))

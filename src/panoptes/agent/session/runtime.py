@@ -798,6 +798,82 @@ def _budget_allows_model_calls(ledger_or_snapshot: Any, *, count: int = 1) -> bo
     return True
 
 
+def _numeric_remaining_model_calls(ledger_or_snapshot: Any) -> int | None:
+    snap = ledger_or_snapshot
+    if snap is not None and callable(getattr(snap, "snapshot", None)):
+        try:
+            snap = snap.snapshot()
+        except Exception:  # noqa: BLE001
+            snap = None
+    if not isinstance(snap, Mapping):
+        return None
+    mc = (snap.get("limits") or {}).get("model_calls") if isinstance(snap.get("limits"), Mapping) else None
+    if not isinstance(mc, Mapping) or mc.get("remaining") is None:
+        return None
+    try:
+        return int(mc["remaining"])
+    except (TypeError, ValueError):
+        return None
+
+
+def _short_clip_uninspected_gaps(working_set: Any, duration_s: float) -> list[tuple[float, float]]:
+    cube = getattr(working_set, "coverage_cube", None)
+    if not isinstance(cube, Mapping):
+        return []
+    total = float(duration_s or 0.0) or float(cube.get("duration_s") or 0.0)
+    if not (5.0 <= total <= 45.0):
+        return []
+    records = cube.get("records") if isinstance(cube.get("records"), (list, tuple)) else ()
+    superseded = {
+        str(old_id)
+        for rec in records
+        if isinstance(rec, Mapping) and str(rec.get("record_status") or "") in {"committed", "withdrawn"}
+        for old_id in (rec.get("supersedes") or ())
+        if str(old_id)
+    }
+    spans: list[tuple[float, float]] = []
+    for rec in records:
+        if not isinstance(rec, Mapping):
+            continue
+        if str(rec.get("record_status") or "") != "committed":
+            continue
+        cid = str(rec.get("coverage_id") or "")
+        if cid and cid in superseded:
+            continue
+        if str(rec.get("semantic_status") or "") != "succeeded":
+            continue
+        part = str(rec.get("partition") or "")
+        win = rec.get("window") if isinstance(rec.get("window"), Mapping) else {}
+        t0 = max(0.0, float(win.get("t_start") or 0.0))
+        t1 = min(total, float(win.get("t_end") or 0.0))
+        if t1 <= t0:
+            continue
+        ts = rec.get("timestamps") or ()
+        density = len(ts) / max(0.25, t1 - t0)
+        if part == "inspected" or (part == "sampled" and density >= 1.4):
+            spans.append((t0, t1))
+    if not spans:
+        return [(0.0, round(total, 1))]
+    spans.sort()
+    merged: list[list[float]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1] + 0.25:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    gaps: list[tuple[float, float]] = []
+    cursor = 0.0
+    for a, b in merged:
+        if a - cursor >= 3.5:
+            gaps.append((round(cursor, 1), round(a, 1)))
+        cursor = max(cursor, b)
+    if total - cursor >= 3.5:
+        gaps.append((round(cursor, 1), round(total, 1)))
+    if sum(b - a for a, b in gaps) < max(4.0, 0.30 * total):
+        return []
+    return gaps
+
+
 def build_dossier_view(
     working_set: Any,
     *,
@@ -1073,6 +1149,7 @@ class SessionRuntimeAdapter:
         citation_resolver: Any = None,
         review_payloads: Mapping[str, Mapping[str, Any]] | None = None,
         progress_cb: Callable[[dict[str, Any]], None] | None = None,
+        video_duration_s: float = 0.0,
     ) -> None:
         # PanoptesAgentRuntime is accepted without calling its run()/pre-planning path.
         harness = getattr(runtime, "harness", runtime)
@@ -1130,6 +1207,7 @@ class SessionRuntimeAdapter:
         self._evidence_policy: Any = None
         self._prior_evidence_graph: EvidenceGraph | None = None
         self._progress_cb = progress_cb
+        self._video_duration_s = max(0.0, float(video_duration_s or 0.0))
         self._reopen_feedback: tuple[dict[str, Any], ...] = ()
         self._obs_count_at_falsification: int | None = None
         self._obs_count_at_reopen: int = 0
@@ -2024,6 +2102,25 @@ class SessionRuntimeAdapter:
                     "evidence_ids": missing_ids[:6],
                 }],
             )
+
+        if required_open and "inspect_video_window" in evidence_tools and accepted_n > 0:
+            rem_inv = _numeric_remaining_model_calls(getattr(self.invocations, "ledger", None))
+            rem_ws = _numeric_remaining_model_calls(getattr(ws, "budget_ledger", None))
+            known_rems = [r for r in (rem_inv, rem_ws) if r is not None]
+            if known_rems and min(known_rems) >= 3:
+                gaps = _short_clip_uninspected_gaps(ws, self._video_duration_s)
+                if gaps:
+                    gap_text = "、".join(f"{a:.1f}–{b:.1f}s" for a, b in gaps[:4])
+                    gap_en = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in gaps[:4])
+                    return SimpleNamespace(
+                        status="partial",
+                        reasons=[{
+                            "code": "visual_coverage_gap_uninspected",
+                            "text_zh": f"当前仍有较大视觉未细看区间（{gap_text}），且调用预算充足；请用 inspect_video_window 补看后再作结论。",
+                            "text_en": f"Substantial visual spans remain uninspected ({gap_en}) while budget permits; inspect them with inspect_video_window before concluding.",
+                            "evidence_ids": required_open,
+                        }],
+                    )
 
         return SimpleNamespace(status="answered", reasons=[])
 

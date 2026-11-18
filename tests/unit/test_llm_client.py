@@ -195,3 +195,13 @@ def test_gateway_id_does_not_leak_the_credential():
     assert a.gateway_id == b.gateway_id, "同一网关（不同密钥）应视为同一身份"
     assert a.gateway_id != c.gateway_id
     assert "sk-secret" not in a.gateway_id and a.gateway_id.isalnum()
+
+
+def test_build_content_requests_high_detail_by_default():
+    high = LLMClient.build_content(["AAAA"], "描述")
+    assert high[0] == {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA", "detail": "high"}}
+    assert high[1] == {"type": "text", "text": "描述"}
+    batch = LLMClient.build_content(["A"] * 16, "批量描述")
+    assert batch[0] == {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,A"}}
+    plain = LLMClient.build_content(["AAAA"], "描述", detail=None)
+    assert plain[0] == {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}

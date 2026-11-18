@@ -421,3 +421,23 @@ def test_zoom_through_the_runtime_tool_accepts_a_dict_roi(video_env) -> None:
     # （没有 roi_* 原因码，且裁切区被回显）。
     assert not str(payload.get("reason_code", "")).startswith("roi_")
     assert payload.get("region") == [10, 20, 90, 100]
+
+
+def test_prepare_scales_short_clip_turn_timeout_and_prompts_sequential_coverage(
+    video_env, monkeypatch,
+) -> None:
+    scope = _scope(video_env, agent_timeout_s=40, agent_max_turn_timeout_s=600)
+    res = _resolved(configured=True, profile_id="mp_1")
+    monkeypatch.setattr(agent_runtime.modelconfig, "resolve", lambda *_a, **_k: res)
+    monkeypatch.setattr(agent_runtime.modelconfig, "validate_endpoint", lambda *_a, **_k: "")
+    monkeypatch.setattr(agent_runtime.assistant, "pick_model", lambda *_a, **_k: "vision-model")
+    rt = agent_runtime.PanoptesAgentRuntime(scope.settings)
+    prepared = rt._prepare(
+        object(), scope.settings, object(),
+        tenant_id="t", user_id="u", profile_id="", lang="zh", text="分析",
+        context={"video_id": "v1", "video_ids": ["v1"], "video_duration_s": 30.97},
+        conversation_id="c", timeout_s=None,
+    )
+    assert not any(prepared.failure)
+    assert prepared.budget.timeout_s >= 260.0
+    assert "短视频完整取证说明" in prepared.system_prompt

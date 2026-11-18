@@ -104,7 +104,10 @@ def stamp_timestamp(img, seconds: float, fps: float):
 
     draw = ImageDraw.Draw(img)
     font = _load_font(max(14, img.width // 28))
-    label = f"t={seconds:.1f}s" if seconds >= 0 else "t=?"
+    label = (
+        f"t={seconds:.2f}s" if (seconds >= 0 and fps >= 4.0)
+        else (f"t={seconds:.1f}s" if seconds >= 0 else "t=?")
+    )
     # 黑底块宽度按文字实测尺寸，避免固定宽度截断长标签
     try:
         bbox = draw.textbbox((0, 0), label, font=font)
@@ -138,7 +141,7 @@ def decode_frames(
         cmd = [
             "ffmpeg", "-y", "-v", "error",
             "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.0, duration):.3f}",
-            "-i", str(video), "-vf", vf, "-q:v", "10", out_pat,
+            "-i", str(video), "-vf", vf, "-q:v", "2", out_pat,
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:

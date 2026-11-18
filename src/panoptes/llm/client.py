@@ -76,11 +76,16 @@ class LLMClient:
 
     # -- 载荷构造 ---------------------------------------------------------
     @staticmethod
-    def build_content(b64_frames: Sequence[str], prompt: str) -> list[dict]:
-        content: list[dict] = [
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}}
-            for b in b64_frames
-        ]
+    def build_content(b64_frames: Sequence[str], prompt: str, *, detail: str | None = "auto") -> list[dict]:
+        resolved_detail = ("high" if len(b64_frames) <= 12 else None) if detail == "auto" else detail
+
+        def _img(b: str) -> dict:
+            url_obj: dict = {"url": f"data:image/jpeg;base64,{b}"}
+            if resolved_detail:
+                url_obj["detail"] = resolved_detail
+            return {"type": "image_url", "image_url": url_obj}
+
+        content: list[dict] = [_img(b) for b in b64_frames]
         content.append({"type": "text", "text": prompt})
         return content
 

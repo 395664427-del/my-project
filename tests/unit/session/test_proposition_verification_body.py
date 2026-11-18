@@ -321,6 +321,121 @@ def test_partial_proposition_rejection_keeps_question_open_and_isolates_failed_b
     assert "白色救护车" in blocked_section
 
 
+def test_rich_markdown_single_model_reconcile_isolates_only_substantive_rejection() -> None:
+    """When verified_claims is empty under single-model review, keep rich markdown body once
+    and isolate only substantive formal/content/reasoning rejections instead of duplicating
+    every unreviewed sentence or broken bold wrapper below the body.
+    """
+    _, art = _frame_b64_and_ref((30, 30, 30))
+    obs = _obs("obs_md", t_start=0.0, t_end=12.0, text="black suv and gray suv collide", frame_art=art)
+    rich_zh = (
+        "## 一、核心结论\n\n"
+        "- **结论**：视频记录到一起两车碰撞事故。\n"
+        "- **两车来向**：黑色SUV横向变道撞上直行灰色SUV。\n\n"
+        "## 二、时间线\n\n"
+        "| 时段 | 状态 |\n|---|---|\n| 0–8s | 接近 |\n\n"
+        "时间线补充：两车碰撞后停驻在斑马线区域。"
+    )
+    graph = build_turn_evidence_graph(
+        investigation_id="inv_phasec",
+        tenant_id="tenant_c",
+        user_id="user_c",
+        policy_version="043.claim-policy@1",
+        question_graph=_question_graph(),
+        envelopes=[observation_envelope(obs)],
+        answer_text=rich_zh,
+    )
+    claims = list(graph.claims)
+    assert len(claims) >= 2
+    verifs: list[dict[str, Any]] = []
+    updated_claims: list[Claim] = []
+    for idx, claim in enumerate(claims):
+        vid = f"ver_md_{idx}"
+        content_verdict = "unsupported" if idx == 1 else "supported"
+        verifs.append({
+            "verification_id": vid,
+            "claim_id": claim.claim_id,
+            "layers": {
+                "formal": {"execution_status": "performed", "verdict": "supported"},
+                "content": {"execution_status": "performed", "verdict": content_verdict},
+                "reasoning": {"execution_status": "performed", "verdict": "supported"},
+                "independent": {"execution_status": "skipped", "verdict": "not_independent"},
+            },
+        })
+        reason_zh = "部分观察方向不一致" if idx == 1 else "同模型不构成独立证据"
+        updated_claims.append(claim.model_copy(update={
+            "status": "unreviewed",
+            "body_eligible": False,
+            "verification_ids": [vid],
+            "correction": {
+                "reason": {"zh": reason_zh, "en": reason_zh},
+                "corrected_by": "verifier",
+                "corrected_at": datetime.now(UTC).isoformat(),
+            },
+        }))
+    patched = graph.model_copy(update={"claims": updated_claims, "verifications": verifs})
+    answer = {"text": {"zh": rich_zh, "en": rich_zh}, "limitations": []}
+    core.reconcile_verified_answer_body(answer, patched, lang="zh")
+    verified_section, marker, blocked_section = answer["text"]["zh"].partition(
+        "【未通过独立复核／待补证项（不作已验证结论）】"
+    )
+    assert marker
+    assert "## 二、时间线" in verified_section
+    assert "部分观察方向不一致" in blocked_section
+    assert "时间线" not in blocked_section
+    assert "视频记录到一起两车碰撞事故" not in blocked_section
+
+
+def test_rich_markdown_single_model_same_model_only_does_not_duplicate_body() -> None:
+    """When all propositions pass formal/content/reasoning and only lack independent-model
+    review under single-model config, rich markdown body must not be duplicated verbatim.
+    """
+    _, art = _frame_b64_and_ref((30, 30, 30))
+    obs = _obs("obs_md2", t_start=0.0, t_end=12.0, text="black suv and gray suv collide", frame_art=art)
+    rich_zh = (
+        "## 一、核心结论\n\n"
+        "- **结论**：视频记录到一起两车碰撞事故。\n\n"
+        "## 二、时间线\n\n"
+        "| 时段 | 状态 |\n|---|---|\n| 0–8s | 接近 |\n\n"
+        "时间线补充：两车碰撞后停驻在斑马线区域。"
+    )
+    graph = build_turn_evidence_graph(
+        investigation_id="inv_phasec",
+        tenant_id="tenant_c",
+        user_id="user_c",
+        policy_version="043.claim-policy@1",
+        question_graph=_question_graph(),
+        envelopes=[observation_envelope(obs)],
+        answer_text=rich_zh,
+    )
+    claims = list(graph.claims)
+    verifs: list[dict[str, Any]] = []
+    updated_claims: list[Claim] = []
+    for idx, claim in enumerate(claims):
+        vid = f"ver_sm_{idx}"
+        verifs.append({
+            "verification_id": vid,
+            "claim_id": claim.claim_id,
+            "layers": {
+                "formal": {"execution_status": "performed", "verdict": "supported"},
+                "content": {"execution_status": "performed", "verdict": "supported"},
+                "reasoning": {"execution_status": "performed", "verdict": "supported"},
+                "independent": {"execution_status": "performed", "verdict": "not_independent"},
+            },
+        })
+        updated_claims.append(claim.model_copy(update={
+            "status": "unreviewed",
+            "body_eligible": False,
+            "verification_ids": [vid],
+        }))
+    patched = graph.model_copy(update={"claims": updated_claims, "verifications": verifs})
+    answer = {"text": {"zh": rich_zh, "en": rich_zh}, "limitations": []}
+    core.reconcile_verified_answer_body(answer, patched, lang="zh")
+    assert answer["text"]["zh"] == rich_zh
+    assert "未通过独立复核" not in answer["text"]["zh"]
+    assert answer["limitations"]
+
+
 def test_verification_policy_consistency_across_core_builder_and_adjudication() -> None:
     videos = [{
         "id": "v_pol",
@@ -437,3 +552,44 @@ def test_verification_policy_consistency_across_core_builder_and_adjudication() 
         checked_at=datetime.now(UTC), independent_required=False,
     )
     assert not any(r.code == "not_independent" for r in no_ver.reopens)
+
+
+def test_reconcile_deduplicates_identical_unverified_statements() -> None:
+    from types import SimpleNamespace
+    from panoptes.agent.core import reconcile_verified_answer_body
+
+    claims = [
+        SimpleNamespace(
+            claim_id=f"clm_dup_{i}",
+            question_ids=[f"q_turn_{i}"],
+            statement=SimpleNamespace(zh="同一句待补证描述", en="Same unverified sentence"),
+            status="unreviewed",
+            lifecycle_state="active",
+            body_eligible=False,
+            evidence_ids=["obs_1"],
+            citation_ids=[],
+            verification_ids=["ver_1"],
+            correction=None,
+        )
+        for i in range(3)
+    ]
+    graph = SimpleNamespace(
+        claims=claims,
+        head_claim_ids=[c.claim_id for c in claims],
+        verifications=[{
+            "verification_id": "ver_1",
+            "formal": {"execution_status": "performed", "verdict": "unsupported"},
+        }],
+    )
+    ans = {"text": {"zh": "## 核心结论\n测试", "en": "## Conclusion\nTest"}}
+    reconcile_verified_answer_body(ans, graph, lang="zh")
+    assert ans["text"]["zh"].count("同一句待补证描述") == 1
+    assert ans["text"]["en"].count("Same unverified sentence") == 1
+
+
+def test_split_sentences_preserves_numbered_bold_items() -> None:
+    from panoptes.agent.session.graph_builder import _split_sentences
+
+    clauses = _split_sentences("**1. 是否发生交通事故：是。** 11.5s 发生碰撞。\n**2. 两车来向：** 黑车从右侧来。")
+    assert not any(c.strip() in {"**1.", "**2.", "**"} for c in clauses), clauses
+    assert any("1. 是否发生交通事故：是。" in c for c in clauses), clauses

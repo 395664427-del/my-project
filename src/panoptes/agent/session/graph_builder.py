@@ -263,9 +263,10 @@ def _split_sentences(text: str) -> list[str]:
             continue
         masked = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", "\x00"), cleaned)
         masked = _DECIMAL_RE.sub(lambda m: f"{m.group(1)}\x00{m.group(2)}", masked)
+        masked = re.sub(r"(^|(?<=\s)|(?<=[*_]))(\d{1,2})\.(?=\s)", lambda m: f"{m.group(1)}{m.group(2)}\x00", masked)
         for part in re.split(r"(?<=[。！？])\s*|(?<=[.!?])\s+", masked):
             restored = part.replace("\x00", ".").strip()
-            if restored:
+            if restored and restored not in {"**", "*", "__", "_"}:
                 clauses.append(restored)
     return clauses or table_clauses
 
@@ -587,7 +588,12 @@ def build_turn_evidence_graph(
 
     propositions = _decompose_propositions(answer_text, supporting, parsed_measurements)
     questions = list(getattr(question_graph, "questions", []) or [])
-    required = [item for item in questions if str(getattr(item, "requirement", "")) == "required"]
+    active_required = [
+        item for item in questions
+        if str(getattr(item, "requirement", "")) == "required"
+        and str(getattr(item, "status", "")) not in {"cancelled", "satisfied", "falsified", "undeterminable"}
+    ]
+    required = active_required or [item for item in questions if str(getattr(item, "requirement", "")) == "required"]
     for index, question in enumerate(required or questions[:1]):
         question_id = str(getattr(question, "question_id", "") or f"q_{index}")
         claim_types = tuple(

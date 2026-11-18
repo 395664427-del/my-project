@@ -220,3 +220,18 @@ def test_multi_video_can_be_disabled_or_lack_observer() -> None:
         intent="compare", query="q", video_ids=["v1", "v2"],
         settings=_settings(), observe_available=False) == (
             False, "observe_unavailable")
+
+
+def test_platform_default_settings_cover_30s_multi_window_plus_refinement(monkeypatch) -> None:
+    from panoptes.platform.config import PlatformSettings
+
+    for name in (
+        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE",
+        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR",
+        "PANOPTES_AGENT_EVIDENCE_FRAMES",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    cfg = PlatformSettings()
+    budget = runtime.for_video(30.97, settings=cfg)
+    assert budget.calls >= 7, budget.as_dict()
+    assert cfg.agent_evidence_frames >= 20

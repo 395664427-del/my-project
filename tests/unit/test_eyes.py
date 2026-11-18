@@ -109,3 +109,19 @@ def test_posture_missing_video_degrades_without_keypoints(tmp_path) -> None:
     assert ev.tool == "posture"
     assert ev.unavailable or ev.meta.get("method") == "bbox_geometry_heuristic"
     assert "keypoints" not in str(ev.meta)
+
+
+def test_describe_guides_standstill_and_osd_alignment() -> None:
+    ev = eyes.Evidence(tool="dense_frames", frames_b64=["x"], timestamps=[11.0, 12.0])
+    zh = eyes.describe(ev, "zh")
+    en = eyes.describe(ev, "en")
+    assert "HH:MM:SS" in zh and "停驻" in zh and "斑马线" in zh and "禁止推断区域外" in zh
+    assert "HH:MM:SS" in en and "stationary" in en and "crosswalk" in en and "never infer outside" in en
+
+
+def test_dense_frames_short_window_respects_high_fps(tmp_path) -> None:
+    video = _video(tmp_path, frames=60)
+    ev = eyes.run(video, eyes.Doubt(kind="fast", t_start=0.5, t_end=2.5, max_frames=24))
+    assert ev.ok and ev.tool == "dense_frames"
+    assert ev.meta["fps"] >= 5.0
+    assert len(ev.frames_b64) >= 10

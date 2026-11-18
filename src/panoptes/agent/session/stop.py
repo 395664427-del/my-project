@@ -733,6 +733,11 @@ class StopPolicy:
                     reopen_questions=reopen,
                 )
 
+        cancelled_qids = {
+            item.question_id
+            for item in (() if question_graph is None else question_graph.questions)
+            if item.status == "cancelled"
+        }
         hypotheses = () if hypothesis_set is None else hypothesis_set.hypotheses
         hypothesis_by_id = {item.hypothesis_id: item for item in hypotheses}
         if hypothesis_set is None:
@@ -740,10 +745,14 @@ class StopPolicy:
             unknown = True
         else:
             unresolved = [
-                item for item in hypotheses if item.status in _OPEN_HYPOTHESIS_STATES
+                item for item in hypotheses
+                if item.status in _OPEN_HYPOTHESIS_STATES and item.question_id not in cancelled_qids
             ]
             if hypothesis_set.status in {"stale", "withdrawn"}:
-                unresolved.extend(item for item in hypotheses if item not in unresolved)
+                unresolved.extend(
+                    item for item in hypotheses
+                    if item not in unresolved and item.question_id not in cancelled_qids
+                )
             for hypothesis in unresolved:
                 findings.add(
                     "alternative_hypotheses_unresolved",
@@ -757,6 +766,8 @@ class StopPolicy:
                 )
 
             for hypothesis in hypotheses:
+                if hypothesis.question_id in cancelled_qids:
+                    continue
                 for alternative_id in hypothesis.alternative_hypothesis_ids:
                     alternative = hypothesis_by_id.get(alternative_id)
                     if alternative is None or alternative.status in {"falsified", "withdrawn"}:

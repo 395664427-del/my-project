@@ -721,3 +721,25 @@ def test_no_progress_is_an_injected_interface_not_a_second_detector() -> None:
     assert decision.no_progress == signal
     assert decision.status == "partial"
     assert "no_progress_stop" in decision.reason_codes
+
+
+def test_open_hypothesis_on_cancelled_question_does_not_block_completion() -> None:
+    inputs = _inputs()
+    superseded = _question("q_root", status="cancelled").model_copy(
+        update={"status_reason": _reason("superseded_by_new_goal")}
+    )
+    inputs["question_graph"] = _graph(
+        superseded,
+        _question("q_next", parent_id="q_root", status="satisfied"),
+        status="open",
+    )
+    inputs["evidence_graph"] = _evidence_graph()
+    # Point claim to q_next instead of cancelled q_root
+    claim = inputs["evidence_graph"].claims[0].model_copy(update={"question_ids": ["q_next"]})
+    inputs["evidence_graph"] = inputs["evidence_graph"].model_copy(update={"claims": [claim]})
+    inputs["hypothesis_set"] = _hypothesis_set(
+        _hypothesis(hypothesis_id="hyp_reopen_q_root", status="active"),
+        status="open",
+    )
+    decision = StopPolicy().evaluate(**inputs)
+    assert "alternative_hypotheses_unresolved" not in decision.reason_codes

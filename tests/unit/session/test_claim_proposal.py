@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import jsonschema
 import pytest
@@ -167,3 +168,33 @@ def test_graph_builder_consumes_proposed_claims_first() -> None:
     assert claim.statement.en == "The person in black took the blue backpack at 5.0s."
     assert claim.evidence_ids == ["obs_dense_5s"]
     assert claim.question_ids == ["q_turn_1"]
+
+
+def test_graph_builder_attaches_turn_claims_to_active_question_not_cancelled() -> None:
+    qg = SimpleNamespace(
+        questions=[
+            SimpleNamespace(
+                question_id="q_turn_1",
+                requirement="required",
+                status="cancelled",
+                required_evidence=SimpleNamespace(claim_types=("scene_attribute",)),
+            ),
+            SimpleNamespace(
+                question_id="q_turn_3",
+                requirement="required",
+                status="investigating",
+                required_evidence=SimpleNamespace(claim_types=("scene_attribute",)),
+            ),
+        ]
+    )
+    graph = build_turn_evidence_graph(
+        investigation_id="inv_prop_2",
+        tenant_id="t1",
+        user_id="u1",
+        policy_version="session.policy@1",
+        question_graph=qg,
+        envelopes=[_obs_envelope("obs_dense_1", 3.2, 8.0)],
+        answer_text="深色 MPV 在 5.0 秒发生碰撞并侧翻阻断车道。",
+    )
+    assert graph.claims
+    assert all(claim.question_ids == ["q_turn_3"] for claim in graph.claims)

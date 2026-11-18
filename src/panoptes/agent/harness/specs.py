@@ -332,10 +332,12 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "target (optional closed-class filter), video_id (optional)."
         ),
         boundary=(
-            "YOLOX COCO 80-class closed-set detector only (covers person, vehicles, bags, "
-            "phones, cups, sports gear, etc.; open-vocabulary referring expressions remain "
-            "unavailable). Pixel boxes are not calibrated measurements and are not an event "
-            "conclusion. Read-only and scoped to the current user's video."
+            "YOLOX COCO 80-class axis-aligned detector on sparse (~6) frames only; not an "
+            "accident/rollover classifier. Overturned, crashing, smoke-obscured vehicles or distant "
+            "people frequently drop boxes, merge boxes, or show no aspect-ratio flip. Missing or "
+            "merged detector boxes NEVER falsify clear crash/rollover visuals seen in dense_frames. "
+            "Note tracks[].window_boxes are this window's detections while tracks[].boxes include "
+            "earlier session history. Read-only and scoped to the current user's video."
         ),
         cost=ZERO_TOKEN,
         stage="P2",
