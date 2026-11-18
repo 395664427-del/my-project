@@ -109,6 +109,8 @@ def create_report(db: Database, settings, *, tenant_id: str, user_id: str, run_i
              "title": {"zh": "已知局限", "en": "Known limitations"}, "statement_ids": []},
         ],
         "statements": statements,
+        "evidence_frames": list(answer.get("evidence_frames") or []),
+        "hud_tracks": answer.get("hud_tracks"),
         "coverage_notes": {"zh": "覆盖范围、采样缺口和否定资格以来源回答快照为准。",
                            "en": "Coverage, sampling gaps and negation eligibility follow the source answer snapshot."},
         "limitations": limitations, "created_at": now_iso(),

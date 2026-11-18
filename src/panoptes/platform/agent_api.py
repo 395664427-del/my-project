@@ -196,6 +196,9 @@ def _cards(result: dict) -> list[dict]:
             "text": answer.get("text"),
             "evidence_coverage": answer.get("evidence_coverage"),
             "citations": answer.get("citations") or [],
+            "evidence_frames": answer.get("evidence_frames") or [],
+            "hud_tracks": answer.get("hud_tracks"),
+            "deliverables": answer.get("deliverables"),
             "limitations": answer.get("limitations") or [],
             "suggested_next": answer.get("suggested_next") or [],
         })
@@ -632,6 +635,70 @@ def _build_chat_payload(
     return payload, executed_mode, a4_label, dossier_summary
 
 
+def _enrich_chat_turn_visuals(
+    db,
+    settings,
+    *,
+    tenant_id: str,
+    user_id: str,
+    video_ids: list[str],
+    question: str,
+    result: dict,
+) -> dict:
+    """Hydrate real keyframe JPEGs, zero-token YOLOX BBOX overlays, and answer snapshot."""
+    if not isinstance(result, dict):
+        return result
+    answer = result.get("answer")
+    if not isinstance(answer, dict):
+        return result
+    if video_ids:
+        try:
+            from ..agent import evidence_visuals
+
+            owned_videos = [
+                row for vid in video_ids
+                if (row := repo.get_video(db, tenant_id, str(vid), user_id))
+            ]
+            if owned_videos:
+                session_ws = (
+                    (result.get("session") or {}).get("working_set")
+                    or result.get("reasoning_memory")
+                )
+                evidence_visuals.enrich_turn_visuals(
+                    settings,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    videos=owned_videos,
+                    answer=answer,
+                    working_set=session_ws if isinstance(session_ws, dict) else None,
+                    question=question,
+                )
+                if isinstance(answer.get("citations"), list):
+                    result["citations"] = list(answer["citations"])
+        except Exception:  # noqa: BLE001 - visual enrichment must never crash completed answer
+            pass
+    run_id = str((result.get("run") or {}).get("run_id") or "")
+    if run_id and video_ids:
+        try:
+            if not execution.latest_snapshot(db, tenant_id, user_id, run_id):
+                trace_seed = {
+                    "citations": list(answer.get("citations") or []),
+                    "observations": list(answer.get("observations") or result.get("observations") or []),
+                    "coverage": answer.get("evidence_coverage") or {},
+                }
+                execution.save_snapshot(
+                    db,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    run_id=run_id,
+                    answer=answer,
+                    trace=trace_seed,
+                )
+        except Exception:  # noqa: BLE001
+            pass
+    return result
+
+
 def _run_chat_turn_sync(
     db, settings, box, app, *,
     p, conversation_id: str, text: str, lang: str, video_ids: list[str],
@@ -758,6 +825,15 @@ def _run_chat_turn_sync(
         observe_agent=observe_agent,
         session_turn_runner=session_turn_runner,
         session_tools=session_tools,
+    )
+    _enrich_chat_turn_visuals(
+        db,
+        settings,
+        tenant_id=p.tenant_id,
+        user_id=p.user_id,
+        video_ids=video_ids,
+        question=text,
+        result=result,
     )
     return _attach_dispatch_shadow(result, text=text, video_ids=video_ids, context=ctx_copy)
 

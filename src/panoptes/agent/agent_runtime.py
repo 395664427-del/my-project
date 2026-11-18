@@ -4633,6 +4633,22 @@ class PanoptesAgentRuntime:
         if skill_section.get("text"):
             system_prompt += "\n\n" + skill_section["text"]
         scope.context["skills_used"] = list(skill_section.get("used") or [])
+        if "detect_window" in tools:
+            # 046/visual evidence: encourage zero-token local detector on key localized windows
+            # without altering fingerprinted _system_prompt or imposing a fixed tool sequence.
+            system_prompt += (
+                "\n\n[Local Detector & Visual Evidence Note]\n"
+                "The zero-token local small-model detector (`detect_window`) is active. When a "
+                "question asks about object positions, counts, key moments, screenshots, BBOX "
+                "overlays, or AR HUD boxes, call `detect_window` once on the localized time "
+                "window(s) so real bounding boxes and tracklets are grounded (skip re-calling it "
+                "for identical already-checked windows)."
+                if scope.lang == "en" else
+                "\n\n[本地小模型检测与截图证据补充]\n"
+                "当前已启用零 token 本地小模型检测器（`detect_window`）。当问题涉及具体目标位置、"
+                "数量、关键时刻、截图、BBOX 画框或 AR HUD 标注时，请对关键时间窗调用一次 "
+                "`detect_window` 获取真实像素框与轨迹（同一未变窗口不要重复调用）。"
+            )
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))

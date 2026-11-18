@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 #: ffmpeg 单次调用的硬上限（渲染/转码卡住时不让对话一直等）。
 DEFAULT_TIMEOUT_S = 300
@@ -426,6 +426,170 @@ def render_hud(video: str | Path, events: Iterable[Mapping[str, Any]], *,
                          else "source_absolute"}
 
 
+def render_session_hud(
+    video: str | Path,
+    *,
+    out_dir: str | Path,
+    name: str = "session_hud",
+    t0: float = 0.0,
+    t1: float = 0.0,
+    hud_frames: Sequence[Mapping[str, Any]] | None = None,
+    spans: Sequence[Mapping[str, Any]] | None = None,
+    width: int = 960,
+    render_fps: int = 8,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Render an on-demand AR HUD MP4 clip from real session BBOX tracks & observed windows."""
+    meta = probe_media(video)
+    if not meta.get("ok"):
+        return meta
+    frame_rows = [
+        dict(row) for row in (hud_frames or [])
+        if isinstance(row, Mapping) and row.get("t_s") is not None
+    ]
+    span_rows = [
+        dict(row) for row in (spans or [])
+        if isinstance(row, Mapping) and row.get("t_start") is not None
+    ]
+    if not frame_rows and not span_rows:
+        return _fail(
+            "no_hud_data",
+            "本次会话没有可用的检测框或已观察片段，无法渲染 AR HUD 视频。",
+            "No detector boxes or observed intervals are available to render an AR HUD video.",
+        )
+
+    start, end, note = _clamp_window(meta, t0, t1)
+    span = end - start
+    if span > MAX_HUD_SPAN_S:
+        return _fail(
+            "window_too_long",
+            f"AR HUD 单次渲染上限 {int(MAX_HUD_SPAN_S)} 秒，请缩小时间范围。",
+            f"AR HUD render is capped at {int(MAX_HUD_SPAN_S)}s; narrow the window.",
+        )
+
+    import cv2
+    import numpy as np
+    from PIL import Image
+    from ...media.frames import stamp_timestamp
+
+    dest_dir = Path(str(out_dir))
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    out_path = dest_dir / f"{_safe_name(name)}.mp4"
+    tmp_dir = Path(tempfile.mkdtemp(prefix="panoptes_session_hud_"))
+    frames_dir = tmp_dir / "frames"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+
+    sorted_hud = sorted(frame_rows, key=lambda r: float(r.get("t_s") or 0.0))
+    fps_src = float(meta.get("fps") or 25.0)
+    target_fps = max(2, min(15, int(render_fps or 8)))
+    src_w = max(1, int(meta.get("width") or 640))
+    src_h = max(1, int(meta.get("height") or 360))
+    out_w = max(320, min(1920, int(width or 960)))
+    out_w -= out_w % 2
+    out_h = max(2, int(round(src_h * float(out_w) / float(src_w))))
+    out_h -= out_h % 2
+
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return _fail("media_unreadable", "视频无法解码。", "The video cannot be decoded.")
+
+    written = 0
+    step_s = 1.0 / float(target_fps)
+    try:
+        t_cur = start
+        while t_cur <= end + 1e-4:
+            cap.set(cv2.CAP_PROP_POS_MSEC, t_cur * 1000.0)
+            ok, frame = cap.read()
+            if ok and frame is not None:
+                canvas = cv2.resize(frame, (out_w, out_h))
+                overlay = canvas.copy()
+                matched_boxes: list[Mapping[str, Any]] = []
+                if sorted_hud:
+                    best = min(sorted_hud, key=lambda r: abs(float(r.get("t_s") or 0.0) - t_cur))
+                    if abs(float(best.get("t_s") or 0.0) - t_cur) <= 0.75:
+                        matched_boxes = [
+                            b for b in (best.get("boxes") or [])
+                            if isinstance(b, Mapping) and isinstance(b.get("bbox"), (list, tuple))
+                        ]
+                for box_item in matched_boxes:
+                    bbox = box_item["bbox"]
+                    if len(bbox) != 4:
+                        continue
+                    nx, ny, nw, nh = (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))
+                    if str(box_item.get("coordinate_space") or "normalized_xywh") not in {"normalized", "normalized_xywh", "ratio"} and src_w > 0 and src_h > 0:
+                        nx, ny, nw, nh = nx / src_w, ny / src_h, nw / src_w, nh / src_h
+                    x1 = max(0, min(out_w - 1, int(round(nx * out_w))))
+                    y1 = max(0, min(out_h - 1, int(round(ny * out_h))))
+                    x2 = max(x1 + 1, min(out_w, int(round((nx + nw) * out_w))))
+                    y2 = max(y1 + 1, min(out_h, int(round((ny + nh) * out_h))))
+                    cv2.rectangle(overlay, (x1, y1), (x2, y2), (242, 169, 34), -1)
+                    cv2.rectangle(canvas, (x1, y1), (x2, y2), (242, 169, 34), 2)
+                    label = str(box_item.get("label") or "object")
+                    tid = box_item.get("track_id")
+                    conf = float(box_item.get("confidence") or 0.0)
+                    tag = f"#{tid} {label}" if tid else label
+                    if conf > 0:
+                        tag += f" {conf:.2f}"
+                    (tw, th), _ = cv2.getTextSize(tag, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+                    ty = max(y1 - 4, th + 6)
+                    cv2.rectangle(canvas, (x1, ty - th - 6), (min(out_w, x1 + tw + 8), ty), (242, 169, 34), -1)
+                    cv2.putText(canvas, tag, (x1 + 4, ty - 4), cv2.FONT_HERSHEY_SIMPLEX,
+                                0.48, (18, 24, 34), 1, cv2.LINE_AA)
+                cv2.addWeighted(overlay, 0.16, canvas, 0.84, 0, canvas)
+
+                active_span = next(
+                    (sp for sp in span_rows if float(sp.get("t_start") or 0.0) <= t_cur <= float(sp.get("t_end") or 0.0)),
+                    None,
+                )
+                hud_pill = f"AR HUD · {t_cur:.1f}s · {len(matched_boxes)} boxes"
+                if active_span is not None:
+                    hud_pill += f" · OBS {float(active_span.get('t_start') or 0.0):.1f}-{float(active_span.get('t_end') or 0.0):.1f}s"
+                cv2.rectangle(canvas, (10, out_h - 32), (min(out_w - 10, 14 + len(hud_pill) * 9), out_h - 8), (20, 26, 36), -1)
+                cv2.putText(canvas, hud_pill, (16, out_h - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (240, 246, 255), 1, cv2.LINE_AA)
+
+                pil = Image.fromarray(canvas[:, :, ::-1])
+                stamp_timestamp(pil, t_cur, 1.0)
+                stamped = np.ascontiguousarray(np.array(pil)[:, :, ::-1])
+                cv2.imwrite(str(frames_dir / f"f_{written:06d}.jpg"), stamped, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+                written += 1
+            t_cur += step_s
+    finally:
+        cap.release()
+
+    try:
+        if written == 0:
+            return _fail("decode_failed", "目标窗口未能解出视频帧。", "Failed to decode frames in the requested window.")
+        cmd = [
+            "ffmpeg", "-y", "-v", "error",
+            "-framerate", str(target_fps),
+            "-i", str(frames_dir / "f_%06d.jpg"),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26",
+            "-movflags", "+faststart",
+            str(out_path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=max(30, int(timeout_s or DEFAULT_TIMEOUT_S)))
+        if proc.returncode != 0 or not out_path.is_file() or out_path.stat().st_size <= 0:
+            out_path.unlink(missing_ok=True)
+            err = (proc.stderr or "ffmpeg_failed").strip()[:240]
+            return _fail("render_failed", f"AR HUD 视频编码失败：{err}", f"AR HUD video encode failed: {err}")
+        return {
+            "ok": True,
+            "path": str(out_path),
+            "window": [round(start, 2), round(end, 2)],
+            "span_s": round(span, 2),
+            "frames": written,
+            "render_fps": target_fps,
+            "width": out_w,
+            "height": out_h,
+            "size_bytes": out_path.stat().st_size,
+            "source_fps": fps_src,
+            "note": note,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 __all__ = [
     "DEFAULT_TIMEOUT_S",
     "MAX_CROP_SPAN_S",
@@ -435,5 +599,6 @@ __all__ = [
     "crop_window",
     "probe_media",
     "render_hud",
+    "render_session_hud",
     "skim_fast",
 ]

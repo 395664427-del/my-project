@@ -10,14 +10,14 @@ import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
 import {
   req, Store, getConversation, agentChat, confirmAgentPlan, confirmAgentAction, answerMessage, uploadVideo,
   appendReport, listPacks, listModelProfiles, listVideos, canWrite, CHAT_POLL_MS, getAgentRun, getReasoningTrace,
-} from "../api.js?v=20261118d";
+} from "../api.js?v=20261118e";
 import { icon, esc, notice } from "../ui.js";
 import {
   cardHtml, answerCard, formatAnswerMarkdown, pickI18n, sortTable, tableToCsv, downloadCsv,
-} from "../cards.js?v=20261118d";
+} from "../cards.js?v=20261118e";
 import { renderUISpec } from "../a2ui.js?v=20261118d";
 import { reasoningTraceHtml, normalizeCoverage } from "../reasoning.js?v=20261118d";
-import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261101a";
+import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261118e";
 import { createSessionWorkbench } from "../session.js?v=20261118a";
 
 registerDict({
@@ -395,10 +395,23 @@ export async function view(ctx) {
       : null;
     const runVideoId = opts.videoId
       || priorUser?.payload?.attachments?.find((a) => a.kind === "video")?.video_id
+      || priorUser?.payload?.context_video_id
+      || fallback?.answer?.hud_tracks?.video_id
+      || fallback?.answer?.evidence_frames?.[0]?.video_id
+      || fallback?.answer?.citations?.[0]?.locator?.source_id
       || activeVideoId || "";
     reasoningRestoreClosed = false;
     if (activeReasoningRunId === runId && reasoningWorkbench) {
-      reasoningWorkbench.refresh();
+      if (seekTime > 0 && typeof reasoningWorkbench.seek === "function") {
+        reasoningWorkbench.seek(seekTime);
+      } else {
+        reasoningWorkbench.refresh();
+      }
+      if (opts.focusHud) {
+        requestAnimationFrame(() => {
+          reasoningHost.querySelector(".rw-video-wrap")?.scrollIntoView({ block: "start", behavior: "smooth" });
+        });
+      }
       return;
     }
     reasoningWorkbench?.destroy();
@@ -1350,6 +1363,22 @@ export async function view(ctx) {
     if (citeBtn) {
       const runId = citeBtn.closest(".msg-agent")?.dataset.run || "";
       if (runId) openReasoning(runId, { seekTime: citeBtn.dataset.seekCite });
+      return;
+    }
+    const frameHudBtn = e.target.closest("[data-seek-hud]");
+    if (frameHudBtn) {
+      const runId = frameHudBtn.closest(".msg-agent")?.dataset.run || "";
+      if (runId) openReasoning(runId, { seekTime: frameHudBtn.dataset.seekHud, focusHud: true });
+      return;
+    }
+    const boxToggleBtn = e.target.closest("[data-toggle-all-boxes]");
+    if (boxToggleBtn) {
+      const wrap = boxToggleBtn.closest(".ans-frames");
+      if (wrap) {
+        const nextHidden = wrap.dataset.boxesHidden === "1" ? "0" : "1";
+        wrap.dataset.boxesHidden = nextHidden;
+        boxToggleBtn.textContent = nextHidden === "1" ? t("card.showBoxes") : t("card.hideBoxes");
+      }
       return;
     }
     // 表头排序

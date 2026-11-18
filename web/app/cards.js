@@ -114,6 +114,12 @@ registerDict({
     "card.downloadEvidence": "下载证据包",
     "card.listEmpty": "暂无条目",
     "card.metricsTitle": "关键指标",
+    "card.framesTitle": "关键证据帧与 BBOX 标注",
+    "card.showBoxes": "显示 BBOX 标注",
+    "card.hideBoxes": "仅看原图",
+    "card.boxesCount": "{n} 个检测框",
+    "card.noBoxes": "无检出框",
+    "card.openHud": "AR HUD",
   },
   en: {
     "card.answer": "Answer",
@@ -188,6 +194,12 @@ registerDict({
     "card.duration": "{s}s",
     "card.durationLabel": "Duration",
     "card.scanPipeline": "Scan pipeline",
+    "card.framesTitle": "Evidence screenshots & BBOX annotations",
+    "card.showBoxes": "Show BBOX overlay",
+    "card.hideBoxes": "Raw frames",
+    "card.boxesCount": "{n} box(es)",
+    "card.noBoxes": "No boxes",
+    "card.openHud": "AR HUD",
     "card.scanSteps": "Scan mode only runs P0 + L0; there are no P1–P6 model steps.",
     "card.frameBasis": "L0 is per-frame; P1/P3 sample at their fps before sending frames to the model (not every frame is a model call).",
     "stage.desc.P0": "Media check: container / decoded frames / duration / resolution",
@@ -869,17 +881,96 @@ export function answerCard(card, opts = {}) {
     const rawLabel = lx(c.label) || "";
     const timeValue = c.time_s ?? c.locator?.time;
     const win = c.window || c.locator?.window;
+    const frameUrl = c.frame_url || c.locator?.frame_url || "";
+    const thumbHtml = (c.accessible && frameUrl)
+      ? `<img class="ans-cite-thumb" src="${esc(frameUrl)}" alt="${esc(rawLabel || `frame-${idx + 1}`)}" loading="lazy">`
+      : "";
     const label = (rawLabel && !/^(?:obs|cit|clm)_/i.test(rawLabel))
       ? rawLabel
       : (win && win.t_start != null && win.t_end != null
         ? `${LANG === "en" ? "Clip" : "片段"} ${Number(win.t_start).toFixed(1)}–${Number(win.t_end).toFixed(1)}s`
         : `${t("card.observation", LANG)} #${idx + 1}`);
+    const boxCount = Array.isArray(c.overlays) ? c.overlays.length : Number(c.overlay_count || 0);
+    const boxPill = boxCount > 0 ? ` · <span class="hint">${esc(t("card.boxesCount", LANG, { n: boxCount }))}</span>` : "";
     const seek = (opts.citeSeek && timeValue != null && Number.isFinite(Number(timeValue)))
       ? ` <button type="button" class="btn sm" data-seek-cite="${Number(timeValue)}">${esc(t("card.seek", LANG))}</button>`
       : "";
-    return `<li><span>${esc(label)}</span>${timeValue != null
-      ? ` · <span class="mono">${esc(_fmtClock(timeValue))}</span>` : ""}${seek}</li>`;
+    return `<li>${thumbHtml}<span>${esc(label)}</span>${timeValue != null
+      ? ` · <span class="mono">${esc(_fmtClock(timeValue))}</span>` : ""}${boxPill}${seek}</li>`;
   }).join("");
+  const rawFrames = Array.isArray(full.evidence_frames) && full.evidence_frames.length
+    ? full.evidence_frames
+    : citations
+      .filter((c) => c?.frame_url || c?.locator?.frame_url)
+      .map((c, idx) => ({
+        frame_id: c.citation_id || `cite_f_${idx}`,
+        t_s: Number(c.time_s ?? c.locator?.time ?? 0),
+        frame_url: c.frame_url || c.locator?.frame_url,
+        accessible: c.accessible !== false,
+        overlays: Array.isArray(c.overlays) ? c.overlays : [],
+        overlay_count: Array.isArray(c.overlays) ? c.overlays.length : Number(c.overlay_count || 0),
+      }));
+  const frameGallery = rawFrames.filter((f) => f && f.frame_url && f.accessible !== false).slice(0, 6);
+  const anyBoxesInGallery = frameGallery.some((f) => Array.isArray(f.overlays) && f.overlays.length > 0);
+  const framesHtml = (!opts.compact && frameGallery.length)
+    ? `<div class="ans-frames" data-boxes-hidden="0">
+      <div class="ans-frames-head">
+        <span class="ans-subhead">${esc(t("card.framesTitle", LANG))} (${frameGallery.length})</span>
+        ${anyBoxesInGallery ? `<button type="button" class="btn sm" data-toggle-all-boxes>${esc(t("card.hideBoxes", LANG))}</button>` : ""}
+      </div>
+      <div class="ans-frame-grid">${frameGallery.map((f) => {
+        const overlays = Array.isArray(f.overlays) ? f.overlays : [];
+        const rects = overlays.map((ov) => {
+          const b = Array.isArray(ov?.bbox) ? ov.bbox.map(Number) : [];
+          if (b.length !== 4 || b.some((n) => !Number.isFinite(n))) return "";
+          const [x, y, w, h] = b;
+          if (w <= 0 || h <= 0) return "";
+          return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(56,189,248,0.14)" stroke="#38BDF8" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`;
+        }).filter(Boolean).join("");
+        const sortedTags = [...overlays]
+          .filter((ov) => Array.isArray(ov?.bbox) && ov.bbox.length === 4)
+          .sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0));
+        const placedTags = [];
+        const chosenTags = [];
+        for (const ov of sortedTags) {
+          const [x, y] = ov.bbox.map(Number);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          if (placedTags.some((p) => Math.abs(p.x - x) < 0.14 && Math.abs(p.y - y) < 0.08)) continue;
+          placedTags.push({ x, y });
+          chosenTags.push(ov);
+          if (chosenTags.length >= 4) break;
+        }
+        const tags = chosenTags.map((ov) => {
+          const b = Array.isArray(ov?.bbox) ? ov.bbox.map(Number) : [];
+          if (b.length !== 4 || b.some((n) => !Number.isFinite(n))) return "";
+          const [x, y] = b;
+          const below = y < 0.14;
+          const lbl = ov?.track_id ? `#${ov.track_id} ${ov.label || "object"}` : (ov?.label || "object");
+          const conf = Number(ov?.confidence || 0);
+          return `<span class="ans-box-tag${below ? " below" : ""}" style="position:absolute;left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%">${esc(lbl)}${conf > 0 ? ` ${conf.toFixed(2)}` : ""}</span>`;
+        }).filter(Boolean).join("");
+        const ovLayer = rects
+          ? `<div class="ans-frame-ov" style="position:absolute;inset:0;pointer-events:none;"><svg class="ans-frame-svg" viewBox="0 0 1 1" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;display:block;">${rects}</svg>${tags}</div>`
+          : "";
+        const boxCount = overlays.length;
+        const tSec = Number(f.t_s || 0);
+        const hudBtn = opts.citeSeek
+          ? `<button type="button" class="btn sm" data-seek-hud="${tSec}">${esc(t("card.openHud", LANG))}</button>`
+          : "";
+        return `<div class="ans-frame-card">
+          <div class="ans-frame-stage">
+            <img class="ans-frame-img" src="${esc(f.frame_url)}" alt="${esc(_fmtClock(tSec))}" loading="lazy">
+            ${ovLayer}
+          </div>
+          <div class="ans-frame-bar">
+            <span class="ans-frame-meta"><b class="mono">${esc(_fmtClock(tSec))}</b>
+              <span class="pill ${boxCount ? "green" : ""}">${esc(boxCount ? t("card.boxesCount", LANG, { n: boxCount }) : t("card.noBoxes", LANG))}</span>
+            </span>
+            <span class="ans-frame-actions">${hudBtn}</span>
+          </div>
+        </div>`;
+      }).join("")}</div>
+    </div>` : "";
   const metrics = [];
   if (time != null) {
     metrics.push(`<span class="ans-metric"><b>${esc(t("card.time", LANG))}</b><span>${esc(_fmtClock(time))}${timeError != null
@@ -907,6 +998,7 @@ export function answerCard(card, opts = {}) {
       : (text ? `<div class="ans-conclusion">${_renderAnswerBody(text.split(/\n+/))}</div>` : "")}
     ${metrics.length ? `<div class="ans-metrics">${metrics.join("")}</div>` : ""}
     ${chainHtml}
+    ${framesHtml}
     ${sections.followup ? `<div class="ans-followup">${esc(sections.followup)}</div>` : ""}
     ${!opts.compact && coverageHtml ? `<div class="ans-coverage"><div class="ans-subhead">${esc(t("card.coverage", LANG))}</div>${coverageHtml}</div>` : ""}
     ${!opts.compact ? (citations.length

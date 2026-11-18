@@ -3,7 +3,7 @@ import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import {
   getAgentRun, getReasoningPlan, getReasoningTrace, getReasoningEvents, getReasoningAnswer,
   listReasoningArtifacts, getReasoningArtifactContent, cancelReasoningRun, correctReasoningRun,
-  createReasoningReport, sendReasoningFeedback,
+  createReasoningReport, sendReasoningFeedback, getVideoHudBoxes, renderAgentRunHudVideo,
 } from "./api.js?v=20261118d";
 import { normalizeCoverage } from "./reasoning.js?v=20261028a";
 import { answerCard } from "./cards.js?v=20261118d";
@@ -63,7 +63,22 @@ registerDict({
     "rw.obsNone": "本次运行没有可展示的观察明细。",
     "rw.obsNow": "此刻位于观察区间：{span} · {text}",
     "rw.obsNoneNow": "此刻不在观察区间",
-    "rw.hudBoxesUnavailable": "深推理只保存观察文本与帧，不保存跟踪框；HUD 只标注已看区间、观察区间和引用时刻，不画不存在的框。",
+    "rw.hudBoxesUnavailable": "正在加载或未检出本地小模型检测框；HUD 如实标注已看区间与引用时刻。",
+    "rw.hudBoxesReady": "本地小模型检测框已就绪（{method}，{n} 帧含框）",
+    "rw.hudBoxesMissing": "本地小模型权重未就绪，HUD 仅标注已看区间与引用时刻，不画虚构框。",
+    "rw.hudBoxesEmpty": "小模型已完成扫描，采样帧未检出目标，不画虚构框。",
+    "rw.hudBoxesLoading": "正在用零 token 本地小模型补齐检测框…",
+    "rw.hudBoxesShow": "显示 BBOX 框",
+    "rw.hudBoxesHide": "隐藏 BBOX 框",
+    "rw.hudExport": "生成 AR HUD 视频",
+    "rw.hudExporting": "正在渲染 HUD…",
+    "rw.hudPreviewRendered": "查看已渲染 HUD 视频",
+    "rw.hudPreviewOriginal": "切回实时矢量 HUD",
+    "rw.hudDownload": "下载 HUD MP4",
+    "rw.keyframes": "关键证据帧截图与 BBOX 标注",
+    "rw.keyframesEmpty": "暂未缓存关键证据帧。",
+    "rw.boxesCount": "{n} 框",
+    "rw.noBoxes": "无框",
     "rw.usage": "实际用量", "rw.budget": "预算", "rw.termination": "终止原因",
     "rw.costUnknown": "费用未上报", "rw.evidenceCount": "{n} 条引用",
     "rw.count": "计数", "rw.limitations": "已知局限", "rw.syncHint": "深推理为同步 A2 运行；轮次来自运行记录，不依赖任务事件。",
@@ -124,7 +139,22 @@ registerDict({
     "rw.obsNone": "No observation details for this run.",
     "rw.obsNow": "Playhead inside observation: {span} · {text}",
     "rw.obsNoneNow": "Playhead outside observed ranges",
-    "rw.hudBoxesUnavailable": "Deep reasoning stores observation text and frames, not tracking boxes; the HUD marks watched ranges, observed ranges and citation times, and does not draw boxes that do not exist.",
+    "rw.hudBoxesUnavailable": "Local detector boxes unavailable or empty; HUD shows verified watched ranges and citation timestamps without fabricated boxes.",
+    "rw.hudBoxesReady": "Local detector boxes ready ({method}, {n} frame(s) with boxes)",
+    "rw.hudBoxesMissing": "Local small-model weights unavailable; HUD marks observed ranges and timestamps without drawing fake boxes.",
+    "rw.hudBoxesEmpty": "Local detector scanned sampled frames with 0 detections; no fabricated boxes drawn.",
+    "rw.hudBoxesLoading": "Scanning sampled frames with zero-token local detector…",
+    "rw.hudBoxesShow": "Show BBOX",
+    "rw.hudBoxesHide": "Hide BBOX",
+    "rw.hudExport": "Render AR HUD video",
+    "rw.hudExporting": "Rendering HUD…",
+    "rw.hudPreviewRendered": "Preview rendered HUD MP4",
+    "rw.hudPreviewOriginal": "Live SVG HUD",
+    "rw.hudDownload": "Download HUD MP4",
+    "rw.keyframes": "Key evidence screenshots & BBOX",
+    "rw.keyframesEmpty": "No keyframe screenshots cached yet.",
+    "rw.boxesCount": "{n} box(es)",
+    "rw.noBoxes": "No boxes",
     "rw.usage": "Actual usage", "rw.budget": "Budget", "rw.termination": "Termination",
     "rw.costUnknown": "Cost not reported", "rw.evidenceCount": "{n} citation(s)",
     "rw.count": "Count", "rw.limitations": "Known limitations", "rw.syncHint": "Deep reasoning is a synchronous A2 run; rounds come from the run record, not task events.",
@@ -147,9 +177,13 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     run: null, plan: null, trace: null, snapshot: null, artifacts: [],
     artifactDetails: {}, report: null, events: [], noticeText: "",
     feedbackRecorded: false, fallback, videoId,
+    hudData: null, hudFetchedFor: "", hudLoading: false,
+    hudVideoUrl: "", hudVideoError: "",
   };
   let pendingSeek = Math.max(0, Number(initialSeek) || 0);
   let pendingHud = !!focusHud;
+  let showHudBoxes = true;
+  let previewHudVideo = false;
   const viewTrace = () => state.snapshot?.trace || state.trace;
   const deepAnswer = () => state.snapshot?.answer || state.fallback?.answer || null;
   const deepTrace = () => viewTrace() || state.fallback?.answer?.reasoning_trace
@@ -157,7 +191,28 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
   const deepCoverage = () => normalizeCoverage(deepAnswer()) || deepTrace()?.coverage || null;
   const deepCitations = () => deepTrace()?.citations || deepAnswer()?.citations || [];
   const deepRounds = () => deepTrace()?.rounds || [];
-  const isDeep = () => !!(deepRounds().length || deepAnswer()?.reasoning_trace);
+  const resolveVideoId = () => (
+    state.videoId
+    || state.plan?.task?.video_ids?.[0]
+    || deepAnswer()?.hud_tracks?.video_id
+    || deepAnswer()?.evidence_frames?.[0]?.video_id
+    || deepCoverage()?.scope?.video_ids?.[0]
+    || deepAnswer()?.evidence_coverage?.scope?.video_ids?.[0]
+    || deepCitations()?.[0]?.locator?.source_id
+    || deepCitations()?.[0]?.video_id
+    || ""
+  );
+  const activeHudData = () => state.hudData || deepAnswer()?.hud_tracks || null;
+  const hasHudContext = () => !!(
+    deepRounds().length
+    || deepAnswer()?.reasoning_trace
+    || (deepAnswer()?.observations?.length || 0) > 0
+    || (deepAnswer()?.evidence_frames?.length || 0) > 0
+    || (deepCitations()?.length || 0) > 0
+    || (activeHudData()?.frames?.length || 0) > 0
+    || deepCoverage()
+  );
+  const isDeep = () => hasHudContext();
   const citeTime = (citation) => Number(citation?.time_s ?? citation?.locator?.time ?? 0);
 
   function cleanCoverageText(text) {
@@ -349,8 +404,7 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
   }
 
   function deepObservations() {
-    // 从各轮 observe.observations 摊平出“看了哪一段、看到了什么”。
-    // 时间跨度取该观察所有取证帧的 min–max——深推理没有跟踪框，但有帧时刻与文本。
+    // 优先摊平 deep rounds；统一 InvestigationSession 答案直接读 answer.observations / observed_windows。
     const out = [];
     deepRounds().forEach((round) => {
       const observe = round.observe || {};
@@ -367,6 +421,46 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
         });
       });
     });
+    if (!out.length) {
+      const sessionObs = deepAnswer()?.observations || state.trace?.observations || [];
+      sessionObs.forEach((obs, idx) => {
+        const ev = obs?.evidence || {};
+        const win = obs?.window || ev.window || obs?.typed_payload?.window || {};
+        const rawTimes = [
+          ...(Array.isArray(obs?.timestamps) ? obs.timestamps : []),
+          ...(Array.isArray(ev?.timestamps) ? ev.timestamps : []),
+        ].map((p) => Number(typeof p === "object" && p !== null ? p.t : p)).filter(Number.isFinite);
+        const w0 = win.t_start != null ? Number(win.t_start) : (rawTimes.length ? Math.min(...rawTimes) : null);
+        const w1 = win.t_end != null ? Number(win.t_end) : (rawTimes.length ? Math.max(...rawTimes) : w0);
+        const sf = obs?.source_frames || ev.source_frames || [];
+        const rawSum = textOf(obs?.summary || ev.summary || obs?.typed_payload?.summary || "")
+          || `${ev.kind || obs?.kind || "observe"}`;
+        out.push({
+          observation_id: ev.id || obs?.observation_id || `obs_${idx + 1}`,
+          kind: String(ev.kind || obs?.observation_kind || "observe"),
+          start: Number.isFinite(w0) ? w0 : null,
+          end: Number.isFinite(w1) ? w1 : null,
+          frames: Math.max(sf.length, rawTimes.length, Number(obs?.acquired_frame_count || 0)),
+          summary: String(rawSum).replace(/\*{1,3}|#{1,3}\s?/g, "").replace(/\s+/g, " ").trim(),
+        });
+      });
+    }
+    if (!out.length) {
+      const wins = deepAnswer()?.evidence_coverage?.observed_windows || deepCoverage()?.scanned_ranges || [];
+      wins.forEach((w, idx) => {
+        const w0 = Number(w.t_start ?? w.start_s);
+        const w1 = Number(w.t_end ?? w.end_s);
+        if (!Number.isFinite(w0) || !Number.isFinite(w1)) return;
+        out.push({
+          observation_id: `win_${idx + 1}`,
+          kind: w.mode || "observe",
+          start: w0,
+          end: w1,
+          frames: Number(w.unique_frame_count || 0),
+          summary: `${clock(w0)}–${clock(w1)}`,
+        });
+      });
+    }
     return out;
   }
 
@@ -447,12 +541,128 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     </div>`;
   }
 
+  function hudStatusNote() {
+    if (state.hudLoading) return t("rw.hudBoxesLoading");
+    const hud = activeHudData();
+    if (!hud) return t("rw.hudBoxesUnavailable");
+    if (hud.detector_available === false) return t("rw.hudBoxesMissing");
+    const boxed = (hud.frames || []).filter((f) => Array.isArray(f.boxes) && f.boxes.length > 0).length;
+    if (boxed > 0) return t("rw.hudBoxesReady", { method: hud.method || "YOLOX-S", n: boxed });
+    return t("rw.hudBoxesEmpty");
+  }
+
+  function nonOverlappingTags(boxes, maxTags = 5) {
+    const sorted = [...(boxes || [])]
+      .filter((ov) => Array.isArray(ov?.bbox) && ov.bbox.length === 4)
+      .sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0));
+    const placed = [];
+    const chosen = [];
+    for (const ov of sorted) {
+      const [x, y] = ov.bbox.map(Number);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (placed.some((p) => Math.abs(p.x - x) < 0.14 && Math.abs(p.y - y) < 0.08)) continue;
+      placed.push({ x, y });
+      chosen.push(ov);
+      if (chosen.length >= maxTags) break;
+    }
+    return chosen;
+  }
+
+  function resolvedGalleryFrames(videoId = resolveVideoId()) {
+    const hud = activeHudData();
+    const hudFrames = Array.isArray(hud?.frames) ? hud.frames : [];
+    const rawCands = Array.isArray(deepAnswer()?.evidence_frames) && deepAnswer().evidence_frames.length
+      ? deepAnswer().evidence_frames
+      : deepCitations()
+        .filter((c) => c?.frame_url || c?.locator?.frame_url || (videoId && (c?.time_s ?? c?.locator?.time) != null))
+        .map((c, idx) => {
+          const ts = Number(c.time_s ?? c.locator?.time ?? 0);
+          return {
+            frame_id: c.citation_id || `cite_${idx}`,
+            video_id: videoId,
+            t_s: ts,
+            frame_url: c.frame_url || c.locator?.frame_url || `/api/videos/${encodeURIComponent(videoId)}/frames/${ts.toFixed(2)}s.jpg`,
+            accessible: true,
+            overlays: Array.isArray(c.overlays) ? c.overlays : [],
+          };
+        });
+    const combined = [...rawCands, ...hudFrames.map((hf, idx) => ({
+      frame_id: `hud_${idx}`,
+      video_id: videoId,
+      t_s: Number(hf.t_s || 0),
+      frame_url: hf.frame_url || (videoId ? `/api/videos/${encodeURIComponent(videoId)}/frames/${Number(hf.t_s || 0).toFixed(2)}s.jpg` : ""),
+      accessible: true,
+      overlays: Array.isArray(hf.boxes) ? hf.boxes : [],
+    }))].filter((f) => f && f.frame_url && f.accessible !== false);
+    const deduped = [];
+    const seen = new Set();
+    for (const item of combined.sort((a, b) => Number(a.t_s || 0) - Number(b.t_s || 0))) {
+      const ts = Number(item.t_s || 0);
+      const bucket = Math.round(ts * 2);
+      if (seen.has(bucket) || deduped.some((prev) => Math.abs(prev.t_s - ts) < 0.6)) continue;
+      seen.add(bucket);
+      deduped.push({ ...item, t_s: ts });
+    }
+    return deduped.slice(0, 8).map((f) => {
+      const ts = Number(f.t_s || 0);
+      let overlays = Array.isArray(f.overlays) ? f.overlays : [];
+      if (!overlays.length && hudFrames.length) {
+        const nearest = hudFrames.reduce((best, cand) => (
+          !best || Math.abs(Number(cand.t_s) - ts) < Math.abs(Number(best.t_s) - ts) ? cand : best
+        ), null);
+        if (nearest && Math.abs(Number(nearest.t_s) - ts) <= 0.85 && Array.isArray(nearest.boxes)) {
+          overlays = nearest.boxes;
+        }
+      }
+      return { ...f, t_s: ts, overlays };
+    });
+  }
+
+  function frameStageOverlayHtml(overlays) {
+    if (!showHudBoxes || !Array.isArray(overlays) || !overlays.length) return "";
+    const rects = overlays.map((ov) => {
+      const b = Array.isArray(ov?.bbox) ? ov.bbox.map(Number) : [];
+      if (b.length !== 4 || b.some((n) => !Number.isFinite(n))) return "";
+      const [x, y, w, h] = b;
+      if (w <= 0 || h <= 0) return "";
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(56,189,248,0.14)" stroke="#38BDF8" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`;
+    }).filter(Boolean).join("");
+    const tags = nonOverlappingTags(overlays, 4).map((ov) => {
+      const b = Array.isArray(ov?.bbox) ? ov.bbox.map(Number) : [];
+      if (b.length !== 4 || b.some((n) => !Number.isFinite(n))) return "";
+      const [x, y] = b;
+      const below = y < 0.14;
+      const lbl = ov?.track_id ? `#${ov.track_id} ${ov.label || "object"}` : (ov?.label || "object");
+      const conf = Number(ov?.confidence || 0);
+      return `<span class="rw-box-tag${below ? " below" : ""}" style="position:absolute;left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%">${esc(lbl)}${conf > 0 ? ` ${conf.toFixed(2)}` : ""}</span>`;
+    }).filter(Boolean).join("");
+    return rects ? `<div class="rw-hud-boxlayer" style="position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden;"><svg class="rw-hud-boxes" viewBox="0 0 1 1" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;display:block;">${rects}</svg><div class="rw-hud-tags" style="position:absolute;inset:0;pointer-events:none;">${tags}</div></div>` : "";
+  }
+
+  function keyframeGalleryHtml(videoId = resolveVideoId()) {
+    const frames = resolvedGalleryFrames(videoId);
+    if (!frames.length) {
+      return state.hudLoading
+        ? `<div class="rw-empty">${esc(t("rw.hudBoxesLoading"))}</div>`
+        : `<div class="rw-empty">${esc(t("rw.keyframesEmpty"))}</div>`;
+    }
+    return `<div class="rw-gallery-grid">${frames.map((f) => {
+      const boxCount = f.overlays.length;
+      return `<div class="rw-gallery-card">
+        <div class="rw-gallery-stage">
+          <img src="${esc(f.frame_url)}" alt="${esc(clock(f.t_s))}" loading="lazy">
+          ${frameStageOverlayHtml(f.overlays)}
+        </div>
+        <div class="rw-gallery-foot">
+          <span class="mono">${esc(clock(f.t_s))} · <span class="${boxCount ? "ok" : "hint"}">${esc(boxCount ? t("rw.boxesCount", { n: boxCount }) : t("rw.noBoxes"))}</span></span>
+          <button type="button" class="btn sm" data-seek="${f.t_s}">${esc(t("rw.seek"))}</button>
+        </div>
+      </div>`;
+    }).join("")}</div>`;
+  }
+
   function videoHtml() {
-    const videoId = state.videoId
-      || state.plan?.task?.video_ids?.[0]
-      || deepCoverage()?.scope?.video_ids?.[0]
-      || deepAnswer()?.evidence_coverage?.scope?.video_ids?.[0]
-      || deepCitations()?.[0]?.video_id;
+    const videoId = resolveVideoId();
     if (!videoId) return "";
     const citations = deepCitations();
     const deep = isDeep();
@@ -466,15 +676,35 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
         <span class="rw-obs-text">${esc(obs.summary.slice(0, 260))}</span>
         ${obs.start != null ? `<button class="btn sm" data-seek="${obs.start}">${esc(t("rw.seek"))}</button>` : ""}</div>`;
     }).join("");
+    const videoSrc = (previewHudVideo && state.hudVideoUrl)
+      ? state.hudVideoUrl
+      : `/api/videos/${encodeURIComponent(videoId)}/stream`;
     return `<section class="rw-section"><div class="rw-section-head"><b>${esc(t("rw.video"))}</b><span class="hint mono">${esc(videoId)}</span></div>
-      <div class="rw-video-wrap">
-        <video class="rw-video" controls preload="metadata" src="/api/videos/${encodeURIComponent(videoId)}/stream"></video>
+      <div class="rw-video-wrap" style="position:relative;overflow:hidden;">
+        <video class="rw-video" controls preload="metadata" src="${esc(videoSrc)}"></video>
+        <div class="rw-hud-boxlayer" id="rwHudBoxLayer" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden;" hidden>
+          <svg class="rw-hud-boxes" id="rwHudSvg" viewBox="0 0 1 1" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;display:block;"></svg>
+          <div class="rw-hud-tags" id="rwHudTags" style="position:absolute;inset:0;pointer-events:none;"></div>
+        </div>
         ${deep ? hudHtml() : ""}
       </div>
+      <div class="rw-hud-toolbar">
+        <span class="hint" id="rwHudStatusNote">${esc(hudStatusNote())}</span>
+        <div class="rw-hud-toolbar-actions">
+          <button type="button" class="btn sm" data-toggle-rw-boxes>${esc(t(showHudBoxes ? "rw.hudBoxesHide" : "rw.hudBoxesShow"))}</button>
+          <button type="button" class="btn sm" id="rwExportHudVideo">${esc(t("rw.hudExport"))}</button>
+          ${state.hudVideoUrl ? `<button type="button" class="btn sm" data-toggle-preview-hud>${esc(t(previewHudVideo ? "rw.hudPreviewOriginal" : "rw.hudPreviewRendered"))}</button>
+            <a class="btn sm" href="${esc(state.hudVideoUrl)}" download="hud_${esc(runId)}.mp4">${esc(t("rw.hudDownload"))}</a>` : ""}
+        </div>
+      </div>
+      ${state.hudVideoError ? `<div class="rw-error">${esc(state.hudVideoError)}</div>` : ""}
       ${deep ? timelineHtml() : `<div class="rw-timeline" id="rwTimeline">${citations.map((c) => `<button class="rw-marker" style="left:0" data-time="${citeTime(c)}" data-video-time="${citeTime(c)}" title="${esc(clock(citeTime(c)))}"></button>`).join("")}</div>`}
+      <div class="rw-gallery" id="rwKeyframesWrap">
+        <div class="rw-section-head" style="margin-bottom:6px;"><b>${esc(t("rw.keyframes"))}</b><span class="hint">${resolvedGalleryFrames(videoId).length}</span></div>
+        <div id="rwGalleryBody">${keyframeGalleryHtml(videoId)}</div>
+      </div>
       ${deep ? `<div class="rw-obs-list"><div class="rw-obs-head"><b>${esc(t("rw.obsDetail"))}</b><span class="hint">${observations.length}</span></div>
-        ${obsList || `<div class="rw-empty">${esc(t("rw.obsNone"))}</div>`}</div>
-        <div class="hint">${esc(t("rw.hudBoxesUnavailable"))}</div>` : ""}</section>`;
+        ${obsList || `<div class="rw-empty">${esc(t("rw.obsNone"))}</div>`}</div>` : ""}</section>`;
   }
 
   function planHtml() {
@@ -653,6 +883,7 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
         ${interpretation.count_value != null ? ` · ${esc(t("rw.count"))} ${esc(String(interpretation.count_value))}` : ""}
       </p></div>` : ""}
       ${chainHtml ? `<div class="rw-report-block"><h4>${esc(t("rw.chain"))}</h4><div class="rw-chain">${chainHtml}</div></div>` : ""}
+      <div class="rw-report-block"><h4>${esc(t("rw.keyframes"))}</h4><div id="rwReportFrames">${keyframeGalleryHtml()}</div></div>
       <div class="rw-report-block"><h4>${esc(t("rw.coverage"))}</h4>${coverageHtml()}</div>
       ${deepRounds().length ? `<div class="rw-report-block"><h4>${esc(t("rw.rounds"))}</h4><div class="rw-rounds">${deepRoundRows()}</div></div>` : ""}
       <div class="rw-report-block"><h4>${esc(t("rw.evidence"))}</h4>${evidenceHtml()}</div>
@@ -711,13 +942,175 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     }
     if (video) video.addEventListener("loadedmetadata", positionMarkers);
     if (video) {
-      // 播放联动：HUD 顶部“此刻”条随播放头更新为当前观察区间与摘要（标识分析内容）。
-      const syncHudNow = () => updateHudNow(video.currentTime);
+      // 播放联动：HUD 顶部“此刻”条随播放头更新，并按真实视频绘制区对齐实时 BBOX 矢量框。
+      const syncHudNow = () => {
+        updateHudNow(video.currentTime);
+        renderHudBoxes(video.currentTime);
+      };
       video.addEventListener("timeupdate", syncHudNow);
+      video.addEventListener("seeked", syncHudNow);
       video.addEventListener("loadedmetadata", syncHudNow);
       syncHudNow();
     }
+    const vidForHud = resolveVideoId();
+    if (vidForHud) ensureHudBoxes(vidForHud);
     bind();
+  }
+
+  function renderHudBoxes(currentTime) {
+    const layer = host.querySelector("#rwHudBoxLayer");
+    const svg = host.querySelector("#rwHudSvg");
+    const tags = host.querySelector("#rwHudTags");
+    const wrap = host.querySelector(".rw-video-wrap");
+    const video = host.querySelector("video");
+    if (!layer || !svg || !tags || !wrap || !video) return;
+    if (!showHudBoxes || previewHudVideo) {
+      layer.hidden = true;
+      svg.innerHTML = "";
+      tags.innerHTML = "";
+      return;
+    }
+    const cw = wrap.clientWidth;
+    const ch = wrap.clientHeight;
+    const vw = video.videoWidth || cw;
+    const vh = video.videoHeight || ch;
+    if (cw > 0 && ch > 0 && vw > 0 && vh > 0) {
+      const scale = Math.min(cw / vw, ch / vh);
+      const rw = vw * scale;
+      const rh = vh * scale;
+      layer.style.left = `${(cw - rw) / 2}px`;
+      layer.style.top = `${(ch - rh) / 2}px`;
+      layer.style.width = `${rw}px`;
+      layer.style.height = `${rh}px`;
+    }
+    const frames = activeHudData()?.frames || [];
+    if (!frames.length) {
+      layer.hidden = true;
+      return;
+    }
+    const tCur = Number(currentTime) || 0;
+    let best = null;
+    let bestDiff = Infinity;
+    for (const f of frames) {
+      const d = Math.abs(Number(f.t_s) - tCur);
+      if (d < bestDiff) { bestDiff = d; best = f; }
+    }
+    if (!best || bestDiff > 1.25 || !Array.isArray(best.boxes) || !best.boxes.length) {
+      layer.hidden = true;
+      svg.innerHTML = "";
+      tags.innerHTML = "";
+      if (tCur >= 0 && (!best || bestDiff > 2.5)) {
+        maybeFetchNearbyHudBoxes(tCur);
+      }
+      return;
+    }
+    const rects = best.boxes.map((ov) => {
+      const b = Array.isArray(ov?.bbox) ? ov.bbox.map(Number) : [];
+      if (b.length !== 4 || b.some((n) => !Number.isFinite(n))) return "";
+      const [x, y, w, h] = b;
+      if (w <= 0 || h <= 0) return "";
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(56,189,248,0.14)" stroke="#38BDF8" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`;
+    }).filter(Boolean).join("");
+    const labels = nonOverlappingTags(best.boxes, 6).map((ov) => {
+      const b = Array.isArray(ov?.bbox) ? ov.bbox.map(Number) : [];
+      if (b.length !== 4 || b.some((n) => !Number.isFinite(n))) return "";
+      const [x, y] = b;
+      const below = y < 0.12;
+      const lbl = ov?.track_id ? `#${ov.track_id} ${ov.label || "object"}` : (ov?.label || "object");
+      const conf = Number(ov?.confidence || 0);
+      return `<span class="rw-box-tag${below ? " below" : ""}" style="position:absolute;left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%">${esc(lbl)}${conf > 0 ? ` ${conf.toFixed(2)}` : ""}</span>`;
+    }).filter(Boolean).join("");
+    svg.innerHTML = rects;
+    tags.innerHTML = labels;
+    layer.hidden = !rects;
+  }
+
+  let nearbyCooldownAt = 0;
+  let nearbyBusy = false;
+
+  async function maybeFetchNearbyHudBoxes(tCur) {
+    const videoId = resolveVideoId();
+    const now = Date.now();
+    if (!videoId || nearbyBusy || disposed || (now - nearbyCooldownAt) < 1600) return;
+    if (activeHudData()?.detector_available === false) return;
+    nearbyCooldownAt = now;
+    nearbyBusy = true;
+    try {
+      const probeTimes = [Math.max(0, tCur), Math.max(0, tCur + 0.8), Math.max(0, tCur + 1.6)];
+      const extra = await getVideoHudBoxes(videoId, { times: probeTimes, maxFrames: 4 });
+      if (disposed || !extra || !Array.isArray(extra.frames)) return;
+      const base = activeHudData() || {
+        schema_version: "panoptes.hud_tracks@1",
+        video_id: videoId,
+        detector_available: extra.detector_available,
+        method: extra.method,
+        frames: [],
+      };
+      const byTime = new Map((base.frames || []).map((f) => [Number(f.t_s).toFixed(2), f]));
+      for (const f of extra.frames) {
+        if (f && f.t_s != null) byTime.set(Number(f.t_s).toFixed(2), f);
+      }
+      state.hudData = {
+        ...base,
+        detector_available: extra.detector_available ?? base.detector_available,
+        method: extra.method || base.method,
+        frames: [...byTime.values()].sort((a, b) => Number(a.t_s) - Number(b.t_s)),
+      };
+      const liveVid = host.querySelector("video");
+      if (liveVid) renderHudBoxes(liveVid.currentTime || 0);
+    } catch {
+      // ignore transient probe errors
+    } finally {
+      nearbyBusy = false;
+    }
+  }
+
+  async function ensureHudBoxes(videoId) {
+    const existing = activeHudData();
+    const hasFrames = existing && Array.isArray(existing.frames) && existing.frames.length > 0;
+    if (hasFrames || state.hudLoading || state.hudFetchedFor === videoId || disposed) return;
+    state.hudFetchedFor = videoId;
+    state.hudLoading = true;
+    const noteEl = host.querySelector("#rwHudStatusNote");
+    if (noteEl) noteEl.textContent = hudStatusNote();
+    try {
+      const liveVid = host.querySelector("video");
+      const galleryTimes = resolvedGalleryFrames(videoId).map((f) => Number(f.t_s)).filter(Number.isFinite);
+      const rawTimes = [
+        Number(liveVid?.currentTime || lastSeekTime || 0),
+        ...galleryTimes,
+        ...deepCitations().map((c) => citeTime(c)).filter(Number.isFinite),
+        ...deepObservations().flatMap((o) => [o.start, o.end]).filter(Number.isFinite),
+      ];
+      const uniqueTimes = [];
+      for (const ts of rawTimes) {
+        if (!uniqueTimes.some((prev) => Math.abs(prev - ts) < 0.5)) uniqueTimes.push(ts);
+        if (uniqueTimes.length >= 16) break;
+      }
+      const data = await getVideoHudBoxes(videoId, { times: uniqueTimes, maxFrames: 16 });
+      if (disposed) return;
+      state.hudData = data;
+    } catch {
+      if (disposed) return;
+    } finally {
+      state.hudLoading = false;
+    }
+    const statusNode = host.querySelector("#rwHudStatusNote");
+    if (statusNode) statusNode.textContent = hudStatusNote();
+    const galleryBody = host.querySelector("#rwGalleryBody");
+    if (galleryBody) {
+      galleryBody.innerHTML = keyframeGalleryHtml(videoId);
+      galleryBody.querySelectorAll("[data-seek]").forEach((btn) => { btn.onclick = () => seek(btn.dataset.seek); });
+    }
+    const countNode = host.querySelector("#rwKeyframesWrap .rw-section-head .hint");
+    if (countNode) countNode.textContent = String(resolvedGalleryFrames(videoId).length);
+    const rptFrames = host.querySelector("#rwReportFrames");
+    if (rptFrames) {
+      rptFrames.innerHTML = keyframeGalleryHtml(videoId);
+      rptFrames.querySelectorAll("[data-seek]").forEach((btn) => { btn.onclick = () => seek(btn.dataset.seek); });
+    }
+    const liveVid = host.querySelector("video");
+    if (liveVid) renderHudBoxes(liveVid.currentTime || 0);
   }
 
   function updateHudNow(currentTime) {
@@ -777,13 +1170,18 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
   }
 
   function seek(seconds) {
+    const switchedTab = activeTab !== "evidence";
     activeTab = "evidence";
     const target = Math.max(0, Number(seconds) || 0);
     lastSeekTime = target;
+    if (switchedTab) render(target);
     const video = host.querySelector("video");
     if (video) {
       video.dataset.seekTime = String(target);
-      const apply = () => { try { video.currentTime = target; } catch {} };
+      const apply = () => {
+        try { video.currentTime = target; } catch {}
+        renderHudBoxes(target);
+      };
       apply();
       if (video.readyState < 1) {
         video.addEventListener("loadedmetadata", apply, { once: true });
@@ -844,6 +1242,39 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     });
     const toggleOv = host.querySelector("#rwToggleOverlay");
     if (toggleOv) toggleOv.onclick = () => { showOverlay = !showOverlay; render(host.querySelector("video")?.currentTime || 0); };
+    host.querySelectorAll("[data-toggle-rw-boxes]").forEach((btn) => {
+      btn.onclick = () => {
+        showHudBoxes = !showHudBoxes;
+        const vid = host.querySelector("video");
+        render(vid?.currentTime || 0);
+      };
+    });
+    const exportHud = host.querySelector("#rwExportHudVideo");
+    if (exportHud) exportHud.onclick = () => action(exportHud, async () => {
+      state.hudVideoError = "";
+      exportHud.textContent = t("rw.hudExporting");
+      const videoId = resolveVideoId();
+      try {
+        const res = await renderAgentRunHudVideo(runId, videoId ? { video_id: videoId } : {});
+        if (res?.ok && res?.hud_video_url) {
+          state.hudVideoUrl = res.hud_video_url;
+          previewHudVideo = true;
+          render(host.querySelector("video")?.currentTime || 0);
+        } else {
+          state.hudVideoError = textOf(res?.message || res?.reason || "HUD render failed");
+          render(host.querySelector("video")?.currentTime || 0);
+        }
+      } catch (err) {
+        state.hudVideoError = err?.message || String(err);
+        render(host.querySelector("video")?.currentTime || 0);
+      }
+    });
+    host.querySelectorAll("[data-toggle-preview-hud]").forEach((btn) => {
+      btn.onclick = () => {
+        previewHudVideo = !previewHudVideo;
+        render(host.querySelector("video")?.currentTime || 0);
+      };
+    });
     const cancel = host.querySelector("#rwCancel");
     if (cancel) cancel.onclick = () => action(cancel, async () => { await cancelReasoningRun(runId); refresh(); });
     const correctToggle = host.querySelector("#rwCorrectToggle");
@@ -889,8 +1320,24 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     });
   }
 
+  const onWindowResize = () => {
+    const vid = host.querySelector("video");
+    if (vid && !disposed) renderHudBoxes(vid.currentTime || 0);
+  };
+  if (typeof window !== "undefined") window.addEventListener("resize", onWindowResize);
   host.classList.add("reason-workbench");
   connect();
   refresh();
-  return { refresh, seek, destroy() { disposed = true; clearTimeout(eventTimer); source?.close(); source = null; host.innerHTML = ""; } };
+  return {
+    refresh,
+    seek,
+    destroy() {
+      disposed = true;
+      clearTimeout(eventTimer);
+      if (typeof window !== "undefined") window.removeEventListener("resize", onWindowResize);
+      source?.close();
+      source = null;
+      host.innerHTML = "";
+    },
+  };
 }

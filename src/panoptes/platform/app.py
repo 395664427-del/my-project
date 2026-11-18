@@ -916,6 +916,228 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             headers={"Cache-Control": "private, max-age=3600"},
         )
 
+    @app.get("/api/videos/{video_id}/hud-boxes")
+    async def video_hud_boxes(request: Request, video_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        from ..agent import evidence_visuals
+
+        raw_times = str(request.query_params.get("times") or "").strip()
+        parsed_times: list[float] | None = None
+        if raw_times:
+            parsed_times = []
+            for part in raw_times.split(","):
+                try:
+                    val = float(part.strip())
+                except ValueError:
+                    continue
+                if val >= 0.0:
+                    parsed_times.append(val)
+        try:
+            t_start = (
+                float(request.query_params["t_start"])
+                if request.query_params.get("t_start") not in (None, "")
+                else None
+            )
+        except ValueError:
+            t_start = None
+        try:
+            t_end = (
+                float(request.query_params["t_end"])
+                if request.query_params.get("t_end") not in (None, "")
+                else None
+            )
+        except ValueError:
+            t_end = None
+        try:
+            max_frames = int(request.query_params.get("max_frames") or 16)
+        except ValueError:
+            max_frames = 16
+        payload = await run_in_threadpool(
+            evidence_visuals.scan_video_hud_boxes,
+            settings,
+            tenant_id=p.tenant_id,
+            user_id=p.user_id,
+            video=video,
+            times=parsed_times,
+            t_start=t_start,
+            t_end=t_end,
+            max_frames=max(2, min(48, max_frames)),
+        )
+        return lang_response(request, payload, p)
+
+    def _resolve_run_hud_context(p, run_id: str, explicit_video_id: str = "") -> tuple[dict | None, dict | None, dict]:
+        from ..agent import run_record as _rr
+        from ..agent.reasoning import execution as _exec
+
+        record = _rr.get(db, p.tenant_id, p.user_id, run_id)
+        if not record:
+            return None, None, {}
+        snap = _exec.latest_snapshot(db, p.tenant_id, p.user_id, run_id) or {}
+        answer = snap.get("answer") if isinstance(snap.get("answer"), dict) else {}
+        if not answer and record.get("conversation_id"):
+            for msg in reversed(repo.messages(db, str(record["conversation_id"]))):
+                pl = msg.get("payload") if isinstance(msg.get("payload"), dict) else {}
+                if str(pl.get("run_id") or "") == run_id and isinstance(pl.get("answer"), dict):
+                    answer = pl["answer"]
+                    break
+        cand_vid = str(explicit_video_id or "").strip()
+        if not cand_vid:
+            cand_vid = str((answer.get("hud_tracks") or {}).get("video_id") or "")
+        if not cand_vid:
+            for item in answer.get("evidence_frames") or []:
+                if isinstance(item, dict) and item.get("video_id"):
+                    cand_vid = str(item["video_id"])
+                    break
+        if not cand_vid:
+            for cit in answer.get("citations") or []:
+                loc = cit.get("locator") if isinstance(cit, dict) and isinstance(cit.get("locator"), dict) else {}
+                if loc.get("source_id"):
+                    cand_vid = str(loc["source_id"])
+                    break
+        if not cand_vid and record.get("conversation_id"):
+            for msg in reversed(repo.messages(db, str(record["conversation_id"]))):
+                pl = msg.get("payload") if isinstance(msg.get("payload"), dict) else {}
+                for att in pl.get("attachments") or []:
+                    if isinstance(att, dict) and att.get("kind") == "video" and att.get("video_id"):
+                        cand_vid = str(att["video_id"])
+                        break
+                if not cand_vid and pl.get("context_video_id"):
+                    cand_vid = str(pl["context_video_id"])
+                if cand_vid:
+                    break
+        video = repo.get_video(db, p.tenant_id, cand_vid, p.user_id) if cand_vid else None
+        return record, video, answer
+
+    @app.post("/api/agent/runs/{run_id}/hud-video")
+    async def render_agent_run_hud_video(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        try:
+            raw = await request.json()
+            body = raw if isinstance(raw, dict) else {}
+        except Exception:  # noqa: BLE001
+            body = {}
+        record, video, answer = _resolve_run_hud_context(
+            p, run_id, str(body.get("video_id") or ""),
+        )
+        if not record:
+            raise ApiError("not_found", 404, lang, detail="run_id")
+        if not video or not video.get("rel_path"):
+            raise ApiError("not_found", 404, lang, detail="video_id")
+        src = settings.var_dir / str(video["rel_path"])
+        if not src.is_file():
+            raise ApiError("not_found", 404, lang, detail="video_file")
+
+        from ..agent import evidence_visuals
+        from ..agent.loop import media_tools
+
+        safe_run = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in run_id)[:48]
+        out_dir = (settings.var_dir / "library" / p.tenant_id / p.user_id
+                   / str(video["id"]) / "hud")
+        out_path = out_dir / f"run_{safe_run}.mp4"
+        duration = float(video.get("duration_s") or 0.0)
+        cov = answer.get("evidence_coverage") if isinstance(answer.get("evidence_coverage"), dict) else {}
+        spans = [
+            {"t_start": float(w.get("t_start", w.get("start_s", 0.0))),
+             "t_end": float(w.get("t_end", w.get("end_s", 0.0)))}
+            for w in (cov.get("observed_windows") or [])
+            if isinstance(w, dict) and w.get("t_start", w.get("start_s")) is not None
+        ]
+        if not spans:
+            for cit in answer.get("citations") or []:
+                loc = cit.get("locator") if isinstance(cit, dict) and isinstance(cit.get("locator"), dict) else {}
+                win = loc.get("window") if isinstance(loc.get("window"), dict) else None
+                if win and win.get("t_start") is not None:
+                    spans.append({"t_start": float(win["t_start"]),
+                                  "t_end": float(win.get("t_end") or win["t_start"] + 1.0)})
+                elif cit.get("time_s", loc.get("time")) is not None:
+                    tc = float(cit.get("time_s", loc.get("time")))
+                    spans.append({"t_start": max(0.0, tc - 1.0),
+                                  "t_end": min(duration or (tc + 1.0), tc + 1.0)})
+
+        t0 = float(body.get("t0")) if body.get("t0") is not None else (min(s["t_start"] for s in spans) if spans else 0.0)
+        t1 = float(body.get("t1")) if body.get("t1") is not None else (max(s["t_end"] for s in spans) if spans else min(duration or 30.0, 30.0))
+        if duration > 0 and (t1 - t0) < 1.5:
+            t0 = max(0.0, t0 - 1.0)
+            t1 = min(duration, max(t0 + 2.0, t1 + 1.0))
+
+        hud_frames = list((answer.get("hud_tracks") or {}).get("frames") or [])
+        if not hud_frames:
+            scanned = await run_in_threadpool(
+                evidence_visuals.scan_video_hud_boxes,
+                settings,
+                tenant_id=p.tenant_id,
+                user_id=p.user_id,
+                video=video,
+                t_start=t0,
+                t_end=t1,
+                max_frames=16,
+            )
+            hud_frames = list(scanned.get("frames") or [])
+
+        if not spans:
+            spans = [{"t_start": t0, "t_end": t1}]
+
+        if not bool(body.get("force")) and out_path.is_file() and out_path.stat().st_size > 0:
+            return lang_response(request, {
+                "ok": True,
+                "cached": True,
+                "run_id": run_id,
+                "video_id": str(video["id"]),
+                "hud_video_url": f"/api/agent/runs/{run_id}/hud-video",
+                "size_bytes": out_path.stat().st_size,
+                "window": [round(t0, 2), round(t1, 2)],
+            }, p)
+
+        res = await run_in_threadpool(
+            media_tools.render_session_hud,
+            src,
+            out_dir=out_dir,
+            name=f"run_{safe_run}",
+            t0=t0,
+            t1=t1,
+            hud_frames=hud_frames,
+            spans=spans,
+            width=960,
+            render_fps=8,
+        )
+        if not res.get("ok"):
+            return lang_response(request, {
+                **res,
+                "run_id": run_id,
+                "video_id": str(video["id"]),
+            }, p, status=422)
+        return lang_response(request, {
+            **res,
+            "run_id": run_id,
+            "video_id": str(video["id"]),
+            "hud_video_url": f"/api/agent/runs/{run_id}/hud-video",
+        }, p)
+
+    @app.get("/api/agent/runs/{run_id}/hud-video")
+    async def get_agent_run_hud_video(request: Request, run_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        record, video, _answer = _resolve_run_hud_context(
+            p, run_id, str(request.query_params.get("video_id") or ""),
+        )
+        if not record or not video:
+            raise ApiError("not_found", 404, lang, detail="hud_video")
+        safe_run = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in run_id)[:48]
+        out_path = (settings.var_dir / "library" / p.tenant_id / p.user_id
+                    / str(video["id"]) / "hud" / f"run_{safe_run}.mp4")
+        if not out_path.is_file() or out_path.stat().st_size <= 0:
+            raise ApiError("not_found", 404, lang, detail="hud_video")
+        return FileResponse(
+            out_path,
+            media_type="video/mp4",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+
     # -- 014：区域闯入监测的区域预设（按 tenant+user+video 隔离，FR-015） ------
     @app.get("/api/videos/{video_id}/zones")
     async def list_zone_presets(request: Request, video_id: str):

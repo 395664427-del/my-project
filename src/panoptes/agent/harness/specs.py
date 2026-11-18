@@ -325,10 +325,11 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     "detect_window": ToolSpec(
         name="detect_window",
         description=(
-            "Run the local YOLOX detector on up to 6 frames of ONE time window of the attached "
-            "video and return labels, counts, confidence and pixel boxes per frame. Deterministic "
-            "and zero-token. Use before zoom/measure when the user asks what objects are in a "
-            "window or how many. Args: start_s, end_s, video_id (optional)."
+            "Run the local YOLOX small-model detector on up to 6 frames of ONE time window of the "
+            "attached video and return labels, counts, confidence, tracklets, and pixel boxes per "
+            "frame. Deterministic and zero-token. Use whenever object locations, BBOX overlays, "
+            "AR HUD boxes, counts, or zoom/measure coordinates are needed. Args: start_s, end_s, "
+            "target (optional closed-class filter), video_id (optional)."
         ),
         boundary=(
             "YOLOX COCO 80-class closed-set detector only (covers person, vehicles, bags, "

@@ -556,6 +556,17 @@ export const getReasoningAnswer = (runId, version) => req(runPath(runId, `/answe
 export const listReasoningArtifacts = (runId) => req(runPath(runId, "/artifacts"));
 export const getReasoningArtifactContent = (artifactId, version = "") =>
   req(`/api/agent/artifacts/${encodeURIComponent(artifactId)}/content${version ? `?artifact_version=${encodeURIComponent(version)}` : ""}`);
+export function getVideoHudBoxes(videoId, { times = [], tStart = null, tEnd = null, maxFrames = 16 } = {}) {
+  const sp = new URLSearchParams();
+  if (Array.isArray(times) && times.length) sp.set("times", times.map((x) => Number(x).toFixed(2)).join(","));
+  if (tStart != null) sp.set("t_start", String(tStart));
+  if (tEnd != null) sp.set("t_end", String(tEnd));
+  if (maxFrames) sp.set("max_frames", String(maxFrames));
+  const qs = sp.toString();
+  return req(`/api/videos/${encodeURIComponent(videoId)}/hud-boxes${qs ? `?${qs}` : ""}`);
+}
+export const renderAgentRunHudVideo = (runId, body = {}) =>
+  req(runPath(runId, "/hud-video"), { method: "POST", body, timeout: 120000 });
 export const cancelReasoningRun = (runId) => req(runPath(runId, "/cancel"), {
   method: "POST", body: {}, headers: { "Idempotency-Key": crypto.randomUUID() },
 });
