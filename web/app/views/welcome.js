@@ -8,6 +8,7 @@
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
 import { Store, listPacks, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261118d";
 import { icon, esc, notice } from "../ui.js";
+import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 
 registerDict({
   zh: {
@@ -52,6 +53,7 @@ registerDict({
     "welcome.uploadFailed": "上传失败",
     "welcome.sendFailed": "发送失败",
     "welcome.attach": "已选择视频",
+    "welcome.video.play": "点击预览视频",
     "welcome.start": "开始",
     "welcome.pack.only": "当前内置：{name} v{version}",
     "welcome.signedAs": "已登录：{user} · {tenant}",
@@ -101,6 +103,7 @@ registerDict({
     "welcome.uploadFailed": "Upload failed",
     "welcome.sendFailed": "Send failed",
     "welcome.attach": "Video selected",
+    "welcome.video.play": "Preview video",
     "welcome.start": "Start",
     "welcome.pack.only": "Built-in: {name} v{version}",
     "welcome.signedAs": "Signed in: {user} · {tenant}",
@@ -251,12 +254,22 @@ export async function view(ctx) {
   ta.addEventListener("input", autosize);
 
   function renderAttach() {
-    if (!attach) { chips.style.display = "none"; chips.innerHTML = ""; return; }
-    chips.style.display = "flex";
-    const size = attach.size ? `${(attach.size / 1024 / 1024).toFixed(1)} MB` : "";
-    chips.innerHTML = `<span class="chip">${icon("video", { size: 13 })}${esc(attach.name)}
-      <span class="hint">${esc(size)}</span><span class="x" id="dropAttach">×</span></span>`;
-    ctx.main.querySelector("#dropAttach").onclick = () => { attach = null; renderAttach(); };
+    const size = attach && attach.size ? `${(attach.size / 1024 / 1024).toFixed(1)} MB` : "";
+    mountComposerVideoChip(chips, attach, {
+      metaText: size,
+      playTitle: t("welcome.video.play"),
+      removeTitle: t("common.delete") || "Remove",
+      closeLabel: t("common.close") || "Close",
+      videoIconHtml: icon("video", { size: 18 }),
+      playIconHtml: icon("play", { size: 11 }),
+      closeIconHtml: icon("x", { size: 16 }),
+      esc,
+      onRemove: () => {
+        attach = null;
+        if (fileInput) fileInput.value = "";
+        renderAttach();
+      },
+    });
   }
 
   function pickFile(file) {

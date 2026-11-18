@@ -6,7 +6,7 @@
    ========================================================================== */
 import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import { icon, esc } from "./ui.js";
-import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261118d";
+import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261118f";
 
 registerDict({
   zh: {
@@ -684,10 +684,31 @@ function _scrubInternalTokens(raw) {
     .replace(/\(body_eligible=false\)/gi, "");
 }
 
-function _renderInlineMd(raw) {
+const _IMPORTANT_TOPIC_RE = /(?:交通事故|发生.{0,3}事故|疑似事故|碰撞|发生.{0,3}接触|疑似接触|侧面接触|接触瞬间|接触点|接触部位|追尾|追撞|相撞|刮擦|剐蹭|翻车|侧翻|撞击|撞上|主要责任|全责|负主责|高风险|严重违|非法闯入|闯入|越线|逆行|闯红灯|抛洒物|遗撒|明火|起火|火灾|浓烟|烟雾|倒地|跌倒|持械|打架|肢体冲突|危险行为|未让行|未保持安全|未减速|未制动|未通过独立复核|证据缺口|重大不确定|collision|crash|impact|rear-end|sideswipe|T-bone|wrong-way|intrusion|trespass|fire|smoke|fall|primary fault|major fault|high risk|critical finding|hazard|rejected)/i;
+
+const _NEGATED_TOPIC_RE = /(?:没有|未曾|未能|并未|未见|未发现|未发生|未参与|未确认|无明显|无关|并非|不是|不构成|不属于|排除|无)\s*(?:任何|明显|可确认的|可确认|疑似|发生|出现|形成|导致|造成|涉及|存在)?\s*(?:任何|明显|可确认的|可确认|疑似|发生|出现|形成|构成)?\s*(?:交通\s*事故|事故|碰撞|接触|剐蹭|刮擦|追尾|追撞|撞击|危险|风险|异常|受伤|人员下车|火|烟|闯入|违法|冲突)|\b(?:no|not|never|neither|without|non-?existent|did not|didn't|does not|doesn't)\s+(?:any\s+|confirmed\s+|traffic\s+)?(?:accident|collision|crash|impact|contact|injury|hazard|intrusion|fire|smoke)\b/gi;
+
+const _IMPORTANT_TIME_RE = /^(?:t\s*[≈=~]\s*\d+(?:\.\d+)?(?:\s*[–—\-~至]\s*(?:t\s*[≈=~]\s*)?\d+(?:\.\d+)?)?\s*(?:秒|s\b)?|\d+(?:\.\d+)?(?:\s*[–—\-~至]\s*\d+(?:\.\d+)?)?\s*(?:秒|s\b)|\d{1,2}:\d{2}(?:\.\d+)?(?:\s*[–—\-~至]\s*\d{1,2}:\d{2}(?:\.\d+)?)?)$/i;
+
+const _IMPORTANT_STATUS_CELL_RE = /^(?:碰撞|发生碰撞|接触|疑似碰撞|疑似接触|高风险|闯入|逆行|异常|起火|跌倒|confirmed|collision|impact|high risk|intrusion|wrong-way)$/i;
+
+function _isImportantPhrase(rawText, maxLen = 96) {
+  const plain = String(rawText || "").replace(/\*\*|==|`/g, "").trim();
+  if (!plain || plain.length > maxLen) return false;
+  const positiveOnly = plain.replace(_NEGATED_TOPIC_RE, " ").trim();
+  if (!positiveOnly) return false;
+  return _IMPORTANT_TOPIC_RE.test(positiveOnly);
+}
+
+function _renderInlineMd(raw, { criticalContext = false } = {}) {
   const cleaned = _scrubInternalTokens(raw).replace(/\s{2,}/g, " ").trim();
+  const useCriticalTime = Boolean(criticalContext || _isImportantPhrase(cleaned, 400));
   return esc(cleaned)
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/==(.+?)==/g, '<mark class="ans-em-red">$1</mark>')
+    .replace(/\*\*(.+?)\*\*/g, (_, inner) => {
+      const important = _isImportantPhrase(inner) || (useCriticalTime && _IMPORTANT_TIME_RE.test(inner.trim()));
+      return important ? `<strong class="ans-important">${inner}</strong>` : `<strong>${inner}</strong>`;
+    })
     .replace(/`([^`]+)`/g, '<code class="mono">$1</code>');
 }
 
@@ -728,29 +749,46 @@ function _renderA2uiList(items, ordered) {
   if (!elevate) {
     const tag = ordered ? "ol" : "ul";
     return `<${tag} class="ans-list ans-list-clean">${parsed.map((p) => {
+      const rowCritical = _isImportantPhrase(p.raw, 400);
       const sub = p.subitems.length
-        ? `<ul class="ans-a2ui-sublist">${p.subitems.map((s) => `<li>${_renderInlineMd(s)}</li>`).join("")}</ul>`
+        ? `<ul class="ans-a2ui-sublist">${p.subitems.map((s) => `<li>${_renderInlineMd(s, { criticalContext: rowCritical })}</li>`).join("")}</ul>`
         : "";
-      return `<li><span>${_renderInlineMd(p.raw)}</span>${sub}</li>`;
+      return `<li><span>${_renderInlineMd(p.raw, { criticalContext: rowCritical })}</span>${sub}</li>`;
     }).join("")}</${tag}>`;
   }
   return `<div class="ans-a2ui-list" role="list">${parsed.map((p, idx) => {
+    const rowCritical = _isImportantPhrase(p.raw, 400);
+    const leadImportant = _isImportantPhrase(p.lead);
     const marker = p.timeBadge
-      ? `<span class="ans-a2ui-time mono">${esc(p.timeBadge)}</span>`
+      ? `<span class="ans-a2ui-time mono${rowCritical ? " is-important" : ""}">${esc(p.timeBadge)}</span>`
       : ordered
-        ? `<span class="ans-a2ui-num">${idx + 1}</span>`
-        : `<span class="ans-a2ui-dot" aria-hidden="true"></span>`;
+        ? `<span class="ans-a2ui-num${rowCritical ? " is-important" : ""}">${idx + 1}</span>`
+        : `<span class="ans-a2ui-dot${rowCritical ? " is-important" : ""}" aria-hidden="true"></span>`;
     const bodyHtml = p.lead
-      ? `<div class="ans-a2ui-lead">${_renderInlineMd(p.lead)}</div>${p.desc ? `<div class="ans-a2ui-desc">${_renderInlineMd(p.desc)}</div>` : ""}`
-      : `<div class="ans-a2ui-desc">${_renderInlineMd(p.desc || p.raw)}</div>`;
+      ? `<div class="ans-a2ui-lead${leadImportant ? " ans-important" : ""}">${_renderInlineMd(p.lead, { criticalContext: rowCritical })}</div>${p.desc ? `<div class="ans-a2ui-desc">${_renderInlineMd(p.desc, { criticalContext: rowCritical })}</div>` : ""}`
+      : `<div class="ans-a2ui-desc">${_renderInlineMd(p.desc || p.raw, { criticalContext: rowCritical })}</div>`;
     const subHtml = p.subitems.length
-      ? `<ul class="ans-a2ui-sublist">${p.subitems.map((s) => `<li>${_renderInlineMd(s)}</li>`).join("")}</ul>`
+      ? `<ul class="ans-a2ui-sublist">${p.subitems.map((s) => `<li>${_renderInlineMd(s, { criticalContext: rowCritical })}</li>`).join("")}</ul>`
       : "";
     return `<div class="ans-a2ui-item" role="listitem">
       <div class="ans-a2ui-marker">${marker}</div>
       <div class="ans-a2ui-body">${bodyHtml}${subHtml}</div>
     </div>`;
   }).join("")}</div>`;
+}
+
+function _renderTableCell(cell, rowCritical) {
+  const plain = String(cell || "").trim();
+  if (
+    plain
+    && !plain.includes("**")
+    && !plain.includes("==")
+    && _IMPORTANT_STATUS_CELL_RE.test(plain)
+    && !_NEGATED_TOPIC_RE.test(plain)
+  ) {
+    return `<span class="ans-important-tag">${esc(plain)}</span>`;
+  }
+  return _renderInlineMd(cell, { criticalContext: rowCritical });
 }
 
 function _renderAnswerBody(lines) {
@@ -795,7 +833,10 @@ function _renderAnswerBody(lines) {
         out.push(`<div class="table-scroll"><table class="oc-table"><thead><tr>${
           head.map((h) => `<th>${_renderInlineMd(h)}</th>`).join("")
         }</tr></thead>${
-          body.length ? `<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${_renderInlineMd(c)}</td>`).join("")}</tr>`).join("")}</tbody>` : ""
+          body.length ? `<tbody>${body.map((r) => {
+            const rowCritical = _isImportantPhrase(r.join(" "), 400);
+            return `<tr>${r.map((c) => `<td>${_renderTableCell(c, rowCritical)}</td>`).join("")}</tr>`;
+          }).join("")}</tbody>` : ""
         }</table></div>`);
         continue;
       }
@@ -812,7 +853,7 @@ function _renderAnswerBody(lines) {
         quotes.push(String(lines[i] || "").trim().replace(/^>\s?/, ""));
         i += 1;
       }
-      out.push(`<blockquote class="ans-callout">${quotes.map((q) => `<div>${_renderInlineMd(q)}</div>`).join("")}</blockquote>`);
+      out.push(`<blockquote class="ans-callout">${quotes.map((q) => `<div>${_renderInlineMd(q, { criticalContext: _isImportantPhrase(q, 400) })}</div>`).join("")}</blockquote>`);
       continue;
     }
     if (/^[-*•]\s+/.test(line)) {
@@ -823,7 +864,7 @@ function _renderAnswerBody(lines) {
       out.push(collectList(true));
       continue;
     }
-    out.push(`<p>${_renderInlineMd(line)}</p>`);
+    out.push(`<p>${_renderInlineMd(line, { criticalContext: _isImportantPhrase(line, 400) })}</p>`);
     i += 1;
   }
   return out.join("");
@@ -1083,16 +1124,18 @@ export function listCard(card, opts = {}) {
     const seek = (opts.citeSeek && timeVal != null && Number.isFinite(Number(timeVal)))
       ? `<button type="button" class="btn sm" data-seek-cite="${Number(timeVal)}">${esc(t("card.seek", LANG))}</button>`
       : "";
+    const rowCritical = _isImportantPhrase(`${lead} ${desc}`, 400);
+    const leadImportant = _isImportantPhrase(lead);
     const marker = windowTxt
-      ? `<span class="ans-a2ui-time mono">${esc(windowTxt)}</span>`
+      ? `<span class="ans-a2ui-time mono${rowCritical ? " is-important" : ""}">${esc(windowTxt)}</span>`
       : ordered
-        ? `<span class="ans-a2ui-num">${idx + 1}</span>`
-        : `<span class="ans-a2ui-dot" aria-hidden="true"></span>`;
+        ? `<span class="ans-a2ui-num${rowCritical ? " is-important" : ""}">${idx + 1}</span>`
+        : `<span class="ans-a2ui-dot${rowCritical ? " is-important" : ""}" aria-hidden="true"></span>`;
     return `<div class="ans-a2ui-item" role="listitem">
       <div class="ans-a2ui-marker">${marker}</div>
       <div class="ans-a2ui-body">
-        ${lead ? `<div class="ans-a2ui-lead">${_renderInlineMd(lead)}</div>` : ""}
-        ${desc ? `<div class="ans-a2ui-desc">${_renderInlineMd(desc)}</div>` : ""}
+        ${lead ? `<div class="ans-a2ui-lead${leadImportant ? " ans-important" : ""}">${_renderInlineMd(lead, { criticalContext: rowCritical })}</div>` : ""}
+        ${desc ? `<div class="ans-a2ui-desc">${_renderInlineMd(desc, { criticalContext: rowCritical })}</div>` : ""}
       </div>
       ${(badge || seek) ? `<div class="ans-a2ui-actions">${badge ? `<span class="ans-badge ${tone}">${esc(badge)}</span>` : ""}${seek}</div>` : ""}
     </div>`;

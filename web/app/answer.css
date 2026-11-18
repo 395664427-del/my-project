@@ -54,6 +54,12 @@
 .ans-a2ui-sublist li{margin:2px 0;}
 .ans-a2ui-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;margin-left:auto;}
 .agent-text.ans-conclusion{white-space:normal;}
+.ans-conclusion strong.ans-important,.ans-a2ui-lead.ans-important{color:var(--danger);font-weight:700;}
+.ans-em-red{background:var(--danger-bg);color:var(--danger-ink);padding:0 4px;border-radius:4px;font-weight:650;}
+.ans-important-tag{display:inline-flex;align-items:center;padding:1px 7px;border-radius:5px;background:var(--danger-bg);color:var(--danger-ink);font-size:11.5px;font-weight:650;white-space:nowrap;}
+.ans-a2ui-time.is-important{background:var(--danger-bg);color:var(--danger-ink);}
+.ans-a2ui-num.is-important{background:var(--danger-bg);border-color:var(--danger-bg);color:var(--danger-ink);}
+.ans-a2ui-dot.is-important{background:var(--danger);}
 
 /* 实时/可折叠思考与取证过程 */
 .think-accordion,.think-panel{border:1px solid var(--line);border-radius:12px;background:var(--surface-3);margin:0 0 10px;overflow:hidden;}

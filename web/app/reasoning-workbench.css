@@ -90,6 +90,7 @@
 .rw-coverage-dot.index_only{background:var(--brand);}
 .rw-coverage-dot.unscanned{background:var(--warn);}
 .rw-answer-text{font-size:13px;line-height:1.75;color:var(--ink);white-space:pre-wrap;}
+.rw-answer-text.ans-conclusion{white-space:normal;}
 .rw-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;}
 .rw-actions select{width:auto;height:30px;padding:0 8px;font-size:11.5px;}
 .rw-artifact-list{display:flex;flex-direction:column;gap:6px;}

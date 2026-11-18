@@ -7,7 +7,7 @@
    - 数据同源：报告页与事件卡/工作台读同一份观影包与平台记录（FR-032）
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
-import { coverageCardHtml } from "../reasoning.js?v=20261028a";
+import { coverageCardHtml } from "../reasoning.js?v=20261118f";
 import { getTask, getTaskAgentRun, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261118d";
 import { icon, esc, notice, sparkline, mdToHtml, localizeText, localizeDesc } from "../ui.js?v=20261028a";
 import { mountAgentEvidence } from "../evidence.js?v=20261028a";

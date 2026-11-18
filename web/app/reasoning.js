@@ -66,12 +66,38 @@ function terminationLabel(reason) {
   return LANG === "en" ? pair[1] : pair[0];
 }
 
+export function mergeTimeRanges(ranges) {
+  const rows = Array.isArray(ranges) ? ranges : [];
+  const spans = rows
+    .map((row) => [
+      Number(row.start_s ?? row.t_start ?? 0),
+      Number(row.end_s ?? row.t_end ?? 0),
+    ])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const merged = [];
+  for (const [a, b] of spans) {
+    if (merged.length && a <= merged[merged.length - 1][1] + 1e-6) {
+      merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], b);
+    } else {
+      merged.push([a, b]);
+    }
+  }
+  return merged;
+}
+
+export function mergedSeconds(ranges) {
+  const seconds = mergeTimeRanges(ranges).reduce(
+    (sum, [a, b]) => sum + Math.max(0, b - a),
+    0,
+  );
+  return Math.round(seconds * 10) / 10;
+}
+
 function rangesText(ranges) {
   const rows = Array.isArray(ranges) ? ranges : [];
-  const seconds = rows.reduce((sum, row) =>
-    sum + Math.max(0, Number(row.end_s || 0) - Number(row.start_s || 0)), 0);
   return t("reason.coverage.seconds", {
-    n: Math.round(seconds * 10) / 10, ranges: rows.length,
+    n: mergedSeconds(rows), ranges: rows.length,
   });
 }
 
@@ -101,7 +127,7 @@ export function normalizeCoverage(answer) {
   const unseen = ev.unseen || answer?.unseen || [];
   if (!windows.length && !unseen.length && !covMap.duration_s) return legacy;
   const scanned = windows.map((w) => ({
-    mode: w.partition === "indexed" ? "index_only" : "fine",
+    mode: (w.partition === "indexed" || w.partition === "sampled") ? "index_only" : "fine",
     start_s: Number(w.start_s ?? w.t_start ?? 0),
     end_s: Number(w.end_s ?? w.t_end ?? 0),
   }));

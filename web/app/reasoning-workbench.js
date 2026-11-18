@@ -5,8 +5,8 @@ import {
   listReasoningArtifacts, getReasoningArtifactContent, cancelReasoningRun, correctReasoningRun,
   createReasoningReport, sendReasoningFeedback, getVideoHudBoxes, renderAgentRunHudVideo,
 } from "./api.js?v=20261118d";
-import { normalizeCoverage } from "./reasoning.js?v=20261028a";
-import { answerCard } from "./cards.js?v=20261118d";
+import { normalizeCoverage } from "./reasoning.js?v=20261118f";
+import { answerCard, formatAnswerMarkdown } from "./cards.js?v=20261119a";
 import { esc, icon } from "./ui.js";
 
 registerDict({
@@ -876,7 +876,7 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     return `<section class="rw-section rw-report-doc">
       <div class="rw-section-head"><b>${esc(t("rw.reportTitle"))}</b><span class="pill ${status === "sufficient" ? "green" : "amber"}">${esc(t(`rw.evidence.${status}`))}</span></div>
       <div class="hint">${esc(t("rw.question"))}：${esc(textOf(question) || "—")} · ${esc(questionType || "—")} · ${trace.rounds?.length || 0} ${esc(t("rw.rounds"))}</div>
-      <div class="rw-report-block"><h4>${esc(t("rw.answer"))}</h4><div class="rw-answer-text">${esc(cleanCoverageText(textOf(answer?.text || "")))}</div></div>
+      <div class="rw-report-block"><h4>${esc(t("rw.answer"))}</h4><div class="rw-answer-text ans-conclusion">${formatAnswerMarkdown(cleanCoverageText(textOf(answer?.text || "")))}</div></div>
       ${assessmentNote ? `<div class="rw-report-block"><h4>${esc(t("rw.assessment"))}</h4><p class="hint">${esc(assessmentNote)}</p></div>` : ""}
       ${interpretation.time_s != null || interpretation.count_value != null ? `<div class="rw-report-block"><h4>${esc(t("rw.mode"))}</h4><p class="hint">
         ${interpretation.time_s != null ? `${esc(t("rw.time"))} ${esc(clock(interpretation.time_s))}` : ""}

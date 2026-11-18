@@ -190,3 +190,51 @@ if (!specHtml.includes("a2ui-metrics-card") || !specHtml.includes("a2ui-list-car
         cwd=REPO, text=True, capture_output=True, check=False,
     )
     assert done.returncode == 0, done.stderr or done.stdout
+
+
+def test_frontend_important_findings_red_emphasis() -> None:
+    node = shutil.which("node") or ("/usr/local/bin/node" if Path("/usr/local/bin/node").is_file() else None)
+    assert node, "node binary required"
+
+    cards_url = (REPO / "web/app/cards.js").as_uri()
+    script = f"""
+globalThis.localStorage = {{ getItem: () => "zh", setItem: () => {{}} }};
+globalThis.document = {{ documentElement: {{ lang: "zh-CN" }} }};
+const cards = await import({json.dumps(cards_url)});
+
+const crashHtml = cards.formatAnswerMarkdown([
+  "- **发生碰撞**：约 **t=11.50s**（回放 **t≈24.1–24.3s**），发生**侧向斜角碰撞**",
+  "- **排查结果**：**没有发生交通事故**，**本车未参与碰撞**，==关键证据<script>x</script>==",
+  "",
+  "| 时段 | 状态 |",
+  "|---|---|",
+  "| **11.50s** | 碰撞 |",
+].join("\\n"));
+
+if (!crashHtml.includes('ans-a2ui-lead ans-important">发生碰撞')) {{
+  throw new Error("Expected lead to be highlighted red: " + crashHtml);
+}}
+if (!crashHtml.includes('<strong class="ans-important">t=11.50s</strong>') || !crashHtml.includes('<strong class="ans-important">t≈24.1–24.3s</strong>')) {{
+  throw new Error("Expected timestamp in collision context to be highlighted red: " + crashHtml);
+}}
+if (!crashHtml.includes('<strong class="ans-important">侧向斜角碰撞</strong>')) {{
+  throw new Error("Expected collision finding to be highlighted red: " + crashHtml);
+}}
+if (!crashHtml.includes("<strong>没有发生交通事故</strong>") || !crashHtml.includes("<strong>本车未参与碰撞</strong>")) {{
+  throw new Error("Negated statements must stay plain bold without red alarm: " + crashHtml);
+}}
+if (!crashHtml.includes('<mark class="ans-em-red">关键证据&lt;script&gt;x&lt;/script&gt;</mark>')) {{
+  throw new Error("Explicit ==highlight== must escape HTML safely: " + crashHtml);
+}}
+if (!crashHtml.includes('<span class="ans-important-tag">碰撞</span>')) {{
+  throw new Error("Table status cell '碰撞' must render important pill: " + crashHtml);
+}}
+if (!crashHtml.includes('<tr><td><strong class="ans-important">11.50s</strong></td>')) {{
+  throw new Error("Timestamp in critical table row must be highlighted red: " + crashHtml);
+}}
+"""
+    done = subprocess.run(
+        [node, "--no-warnings", "--input-type=module", "-e", script],
+        cwd=REPO, text=True, capture_output=True, check=False,
+    )
+    assert done.returncode == 0, done.stderr or done.stdout

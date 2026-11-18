@@ -14,10 +14,11 @@ import {
 import { icon, esc, notice } from "../ui.js";
 import {
   cardHtml, answerCard, formatAnswerMarkdown, pickI18n, sortTable, tableToCsv, downloadCsv,
-} from "../cards.js?v=20261118e";
-import { renderUISpec } from "../a2ui.js?v=20261118d";
-import { reasoningTraceHtml, normalizeCoverage } from "../reasoning.js?v=20261118d";
-import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261118e";
+} from "../cards.js?v=20261119a";
+import { renderUISpec } from "../a2ui.js?v=20261119a";
+import { reasoningTraceHtml, normalizeCoverage, mergedSeconds } from "../reasoning.js?v=20261118f";
+import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
+import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261119a";
 import { createSessionWorkbench } from "../session.js?v=20261118a";
 
 registerDict({
@@ -514,12 +515,22 @@ export async function view(ctx) {
   input.addEventListener("input", autosize);
 
   function renderAttach() {
-    if (!attach) { chips.style.display = "none"; chips.innerHTML = ""; return; }
-    chips.style.display = "flex";
-    const meta = [fmtDur(attach.duration_s), fmtBytes(attach.size)].filter(Boolean).join(" · ");
-    chips.innerHTML = `<span class="chip">${icon("video", { size: 13 })}${esc(attach.name)}
-      ${meta ? `<span class="hint">${esc(meta)}</span>` : ""}<span class="x" id="dropAttach">×</span></span>`;
-    ctx.main.querySelector("#dropAttach").onclick = () => { attach = null; renderAttach(); };
+    const meta = attach ? [fmtDur(attach.duration_s), fmtBytes(attach.size)].filter(Boolean).join(" · ") : "";
+    mountComposerVideoChip(chips, attach, {
+      metaText: meta,
+      playTitle: t("chat.video.play"),
+      removeTitle: t("common.delete") || "Remove",
+      closeLabel: t("chat.video.close"),
+      videoIconHtml: icon("video", { size: 18 }),
+      playIconHtml: icon("play", { size: 11 }),
+      closeIconHtml: icon("x", { size: 16 }),
+      esc,
+      onRemove: () => {
+        attach = null;
+        if (fileInput) fileInput.value = "";
+        renderAttach();
+      },
+    });
   }
 
   function pickFile(file) {
@@ -592,14 +603,30 @@ export async function view(ctx) {
 
   /* ------------------------------------------------------------ 渲染消息 */
   function attachmentHtml(a) {
-    const meta = [fmtDur(a.duration_s), fmtBytes(a.size_bytes)].filter(Boolean).join(" · ");
-    const playable = a.video_id
-      ? ` data-play-video="${esc(a.video_id)}" role="button" tabindex="0" title="${esc(t("chat.video.play"))}" style="cursor:pointer;"`
-      : "";
-    return `<div class="attach-card"${playable}>
+    const metaObj = a.video_id ? (videoMeta.get(a.video_id) || {}) : {};
+    const durText = fmtDur(a.duration_s ?? metaObj.duration_s);
+    const sizeText = fmtBytes(a.size_bytes ?? metaObj.size_bytes);
+    const meta = [durText, sizeText].filter(Boolean).join(" · ");
+    if (a.video_id) {
+      const displayName = a.name || metaObj.name || "video";
+      const posterUrl = `/api/videos/${encodeURIComponent(a.video_id)}/frames/0.0s.jpg`;
+      return `<div class="attach-poster" data-play-video="${esc(a.video_id)}" role="button" tabindex="0" title="${esc(t("chat.video.play"))}">
+        <div class="attach-poster-frame">
+          <span class="attach-poster-fallback">${icon("video", { size: 22 })}</span>
+          <img class="attach-poster-img" src="${esc(posterUrl)}" alt="${esc(displayName)}">
+          <span class="attach-poster-play" aria-hidden="true">${icon("play", { size: 18 })}</span>
+          ${durText ? `<span class="attach-poster-dur">${esc(durText)}</span>` : ""}
+        </div>
+        <div class="attach-poster-foot">
+          <div class="name">${esc(displayName)}</div>
+          <div class="meta">${esc(meta || t("chat.attach"))}</div>
+        </div>
+      </div>`;
+    }
+    return `<div class="attach-card">
       <div class="thumb">${icon("play", { size: 15 })}</div>
       <div style="flex:1;min-width:0;">
-        <div class="name">${esc(a.name || "video")}</div>
+        <div class="name">${esc(a.name || metaObj.name || "video")}</div>
         <div class="meta">${esc(meta || t("chat.attach"))}</div>
       </div></div>`;
   }
@@ -674,14 +701,12 @@ export async function view(ctx) {
     if (coverage.level) {
       const fine = scanned.filter((r) => r.mode === "fine");
       const index = scanned.filter((r) => r.mode === "index_only");
-      const secs = (rows) => Math.round(rows.reduce((sum, r) =>
-        sum + Math.max(0, (Number(r.end_s) || 0) - (Number(r.start_s) || 0)), 0) * 10) / 10;
       const taken = [];
       if (coverage.watched_frames) {
         taken.push(t("chat.chain.frames", { n: coverage.watched_frames }));
       }
-      if (fine.length) taken.push(`${t("reason.coverage.fine")} ${secs(fine)}s/${fine.length}`);
-      if (index.length) taken.push(`${t("reason.coverage.index")} ${secs(index)}s/${index.length}`);
+      if (fine.length) taken.push(`${t("reason.coverage.fine")} ${mergedSeconds(fine)}s/${fine.length}`);
+      if (index.length) taken.push(`${t("reason.coverage.index")} ${mergedSeconds(index)}s/${index.length}`);
       if (taken.length) steps.push([t("chat.chain.evidence"), taken.join(" · ")]);
     }
     const cites = (payload?.answer?.citations || []).length;
@@ -961,6 +986,11 @@ export async function view(ctx) {
         </div></div>`;
     })() : "";
     inner.innerHTML = messages.map(messageHtml).join("") + pending;
+    flow.querySelectorAll(".attach-poster-img").forEach((img) => {
+      if (img.complete && img.naturalWidth > 0) {
+        img.closest(".attach-poster-frame")?.classList.add("is-loaded");
+      }
+    });
     renderTaskbar();
     syncElapsedTicker();
     if (stick) requestAnimationFrame(() => { flow.scrollTop = flow.scrollHeight; });
@@ -1336,6 +1366,21 @@ export async function view(ctx) {
     const runBtn = e.target.closest("[data-open-run]");
     if (runBtn) openReasoning(runBtn.dataset.openRun);
   });
+
+  flow.addEventListener("load", (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.classList.contains("attach-poster-img")) {
+      img.closest(".attach-poster-frame")?.classList.add("is-loaded");
+    }
+  }, true);
+
+  flow.addEventListener("error", (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.classList.contains("attach-poster-img")) {
+      img.style.display = "none";
+      img.closest(".attach-poster-frame")?.classList.remove("is-loaded");
+    }
+  }, true);
 
   flow.addEventListener("click", async (e) => {
     const playBtn = e.target.closest("[data-play-video]");
