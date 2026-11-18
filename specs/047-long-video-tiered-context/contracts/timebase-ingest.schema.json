@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/047/timebase-ingest.schema.json",
+  "title": "NormalizedMediaAndTimeBase",
+  "type": "object",
+  "required": [
+    "video_id",
+    "content_hash",
+    "timebase_version",
+    "timebase_source",
+    "n_frames",
+    "fps_num",
+    "fps_den",
+    "duration_s",
+    "vfr",
+    "ingest_provenance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "video_id": { "type": "string", "minLength": 1 },
+    "content_hash": { "type": "string", "pattern": "^[A-Fa-f0-9]{16,64}$" },
+    "timebase_version": { "type": "string", "minLength": 8 },
+    "timebase_source": {
+      "type": "string",
+      "enum": ["measured_packet_pts", "decoded_pts", "verified_cfr", "synthesized_fallback"]
+    },
+    "n_frames": { "type": "integer", "minimum": 1 },
+    "fps_num": { "type": "integer", "minimum": 1 },
+    "fps_den": { "type": "integer", "minimum": 1 },
+    "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+    "stream_duration_s": { "type": ["number", "null"], "minimum": 0 },
+    "container_duration_s": { "type": ["number", "null"], "minimum": 0 },
+    "drift_ms": { "type": "number" },
+    "vfr": { "type": "boolean" },
+    "pts_gap_discontinuities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["t_start_s", "t_end_s", "gap_s"],
+        "additionalProperties": false,
+        "properties": {
+          "t_start_s": { "type": "number", "minimum": 0 },
+          "t_end_s": { "type": "number", "minimum": 0 },
+          "gap_s": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      }
+    },
+    "ingest_provenance": {
+      "type": "object",
+      "required": ["source_container", "normalized_container", "remuxed", "audio_status"],
+      "additionalProperties": false,
+      "properties": {
+        "source_container": { "type": "string", "minLength": 1 },
+        "normalized_container": { "type": "string", "minLength": 1 },
+        "remuxed": { "type": "boolean" },
+        "remux_mode": { "type": "string", "enum": ["none", "stream_copy", "transcoded"] },
+        "audio_status": { "type": "string", "enum": ["preserved", "absent", "dropped_broken"] },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

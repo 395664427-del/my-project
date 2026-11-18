@@ -59,6 +59,8 @@
 | **044** | `benchmark-vlx-harness` | 后台竞争结果对比与 Harness 成熟度评估：VLX-VR 外部基准适配、相似度/真实质量、规划与工具执行审计、报告专业性和遵从性；无前台、无生产执行入口 | **离线实现与验证完成（44/45）**：152 项测试、scoped Ruff、隔离与秘密扫描通过；真实外部调用在新凭证、endpoint、预算和素材批准前保持 BLOCKED |
 | **045** | `dynamic-visual-harness` | 双翼动态视觉推理 Harness：Wing A 开放视觉感知原语（开放词汇/参考图指称、外观 ReID 候选、持握/交接归因、真实 GrabCut/诚实降级掩码） + Wing B `openjiuwen` Live 动态工作流 Rails（`TaskPlanningRail` / `TaskCompletionRail` / `SubagentRail` / `SkillUseRail` / `ContextEngine` + Visual Working Memory） | **双翼机制骨架与本地 HTTP `ReActAgent` 闭环验证完成**（Wing A 原语 + `cv2.grabCut` 真实分割与 `bbox_proxy.v1` 显式无效降级 + `openjiuwen` Live Rails 实改 Prompt/Steering/`ContextWindow` + 零伪造轨迹，详见 `specs/045-dynamic-visual-harness/validation.md`）；`open_referring`/`open_reid` 默认未挂载外部权重时诚实报不可用；`V32` 保持预留未占用；**真实大模型网关对照消融（含原始轨迹/媒体哈希/失败尝试）与独立 GT 评测待跑，不得作达标宣称** |
 | **046** | `dossier-reducer-closure` | 动态案卷状态归约与通用视频推理闭环（收口 042/043/045：在线 Wing A 与检索工具接线、覆盖投影真相、案卷身份与 `QuestionGraph`、有界 `dossier_view`、确定性 Reducer 与 `T186` 实体台账、环内 `claim.propose`、去偏复核、`042` 对照跑者与前端案卷工作台接线） | **47/48 已实现并验证（`T001–T032, T034–T048`）**；**`T033` `pending_real_gateway`**（离线/契约/反事实/多源/`O(ΔN)`/SigLIP2 E2E/零改核双域/`8/8` 接线与 `T045–T047` 前端案卷抽屉+运行时错误透明已通过；真实 12 题网关基准与 Playwright 浏览器冒烟待环境完备；见 `046/validation.md`） |
+| **047** | `long-video-tiered-context` | 通用长视频唯一时基、分层上下文引擎、产物固化复用与纠错自进化底座（按宪法 v1.5.0：MP4/MPEG-PS 归一化与三源 `TimeBase`、接通 `LongVideoCatalog` 与 `stitch_stage`、L0–L4 五级上下文权威与视觉逐出、截尾/增量重算、审批门控 `SkillCard` 场景相似度进化） | **规格与设计完成（待执行）**（`V33` 分配） |
+| **048** | `station-passenger-analytics` | 车站站台/闸机精细客流分析场景包（按宪法 v1.5.0 VII/X 零改核接入 `047`：A/B 双区门波次切分与上下车状态转移计数、含左/右截尾的中位数/P90/均值等待时长分布、轨道级 `male/female/undeterminable` 三态属性与隐私门控、标清 704×576 坐姿行人适配、四证据被动滞留判定与独立人类 GT 评测） | **规格与设计中**（复用 `V15/V25/V30/V33`，不新增迁移槽） |
 
 > **为什么不再"预留"**：预留是这次冲突的根因。未落目录的编号不进本表，最多在需求池里写成文字标题。
 
@@ -136,8 +138,9 @@
 | **30** | **已实现（043 T012）**：InvestigationSession 工作状态、问题/假设/证据图与交付状态（只增、可逆；Trace 仍归 041） | **043（已实现）** |
 | **31** | TraceEvent envelope 加法扩列、`agent_trace_heads` 原子游标与 runtime 唯一索引；旧行保持 NULL/只读 | **041（T003 已实现）** |
 | **32** | **预留（按需）**：`045 dynamic-visual-harness` 视觉工作记忆 / 外观特征 / Rails 持久化扩列（暂未定表结构；下一可用号） | **045（预留）** |
+| **33** | **已分配（设计中）**：`long_video_spine_nodes` / `learning_candidates`（持久化审批进化队列）/ `scene_skill_bindings`（场景视觉指纹匹配绑定）/ `correction_invalidations`（纠错因果重算审计） | **047（规划中）** |
 
-- 下一个可用号：**V32**（预留给 `045` 按需使用；实际未建表前不分配，若 `045` 不建表则由后续 spec 顺延）。
+- 下一个可用号：**V34**（`V32` 维持预留给 `045` 按需使用；`V33` 分配给 `047`；实装时仍以 `_needs(db, N)` 幂等执行）。
 - 042 明确**不建表、不迁移**（`run_once(db=None)`），不占号段。
 - **2026-11-10 起，版本号之间不再有隐性顺序依赖**：迁移守卫从 `_version(db) < N`
   （`MAX(version)` 水位线）改为 `_needs(db, N)`（该 version 行是否存在）。
@@ -188,3 +191,5 @@
 | 2026-11-10（第 22 批） | **真实浏览器验收（首次）**：用本机 Chrome headless 截图 `web/studio.html`，证据存 `docs/upgrade-v2/evidence/studio/{qczg.png,xcw-annotations.png}`。**看到并修掉两个只有肉眼能发现的问题**：①卡片列被右侧裁切 → 表格外层 `overflow-x:auto` + `min-width:1120px` + 卡片列 `nowrap`；②`?film=` 深链不生效 → `populateFilms()` 会重建选项，选择必须在它之后应用。另修两处易误读：token 为 0 时显示「未记录」而非 `0+0`；幕列显示「第 N 幕」而非 id 末四位。**确认真实**：标注框正确套住人物（`角色01` 行），`scenes with annotations = scenes with characters = 109`，数据一致。040 进度 **9 完成 / 12 部分 / 43 未动** |
 | 2026-11-10（第 23 批） | **问答链路真实浏览器验收（首次）**：新增 `?q=` 自动提问深链（便于分享单条回答、也便于无浏览器验收截图）。截图 `docs/upgrade-v2/evidence/studio/xcw-ask.png` 证实：问「第1幕里发生了什么？给出引用」→ `deepseek-v4.1-flash`、上下文 14 场景、**1409+568 token**、**引用 10 条**、**6 张证据帧**渲染出来、引用药丸可点、`来源：本地工具` 明示；回答末尾模型自述「记录中'在场'多为'无角色'，因此人物描述仅依据画面动作，未编造姓名或身份」——**与无 GT 的口径一致**。040 进度 **9 完成 / 12 部分 / 43 未动** |
 | 2026-11-18（046 闭环） | **046 动态案卷归约、实时思考可视化与提交前评审闭环（47/48 完成；T033 `pending_real_gateway`）**：① 修复 `_make_tools` 漏注册 Wing A 四原语与只读检索/证据工具、真实帧裁剪 `reid_compare`（`rejected` enum）、`WorkingSet.coverage_cube` 覆盖投影与持续 tracker 跨窗 `frame_index_offset` 对齐；② `WorkingSetReducer` + `EntityRegistry` 接通主链（`043 T186`、`check_session_architecture --wiring-only` **8/8 critical**），零改核通过两非交通领域 `ScenarioPack + SkillCard`；③ 关闭 `043 T177` 单侧 95% Clopper-Pearson 上界门控；④ 拆除 `len(videos)>1` 旁路并接入 `SubagentRail` + 分页增量 Trace，抽离 `handle_turn` 非分发辅助函数将 `ifs` 由 21 收紧至 20（`dispatch-baseline` `dbc4c5f95a060fe5`）；⑤ 补全 `respond-async` + `ChatProgressRecorder` 实时思考过程可视化、A2UI 列表/指标卡片与多步骤通用视频推理，修复 `fast==strong` 同模型独立性越权绕过、`turn` 无审批预算扩展、`F821` 缺失引用、`test_no_secrets` 与 `check_pack_entrypoints` 误报，全量 `unit/contract/security/regression/property/falsification/e2e` 与离线核心 `integration` 套件验证通过；**诚实待办**：`T033` 真实网关 MINERVA 12 题实跑（`var/panoptes.db model_profiles=0`；本地代理假 IP `198.18.81.127` 启动 `:18898` 时需设 `PANOPTES_MODEL_URL_ALLOWED_HOSTS`）、`60` 例独立双标评测与 `smoke.py` 截图批处理。 |
+| 2026-11-18（宪法 v1.5.0 & 立项 047） | 宪法升级至 `v1.5.0`；在 §1 登记 **`047 long-video-tiered-context`** 并在 §4.1 分配迁移槽 **`V33`**（保持 `V32` 预留给 `045`）。 |
+| 2026-11-18（立项 048） | 在 §1 登记 **`048 station-passenger-analytics`**（声明式 `ScenarioPack + SkillCard` 挂载在 `047` 底座之上，复用 `V15/V25/V30/V33`，不占新迁移号）。 |

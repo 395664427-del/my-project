@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/048/station-analytics.schema.json",
+  "title": "StationPassengerAnalyticsLedger",
+  "type": "object",
+  "required": [
+    "pack_id",
+    "pack_version",
+    "video_id",
+    "timebase_version",
+    "calibration_status",
+    "summary_fingerprint",
+    "totals",
+    "wait_duration_stats",
+    "demographics_stats",
+    "waves"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pack_id": { "const": "station_passenger" },
+    "pack_version": { "type": "string", "minLength": 1 },
+    "video_id": { "type": "string", "minLength": 1 },
+    "timebase_version": { "type": "string", "minLength": 8 },
+    "calibration_status": { "type": "string", "enum": ["calibrated", "uncalibrated"] },
+    "summary_fingerprint": { "type": "string", "minLength": 8 },
+    "totals": {
+      "type": "object",
+      "required": ["waves_count", "boarded_total", "alighted_total", "left_behind_total"],
+      "additionalProperties": false,
+      "properties": {
+        "waves_count": { "type": "integer", "minimum": 0 },
+        "boarded_total": { "type": ["integer", "null"], "minimum": 0 },
+        "alighted_total": { "type": ["integer", "null"], "minimum": 0 },
+        "left_behind_total": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "wait_duration_stats": {
+      "type": "object",
+      "required": [
+        "complete",
+        "left_censored_count",
+        "right_censored_count",
+        "both_censored_count",
+        "interrupted_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "type": "object",
+          "required": ["count", "mean_s", "median_s", "p90_s", "max_s"],
+          "additionalProperties": false,
+          "properties": {
+            "count": { "type": "integer", "minimum": 0 },
+            "mean_s": { "type": ["number", "null"], "minimum": 0 },
+            "median_s": { "type": ["number", "null"], "minimum": 0 },
+            "p90_s": { "type": ["number", "null"], "minimum": 0 },
+            "max_s": { "type": ["number", "null"], "minimum": 0 }
+          }
+        },
+        "left_censored_count": { "type": "integer", "minimum": 0 },
+        "right_censored_count": { "type": "integer", "minimum": 0 },
+        "both_censored_count": { "type": "integer", "minimum": 0 },
+        "interrupted_count": { "type": "integer", "minimum": 0 },
+        "censored_min_observed_mean_s": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "demographics_stats": {
+      "type": "object",
+      "required": ["privacy_enabled", "model_status", "male", "female", "undeterminable"],
+      "additionalProperties": false,
+      "properties": {
+        "privacy_enabled": { "type": "boolean" },
+        "model_status": {
+          "type": "string",
+          "enum": ["active", "privacy_disabled", "model_unavailable", "low_res_abstained"]
+        },
+        "male": { "type": "integer", "minimum": 0 },
+        "female": { "type": "integer", "minimum": 0 },
+        "undeterminable": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "waves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "wave_index",
+          "t_start_s",
+          "t_end_s",
+          "door_state_verdict",
+          "boarded_count",
+          "alighted_count",
+          "left_behind_count"
+        ],
+        "properties": {
+          "wave_index": { "type": "integer", "minimum": 1 },
+          "t_start_s": { "type": "number", "minimum": 0 },
+          "t_end_s": { "type": "number", "minimum": 0 },
+          "door_state_verdict": { "type": "string", "enum": ["confirmed", "rejected", "unreviewed"] },
+          "boarded_count": { "type": ["integer", "null"], "minimum": 0 },
+          "alighted_count": { "type": ["integer", "null"], "minimum": 0 },
+          "left_behind_count": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      }
+    }
+  }
+}
