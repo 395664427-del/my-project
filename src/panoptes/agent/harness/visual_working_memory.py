@@ -712,9 +712,19 @@ def _fold_tool_message_text(raw: str, *, lang: str = "zh") -> str:
             if not obs_id and isinstance(parsed.get("session_observations"), list) and parsed["session_observations"]:
                 ev = (parsed["session_observations"][0] or {}).get("evidence") or {}
                 obs_id = str(ev.get("id") or "")
-            summary = str(parsed.get("summary") or parsed.get("hint") or "")
+            summary = str(
+                parsed.get("summary")
+                or parsed.get("observation")
+                or parsed.get("hint")
+                or ""
+            )
             if not summary and isinstance(parsed.get("result"), Mapping):
-                summary = str(parsed["result"].get("summary") or parsed["result"].get("model_quote") or "")
+                summary = str(
+                    parsed["result"].get("summary")
+                    or parsed["result"].get("observation")
+                    or parsed["result"].get("model_quote")
+                    or ""
+                )
             win = parsed.get("window")
             if not isinstance(win, Mapping) and isinstance(parsed.get("coverage_delta"), list) and parsed["coverage_delta"]:
                 win = (parsed["coverage_delta"][0] or {}).get("window")

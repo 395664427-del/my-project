@@ -50,7 +50,7 @@ _RANGE_ANCHOR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:s|sec|secs|秒)?\s*[-–~�
 _SINGLE_TIME_RE = re.compile(r"(?:t\s*=\s*|at\s+|第\s*)?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|秒)\b", re.I)
 _MMSS_RE = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?:\.(\d+))?(?!\d)")
 _META_UNSEEN_RE = re.compile(
-    r"^(?:未看[／/]取证失败区间|未看区间|未观察区间|尚未检查|工具轨迹见|这些区间不能当作|unseen intervals?|not observed|not inspected|insufficient coverage|treat.*absence)",
+    r"^(?:未看[／/]取证失败区间|未看[／/]未细看区间|未看区间|未观察区间|已完成全片检查|已完成分段检查|尚未检查|工具轨迹见|这些区间不能当作|unseen intervals?|covered full video|not observed|not inspected|insufficient coverage|treat.*absence)",
     re.I,
 )
 _ABBREV_RE = re.compile(r"\b(e\.g|i\.e|vs|approx|fig|dr|no)\.", re.I)
@@ -213,23 +213,61 @@ def _verification_record(claim_id: str, question_id: str) -> dict[str, Any]:
     }
 
 
+_SCOPE_QUALIFIER_RE = re.compile(
+    r"^(?:[*_`~]*)(?:严格|广义|保守|仅计|含|不含|其中|口径|注[：:]|补充|说明[：:]|"
+    r"strict(?:ly)?|broad(?:ly)?|conservative|excluding|including|note[：:]|alternative)",
+    re.IGNORECASE,
+)
+_AGGREGATE_PROP_RE = re.compile(
+    r"全片|全文|整段|本片段|总计|合计|一共|总共有|最终|胜负|获胜|总结|"
+    r"\b(?:overall|total|full\s+video|entire\s+clip|final\s+score|winner|in\s+all)\b",
+    re.IGNORECASE,
+)
+
+
 def _split_sentences(text: str) -> list[str]:
     """Split prose or bullets into discrete proposition strings without breaking decimals."""
     raw = str(text or "").replace("\r\n", "\n").strip()
     if not raw:
         return []
     clauses: list[str] = []
+    table_clauses: list[str] = []
     for line in raw.splitlines():
         cleaned = re.sub(r"^\s*(?:[-*•]+|\d+[.)、])\s+", "", line.strip()).strip()
         if not cleaned or cleaned.startswith("#"):
             continue
+        if re.match(r"^\|[\s:|-]+\|?$", cleaned):
+            continue
+        if cleaned.startswith("|"):
+            if re.search(r"\d", cleaned):
+                table_clauses.append(cleaned)
+            continue
+        stripped_label = re.sub(r"[*_`~]", "", cleaned).strip()
+        if re.match(
+            r"^(?:推理链|汇总结果|关键说明|分段统计|统计口径|核心结论|最终结论|总结|结论|说明|备注|Reasoning|Summary|Key Notes|Conclusion)[：:]?$",
+            stripped_label,
+            re.IGNORECASE,
+        ):
+            continue
+        if len(stripped_label) <= 24 and (
+            stripped_label.endswith(("：", ":")) or (cleaned.startswith("**") and cleaned.endswith("**"))
+        ) and not re.search(r"\d+(?:\.\d+)?\s*s\b", stripped_label):
+            continue
+        if (
+            clauses
+            and _SCOPE_QUALIFIER_RE.match(stripped_label)
+            and not _RANGE_ANCHOR_RE.search(cleaned)
+            and len(clauses[-1]) + len(cleaned) <= 360
+        ):
+            clauses[-1] = f"{clauses[-1].rstrip('。；.;')}；{cleaned}"
+            continue
         masked = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", "\x00"), cleaned)
         masked = _DECIMAL_RE.sub(lambda m: f"{m.group(1)}\x00{m.group(2)}", masked)
-        for part in re.split(r"(?<=[。！？；])\s*|(?<=[.!?;])\s+", masked):
+        for part in re.split(r"(?<=[。！？])\s*|(?<=[.!?])\s+", masked):
             restored = part.replace("\x00", ".").strip()
             if restored:
                 clauses.append(restored)
-    return clauses
+    return clauses or table_clauses
 
 
 def _extract_time_anchors(text: str) -> list[tuple[float, float]]:
@@ -291,7 +329,10 @@ def _decompose_propositions(
             seen_texts.add(item)
             deduped.append(item)
     if not deduped:
-        deduped = [str(answer_text or "").strip()]
+        fallback_prop = str(answer_text or "").strip()
+        if not fallback_prop:
+            return []
+        deduped = [fallback_prop]
     elif len(deduped) > _MAX_PROPOSITIONS:
         head = deduped[: _MAX_PROPOSITIONS - 1]
         tail = " ".join(deduped[_MAX_PROPOSITIONS - 1 :])
@@ -303,14 +344,20 @@ def _decompose_propositions(
         anchors = _extract_time_anchors(prop)
         matched_obs: list[Observation] = []
         if anchors:
-            matched_obs = [
-                obs for obs in supporting
-                if any(
-                    hi >= float(obs.window.t_start) - 0.25 and lo <= float(obs.window.t_end) + 0.25
-                    for lo, hi in anchors
-                )
+            max_win_end = max((float(obs.window.t_end) for obs in supporting), default=0.0)
+            valid_anchors = [
+                (lo, hi) for lo, hi in anchors
+                if lo <= max_win_end + 1.0
             ]
-        if not matched_obs:
+            if valid_anchors:
+                matched_obs = [
+                    obs for obs in supporting
+                    if any(
+                        hi >= float(obs.window.t_start) - 0.25 and lo <= float(obs.window.t_end) + 0.25
+                        for lo, hi in valid_anchors
+                    )
+                ]
+        if not matched_obs and not _AGGREGATE_PROP_RE.search(prop):
             p_tokens = _extract_tokens(prop)
             if p_tokens:
                 scored = [
@@ -343,12 +390,51 @@ def _decompose_propositions(
     return results
 
 
+def _resolve_turn_claim_policy(
+    claim_type: str,
+    *,
+    question: Any = None,
+    has_measurements: bool = False,
+) -> tuple[str, Any]:
+    """Resolve effective ClaimType and ClaimPolicy matching QuestionNode without violating graph gates."""
+    try:
+        canon = policy_for(claim_type)  # type: ignore[arg-type]
+    except Exception:  # noqa: BLE001
+        return "other", policy_for("other")
+    if claim_type == "high_risk_event":
+        return claim_type, canon
+    req_ev = getattr(question, "required_evidence", None) if question is not None else None
+    q_meas_req = str(getattr(req_ev, "measurement_requirement", "") or "")
+    q_reason = getattr(req_ev, "measurement_not_applicable_reason", None)
+    if q_meas_req in {"not_applicable", "optional"} and canon.measurement_requirement == "required" and not has_measurements:
+        overrides: dict[str, Any] = {
+            "measurement_requirement": q_meas_req,
+            "triplet_required": False,
+        }
+        if q_meas_req == "not_applicable":
+            q_reason_text = getattr(q_reason, "text", None) if q_reason is not None else None
+            overrides["measurement_not_applicable_reason"] = {
+                "code": (
+                    str(getattr(q_reason, "code", "") or "descriptive_observation_sufficient")
+                    if q_reason is not None else "descriptive_observation_sufficient"
+                ),
+                "text": {
+                    "zh": str(getattr(q_reason_text, "zh", "") or "该问题依靠视觉与时序观察判定。"),
+                    "en": str(getattr(q_reason_text, "en", "") or "Visual and temporal observations suffice for this question."),
+                },
+                "evidence_ids": [],
+            }
+        return claim_type, policy_for(claim_type, **overrides)  # type: ignore[arg-type]
+    return claim_type, canon
+
+
 def build_turn_evidence_graph(
     *, investigation_id: str, tenant_id: str, user_id: str, policy_version: str,
     question_graph: Any, envelopes: Sequence[Mapping[str, Any]],
     answer_text: str, model: str = "", as_of: datetime | None = None,
     evidence_graph_id: str | None = None,
     measurements: Sequence[Any] = (),
+    proposed_claims: Sequence[Mapping[str, Any]] = (),
 ) -> EvidenceGraph:
     """Assemble the evidence graph of one finished turn with proposition-level claims."""
     del model
@@ -391,20 +477,134 @@ def build_turn_evidence_graph(
         graph.status = "active"
         return graph
 
+    inv_token = investigation_id.removeprefix("inv_")
+    supporting_by_id = {item.observation_id: item for item in supporting}
+    meas_by_id = {mea.measurement_id: mea for mea in parsed_measurements}
+
+    valid_proposals = [
+        prop for prop in (proposed_claims or ())
+        if isinstance(prop, Mapping)
+        and isinstance(prop.get("statement"), Mapping)
+        and any(eid in supporting_by_id for eid in (prop.get("evidence_ids") or ()))
+    ]
+    questions_list = list(getattr(question_graph, "questions", []) or [])
+    q_by_id = {
+        str(getattr(q, "question_id", "") or ""): q
+        for q in questions_list
+        if str(getattr(q, "question_id", "") or "")
+    }
+    if valid_proposals:
+        for p_idx, prop in enumerate(valid_proposals):
+            question_id = str(prop.get("question_id") or "q_0")
+            raw_claim_type = str(prop.get("claim_type") or "scene_attribute")
+            matched_obs = [
+                supporting_by_id[eid]
+                for eid in (prop.get("evidence_ids") or ())
+                if eid in supporting_by_id
+            ]
+            matched_meas = [
+                meas_by_id[eid]
+                for eid in (prop.get("evidence_ids") or ())
+                if eid in meas_by_id
+            ]
+            claim_type, policy = _resolve_turn_claim_policy(
+                raw_claim_type,
+                question=q_by_id.get(question_id),
+                has_measurements=bool(matched_meas),
+            )
+            if claim_type == "mechanism" and not graph.relations:
+                claim_type, policy = _resolve_turn_claim_policy(
+                    "scene_attribute",
+                    question=q_by_id.get(question_id),
+                    has_measurements=bool(matched_meas),
+                )
+            stmt_map = prop.get("statement") or {}
+            stmt_zh = str(stmt_map.get("zh") or stmt_map.get("en") or "")
+            stmt_en = str(stmt_map.get("en") or stmt_zh)
+            suffix = f"prop_{p_idx}"
+            claim_id = f"clm_{inv_token}_{suffix}"
+            claim_key = f"clk_{inv_token}_{suffix}"
+            citation_id = f"cit_{inv_token}_{suffix}"
+            verification_id = f"ver_{inv_token}_{suffix}"
+            evidence_ids = list(dict.fromkeys([
+                *(item.observation_id for item in matched_obs),
+                *(mea.measurement_id for mea in matched_meas),
+            ]))
+            claim = Claim(
+                claim_id=claim_id,
+                claim_key=claim_key,
+                revision=1,
+                supersedes=[],
+                as_of=moment,
+                recorded_at=moment,
+                statement=LocalizedText(zh=stmt_zh, en=stmt_en),
+                claim_type=claim_type,
+                status="suspected",
+                lifecycle_state="active",
+                scope=Scope(
+                    source_ids=sorted({item.source_id for item in matched_obs}),
+                    windows=[item.window for item in matched_obs],
+                    rois=[item.roi for item in matched_obs],
+                ),
+                question_ids=[question_id],
+                evidence_ids=evidence_ids,
+                citation_ids=[citation_id],
+                evidence_policy=policy,
+                verification_ids=[verification_id],
+                body_eligible=False,
+                correction=None,
+            )
+            citation = Citation(
+                citation_id=citation_id,
+                claim_id=claim_id,
+                evidence_refs=[EvidenceRef(kind="observation", id=item.observation_id) for item in matched_obs],
+                locators=[CitationLocator(
+                    source_id=item.source_id,
+                    window=item.window,
+                    frame_refs=[CitationFrameRef(
+                        t=point.t, frame_no=point.frame_no, source_frame=point.source_frame)
+                        for point in item.timestamps[:8]],
+                    roi=item.roi,
+                    artifact_ref=(
+                        item.raw_artifact_refs[0] if item.raw_artifact_refs
+                        else (
+                            item.timestamps[0].source_frame.frame_artifact_ref
+                            if item.timestamps and item.timestamps[0].source_frame is not None
+                            else None
+                        )
+                    ),
+                    access_state="not_checked",
+                ) for item in matched_obs],
+                content_support="not_checked",
+                verification_ids=[verification_id],
+            )
+            graph.add_citation(citation)
+            graph.verifications.append(_verification_record(claim_id, question_id))
+            graph.add_claim(claim)
+        graph.head_claim_ids = [item.claim_id for item in graph.claims]
+        graph.status = "active"
+        return graph
+
     propositions = _decompose_propositions(answer_text, supporting, parsed_measurements)
     questions = list(getattr(question_graph, "questions", []) or [])
     required = [item for item in questions if str(getattr(item, "requirement", "")) == "required"]
-    inv_token = investigation_id.removeprefix("inv_")
     for index, question in enumerate(required or questions[:1]):
         question_id = str(getattr(question, "question_id", "") or f"q_{index}")
         claim_types = tuple(
             getattr(getattr(question, "required_evidence", None), "claim_types", ()) or ())
-        claim_type = str(claim_types[0] if claim_types else "scene_attribute")
-        try:
-            policy = policy_for(claim_type)  # type: ignore[arg-type]
-        except Exception:  # noqa: BLE001
-            policy = policy_for("other")
+        raw_claim_type = str(claim_types[0] if claim_types else "scene_attribute")
         for p_idx, (prop_text, matched_obs, matched_meas) in enumerate(propositions):
+            claim_type, policy = _resolve_turn_claim_policy(
+                raw_claim_type,
+                question=question,
+                has_measurements=bool(matched_meas),
+            )
+            if claim_type == "mechanism" and not graph.relations:
+                claim_type, policy = _resolve_turn_claim_policy(
+                    "scene_attribute",
+                    question=question,
+                    has_measurements=bool(matched_meas),
+                )
             suffix = f"{index}" if len(propositions) == 1 else f"{index}_p{p_idx}"
             claim_id = f"clm_{inv_token}_{suffix}"
             claim_key = f"clk_{inv_token}_{suffix}"
@@ -791,15 +991,15 @@ def review_turn_evidence_graph(
                 case_answerability="answerable",
                 expected_resolution="answer",
                 run_status="completed",
-                answer_correctness="correct",
+                answer_correctness="not_applicable",
                 final_decision="answered",
-                semantic_correct=True,
+                semantic_correct=False,
                 evidence_accessible=None,
                 evidence_supports_claim=None,
                 trace_valid=bool(graph.observations),
                 reasoning_valid=bool(claim.evidence_ids),
                 required_subgoals_closed=False,
-                delivery_complete=True,
+                delivery_complete=False,
                 scope_overclaim=False,
                 independent_run=is_independent,
                 heldout_test=False,
@@ -858,7 +1058,14 @@ def review_turn_evidence_graph(
         graph.verifications = verifications
 
         if adjudication.revised_claim is not None:
-            graph.add_claim(adjudication.revised_claim)
+            try:
+                graph.add_claim(adjudication.revised_claim)
+            except Exception:  # noqa: BLE001 - formal contract mismatch falls back cleanly without crashing turn
+                downgraded = adjudication.revised_claim.model_copy(update={
+                    "body_eligible": False,
+                    "status": "suspected",
+                })
+                graph.add_claim(downgraded)
         else:
             # Attach the real verification_id to the candidate claim while keeping
             # its status conservative (body_eligible remains False).

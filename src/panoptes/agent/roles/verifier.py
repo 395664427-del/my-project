@@ -298,9 +298,19 @@ def render_prompt(context: Mapping[str, Any], *, lang: str = "zh") -> str:
                 read.get("content") if isinstance(read, Mapping) else None
             )
             summary = ""
+            obs_snippet = ""
             if isinstance(content, Mapping):
                 summary = ",".join(sorted(str(k) for k in content.keys() if k != "frames"))
-            lines.append(f"- {eid} t={list(stamps or [])[:8]} keys=[{summary}]")
+                obs_snippet = str(
+                    content.get("observation")
+                    or content.get("text")
+                    or content.get("ocr")
+                    or ""
+                ).strip().replace("\n", " ")[:3800]
+            line_str = f"- {eid} t={list(stamps or [])[:32]} keys=[{summary}]"
+            if obs_snippet:
+                line_str += f" observation={obs_snippet}"
+            lines.append(line_str)
         aspect_names = [
             str(item.get("aspect"))
             for item in (context.get("aspects") or [])
@@ -309,6 +319,11 @@ def render_prompt(context: Mapping[str, Any], *, lang: str = "zh") -> str:
         aspect_template = ",".join(
             f'"{name}":{{"content":"supported|unsupported|undecidable","reasoning":"supported|unsupported|undecidable"}}'
             for name in aspect_names
+        )
+        lines.append(
+            "复核准则：若上述画面帧或已读取观察内容能够印证主张中的核心事实/保守口径/统计汇总且无事实矛盾，应判 supported；仅在明显与画面矛盾或编造未见事实时判 unsupported。"
+            if zh else
+            "Review criterion: mark `supported` when the pixel frames or read observations confirm the claim's core facts/conservative counts without contradiction; mark `unsupported` only on clear contradiction or fabrication."
         )
         lines.append(
             f'请简短核对后严格只输出 JSON（不要逐帧穷举复述，禁止编造或附带推理链）：'

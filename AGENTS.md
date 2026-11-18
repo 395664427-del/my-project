@@ -512,6 +512,16 @@ python web/tools/smoke.py
   **未完成/不得宣称**：T005 同指纹 REAL_RUN parity、T064 生产 shadow→canary→session-only cutover、
   80 例独立 GT/54 例双标/n=5、真实长视频/多机位/ASR、PostgreSQL live、真实浏览器；
   T145/T148 仍只是 candidate/pilot 资产，不是真实 parity 或认证。fixture/离线测试不等于质量。
+- 044 后台竞争结果对比与 Harness 成熟度评估：**SDD、离线实现与验证完成（44/45）**；真实 VLX-VR 回归 **BLOCKED**。
+  实现位于 `src/panoptes/eval/benchmark/` 与 `scripts/eval_benchmark.py`，仅后台 CLI/评测库；
+  **没有新增前台、生产模型档案、聊天工具、数据库迁移或第二执行路径**。已落地相似度、
+  基于 043 Scorecard 的配对质量、九维 Harness 审计、报告去标识双评与追加裁决、VLX-VR SSE、
+  公开请求 ID/远程 stop、临时 S3 外发副本、跨进程 quarantine 和 L0 预检。相似度不作准确率，
+  回归不作独立质量声明，外部答案不作证据，推理增量只计数丢弃，未知成本保持 null。
+  **已验证**：2026-11-17 全量离线 152 项测试通过，scoped Ruff、生产隔离与秘密扫描通过；
+  五条 quickstart 离线命令实际执行成功。真实模式缺新凭证、endpoint、预算、素材、存储、
+  L0 或未解决 quarantine 时在外部副作用前返回 BLOCKED。**未完成/不得宣称**：真实 VLX-VR 调用、
+  独立 GT 下的双方准确率/优势、真实 Harness 成熟认证；聊天中暴露的令牌未使用且不得使用。
 - 017 在线：规格 145 任务（1 勾选），**后端未动**。
 - 仓库纪律补充：本机 `.venv` 无 ruff（`uv pip install -e '.[dev]'` 超时），提交前至少跑
   `pytest tests/unit tests/contract -q`；工作区可能同时有其他会话在写（capacity/film/格式化），

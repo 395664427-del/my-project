@@ -134,10 +134,16 @@ def sheet_cover(b: Book, ws):
     ws.merge_range(5, 1, 5, 8, "用户 · 并发 · 视频时长 · 摄像头路数 · 加速卡 · LLM 路线 · 预算", b.f["band_sub"])
     ws.merge_range(8, 0, 8, 9, "", b.f["accent"]); ws.set_row(8, 4)
 
-    tiles = [("30", "在线用户（默认）"), ("6", "峰值并发任务"), ("37.1 万", "Capex（默认）"), ("67.3 万", "3 年 TCO（默认）")]
+    tiles = [
+        ("='01_计算器'!B6", "在线用户（当前）", 30),
+        ("='01_计算器'!B32", "峰值并发任务（当前）", R["peak_jobs"]),
+        ('=TEXT(\'01_计算器\'!B44,"0.0")&" 万"', "Capex（当前）", f"{R['capex']/1e4:.1f} 万"),
+        ('=TEXT(\'01_计算器\'!B46,"0.0")&" 万"', "3 年 TCO（当前）", f"{R['tco_3y']/1e4:.1f} 万"),
+    ]
     starts = [1, 3, 5, 7]
-    for (num, lab), c in zip(tiles, starts):
-        ws.merge_range(11, c, 13, c + 1, num, b.f["kpi"])
+    for (formula, lab, cached), c in zip(tiles, starts):
+        ws.merge_range(11, c, 13, c + 1, "", b.f["kpi"])
+        ws.write_formula(11, c, formula, b.f["kpi"], cached)
         ws.merge_range(14, c, 14, c + 1, lab, b.f["kpi_label"])
         for rr in (11, 12, 13): ws.set_row(rr, 30)
     ws.set_row(14, 20)
@@ -146,8 +152,8 @@ def sheet_cover(b: Book, ws):
     ws.merge_range(18, 1, 22, 8,
                    "一个给 OpenLab 演示环境用的资源与预算估算器：输入用户数、每人每天分析几次、视频多长、接几路摄像头，"
                    "自动算出需要几台 Worker、多少 vCPU/内存、几张 300I Duo、多少存储、LLM 峰值吞吐与 3 年预算。\n"
-                   "默认是“30 用户演示版”：2 台 Worker + 2 张卡 + 云 LLM，capex 37.1 万、3 年 TCO 67.3 万。"
-                   "把用户调到 50、保留 90 天后，capex 约 47.3 万；不是原生产方案的 69.7 万。", b.f["box"])
+                   "默认打开是“30 用户演示版”：约 2 台 Worker + 2 张卡 + 云 LLM；上方 KPI 会随 01 页选择实时刷新。"
+                   "例如把用户调到 50、保留 90 天，capex 约 47 万；不是原生产方案的 69.7 万。", b.f["box"])
     for rr in range(18, 23): ws.set_row(rr, 30)
 
     ws.merge_range(25, 1, 25, 8, "怎么用（3 步）", b.f["box_title"]); ws.set_row(25, 24)
@@ -286,6 +292,32 @@ def sheet_calc(b: Book, ws):
         ws.write(r, 3, note, b.f["td"])
         ws.set_row(r, 22)
 
+    # 调用次数与 TPM 推导（右侧 F:J，E 留空做间隔）
+    ws.merge_range(26, 5, 26, 9, "调用次数与 TPM（推导）", b.f["h2"])
+    box = [
+        (27, "每日调用次数", "=B28*30+B6*20*2.5", 10200),
+        (28, "平均 token/次", "=(B39+B40)*1000000/G28", 2585),
+        (29, "峰值调用/分钟", "=G28*(B20/100)/60*B21", 68),
+        (30, "峰值 TPM", "=B41*60", 185520),
+        (31, "设计 TPM", "=B42*60", 390000),
+        (32, "申请 TPM", "=ROUNDUP(MAX(G32*1.2,3000000)/100000,0)*100000", 3000000),
+    ]
+    for r, lab, formula, val in box:
+        ws.write(r, 5, lab, b.f["td"])
+        ws.merge_range(r, 6, r, 9, "", b.f["num"])
+        ws.write_formula(r, 6, formula, b.f["num"], val)
+        ws.set_row(r, 22)
+    ws.write(33, 5, "上下文 / 单请求", b.f["td"])
+    ws.merge_range(33, 6, 33, 9, "1M / 200K", b.f["td"])
+    ws.set_row(33, 22)
+    ws.write(34, 5, "并发 / RPM", b.f["td"])
+    ws.merge_range(34, 6, 34, 9, "40 / 300", b.f["td"])
+    ws.set_row(34, 22)
+    ws.merge_range(36, 5, 37, 9,
+                   "50 帧≈200K/请求；40 并发按 8 个深上下文(200K)+32 个典型(30K) 在 60s 内完成 ≈2.56M TPM，取 3M；若 40 个全 200K 则需 8M TPM。",
+                   b.f["note"])
+    ws.set_row(36, 26); ws.set_row(37, 26)
+
     ws.merge_range(46, 0, 46, 9, "D. 预算判断", b.f["h2"])
     ws.merge_range(47, 0, 47, 9, "", b.f["good"])
     ws.write_formula(47, 0,
@@ -294,67 +326,94 @@ def sheet_calc(b: Book, ws):
     ws.set_row(47, 34)
 
     ws.set_h_pagebreaks([49])
-    ws.merge_range(49, 0, 49, 9, "E. 资源需求清单（按当前选择自动生成）", b.f["h2"])
-    ws.write(50, 0, "资源项", b.f["th"])
+    ws.merge_range(49, 0, 49, 9, "E. 资源需求汇总（按当前选择生成，不逐台列型号）", b.f["h2"])
+    ws.write(50, 0, "资源类别", b.f["th"])
     ws.write(50, 1, "数量", b.f["th"])
     ws.write(50, 2, "单位", b.f["th"])
-    ws.write(50, 3, "规格 / 配置", b.f["th"])
-    ws.merge_range(50, 4, 50, 9, "说明", b.f["th"])
+    ws.write(50, 3, "规格 / 说明", b.f["th"])
+    ws.merge_range(50, 4, 50, 9, "怎么用", b.f["th"])
     ws.set_row(50, 30)
-    items = [
-        ("API/Web 节点", '=IF(B15="是",2,1)', 1, "台", "8 vCPU / 32GB / 480GB SSD", "双活（高可用）", b.f["td"]),
-        ("CV Worker 节点", "=B34", R["workers_total"], "台", "32 vCPU / 128GB / 2TB NVMe", "4 槽/卡，3 槽/CPU", b.f["td"]),
-        ("Atlas 300I Duo", "=B37", R["cards"], "张", "2×Ascend 310P / 96GB / 150W", "每台 Worker 1 张", b.f["td"]),
-        ("数据库节点", '=IF(B15="是",2,1)', 1, "台", "8 vCPU / 32GB / 960GB NVMe", "主备 / 单台", b.f["td"]),
-        ("对象存储节点", "1", 1, "台", '="8 vCPU / 64GB / RAID6 / "&B38&" TB 可用"', "热数据", b.f["td"]),
-        ("备份 NAS", '=IF(B15="是",1,0)', 0, "台", "16TB / 10GbE", "无高可用可 0", b.f["td"]),
-        ("管理/监控节点", "1", 1, "台", "4 vCPU / 16GB / 500GB", "Prometheus/Grafana", b.f["td"]),
-        ("10GbE 交换机", '=IF(B16="是",0,IF(B15="是",2,1))', 0, "台", "24×10GbE + 4×25GbE", "复用则 0", b.f["td"]),
-        ("防火墙/路由器", '=IF(B16="是",0,1)', 0, "台", "1Gbps 出口 / VPN", "复用则 0", b.f["td"]),
-        ("机柜/PDU/UPS", '=IF(B16="是",0,1)', 0, "套", "42U / 8kW / UPS 15min", "复用则 0", b.f["td"]),
-        ("华为云 MaaS 配额", '=IF(B14="华为云 MaaS",1,0)', 1, "套", "600k TPM / 40 并发 / 128K", "按 token 计费", b.f["td"]),
-        ("Atlas 800I A2", '=IF(B14="本地 910B",4,0)', 0, "台", "8×Ascend 910B 64GB / 512GB", "本地 LLM 才配", b.f["td"]),
-        ("200GE 交换机", '=IF(B14="本地 910B",1,0)', 0, "台", "32×200GE", "本地 LLM 才配", b.f["td"]),
-        ("配电/制冷扩容", '=IF(B14="本地 910B",1,0)', 0, "套", "新增 32kW / 2 柜", "本地 LLM 才配", b.f["td"]),
-        ("LLM 网关", "1", 1, "台", "4 vCPU / 16GB / OpenAI 兼容", "限流/重试/密钥", b.f["td"]),
+
+    rows = [
+        ("通用计算（容器化）", "1 套", None, '="共 "&B35&" vCPU / "&B36&" GB；Worker "&B34&" 台"',
+         f"共 {R['total_vcpu']} vCPU / {R['total_ram']} GB；Worker {R['workers_total']} 台",
+         "优先复用现有服务器；按 vCPU/内存分配，不必按型号买整机"),
+        ("AI 加速", "=B37", R["cards"], "Atlas 300I Duo 96GB（2×310P）",
+         "Atlas 300I Duo 96GB（2×310P）", "每台 Worker 1 张；已有卡可抵扣"),
+        ("存储", "=B38", R["hot_request_tb"], "冷归档约 4TB（备份 NAS）",
+         "冷归档约 4TB（备份 NAS）", "30 天热保留；已有存储可复用"),
+        ("LLM 配额", "1 套", None,
+         '=IF(B14="华为云 MaaS","MaaS 3M TPM / 40 并发 / 1M / 200K","4×Atlas 800I A2 + 200GE + 配电")',
+         "MaaS 3M TPM / 40 并发 / 1M / 200K" if DEFAULT["llm_mode"] == "华为云 MaaS" else "4×Atlas 800I A2 + 200GE + 配电",
+         "按 token 计费；本地模式才买 4×Atlas 800I A2"),
+        ("网络/机柜", "复用", None, "10GbE 内网 + 1Gbps 出口 + 42U 机柜",
+         "10GbE 内网 + 1Gbps 出口 + 42U 机柜", "OpenLab 现有设施；没有才计入采购"),
     ]
-    for i, (name, formula, val, unit, spec, note, fmt) in enumerate(items):
+    for i, (name, qty, qval, spec, spec_val, note) in enumerate(rows):
         r = 51 + i
-        ws.write(r, 0, name, fmt)
-        ws.write_formula(r, 1, formula, b.f["num"], val)
-        ws.write(r, 2, unit, b.f["td_c"])
+        ws.write(r, 0, name, b.f["td"])
+        if isinstance(qty, str) and qty.startswith("="):
+            ws.write_formula(r, 1, qty, b.f["num"], qval)
+        else:
+            ws.write(r, 1, qty, b.f["td_c"])
         if isinstance(spec, str) and spec.startswith("="):
-            if spec.startswith('="8 vCPU'):
-                cached = f"8 vCPU / 64GB / RAID6 / {R['hot_request_tb']} TB 可用"
-            else:
-                cached = spec
-            ws.write_formula(r, 3, spec, b.f["td"], cached)
+            ws.write_formula(r, 3, spec, b.f["td"], spec_val)
         else:
             ws.write(r, 3, spec, b.f["td"])
+        ws.write(r, 2, "张" if name == "AI 加速" else ("TB" if name == "存储" else ""), b.f["td_c"])
         ws.merge_range(r, 4, r, 9, note, b.f["td"])
-        ws.set_row(r, 22)
+        ws.set_row(r, 24)
 
-    ws.write(66, 0, "合计", b.f["total_l"])
-    ws.write(66, 1, "", b.f["total_l"])
-    ws.write(66, 2, "", b.f["total_l"])
-    ws.write_formula(66, 3, '="vCPU "&B35&" / 内存 "&B36&"G / 卡 "&B37&" / 盘 "&B38&"T"',
-                     b.f["total_l"], f"vCPU {R['total_vcpu']} / 内存 {R['total_ram']}G / 卡 {R['cards']} / 盘 {R['hot_request_tb']}T")
-    ws.merge_range(66, 4, 66, 9, f"Capex {R['capex']/1e4:.1f} 万元 / 3 年 TCO {R['tco_3y']/1e4:.1f} 万元", b.f["total_l"])
-    ws.set_row(66, 30)
+    ws.write(56, 0, "合计", b.f["total_l"])
+    ws.write(56, 1, "", b.f["total_l"])
+    ws.write(56, 2, "", b.f["total_l"])
+    ws.write_formula(56, 3, '="vCPU "&B35&" / 内存 "&B36&"G / 卡 "&B37&" / 热存储 "&B38&"T"',
+                     b.f["total_l"], f"vCPU {R['total_vcpu']} / 内存 {R['total_ram']}G / 卡 {R['cards']} / 热存储 {R['hot_request_tb']}T")
+    ws.merge_range(56, 4, 56, 9, f"Capex {R['capex']/1e4:.1f} 万元 / 3 年 TCO {R['tco_3y']/1e4:.1f} 万元", b.f["total_l"])
+    ws.set_row(56, 30)
 
-    ws.merge_range(68, 0, 68, 9,
-                   "清单随 01 页下拉自动变；金额明细见「03_成本明细」，公式见「05_计算逻辑」；CPU 型号/容器化要求见 05 页第 9–10 条。",
-                   b.f["note"])
-    ws.set_row(68, 26)
+    ws.merge_range(58, 0, 59, 9,
+                   "OpenLab 已有多台服务器时：按上表总量分配，不必按 03 全量采购。37.1 万是“全部新购”的上限；"
+                   "实际增量通常只有 300I Duo 卡 + 存储/网络。把 01 页“已有硬件抵扣”调到 50–80% 可快速看缺口。",
+                   b.f["box"])
+    ws.set_row(58, 28); ws.set_row(59, 28)
 
+    ws.merge_range(61, 0, 61, 9, "已有服务器时怎么算（OpenLab 常见）", b.f["h2"])
+    ws.merge_range(62, 0, 64, 9,
+                   "若现有服务器已提供 ≥92 vCPU / 400GB / 4TB 和 2 个 PCIe 槽：新增只需 2 张 300I Duo（约 5 万，含预备费 5.5 万）+ MaaS token；"
+                   "3 年 TCO 约 19 万（不含约 15 万模型适配）。若卡也已有，增量接近 0，只剩云 token 与少量存储。"
+                   "37.1 万是“全部新购”的上限，不是已有服务器场景的必花金额。", b.f["box"])
+    for rr in (62, 63, 64): ws.set_row(rr, 28)
+    return ws
     return ws
 
 def sheet_budget(b: Book, ws):
-    widths = [16, 12, 12, 12, 13, 12, 10, 13, 13, 30]
-    b.setup(ws, "02 · 预算参考", "三档现成方案：演示版、推荐版、标准 50 用户。重点看“刚好够用”的那档。", 10, widths)
+    widths = [24, 14, 14, 14, 14, 14, 14, 14, 14, 30]
+    b.setup(ws, "02 · 预算参考", "上方“当前配置”实时联动 01 页；下方三档是固定示例，便于对比。", 10, widths)
 
-    ws.merge_range(4, 0, 4, 9, "A. 三档预算（当前参数下的参考）", b.f["h2"])
-    b.th(ws, 5, ["档位", "用户", "分析次数", "摄像头", "峰值并发", "Worker", "卡", "Capex", "3 年 TCO", "适用"])
+    ws.merge_range(4, 0, 4, 9, "A. 当前配置（随 01 页下拉实时联动）", b.f["h2"])
+    ws.write(5, 0, "指标", b.f["th"])
+    ws.write(5, 1, "数值", b.f["th"])
+    ws.write(5, 2, "说明", b.f["th"])
+    ws.set_row(5, 30)
+    current = [
+        (6, "用户数", "='01_计算器'!B6", DEFAULT["users"], "人"),
+        (7, "每日分析任务", "='01_计算器'!B27", R["daily_jobs"], "个"),
+        (8, "峰值同时分析", "='01_计算器'!B32", R["peak_jobs"], "个"),
+        (9, "Worker 节点", "='01_计算器'!B34", R["workers_total"], "台"),
+        (10, "加速卡", "='01_计算器'!B37", R["cards"], "张"),
+        (11, "热存储申请", "='01_计算器'!B38", R["hot_request_tb"], "TB"),
+        (12, "Capex", "='01_计算器'!B44", R["capex"] / 1e4, "万元"),
+        (13, "3 年 TCO", "='01_计算器'!B46", R["tco_3y"] / 1e4, "万元"),
+    ]
+    for r, lab, formula, val, unit in current:
+        ws.write(r, 0, lab, b.f["td"])
+        ws.write_formula(r, 1, formula, b.f["num1"] if unit == "万元" else b.f["num"], val)
+        ws.write(r, 2, unit, b.f["td_c"])
+        ws.set_row(r, 24)
+
+    ws.merge_range(15, 0, 15, 9, "B. 三档参考（固定示例，不随 01 页变）", b.f["h2"])
+    b.th(ws, 16, ["档位", "用户", "分析次数", "摄像头", "峰值并发", "Worker", "卡", "Capex", "3 年 TCO", "适用"])
     tiers = [("极简演示", "极简演示", "20 人以内、4 路摄像头、只做功能验证"),
              ("推荐演示", "推荐演示", "30 人、4 路、演示/演练主推"),
              ("标准 50", "标准 50", "50 人、4 路、保留 90 天")]
@@ -367,50 +426,48 @@ def sheet_budget(b: Book, ws):
             f = b.f["td"] if j == 0 else (b.f["td_c"] if j in (1, 2, 3, 4, 5, 6) else b.f["num1"])
             if key == "推荐演示":
                 f = b.f["td_alt"] if j in (0, 9) else (b.f["td_c_alt"] if j in (1, 2, 3, 4, 5, 6) else b.f["num1_alt"])
-            ws.write(6 + i, j, v, f)
-        ws.set_row(6 + i, 30)
+            ws.write(17 + i, j, v, f)
+        ws.set_row(17 + i, 28)
 
-    ws.merge_range(10, 0, 10, 9, "B. 为什么原方案 69.7 万，这里推荐 37 万？", b.f["h2"])
+    ws.merge_range(21, 0, 21, 9, "C. 为什么默认是 37 万，而不是 69.7 万？", b.f["h2"])
     text = ("69.7 万是“50 用户 + 高可用 + 新建网络/机柜 + 90 天保留”的生产口径；"
-            "OpenLab 是演示/演练平台，默认按“30 用户 + 无高可用 + 复用网络/机柜 + 30 天保留”，"
-            "所以 capex 降到 37.1 万。把用户拉到 50、保留 90 天，capex 约 47.3 万；"
-            "只有再加 API/DB 双活和新建机柜，才会回到 69.7 万。")
-    ws.merge_range(11, 0, 13, 9, text, b.f["box"])
-    for rr in (11, 12, 13): ws.set_row(rr, 30)
+            "OpenLab 演示默认“30 用户 + 无高可用 + 复用网络/机柜 + 30 天保留”，所以 capex 37.1 万。"
+            "把 01 页用户改成 50、保留改 90 天，上方“当前配置”会立即变成约 47.3 万/90.3 万；"
+            "再加 API/DB 双活和新建机柜，才会回到 69.7 万。")
+    ws.merge_range(22, 0, 24, 9, text, b.f["box"])
+    for rr in (22, 23, 24): ws.set_row(rr, 28)
+
+    ws.merge_range(26, 0, 26, 9, "D. 当前配置 vs 三档参考（图表随 01 页联动）", b.f["h2"])
+    b.th(ws, 27, ["方案", "Capex（万元）", "3 年 TCO（万元）", "", "", "", "", "", "", ""])
+    rows = [
+        ("当前配置", "='01_计算器'!B44", "='01_计算器'!B46", R["capex"] / 1e4, R["tco_3y"] / 1e4),
+    ]
+    for i, key in enumerate(("极简演示", "推荐演示", "标准 50")):
+        r = calc(TIERS[key])
+        rows.append((key, None, None, r["capex"] / 1e4, r["tco_3y"] / 1e4))
+    for i, (name, f1, f2, v1, v2) in enumerate(rows):
+        r = 28 + i
+        ws.write(r, 0, name, b.f["td"])
+        if f1:
+            ws.write_formula(r, 1, f1, b.f["num1"], v1)
+            ws.write_formula(r, 2, f2, b.f["num1"], v2)
+        else:
+            ws.write_number(r, 1, round(v1, 1), b.f["num1"])
+            ws.write_number(r, 2, round(v2, 1), b.f["num1"])
+        ws.merge_range(r, 3, r, 9, "", b.f["td"])
+        ws.set_row(r, 24)
 
     chart = b.wb.add_chart({"type": "column"})
-    chart.add_series({"name": "Capex（万元）", "categories": "='02_预算参考'!$A$7:$A$9",
-                      "values": "='02_预算参考'!$H$7:$H$9", "fill": {"color": INK}})
-    chart.add_series({"name": "3 年 TCO（万元）", "categories": "='02_预算参考'!$A$7:$A$9",
-                      "values": "='02_预算参考'!$I$7:$I$9", "fill": {"color": ACCENT}})
-    chart.set_title({"name": "三档预算：推荐演示 37.1 万 / 67.3 万", "name_font": {"name": FONT, "size": 12, "bold": True}})
+    chart.add_series({"name": "Capex（万元）", "categories": "='02_预算参考'!$A$29:$A$32",
+                      "values": "='02_预算参考'!$B$29:$B$32", "fill": {"color": INK}})
+    chart.add_series({"name": "3 年 TCO（万元）", "categories": "='02_预算参考'!$A$29:$A$32",
+                      "values": "='02_预算参考'!$C$29:$C$32", "fill": {"color": ACCENT}})
+    chart.set_title({"name": "当前配置与三档参考（万元）", "name_font": {"name": FONT, "size": 12, "bold": True}})
     chart.set_y_axis({"num_format": "0", "name": "万元"})
-    chart.set_size({"width": 640, "height": 200})
+    chart.set_size({"width": 680, "height": 260})
     chart.set_legend({"position": "bottom", "font": {"name": FONT, "size": 9}})
-    ws.set_h_pagebreaks([30])
-    ws.insert_chart(15, 0, chart, {"x_offset": 4, "y_offset": 4})
-
-    ws.merge_range(31, 0, 31, 9, "C. 敏感性：用户数变化时的预算曲线", b.f["h2"])
-    b.th(ws, 32, ["用户数", "峰值并发", "Worker", "Capex", "3 年 TCO", "", "", "", "", ""])
-    for i, u in enumerate((10, 20, 30, 50, 100)):
-        r = calc(dict(DEFAULT, users=u))
-        vals = [u, r["peak_jobs"], r["workers_total"], round(r["capex"] / 1e4, 1), round(r["tco_3y"] / 1e4, 1)]
-        for j, v in enumerate(vals):
-            ws.write(33 + i, j, v, b.f["td_c"] if j < 3 else b.f["num1"])
-        ws.set_row(33 + i, 24)
-    ws.merge_range(38, 0, 38, 9, "注：其他参数固定为默认值；改 01 页后以 01 页为准。", b.f["note"])
-
-    chart2 = b.wb.add_chart({"type": "line"})
-    chart2.add_series({"name": "3 年 TCO（万元）", "categories": "='02_预算参考'!$A$33:$A$37",
-                       "values": "='02_预算参考'!$E$33:$E$37",
-                       "line": {"color": ACCENT, "width": 2.5},
-                       "marker": {"type": "circle", "size": 5, "fill": {"color": ACCENT}}})
-    chart2.set_title({"name": "用户数 vs 3 年 TCO", "name_font": {"name": FONT, "size": 11, "bold": True}})
-    chart2.set_y_axis({"num_format": "0", "name": "万元"})
-    chart2.set_size({"width": 620, "height": 280})
-    ws.insert_chart(40, 0, chart2, {"x_offset": 4, "y_offset": 4})
+    ws.insert_chart(33, 0, chart, {"x_offset": 4, "y_offset": 4})
     return ws
-
 
 def sheet_bom(b: Book, ws):
     widths = [10, 22, 30, 9, 13, 13, 9, 34]
@@ -511,7 +568,7 @@ def sheet_bom(b: Book, ws):
         ws.merge_range(r, 5, r, 7, note, b.f["total_l"] if is_total else b.f["td"])
         ws.set_row(r, 24)
 
-    ws.merge_range(30, 0, 30, 7, "Capex 构成（供 01 页图表）", b.f["h2"])
+    ws.merge_range(30, 0, 30, 7, "Capex 构成（分类汇总）", b.f["h2"])
     b.th(ws, 31, ["类别", "金额（元）", "", "", "", "", "", ""])
     cats = ["计算", "AI", "存储", "网络", "机房", "LLM"]
     for i, c in enumerate(cats):
@@ -580,6 +637,7 @@ def sheet_help(b: Book, ws):
         "552B 在 910B 上的 prefill/decode 无公开基准；本表按 8,000 tok/s（4 节点）估算，需 POC。",
         "华为云 MaaS 当前在售 V4-Flash 284B；V4.1 Flash 552B 预计 2027 上架，token 价按官方价 1.5–2× 估算。",
         "所有价格是 2026-11 公开量级，含税/折扣/维保需商务确认；本表是演示平台预算，不是生产 SLA 承诺。",
+        "OpenLab 已有多台服务器时：按 01 页总量（vCPU/内存/卡/存储）分配，capex 只算缺口；37.1 万是全部新购的上限。",
     ]
     for i, t in enumerate(notes):
         ws.merge_range(32 + i, 0, 32 + i, 2, "• " + t, b.f["body"])
@@ -685,6 +743,8 @@ def sheet_logic(b: Book, ws):
         "⑧ 300I Duo 的 YOLOX 吞吐、552B 在 910B 上的吞吐均为估算，需 POC 实测。",
         "⑨ CPU 基线：API/DB 可用通用 x86 8 vCPU；CV Worker 建议 x86_64、AVX2、2.5GHz+、8 物理核/16 线程、4 通道内存；鲲鹏 920 需 ARM 镜像并实测。",
         "⑩ 容器化：CV Worker 独立节点池 + Guaranteed QoS + static CPU pinning；300I Duo 走 Ascend device plugin；ONNX/OpenCV/ffmpeg 线程数要与 limit 对齐。",
+        "⑪ 调用/上下文：50 帧≈200K/请求；1M 上下文。40 并发按 8 深(200K)+32 典型(30K)/60s≈2.56M TPM，取 3M TPM；若 40 个全 200K 需 8M TPM。日 token 仍按平均 25.3M 估，不按每个请求 200K 外推。",
+        "⑫ 已有服务器：01 页只给总量，不要求按型号买整机；优先复用现有 vCPU/内存/存储， capex 只算卡/网络/存储缺口。",
     ]
     for i, t in enumerate(assumptions):
         ws.merge_range(40 + i, 0, 40 + i, 6, t, b.f["body"])

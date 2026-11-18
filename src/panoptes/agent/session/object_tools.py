@@ -60,7 +60,22 @@ REASON_CODES = {
     "falsify": "hypothesis_falsified",
     "undetermined": "hypothesis_undetermined",
     "withdraw": "hypothesis_withdrawn",
+    "propose_claim": "claim_proposed",
 }
+
+CLAIM_PROPOSAL_TYPES = (
+    "scene_attribute",
+    "temporal_localization",
+    "unique_entity_count",
+    "action_count_attribution",
+    "holding_handover",
+    "mechanism",
+    "cross_source_association",
+    "negative",
+    "high_risk_event",
+    "other",
+)
+CLAIM_POLARITIES = ("affirmative", "negative", "uncertain")
 
 
 class ObjectToolError(ValueError):
@@ -490,11 +505,95 @@ def _as_set(revision: HypothesisSetRevision) -> HypothesisSet:
     return HypothesisSet.model_validate(payload)
 
 
+def apply_claim_proposal(
+    question_graph: QuestionGraph,
+    *,
+    question_id: str = "",
+    claim_type: str = "",
+    polarity: str = "affirmative",
+    statement_zh: str = "",
+    statement_en: str = "",
+    evidence_ids: Sequence[str] = (),
+    target_handles: Sequence[str] = (),
+    model_quote: str | None = None,
+    known_evidence_ids: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Validate and mint one session-owned in-loop ClaimProposal (always unreviewed)."""
+    import hashlib
+
+    qnodes = {item.question_id: item for item in question_graph.questions}
+    chosen_qid = str(question_id or "").strip()
+    if not chosen_qid:
+        for item in question_graph.questions:
+            if item.requirement == "required" and item.status in {"open", "investigating", "reopened"}:
+                chosen_qid = item.question_id
+                break
+    if not chosen_qid or chosen_qid not in qnodes:
+        raise ObjectToolError(
+            "unknown_question_id",
+            f"子问题 {chosen_qid or '<empty>'} 不在当前问题图中。",
+            f"Question id {chosen_qid or '<empty>'} is not in the current question graph.",
+        )
+
+    ctype = str(claim_type or "").strip()
+    if ctype not in CLAIM_PROPOSAL_TYPES:
+        raise ObjectToolError(
+            "invalid_claim_type",
+            f"不支持的命题类型：{ctype or '<empty>'}。",
+            f"Unsupported claim_type: {ctype or '<empty>'}.",
+        )
+    pol = str(polarity or "affirmative").strip()
+    if pol not in CLAIM_POLARITIES:
+        raise ObjectToolError(
+            "invalid_claim_polarity",
+            f"不支持的命题极性：{pol or '<empty>'}。",
+            f"Unsupported polarity: {pol or '<empty>'}.",
+        )
+    stmt = _text(statement_zh, statement_en, field="statement")
+
+    known = {str(item) for item in known_evidence_ids if str(item)}
+    cited = list(dict.fromkeys(str(item).strip() for item in (evidence_ids or ()) if str(item).strip()))
+    if not cited:
+        raise ObjectToolError(
+            "evidence_ids_required",
+            "propose_claim 必须至少引用一条已被本会话接受的观测 evidence_id。",
+            "propose_claim must cite at least one accepted observation evidence_id.",
+        )
+    unknown_ev = [eid for eid in cited if eid not in known]
+    if unknown_ev:
+        raise ObjectToolError(
+            "unknown_evidence_id",
+            f"命题引用了本次会话尚未接受的观测：{unknown_ev}。",
+            f"Claim proposal cites evidence not yet accepted in this session: {unknown_ev}.",
+        )
+
+    seed = f"{question_graph.investigation_id}\0{chosen_qid}\0{ctype}\0{pol}\0{stmt.zh}\0{stmt.en}\0{','.join(cited)}"
+    proposal_id = "clmp_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+    handles = list(dict.fromkeys(str(h).strip() for h in (target_handles or ()) if str(h).strip()))
+    proposal: dict[str, Any] = {
+        "proposal_id": proposal_id,
+        "question_id": chosen_qid,
+        "claim_type": ctype,
+        "polarity": pol,
+        "statement": {"zh": stmt.zh, "en": stmt.en},
+        "evidence_ids": cited,
+        "model_quote": str(model_quote) if model_quote is not None else None,
+        "status": "suspected",
+        "body_eligible": False,
+    }
+    if handles:
+        proposal["target_handles"] = handles
+    return proposal
+
+
 __all__ = [
+    "CLAIM_POLARITIES",
+    "CLAIM_PROPOSAL_TYPES",
     "EVIDENCE_POLICY_REF",
     "HYPOTHESIS_ACTIONS",
     "QUESTION_ACTIONS",
     "ObjectToolError",
+    "apply_claim_proposal",
     "apply_hypothesis_action",
     "apply_question_action",
 ]

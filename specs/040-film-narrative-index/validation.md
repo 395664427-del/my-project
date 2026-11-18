@@ -546,3 +546,377 @@ idempotent: True
 在 `merge.py` 里把判据换成"re-ID 距离 + 时间/场景先验"，并重跑 §8 的分布表确认阈值落在中位数之上。
 **在那之前，任何"同一个人"的说法都不得出现。**
 
+
+---
+
+## 9. 生产路径从零构建（《刘三姐》1960，2026-11-10）
+
+目的：把 T023（幕聚类 + `act_id` 回填）从"脚本验证过"提升到"**`run_build` 生产路径验证过**"。
+工具：`scripts/run_film_build.py`（幂等；阈值全部读 `FILM`；零 token；帧落 `var/film/v_lsj/`）。
+素材：`/Users/jameswang/Desktop/公版电影/刘三姐.1960.国产彩色公版.mp4`（852×480 / 29.556 fps /
+容器 6813.97s），**未复制进仓库**，直接以绝对路径喂给 `run_build`。
+
+### 9.1 第一次运行（`var/film_lsj.db`）
+
+| # | 核对项 | 实测 |
+|---|---|---|
+| 1 | 幕阶段在 `run_build` 内执行 | `stage_status.acts = "done"`；**9 幕**；每幕场景数 `95–477`（内部 `min_len = max(2, 1918//25) = 76`，全部 ≥76）；`temporal_segments(level='act')` 行数 = 9 |
+| 2 | `act_id` 回填 | 有 act_id 场景 **1918 / 1918**；**孤儿 0**；无幕场景 0；distinct act_id = **9** = 幕数 |
+| 3 | 镜头归属不变量 | total **2587**；attributed **2587**；unprocessed **0**（attributed + unprocessed = total 且 attributed = total） |
+| 4 | 三类关系 | CO_OCCURS **369** / SAME_SHOT **331** / ADJACENT **193**；合计 **893**；带证据 **893（100%）**；落地失败 0 |
+| 5 | 角色 | **63 簇**；质心维度 **768**；低证据簇 **317**；`naming_source` 仅 `descriptive` |
+| 6 | 成本（`cost_json.cpu_s`） | decode 0.091 / shots 27.194 / keyframes 243.741 / scenes 0.011 / characters **1947.804** / relations 0.171 / **acts 88.143** / assemble 0.016（合计 ≈2307s；墙钟 ≈40 分钟，2026-11-10 13:49–14:29） |
+| 7 | 复现 | 见 §9.2 |
+
+**SQL 实查（原样输出）**
+
+```sql
+-- 1) 幕数 / 每幕场景数
+SELECT count(*), min(json_array_length(json_extract(attributes_json,'$.scene_ids'))),
+       max(json_array_length(json_extract(attributes_json,'$.scene_ids')))
+FROM temporal_segments WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj' AND level='act';
+-- 9 | 95 | 477
+
+-- 2) act_id 回填与孤儿
+SELECT
+ (SELECT count(*) FROM film_scenes WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj' AND act_id!=''),
+ (SELECT count(*) FROM film_scenes WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj' AND act_id=''),
+ (SELECT count(*) FROM film_scenes s WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj'
+    AND act_id!='' AND act_id NOT IN (SELECT segment_id FROM temporal_segments WHERE level='act'
+      AND tenant_id='t1' AND user_id='u1' AND video_id='v_lsj')),
+ (SELECT count(DISTINCT act_id) FROM film_scenes WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj');
+-- 1918 | 0 | 0 | 9
+
+-- 3) 镜头归属不变量
+SELECT count(*) total, sum(CASE WHEN scene_id!='' THEN 1 ELSE 0 END) attributed,
+       sum(CASE WHEN scene_id='' THEN 1 ELSE 0 END) unprocessed
+FROM film_shots WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj';
+-- 2587 | 2587 | 0
+
+-- 4) 三类关系 + 证据
+SELECT rel_type, count(*), sum(CASE WHEN evidence_frames!='[]' THEN 1 ELSE 0 END)
+FROM entity_relations WHERE tenant_id='t1' AND user_id='u1' AND video_id='v_lsj' GROUP BY rel_type;
+-- ADJACENT|193|193 ; CO_OCCURS|369|369 ; SAME_SHOT|331|331
+```
+
+`coverage_json` 另记：`acts_total=9`、`acts_version=film_acts_kmeans_v1@vlsj45f5ea62`、
+`scenes_with_act=1918`、`keyframes_fallback=4`、`characters_total=63`。
+
+### 9.2 第二次运行（`var/film_lsj_rerun.db`，不同库）
+
+| 项 | 第一次 | 第二次 | 一致？ |
+|---|---:|---:|---|
+| 镜头数 | 2587 | 2587 | ✅ |
+| 场景数 | 1918 | 1918 | ✅ |
+| 幕数 | 9 | 9 | ✅ |
+| 每幕场景数 | 95–477 | 95–477（逐幕完全相同） | ✅ |
+| 幕段 version | `…@vlsj45f5ea62` | `…@vlsj45f5ea62` | ✅ |
+| 角色簇 / 质心维度 | 63 / 768 | 63 / 768 | ✅ |
+| 关系（CO/SHOT/ADJ） | 369/331/193 | 369/331/193 | ✅ |
+| `act_id` 孤儿 | 0 | 0 | ✅ |
+| 关键帧回退 | 4 | 0（复用第一次已抽的帧） | 预期不同 |
+| 墙钟 | ≈40 min | ≈48.8 min（角色嵌入重算慢） | 不稳定 |
+
+> 幕段 version **由"幕→场景集合"哈希得出**，两次逐字相同，说明幕边界在这份数据上可复现；
+> 它不证明幕的"叙事正确性"（无 GT）。
+
+### 9.3 实测发现（不修饰）
+
+1. **严重过切**：2587 镜头 / 1918 场景，平均镜头 2.61s，**49%（1256/2587）正好等于
+   `shot_min_gap_s=0.4s` 下限**，最长镜头 100.4s。原因是自适应阈值落到 `shot_score_floor=0.06`
+   （当初为低对比的《小城之春》设的下限），而《刘三姐》是高对比彩色修复版 + 舞台/外景切换多，
+   大量峰值被地板上限兜成"每 0.4s 一个镜头"。设计口径是 2 小时片 60–120 场景，实测 1918，**超 16×**。
+   连带后果：同一人物被切成 63 个外观簇（低证据 317）、关键帧 2587 张、角色阶段 32.5 分钟、
+   幕阶段 88–93 秒。**本批没有调阈值**——那是单独的调参批次，不能靠改判据让数字好看。
+2. **片源有 4 处数据损坏**：快速定位抽帧在 t≈1281.467 / 3709.716 / 6612.066 / 6757.234s
+   处 ffmpeg 退出码 69（`Invalid NAL unit size` / `Error splitting the input into NAL units`）。
+   为此给 `frames.extract_frame` 加了**显式回退**（±1s/±2s 邻近重试 → `-ss` 放在 `-i` 之后的精确寻址），
+   4 处全部取到帧，`coverage.keyframes_fallback=4` 并保留 `keyframes_fallback_samples`
+   （策略与替换时刻），**不静默**。回退帧可能不是镜头中点那一帧，已知。
+3. **幕阶段比镜头/场景都贵**（88–93s）：1918 个场景 × k∈[8,12] 的连续分段搜索 + 多次 Lloyd 迭代，
+   是当前 `run_build` 里最慢的"非模型"阶段。
+
+### 9.4 未验证 / 局限
+
+1. **幕的叙事质量无 GT**：只验证"跑通 / 回填一致 / 可复现"，没有人工标注判断 9 幕切得对不对。
+2. **过切未修**：阈值调优属另一批；本批按纪律不放宽判据，也不把 1918 场景说成"合理"。
+3. **角色/关系语义质量未评估**：63 簇里多少是同一人被切碎、893 条边是否合理，未人工复核。
+4. **两次墙钟差异大**（39.5 vs 48.8 min）：结构与内容一致，但 embedding 阶段耗时受机器负载影响，
+   不能把单次墙钟当性能基线。
+5. **`keyframes_fallback=4` 是"取到了帧"，不是"该帧正确"**：回退帧可能偏离镜头中点，未逐帧目检。
+6. 本次**未跑场景卡**（零 token 链路），`cards_ok=0`；幕标题也没生成（需要 1 次模型调用）。
+7. 第二个库的复跑沿用了第一个库的**关键帧文件**（同一 `var/film/v_lsj/`），所以"关键帧回退=0"
+   不代表第二次没有损坏点；损坏点是从第一次结果里知道的。
+
+---
+
+## 10. 镜头切分：按目标密度校准（2026-11-10，修「绝对阈值不跨片源」）
+
+**问题**：`shot_score_floor=0.06` 是为《小城之春》低对比设的。到了《刘三姐》
+中位数×k 只有 0.0085，仍低于地板 → 阈值完全由地板决定 → **2587 个镜头、49% 压在
+`shot_min_gap_s=0.4s` 下限**，平均 2.61s/镜头。同一个坑已经踩过三次（固定 0.3 欠切、
+地板 0.06 过切、无密度先验），根因是**绝对阈值不跨片源**。
+
+**修法**（数据驱动，不是手调）：
+- `FILM.shot_target_s_per_shot = 6.0` —— 目标镜头密度（秒/镜头），**叙事片剪辑节奏的
+  设计先验，不是真值**；属于场景包（宪法 VII）。
+- 阈值二选一取**较大者**：`median_k = 全片中位数 × split_k` 与
+  `rate = 第 K 高的局部峰分数`（`K = round(时长 / 目标密度)`），再夹到 `[floor, ceiling]`。
+  取较大者保证只会**减少**切割，不会把长镜头片切碎。
+- 阈值来源入账：`SplitDiagnostics.threshold_source ∈ {median_k, rate_calibrated, clamped}`
+  （clamped = 结果被 floor/ceiling 夹住），并写进 `coverage_json`：
+  `shot_target_per_shot` / `threshold_source` / `shot_threshold` / `shots_total` /
+  `shots_at_min_gap` / `shots_at_min_gap_ratio` / `mean_shot_s`。
+
+**过切指标定义**：`shots_at_min_gap_ratio = 时长 ≤ min_gap_s(+1e-6) 的镜头数 / 镜头总数`。
+`> 0.20` 说明切分仍处在"每 0.4s 一刀"的过切状态，必须在 coverage 里能直接看到。
+
+### 10.1 三部片对照（`scripts/recalibrate_film_shots.py`，**只测不写库**）
+
+| 片 | 时长 | 镜头（旧） | 镜头（新） | 平均镜头 | 下限占比（旧→新） | 阈值来源 | 采用阈值 |
+|---|---:|---:|---:|---:|---:|---|---:|
+| 小城之春 | 5565.3s | 229 | **229** | 24.30s | 0% → 0% | clamped | 0.0600 |
+| 青春之歌 | 9417.9s | 648 | **648** | 14.53s | 0% → 0% | clamped | 0.0600 |
+| 刘三姐 | 6760.0s | 2587 | **861** | 7.85s | **49.3% → 3.2%** | rate_calibrated | 0.1931 |
+
+**为什么前两部不变**：它们的校准阈值（0.016 / 0.020）低于 `median_k`、也低于 floor，
+`max()` 之后仍被 floor 夹住（`threshold_source=clamped`）。也就是说这条先验只在
+"这部片比地板还碎"时才生效——**不会**为了统一口径把《小城之春》从 229 切到上千。
+
+### 10.2 《刘三姐》完整重跑下游（`var/film_lsj_v2.db`，`run_build` 生产路径）
+
+| 项 | 旧口径（`var/film_lsj.db`） | 新口径（`var/film_lsj_v2.db`） |
+|---|---:|---:|
+| 镜头 | 2587 | **861** |
+| 场景 | 1918 | **641** |
+| 角色簇 | 63 | **26** |
+| 关系（CO/SHOT/ADJ） | 893（369/331/193） | **274（128/94/52）** |
+| 幕数 | 9 | 9 |
+| 每幕场景数 | 95–477 | **25–121** |
+| 幕段 version | `…@vlsj45f5ea62` | `…@vlsjf04829c0` |
+| `act_id` 孤儿 / 无幕 | 0 / 0 | **0 / 0** |
+| 证据率 / 落地失败 | 100% / 0 | 100% / 0 |
+| 墙钟 | ≈40 min | **13.2 min**（`cost.cpu_s` 合计 789.9s） |
+
+- 每幕最少 25 个场景 = `min_len = max(2, 641//25) = 25`，**正好卡在边界**（不违规，但没有余量）。
+- 角色 26 簇里低证据 195 个；仍是外观簇，不做身份认定。
+- `var/film_lsj_v2.db` 的媒体根是 `var_v2/`（帧缓存按镜头序号命名，不能复用旧帧），
+  因此证据路径相对 `var_v2` 解析；用 `--var-dir var_v2` 跑 eval，门禁 exit 0。
+
+### 10.3 这不是"镜头数对了"
+
+- **没有人工标注的镜头边界 GT**，所以不能说"861 是正确的镜头数"；目标密度 6s 是
+  **设计先验**，只能说明"过切指标从 49% 降到 3.2%，下游数量随之收敛"。
+- 只在一部片（刘三姐）上验证了新口径的完整下游；小城之春/青春之歌只做了切分测量，
+  没有重跑场景/角色/关系/卡片（太贵），所以它们的库仍是旧口径。
+- 目标 6s 对快剪动作片可能偏松；对极慢的舞台记录片可能偏紧。要换目标就改 `FILM`，
+  不要改代码——这是把口径留在场景包里的原因。
+- `rate` 阈值依赖"局部峰分数"分布；峰数少于 K 时取最低峰（代码兜底），
+  极端片源上仍可能回落到 floor，`threshold_source` 会标成 `clamped` 供排查。
+
+---
+
+## 11. 关键帧缓存按内容寻址 + 人物检测框（2026-11-10，两件事）
+
+### 11.1 任务 A：关键帧缓存键绑定内容（修"静默拿错帧"）
+
+**问题**：`extract_keyframes` 用 `kf_<shot_index:05d>.jpg` 命名。同一 `video_id` 换了镜头数
+（刘三姐 2587 → 861）重建时，序号 0/1/2 的旧帧会被静默复用——产物里的"证据帧"属于旧切分。
+这是正确性问题，不能靠 `--var-dir` 绕。
+
+**修法**（`src/panoptes/film/frames.py`）：
+- 缓存名 `kf_<index:05d>_<t_ms:09d>_<sha8>.jpg`：中点毫秒 + 文件内容短哈希；
+- 读取校验"序号 + 中点偏差 ≤ `KEYFRAME_TOLERANCE_S=0.05s` + 内容哈希"，任一不符即重抽；
+- 偏差在容差内但非精确中点 → 记 `stitched_from_other`（不混进 `reused`）；
+- `KeyframeResult` 记录 `reused / extracted / stitched_from_other / legacy_ignored`；
+- `coverage_json` 增 `keyframes_reused` / `keyframes_extracted` /
+  `keyframes_stitched_from_other` / `keyframes_legacy_ignored` / `keyframe_cache_version`。
+
+**真实数据验证（小城之春，229 镜头）**：第一次调用 `extracted=229 / legacy_ignored=229`
+（旧命名帧全部被忽略，不再误用）；第二次调用 `reused=229 / extracted=0`。
+**CLI 冒烟（4s 合成片）**：第 1 次 `0/1`，第 2 次 `1/0`，且帧文件 mtime 不变。
+
+**顺带修掉一个更严重的重建缺陷**：`temporal_segments.segment_id` 是全局主键，而场景段的
+`segment_id` 就是 `scene_id`（跨版本稳定）——**同一 `video_id` 二次 `run_build` 会
+`UNIQUE constraint failed`**。此前"两次构建"用的是两个库，所以没暴露。修法：重建前
+`segment_repo.delete_level(level="scene"/"act")` 清掉该层（`delete_version` 挡不住稳定 id）。
+代价：**历史版本的分段不再保留**（`film_*` 行与产物仍保留）。已加回归测试
+`test_rebuild_same_db_is_allowed_and_reuses_keyframes`。
+
+### 11.2 任务 B：appearance 的 person 检测框落库 + 前端叠加
+
+**为什么复用 `film_appearances.evidence_frames`（V24 已有列）**：这一列语义就是"该出场的
+证据帧"，bbox 属于同一份证据；`candidate_ids` 是跨簇候选用的，语义不同。不新增迁移，
+旧数据（空数组）天然兼容。
+
+**数据侧**（`film/characters.py`）：
+- `PersonCrop` 增 `det_bbox`（检测器**原图像素框**，未外扩；与外扩后的 `bbox` 分开）、
+  `frame_path` / `frame_w` / `frame_h`；
+- `character_rows(..., var_dir=...)` 把帧路径转成**相对 `var/`**，写入
+  `evidence_frames = [{frame, x, y, w, h, label:"person", confidence, frame_w, frame_h}]`；
+- 缺框/缺帧尺寸 → **空数组**，不写半成品坐标。
+
+**实测（小城之春重跑角色阶段，197 个出场）**：
+
+| 指标 | 值 |
+|---|---:|
+| appearances | 197 |
+| 带检测框的 appearance | **197（100%）** |
+| 带框的场景 | **109 / 177** |
+| 每场景平均框数（仅有框场景） | **1.81** |
+| 总框数 | 197 |
+| 角色簇 / 质心维度 / 低证据 | 8 / 768 / 105 |
+| 关系 | 35（CO 17 / SHOT 13 / ADJ 5），证据率 100% |
+
+**API/导出侧**（`scripts/film_studio_server.py`）：
+- `/api/film/index?film=xcw` 每场景增 `annotations: [{frame, frame_w, frame_h, boxes:[{x,y,w,h,conf,label}]}]`，
+  同一帧的多个 appearance 合并成一个 annotation（多个框）；
+- 新增只读路由 `/api/film/frame?film=&path=`：只允许 `var/` 下、`.jpg/.jpeg/.png`，越界/不存在 404。
+
+**前端**（`web/app/views/studio.js`）：证据帧缩略图 + 手写 SVG 叠加，`viewBox=frame_w×frame_h`
+按比例缩放，框边 `vector-effect=non-scaling-stroke`（缩放后不糊），`<title>` 悬停显示
+`person · conf 0.90`；页脚写明"红框为 person 检测框（含置信度 tooltip），**非身份认定**；
+仅小城之春 1948 已产出检测框"。其余两部片没有框，页脚如实说明。
+
+**curl 实证**（服务重启后）：
+```json
+{"scene_id": "scn_vxcw_00050000088800",
+ "annotations": [{"frame": "/api/film/frame?film=xcw&path=film%2Fv_xcw%2Fframes%2Fkf_00005.jpg",
+                  "frame_w": 320, "frame_h": 180,
+                  "boxes": [{"x": 136.48, "y": 7.97, "w": 93.06, "h": 168.0,
+                             "conf": 0.9011, "label": "person"}]}]}
+```
+证据帧请求：`http=200 type=image/jpeg bytes=9082`。
+
+### 11.3 未验证 / 局限
+
+1. **没有浏览器**：SVG 叠加的观感、缩放清晰度、悬停 tooltip 均未目视验证（只有 JSON + 单测）。
+2. **框是单帧采样**：每个 appearance 只取该镜头中点一张，不是逐帧跟踪框；跨帧位置会变。
+3. **前端只画第一个 annotation**：一个场景若有多个证据帧（多个镜头），只叠加第一张，其余未展示。
+4. **框来自 YOLOX COCO person 类**，miss/误检都可能；不画人脸、不画身份，也不做跨帧关联。
+5. 只有小城之春有框；其余两部片页面明示"无标注框"，不是失败而是成本取舍。
+6. **历史分段不再保留**：`delete_level` 方案让重建可行，代价是旧 `temporal_segments` 版本被清掉；
+   若将来需要"按版本回看"，得把版本编进 `segment_id` 并改所有下游引用。
+7. 旧关键帧（`kf_00000.jpg` 命名）仍在磁盘且被现有 xcw 库的 `film_scenes.evidence_frames` 引用；
+   新缓存只在**下次完整 BUILD** 生效。本批没有全量重建任何片。
+
+---
+
+## 12. 两处「账目/一致性会悄悄失真」的收口（2026-11-10）
+
+### 12.1 导入不再清空 ask 成本（合并不加列）
+
+**问题**：`scripts/import_film_index_to_platform.py` 整行替换 `film_indexes`，会把
+`cost_json.ask_calls / ask_input_tokens / ask_output_tokens` 清零——问答真花的钱在账上消失。
+
+**取舍：合并 `cost_json`，不新增 `ask_json` 列（不加 V27）**。理由：
+1. `cost_json` 本来就是成本的家（`token`/`cpu_s`/`note` 都在这），拆列会让一次调用的账
+   分居两处；
+2. 加列要动 V24 表结构 + 迁移台账（`specs/_registry/README.md` §4.1）+ 所有读写点，
+   而 V25/V26 已被 032 占用，新号意味着又一轮跨 feature 协调；
+3. 合并规则可验证、可回滚，且不改变任何既有字段语义。
+
+**规则**（`merge_ask_cost()`）：源库字段为 0/缺失 → 以目标库为准；两边都 >0 → 相加并写
+`ask_merged_from: {source, target, sum}`；`ask_models` 按模型名计数相加；
+`--preserve-ask-cost`（默认）/`--no-preserve-ask-cost` 可关。
+
+**实测**：
+- dry-run 输出：`"action": "保留 3 次 ask / 3838 in / 998 out"`；
+- 对真实平台库 `v_xcw` 再导入一次（它已有 3 次问答记录），导入后实查仍是
+  `ask_calls=3 / ask_input_tokens=3838 / ask_output_tokens=998 / ask_models={"deepseek-v4.1-flash":3}`；
+- 单测 `tests/unit/film/test_import_preserves_cost.py`（6 条）：源 0 保留目标、显式 0 视同缺失、
+  两边相加并记 `ask_merged_from`、`--no-preserve` 回退源值、端到端导入两次不翻倍。
+
+### 12.2 评测门禁补两条
+
+`scripts/eval_film_index.py` 新增（报告 §2.7 输出实测值，任一不成立即 **exit 1**）：
+
+1. **`act_id` 孤儿**：`film_scenes.act_id` 有值但不在 `temporal_segments(level='act')` 里；
+2. **卡片计数自洽**：`coverage_json` 五类之和 = 场景总数，且逐项与 `film_scenes.card_status`
+   实际值一致（未跑卡片的片允许全 `unreviewed`，合计仍须等于场景数）。
+
+**三片正例（exit 0）**
+
+| 目标 | act_id 孤儿（幕段） | 卡片记录合计 / 场景数 | 逐项一致 |
+|---|---|---|---|
+| xcw | 0（9） | 177 / 177 | ✅ |
+| qczg | 0（9） | 483 / 483 | ✅ |
+| lsj（v2） | 0（9） | 641 / 641（全 unreviewed） | ✅ |
+
+**两个负例（实测 exit 1）**
+- 临时库把 1 个场景的 `act_id` 改成 `act_bogus_9999`：
+  `评测门禁失败：['bad:act_id 孤儿=1']`，**exit 1**；
+- 临时库把 `coverage_json.cards_unreviewed` 改成 1（实际 177 全 ok）：
+  `评测门禁失败：['bad:卡片计数合计=178/177', 'bad:卡片记录与场景不一致']`，**exit 1**。
+
+**门禁已固化为 CI 用例**：`tests/unit/film/test_eval_gates.py`（4 条）——把门禁抽成纯函数
+`gate_failures(struct, label)` 后，用临时库覆盖"正例（卡片全 ok）/ 正例（全 unreviewed 允许）/
+负例（孤儿 act_id）/ 负例（卡片计数不符）"四种情况，分别断言 `[]`、`exit 0`、`exit 1`。
+
+**官方报告已含 lsj**：`eval_film_index.py` 的 `--target` 支持第 5 段"该片媒体根"
+（`label|db|video|gt|var_dir`），因此 lsj（帧在 `var_v2/`）能与 xcw/qczg 进同一次运行：
+三片 `exit 0`，报告 §1/§2.5/§2.7 均有三行；连跑两次 sha256 相同（`c84010b5…`）。
+
+**局限**：卡片门禁依赖 `coverage_json` 的五类计数——从未写过这些键的旧库会算作 0 而失败
+（这是"元数据缺失"的如实暴露，不是误报）；导入脚本只合并 `ask_*`，其它成本键仍以源库为准。
+
+---
+
+## 13. 推断层：故事脊柱 + 影评式解说（2026-11-10）
+
+边界：推断只允许三类（人物延续 / 关系线索 / 叙事功能），每条必须带锚点；禁止人名、
+对白、无画面证据的因果链、身份认定。实现集中在 `src/panoptes/film/narrative.py`。
+
+### 13.1 故事脊柱（纯函数，零 token）
+
+`build_spine()` 输出四块：`characters`（first/last seen、出现幕、freq、既有 descriptive 描述）、
+`co_presence`（只取 CO_OCCURS 前 5 对）、`act_spine`（每幕角色、3 个代表场景、相对上一幕的
+new/gone）、`location_shifts`（按 `place_text_zh` 关键词粗分 室内/庭院/广场街道/户外）。
+小城之春实测：8 角色 / 9 幕 / 27 个代表场景（3×9），co_presence 首对 weight=12.0。
+
+### 13.2 解说提示词与调用
+
+`build_narrate_prompt()` 硬规则：三段（看到的 / 推断的 / 无法判断的）；第一段不得出现
+「推断」；第二段每条以「推断」开头；锚点只有两种写法 `[scn_xxx 0:00:42]`（不要写 `h:`）
+或 `[act_N]`；禁止人名/对白/无锚点因果；第三段必须写缺对白、缺 GT、外观簇≠身份。
+平台 `POST .../film-index/ask` 增 `mode=narrate`（默认 ask，非法值 400）；narrate 输出
+`mode / act_citations / spine.counts / spine.location_shifts`，token 记入同一个 ask 累计。
+本地 `scripts/film_studio_server.py` 同步支持 `mode`；前端加「问答 / 解说」两个 chip，
+解说时回答区标题变「影评式解说（含推断）」。
+
+### 13.3 真实网关实测（小城之春，177 场景 / 9 幕）
+
+**一次** narrate 调用（deepseek-v4.1-flash）：输入 **6,395 token / 输出 2,432 token**，
+`context_scenes=27`，citations **27** 条、act 锚点 4 个。回答 3,913 字符，三段齐全。
+
+自查（脚本逐条跑）：
+
+| 项 | 结果 |
+|---|---|
+| 三段标题 | ✅ 一/二/三 齐全 |
+| 第一段出现「推断」 | 0 |
+| 第二段「推断」条目 / 缺锚点 | **17 / 0** |
+| 场景锚点总数 / 指向索引外 / 指向上下文外 | **43 / 0 / 0** |
+| act 锚点 | 5 处（1/2/3/5 等） |
+| 对白引号、演员/饰演/扮演/台词 | 0 / 0 |
+| 第三段是否写缺对白、缺 GT、簇≠身份 | 三项全写 |
+
+**成本**：narrate 本人实测 3 次调用（前两次分别因输出上限 900/1600 被截断，第三次
+上限 3200 才完整）：6,286+900、6,395+1,600、6,395+2,432 token；`cost_json` 累计
+`ask_calls=6 / ask_input_tokens=22,914 / ask_output_tokens=5,930`（含此前 3 次问答）。
+
+### 13.4 哪些推断其实证据不足（如实标注）
+
+1. **叙事功能里的情绪/危机判断**：如「制造悬疑与暗处威胁」「冲突或危机的高点」
+   「结局段的情绪收束」——画面记录只能支持"有人俯身/围床/对视"，**情绪与危机是模型加的**，
+   虽有推断标记与锚点，但证据强度低于"人物延续/同场频次"。
+2. **"关系线索"只等于同场频次**：`CO_OCCURS weight` 支持"反复同框"，不支持"情侣/亲属"；
+   回答写了"关系线索指向"，没有断言具体关系，但仍可能被读成关系结论。
+3. **"最紧密的一对"**：CO_OCCURS 权重最高（12.0）是索引事实，但权重定义是"同场景次数"，
+   不等于叙事重要性。
+4. **第一段"看到的"无法逐帧复核**：文字与场景卡一致，但卡片本身是 VLM 单帧描述，
+   没有人工 GT；本轮只验证"有锚点、无索引外 id"。
+5. **角色描述**（如"穿偏暗红上衣"）来自 `film_characters.label_zh` 的 descriptive 标签，
+   是颜色统计而非身份；同一人可能被拆成多个簇（已知缺陷）。
+6. **截断重试**：前两次输出达到 max_tokens 上限，第三段被截断；最终回答是第三次调用，
+   前两次的 token 也计入成本——"一次调用"是产品语义，账单是三次。

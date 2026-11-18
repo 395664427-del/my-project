@@ -639,6 +639,36 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         cost=ZERO_TOKEN,
         idempotent=False,
     ),
+    "propose_claim": ToolSpec(
+        name="propose_claim",
+        description=(
+            "Propose an atomic suspected claim during investigation grounded in accepted "
+            "observation ids. Args: question_id, claim_type, polarity ('affirmative'|'negative'|"
+            "'uncertain'), statement_zh, statement_en, evidence_ids, target_handles, model_quote. "
+            "Always stays suspected/unreviewed until post-turn four-layer verification."
+        ),
+        boundary=(
+            "Zero-model session-owned proposal. Cannot approve or confirm a claim and refuses any "
+            "evidence_id not yet accepted in this session."
+        ),
+        cost=ZERO_TOKEN,
+        idempotent=False,
+    ),
+    "investigate_source": ToolSpec(
+        name="investigate_source",
+        description=(
+            "Dispatch a budget- and tenant-isolated sub-investigation to inspect another attached "
+            "video/source (e.g. a sibling camera) when evidence points across sources. Args: "
+            "source_id, question_zh, question_en, start_s, end_s, depends_on_evidence_ids, modality. "
+            "Outputs enter parent WorkingSet/EvidenceGraph strictly as unconfirmed observations/claims."
+        ),
+        boundary=(
+            "Only inspects source_ids authorized under the caller's tenant_id/user_id and active "
+            "investigation scope; cross-tenant/unauthorized sources fail closed with 404 scope_denied."
+        ),
+        cost=MODEL,
+        idempotent=False,
+    ),
     # -- Opsis（阶段内决策；本迭代只接 P2）---------------------------------
     "get_pack_policy": ToolSpec(
         name="get_pack_policy",
@@ -735,6 +765,16 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         boundary="Scoped to one task owned by the caller; never crosses tenant/user boundaries.",
         cost=MODEL,
+    ),
+    "search_speech": ToolSpec(
+        name="search_speech",
+        description=(
+            "Search transcribed speech segments of the attached/owned video within a time window."
+        ),
+        boundary=(
+            _READ_ONLY + " Searches only ready ASR catalog artifacts owned by this account; "
+            "a missing catalog returns unavailable, never an empty silence verdict."
+        ),
     ),
     # -- Aletheia / Noesis（只读工具；既有范式衔接）------------------------
     "get_event_evidence": ToolSpec(
@@ -842,8 +882,17 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "interact_attribute",
         "segment_mask",
         "read_frame_text",
+        "search_videos_by_text",
+        "search_videos_by_image",
+        "search_videos_by_video",
+        "search_task_artifacts",
+        "search_speech",
+        "get_evidence",
+        "get_claims",
         "update_question_graph",
         "update_hypotheses",
+        "propose_claim",
+        "investigate_source",
     ),
     "opsis": ("get_pack_policy", "get_budget_state", "get_l0_signals",
               "get_p2_evidence"),

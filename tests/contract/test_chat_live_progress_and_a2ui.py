@@ -1,0 +1,192 @@
+"""Contract & integration checks for live async chat progress, collapsible thinking & A2UI lists."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from panoptes.agent import agent_runtime
+from panoptes.agent.session.service import SessionTurnResult
+from panoptes.platform.app import create_app
+from panoptes.platform.chat_progress import ChatProgressRecorder, sanitize_step_text
+from support import H, REPO, login_admin, make_video, platform_settings, upload_seed_video
+
+pytestmark = pytest.mark.contract
+
+
+def test_sanitize_step_text_strips_internal_ids() -> None:
+    raw = "Inspect [obs_abc12345] claim clm_xyz9876 for q_turn_1 (body_eligible=false) termination=done"
+    cleaned = sanitize_step_text(raw)
+    assert "obs_abc12345" not in cleaned
+    assert "clm_xyz9876" not in cleaned
+    assert "q_turn_1" not in cleaned
+    assert "body_eligible" not in cleaned
+    assert "termination=" not in cleaned
+    assert "Inspect" in cleaned
+
+
+def test_async_auto_video_chat_returns_202_and_streams_progress_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = platform_settings(tmp_path, var_dir=tmp_path / "var", agent_loop_enabled=True)
+    app = create_app(cfg)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        login_admin(client)
+        video = upload_seed_video(client, make_video(tmp_path / "clip.mp4", 3.0), "clip.mp4")
+
+        def fake_builder(*_args, **kwargs):
+            progress_cb = kwargs.get("progress_cb")
+
+            def _runner(turn_context):
+                if progress_cb is not None:
+                    progress_cb({
+                        "event": "tool_started",
+                        "capability_id": "inspect_video_window",
+                        "arguments": {"tool": "dense_frames", "start_s": 0.0, "end_s": 3.0, "question": "count passes"},
+                        "invocation_id": "inv_demo1",
+                    })
+                    progress_cb({
+                        "event": "tool_completed",
+                        "capability_id": "inspect_video_window",
+                        "arguments": {"tool": "dense_frames", "start_s": 0.0, "end_s": 3.0},
+                        "invocation_id": "inv_demo1",
+                        "execution_status": "succeeded",
+                        "summary": "Observed [obs_99999] two passes and one shot cleanly",
+                    })
+                return SessionTurnResult(
+                    working_set=turn_context.working_set,
+                    updates={},
+                    harness=SimpleNamespace(
+                        ok=True,
+                        text="- **0.0–3.0s**：完成全片精看，确认 2 次传球。\n- **结论**：无漏检。",
+                        usage={"input_tokens": 12, "output_tokens": 8},
+                        reason="",
+                        error="",
+                        tool_trace=[{
+                            "tool": "inspect_video_window",
+                            "latency_ms": 42,
+                            "ok": True,
+                            "summary": "Observed [obs_99999] two passes",
+                        }],
+                        latency_ms=42,
+                        engine_path="openjiuwen.ReActAgent",
+                    ),
+                    stop_kwargs={},
+                )
+
+            return _runner, ()
+
+        monkeypatch.setattr(agent_runtime, "build_session_turn_runner", fake_builder)
+        res = client.post(
+            "/api/agent/chat",
+            headers={**H, "Prefer": "respond-async"},
+            json={
+                "text": "统计传球和投篮次数",
+                "video_ids": [video["id"]],
+                "mode": "auto",
+            },
+        )
+        assert res.status_code == 202, res.text
+        accepted = res.json()
+        assert accepted["execution_status"] == "running"
+        conv_id = accepted["conversation"]["id"]
+        assert accepted["messages"][1]["payload"]["progress_steps"]
+
+        deadline = time.monotonic() + 8.0
+        final_conv = {}
+        while time.monotonic() < deadline:
+            conv_resp = client.get(f"/api/conversations/{conv_id}", headers=H)
+            assert conv_resp.status_code == 200
+            final_conv = conv_resp.json()
+            if not final_conv["running"]:
+                break
+            time.sleep(0.05)
+
+        assert final_conv["running"] is False
+        assistant = [m for m in final_conv["messages"] if m["role"] == "assistant"][-1]
+        pl = assistant["payload"]
+        assert pl["execution_status"] in ("completed", "degraded")
+        steps = pl.get("thinking_steps") or []
+        assert any("0.0–3.0s" in (s.get("label_zh") or "") for s in steps)
+        assert all("obs_99999" not in json.dumps(s, ensure_ascii=False) for s in steps)
+
+        # Simulate stale cached client omitting Prefer header, using body.respond_async=True
+        # on initial video AND on a follow-up turn inheriting conversation video_id.
+        res_body_async = client.post(
+            "/api/agent/chat",
+            headers=H,
+            json={
+                "text": "再描述一下关键动作",
+                "conversation_id": conv_id,
+                "video_ids": [],
+                "mode": "auto",
+                "respond_async": True,
+            },
+        )
+        assert res_body_async.status_code == 202, res_body_async.text
+        deadline2 = time.monotonic() + 8.0
+        while time.monotonic() < deadline2:
+            c2 = client.get(f"/api/conversations/{conv_id}", headers=H).json()
+            if not c2["running"]:
+                break
+            time.sleep(0.05)
+        assert client.get(f"/api/conversations/{conv_id}", headers=H).json()["running"] is False
+    app.state.runner.shutdown()
+
+
+def test_frontend_a2ui_lists_and_thinking_ui_smoke() -> None:
+    node = shutil.which("node") or ("/usr/local/bin/node" if Path("/usr/local/bin/node").is_file() else None)
+    assert node, "node binary required"
+
+    cards_url = (REPO / "web/app/cards.js").as_uri()
+    a2ui_url = (REPO / "web/app/a2ui.js").as_uri()
+    script = f"""
+globalThis.localStorage = {{ getItem: () => "zh", setItem: () => {{}} }};
+globalThis.document = {{ documentElement: {{ lang: "zh-CN" }} }};
+const cards = await import({json.dumps(cards_url)});
+const a2ui = await import({json.dumps(a2ui_url)});
+
+const mdHtml = cards.formatAnswerMarkdown(
+  "- **0.0–16.5s**：传球 1 次，投篮 2 次\\n  - 详情 [obs_12345] 确认未穿网\\n- **16.5–33.0s**：传球 2 次，命中 1 球"
+);
+if (!mdHtml.includes("ans-a2ui-list") || !mdHtml.includes("0.0–16.5s")) {{
+  throw new Error("Expected elevated A2UI list in markdown output: " + mdHtml);
+}}
+if (mdHtml.includes("obs_12345")) {{
+  throw new Error("Internal ID leaked into formatted markdown: " + mdHtml);
+}}
+
+const specHtml = a2ui.renderUISpec({{
+  ui_spec_version: "1.0",
+  components: [
+    {{
+      component_id: "comp_metrics",
+      type: "metrics",
+      data_refs: [],
+      actions: [],
+      props: {{ title_zh: "核心统计", items: [{{ label_zh: "传球", value: 4, unit_zh: "次" }}] }}
+    }},
+    {{
+      component_id: "comp_list",
+      type: "list",
+      data_refs: [],
+      actions: [],
+      props: {{ title_zh: "分段明细", ordered: true, items: [{{ t_start: 0, t_end: 16.5, label_zh: "首段", detail_zh: "传球 1 次" }}] }}
+    }}
+  ]
+}});
+if (!specHtml.includes("a2ui-metrics-card") || !specHtml.includes("a2ui-list-card") || !specHtml.includes("0.0–16.5s")) {{
+  throw new Error("Expected list & metrics A2UI cards: " + specHtml);
+}}
+"""
+    done = subprocess.run(
+        [node, "--no-warnings", "--input-type=module", "-e", script],
+        cwd=REPO, text=True, capture_output=True, check=False,
+    )
+    assert done.returncode == 0, done.stderr or done.stdout

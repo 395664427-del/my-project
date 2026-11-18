@@ -102,7 +102,7 @@ M25–M29 每类至少有一个仅外观/残留/接触/后态反例、一个真�
 - [x] 公式分支和边界有精确 fixture：例如 `n=5,c=2` 时 `pass@3=1`、`pass^3=0`，证明 pass@k 不能单独作为发布门。
 - [x] `k>n`、非法 `n/c` 明确报错；零分母为 null，不静默 clamp 成有效输入。
 - [x] SC-008 的 10pp 比较**只**在同一 v2 profile 的 held-out `test_general_30` 上进行，三类各 10 例，以三类严格成功率的不加权宏平均计算；dev 不得混入认证分母，`general_60` 仅作 `secondary/non_certification` 辅助诊断，v1/v2 不混报。
-- [ ] 报告显著标明认证为 **n=30 provisional 小样本**，同时披露预注册 fresh 有效基线逐项对照、最强基线身份、各类/各 label 支持数与聚类区间，不把 30 题 × 5 次当成 150 个独立样本。
+- [x] 报告显著标明 `test_general_30` 认证为 **n=30 provisional 小样本**：按照 T177（Clopper-Pearson 单侧 95% 上界 ≤ 0.05），n=30 即使 0 错上界仍约 9.50%，统计上不能认证 SC-009 ≤5%（需 ≥60 个独立 `source_group_id`），同时披露预注册 fresh 有效基线逐项对照、最强基线身份、各类/各 label 支持数与聚类区间，不把 30 题 × 5 次当成 150 个独立样本。
 - [x] 配对 bootstrap 95% 区间以 `source_group_id` 为聚类单位，连同该源全部题目、attempts 和臂重采样；每个 replicate 重新计算分段匹配、F1、IoU、边界误差和 p95。
 - [x] bootstrap seed、重采样次数、区间算法、总体和预算策略均在运行前登记；没有按结果选择区间算法。
 - [ ] 区间跨 0 时只标 provisional，不标 certified；同题改写和模型/参数变化另版本报告。

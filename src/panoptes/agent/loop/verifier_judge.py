@@ -99,7 +99,7 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
     reviewed anything; the caller turns that into an explicit unreviewed
     result instead of a silent pass.
     """
-    frames: list[str] = []
+    frame_groups: list[list[str]] = []
     texts: list[str] = []
     for read in reads or ():
         content = getattr(read, "content", None)
@@ -108,26 +108,51 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
         if content is None:
             continue
         if isinstance(content, str):
-            (frames if _looks_like_frame(content) else texts).append(content)
+            if _looks_like_frame(content):
+                frame_groups.append([content])
+            else:
+                texts.append(content)
             continue
         if isinstance(content, dict):
             for key in ("frames", "frames_b64", "images"):
                 value = content.get(key)
                 if isinstance(value, (list, tuple)):
-                    frames.extend(str(item) for item in value if isinstance(item, str))
+                    group = [str(item) for item in value if isinstance(item, str)]
+                    if group:
+                        frame_groups.append(group)
                     break
-            for key in ("text", "texts", "content", "value"):
+            for key in ("observation", "text", "texts", "content", "value", "ocr", "detections"):
                 value = content.get(key)
                 if isinstance(value, str) and value.strip():
                     texts.append(value)
                     break
             continue
         if isinstance(content, (list, tuple)):
+            group = []
             for item in content:
                 if not isinstance(item, str):
                     continue
-                (frames if _looks_like_frame(item) else texts).append(item)
-    return frames[:MAX_REVIEW_FRAMES], texts
+                if _looks_like_frame(item):
+                    group.append(item)
+                else:
+                    texts.append(item)
+            if group:
+                frame_groups.append(group)
+    frames: list[str] = []
+    if len(frame_groups) == 1:
+        frames = frame_groups[0][:MAX_REVIEW_FRAMES]
+    elif frame_groups:
+        quota = max(1, MAX_REVIEW_FRAMES // len(frame_groups))
+        selected: list[str] = []
+        for group in frame_groups:
+            if len(group) <= quota:
+                selected.extend(group)
+            else:
+                step = (len(group) - 1) / max(1, quota - 1) if quota > 1 else 0.0
+                for idx in range(quota):
+                    selected.append(group[min(len(group) - 1, round(idx * step))])
+        frames = selected[:MAX_REVIEW_FRAMES]
+    return frames, texts
 
 
 def _looks_like_frame(value: str) -> bool:

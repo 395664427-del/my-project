@@ -184,7 +184,10 @@ def test_runtime_detect_then_measure_uses_the_same_pair_and_typed_session_eviden
 
     class FakeCapture:
         def __init__(self, _path):
-            self.frame = np.zeros((40, 60, 3), dtype=np.uint8)
+            frame = np.full((40, 60, 3), 230, dtype=np.uint8)
+            frame[0:10, 0:10] = 20
+            frame[0:10, 20:30] = 20
+            self.frame = frame
 
         def isOpened(self):
             return True

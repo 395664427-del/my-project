@@ -6,7 +6,7 @@
    ========================================================================== */
 import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import { icon, esc } from "./ui.js";
-import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261028a";
+import { coverageBarHtml, normalizeCoverage } from "./reasoning.js?v=20261118d";
 
 registerDict({
   zh: {
@@ -32,8 +32,13 @@ registerDict({
     "card.limit.parse_error": "模型输出无法解析",
     "card.limit.output_truncated": "模型输出被截断",
     "card.limit.budget_exceeded": "预算触顶",
+    "card.limit.budget_exhausted": "本轮取证次数已达上限",
+    "card.limit.reopen_budget_exhausted": "补充核查次数已达上限",
+    "card.limit.required_subquestion_open": "部分时间段尚待继续核查",
+    "card.limit.session_incomplete": "本轮已完成阶段性取证（可继续追问补看剩余片段）",
+    "card.limit.agent_observe_failed": "部分画面观察未完成",
     "card.limit.insufficient_track_coverage": "跟踪覆盖不足",
-    "card.limitations": "已知局限",
+    "card.limitations": "补充说明",
     "card.planTitle": "分析计划",
     "card.planSteps": "步骤",
     "card.estimated": "预计调用 {calls} 次 · {s}s · ${cost}",
@@ -107,6 +112,8 @@ registerDict({
     "card.tableSource": "数值来自任务产物；界面不计算，只排序与导出。",
     "card.asking": "正在询问用户",
     "card.downloadEvidence": "下载证据包",
+    "card.listEmpty": "暂无条目",
+    "card.metricsTitle": "关键指标",
   },
   en: {
     "card.answer": "Answer",
@@ -130,6 +137,11 @@ registerDict({
     "card.limit.parse_error": "Model output could not be parsed",
     "card.limit.output_truncated": "Model output was truncated",
     "card.limit.budget_exceeded": "Budget exhausted",
+    "card.limit.budget_exhausted": "Evidence call budget reached for this round",
+    "card.limit.reopen_budget_exhausted": "Follow-up verification budget reached",
+    "card.limit.required_subquestion_open": "Some intervals still await follow-up inspection",
+    "card.limit.session_incomplete": "Partial inspection completed (ask follow-up to inspect remaining intervals)",
+    "card.limit.agent_observe_failed": "Some visual observations did not finish",
     "card.limit.insufficient_track_coverage": "Insufficient track coverage",
     "card.limitations": "Known limitations",
     "card.planTitle": "Analysis plan",
@@ -206,6 +218,8 @@ registerDict({
     "card.tableSource": "Values come from task artifacts; the UI does not compute — only sort and export.",
     "card.asking": "Asking user",
     "card.downloadEvidence": "Download evidence bundle",
+    "card.listEmpty": "No items",
+    "card.metricsTitle": "Key metrics",
   },
 });
 
@@ -590,7 +604,7 @@ function _splitAnswerText(text) {
     if (/^证据覆盖[:：]/.test(line) || /^已知局限/.test(line)) continue;
     if (/^termination=/.test(line) || /^index_stale$/.test(line)) continue;
     if (/^覆盖范围被标记/.test(line)) continue;
-    out.main.push(line);
+    out.main.push(raw.replace(/\s+$/, ""));
   }
   return out;
 }
@@ -626,13 +640,188 @@ function _chainNodes(card, chainText) {
 
 const _limitLabel = (item) => {
   if (item && typeof item === "object") return lx(item) || String(item.code || item.reason || "");
-  const raw = String(item || "");
+  const raw = String(item || "").trim();
   if (!raw || raw.startsWith("termination=")) return "";
+  if (raw.includes("body_eligible=false")) {
+    return LANG === "en"
+      ? "Some items are pending secondary verification and listed separately below."
+      : "部分待核查结论尚未完成独立复核，已在下方单独列出。";
+  }
+  const parts = raw.replace(/^degradation:\s*/i, "").split(",").map((s) => s.split(":").pop().trim()).filter(Boolean);
+  if (parts.length > 1) {
+    const mapped = parts.map((code) => {
+      const key = `card.limit.${code}`;
+      const label = t(key, LANG);
+      return label === key ? "" : label;
+    }).filter(Boolean);
+    if (mapped.length) return [...new Set(mapped)].join("；");
+  }
   const code = raw.replace(/^degradation:\s*/i, "").split(":").pop().trim();
   const key = `card.limit.${code}`;
   const label = t(key, LANG);
   return label === key ? raw : label;
 };
+
+function _scrubInternalTokens(raw) {
+  return String(raw || "")
+    .replace(/\[(?:obs|clm|inv|cit|trc|evid)_[a-z0-9_]+\s*(?:\|\s*status=[a-z_]+)?\]\s*/gi, "")
+    .replace(/\[clm_[a-z0-9_]+\s*\|\s*status=[a-z_]+\]\s*/gi, "")
+    .replace(/\b(?:obs|clm|inv|cit|trc|evid)_[a-z0-9]{4,}\b/gi, "")
+    .replace(/\bq_turn_\d+\b/gi, "")
+    .replace(/（body_eligible=false）/gi, "")
+    .replace(/\(body_eligible=false\)/gi, "");
+}
+
+function _renderInlineMd(raw) {
+  const cleaned = _scrubInternalTokens(raw).replace(/\s{2,}/g, " ").trim();
+  return esc(cleaned)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, '<code class="mono">$1</code>');
+}
+
+function _parseListItemAnatomy(rawText) {
+  let rest = String(rawText || "").trim();
+  let timeBadge = "";
+  const timeMatch = rest.match(
+    /^(?:\*\*|\[)?((?:\d+(?:\.\d+)?\s*[–—\-~至]\s*\d+(?:\.\d+)?\s*(?:秒|s\b))|(?:\d{1,2}:\d{2}(?:\.\d+)?(?:\s*[–—\-~至]\s*\d{1,2}:\d{2}(?:\.\d+)?)?)|(?:t\s*=\s*\d+(?:\.\d+)?\s*(?:秒|s\b)?)|(?:第\s*\d+\s*[段轮步次](?:[（(][^）)]+[）)])?))(?:\*\*|\])?(?:\s*[：:·—-]|\s+)?(.*)$/i,
+  );
+  if (timeMatch) {
+    timeBadge = timeMatch[1].replace(/\*\*/g, "").trim();
+    rest = (timeMatch[2] || "").trim();
+  }
+  let lead = "";
+  let desc = rest;
+  const boldColon = rest.match(/^\*\*([^*]{1,42}?)\*\*\s*[：:]\s*(.+)$/);
+  if (boldColon) {
+    lead = boldColon[1].trim();
+    desc = boldColon[2].trim();
+  } else {
+    const plainColon = rest.match(/^([^：:\n]{2,26})[：:]\s*(.+)$/);
+    if (plainColon && !/^https?$/i.test(plainColon[1].trim())) {
+      lead = plainColon[1].trim().replace(/\*\*/g, "");
+      desc = plainColon[2].trim();
+    }
+  }
+  return { timeBadge, lead, desc, raw: String(rawText || "").trim() };
+}
+
+function _renderA2uiList(items, ordered) {
+  const parsed = items.map((it) => ({
+    ..._parseListItemAnatomy(it.text),
+    subitems: it.subitems || [],
+  }));
+  const structuredCount = parsed.filter((p) => p.timeBadge || p.lead).length;
+  const hasSubitems = parsed.some((p) => p.subitems.length > 0);
+  const elevate = parsed.length >= 2 && (structuredCount >= 2 || hasSubitems || ordered);
+  if (!elevate) {
+    const tag = ordered ? "ol" : "ul";
+    return `<${tag} class="ans-list ans-list-clean">${parsed.map((p) => {
+      const sub = p.subitems.length
+        ? `<ul class="ans-a2ui-sublist">${p.subitems.map((s) => `<li>${_renderInlineMd(s)}</li>`).join("")}</ul>`
+        : "";
+      return `<li><span>${_renderInlineMd(p.raw)}</span>${sub}</li>`;
+    }).join("")}</${tag}>`;
+  }
+  return `<div class="ans-a2ui-list" role="list">${parsed.map((p, idx) => {
+    const marker = p.timeBadge
+      ? `<span class="ans-a2ui-time mono">${esc(p.timeBadge)}</span>`
+      : ordered
+        ? `<span class="ans-a2ui-num">${idx + 1}</span>`
+        : `<span class="ans-a2ui-dot" aria-hidden="true"></span>`;
+    const bodyHtml = p.lead
+      ? `<div class="ans-a2ui-lead">${_renderInlineMd(p.lead)}</div>${p.desc ? `<div class="ans-a2ui-desc">${_renderInlineMd(p.desc)}</div>` : ""}`
+      : `<div class="ans-a2ui-desc">${_renderInlineMd(p.desc || p.raw)}</div>`;
+    const subHtml = p.subitems.length
+      ? `<ul class="ans-a2ui-sublist">${p.subitems.map((s) => `<li>${_renderInlineMd(s)}</li>`).join("")}</ul>`
+      : "";
+    return `<div class="ans-a2ui-item" role="listitem">
+      <div class="ans-a2ui-marker">${marker}</div>
+      <div class="ans-a2ui-body">${bodyHtml}${subHtml}</div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function _renderAnswerBody(lines) {
+  const out = [];
+  let i = 0;
+  const collectList = (ordered) => {
+    const mainRe = ordered ? /^\d+[.)、]\s+(.+)$/ : /^[-*•]\s+(.+)$/;
+    const subRe = /^\s{2,}[-*•]\s+(.+)$/;
+    const items = [];
+    while (i < lines.length) {
+      const raw = String(lines[i] || "");
+      const trimmed = raw.trim();
+      const subMatch = raw.match(subRe);
+      if (subMatch && items.length) {
+        items[items.length - 1].subitems.push(subMatch[1].trim());
+        i += 1;
+        continue;
+      }
+      const m = trimmed.match(mainRe);
+      if (!m) break;
+      items.push({ text: m[1].trim(), subitems: [] });
+      i += 1;
+    }
+    return _renderA2uiList(items, ordered);
+  };
+  while (i < lines.length) {
+    const rawLine = String(lines[i] || "");
+    const line = rawLine.trim();
+    if (!line) { i += 1; continue; }
+    if (line.startsWith("|") && line.endsWith("|")) {
+      const tableLines = [];
+      while (i < lines.length && String(lines[i] || "").trim().startsWith("|")) {
+        tableLines.push(String(lines[i] || "").trim());
+        i += 1;
+      }
+      const rows = tableLines
+        .filter((r) => !/^\|[\s:|-]+\|$/.test(r))
+        .map((r) => r.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+      if (rows.length >= 1) {
+        const head = rows[0];
+        const body = rows.slice(1);
+        out.push(`<div class="table-scroll"><table class="oc-table"><thead><tr>${
+          head.map((h) => `<th>${_renderInlineMd(h)}</th>`).join("")
+        }</tr></thead>${
+          body.length ? `<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${_renderInlineMd(c)}</td>`).join("")}</tr>`).join("")}</tbody>` : ""
+        }</table></div>`);
+        continue;
+      }
+    }
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      out.push(`<h4 class="ans-subhead">${_renderInlineMd(headingMatch[2])}</h4>`);
+      i += 1;
+      continue;
+    }
+    if (line.startsWith(">")) {
+      const quotes = [];
+      while (i < lines.length && String(lines[i] || "").trim().startsWith(">")) {
+        quotes.push(String(lines[i] || "").trim().replace(/^>\s?/, ""));
+        i += 1;
+      }
+      out.push(`<blockquote class="ans-callout">${quotes.map((q) => `<div>${_renderInlineMd(q)}</div>`).join("")}</blockquote>`);
+      continue;
+    }
+    if (/^[-*•]\s+/.test(line)) {
+      out.push(collectList(false));
+      continue;
+    }
+    if (/^\d+[.)、]\s+/.test(line)) {
+      out.push(collectList(true));
+      continue;
+    }
+    out.push(`<p>${_renderInlineMd(line)}</p>`);
+    i += 1;
+  }
+  return out.join("");
+}
+
+export function formatAnswerMarkdown(text) {
+  const cleaned = _scrubInternalTokens(text);
+  const lines = String(cleaned || "").split(/\n+/);
+  return _renderAnswerBody(lines);
+}
 
 /* opts.citeSeek：引用带时间戳时附“定位”按钮；点击行为由宿主页决定
    （聊天页用它跳推理工作台并定位播放器；不处理该事件的页面不会传此开关）。
@@ -641,8 +830,9 @@ export function answerCard(card, opts = {}) {
   const full = card || {};
   const text = lx(full.text) || "";
   const interpretation = full.interpretation || {};
-  const coverage = normalizeCoverage(full) || full.evidence_coverage || {};
-  const gaps = coverage.unscanned_ranges || coverage.gaps || [];
+  const coverage = normalizeCoverage(full);
+  const resolvedCoverage = (coverage && Object.keys(coverage).length) ? coverage : (full.evidence_coverage || {});
+  const gaps = resolvedCoverage.unscanned_ranges || resolvedCoverage.gaps || resolvedCoverage.unseen || [];
   const sections = _splitAnswerText(_cleanCoverageClaim(text, gaps.length > 0));
   const chain = _chainNodes(full, sections.chain);
   const time = interpretation.time_s ?? _parseClock(sections.time);
@@ -655,7 +845,9 @@ export function answerCard(card, opts = {}) {
   const sufficient = explicitStatus === "sufficient" || explicitStatus === "insufficient"
     || explicitStatus === "contradicted"
     ? explicitStatus === "sufficient"
-    : (full.assessment?.sufficient === true || full.evidence_coverage?.sufficient === true);
+    : (full.assessment?.sufficient === true
+      || full.evidence_coverage?.sufficient === true
+      || resolvedCoverage.sufficient === true);
   const rawDegradations = full.reasoning?.degradations || full.degradations || [];
   const degradationCodes = rawDegradations
     .map((item) => (typeof item === "string" ? item : item?.code || item?.reason || ""))
@@ -670,17 +862,23 @@ export function answerCard(card, opts = {}) {
     ...degradationCodes,
   ].map(_limitLabel).filter(Boolean);
   const uniqueLimits = [...new Set(limits)];
-  const statement = lx(coverage.statement) || lx(full.evidence_coverage?.statement);
-  const coverageHtml = coverageBarHtml(coverage)
+  const statement = lx(resolvedCoverage.statement) || lx(full.evidence_coverage?.statement);
+  const coverageHtml = coverageBarHtml(resolvedCoverage)
     || (statement ? `<div class="hint">${esc(statement)}</div>` : "");
-  const citationsHtml = citations.map((c) => {
-    const label = lx(c.label) || c.observation_id || c.citation_id || "";
+  const citationsHtml = citations.map((c, idx) => {
+    const rawLabel = lx(c.label) || "";
     const timeValue = c.time_s ?? c.locator?.time;
+    const win = c.window || c.locator?.window;
+    const label = (rawLabel && !/^(?:obs|cit|clm)_/i.test(rawLabel))
+      ? rawLabel
+      : (win && win.t_start != null && win.t_end != null
+        ? `${LANG === "en" ? "Clip" : "片段"} ${Number(win.t_start).toFixed(1)}–${Number(win.t_end).toFixed(1)}s`
+        : `${t("card.observation", LANG)} #${idx + 1}`);
     const seek = (opts.citeSeek && timeValue != null && Number.isFinite(Number(timeValue)))
       ? ` <button type="button" class="btn sm" data-seek-cite="${Number(timeValue)}">${esc(t("card.seek", LANG))}</button>`
       : "";
-    return `<li><span class="mono">${esc(label)}</span>${timeValue != null
-      ? ` · ${esc(_fmtClock(timeValue))}` : ""}${seek}</li>`;
+    return `<li><span>${esc(label)}</span>${timeValue != null
+      ? ` · <span class="mono">${esc(_fmtClock(timeValue))}</span>` : ""}${seek}</li>`;
   }).join("");
   const metrics = [];
   if (time != null) {
@@ -700,13 +898,13 @@ export function answerCard(card, opts = {}) {
       </li>`).join("")}</ol></div>` : "";
   return `<div class="oc-card answer-card a2ui-answer" data-card="answer" data-level="${esc(level)}">
     <div class="ans-head">
-      <span class="ans-kicker">${icon("eye", { size: 14 })}<span>${esc(t("card.answer", LANG))} · ${esc(level)}</span></span>
+      <span class="ans-kicker">${icon("eye", { size: 14 })}<span>${esc(t("card.answer", LANG))}</span></span>
       ${questionType ? `<span class="ans-badge">${esc(questionType)}</span>` : ""}
       <span class="ans-badge ${sufficient ? "ok" : "warn"}">${esc(t(sufficient ? "card.evidenceSufficient" : "card.evidenceInsufficient", LANG))}</span>
       ${degraded ? `<span class="ans-badge warn">${esc(t("card.degraded", LANG))}</span>` : ""}
     </div>
-    ${sections.main.length ? `<div class="ans-conclusion">${sections.main.map((p) => `<p>${esc(p)}</p>`).join("")}</div>`
-      : (text ? `<div class="ans-conclusion"><p>${esc(text)}</p></div>` : "")}
+    ${sections.main.length ? `<div class="ans-conclusion">${_renderAnswerBody(sections.main)}</div>`
+      : (text ? `<div class="ans-conclusion">${_renderAnswerBody(text.split(/\n+/))}</div>` : "")}
     ${metrics.length ? `<div class="ans-metrics">${metrics.join("")}</div>` : ""}
     ${chainHtml}
     ${sections.followup ? `<div class="ans-followup">${esc(sections.followup)}</div>` : ""}
@@ -770,6 +968,64 @@ export function actionCard(card) {
   </div>`;
 }
 
+export function listCard(card, opts = {}) {
+  const title = pick(card, "title_zh", "title_en", "") || card.title || "";
+  const items = Array.isArray(card.items) ? card.items : [];
+  if (!items.length) {
+    return `<div class="oc-card a2ui-list-card" data-card="list">
+      ${title ? `<div class="ans-subhead" style="margin-top:0;">${esc(title)}</div>` : ""}
+      <div class="hint">${esc(t("card.listEmpty", LANG))}</div>
+    </div>`;
+  }
+  const ordered = Boolean(card.ordered);
+  const rows = items.map((item, idx) => {
+    const obj = (item && typeof item === "object") ? item : { label: String(item || "") };
+    const lead = pick(obj, "label_zh", "label_en", "") || obj.label || obj.title || "";
+    const desc = pick(obj, "detail_zh", "detail_en", "") || obj.detail || obj.description || obj.value || "";
+    const timeVal = obj.time_s ?? obj.t_s;
+    const windowTxt = obj.window || (obj.t_start != null && obj.t_end != null
+      ? `${Number(obj.t_start).toFixed(1)}–${Number(obj.t_end).toFixed(1)}s`
+      : (timeVal != null && Number.isFinite(Number(timeVal)) ? _fmtClock(timeVal) : ""));
+    const badge = pick(obj, "badge_zh", "badge_en", "") || obj.badge || "";
+    const tone = ["ok", "warn", "bad"].includes(obj.tone) ? obj.tone : "";
+    const seek = (opts.citeSeek && timeVal != null && Number.isFinite(Number(timeVal)))
+      ? `<button type="button" class="btn sm" data-seek-cite="${Number(timeVal)}">${esc(t("card.seek", LANG))}</button>`
+      : "";
+    const marker = windowTxt
+      ? `<span class="ans-a2ui-time mono">${esc(windowTxt)}</span>`
+      : ordered
+        ? `<span class="ans-a2ui-num">${idx + 1}</span>`
+        : `<span class="ans-a2ui-dot" aria-hidden="true"></span>`;
+    return `<div class="ans-a2ui-item" role="listitem">
+      <div class="ans-a2ui-marker">${marker}</div>
+      <div class="ans-a2ui-body">
+        ${lead ? `<div class="ans-a2ui-lead">${_renderInlineMd(lead)}</div>` : ""}
+        ${desc ? `<div class="ans-a2ui-desc">${_renderInlineMd(desc)}</div>` : ""}
+      </div>
+      ${(badge || seek) ? `<div class="ans-a2ui-actions">${badge ? `<span class="ans-badge ${tone}">${esc(badge)}</span>` : ""}${seek}</div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="oc-card a2ui-list-card" data-card="list">
+    ${title ? `<div class="ans-head"><span class="ans-kicker">${icon("table", { size: 14 })}<span>${esc(title)}</span></span></div>` : ""}
+    <div class="ans-a2ui-list" role="list">${rows}</div>
+  </div>`;
+}
+
+export function metricsCard(card) {
+  const title = pick(card, "title_zh", "title_en", "") || card.title || t("card.metricsTitle", LANG);
+  const items = Array.isArray(card.items) ? card.items : [];
+  if (!items.length) return "";
+  return `<div class="oc-card a2ui-metrics-card" data-card="metrics">
+    <div class="ans-head"><span class="ans-kicker">${icon("eye", { size: 14 })}<span>${esc(title)}</span></span></div>
+    <div class="ans-metrics" style="margin-top:0;">${items.map((m) => {
+      const label = pick(m, "label_zh", "label_en", "") || m.label || "";
+      const val = m.value ?? "—";
+      const unit = pick(m, "unit_zh", "unit_en", "") || m.unit || "";
+      return `<span class="ans-metric"><b>${esc(label)}</b><span>${esc(String(val))}${unit ? ` <small>${esc(unit)}</small>` : ""}</span></span>`;
+    }).join("")}</div>
+  </div>`;
+}
+
 /** 任意卡片 → HTML */
 export function cardHtml(card, opts = {}) {
   if (!card) return "";
@@ -778,6 +1034,8 @@ export function cardHtml(card, opts = {}) {
     case "report": return reportCard(card);
     case "event": return eventCard(card, opts);
     case "table": return tableCard(card);
+    case "list": return listCard(card, opts);
+    case "metrics": return metricsCard(card);
     case "ask": return askCard(card);
     case "export": return exportCard(card);
     case "answer": return answerCard(card, opts);

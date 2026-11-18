@@ -8,6 +8,14 @@
 .ans-conclusion{font-size:14px;line-height:1.8;color:var(--ink);}
 .ans-conclusion p{margin:0 0 7px;}
 .ans-conclusion p:last-child{margin-bottom:0;}
+.ans-conclusion h4.ans-subhead{font-size:13.5px;font-weight:650;color:var(--ink);margin:14px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line);}
+.ans-conclusion .table-scroll{margin:10px 0;border:1px solid var(--line);border-radius:8px;overflow-x:auto;background:var(--surface);}
+.ans-conclusion .oc-table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.55;}
+.ans-conclusion .oc-table th,.ans-conclusion .oc-table td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;}
+.ans-conclusion .oc-table th{background:var(--surface-2);font-weight:600;color:var(--ink-2);}
+.ans-conclusion .oc-table tr:last-child td{border-bottom:none;}
+.ans-conclusion .ans-list{margin:6px 0 10px 18px;padding:0;font-size:13.5px;line-height:1.7;}
+.ans-conclusion .ans-list li{margin:4px 0;}
 .ans-metrics{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;}
 .ans-metric{display:flex;align-items:baseline;gap:7px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-3);}
 .ans-metric b{font-size:10px;font-weight:500;color:var(--faint);}
@@ -27,3 +35,47 @@
 .ans-limits{margin-top:12px;}
 .ans-limits ul{margin:0;padding-left:18px;font-size:11.5px;line-height:1.7;color:var(--ink-3);}
 .ans-cites{margin-top:10px;}
+
+/* A2UI 结构化列表、引用块与折叠思考过程（严格沿用现有色板） */
+.ans-conclusion .ans-list-clean{list-style:disc;margin:6px 0 10px 20px;padding:0;font-size:13.5px;line-height:1.75;color:var(--ink);}
+.ans-conclusion .ans-list-clean li{margin:4px 0;}
+.ans-callout{margin:8px 0 10px;padding:9px 13px;border-left:3px solid var(--brand);border-radius:0 9px 9px 0;background:var(--surface-2);font-size:13px;line-height:1.65;color:var(--ink-2);}
+.ans-a2ui-list{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px;}
+.ans-a2ui-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface-3);transition:border-color .15s ease,background-color .15s ease;}
+.ans-a2ui-item:hover{border-color:rgba(10,89,247,.22);background:var(--surface);}
+.ans-a2ui-marker{flex-shrink:0;padding-top:2px;}
+.ans-a2ui-time{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;background:rgba(10,89,247,.09);color:var(--brand);font-size:11px;font-weight:600;white-space:nowrap;}
+.ans-a2ui-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line-2);color:var(--ink-2);font-size:11px;font-weight:650;}
+.ans-a2ui-dot{display:block;width:7px;height:7px;margin:6px 3px 0;border-radius:50%;background:var(--brand);}
+.ans-a2ui-body{flex:1;min-width:0;}
+.ans-a2ui-lead{font-size:13.5px;font-weight:650;color:var(--ink);line-height:1.5;margin-bottom:2px;}
+.ans-a2ui-desc{font-size:13px;line-height:1.65;color:var(--ink-2);}
+.ans-a2ui-sublist{margin:6px 0 0;padding-left:16px;font-size:12.5px;line-height:1.6;color:var(--ink-3);}
+.ans-a2ui-sublist li{margin:2px 0;}
+.ans-a2ui-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;margin-left:auto;}
+.agent-text.ans-conclusion{white-space:normal;}
+
+/* 实时/可折叠思考与取证过程 */
+.think-accordion,.think-panel{border:1px solid var(--line);border-radius:12px;background:var(--surface-3);margin:0 0 10px;overflow:hidden;}
+.think-panel.is-running{background:var(--surface);border-color:rgba(10,89,247,.24);box-shadow:0 4px 16px rgba(10,89,247,.06);}
+.think-accordion>summary,.think-panel>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12.5px;font-weight:600;color:var(--ink-2);user-select:none;}
+.think-accordion>summary::-webkit-details-marker,.think-panel>summary::-webkit-details-marker{display:none;}
+.think-accordion>summary:hover,.think-panel>summary:hover{background:rgba(10,89,247,.04);}
+.think-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.think-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--ink-3);font-size:11px;font-weight:500;flex-shrink:0;}
+.think-pill.live{background:rgba(10,89,247,.09);color:var(--brand);}
+.think-chevron{display:inline-flex;color:var(--faint);transition:transform .16s ease;flex-shrink:0;}
+details[open]>summary .think-chevron{transform:rotate(180deg);}
+.think-pulse{width:8px;height:8px;border-radius:50%;background:var(--brand);flex-shrink:0;animation:thinkPulse 1.4s ease-in-out infinite;}
+@keyframes thinkPulse{0%,100%{opacity:.45;transform:scale(.92);}50%{opacity:1;transform:scale(1.12);}}
+html[data-motion="off"] .think-pulse{animation:none;opacity:1;}
+.think-steps{border-top:1px solid var(--line);padding:9px 12px;display:flex;flex-direction:column;gap:8px;background:var(--surface);}
+.think-step{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.55;}
+.think-step-mark{width:16px;height:16px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;font-size:10px;font-weight:700;}
+.think-step-mark.done{background:var(--ok-bg);color:var(--ok-ink);}
+.think-step-mark.running{background:rgba(10,89,247,.12);color:var(--brand);animation:thinkPulse 1.2s ease-in-out infinite;}
+.think-step-mark.failed{background:var(--danger-bg);color:var(--danger-ink);}
+.think-step-main{flex:1;min-width:0;}
+.think-step-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--ink);font-weight:550;}
+.think-step-detail{color:var(--ink-3);font-size:11.5px;margin-top:2px;word-break:break-word;}
+.think-step-meta{color:var(--faint);font-size:11px;flex-shrink:0;}

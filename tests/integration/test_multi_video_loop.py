@@ -99,6 +99,46 @@ def _multi_observe(*, text: str, video_id: str, lang: str, tier: str = "standard
                          prior_coverage=prior_coverage, duration_s=duration_s)
 
 
+def _multi_session_runner(observe_fn):
+    """T170/046 T036 adapter: wrap legacy Reply multi_answer test double into SessionTurnResult."""
+    from panoptes.agent.harness import HarnessResult
+    from panoptes.agent.session.service import SessionTurnResult
+
+    def run(turn_context):
+        reply = observe_fn(
+            text=turn_context.task_contract.scope.model_dump(mode="json").get("query") or "",
+            video_id=turn_context.working_set.fingerprints[0].source_id,
+            video_ids=[fp.source_id for fp in turn_context.working_set.fingerprints],
+            lang="zh",
+            duration_s=2.0,
+        )
+        ws = turn_context.working_set
+        updates = {}
+        if getattr(reply, "multi_answer", None):
+            from panoptes.agent.core import _legacy_runner_updates
+
+            updates = _legacy_runner_updates(ws, reply)
+        harness = HarnessResult(
+            ok=bool(reply.ok),
+            text=str(reply.text or ""),
+            reason=str(reply.reason or ""),
+            error=str(reply.error or ""),
+            engine_path=str(reply.engine or "panoptes.VideoAgentLoop.for_each"),
+            tool_trace=list(reply.tool_trace or []),
+            run_id=turn_context.run_id,
+            usage={"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens},
+        )
+        return SessionTurnResult(
+            working_set=ws,
+            harness=harness,
+            updates=updates,
+            stop_kwargs={} if reply.ok else {"stop_reason": "capability_blocked"},
+            multi_reply=reply,
+        )
+
+    return run
+
+
 _CLIENT_DB: dict = {}
 
 
@@ -127,7 +167,7 @@ def test_multi_video_runs_real_for_each_not_plan_pending(loop_client, tmp_path) 
         text="这两段视频里那辆白车是不是同一线索？",
         lang="zh", video_ids=[first["id"], second["id"]],
         context={"reasoning": "auto", "requested_mode": "auto"},
-        observe_agent=_multi_observe,
+        session_turn_runner=_multi_session_runner(_multi_observe),
     )
     assert result["status"] in ("answered", "degraded")
     assert result["requires_confirmation"] is False
@@ -217,7 +257,7 @@ def test_multi_video_child_failure_is_named_and_does_not_hide_other(
         text="这两段视频里那辆白车是不是同一线索？",
         lang="zh", video_ids=[first["id"], second["id"]],
         context={"reasoning": "auto", "requested_mode": "auto"},
-        observe_agent=observe,
+        session_turn_runner=_multi_session_runner(observe),
     )
     assert result["status"] == "degraded"
     children = {child["video_id"]: child for child in result["answer"]["children"]}

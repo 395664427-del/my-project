@@ -83,13 +83,23 @@ def test_coverage_intent_is_derived_not_taken_from_the_model() -> None:
 
 
 def test_question_identity_is_owned_by_the_session() -> None:
-    """缺陷 3：模型编的 question_id 只有命中活图才被采纳。"""
+    """046 T012: 省略/空 question_id 自动绑定主问题；显式未知 ID 明确报错并指明合法 ID。"""
+    from panoptes.agent.session.invocation import InvocationError
     from panoptes.agent.session.runtime import SessionRuntimeAdapter
 
     adapter = SessionRuntimeAdapter.__new__(SessionRuntimeAdapter)
     adapter.observations = _working_set("q_turn_1")
-    # 模型编的 id 不在活图里 → 用会话的必需子问题。
-    assert adapter._question_id(REAL_MODEL_ENVELOPE) == "q_turn_1"
+    # 省略或空字符串 → 自动绑定会话活动必需子问题。
+    omitted = copy.deepcopy(REAL_MODEL_ENVELOPE)
+    omitted.pop("question_id", None)
+    assert adapter._question_id(omitted) == "q_turn_1"
+    empty = copy.deepcopy(REAL_MODEL_ENVELOPE)
+    empty["question_id"] = ""
+    assert adapter._question_id(empty) == "q_turn_1"
+    # 模型显式传入不在活图里的 question_id → 抛出 InvocationError 并指明合法 ID。
+    with pytest.raises(InvocationError, match="unknown_question_id") as exc_info:
+        adapter._question_id(REAL_MODEL_ENVELOPE)
+    assert "q_turn_1" in str(exc_info.value)
     # 模型命中活图 → 采纳模型的（它可能指向自己开的子问题）。
     envelope = copy.deepcopy(REAL_MODEL_ENVELOPE)
     envelope["question_id"] = "q_turn_1"

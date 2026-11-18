@@ -267,9 +267,13 @@ def prompt_section(question: str, lang: str = "zh", *, root: str | Path | None =
                 "errors": errors, "truncated": False}
     listed = skills[:MAX_LISTED]
     if zh:
-        lines = ["可用场景 skill（只提供步骤与判据，不改变工具权限）："]
+        lines = [
+            "可用场景 skill（仅作当前对话内部步骤与判据参考，不是独立场景包或后台流程，严禁向用户建议发起 skill 名称）："
+        ]
     else:
-        lines = ["Available scenario skills (steps and criteria only; they never change tool permissions):"]
+        lines = [
+            "Available scenario skills (internal step/criteria guidance only, NOT standalone packs or background pipelines; never ask the user to launch a skill by name):"
+        ]
     for skill in listed:
         title = skill.title.get("zh" if zh else "en", "")
         when = "、".join(skill.when_to_use.get("zh" if zh else "en", [])[:4])

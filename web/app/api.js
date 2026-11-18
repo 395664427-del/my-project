@@ -535,12 +535,15 @@ export async function answerMessage(convId, messageId, payload) {
   });
 }
 
-/** 011/012 统一 Agent：深推理异步受理，其他模式保持同步兼容。 */
-export async function agentChat(payload, { asyncDeep = false } = {}) {
-  const deep = asyncDeep && payload.mode === "deep";
+/** 011/012 统一 Agent：深推理与带视频的智能分析异步受理（立即返回 202 进对话看实时步骤），其他保持同步兼容。 */
+export async function agentChat(payload, { asyncDeep = false, asyncVideo = false } = {}) {
+  const hasVideo = Array.isArray(payload?.video_ids) && payload.video_ids.length > 0;
+  const mode = String(payload?.mode || "auto").toLowerCase();
+  const useAsync = (asyncDeep && mode === "deep")
+    || (asyncVideo && hasVideo && ["auto", "analysis", "deep", ""].includes(mode));
   return req("/api/agent/chat", {
-    method: "POST", body: payload, timeout: deep ? 30000 : 330000,
-    headers: deep ? { Prefer: "respond-async", "Idempotency-Key": crypto.randomUUID() } : {},
+    method: "POST", body: payload, timeout: useAsync ? 30000 : 330000,
+    headers: useAsync ? { Prefer: "respond-async", "Idempotency-Key": crypto.randomUUID() } : {},
   });
 }
 

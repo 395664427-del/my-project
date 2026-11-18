@@ -254,6 +254,33 @@ class FilmStore:
                 )
         return len(mapping)
 
+    def record_ask_cost(self, video_id: str, *, input_tokens: int,
+                        output_tokens: int, model: str = "") -> dict:
+        """把本轮问答的 token 累计进 `film_indexes.cost_json`（AT 记账，不只放响应里）。
+
+        字段：`ask_calls` / `ask_input_tokens` / `ask_output_tokens`；
+        模型名另存 `ask_models` 计数（不记录任何密钥/端点）。
+        """
+        index = self.get_index(video_id) or {}
+        cost = dict(index.get("cost_json") or {})
+        cost["ask_calls"] = int(cost.get("ask_calls") or 0) + 1
+        cost["ask_input_tokens"] = int(cost.get("ask_input_tokens") or 0) + max(
+            0, int(input_tokens or 0))
+        cost["ask_output_tokens"] = int(cost.get("ask_output_tokens") or 0) + max(
+            0, int(output_tokens or 0))
+        if model:
+            models = dict(cost.get("ask_models") or {})
+            models[str(model)] = int(models.get(str(model)) or 0) + 1
+            cost["ask_models"] = models
+        with self.db.tx() as cur:
+            cur.execute(
+                "UPDATE film_indexes SET cost_json = ?"
+                " WHERE tenant_id = ? AND user_id = ? AND video_id = ?",
+                (json.dumps(cost, ensure_ascii=False, sort_keys=True),
+                 self.tenant_id, self.user_id, str(video_id)),
+            )
+        return cost
+
     # ------------------------------------------------------------- characters
 
     def replace_characters(self, video_id: str, rows: Iterable[dict]) -> int:

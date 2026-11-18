@@ -60,12 +60,6 @@ from .stop import StopDecision, StopPolicy
 
 _SESSION_REQUIRED = (
     "arguments",
-    "question_id",
-    "why",
-    "expected_evidence_gain",
-    "gap_kind",
-    "estimated_usage",
-    "coverage_intent",
 )
 _GAP_KINDS = (
     "time",
@@ -263,6 +257,11 @@ class ToolObservationHook:
         self._cost_event_ids: set[str] = set()
         self._observation_ids: set[str] = set()
         self._coverage_ids: set[str] = set()
+        self._last_seq: int = 0
+        self._cached_events: list[dict[str, Any]] = []
+        self._cached_projection: dict[str, Any] = run_events.new_trace_projection()
+        self._planned_invocations: dict[str, str] = {}
+        self._superseded_coverage: set[str] = set()
 
     @property
     def observation_ids(self) -> frozenset[str]:
@@ -274,27 +273,40 @@ class ToolObservationHook:
 
         return frozenset(self._observation_ids)
 
-    def _events(self) -> list[dict[str, Any]]:
-        events: list[dict[str, Any]] = []
-        after_seq = 0
+    def _sync_incremental(self) -> None:
         while True:
             page = run_events.read_trace(
                 self.invocations.db,
                 self.invocations.tenant_id,
                 self.invocations.user_id,
                 self.invocations.trace_id,
-                after_seq=after_seq,
+                after_seq=self._last_seq,
                 limit=1000,
             )
             if not page:
-                return events
-            events.extend(page)
-            after_seq = int(page[-1]["seq"])
+                return
+            batch = [ev for ev in page if int(ev.get("seq") or 0) > self._last_seq]
+            if batch:
+                self._cached_events.extend(batch)
+                self._last_seq = int(batch[-1]["seq"])
+                run_events.apply_projection_events(
+                    self._cached_projection,
+                    batch,
+                    planned_invocations=self._planned_invocations,
+                    superseded_coverage=self._superseded_coverage,
+                )
+            elif len(page) > 0:
+                self._last_seq = max(self._last_seq, int(page[-1].get("seq") or 0))
             if len(page) < 1000:
-                return events
+                return
+
+    def _events(self) -> list[dict[str, Any]]:
+        self._sync_incremental()
+        return list(self._cached_events)
 
     def projection(self) -> dict[str, Any]:
-        return run_events.project_trace(self._events())
+        self._sync_incremental()
+        return self._cached_projection
 
     @staticmethod
     def _terminal_event(view: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -659,6 +671,20 @@ class ToolObservationHook:
                 revision=reference.revision + 1,
                 head_claim_ids=reference.head_claim_ids,
             )
+            from .reducer import reduce_observations_to_entity_graph
+
+            reduced_eg, reducer_delta = reduce_observations_to_entity_graph(
+                self.working_set,
+                observations,
+                as_of=datetime.fromisoformat(as_of.replace("Z", "+00:00")),
+            )
+            if (
+                reducer_delta.get("added_tracklet_ids")
+                or reducer_delta.get("added_entity_ids")
+                or reduced_eg.count_semantics != self.working_set.entity_graph.count_semantics
+                or reduced_eg.tracklets != self.working_set.entity_graph.tracklets
+            ):
+                updates["entity_graph"] = reduced_eg
 
         session_state = self._session_state_update(family)
         if session_state:
@@ -708,13 +734,322 @@ _COVERAGE_PARTITION: dict[str, tuple[str, str]] = {
     "inspect_video_window:focus": ("sampled", "visual"),
     "detect_window": ("sampled", "visual"),
     "count_instances": ("sampled", "visual"),
+    "refer_window": ("sampled", "visual"),
+    "reid_compare": ("sampled", "visual"),
+    "interact_attribute": ("sampled", "visual"),
+    "segment_mask": ("sampled", "visual"),
     "read_frame_text": ("sampled", "ocr"),
     "crop_window": ("sampled", "visual"),
     "measure_gap_window": ("sampled", "visual"),
+    "search_speech": ("indexed", "asr"),
+    "search_videos_by_text": ("indexed", "metadata"),
+    "search_videos_by_image": ("indexed", "metadata"),
+    "search_videos_by_video": ("indexed", "metadata"),
+    "search_task_artifacts": ("indexed", "metadata"),
+    "get_evidence": ("indexed", "metadata"),
+    "get_claims": ("indexed", "metadata"),
     "build_index": ("indexed", "metadata"),
-    "motion_map": ("indexed", "metadata"),
     "run_pipeline": ("indexed", "metadata"),
 }
+
+
+def _attr_or_key(obj: Any, name: str, default: Any = None) -> Any:
+    if obj is None:
+        return default
+    if isinstance(obj, Mapping):
+        return obj.get(name, default)
+    return getattr(obj, name, default)
+
+
+def _localized_pair(text_obj: Any, fallback: str) -> tuple[str, str]:
+    if isinstance(text_obj, Mapping):
+        zh = str(text_obj.get("zh") or text_obj.get("en") or fallback)
+        en = str(text_obj.get("en") or zh or fallback)
+        return zh, en
+    zh = str(getattr(text_obj, "zh", "") or getattr(text_obj, "en", "") or fallback)
+    en = str(getattr(text_obj, "en", "") or zh or fallback)
+    return zh, en
+
+
+def _budget_allows_model_calls(ledger_or_snapshot: Any, *, count: int = 1) -> bool:
+    """Preflight check against unified BudgetLedger or its snapshot before any VLM call."""
+    if ledger_or_snapshot is None:
+        return True
+    checker = getattr(ledger_or_snapshot, "can_afford_model_call", None)
+    if callable(checker):
+        try:
+            return bool(checker(count))
+        except Exception:  # noqa: BLE001
+            return False
+    if isinstance(ledger_or_snapshot, Mapping):
+        if ledger_or_snapshot.get("stopped_by_budget"):
+            return False
+        if str(ledger_or_snapshot.get("status") or "") in {"exhausted", "closed"}:
+            return False
+        limits = ledger_or_snapshot.get("limits")
+        if isinstance(limits, Mapping) and isinstance(limits.get("model_calls"), Mapping):
+            mc = limits["model_calls"]
+            limit = mc.get("limit")
+            remaining = mc.get("remaining")
+            if limit is not None and int(limit) < max(1, int(count)):
+                return False
+            if remaining is not None and int(remaining) < max(1, int(count)):
+                return False
+    return True
+
+
+def build_dossier_view(
+    working_set: Any,
+    *,
+    reopen_feedback: Sequence[Mapping[str, Any]] = (),
+    evidence_graph: Any = None,
+    proposed_claim_ids: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Build a compact, bounded DossierView projection from an authoritative WorkingSet."""
+    rev = max(1, int(_attr_or_key(working_set, "revision", 1) or 1))
+    fps = _attr_or_key(working_set, "fingerprints", ()) or ()
+    active_source_ids = list(
+        dict.fromkeys(
+            str(_attr_or_key(fp, "source_id", "") or "")
+            for fp in fps
+            if str(_attr_or_key(fp, "source_id", "") or "")
+        ),
+    )
+
+    qg = _attr_or_key(working_set, "question_graph")
+    open_required_questions: list[dict[str, Any]] = []
+    for node in (_attr_or_key(qg, "questions", ()) or ()):
+        req = str(_attr_or_key(node, "requirement", "") or "")
+        status = str(_attr_or_key(node, "status", "") or "")
+        allowed = tuple(
+            _attr_or_key(node, "allowed_terminal_states", None)
+            or ("satisfied", "falsified")
+        )
+        if req != "required" or status in (*allowed, "cancelled", "superseded"):
+            continue
+        qid = str(_attr_or_key(node, "question_id", "") or "")
+        if not qid:
+            continue
+        parent_id = _attr_or_key(node, "parent_id", None)
+        zh, en = _localized_pair(_attr_or_key(node, "text"), qid)
+        req_ev = _attr_or_key(node, "required_evidence")
+        claim_types = [
+            str(ct) for ct in (_attr_or_key(req_ev, "claim_types", ()) or ()) if str(ct)
+        ]
+        open_required_questions.append({
+            "question_id": qid,
+            "parent_id": str(parent_id) if parent_id else None,
+            "status": status or "pending",
+            "text_zh": zh,
+            "text_en": en,
+            "claim_types": claim_types,
+        })
+        if len(open_required_questions) >= 6:
+            break
+
+    hs = _attr_or_key(working_set, "hypothesis_set")
+    active_hypotheses: list[dict[str, Any]] = []
+    falsified_hypothesis_ids: list[str] = []
+    for hyp in (_attr_or_key(hs, "hypotheses", ()) or ()):
+        hid = str(_attr_or_key(hyp, "hypothesis_id", "") or "")
+        if not hid:
+            continue
+        hstatus = str(_attr_or_key(hyp, "status", "") or "proposed")
+        if hstatus == "falsified":
+            if len(falsified_hypothesis_ids) < 8:
+                falsified_hypothesis_ids.append(hid)
+            continue
+        if hstatus == "withdrawn" or len(active_hypotheses) >= 6:
+            continue
+        qid = str(_attr_or_key(hyp, "question_id", "") or "")
+        if not qid:
+            continue
+        zh, en = _localized_pair(_attr_or_key(hyp, "statement"), hid)
+        actions = _attr_or_key(hyp, "next_actions", ()) or ()
+        next_cap = None
+        if actions:
+            cap = str(_attr_or_key(actions[0], "capability_id", "") or "")
+            next_cap = cap or None
+        active_hypotheses.append({
+            "hypothesis_id": hid,
+            "question_id": qid,
+            "status": hstatus,
+            "statement_zh": zh,
+            "statement_en": en,
+            "next_capability_id": next_cap,
+        })
+
+    eg = _attr_or_key(working_set, "entity_graph")
+    cs = _attr_or_key(eg, "count_semantics")
+    raw_entities = _attr_or_key(eg, "entities", ()) or ()
+    raw_tracklets = _attr_or_key(eg, "tracklets", ()) or ()
+    det_count = _attr_or_key(cs, "detection_count", None)
+    trk_count = _attr_or_key(cs, "unique_tracklet_count", None)
+    cand_count = _attr_or_key(cs, "candidate_entity_count", None)
+    active_entities = [
+        ent for ent in raw_entities if not _attr_or_key(ent, "merged_into", None)
+    ]
+    if active_entities:
+        unique_entity_count: int | None = len(active_entities)
+    elif det_count is not None or trk_count is not None:
+        unique_entity_count = 0
+    else:
+        unique_entity_count = None
+
+    tracklets_by_id: dict[str, Any] = {}
+    for trk in raw_tracklets:
+        tid = str(_attr_or_key(trk, "tracklet_id", "") or "")
+        if tid:
+            tracklets_by_id[tid] = trk
+
+    handles: list[dict[str, Any]] = []
+    for ent in active_entities:
+        if len(handles) >= 6:
+            break
+        eid = str(_attr_or_key(ent, "entity_id", "") or "")
+        src = str(_attr_or_key(ent, "video_id", "") or "")
+        if not eid or not src:
+            continue
+        best_point = None
+        for tid in (_attr_or_key(ent, "tracklet_ids", ()) or ()):
+            trk = tracklets_by_id.get(str(tid))
+            pts = _attr_or_key(trk, "points", ()) or ()
+            if not pts:
+                continue
+            cand = pts[-1]
+            if best_point is None or float(_attr_or_key(cand, "t", 0.0) or 0.0) >= float(_attr_or_key(best_point, "t", 0.0) or 0.0):
+                best_point = cand
+        bbox = list(_attr_or_key(best_point, "bbox", ()) or ()) if best_point is not None else []
+        if len(bbox) != 4:
+            continue
+        zh, en = _localized_pair(_attr_or_key(ent, "anonymous_label"), str(_attr_or_key(ent, "cls", "") or eid))
+        handles.append({
+            "handle_id": eid,
+            "kind": "entity",
+            "source_id": src,
+            "label": zh or en,
+            "t_last": max(0.0, float(_attr_or_key(best_point, "t", 0.0) or 0.0)),
+            "bbox_xyxy": [float(v) for v in bbox],
+        })
+
+    for trk in raw_tracklets:
+        if len(handles) >= 12:
+            break
+        tid = str(_attr_or_key(trk, "tracklet_id", "") or "")
+        src = str(_attr_or_key(trk, "video_id", "") or "")
+        tstatus = str(_attr_or_key(trk, "status", "") or "")
+        pts = _attr_or_key(trk, "points", ()) or ()
+        if not tid or not src or tstatus in {"withdrawn", "merged"} or not pts:
+            continue
+        last_pt = pts[-1]
+        bbox = list(_attr_or_key(last_pt, "bbox", ()) or ())
+        if len(bbox) != 4:
+            continue
+        handles.append({
+            "handle_id": tid,
+            "kind": "tracklet",
+            "source_id": src,
+            "label": str(_attr_or_key(trk, "entity_id", None) or tid),
+            "t_last": max(0.0, float(_attr_or_key(last_pt, "t", 0.0) or 0.0)),
+            "bbox_xyxy": [float(v) for v in bbox],
+        })
+
+    rejected_claims: list[dict[str, Any]] = []
+    seen_rejected: set[str] = set()
+    for item in reopen_feedback or ():
+        if not isinstance(item, Mapping):
+            continue
+        cid = str(item.get("claim_id") or "")
+        if not cid or cid in seen_rejected:
+            continue
+        seen_rejected.add(cid)
+        entry: dict[str, Any] = {
+            "claim_id": cid,
+            "question_ids": [str(q) for q in (item.get("question_ids") or ()) if str(q)],
+            "reopen_code": str(item.get("reopen_code") or "verification_rejected"),
+            "missing_evidence_ids": [str(m) for m in (item.get("missing_evidence_ids") or ()) if str(m)],
+        }
+        if item.get("reason_zh"):
+            entry["reason_zh"] = str(item["reason_zh"])
+        if item.get("reason_en"):
+            entry["reason_en"] = str(item["reason_en"])
+        rejected_claims.append(entry)
+        if len(rejected_claims) >= 6:
+            break
+
+    eg_ref = _attr_or_key(working_set, "evidence_graph_ref")
+    head_ids = tuple(_attr_or_key(eg_ref, "head_claim_ids", ()) or ())
+    graph_claims = tuple(_attr_or_key(evidence_graph, "claims", ()) or ())
+    graph_claim_ids = tuple(
+        str(_attr_or_key(c, "claim_id", "") or "")
+        for c in graph_claims
+        if str(_attr_or_key(c, "claim_id", "") or "")
+    )
+    merged_proposed = list(
+        dict.fromkeys(
+            str(cid)
+            for cid in (*proposed_claim_ids, *head_ids, *graph_claim_ids)
+            if str(cid)
+        ),
+    )[:12]
+
+    cube = _attr_or_key(working_set, "coverage_cube") or {}
+    parts = cube.get("partitions", {}) if isinstance(cube, Mapping) else (_attr_or_key(cube, "partitions", {}) or {})
+    default_src = active_source_ids[0] if active_source_ids else "primary"
+    coverage_gaps: list[dict[str, Any]] = []
+    if isinstance(parts, Mapping):
+        inspected_segs = parts.get("inspected", ()) or ()
+        inspected_by_src: dict[str, list[tuple[float, float]]] = {}
+        for seg in inspected_segs:
+            if isinstance(seg, Mapping):
+                ssrc = str(seg.get("source_id") or default_src)
+                inspected_by_src.setdefault(ssrc, []).append(
+                    (float(seg.get("t_start") or 0.0), float(seg.get("t_end") or 0.0)),
+                )
+        for lane, gap_kind in (("failed", "failed_retryable"), ("unknown", "unseen"), ("sampled", "coarse_only")):
+            for seg in (parts.get(lane) or ()):
+                if len(coverage_gaps) >= 8:
+                    break
+                if not isinstance(seg, Mapping):
+                    continue
+                t0 = max(0.0, round(float(seg.get("t_start") or 0.0), 3))
+                t1 = max(t0, round(float(seg.get("t_end") or 0.0), 3))
+                ssrc = str(seg.get("source_id") or default_src)
+                if lane == "sampled" and any(
+                    i0 <= t0 and i1 >= t1 for i0, i1 in inspected_by_src.get(ssrc, ())
+                ):
+                    continue
+                coverage_gaps.append({
+                    "source_id": ssrc,
+                    "window": [t0, t1],
+                    "gap_kind": gap_kind,
+                })
+
+    ledger = _attr_or_key(working_set, "budget_ledger") or {}
+    budget = {
+        key: copy.deepcopy(value)
+        for key, value in ledger.items()
+        if key in {"revision", "limits", "balance_state", "stopped_by_budget", "status", "consumed"}
+    } if isinstance(ledger, Mapping) else {}
+
+    return {
+        "working_set_revision": rev,
+        "active_source_ids": active_source_ids,
+        "open_required_questions": open_required_questions,
+        "active_hypotheses": active_hypotheses,
+        "falsified_hypothesis_ids": falsified_hypothesis_ids,
+        "entity_summary": {
+            "detection_count": int(det_count) if det_count is not None else None,
+            "unique_tracklet_count": int(trk_count) if trk_count is not None else None,
+            "candidate_entity_count": int(cand_count) if cand_count is not None else None,
+            "unique_entity_count": unique_entity_count,
+            "handles": handles,
+        },
+        "rejected_claims": rejected_claims,
+        "proposed_claim_ids": merged_proposed,
+        "coverage_gaps": coverage_gaps,
+        "budget": budget,
+    }
 
 
 class SessionRuntimeAdapter:
@@ -737,6 +1072,7 @@ class SessionRuntimeAdapter:
         evidence_resolver: Any = None,
         citation_resolver: Any = None,
         review_payloads: Mapping[str, Mapping[str, Any]] | None = None,
+        progress_cb: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         # PanoptesAgentRuntime is accepted without calling its run()/pre-planning path.
         harness = getattr(runtime, "harness", runtime)
@@ -793,9 +1129,45 @@ class SessionRuntimeAdapter:
         self._rail_emitter: Any = None
         self._evidence_policy: Any = None
         self._prior_evidence_graph: EvidenceGraph | None = None
+        self._progress_cb = progress_cb
         self._reopen_feedback: tuple[dict[str, Any], ...] = ()
         self._obs_count_at_falsification: int | None = None
         self._obs_count_at_reopen: int = 0
+        self._proposed_claims: list[dict[str, Any]] = []
+        self._review_cost_proof_cache: dict[str, Any] | None = None
+        authorized_sources = tuple(dict.fromkeys(
+            str(fp.source_id)
+            for fp in (getattr(working_set, "fingerprints", ()) or ())
+            if str(getattr(fp, "source_id", "") or "")
+        ))
+        self._authorized_source_ids: tuple[str, ...] = authorized_sources
+        if authorized_sources:
+            from ..harness.rails.subagent_rail import SubagentRail
+
+            self.subagent_rail: Any = SubagentRail(
+                parent_investigation_id=str(invocations.investigation_id),
+                parent_run_id=str(invocations.run_id),
+                tenant_id=str(invocations.tenant_id),
+                user_id=str(invocations.user_id),
+                authorized_source_ids=authorized_sources,
+            )
+        else:
+            self.subagent_rail = None
+
+    def _emit_progress(self, event: Mapping[str, Any]) -> None:
+        if self._progress_cb is None:
+            return
+        try:
+            self._progress_cb(dict(event))
+        except Exception:  # noqa: BLE001 - UI telemetry never fails execution
+            pass
+
+    @property
+    def multisource_coordinator(self) -> Any:
+        """Provide the MultiSourceCoordinator bridge bound to this Session adapter."""
+        from .multisource import MultiSourceCoordinator
+
+        return MultiSourceCoordinator
 
     @property
     def working_set(self) -> WorkingSet:
@@ -814,6 +1186,9 @@ class SessionRuntimeAdapter:
             "working_set": self.working_set,
             "observation_ids": self.observations.observation_ids,
             "investigation_id": self.working_set.investigation_id,
+            "subagent_rail": self.subagent_rail,
+            "multisource_coordinator": self.multisource_coordinator,
+            "authorized_source_ids": self._authorized_source_ids,
         }
 
     @property
@@ -876,21 +1251,27 @@ class SessionRuntimeAdapter:
     def _model_schema(self, descriptor: ToolDescriptor) -> dict[str, Any]:
         """Provider arguments + model-owned invocation intent, not a Planner output."""
 
+        loc_or_str = {
+            "anyOf": [
+                self._localized_schema(),
+                {"type": "string", "minLength": 1},
+            ],
+        }
         return {
             "type": "object",
             "required": list(_SESSION_REQUIRED),
             "properties": {
                 "arguments": copy.deepcopy(dict(descriptor.input_schema)),
-                "question_id": {"type": "string", "pattern": "^q_[A-Za-z0-9_-]+$"},
-                "hypothesis_id": {"type": "string", "pattern": "^hyp_[A-Za-z0-9_-]+$"},
-                "parent_invocation_id": {"type": "string", "pattern": "^call_[A-Za-z0-9_-]+$"},
-                "why": self._localized_schema(),
-                "expected_evidence_gain": self._localized_schema(),
+                "question_id": {"type": "string"},
+                "hypothesis_id": {"type": "string"},
+                "parent_invocation_id": {"type": "string"},
+                "why": loc_or_str,
+                "expected_evidence_gain": loc_or_str,
                 "gap_kind": {"enum": list(_GAP_KINDS)},
                 "estimated_usage": {"type": ["object", "integer", "number"]},
                 "estimated_budget_left": {"type": ["object", "integer", "number"]},
                 "coverage_intent": {"type": "object"},
-                "idempotency_key": {"type": "string", "minLength": 8},
+                "idempotency_key": {"type": "string"},
                 "money": {"type": "object"},
                 "spend_policy": {"type": "object"},
                 "essential": {"type": "boolean"},
@@ -972,62 +1353,111 @@ class SessionRuntimeAdapter:
     def _question_id(self, envelope: Mapping[str, Any]) -> str:
         """Resolve the question this tool call answers.
 
-        **The session owns question identity.**  The model labels a call with
-        its own ``question_id`` string, which it routinely invents
-        ("q_fastbreak_team_001"); that label is honoured only when it names a
-        live node of the current question graph, otherwise the session's
-        required question is used.
-
-        Real-gateway evidence: the model sends ``coverage_intent`` without a
-        ``question_id`` (the tool schema never asked for one), so the strict
-        "coverage intent must name the same question" check rejected **every**
-        tool call and the agent could not look at a single frame.
+        **046 FR-007:** Omitted or empty ``question_id`` binds automatically to
+        the session's active required open question; an explicit non-empty
+        unknown ``question_id`` fails fast with ``InvocationError`` naming valid
+        IDs so stale/fabricated model IDs are never silently rewired.
         """
         graph = getattr(self.working_set, "question_graph", None)
         questions = list(getattr(graph, "questions", []) or [])
-        known = {str(getattr(item, "question_id", "") or "") for item in questions}
-        proposed = str(envelope.get("question_id") or "")
-        if proposed and proposed in known:
-            return proposed
+        known = [
+            str(getattr(item, "question_id", "") or "")
+            for item in questions
+            if str(getattr(item, "question_id", "") or "")
+        ]
+        proposed_raw = envelope.get("question_id")
+        proposed = str(proposed_raw or "").strip()
+        if proposed:
+            if proposed in set(known):
+                return proposed
+            raise InvocationError("unknown_question_id", valid_ids=known)
+        for item in questions:
+            req = str(getattr(item, "requirement", "") or "")
+            status = str(getattr(item, "status", "") or "")
+            allowed = tuple(getattr(item, "allowed_terminal_states", None) or ("satisfied", "falsified"))
+            if req == "required" and status not in (*allowed, "cancelled"):
+                return str(getattr(item, "question_id", "") or "")
         for item in questions:
             if str(getattr(item, "requirement", "")) == "required":
                 return str(getattr(item, "question_id", "") or "")
-        return proposed
+        return ""
 
     def _request(self, descriptor: ToolDescriptor, envelope: Mapping[str, Any]) -> PlanRequest:
         ensure_descriptor_active(descriptor)
-        if "estimated_usage" not in envelope:
-            raise InvocationError("cost_estimate_required")
         self._tool_counter += 1
         question_id = self._question_id(envelope)
+        raw_hyp = envelope.get("hypothesis_id")
+        proposed_hyp = str(raw_hyp or "").strip() if raw_hyp is not None else ""
+        if proposed_hyp:
+            hset = getattr(self.working_set, "hypothesis_set", None)
+            known_hyps = [
+                str(getattr(h, "hypothesis_id", "") or "")
+                for h in (getattr(hset, "hypotheses", ()) or ())
+                if str(getattr(h, "hypothesis_id", "") or "")
+            ]
+            if proposed_hyp not in set(known_hyps):
+                raise InvocationError("unknown_hypothesis_id", valid_ids=known_hyps)
         # The coverage intent is derived from the tool and the requested window
         # — the model is not asked to invent an identity or a shape it cannot know.
         coverage_intent = self._coverage_intent(descriptor, envelope, question_id)
+        raw_why = envelope.get("why")
+        if isinstance(raw_why, Mapping) and raw_why.get("zh") and raw_why.get("en"):
+            why_val = copy.deepcopy(dict(raw_why))
+        elif isinstance(raw_why, str) and raw_why.strip():
+            why_val = {"zh": raw_why.strip(), "en": raw_why.strip()}
+        else:
+            why_val = {
+                "zh": f"调用 {descriptor.capability_id} 获取区间证据。",
+                "en": f"Call {descriptor.capability_id} to gather window evidence.",
+            }
+        raw_gain = envelope.get("expected_evidence_gain")
+        if isinstance(raw_gain, Mapping) and raw_gain.get("zh") and raw_gain.get("en"):
+            gain_val = copy.deepcopy(dict(raw_gain))
+        elif isinstance(raw_gain, str) and raw_gain.strip():
+            gain_val = {"zh": raw_gain.strip(), "en": raw_gain.strip()}
+        else:
+            gain_val = {
+                "zh": f"补充 {descriptor.capability_id} 的观测覆盖与事实证据。",
+                "en": f"Add observation coverage and factual evidence from {descriptor.capability_id}.",
+            }
+        raw_gap = str(envelope.get("gap_kind") or "").strip()
+        gap_val = raw_gap if raw_gap in _GAP_KINDS else "time"
+        raw_est = envelope.get("estimated_usage")
+        if raw_est is None:
+            raw_est = {"model_calls": 1 if descriptor.capability_id in {"inspect_video_window", "inspect_evidence_frame", "read_frame_text", "probe_scene"} else 0}
         return PlanRequest(
             working_set_revision=self.working_set.revision,
             question_id=question_id,
-            hypothesis_id=envelope.get("hypothesis_id"),
+            hypothesis_id=proposed_hyp or None,
             parent_invocation_id=envelope.get("parent_invocation_id"),
             capability_id=descriptor.capability_id,
-            arguments=copy.deepcopy(envelope["arguments"]),
-            why=copy.deepcopy(envelope["why"]),
-            expected_evidence_gain=copy.deepcopy(envelope["expected_evidence_gain"]),
-            gap_kind=envelope["gap_kind"],
+            arguments=copy.deepcopy(envelope.get("arguments") or {}),
+            why=why_val,
+            expected_evidence_gain=gain_val,
+            gap_kind=gap_val,
             # Unknown dimensions stay explicit; omitting the estimate itself is not executable.
             # The model's estimate is normalised here: real models report it in
             # natural language ("还剩 24 次"), and an estimate is a *claim*,
             # never a fact — the ledger stays the accounting authority.
-            estimated_usage=normalize_model_estimate(envelope.get("estimated_usage")),
+            estimated_usage=normalize_model_estimate(raw_est),
             estimated_budget_left=(
                 normalize_model_estimate(envelope.get("estimated_budget_left")) or None),
             coverage_intent=coverage_intent,
-            idempotency_key=envelope.get("idempotency_key") or (
-                f"{self.invocations.turn_id}.tool.{self._tool_counter}.{uuid.uuid4().hex}"
-            ),
+            idempotency_key=self._normalize_idempotency_key(envelope.get("idempotency_key")),
             money=copy.deepcopy(envelope.get("money")),
             spend_policy=copy.deepcopy(envelope.get("spend_policy")),
             essential=bool(envelope.get("essential", False)),
         )
+
+    def _normalize_idempotency_key(self, raw_key: Any) -> str:
+        """Ensure model-supplied short keys like 'ocr_t76' stay valid & deterministic per turn."""
+        key = str(raw_key or "").strip()
+        if not key:
+            return f"{self.invocations.turn_id}.tool.{self._tool_counter}.{uuid.uuid4().hex}"
+        if len(key) < 8:
+            padded = f"idem.{self.invocations.turn_id}.{key}"
+            return padded[:64] if len(padded) >= 8 else padded.ljust(8, "_")
+        return key
 
     @staticmethod
     def _progress_observation(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -1123,6 +1553,18 @@ class SessionRuntimeAdapter:
         self._progress_assessments.append(assessment)
         return assessment
 
+    def _dossier_view(self) -> dict[str, Any]:
+        return build_dossier_view(
+            self.working_set,
+            reopen_feedback=self._reopen_feedback,
+            evidence_graph=self._evidence_graph,
+            proposed_claim_ids=[
+                str(item.get("claim_id") or "")
+                for item in getattr(self, "_proposed_claims", ()) or ()
+                if isinstance(item, Mapping) and str(item.get("claim_id") or "")
+            ],
+        )
+
     def _tool_response(
         self,
         invocation_id: str,
@@ -1139,6 +1581,11 @@ class SessionRuntimeAdapter:
             terminal_payload = terminal["payload"].get("late_result") or terminal["payload"]
         accepted = status in _ACCEPTED_EXECUTION
         actual_cost = terminal_payload.get("actual_cost")
+        result_copy = copy.deepcopy(terminal_payload.get("result"))
+        if isinstance(result_copy, dict) and isinstance(result_copy.get("working_set"), dict):
+            ws_inner = dict(result_copy["working_set"])
+            ws_inner.pop("coverage_cube", None)
+            result_copy["working_set"] = ws_inner
         response = {
             "invocation_id": invocation_id,
             "plan_status": view["plan_status"],
@@ -1146,7 +1593,7 @@ class SessionRuntimeAdapter:
             "confirmation": copy.deepcopy(
                 view["planned"]["payload"]["confirmation"],
             ),
-            "result": copy.deepcopy(terminal_payload.get("result")),
+            "result": result_copy,
             # Only actually accepted observed events are fed back as observations.
             "observations": copy.deepcopy(view["observations"] if accepted else []),
             "coverage_delta": copy.deepcopy(view["coverage_delta"] if accepted else []),
@@ -1160,6 +1607,7 @@ class SessionRuntimeAdapter:
             "working_set_merged": merged,
             "quarantined": status in _QUARANTINED_EXECUTION,
             "progress": progress.model_dump(mode="json") if progress is not None else None,
+            "dossier_view": self._dossier_view(),
         }
         reason = terminal_payload.get("terminal_reason")
         if status == "failed" and isinstance(reason, Mapping):
@@ -1178,7 +1626,8 @@ class SessionRuntimeAdapter:
         def invoke(**envelope: Any) -> str:
             try:
                 before = self._progress_snapshot(self.observations.projection())
-                planned = self.invocations.plan_react(self._request(descriptor, envelope))
+                req = self._request(descriptor, envelope)
+                planned = self.invocations.plan_react(req)
                 invocation_id = planned["invocation_id"]
                 if planned["execution_status"] == "not_executed":
                     if planned["confirmation"]["required"]:
@@ -1188,25 +1637,37 @@ class SessionRuntimeAdapter:
                         )
                 with bind_invocation(
                     invocation_id=invocation_id,
-                    question_id=envelope["question_id"],
+                    question_id=req.question_id,
                     idempotency_key=planned["idempotency_key"],
-                    coverage_intent=envelope["coverage_intent"],
+                    coverage_intent=req.coverage_intent,
                     investigation_id=self.invocations.investigation_id,
                     working_set_revision=planned["working_set_revision"],
                 ):
+                    self._emit_progress({
+                        "event": "tool_started",
+                        "capability_id": descriptor.capability_id,
+                        "arguments": dict(req.arguments or {}),
+                        "invocation_id": invocation_id,
+                    })
                     terminal = self.invocations.execute(
                         invocation_id,
                         current_working_set_revision=self.working_set.revision,
-                        gap_kind=envelope["gap_kind"],
-                        hypothesis_id=envelope.get("hypothesis_id"),
+                        gap_kind=req.gap_kind,
+                        hypothesis_id=req.hypothesis_id,
                         spend_policy=envelope.get("spend_policy"),
                     )
                 observed = self.observations.observe(invocation_id)
+                res_payload = (terminal.get("payload") or {}).get("result") if isinstance(terminal, Mapping) else None
+                if isinstance(res_payload, Mapping) and isinstance(res_payload.get("claim_proposal"), Mapping):
+                    proposal = copy.deepcopy(dict(res_payload["claim_proposal"]))
+                    pid = str(proposal.get("proposal_id") or "")
+                    if pid and all(str(p.get("proposal_id") or "") != pid for p in self._proposed_claims):
+                        self._proposed_claims.append(proposal)
                 progress = self._record_progress(
                     invocation_id=invocation_id,
-                    question_id=envelope["question_id"],
+                    question_id=req.question_id,
                     capability_id=descriptor.capability_id,
-                    parameters=envelope["arguments"],
+                    parameters=req.arguments,
                     execution_status=observed.execution_status,
                     before=before,
                 )
@@ -1215,6 +1676,44 @@ class SessionRuntimeAdapter:
                     merged=observed.merged,
                     progress=progress,
                 )
+                step_summary = ""
+                actual_window: dict[str, float] | None = None
+                for item in response.get("observations") or []:
+                    if isinstance(item, Mapping):
+                        win = item.get("window") or (item.get("payload") or {}).get("window")
+                        if isinstance(win, Mapping) and actual_window is None:
+                            t0 = win.get("t_start", win.get("start_s"))
+                            t1 = win.get("t_end", win.get("end_s"))
+                            if t0 is not None and t1 is not None:
+                                try:
+                                    actual_window = {"start_s": float(t0), "end_s": float(t1)}
+                                except (TypeError, ValueError):
+                                    pass
+                        summary_obj = item.get("summary") or (item.get("payload") or {}).get("summary") or {}
+                        if isinstance(summary_obj, Mapping):
+                            step_summary = str(summary_obj.get("zh") or summary_obj.get("en") or "")
+                        elif summary_obj:
+                            step_summary = str(summary_obj)
+                        if step_summary:
+                            break
+                if not step_summary and isinstance(res_payload, Mapping):
+                    step_summary = str(res_payload.get("summary") or res_payload.get("answer") or "")
+                emit_args = dict(req.arguments or {})
+                if actual_window is not None and "start_s" in emit_args and "end_s" in emit_args:
+                    emit_args["start_s"] = actual_window["start_s"]
+                    emit_args["end_s"] = actual_window["end_s"]
+                self._emit_progress({
+                    "event": "tool_completed",
+                    "capability_id": descriptor.capability_id,
+                    "arguments": emit_args,
+                    "invocation_id": invocation_id,
+                    "execution_status": observed.execution_status,
+                    "summary": step_summary[:220],
+                    "new_evidence": bool(getattr(progress, "gain", None) and (
+                        getattr(progress.gain, "observations_added", 0)
+                        or getattr(progress.gain, "coverage_added", 0)
+                    )),
+                })
                 response["projection_status"] = terminal["execution_status"]
                 return json.dumps(response, ensure_ascii=False)
             except ExtensionError as exc:
@@ -1227,6 +1726,8 @@ class SessionRuntimeAdapter:
                     "error": "invocation_rejected",
                     "code": exc.code,
                     "message": exc.message,
+                    "valid_ids": list(getattr(exc, "valid_ids", ()) or ()),
+                    "dossier_view": self._dossier_view(),
                 }, ensure_ascii=False)
             except run_events.TraceEventError as exc:
                 return json.dumps({
@@ -1271,13 +1772,15 @@ class SessionRuntimeAdapter:
                     f"停止建议包含不接受的字段：{sorted(unknown)}。",
                     f"The stop proposal contains unsupported fields: {sorted(unknown)}.",
                 )
-            key = str(proposal.get("idempotency_key") or "").strip()
+            raw_key = str(proposal.get("idempotency_key") or "").strip()
+            if not raw_key:
+                key = f"stop.{self.invocations.turn_id}.{uuid.uuid4().hex[:8]}"
+            elif len(raw_key) < 8:
+                key = f"stop.{self.invocations.turn_id}.{raw_key}"
+            else:
+                key = raw_key
             if len(key) < 8:
-                return rejected(
-                    "idempotency_key_required",
-                    "停止建议必须携带幂等键。",
-                    "A stop proposal requires an idempotency key.",
-                )
+                key = key.ljust(8, "_")
             normalized = {
                 "stop_reason": str(proposal.get("stop_reason") or "goal_closed_low_gain"),
                 "iteration_limit_reached": bool(proposal.get("iteration_limit_reached", False)),
@@ -1320,9 +1823,9 @@ class SessionRuntimeAdapter:
             description=_STOP_TOOL_SPEC.description,
             input_params={
                 "type": "object",
-                "required": ["idempotency_key"],
+                "required": [],
                 "properties": {
-                    "idempotency_key": {"type": "string", "minLength": 8},
+                    "idempotency_key": {"type": "string"},
                     "stop_reason": {"type": "string", "minLength": 1},
                     "iteration_limit_reached": {"type": "boolean"},
                     "time_limit_reached": {"type": "boolean"},
@@ -1367,6 +1870,11 @@ class SessionRuntimeAdapter:
         if proc is None:
             return
         cov_id = str(coverage[0].get("coverage_id") or "") if coverage else None
+        cov_win = (
+            dict(coverage[0].get("window") or {})
+            if coverage and isinstance(coverage[0].get("window"), Mapping)
+            else {}
+        )
         q_ids = [str(coverage[0].get("question_id") or "")] if coverage and coverage[0].get("question_id") else []
         for env in observations:
             ev = env.get("evidence") if isinstance(env, Mapping) else None
@@ -1375,30 +1883,73 @@ class SessionRuntimeAdapter:
             obs_id = str(ev.get("id") or "")
             if not obs_id:
                 continue
+            typed = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
             src = ev.get("source") if isinstance(ev.get("source"), Mapping) else {}
-            win = ev.get("window") if isinstance(ev.get("window"), Mapping) else {"t_start": 0.0, "t_end": 0.0}
-            pts = ev.get("timestamps") if isinstance(ev.get("timestamps"), Sequence) else ()
-            sf: dict[str, Any] = {"source_id": str(src.get("id") or "unknown")}
+            src_id = str(env.get("source_id") or src.get("id") or "unknown")
+            win = (
+                typed.get("window")
+                if isinstance(typed.get("window"), Mapping)
+                else (
+                    ev.get("window")
+                    if isinstance(ev.get("window"), Mapping)
+                    else (cov_win or {})
+                )
+            )
+            params = typed.get("parameters") if isinstance(typed.get("parameters"), Mapping) else {}
+            t0 = float(win.get("t_start") if win.get("t_start") is not None else (params.get("start_s") or 0.0))
+            t1 = float(win.get("t_end") if win.get("t_end") is not None else (params.get("end_s") or t0))
+            pts = (
+                typed.get("timestamps")
+                if isinstance(typed.get("timestamps"), Sequence)
+                else (ev.get("timestamps") if isinstance(ev.get("timestamps"), Sequence) else ())
+            )
+            sf: dict[str, Any] = {"source_id": src_id}
             if pts and isinstance(pts[0], Mapping):
                 sf = dict(pts[0].get("source_frame") or sf)
                 if "presentation_index" not in sf and pts[0].get("frame_no") is not None:
                     sf["presentation_index"] = pts[0]["frame_no"]
-            raw_refs = ev.get("raw_artifact_refs") if isinstance(ev.get("raw_artifact_refs"), Sequence) else ()
+            raw_refs = (
+                env.get("artifact_refs")
+                if isinstance(env.get("artifact_refs"), Sequence)
+                else (ev.get("raw_artifact_refs") if isinstance(ev.get("raw_artifact_refs"), Sequence) else ())
+            )
             art_ref = dict(raw_refs[0]) if raw_refs and isinstance(raw_refs[0], Mapping) else {
                 "artifact_id": f"art_{obs_id}", "kind": "tool_output", "sha256": "0" * 64,
             }
+            if "artifact_id" not in art_ref and art_ref.get("id"):
+                art_ref["artifact_id"] = str(art_ref["id"])
             content = ev.get("content") if isinstance(ev.get("content"), Mapping) else {}
-            summary = content.get("summary")
-            sum_zh = str(summary.get("zh") if isinstance(summary, Mapping) else summary or obs_id)
-            sum_en = str(summary.get("en") if isinstance(summary, Mapping) else summary or sum_zh)
-            detail_txt = json.dumps(content, ensure_ascii=False, default=str)[:900]
+            obs_prose = str(
+                typed.get("observation")
+                or typed.get("text")
+                or content.get("observation")
+                or content.get("text")
+                or ""
+            ).strip()
+            summary = content.get("summary") or typed.get("summary")
+            if isinstance(summary, Mapping) and (summary.get("zh") or summary.get("en")):
+                sum_zh = str(summary.get("zh") or summary.get("en"))
+                sum_en = str(summary.get("en") or sum_zh)
+            elif obs_prose:
+                compact_obs = " ".join(obs_prose.split())[:600]
+                sum_zh = f"[{t0:.1f}–{t1:.1f}s] {compact_obs}"
+                sum_en = sum_zh
+            else:
+                sum_zh = str(summary or obs_id)
+                sum_en = sum_zh
+            detail_txt = obs_prose[:1000] if obs_prose else json.dumps(typed or content, ensure_ascii=False, default=str)[:900]
+            roi_val = (
+                dict(typed.get("roi"))
+                if isinstance(typed.get("roi"), Mapping)
+                else dict(ev.get("roi") or {"kind": "full_frame"})
+            )
             proc.record_observation(
                 observation_id=obs_id,
-                source_id=str(src.get("id") or "unknown"),
-                window={"t_start": float(win.get("t_start") or 0.0), "t_end": float(win.get("t_end") or 0.0)},
+                source_id=src_id,
+                window={"t_start": t0, "t_end": t1},
                 artifact_ref=art_ref,
                 source_frame=sf,
-                roi=dict(ev.get("roi") or {"kind": "full_frame"}),
+                roi=roi_val,
                 summary_zh=sum_zh,
                 summary_en=sum_en,
                 detail_text=detail_txt,
@@ -1477,16 +2028,60 @@ class SessionRuntimeAdapter:
         return SimpleNamespace(status="answered", reasons=[])
 
     @staticmethod
+    def _obs_window_map(
+        projection: Mapping[str, Any] | None,
+        prior_graph: EvidenceGraph | None,
+    ) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        for view in ((projection or {}).get("invocations") or {}).values():
+            if not isinstance(view, Mapping):
+                continue
+            for obs in view.get("observations") or ():
+                if not isinstance(obs, Mapping):
+                    continue
+                ev = obs.get("evidence") if isinstance(obs.get("evidence"), Mapping) else {}
+                typed = obs.get("typed_payload") if isinstance(obs.get("typed_payload"), Mapping) else {}
+                oid = str(ev.get("id") or obs.get("observation_id") or "")
+                win = obs.get("window") or ev.get("window") or typed.get("window") or {}
+                params = typed.get("parameters") if isinstance(typed.get("parameters"), Mapping) else {}
+                t0 = win.get("t_start") if isinstance(win, Mapping) and win.get("t_start") is not None else params.get("start_s")
+                t1 = win.get("t_end") if isinstance(win, Mapping) and win.get("t_end") is not None else params.get("end_s")
+                if oid and isinstance(t0, (int, float)) and isinstance(t1, (int, float)):
+                    mapping[oid] = f"{float(t0):.1f}–{float(t1):.1f}s"
+        if prior_graph is not None:
+            for obs in getattr(prior_graph, "observations", ()) or ():
+                oid = str(getattr(obs, "observation_id", "") or "")
+                win = getattr(obs, "window", None)
+                if oid and oid not in mapping and win is not None:
+                    mapping[oid] = f"{float(win.t_start):.1f}–{float(win.t_end):.1f}s"
+        return mapping
+
+    @staticmethod
     def _format_reopen_directive(
         reopen_feedback: Sequence[Mapping[str, Any]],
         *,
         lang: str,
+        window_by_obs: Mapping[str, str] | None = None,
     ) -> str:
         lines: list[str] = []
+        win_map = dict(window_by_obs or {})
         if lang == "en":
-            lines.append("[VERIFICATION_REOPEN] Previous verification rejected specific claim(s); focus ONLY on re-checking them and gathering missing evidence:")
+            lines.append(
+                "[VERIFICATION_REOPEN] Previous verification rejected specific claim(s); focus ONLY on re-checking them and gathering missing evidence:"
+            )
+            lines.append(
+                "IMPORTANT: All prior accepted segment observations remain valid in [VisualWorkingMemory]. "
+                "Do NOT discard verified earlier windows or shrink your final answer to only the re-checked slice; "
+                "inspect ONLY disputed/unclear sub-windows and merge prior + new observations across the full video."
+            )
         else:
-            lines.append("[VERIFICATION_REOPEN] 上一轮独立复核未通过以下结论；请仅针对缺失证据重新观测/测量，勿重复已通过部分：")
+            lines.append(
+                "[VERIFICATION_REOPEN] 上一轮独立复核未通过以下结论；请仅针对缺失或存疑处做定向核验，勿全盘重扫："
+            )
+            lines.append(
+                "重要：[VisualWorkingMemory] 已保留上一轮全部已通过时段的观测结果，切勿丢弃此前看清的区间；"
+                "请只补查存在分歧或缺失的局部时间窗，并在最终回答中合并全片前后全部有效时段，给出完整结论与明确统计口径。"
+            )
         for idx, item in enumerate(reopen_feedback, start=1):
             stmt = item.get("statement") or {}
             stmt_text = ""
@@ -1496,12 +2091,15 @@ class SessionRuntimeAdapter:
                 stmt_text = str(stmt or "")
             code = str(item.get("reopen_code") or "verification_rejected")
             reason = str(item.get("reason_en" if lang == "en" else "reason_zh") or item.get("reason_zh") or item.get("reason_en") or "")
-            missing = ", ".join(str(x) for x in (item.get("missing_evidence_ids") or ()) if str(x))
+            raw_missing = [str(x) for x in (item.get("missing_evidence_ids") or ()) if str(x)]
+            missing = ", ".join(raw_missing)
+            windows = ", ".join(dict.fromkeys(win_map[x] for x in raw_missing if x in win_map))
             qids = ", ".join(str(x) for x in (item.get("question_ids") or ()) if str(x))
             cid = str(item.get("claim_id") or "")
+            win_part = f" | windows=[{windows}]" if windows else ""
             lines.append(
                 f"{idx}. claim={cid or '-'} question={qids or '-'} code={code} | "
-                f"statement={stmt_text[:180]} | reason={reason} | missing_evidence=[{missing}]"
+                f"statement={stmt_text[:180]} | reason={reason} | missing_evidence=[{missing}]{win_part}"
             )
         return "\n".join(lines)
 
@@ -1542,9 +2140,16 @@ class SessionRuntimeAdapter:
         self._reopen_feedback = tuple(dict(item) for item in (reopen_feedback or ()))
         self._prior_evidence_graph = prior_evidence_graph
         self._obs_count_at_reopen = len(self.observations.accepted_invocations)
+        self._proposed_claims = []
+        self._review_cost_proof_cache = None
+        prior_projection = self.observations.projection()
         effective_query = query
         if self._reopen_feedback:
-            directive = self._format_reopen_directive(self._reopen_feedback, lang=lang)
+            directive = self._format_reopen_directive(
+                self._reopen_feedback,
+                lang=lang,
+                window_by_obs=self._obs_window_map(prior_projection, self._prior_evidence_graph),
+            )
             effective_query = f"{query}\n\n{directive}" if query else directive
 
         arm = resolve_ablation_arm(ablation_arm)
@@ -1565,9 +2170,10 @@ class SessionRuntimeAdapter:
         self._rail_emitter = emitter
         default_mem_budget = int(
             token_budget_target
-            or getattr(getattr(self.harness, "settings", None), "investigation_projection_max_tokens", 3200)
-            or 3200
+            or getattr(getattr(self.harness, "settings", None), "investigation_projection_max_tokens", 12000)
+            or 12000
         )
+        keep_recent = 2 if (token_budget_target is not None and int(token_budget_target) < 1000) else 8
         rails: tuple[Any, ...] = ()
         context_processors: tuple[tuple[str, Any], ...] = ()
         proc_ref_id = ""
@@ -1575,16 +2181,37 @@ class SessionRuntimeAdapter:
             mem_proc = VisualWorkingMemoryProcessor(
                 investigation_id=self.invocations.investigation_id,
                 token_budget_target=default_mem_budget,
+                keep_recent_tool_messages=keep_recent,
                 trace_emitter=emitter,
                 working_set_provider=lambda: self.working_set,
                 evidence_graph_provider=lambda: self._evidence_graph,
             )
             self._active_memory_processor = mem_proc
-            # Seed any existing accepted observations so multi-pass / reopen runs carry memory
+            # Seed accepted 041 observations first so multi-pass / reopen / follow-up runs carry memory
+            seeded_obs_ids: set[str] = set()
+            for view in (prior_projection.get("invocations") or {}).values():
+                if not isinstance(view, Mapping) or view.get("execution_status") not in _ACCEPTED_EXECUTION:
+                    continue
+                view_cov = [
+                    dict(cov_item)
+                    for cov_item in (view.get("coverage_delta") or ())
+                    if isinstance(cov_item, Mapping)
+                ]
+                for obs_env in view.get("observations") or ():
+                    if not isinstance(obs_env, Mapping):
+                        continue
+                    oid = str((obs_env.get("evidence") or {}).get("id") or obs_env.get("observation_id") or "")
+                    if oid and oid in seeded_obs_ids:
+                        continue
+                    if oid:
+                        seeded_obs_ids.add(oid)
+                    self._on_observation_accepted({}, self.working_set, [dict(obs_env)], view_cov)
             prior_cube = dict(self.working_set.coverage_cube or {})
             for obs_env in (prior_cube.get("source_observations") or {}).values():
-                if isinstance(obs_env, Mapping):
-                    self._on_observation_accepted({}, self.working_set, [dict(obs_env)], [])
+                if isinstance(obs_env, Mapping) and isinstance(obs_env.get("evidence"), Mapping):
+                    oid = str(obs_env["evidence"].get("id") or "")
+                    if not oid or oid not in seeded_obs_ids:
+                        self._on_observation_accepted({}, self.working_set, [dict(obs_env)], [])
             proc_entry = build_context_processor_entry(mem_proc, lang=lang)
             if proc_entry is not None:
                 context_processors = ((proc_entry[0], proc_entry[1]),)
@@ -1607,9 +2234,8 @@ class SessionRuntimeAdapter:
                 working_set_provider=lambda: self.working_set,
                 stop_evaluator=lambda: self._live_completion_evaluator(evidence_tools),
                 budget_remaining_fn=lambda: bool(
-                    self.working_set.budget_ledger.can_afford_model_call()
-                    if hasattr(self.working_set.budget_ledger, "can_afford_model_call")
-                    else True
+                    _budget_allows_model_calls(getattr(self.invocations, "ledger", None))
+                    and _budget_allows_model_calls(self.working_set.budget_ledger)
                 ),
                 no_progress_fn=lambda: bool(
                     self._progress_assessments
@@ -1618,7 +2244,11 @@ class SessionRuntimeAdapter:
                 trace_emitter=emitter,
                 lang=lang,
             )
-            rails = (planning_rail, skill_rail, completion_rail)
+            rails_list: list[Any] = [planning_rail, skill_rail, completion_rail]
+            if self.subagent_rail is not None:
+                self.subagent_rail.trace_emitter = emitter
+                rails_list.append(self.subagent_rail)
+            rails = tuple(rails_list)
 
         request = HarnessRequest(
             role=role,
@@ -1649,6 +2279,7 @@ class SessionRuntimeAdapter:
             context_processors=context_processors,
         )
         try:
+            self._emit_progress({"event": "phase", "phase": "react"})
             result = self.harness.run(request)
         finally:
             self._active_memory_processor = None
@@ -1666,6 +2297,7 @@ class SessionRuntimeAdapter:
             and self._graph_has_performed_verification(self._evidence_graph)
         )
         if not already_reviewed:
+            self._emit_progress({"event": "phase", "phase": "verify"})
             self._evidence_graph = self._adjudicate_evidence_graph(
                 self._evidence_graph,
                 model=model,
@@ -1727,6 +2359,7 @@ class SessionRuntimeAdapter:
                 question_graph=self.working_set.question_graph,
                 envelopes=envelopes,
                 answer_text=str(getattr(harness_result, "text", "") or ""),
+                proposed_claims=tuple(getattr(self, "_proposed_claims", ()) or ()),
             )
         except Exception:  # noqa: BLE001 - 证据图构建失败必须降级为"无图"，不得造图
             return None
@@ -1789,7 +2422,11 @@ class SessionRuntimeAdapter:
             context_hash=producer_hash,
             method_id="session.react.turn",
         )
-        judge = self._review_judge
+        budget_allows = bool(
+            _budget_allows_model_calls(getattr(self.invocations, "ledger", None))
+            and _budget_allows_model_calls(self.working_set.budget_ledger)
+        )
+        judge = self._review_judge if budget_allows else None
         reviewer = self._reviewer_identity
         if reviewer is None:
             fast_model = str(getattr(resolved, "fast_model", "") or "")
@@ -1806,7 +2443,13 @@ class SessionRuntimeAdapter:
             elif producer_model or fast_model or strong_model:
                 review_model = producer_model or strong_model or fast_model
 
-            if judge is None and resolved is not None and getattr(resolved, "configured", False) and review_model:
+            if (
+                budget_allows
+                and judge is None
+                and resolved is not None
+                and getattr(resolved, "configured", False)
+                and review_model
+            ):
                 judge = verifier_judge.build_judge(resolved, lang=lang, model=review_model)
 
             different_model = bool(review_model and producer_model and review_model != producer_model)
@@ -1819,13 +2462,17 @@ class SessionRuntimeAdapter:
             }, ensure_ascii=False, sort_keys=True)
             review_hash = "sha256:" + hashlib.sha256(review_seed.encode("utf-8")).hexdigest()
             reviewer = ReviewerIdentity(
-                kind="model",
-                reviewer_id=f"verifier:{review_model or 'unavailable'}",
+                kind="model" if budget_allows else "human",
+                reviewer_id=f"verifier:{review_model or 'unavailable'}" if budget_allows else "budget_exhausted",
                 provider_id=str(getattr(resolved, "source", "") or "panoptes.verifier"),
                 model_id=review_model or None,
                 prompt_id=verifier_role.PROMPT_VERSION,
-                context_hash=review_hash if different_model else producer_hash,
-                method_id="session.content_review.multimodal",
+                context_hash=review_hash if (budget_allows and different_model) else producer_hash,
+                method_id=(
+                    "session.content_review.multimodal"
+                    if budget_allows
+                    else "session.content_review.budget_blocked"
+                ),
                 basis="different_model" if different_model else "same_model_same_context",
             )
 
@@ -1844,10 +2491,22 @@ class SessionRuntimeAdapter:
         )
         for entry in verifier_judge.cost_entries(judge):
             self._review_cost_entries.append(entry)
+        if self._review_cost_entries:
+            self._review_cost_proof_cache = self.review_cost_proof()
         if built_from_turn and _results:
             self._satisfy_questions_from_review(_results)
             self._ensure_reopen_hypotheses(_results)
         return reviewed
+
+    def review_cost_proof(self) -> dict[str, Any]:
+        """Project reviewer cost attribution through the single 043 BudgetLedger."""
+        from .budget_review import build_review_cost_proof
+
+        return build_review_cost_proof(
+            self.observations.ledger,
+            (),
+            trace_events=self.observations._events(),
+        )
 
     def _satisfy_questions_from_review(self, adjudications: Sequence[Any]) -> None:
         """Close open investigating subquestions ONLY when ALL propositions pass review without reopens."""

@@ -221,7 +221,10 @@ class SafeStaticFiles(StaticFiles):
             if nonce:
                 html = html.replace("<script", f'<script nonce="{nonce}"')
             return HTMLResponse(html, headers={"Cache-Control": "no-store"})
-        return await super().get_response(path, scope)
+        resp = await super().get_response(path, scope)
+        if suffix in {".js", ".css"}:
+            resp.headers.setdefault("Cache-Control", "no-cache")
+        return resp
 
 
 # ---------------------------------------------------------------------------

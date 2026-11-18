@@ -456,7 +456,12 @@ class QuestionGraph(SessionContractModel):
         return tuple(
             node.question_id
             for node in self.questions
-            if node.requirement == "required" and node.status not in node.allowed_terminal_states
+            if node.requirement == "required"
+            and node.status not in node.allowed_terminal_states
+            and not (
+                node.status == "cancelled"
+                and getattr(node.status_reason, "code", None) == "superseded_by_new_goal"
+            )
         )
 
     @property

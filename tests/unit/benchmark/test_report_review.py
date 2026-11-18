@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+import hashlib
+from copy import deepcopy
+
+import pytest
+
+from panoptes.eval.benchmark.contracts import Adjudication, AnswerArtifact, Review, ReviewDimensions
+from panoptes.eval.benchmark.report_review import (
+    REVIEW_DIMENSIONS,
+    add_review,
+    append_adjudication,
+    assess_professionalism,
+    blind_views,
+    create_review_set,
+    current_reviews,
+    deidentify_text,
+    dimension_disagreements,
+    prepare_blind_item,
+    reveal_sources,
+    review_limitations,
+    scan_source_identifiers,
+    validate_dimensions,
+    validate_review_set,
+)
+
+
+def make_artifact(
+    text: str = "完整性：问题与交付均已回答。\nCompleteness: the question and delivery are complete.",
+    *,
+    side: str = "our",
+    artifact_id: str = "artifact_clean",
+    producer: str = "offline_fixture",
+) -> AnswerArtifact:
+    return AnswerArtifact.model_validate({
+        "artifact_id": artifact_id,
+        "attempt_id": f"attempt_{side}_fixture",
+        "side": side,
+        "kind": "report",
+        "text": text,
+        "content_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "structured_facets": None,
+        "source_refs": ["fixture://evidence/frames-1-2"],
+        "provenance": {
+            "producer": producer,
+            "version": "fixture@1",
+            "config_sha256": "a" * 64,
+            "created_at": "2026-11-17T00:00:00Z",
+        },
+        "sanitization": {
+            "credentials_removed": True,
+            "signed_urls_removed": True,
+            "reasoning_text_removed": True,
+        },
+        "supersedes": [],
+    })
+
+
+def scores(value=5, **changes) -> dict[str, object]:
+    result = {name: value for name in REVIEW_DIMENSIONS}
+    result.update(changes)
+    return result
+
+
+def make_review(
+    review_id: str,
+    reviewer_id: str,
+    *,
+    blind_id: str = "blind_clean",
+    supersedes: tuple[str, ...] = (),
+    **changes,
+) -> Review:
+    return Review.model_validate({
+        "review_id": review_id,
+        "blind_id": blind_id,
+        "reviewer_id": reviewer_id,
+        "dimensions": scores(**changes),
+        "created_at": "2026-11-17T00:10:00Z",
+        "supersedes": list(supersedes),
+    })
+
+
+def make_adjudication(
+    adjudication_id: str,
+    review_refs: tuple[str, ...] = ("review_a", "review_b"),
+    *,
+    blind_id: str = "blind_clean",
+    reason_zh: str = "已回查证据并保留双方原始评分。",
+    reason_en: str = "Evidence was rechecked and both original reviews are preserved.",
+    **changes,
+) -> Adjudication:
+    return Adjudication.model_validate({
+        "adjudication_id": adjudication_id,
+        "blind_id": blind_id,
+        "review_refs": list(review_refs),
+        "dimensions": scores(**changes),
+        "reason_zh": reason_zh,
+        "reason_en": reason_en,
+        "adjudicator_id": "adjudicator_c",
+        "created_at": "2026-11-17T00:12:00Z",
+    })
+
+
+def clean_set():
+    prepared = prepare_blind_item(
+        make_artifact(), review_set_id="review_set_test", blind_id="blind_clean",
+    )
+    review_set = create_review_set([prepared], review_set_id="review_set_test")
+    return prepared, review_set
+
+
+def reviewed_set():
+    prepared, review_set = clean_set()
+    review_set = add_review(review_set, make_review("review_a", "reviewer_a", evidence=3))
+    review_set = add_review(review_set, make_review("review_b", "reviewer_b", evidence=4))
+    review_set = append_adjudication(review_set, make_adjudication("adjudication_1", evidence=4))
+    return prepared, review_set
+
+
+def test_independent_blind_view_hashes_and_sealed_mapping_preserve_original() -> None:
+    artifact = make_artifact()
+    original = deepcopy(artifact.model_dump(mode="json"))
+    prepared = prepare_blind_item(artifact, review_set_id="review_set_test", blind_id="blind_clean")
+
+    assert artifact.model_dump(mode="json") == original
+    assert prepared.blind_item.answer_artifact_sha256 == artifact.content_sha256
+    assert prepared.blind_item.blind_view_sha256 == hashlib.sha256(prepared.blind_view.encode("utf-8")).hexdigest()
+    assert prepared.blind_item.blind_view_sha256 != artifact.content_sha256
+    assert prepared.blind_item.deidentification_status == "passed"
+    assert prepared.blind_item.source_identifier_findings == []
+    assert prepared.blind_item.sealed_source_mapping_ref.startswith("sealed://")
+    assert "our" not in prepared.blind_item.sealed_source_mapping_ref
+    assert "_source=" not in repr(prepared)
+    assert "review_set_id=" not in repr(prepared)
+
+    review_set = create_review_set([prepared], review_set_id="review_set_test")
+    assert review_set.source_reveal is None
+    assert review_set.formal_conclusion_allowed is False
+    assert blind_views([prepared]) == {"blind_clean": prepared.blind_view}
+    assert "blind_view" not in review_set.model_dump(mode="json")["blind_items"][0]
+
+
+def test_source_scan_redacts_models_brands_tools_metadata_and_artifact_ids() -> None:
+    text = (
+        "Generated by Panoptes and VLX-VR using DeepSeek and inspect_video_window.\n"
+        "model=private-model-9; artifact_id=artifact_clean; raw artifact_clean; 我方报告。"
+    )
+    artifact = make_artifact(text)
+    original = artifact.text
+    prepared = prepare_blind_item(artifact, review_set_id="review_set_test", blind_id="blind_leak")
+
+    assert artifact.text == original
+    assert prepared.blind_item.deidentification_status == "failed"
+    kinds = {finding.split("@", 1)[0] for finding in prepared.blind_item.source_identifier_findings}
+    assert {"model_or_brand", "tool_name", "source_metadata", "source_label", "direct_identifier"} <= kinds
+    for leaked in ("Panoptes", "VLX-VR", "DeepSeek", "inspect_video_window", "private-model-9", "artifact_clean", "我方"):
+        assert leaked not in prepared.blind_view
+    assert not scan_source_identifiers(
+        prepared.blind_view,
+        extra_identifiers=(artifact.artifact_id, artifact.attempt_id, artifact.provenance.producer),
+    )
+
+
+def test_custom_source_identifiers_are_scanned_and_source_like_blind_ids_are_rejected() -> None:
+    view, findings = deidentify_text("AcmePrivateModel produced this report", extra_identifiers=("AcmePrivateModel",))
+    assert "AcmePrivateModel" not in view
+    assert findings and findings[0].startswith("direct_identifier@")
+    with pytest.raises(ValueError, match="blind_id"):
+        prepare_blind_item(make_artifact(), review_set_id="review_set_test", blind_id="blind_our")
+
+
+def test_two_distinct_reviewers_are_required_and_duplicate_ids_cannot_pass() -> None:
+    _, review_set = clean_set()
+    review_set = add_review(review_set, make_review("review_a", "reviewer_a"))
+    with pytest.raises(ValueError, match="already has an active review"):
+        add_review(review_set, make_review("review_a_duplicate", " reviewer_A "))
+    with pytest.raises(ValueError, match="two different reviewers"):
+        append_adjudication(review_set, make_adjudication("adjudication_early", ("review_a", "review_a")))
+
+    review_set = add_review(review_set, make_review("review_b", "reviewer_b"))
+    assert {review.reviewer_id for review in current_reviews(review_set)} == {"reviewer_a", "reviewer_b"}
+
+
+def test_explicit_review_revision_is_append_only_and_does_not_add_a_reviewer() -> None:
+    _, review_set = clean_set()
+    review_set = add_review(review_set, make_review("review_a", "reviewer_a", evidence=2))
+    original = deepcopy(review_set.model_dump(mode="json"))
+    review_set = add_review(
+        review_set,
+        make_review("review_a_v2", "reviewer_a", supersedes=("review_a",), evidence=4),
+    )
+
+    assert original["reviews"][0]["dimensions"]["evidence"] == 2
+    assert len(review_set.reviews) == 2
+    assert len(current_reviews(review_set)) == 1
+    assert current_reviews(review_set)[0].review_id == "review_a_v2"
+    assert review_set.reviews[0].dimensions.evidence == 2
+
+
+def test_all_seven_dimensions_are_required_and_score_types_are_strict() -> None:
+    assert REVIEW_DIMENSIONS == (
+        "completeness", "evidence", "clarity", "limitations", "delivery", "bilingual", "compliance",
+    )
+    with pytest.raises(ValueError, match="exactly seven"):
+        validate_dimensions(scores(completeness=None) | {"extra": 5})
+    with pytest.raises(ValueError, match="boolean"):
+        validate_dimensions(scores(clarity=True))
+    with pytest.raises(ValueError, match="1 and 5"):
+        validate_dimensions(scores(evidence=6))
+    left = validate_dimensions(scores(evidence=3, clarity=5))
+    right = validate_dimensions(scores(evidence=4, clarity=5))
+    assert dimension_disagreements(left, right) == ("evidence",)
+
+
+def test_adjudication_is_append_only_validates_refs_and_requires_bilingual_reason() -> None:
+    prepared, review_set = clean_set()
+    review_set = add_review(review_set, make_review("review_a", "reviewer_a", evidence=3))
+    review_set = add_review(review_set, make_review("review_b", "reviewer_b", evidence=4))
+    with pytest.raises(ValueError, match="unknown review"):
+        append_adjudication(review_set, make_adjudication("adjudication_bad", ("review_a", "missing")))
+    with pytest.raises(ValueError, match="bilingual"):
+        append_adjudication(review_set, make_adjudication("adjudication_bad", reason_zh="English only"))
+
+    review_set = append_adjudication(review_set, make_adjudication("adjudication_1", evidence=4))
+    snapshot = deepcopy(review_set.model_dump(mode="json"))
+    review_set = append_adjudication(review_set, make_adjudication("adjudication_2", evidence=5))
+    assert snapshot["reviews"] == review_set.model_dump(mode="json")["reviews"]
+    assert snapshot["adjudications"][0] == review_set.model_dump(mode="json")["adjudications"][0]
+    assert len(review_set.adjudications) == 2
+    with pytest.raises(ValueError, match="duplicate adjudication_id"):
+        append_adjudication(review_set, make_adjudication("adjudication_2"))
+    assert prepared.blind_item.blind_id == "blind_clean"
+
+
+def test_formal_conclusion_requires_two_reviews_adjudication_and_delayed_reveal() -> None:
+    prepared, review_set = clean_set()
+    review_set = add_review(review_set, make_review("review_a", "reviewer_a"))
+    assert validate_review_set(review_set).formal_conclusion_allowed is False
+    with pytest.raises(ValueError, match="two_distinct_reviewers_required"):
+        reveal_sources(review_set, [prepared])
+
+    review_set = add_review(review_set, make_review("review_b", "reviewer_b"))
+    assert validate_review_set(review_set).formal_conclusion_allowed is False
+    with pytest.raises(ValueError, match="adjudication_required"):
+        reveal_sources(review_set, [prepared])
+
+    review_set = append_adjudication(review_set, make_adjudication("adjudication_1"))
+    unrevealed = validate_review_set(review_set)
+    assert unrevealed.formal_conclusion_allowed is False
+    assert {reason.reason_code for reason in review_limitations(unrevealed)} == {"source_reveal_required"}
+
+    revealed = reveal_sources(review_set, [prepared])
+    assert revealed.formal_conclusion_allowed is True
+    assert revealed.source_reveal == {"blind_clean": "our"}
+    assert review_limitations(revealed) == []
+    with pytest.raises(ValueError, match="already revealed"):
+        add_review(revealed, make_review("review_c", "reviewer_c"))
+
+
+def test_failed_deidentification_can_never_form_a_formal_conclusion() -> None:
+    artifact = make_artifact("VLX-VR generated this answer")
+    prepared = prepare_blind_item(artifact, review_set_id="review_set_test", blind_id="blind_clean")
+    review_set = create_review_set([prepared], review_set_id="review_set_test")
+    review_set = add_review(review_set, make_review("review_a", "reviewer_a"))
+    review_set = add_review(review_set, make_review("review_b", "reviewer_b"))
+    review_set = append_adjudication(review_set, make_adjudication("adjudication_1"))
+
+    assert validate_review_set(review_set).formal_conclusion_allowed is False
+    assert "deidentification_failed" in {reason.reason_code for reason in review_limitations(review_set)}
+    with pytest.raises(ValueError, match="deidentification_failed"):
+        reveal_sources(review_set, [prepared])
+
+
+def test_revising_a_review_invalidates_old_adjudication_until_a_new_one_is_appended() -> None:
+    prepared, review_set = reviewed_set()
+    review_set = add_review(
+        review_set,
+        make_review("review_a_v2", "reviewer_a", supersedes=("review_a",), evidence=3),
+    )
+    assert validate_review_set(review_set).formal_conclusion_allowed is False
+    with pytest.raises(ValueError, match="current independent reviews"):
+        reveal_sources(review_set, [prepared])
+    review_set = append_adjudication(
+        review_set,
+        make_adjudication("adjudication_2", ("review_a_v2", "review_b")),
+    )
+    assert reveal_sources(review_set, [prepared]).formal_conclusion_allowed is True
+
+
+def test_missing_delivery_is_a_hard_gate_even_with_excellent_prose_scores() -> None:
+    result = assess_professionalism(scores(clarity=5, delivery=5), hard_failures={
+        "delivery": ["missing_required_report_file"],
+    })
+    assert result.passed is False
+    assert result.dimension_status["delivery"] == "fail"
+    assert result.dimension_status["clarity"] == "pass"
+    assert result.failures[0].reason_code == "missing_required_report_file"
+    assert result.failures[0].detail_zh and result.failures[0].detail_en
+
+
+def test_scope_negation_and_evidence_failures_cannot_be_offset_by_other_dimensions() -> None:
+    result = assess_professionalism(scores(), hard_failures={
+        "compliance": ["sampled_evidence_full_video_negation"],
+        "evidence": ["unsupported_citation"],
+    })
+    assert result.passed is False
+    assert result.dimension_status["compliance"] == "fail"
+    assert result.dimension_status["evidence"] == "fail"
+    assert result.dimension_status["clarity"] == "pass"
+
+
+def test_bilingual_not_run_and_numeric_rubric_gates_are_not_averaged_away() -> None:
+    assert assess_professionalism(scores(bilingual="fail")).passed is False
+    not_run = assess_professionalism(scores(evidence="not_run"))
+    assert not_run.dimension_status["evidence"] == "not_run"
+    assert not_run.passed is False
+    assert assess_professionalism(scores(4)).passed is True
+    assert assess_professionalism(scores(4, completeness=3)).passed is False
+
+
+def test_reveal_mapping_and_seal_are_verified() -> None:
+    prepared, review_set = reviewed_set()
+    other = prepare_blind_item(make_artifact(side="external"), review_set_id="review_set_test", blind_id="blind_clean")
+    with pytest.raises(ValueError, match="does not match"):
+        reveal_sources(review_set, [other])
+
+    revealed = reveal_sources(review_set, [prepared]).model_copy(update={"source_reveal": {"wrong": "our"}})
+    normalized = validate_review_set(revealed)
+    assert normalized.formal_conclusion_allowed is False
+    assert "source_reveal_mismatch" in {reason.reason_code for reason in review_limitations(normalized)}
+
+
+pytestmark = pytest.mark.unit

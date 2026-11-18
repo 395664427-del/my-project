@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/044/similarity-result.schema.json",
+  "title": "SimilarityResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "similarity_id", "pair_id", "rules_version", "facets", "text_similarity", "time_comparison", "differences", "disclaimer"],
+  "properties": {
+    "schema_version": {"const": "044-similarity-result@1"},
+    "similarity_id": {"type": "string", "minLength": 1},
+    "pair_id": {"type": "string", "minLength": 1},
+    "rules_version": {"type": "string", "minLength": 8},
+    "facets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conclusion", "entities", "detection_count", "unique_tracklet_count", "candidate_entity_count", "state", "action_outcome"],
+      "properties": {
+        "conclusion": {"$ref": "#/$defs/Facet"},
+        "entities": {"$ref": "#/$defs/Facet"},
+        "detection_count": {"$ref": "#/$defs/Facet"},
+        "unique_tracklet_count": {"$ref": "#/$defs/Facet"},
+        "candidate_entity_count": {"$ref": "#/$defs/Facet"},
+        "state": {"$ref": "#/$defs/Facet"},
+        "action_outcome": {"$ref": "#/$defs/Facet"}
+      }
+    },
+    "text_similarity": {
+      "anyOf": [{"$ref": "#/$defs/TextSimilarity"}, {"type": "null"}]
+    },
+    "time_comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["iou", "center_mae_s", "boundary_mae_s", "alignment_ref", "match_policy", "status"],
+      "properties": {
+        "iou": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "center_mae_s": {"type": ["number", "null"], "minimum": 0},
+        "boundary_mae_s": {"type": ["number", "null"], "minimum": 0},
+        "alignment_ref": {"type": ["string", "null"]},
+        "match_policy": {"const": "one_to_one_half_open_v1"},
+        "status": {"enum": ["comparable", "missing_one_side", "untrusted_timebase", "not_applicable"]}
+      }
+    },
+    "differences": {"type": "array", "items": {"$ref": "#/$defs/Difference"}},
+    "disclaimer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"const": "相似不代表正确"},
+        "en": {"const": "Similarity is not correctness"}
+      }
+    }
+  },
+  "$defs": {
+    "Facet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "score", "our_refs", "external_refs", "reason_code", "detail_zh", "detail_en"],
+      "properties": {
+        "verdict": {"enum": ["agree", "conflict", "unknown"]},
+        "score": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "our_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "external_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "reason_code": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "detail_zh": {"type": ["string", "null"]},
+        "detail_en": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"verdict": {"const": "unknown"}}}, "then": {"properties": {"score": {"type": "null"}}}},
+        {"if": {"properties": {"verdict": {"enum": ["conflict", "unknown"]}}}, "then": {"properties": {"reason_code": {"type": "string"}, "detail_zh": {"type": "string", "minLength": 1}, "detail_en": {"type": "string", "minLength": 1}}}}
+      ]
+    },
+    "TextSimilarity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "score", "algorithm"],
+      "properties": {
+        "kind": {"const": "lexical_similarity_not_semantic"},
+        "score": {"type": "number", "minimum": 0, "maximum": 1},
+        "algorithm": {"const": "deterministic_token_jaccard_v1"}
+      }
+    },
+    "Difference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "our_refs", "external_refs", "reason_code", "detail_zh", "detail_en", "needs_adjudication"],
+      "properties": {
+        "kind": {"enum": ["conclusion", "entity", "count", "state", "time", "measurement", "coverage", "compliance", "run_failure", "unavailable"]},
+        "our_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "external_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "reason_code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "detail_zh": {"type": "string", "minLength": 1},
+        "detail_en": {"type": "string", "minLength": 1},
+        "needs_adjudication": {"type": "boolean"}
+      }
+    }
+  }
+}

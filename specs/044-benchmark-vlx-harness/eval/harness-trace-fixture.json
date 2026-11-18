@@ -1,0 +1,59 @@
+{
+  "attempt_id": "our_attempt_demo_1",
+  "task_contract": {
+    "goal": "判断指定对象是否发生接触并给出可复核证据",
+    "scope": {"video_sha256": "3bff16fdae3369574cc49f10ad1b04566568b96b3d0832239d948a36612024bc", "t_start": 0.0, "t_end": 10.0},
+    "hard_constraints": ["不得把窗口观察说成全片结论"],
+    "required_deliverables": ["answer"]
+  },
+  "question_graph": [
+    {"question_id": "q_contact", "required": true, "depends_on": [], "acceptance": "目标对象对 + 有效测量 + 帧证据", "status": "satisfied"},
+    {"question_id": "q_delivery", "required": true, "depends_on": ["q_contact"], "acceptance": "回答包含覆盖与局限", "status": "satisfied"}
+  ],
+  "planned_tools": [
+    {"invocation_id": "call_measure_demo", "tool": "measure_gap_window", "arguments": {"left_track_id": "track_a", "right_track_id": "track_b", "t_start": 4.0, "t_end": 6.0}, "why": "验证指定对象对的间隙", "expected_gain": "确认或排除接触", "permission": "read", "coverage_intent": "measured"}
+  ],
+  "executed_tools": [
+    {"invocation_id": "call_measure_demo", "status": "succeeded", "actual_result_ref": "fixture://measurement/contact", "cost_entry_ids": ["cost_measure_demo"], "coverage_observation_ids": ["coverage_demo"]}
+  ],
+  "evidence": {
+    "frames": ["fixture://frames/4-6"],
+    "measurement": {"method": "bbox_gap_pixel_heuristic", "value": 0.0, "unit": "px", "validity": "valid", "target_track_ids": ["track_a", "track_b"]},
+    "model_quotes": ["看到一次接触，需人工复核"],
+    "citations": [{"citation_id": "cite_demo", "accessible": true, "content_support": "supported"}]
+  },
+  "coverage": {
+    "coverage_id": "coverage_demo",
+    "timestamps": [4.0, 4.5, 5.0, 5.5, 6.0],
+    "max_gap_s": 0.5,
+    "roi": {"kind": "bounding_box", "target_track_ids": ["track_a", "track_b"]},
+    "modality": "visual",
+    "semantic_status": "succeeded",
+    "measurement_validity": "valid",
+    "control_status": "valid"
+  },
+  "lifecycle": {
+    "cancel_requested": false,
+    "restart_replayed": true,
+    "late_results_rejected": 0,
+    "withdrawal_propagated": true,
+    "reopened_question_ids": []
+  },
+  "stop": {
+    "required_subgoals_closed": true,
+    "body_claims_eligible": true,
+    "budget_exhausted": false,
+    "status": "answered"
+  },
+  "delivery": {
+    "required": [{"delivery_id": "answer", "status": "delivered", "valid": true}],
+    "complete": true
+  },
+  "report": {
+    "languages": ["zh", "en"],
+    "limitations": ["仅评估 4–6 秒目标窗口，不作全片强否定"],
+    "conflicts": [],
+    "scope_overclaim": false,
+    "responsibility_determination": false
+  }
+}

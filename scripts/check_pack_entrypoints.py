@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 #: 因此白名单从 2 个收敛为 1 个（SC-005 的真实收口，不是靠放行）。
 ALLOWED = {REPO / "src/panoptes/packs/loader.py"}
 CALL = re.compile(r"\bimport_module\(")
-KEYWORDS = ("pack", "scenario")
+KEYWORD_RE = re.compile(r"\b(?:pack|packs|scenario|scenarios)\b")
 
 
 def main() -> int:
@@ -29,8 +29,7 @@ def main() -> int:
             continue
         if path in ALLOWED:
             continue
-        lowered = text.lower()
-        if not any(word in lowered for word in KEYWORDS):
+        if not KEYWORD_RE.search(text.lower()):
             continue
         for number, line in enumerate(text.splitlines(), 1):
             if CALL.search(line):

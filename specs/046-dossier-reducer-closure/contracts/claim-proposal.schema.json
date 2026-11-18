@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/046/claim-proposal.schema.json",
+  "title": "046 In-Loop Claim Proposal Contract",
+  "description": "Schema for model-proposed atomic claims raised during investigation prior to unbiased four-layer adjudication.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "proposal_id",
+    "question_id",
+    "claim_type",
+    "polarity",
+    "statement",
+    "evidence_ids",
+    "status",
+    "body_eligible"
+  ],
+  "properties": {
+    "proposal_id": {"type": "string", "pattern": "^clmp_[a-f0-9]{12,}$"},
+    "question_id": {"type": "string", "minLength": 1},
+    "claim_type": {
+      "type": "string",
+      "enum": [
+        "scene_attribute",
+        "temporal_localization",
+        "unique_entity_count",
+        "action_count_attribution",
+        "holding_handover",
+        "mechanism",
+        "cross_source_association",
+        "negative",
+        "high_risk_event",
+        "other"
+      ]
+    },
+    "polarity": {"type": "string", "enum": ["affirmative", "negative", "uncertain"]},
+    "statement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "target_handles": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "model_quote": {"type": ["string", "null"]},
+    "status": {"type": "string", "const": "suspected"},
+    "body_eligible": {"type": "boolean", "const": false}
+  }
+}

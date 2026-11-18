@@ -29,9 +29,9 @@ SCRIPT = REPO / "scripts" / "dispatch_fingerprint.py"
 BASELINE = (REPO / "specs" / "033-agent-capability-system" / "contracts"
             / "dispatch-baseline.json")
 
-#: 冻结的分发指纹（2026-11-17 T170 迁移：单视频默认聊天迁到唯一生产组合根；
-#: 改 baseline 必须同步这里与 change_log）。
-FROZEN_COMBINED = "fb252129dbe2c6ef"
+#: 冻结的分发指纹（2026-11-18 046/通用推理与实时过程收口评审：intent_rules 与 loop.dispatch
+#: 指纹未变，仅同步 handle_turn 非分发辅助调用；handle_turn ifs<=21 未放宽，改 baseline 必须同步这里与 change_log）。
+FROZEN_COMBINED = "dbc4c5f95a060fe5"
 
 #: 分发模块范围（新增模块进这里 = 扩大分发面，本身就是增长）。
 EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
@@ -48,8 +48,8 @@ EXPECTED_TARGETS: dict[str, tuple[str, ...]] = {
 
 #: 每符号分支上限（2026-11-12 冻结；`structural` = if/while+分发调用+level 比较）。
 SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
-    # T145：core 执行分支改为读工具计划；level 比较清零。
-    ("panoptes.agent.core", "handle_turn"): {"ifs": 21, "whiles": 0, "calls": 0,
+    # T145/046：core 拆除 len(videos)>1 旁路并抽离非分发辅助函数；ifs 由 21 收紧至 20，level 比较清零。
+    ("panoptes.agent.core", "handle_turn"): {"ifs": 20, "whiles": 0, "calls": 0,
                                              "level_cmps": 0},
     ("panoptes.agent.core", "_should_react_observe"): {"ifs": 5, "whiles": 0,
                                                        "calls": 2, "level_cmps": 0},
@@ -78,7 +78,7 @@ SYMBOL_CEILINGS: dict[tuple[str, str], dict[str, int]] = {
 
 #: 模块级合计上限（同一口径汇总）。
 MODULE_CEILINGS: dict[str, dict[str, int]] = {
-    "panoptes.agent.core": {"ifs": 27, "whiles": 0, "calls": 3, "level_cmps": 0},
+    "panoptes.agent.core": {"ifs": 26, "whiles": 0, "calls": 3, "level_cmps": 0},
     "panoptes.agent.intent_rules": {"ifs": 22, "whiles": 0, "calls": 0, "level_cmps": 0},
     "panoptes.agent.loop.dispatch": {"ifs": 0, "whiles": 0, "calls": 0, "level_cmps": 0},
 }

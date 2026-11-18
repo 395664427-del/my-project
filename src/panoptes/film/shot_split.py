@@ -37,7 +37,7 @@ from pathlib import Path
 
 from .probe import FilmProfile, Shot
 
-METHOD = "scene_score_scaled_adaptive_v1"
+METHOD = "scene_score_scaled_adaptive_v2"
 #: 缩放宽度：只影响速度与灵敏度，不影响"用哪套阈值"的口径。
 SCALE_WIDTH = 160
 
@@ -56,6 +56,9 @@ class SplitParams:
     min_gap_s: float
     gradual_min_frames: int
     gradual_floor_ratio: float
+    #: 目标镜头密度（秒/镜头）：场景包的领域先验，用于把阈值校准到"整片切出
+    #: 约 时长/该值 个镜头"。没有它时旧行为会落回 floor（刘三姐 2587 镜头）。
+    target_s_per_shot: float
 
     @classmethod
     def from_film_spec(cls, spec: object) -> "SplitParams":
@@ -67,6 +70,7 @@ class SplitParams:
             min_gap_s=float(spec.shot_min_gap_s),
             gradual_min_frames=int(spec.shot_gradual_min_frames),
             gradual_floor_ratio=float(spec.shot_gradual_floor_ratio),
+            target_s_per_shot=float(spec.shot_target_s_per_shot),
         )
 
 _FRAME_RE = re.compile(r"pts_time:([0-9.]+)")
@@ -86,6 +90,14 @@ class SplitDiagnostics:
     median_score: float = 0.0
     threshold: float = 0.0
     split_k: float = 3.0
+    #: 阈值来源：median_k（中位数×k 决定性）/ rate_calibrated（按目标密度校准后更高）
+    #: / clamped（校准结果被 [floor, ceiling] 夹住）。三种都必须能看出来。
+    threshold_source: str = "median_k"
+    median_threshold: float = 0.0
+    rate_threshold: float = 0.0
+    target_s_per_shot: float = 0.0
+    target_shots: int = 0
+    peaks_considered: int = 0
     cuts_hard: int = 0
     cuts_gradual: int = 0
     longest_shot_s: float = 0.0
@@ -97,6 +109,12 @@ class SplitDiagnostics:
             "frames_scanned": self.frames_scanned,
             "median_score": round(self.median_score, 5),
             "threshold": round(self.threshold, 5),
+            "threshold_source": self.threshold_source,
+            "median_threshold": round(self.median_threshold, 5),
+            "rate_threshold": round(self.rate_threshold, 5),
+            "target_s_per_shot": self.target_s_per_shot,
+            "target_shots": self.target_shots,
+            "peaks_considered": self.peaks_considered,
             "split_k": self.split_k,
             "cuts_hard": self.cuts_hard,
             "cuts_gradual": self.cuts_gradual,
@@ -167,6 +185,94 @@ def adaptive_threshold(
     median = statistics.median(s for _, s in scores)
     raw = median * max(0.1, float(split_k))
     return max(float(floor), min(float(ceiling), raw))
+
+
+def local_peak_scores(values: list[float]) -> list[float]:
+    """全部**局部极大**的分数（与 `cut_points` 同口径：`>=` 邻域）。"""
+    return [value for index, value in enumerate(values)
+            if _is_local_peak(values, index)]
+
+
+def calibrated_threshold(
+    scores: list[tuple[float, float]],
+    split_k: float,
+    *,
+    target_s_per_shot: float,
+    duration_s: float,
+    floor: float,
+    ceiling: float,
+) -> tuple[float, str, dict]:
+    """按**目标镜头密度**校准阈值；返回 `(阈值, 来源, 明细)`。
+
+    为什么不再只用"中位数×k"
+    ------------------------
+    `刘三姐 1960`（彩色修复、852×480、6760s）在旧口径下切出 **2587 个镜头**
+    （平均 2.61s，**49% 恰好压在 `shot_min_gap_s=0.4` 下限**）——因为中位数×3
+    只有 0.0085，被 floor 0.06 兜住，阈值完全由地板决定。地板本身是为
+    《小城之春》低对比设的，于是"越热闹的片子越过切"。
+
+    新口径（两个候选取**较大者**，保证只会**减少**切割、不会增多）：
+
+    1. `median_k = 全片中位数 × split_k`（原口径，对整片安静程度自适应）；
+    2. `rate = 第 K 高的局部峰分数`，`K = round(时长 / target_s_per_shot)`——
+       即"切到第 K 个最强峰"的分位点；它是数据驱动的分位点，不是手调数字；
+    3. `max(median_k, rate)` 再夹到 `[floor, ceiling]`。
+
+    于是：小城之春/青春之歌的 `rate`（0.016/0.020）低于 `median_k` 或低于 floor，
+    结果不变；刘三姐的 `rate`（0.193）远高于 floor，压掉过切。
+
+    来源三态
+    --------
+    - `clamped`：`max(...)` 被 floor/ceiling 夹住（本片阈值由边界决定）；
+    - `rate_calibrated`：`rate >= median_k` 且未被夹（校准是决定性的）；
+    - `median_k`：`median_k > rate` 且在区间内（老口径决定性）。
+    """
+    if not scores:
+        raise ShotSplitError("没有场景分，无法定阈值")
+    values = [score for _, score in scores]
+    median = statistics.median(values)
+    median_threshold = float(median) * max(0.1, float(split_k))
+    peaks = sorted(local_peak_scores(values), reverse=True)
+    target_shots = max(1, int(round(float(duration_s) / max(0.1, float(target_s_per_shot)))))
+    if peaks:
+        rate_threshold = float(peaks[min(len(peaks) - 1, target_shots - 1)])
+    else:
+        rate_threshold = 0.0
+    chosen = max(median_threshold, rate_threshold)
+    clamp = ""
+    if chosen < float(floor):
+        threshold, source, clamp = float(floor), "clamped", "floor"
+    elif chosen > float(ceiling):
+        threshold, source, clamp = float(ceiling), "clamped", "ceiling"
+    elif rate_threshold >= median_threshold:
+        threshold, source = rate_threshold, "rate_calibrated"
+    else:
+        threshold, source = median_threshold, "median_k"
+    detail = {
+        "median_threshold": round(median_threshold, 6),
+        "rate_threshold": round(rate_threshold, 6),
+        "target_shots": target_shots,
+        "peaks_considered": len(peaks),
+        "clamped_at": clamp,
+    }
+    return threshold, source, detail
+
+
+def min_gap_stats(shots: list[Shot], min_gap_s: float) -> dict:
+    """过切指标：有多少镜头的时长正好压在最小间隔下限上。
+
+    `shots_at_min_gap_ratio > 0.20` 说明切分仍在"每 0.4s 一刀"的过切状态，
+    coverage 里必须能直接看到（刘三姐旧口径 49%，新口径 3.3%）。
+    """
+    durations = [max(0.0, float(shot.t_end) - float(shot.t_start)) for shot in shots]
+    at_gap = sum(1 for value in durations if value <= float(min_gap_s) + 1e-6)
+    total = len(durations)
+    return {
+        "shots_total": total,
+        "shots_at_min_gap": at_gap,
+        "shots_at_min_gap_ratio": round(at_gap / total, 4) if total else 0.0,
+        "mean_shot_s": round(sum(durations) / total, 2) if total else 0.0,
+    }
 
 
 def _is_local_peak(values: list[float], i: int, window: int = 1) -> bool:
@@ -248,8 +354,11 @@ def detect_shots_adaptive(
 ) -> tuple[list[Shot], SplitDiagnostics]:
     """自适应切分。返回 (镜头列表, 诊断账本)。"""
     scores = scan_scene_scores(path, timeout_s=timeout_s)
-    threshold = adaptive_threshold(
-        scores, params.split_k, floor=params.floor, ceiling=params.ceiling)
+    threshold, threshold_source, detail = calibrated_threshold(
+        scores, params.split_k,
+        target_s_per_shot=params.target_s_per_shot,
+        duration_s=profile.duration_s,
+        floor=params.floor, ceiling=params.ceiling)
     cuts = cut_points(
         scores, threshold,
         min_gap_s=params.min_gap_s,
@@ -261,8 +370,22 @@ def detect_shots_adaptive(
         median_score=statistics.median(s for _, s in scores),
         threshold=threshold,
         split_k=float(params.split_k),
+        threshold_source=threshold_source,
+        median_threshold=float(detail["median_threshold"]),
+        rate_threshold=float(detail["rate_threshold"]),
+        target_s_per_shot=float(params.target_s_per_shot),
+        target_shots=int(detail["target_shots"]),
+        peaks_considered=int(detail["peaks_considered"]),
         cuts_hard=sum(1 for c in cuts if c[2] == "hard"),
         cuts_gradual=sum(1 for c in cuts if c[2] == "gradual"),
+    )
+    diagnostics.notes.append(
+        f"阈值来源 {threshold_source}：采用 {threshold:.4f}"
+        f"（中位数×k={float(detail['median_threshold']):.4f}，"
+        f"目标密度校准={float(detail['rate_threshold']):.4f}，"
+        f"目标镜头数≈{int(detail['target_shots'])}，"
+        f"局部峰 {int(detail['peaks_considered'])}）"
+        + (f"；被 {detail['clamped_at']} 夹住" if detail.get("clamped_at") else "")
     )
     bounds = [0.0] + [t for t, _, _ in cuts if 0.0 < t < profile.duration_s]
     bounds.append(profile.duration_s)

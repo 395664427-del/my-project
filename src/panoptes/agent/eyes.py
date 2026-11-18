@@ -328,8 +328,9 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
     # 均匀取样：帧率按"帧数 / 区间"算，但不低于 0.5fps（长视频只取概览）。
     fps = float(fps) if float(fps or 0) > 0 else max(0.5, min(4.0, float(max_frames) / span))
     try:
-        extracted = frames_mod.extract(path, t0, span, fps=fps, width=640,
-                                       dedup=False, max_frames=max_frames)
+        extracted = frames_mod.extract(path, t0, span, fps=fps, width=800,
+                                       dedup=False, max_frames=max_frames,
+                                       stamp_offset_s=t0)
     except Exception as exc:  # noqa: BLE001 - 工具失败必须显式降级
         return Evidence(tool="scan", unavailable=f"{type(exc).__name__}")
     stamps = [round(t0 + float(t), 3) for t in (extracted.timestamps or [])]
@@ -454,10 +455,13 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
         return Evidence(tool="dense_frames", unavailable="视频无法解码")
     t0 = max(0.0, float(doubt.t_start))
     span = max(0.4, float(doubt.t_end) - t0)
-    fps = float(fps) if float(fps or 0) > 0 else min(12.0, max(4.0, max_frames / span))
+    min_fps = 4.0 if span <= 6.5 else (2.0 if span <= 16.0 else 1.0)
+    fps = float(fps) if float(fps or 0) > 0 else min(12.0, max(min_fps, max_frames / span))
+    frame_width = 960 if span <= 16.0 else 800
     try:
-        extracted = frames_mod.extract(path, t0, span, fps=fps, width=640,
-                                       dedup=False, max_frames=max_frames)
+        extracted = frames_mod.extract(path, t0, span, fps=fps, width=frame_width,
+                                       dedup=False, max_frames=max_frames,
+                                       stamp_offset_s=t0)
     except Exception as exc:  # noqa: BLE001 - 工具失败必须显式降级
         return Evidence(tool="dense_frames", unavailable=f"{type(exc).__name__}")
     stamps = [round(t0 + float(t), 3) for t in (extracted.timestamps or [])]
@@ -660,13 +664,15 @@ def describe(evidence: Evidence, lang: str = "zh") -> str:
         span = f"{evidence.timestamps[0]:.2f}–{evidence.timestamps[-1]:.2f}s"
     if lang == "en":
         return (f"These are {evidence.tool} evidence frames of one region ({span}, "
-                f"{len(evidence.frames_b64)} frames). The timestamps are absolute seconds from "
-                "the start of the video (e.g. 302.9–310.6s); quote them as given, never renumber "
-                "from 0. Describe only what is visible inside; never infer outside the crop; "
-                "say 'cannot tell' when unclear.")
+                f"{len(evidence.frames_b64)} frames). The timestamps stamped on each image are absolute "
+                "seconds from the start of the video (e.g. t=12.4s); quote them as given, never renumber "
+                "from 0. Examine all visual, temporal, text/scoreboard, and numeric cues across frames; "
+                "describe only what is visible inside, distinguish direct pixel evidence from brief "
+                "inter-frame/cross-cut inference, and say 'cannot tell' when unclear.")
     return (f"这是一组 `{evidence.tool}` 取证帧（{span}，{len(evidence.frames_b64)} 帧），"
-            "时间戳是视频绝对时间（例如 302.9–310.6s），引用时必须沿用这些秒数，不要从 0 重新编号。"
-            "只描述这块区域/这段区间里看得见的内容；禁止推断区域外；看不清就写'看不清'。")
+            "每张图左上角已标注视频绝对时间（如 t=12.4s），引用时必须沿用这些秒数，不要从 0 重新编号。"
+            "请结合画面动作、时序变化与记分牌/字幕/时钟等文本数字线索逐一说明：直接拍到的动作写明具体秒数与人物特征，"
+            "因切镜/帧间快速完成而可衔接的过程如实注明依据，看不清的地方写“看不清”，只描述区域内可见内容，禁止推断区域外、禁止编造窗口外内容。")
 
 
 def meta_line(evidence: Evidence, lang: str = "zh") -> str:

@@ -365,12 +365,26 @@ export function Session(data = {}, lang = "zh") {
   const executed = events.filter((item) => statusKey(item) === "executed").length;
   const goal = session.goal || working.task_contract?.goal || data.task_contract?.goal;
   const traceRef = session.trace_ref || working.trace_cursor || {};
+  const qList = asArray(working.question_graph?.questions);
+  const hList = asArray(working.hypothesis_set?.hypotheses);
+  const eg = working.entity_graph || {};
+  const hasDossier = qList.length || hList.length || eg.tracklets || eg.candidates || eg.entities;
+  const dossierHtml = hasDossier
+    ? `<div class="sw-meta">
+      ${qList.map((q) => `<code>${esc(q.question_id || "")}:${esc(q.status || "")}</code>`).join(" ")}
+      ${hList.length ? ` · H:${hList.filter((h) => h.status === "active").length}/${hList.length}` : ""}
+      ${(eg.tracklets || eg.candidates || eg.entities)
+        ? ` · tracklets=${asArray(eg.tracklets).length} · candidates=${asArray(eg.candidates).length} · entities=${asArray(eg.entities).length}`
+        : ""}
+    </div>`
+    : "";
   const body = `<dl class="sw-grid">
     ${kv(t("goal", lang), esc(text(goal, lang)))}
     ${kv(t("revision", lang), esc(session.working_set_revision ?? working.revision ?? "—"))}
     ${kv(t("asOf", lang), esc(session.as_of || working.as_of || "—"))}
     ${kv(t("traceRef", lang), `<code>${esc(traceRef.trace_id || "—")} · seq=${esc(traceRef.last_seq ?? "—")}</code>`)}
   </dl>
+  ${dossierHtml}
   <div class="sw-counts" data-planned-count="${planned}" data-executed-count="${executed}">
     <span>${esc(t("plannedCount", lang))}: <b>${planned}</b></span>
     <span>${esc(t("executedCount", lang))}: <b>${executed}</b></span>
@@ -502,7 +516,7 @@ function budgetOf(data) {
 
 export function Budget(data = {}, lang = "zh") {
   const budget = budgetOf(data);
-  const dimensions = budget.dimensions || budget.dims || budget.totals || {};
+  const dimensions = budget.dimensions || budget.limits || budget.dims || budget.totals || {};
   const entries = asArray(budget.entries || budget.cost_entries);
   const rows = Object.entries(dimensions);
   const dimsHtml = rows.length

@@ -5,12 +5,13 @@
    - 文本一律 esc()；不执行组件里的任何字符串
    ========================================================================== */
 import { esc } from "./ui.js";
-import { cardHtml } from "./cards.js?v=20261028a";
+import { cardHtml } from "./cards.js?v=20261118d";
 
 export const UI_SPEC_VERSION = "1.0";
 export const COMPONENTS = new Set([
   "answer_card", "evidence_card", "search_results", "table",
   "timeline", "confirmation", "dossier", "progress",
+  "list", "bullet_list", "metrics", "key_values",
 ]);
 
 function safeProps(props) {
@@ -58,6 +59,10 @@ function cardFor(component) {
     case "confirmation": return { type: "confirmation", ...base };
     case "dossier": return { type: "answer", level: "A4", ...base };
     case "progress": return { type: "pipeline", ...base };
+    case "list":
+    case "bullet_list": return { type: "list", ...base };
+    case "metrics":
+    case "key_values": return { type: "metrics", ...base };
     default: return null;
   }
 }

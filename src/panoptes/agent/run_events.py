@@ -907,12 +907,11 @@ def trace_ref(
     }
 
 
-def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
-    """Pure read-only projection; late facts stay quarantined from accepted state."""
-    ordered = sorted(events, key=lambda item: int(item["seq"]))
-    projection: dict[str, Any] = {
+def new_trace_projection() -> dict[str, Any]:
+    """Return a blank 041 trace projection container."""
+    return {
         "schema_version": "panoptes.trace_projection@1",
-        "trace_id": ordered[0]["trace_id"] if ordered else None,
+        "trace_id": None,
         "invocations": {},
         "observations": [],
         "coverage_delta": [],
@@ -924,7 +923,21 @@ def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
         "run_status": {},
         "turn_status": {},
     }
-    planned_invocations: dict[str, str] = {}
+
+
+def apply_projection_events(
+    projection: dict[str, Any],
+    events: list[dict[str, Any]],
+    *,
+    planned_invocations: dict[str, str] | None = None,
+    superseded_coverage: set[str] | None = None,
+) -> dict[str, Any]:
+    """Incrementally fold ordered 041 trace events into ``projection``."""
+    ordered = sorted(events, key=lambda item: int(item["seq"]))
+    if projection.get("trace_id") is None and ordered:
+        projection["trace_id"] = ordered[0]["trace_id"]
+    planned_map = planned_invocations if planned_invocations is not None else {}
+    superseded_cov = superseded_coverage if superseded_coverage is not None else set()
 
     def invocation(invocation_id: str, event: dict[str, Any]) -> dict[str, Any]:
         invocations = projection["invocations"]
@@ -959,6 +972,7 @@ def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
                     children.append(invocation_id)
         return invocations[invocation_id]
 
+    newly_superseded: set[str] = set()
     for event in ordered:
         event_type = event["event_type"]
         payload = event["payload"]
@@ -968,7 +982,7 @@ def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
             current["planned_event_id"] = event["event_id"]
             current["planned"] = copy.deepcopy(event)
             current["plan_status"] = payload["plan_status"]
-            planned_invocations[event["event_id"]] = invocation_id
+            planned_map[event["event_id"]] = invocation_id
         elif event_type == "rejected" and current is not None:
             if payload["rejection_kind"] == "pre_execution":
                 current["plan_status"] = "rejected"
@@ -993,6 +1007,12 @@ def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
             current["observed_event_ids"].append(event["event_id"])
             observations = copy.deepcopy(payload["observations"])
             coverage = copy.deepcopy(payload["coverage_delta"])
+            for cov_item in coverage:
+                for old_id in cov_item.get("supersedes", []) or ():
+                    newly_superseded.add(old_id)
+                    superseded_cov.add(old_id)
+            if superseded_cov:
+                coverage = [c for c in coverage if c.get("coverage_id") not in superseded_cov]
             current["observations"].extend(observations)
             current["coverage_delta"].extend(coverage)
             projection["observations"].extend(observations)
@@ -1017,30 +1037,29 @@ def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
         elif event_type == "revised":
             projection["revisions"].append(copy.deepcopy(event))
             for superseded_id in payload["supersedes_event_ids"]:
-                superseded_invocation = planned_invocations.get(superseded_id)
+                superseded_invocation = planned_map.get(superseded_id)
                 if superseded_invocation:
                     planned_view = projection["invocations"][superseded_invocation]
                     if planned_view["execution_status"] in {"not_executed", "executing", "late_rejected"}:
                         planned_view["plan_status"] = "superseded"
 
-    superseded_coverage = {
-        old_id
-        for event in ordered
-        if event["event_type"] == "observed"
-        for coverage in event["payload"].get("coverage_delta", [])
-        for old_id in coverage.get("supersedes", [])
-    }
-    if superseded_coverage:
+    if newly_superseded:
         projection["coverage_delta"] = [
             item for item in projection["coverage_delta"]
-            if item["coverage_id"] not in superseded_coverage
+            if item["coverage_id"] not in superseded_cov
         ]
         for invocation_view in projection["invocations"].values():
-            invocation_view["coverage_delta"] = [
-                item for item in invocation_view["coverage_delta"]
-                if item["coverage_id"] not in superseded_coverage
-            ]
+            if invocation_view["coverage_delta"]:
+                invocation_view["coverage_delta"] = [
+                    item for item in invocation_view["coverage_delta"]
+                    if item["coverage_id"] not in superseded_cov
+                ]
     return projection
+
+
+def project_trace(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pure read-only projection; late facts stay quarantined from accepted state."""
+    return apply_projection_events(new_trace_projection(), events)
 
 
 def tool_invocation_projection(

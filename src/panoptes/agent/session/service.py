@@ -139,6 +139,7 @@ class SessionTurnResult:
     #: to project the user-visible answer; without it the Session path could
     #: execute but never answer.
     harness: Any = None
+    multi_reply: Any = None
 
 
 @dataclass
@@ -1020,6 +1021,51 @@ class InvestigationSession:
         if contract.revision <= current.task_contract_ref.revision:
             raise SessionError("revision_conflict", status=409)
 
+    @staticmethod
+    def _sanitize_graph_delivery_ids(
+        graph: QuestionGraph,
+        delivery: DeliveryState,
+    ) -> QuestionGraph:
+        valid_ids = {item.delivery_id for item in delivery.items}
+        updated_questions = []
+        changed = False
+        for q in graph.questions:
+            filtered = tuple(did for did in q.delivery_ids if did in valid_ids)
+            if filtered != q.delivery_ids:
+                q = q.model_copy(update={"delivery_ids": filtered})
+                changed = True
+            updated_questions.append(q)
+        if not changed:
+            return graph
+        return graph.model_copy(update={"questions": tuple(updated_questions)})
+
+    @staticmethod
+    def _apply_turn_budget_expansion(
+        ledger: BudgetLedger,
+        contract: TaskContract,
+        approval: Mapping[str, Any] | None,
+        *,
+        config_hash: str,
+    ) -> None:
+        if approval is None:
+            return
+        contract_limits = contract.budget_limits.model_dump(mode="python")
+        delta: dict[str, float] = {}
+        for dim, new_lim in contract_limits.items():
+            old_lim = ledger._limits.get(dim)
+            if new_lim is not None and old_lim is not None and float(new_lim) > float(old_lim):
+                delta[dim] = float(new_lim) - float(old_lim)
+        if delta:
+            ledger.expand(
+                delta=delta,
+                reason={
+                    "zh": "用户发起新一轮对话追问扩展预算",
+                    "en": "User-initiated follow-up turn budget expansion",
+                },
+                approval=approval,
+                config_hash=config_hash,
+            )
+
     def _turn_start_snapshot(
         self,
         current: WorkingSet,
@@ -1027,6 +1073,8 @@ class InvestigationSession:
         graph: QuestionGraph | None,
         delivery: DeliveryState | None,
         event: Mapping[str, Any],
+        *,
+        budget_expansion_approval: Mapping[str, Any] | None = None,
     ) -> WorkingSet:
         changes: dict[str, Any] = {
             "task_contract_ref": TaskContractRef(
@@ -1034,19 +1082,32 @@ class InvestigationSession:
                 revision=contract.revision,
             ),
         }
-        if graph is not None:
-            changes["question_graph"] = graph
+        effective_delivery: DeliveryState
         if delivery is not None:
+            effective_delivery = delivery
             changes["delivery_state"] = delivery
         elif current.delivery_state.contract_revision != contract.revision:
-            changes["delivery_state"] = current.delivery_state.model_copy(update={
+            effective_delivery = current.delivery_state.model_copy(update={
                 "revision": current.delivery_state.revision + 1,
                 "contract_revision": contract.revision,
                 "as_of": _dt(str(event["occurred_at"])),
             })
+            changes["delivery_state"] = effective_delivery
+        else:
+            effective_delivery = current.delivery_state
+        effective_graph = graph if graph is not None else current.question_graph
+        sanitized_graph = self._sanitize_graph_delivery_ids(effective_graph, effective_delivery)
+        if graph is not None or sanitized_graph is not current.question_graph:
+            changes["question_graph"] = sanitized_graph
         # A new turn gets a fresh active projection while preserving every prior
-        # cost entry.  A closed old turn can therefore never block this turn.
+        # cost entry.  Cumulative caps only grow via explicit approved expansion.
         ledger = self._restore_ledger(current.budget_ledger)
+        self._apply_turn_budget_expansion(
+            ledger,
+            contract,
+            budget_expansion_approval,
+            config_hash=self.config_hash,
+        )
         ledger.status = "exhausted" if ledger.stopped_by_budget else "active"
         if ledger.stopped_by_budget:
             ledger.balance_state = "exhausted"
@@ -1085,6 +1146,7 @@ class InvestigationSession:
         idempotency_key: str,
         question_graph: QuestionGraph | Mapping[str, Any] | None = None,
         delivery_state: DeliveryState | Mapping[str, Any] | None = None,
+        budget_expansion_approval: Mapping[str, Any] | None = None,
     ) -> SessionResult:
         """Run/replay one turn on the same Session ID with CAS+lease fencing."""
 
@@ -1164,6 +1226,15 @@ class InvestigationSession:
             raise SessionError("execution_lease_unavailable", status=409)
         try:
             previous_command = self._commands(trace_id)[-1][0]
+            command_data: dict[str, Any] = {
+                "request_hash": request_hash,
+                "task_contract": _json(contract),
+                "question_graph": _json(graph),
+                "delivery_state": _json(delivery),
+                "expected_working_set_revision": expected_working_set_revision,
+            }
+            if budget_expansion_approval is not None:
+                command_data["budget_expansion_approval"] = _json(budget_expansion_approval)
             started_event = self._append_service_command(
                 trace_id=trace_id,
                 run_id=run_id,
@@ -1171,17 +1242,14 @@ class InvestigationSession:
                 working_set_revision=current.revision + 1,
                 key=key,
                 kind="turn_started",
-                data={
-                    "request_hash": request_hash,
-                    "task_contract": _json(contract),
-                    "question_graph": _json(graph),
-                    "delivery_state": _json(delivery),
-                    "expected_working_set_revision": expected_working_set_revision,
-                },
+                data=command_data,
                 cause=previous_command,
                 contract=contract,
             )
-            current = self._turn_start_snapshot(current, contract, graph, delivery, started_event)
+            current = self._turn_start_snapshot(
+                current, contract, graph, delivery, started_event,
+                budget_expansion_approval=budget_expansion_approval,
+            )
             current = self._append_snapshot(
                 self.store.current_working_set(investigation_id),
                 current,
@@ -1881,6 +1949,12 @@ class InvestigationSession:
                 revision=contract.revision,
             )
             ledger = self._restore_ledger(current.budget_ledger)
+            self._apply_turn_budget_expansion(
+                ledger,
+                contract,
+                data.get("budget_expansion_approval"),
+                config_hash=self.config_hash,
+            )
             ledger.status = "exhausted" if ledger.stopped_by_budget else "active"
             if ledger.stopped_by_budget:
                 ledger.balance_state = "exhausted"
@@ -1906,6 +1980,22 @@ class InvestigationSession:
             changes.update(copy.deepcopy(data.get("updates") or {}))
         if data.get("budget_ledger") is not None:
             changes["budget_ledger"] = copy.deepcopy(data["budget_ledger"])
+        if "question_graph" in changes or "delivery_state" in changes:
+            raw_delivery = changes.get("delivery_state", current.delivery_state)
+            eff_delivery = (
+                raw_delivery
+                if isinstance(raw_delivery, DeliveryState)
+                else DeliveryState.model_validate(raw_delivery)
+            )
+            raw_graph = changes.get("question_graph", current.question_graph)
+            eff_graph = (
+                raw_graph
+                if isinstance(raw_graph, QuestionGraph)
+                else QuestionGraph.model_validate(raw_graph)
+            )
+            sanitized_graph = self._sanitize_graph_delivery_ids(eff_graph, eff_delivery)
+            if "question_graph" in changes or sanitized_graph is not current.question_graph:
+                changes["question_graph"] = sanitized_graph
         if not changes:
             return self._append_snapshot(current, self._next_snapshot(current, event))
         return self._append_snapshot(current, self._next_snapshot(current, event, **changes))

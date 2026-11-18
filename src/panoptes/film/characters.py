@@ -50,6 +50,13 @@ class PersonCrop:
     descriptor: dict = field(default_factory=dict)
     vector: list[float] = field(default_factory=list)
     cluster_id: str = ""
+    #: 检测器给出的 person 框（**原图坐标**，未外扩）。`bbox` 是外扩后的裁片框，
+    #: 两者必须分开存：前端要画人物框，不是画裁片框。
+    det_bbox: tuple[float, float, float, float] | None = None
+    #: 该裁片来自哪张关键帧（绝对路径），落库时转成相对 `var/` 的路径。
+    frame_path: Path | None = None
+    frame_w: int | None = None
+    frame_h: int | None = None
 
 
 @dataclass
@@ -218,12 +225,50 @@ def describe_label(index: int, cluster: Cluster) -> tuple[str, str, str]:
     return label_zh, label_en, ""
 
 
+def _appearance_evidence(crop: PersonCrop, var_dir: Path | str | None) -> list[dict]:
+    """一个 appearance 的标注框：**原图像素坐标** + 帧尺寸。
+
+    为什么放 `evidence_frames`（V24 已有列）而不是新增迁移：
+    这一列本来就是"这个出场对应哪张证据帧"，bbox 属于同一份证据；`candidate_ids`
+    是给跨簇候选用的，语义不同。复用 `evidence_frames` 不改 schema，且旧数据
+    （空数组）天然兼容。
+
+    只存检测器给出的 `person` 框（`det_bbox`，未外扩）；没有帧/尺寸/框时存空数组，
+    不写半成品坐标。
+    """
+    box = crop.det_bbox
+    if box is None or not crop.frame_path or crop.frame_w is None or crop.frame_h is None:
+        return []
+    frame = str(crop.frame_path)
+    if var_dir is not None:
+        try:
+            frame = Path(frame).resolve().relative_to(Path(var_dir).resolve()).as_posix()
+        except ValueError:
+            frame = str(crop.frame_path)  # 不在 var/ 下就如实存绝对路径
+    x, y, width, height = (float(v) for v in box)
+    if width <= 0 or height <= 0:
+        return []
+    return [{
+        "frame": frame,
+        "x": round(x, 2), "y": round(y, 2),
+        "w": round(width, 2), "h": round(height, 2),
+        "label": "person",
+        "confidence": round(float(crop.confidence), 4),
+        "frame_w": int(crop.frame_w), "frame_h": int(crop.frame_h),
+    }]
+
+
 def character_rows(
     clusters: list[Cluster],
     *,
     video_id: str,
+    var_dir: Path | str | None = None,
 ) -> tuple[list[dict], list[dict]]:
-    """簇 → (`film_characters` 行, `film_appearances` 行)。"""
+    """簇 → (`film_characters` 行, `film_appearances` 行)。
+
+    `var_dir`：传入时把 appearance 的证据帧路径转成**相对 `var/`**（换机可用）；
+    不传则保留原路径。bbox 只在有 `det_bbox` 时落库（见 `_appearance_evidence`）。
+    """
     characters: list[dict] = []
     appearances: list[dict] = []
     ordered = sorted(clusters, key=lambda c: min(m.t_s for m in c.members))
@@ -260,7 +305,7 @@ def character_rows(
                 "visibility": "visible",
                 "confidence": round(float(crop.confidence), 4),
                 "candidate_ids": [],
-                "evidence_frames": [],
+                "evidence_frames": _appearance_evidence(crop, var_dir),
             })
     return characters, appearances
 
@@ -323,6 +368,10 @@ def collect_crops(
                 crop_path=path,
                 confidence=float(det.confidence),
                 descriptor=describe_crop(crop),
+                det_bbox=(x, y, bw, bh),        # 原图坐标的人物框（未外扩）
+                frame_path=frame_path,
+                frame_w=w,
+                frame_h=h,
             ))
     return crops
 

@@ -34,6 +34,7 @@ from ..evidence.models import EvidenceRuleError
 from ..packs import loader as pack_loader
 from ..platform import idempotency, repo
 from ..platform import superpod as superpod_index
+from ..platform.chat_progress import ChatProgressRecorder, build_persisted_thinking_steps
 from ..platform.db import now_iso
 from ..platform.events import sse_format
 from ..platform.security import gen_id
@@ -60,6 +61,37 @@ _FLOW_RUN_SPEC = {
                         "coverage statements and evidence-backed claims"},
     },
 }
+
+
+def _session_dossier_summary(result: dict) -> dict | None:
+    """Project bounded 043/046 session dossier metadata for chat UI & reloaded history."""
+    inv_id = str(result.get("investigation_id") or "")
+    raw_session = result.get("session") or {}
+    session = raw_session.get("session") if isinstance(raw_session.get("session"), dict) else raw_session
+    ws = session.get("working_set") or {}
+    if not inv_id and not ws:
+        return None
+    qg = (ws.get("question_graph") or {}).get("questions") or []
+    hs = (ws.get("hypothesis_set") or {}).get("hypotheses") or []
+    eg = ws.get("entity_graph") or {}
+    trace_ref = session.get("trace_ref") or ws.get("trace_cursor") or {}
+    return {
+        "investigation_id": inv_id,
+        "session_run_id": str(result.get("session_run_id") or ""),
+        "status": str(session.get("status") or ""),
+        "working_set_revision": int(session.get("working_set_revision") or ws.get("revision") or 0),
+        "open_questions": sum(
+            1 for q in qg if str(q.get("status") or "") in ("investigating", "reopened")
+        ),
+        "total_questions": len(qg),
+        "active_hypotheses": sum(
+            1 for h in hs if str(h.get("status") or "") == "active"
+        ),
+        "tracklets": len(eg.get("tracklets") or []),
+        "candidate_entities": len(eg.get("candidates") or []),
+        "unique_entities": len(eg.get("entities") or []),
+        "trace_id": str(trace_ref.get("trace_id") or ""),
+    }
 
 
 def _record_flow_run(db, settings, *, tenant_id: str, user_id: str, conversation_id: str,
@@ -504,6 +536,300 @@ def _finish_chat_investigation(db, settings, box, *, p, job: dict,
         return
 
 
+def _publish_chat_run_events(run_events_bus, run_id: str, result: dict) -> None:
+    plan = result.get("plan") or {}
+    for step in plan.get("steps") or []:
+        run_events_bus.publish(run_id, "step.planned", {
+            "step_id": step.get("id"), "use": step.get("use"),
+            "status": step.get("status", "pending"),
+        })
+    answer = result.get("answer") or {}
+    for citation in answer.get("citations") or []:
+        run_events_bus.publish(run_id, "observation.referenced", {
+            "observation_id": citation.get("observation_id"),
+            "citation_id": citation.get("citation_id"),
+        })
+    for observation_id in (result.get("run") or {}).get("evidence_ids") or []:
+        run_events_bus.publish(run_id, "observation.created",
+                               {"observation_id": observation_id})
+    for claim_id in (result.get("run") or {}).get("claim_ids") or []:
+        run_events_bus.publish(run_id, "claim.created", {"claim_id": claim_id})
+    run_events_bus.publish(
+        run_id, "run.finished",
+        {"status": result.get("status"), "level": (result.get("ladder") or {}).get("level")})
+
+
+def _build_chat_payload(
+    result: dict,
+    *,
+    requested_mode: str,
+    execution_status: str | None = None,
+    live_steps: list[dict[str, Any]] | None = None,
+    started_at: str = "",
+) -> tuple[dict[str, Any], str, dict[str, Any], str]:
+    answer = result.get("answer") or {}
+    level = str((result.get("ladder") or {}).get("level") or "")
+    routing = result.get("routing") or {}
+    executed_mode = (
+        "deep" if routing.get("executed") == "deep" or answer.get("reasoning")
+        else "pipeline" if routing.get("executed") == "pipeline" or level in ("A3", "A4")
+        else "analysis"
+    )
+    dossier_summary = _session_dossier_summary(result)
+    investigation_id = str(result.get("investigation_id") or "")
+    session_run_id = str(result.get("session_run_id") or "")
+    thinking_steps = build_persisted_thinking_steps(result, live_steps=live_steps)
+    payload: dict[str, Any] = {
+        "agent": memory.state_payload(
+            result.get("intent") or {}, result.get("reasoning_memory")),
+        "answer": answer,
+        "ladder": result.get("ladder"),
+        "plan": result.get("plan"),
+        "confirmation": result.get("confirmation"),
+        "run_id": (result.get("run") or {}).get("run_id", ""),
+        "investigation_id": investigation_id,
+        "session_run_id": session_run_id,
+        "dossier_summary": dossier_summary,
+        "cards": _cards(result),
+        "i18n": (answer or {}).get("text") or {},
+        "requested_mode": requested_mode or "auto",
+        "executed_mode": executed_mode,
+        "routing": routing,
+        "dispatch_shadow": result.get("dispatch_shadow"),
+        "thinking_steps": thinking_steps,
+    }
+    if live_steps is not None:
+        payload["progress_steps"] = thinking_steps
+        last_ms = next(
+            (s.get("latency_ms") for s in reversed(live_steps) if s.get("id") == "phase_answer" and s.get("latency_ms")),
+            None,
+        )
+        if last_ms is not None:
+            payload["elapsed_ms"] = last_ms
+    if started_at:
+        payload["started_at"] = started_at
+    if execution_status is not None:
+        st = str(result.get("status") or "")
+        payload["execution_status"] = (
+            "awaiting_confirmation" if st == "awaiting_confirmation"
+            else "degraded" if st == "degraded"
+            else execution_status
+        )
+    a4_label: dict[str, Any] = {}
+    if level == "A4":
+        if answer.get("execution_consistency"):
+            a4_label = {
+                "execution_consistency": answer.get("execution_consistency"),
+                "execution_consistency_note": answer.get("execution_consistency_note") or {},
+            }
+        else:
+            from ..agent import investigation
+
+            a4_label = investigation.consistency_label()
+        payload.update(a4_label)
+    if result.get("chat"):
+        payload["chat"] = result["chat"]
+    return payload, executed_mode, a4_label, dossier_summary
+
+
+def _run_chat_turn_sync(
+    db, settings, box, app, *,
+    p, conversation_id: str, text: str, lang: str, video_ids: list[str],
+    image_base64: str, context: dict[str, Any], profile_id: str,
+    requested_ladder: str, user_msg_id: str, run_id: str = "",
+    progress_cb: Callable[[dict[str, Any]], None] | None = None,
+) -> dict:
+    from ..agent import agent_runtime as agent_runtime_mod
+    from ..agent.assistant import conversation_history
+    from ..agent.memory import compact_history
+    from ..agent.session.stop import StopPolicy
+
+    ctx_copy = dict(context)
+    runtime = getattr(app.state, "agent_runtime", None)
+    runtime_on = runtime is not None and getattr(runtime, "mode", "off") != "off"
+    investigation_mode = str(getattr(settings, "investigation_mode", "legacy") or "legacy")
+    ctx_copy["investigation_mode"] = investigation_mode
+    ctx_copy["investigation_only"] = investigation_mode == "investigation_only"
+    kernel_enabled = investigation_mode == "investigation_only" or (
+        investigation_mode == "shadow" and runtime_on)
+    loop_enabled = bool(runtime_on and getattr(settings, "agent_loop_enabled", True))
+    try:
+        prior = compact_history(conversation_history(db, conversation_id, before_id=user_msg_id))
+    except Exception:  # noqa: BLE001 - 历史读取失败不阻塞取证
+        prior = []
+
+    session_turn_runner = None
+    session_tools: tuple[Any, ...] = ()
+    session_runtime_error = ""
+    if runtime_on and video_ids:
+        try:
+            session_turn_runner, session_tools = (
+                agent_runtime_mod.build_session_turn_runner(
+                    runtime, db, settings, box,
+                    tenant_id=p.tenant_id, user_id=p.user_id,
+                    profile_id=profile_id, lang=lang, text=text, history=prior,
+                    context=dict(ctx_copy), conversation_id=conversation_id,
+                    stop_policy=StopPolicy(),
+                    progress_cb=progress_cb,
+                ))
+        except agent_runtime_mod.SessionRuntimeUnavailable as exc:
+            session_runtime_error = f"{exc.reason}: {exc.detail}"[:240]
+        except Exception as exc:  # noqa: BLE001 - 装配失败必须显式，不得静默
+            from ..llm.credentials import redact
+
+            session_runtime_error = redact(str(exc))[:240]
+    if session_runtime_error:
+        ctx_copy["session_runtime_error"] = session_runtime_error
+
+    observe_agent = None
+    if loop_enabled or kernel_enabled:
+        react_context = dict(ctx_copy)
+        react_context["goal"] = text
+
+        def observe_agent(*, text: str, video_id: str, lang: str,
+                          tier: str = "standard",
+                          video_ids: list[str] | None = None,
+                          prior_coverage: dict | None = None,
+                          duration_s: float = 0.0):
+            ids = [str(v) for v in (video_ids or []) if str(v)] or [video_id]
+            if len(ids) > 1:
+                from ..agent.assistant import Reply as _Reply
+
+                multi_videos = [
+                    row for vid in ids
+                    if (row := repo.get_video(db, p.tenant_id, vid, p.user_id))
+                ]
+                if not multi_videos:
+                    return _Reply(ok=False, reason="not_found",
+                                  engine="panoptes.VideoAgentLoop.for_each",
+                                  error="no owned videos")
+                multi = core._run_multi_video_loop(
+                    db, settings, tenant_id=p.tenant_id, user_id=p.user_id,
+                    conversation_id=conversation_id, text=text, lang=lang,
+                    videos=multi_videos,
+                    observe_agent=observe_agent, tier=tier or "standard",
+                )
+                answer = multi.get("answer") or {}
+                cost = multi.get("cost") or {}
+                return _Reply(
+                    ok=True,
+                    text=str((answer.get("text") or {}).get(lang)
+                             or (answer.get("text") or {}).get("zh") or ""),
+                    engine="panoptes.VideoAgentLoop.for_each",
+                    tool_trace=list(answer.get("tool_trace") or []),
+                    coverage=dict(answer.get("coverage_union") or {}),
+                    unseen=list(answer.get("unseen") or []),
+                    evidence_budget={"multi": True},
+                    input_tokens=int(cost.get("input_tokens") or 0),
+                    output_tokens=int(cost.get("output_tokens") or 0),
+                    multi_answer=multi,
+                )
+
+            ctx = {**react_context, "video_ids": [video_id], "video_id": video_id}
+            ctx["budget_tier"] = tier or "standard"
+            if prior_coverage:
+                ctx["prior_coverage"] = dict(prior_coverage)
+            if duration_s:
+                ctx["video_duration_s"] = float(duration_s)
+            if not ctx.get("task_id"):
+                try:
+                    for task in repo.list_tasks(db, p.tenant_id, limit=8, user_id=p.user_id):
+                        if str(task.get("video_id") or "") == video_id and str(task.get("status") or "") == "succeeded":
+                            ctx["task_id"] = task["id"]
+                            break
+                except Exception:  # noqa: BLE001
+                    pass
+            fallback = agent_runtime_mod.answer_with_fallback(
+                runtime, db, settings, box,
+                user_id=p.user_id, tenant_id=p.tenant_id,
+                profile_id=profile_id, lang=lang, context=ctx,
+                conversation_id=conversation_id, text=text,
+                history=prior, task_facts="")
+            return _attach_dispatch_shadow(
+                fallback, text=text, video_ids=video_ids, context=ctx_copy)
+
+    result = core.handle_turn(
+        db, settings, box,
+        tenant_id=p.tenant_id, user_id=p.user_id,
+        conversation_id=conversation_id, text=text, lang=lang,
+        video_ids=video_ids, image_base64=image_base64,
+        context=ctx_copy, profile_id=profile_id,
+        requested_ladder=requested_ladder, run_id=run_id,
+        observe_agent=observe_agent,
+        session_turn_runner=session_turn_runner,
+        session_tools=session_tools,
+    )
+    return _attach_dispatch_shadow(result, text=text, video_ids=video_ids, context=ctx_copy)
+
+
+def _finish_async_video_turn(
+    db, settings, box, app, *,
+    p, conversation_id: str, assistant_message_id: str, user_msg_id: str,
+    text: str, lang: str, video_ids: list[str], image_base64: str,
+    context: dict[str, Any], profile_id: str, requested_ladder: str,
+    requested_mode: str, run_id: str, recorder: ChatProgressRecorder,
+) -> None:
+    try:
+        result = _run_chat_turn_sync(
+            db, settings, box, app, p=p,
+            conversation_id=conversation_id, text=text, lang=lang,
+            video_ids=video_ids, image_base64=image_base64,
+            context=context, profile_id=profile_id,
+            requested_ladder=requested_ladder, user_msg_id=user_msg_id,
+            run_id=run_id, progress_cb=recorder.on_event,
+        )
+        live_steps = recorder.finalize()
+        payload, _exec_mode, _a4, _ds = _build_chat_payload(
+            result,
+            requested_mode=requested_mode,
+            execution_status="completed",
+            live_steps=live_steps,
+            started_at=recorder.started_at,
+        )
+        answer = result.get("answer") or {}
+        final_run_id = str(payload.get("run_id") or run_id)
+        repo.update_message(
+            db, conversation_id=conversation_id, message_id=assistant_message_id,
+            tenant_id=p.tenant_id, user_id=p.user_id,
+            text=_answer_text(answer, lang), payload=payload,
+        )
+        if not (repo.get_conversation(db, p.tenant_id, p.user_id, conversation_id) or {}).get("title"):
+            repo.touch_conversation(db, conversation_id, title=text[:40] or "Agent")
+        else:
+            repo.touch_conversation(db, conversation_id)
+        _publish_chat_run_events(app.state.run_events, final_run_id, result)
+    except Exception as exc:  # noqa: BLE001 - 后台异常必须回写，绝不卡在 running
+        import traceback as _tb
+        from ..llm.credentials import redact
+
+        summary = redact(f"{type(exc).__name__}: {exc}")[:240]
+        print(f"[agent_chat_async] run {run_id} failed: {summary}\n" + _tb.format_exc(limit=6),
+              file=__import__("sys").stderr)
+        live_steps = recorder.finalize()
+        msg = (
+            f"Analysis did not finish ({type(exc).__name__}); please verify your model configuration and retry."
+            if str(lang).lower().startswith("en")
+            else f"视频分析未完成（{type(exc).__name__}）；请检查模型配置或稍后重试。"
+        )
+        try:
+            repo.update_message(
+                db, conversation_id=conversation_id, message_id=assistant_message_id,
+                tenant_id=p.tenant_id, user_id=p.user_id, text=msg,
+                payload={
+                    "execution_status": "failed",
+                    "requested_mode": requested_mode,
+                    "run_id": run_id,
+                    "started_at": recorder.started_at,
+                    "thinking_steps": live_steps,
+                    "progress_steps": live_steps,
+                    "error": {"code": "async_chat_failed", "message": summary},
+                },
+            )
+            app.state.run_events.publish(run_id, "run.finished", {"status": "failed"})
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _attach_dispatch_shadow(result: dict, *, text: str, video_ids: list[str],
                              context: dict | None) -> dict:
     """T086/T123 运行时分发记录：优先读 core 的同源 RunPlan，旧结果才回退重算。
@@ -650,8 +976,11 @@ def mount_agent_api(
         for video_id in video_ids:
             if not repo.get_video(db, p.tenant_id, video_id, p.user_id):
                 raise api_error("not_found", 404, lang, detail="video_id")
-        async_requested = ("respond-async" in str(request.headers.get("Prefer") or "")
-                           and str(body.get("mode") or "") == "deep")
+        prefer_async = (
+            "respond-async" in str(request.headers.get("Prefer") or "")
+            or bool(body.get("respond_async"))
+        )
+        async_requested = prefer_async and str(body.get("mode") or "") == "deep"
         idem_key = str(request.headers.get("Idempotency-Key") or "")
         request_hash = hashlib.sha256(json.dumps({
             "text": text, "video_ids": video_ids, "mode": body.get("mode"),
@@ -980,8 +1309,88 @@ def mount_agent_api(
             }, p, status=202, headers={"Preference-Applied": "respond-async"})
             response.background = BackgroundTask(
                 execution.execute, db, settings, box, tenant_id=p.tenant_id,
-                user_id=p.user_id, run_id=run_id)
+                user_id=p.user_id, run_id=run_id,
+                runtime=getattr(app.state, "agent_runtime", None))
             audit(request, "agent_chat_async", p=p, target=run_id, detail="deep")
+            return response
+        if (
+            prefer_async
+            and bool(video_ids)
+            and (mode in ("", "auto", "analysis"))
+        ):
+            run_id = gen_id("run_")
+            recorder = ChatProgressRecorder(
+                db,
+                tenant_id=p.tenant_id,
+                user_id=p.user_id,
+                conversation_id=conversation_id,
+                assistant_message_id="",
+                run_id=run_id,
+                requested_mode=mode or "auto",
+                lang=lang,
+                run_events_bus=app.state.run_events,
+                video_count=len(video_ids),
+            )
+            assistant = repo.add_message(
+                db,
+                conversation_id=conversation_id,
+                tenant_id=p.tenant_id,
+                user_id=p.user_id,
+                role="assistant",
+                kind="agent",
+                text=(
+                    "Analyzing video and collecting evidence…"
+                    if str(lang).lower().startswith("en")
+                    else "正在分析视频画面并采集证据…"
+                ),
+                payload=recorder.initial_payload(),
+            )
+            recorder.bind_message(assistant["id"])
+            if not (repo.get_conversation(db, p.tenant_id, p.user_id, conversation_id) or {}).get("title"):
+                repo.touch_conversation(db, conversation_id, title=text[:40] or "Agent")
+            else:
+                repo.touch_conversation(db, conversation_id)
+            response = lang_response(request, {
+                "run_id": run_id,
+                "execution_status": "running",
+                "answer": {
+                    "message_id": assistant["id"],
+                    "status": "pending",
+                    "text": {"zh": "正在分析视频画面并采集证据…", "en": "Analyzing video and collecting evidence…"},
+                },
+                "conversation": {
+                    "id": conversation_id,
+                    "title": (repo.get_conversation(db, p.tenant_id, p.user_id, conversation_id) or {}).get("title", "")
+                             or (text[:40] or "Agent"),
+                },
+                "messages": [
+                    {"id": user_msg["id"], "role": "user", "kind": user_msg["kind"],
+                     "created_at": user_msg["created_at"], "text": text,
+                     "payload": user_msg["payload"]},
+                    assistant,
+                ],
+                "requested_mode": mode or "auto",
+                "executed_mode": "investigation_session",
+            }, p, status=202, headers={"Preference-Applied": "respond-async"})
+            response.background = BackgroundTask(
+                _finish_async_video_turn,
+                db, settings, box, app,
+                p=p,
+                conversation_id=conversation_id,
+                assistant_message_id=assistant["id"],
+                user_msg_id=str(user_msg.get("id") or ""),
+                text=text,
+                lang=lang,
+                video_ids=video_ids,
+                image_base64=str(body.get("image_base64") or ""),
+                context=dict(context),
+                profile_id=str(body.get("model_profile_id") or ""),
+                requested_ladder=str(body.get("ladder") or ""),
+                requested_mode=mode or "auto",
+                run_id=run_id,
+                recorder=recorder,
+            )
+            audit(request, "agent_chat_async", p=p, target=run_id, detail=mode or "auto")
             return response
         # 025：A2 的"需要看画面"问题交给同一个 ReAct 取证环；失败由 core 回退确定性 A2。
         # 只有 agent 运行时开启时才提供回调，避免把"单次回答"误当成取证结果。
@@ -1014,269 +1423,27 @@ def mount_agent_api(
                   detail="investigation")
             return response
 
-        observe_agent = None
-        runtime = getattr(app.state, "agent_runtime", None)
-        runtime_on = runtime is not None and getattr(runtime, "mode", "off") != "off"
-        # P0-5（T093）聊天层三态：
-        # - legacy：内核不接管（现状）；
-        # - shadow：先试内核，失败回退旧路径并写明原因（不是双跑，无双倍成本）；
-        # - investigation_only：内核接管，失败显式降级，禁止静默回退。
-        investigation_mode = str(getattr(settings, "investigation_mode", "legacy") or "legacy")
-        context["investigation_mode"] = investigation_mode
-        context["investigation_only"] = investigation_mode == "investigation_only"
-        kernel_enabled = investigation_mode == "investigation_only" or (
-            investigation_mode == "shadow" and runtime_on)
-        # T-20261110-02：聊天主路径只要有视频就提供同一个 Video Agent Loop。
-        # 不再等 `investigation_mode=shadow` 才接线——默认 auto 也走 ReAct；
-        # 内核（investigation）只是这个循环里可选的先试引擎。
-        loop_enabled = bool(runtime_on and getattr(settings, "agent_loop_enabled", True))
-
-        # 032/FR-036：追问必须能承接上文（同一会话的纯文本历史）。
-        from ..agent.assistant import conversation_history
-        from ..agent.memory import compact_history
-
-        try:
-            prior = compact_history(conversation_history(
-                db, conversation_id,
-                before_id=str(user_msg.get("id") or "")))
-        except Exception:  # noqa: BLE001 - 历史读取失败不阻塞取证
-            prior = []
-
-        # T170：唯一生产组合根。默认聊天由 SessionRuntimeAdapter 执行——同一批
-        # ReAct 工具，但调用全部经 Session 调用包装器、统一预算账本与 041 轨迹。
-        # 装配失败必须显式降级，不得回退到旧 ReAct 执行面。
-        session_turn_runner = None
-        session_tools: tuple[Any, ...] = ()
-        session_runtime_error = ""
-        if runtime_on and video_ids:
-            from ..agent import agent_runtime as agent_runtime_mod
-            from ..agent.session.stop import StopPolicy
-
-            try:
-                session_turn_runner, session_tools = (
-                    agent_runtime_mod.build_session_turn_runner(
-                        runtime, db, settings, box,
-                        tenant_id=p.tenant_id, user_id=p.user_id,
-                        profile_id=str(body.get("model_profile_id") or ""),
-                        lang=lang, text=text, history=prior,
-                        context=dict(context), conversation_id=conversation_id,
-                        stop_policy=StopPolicy(),
-                    ))
-            except agent_runtime_mod.SessionRuntimeUnavailable as exc:
-                session_runtime_error = f"{exc.reason}: {exc.detail}"[:240]
-            except Exception as exc:  # noqa: BLE001 - 装配失败必须显式，不得静默
-                from ..llm.credentials import redact
-
-                session_runtime_error = redact(str(exc))[:240]
-        if session_runtime_error:
-            context["session_runtime_error"] = session_runtime_error
-
-        if loop_enabled or kernel_enabled:
-            react_context = dict(context)
-            react_context["goal"] = text
-
-            def observe_agent(*, text: str, video_id: str, lang: str,
-                              tier: str = "standard",
-                              video_ids: list[str] | None = None,
-                              prior_coverage: dict | None = None,
-                              duration_s: float = 0.0):
-                from ..agent import agent_runtime as agent_runtime_mod
-
-                # T-20261110-03：多视频走同一循环的外层 for-each（A4），
-                # 每个 child 递归回本函数（此时 video_ids 只有一条）执行单视频循环。
-                ids = [str(v) for v in (video_ids or []) if str(v)] or [video_id]
-                if len(ids) > 1:
-                    from ..agent.assistant import Reply as _Reply
-
-                    multi_videos = []
-                    for vid in ids:
-                        row = repo.get_video(db, p.tenant_id, vid, p.user_id)
-                        if row:
-                            multi_videos.append(row)
-                    if not multi_videos:
-                        return _Reply(ok=False, reason="not_found",
-                                      engine="panoptes.VideoAgentLoop.for_each",
-                                      error="no owned videos")
-                    multi = core._run_multi_video_loop(
-                        db, settings, tenant_id=p.tenant_id, user_id=p.user_id,
-                        conversation_id=conversation_id, text=text, lang=lang,
-                        videos=multi_videos,
-                        observe_agent=observe_agent, tier=tier or "standard",
-                    )
-                    answer = multi.get("answer") or {}
-                    cost = multi.get("cost") or {}
-                    return _Reply(
-                        ok=True,
-                        text=str((answer.get("text") or {}).get(lang)
-                                 or (answer.get("text") or {}).get("zh") or ""),
-                        engine="panoptes.VideoAgentLoop.for_each",
-                        tool_trace=list(answer.get("tool_trace") or []),
-                        coverage=dict(answer.get("coverage_union") or {}),
-                        unseen=list(answer.get("unseen") or []),
-                        evidence_budget={"multi": True},
-                        input_tokens=int(cost.get("input_tokens") or 0),
-                        output_tokens=int(cost.get("output_tokens") or 0),
-                        multi_answer=multi,
-                    )
-
-                ctx = {**react_context, "video_ids": [video_id], "video_id": video_id}
-                # T-20261110-02：下一轮只带覆盖图 + 目标；档位只改预算，不改引擎。
-                ctx["budget_tier"] = tier or "standard"
-                if prior_coverage:
-                    ctx["prior_coverage"] = dict(prior_coverage)
-                if duration_s:
-                    ctx["video_duration_s"] = float(duration_s)
-                # 同一视频已有完成的平台分析时，把 task_id 交给同一个循环：
-                # 模型可以同时"查事件"和"看画面"，而不是只凭窗口猜。
-                if not ctx.get("task_id"):
-                    try:
-                        for task in repo.list_tasks(
-                                db, p.tenant_id, limit=8, user_id=p.user_id):
-                            if (str(task.get("video_id") or "") == video_id
-                                    and str(task.get("status") or "") == "succeeded"):
-                                ctx["task_id"] = task["id"]
-                                break
-                    except Exception:  # noqa: BLE001 - 绑定失败不阻塞取证
-                        pass
-                # 032 / FR-036：追问必须能承接上文。这里此前固定传 None，
-                # 导致每一轮都"失忆"——3 次预算无法跨轮规划，追问等于重开。
-                # 只取当前消息之前的纯文本，任务事实仍由 task_facts 单独注入。
-                inv_trace: dict = {}
-                shadow_reply = None
-                sampled = False
-                if investigation_mode in ("shadow", "investigation_only"):
-                    threshold = float(getattr(settings, "investigation_shadow_sample", 1.0) or 0.0)
-                    sampled = (investigation_mode == "investigation_only"
-                               or _shadow_sample(conversation_id, text) < threshold)
-                    if sampled:
-                        reply = _investigation_reply(
-                            db, settings, box, p=p, video_id=video_id, text=text,
-                            lang=lang, conversation_id=conversation_id,
-                            mode=investigation_mode, trace=inv_trace)
-                        if investigation_mode == "investigation_only":
-                            if reply is not None:
-                                return reply
-                            # 理论不可达（该模式失败必返回显式降级 Reply）；
-                            # 真到了这里也不能回退旧路径，否则就是静默回退。
-                            from ..agent import assistant as assistant_mod
-
-                            return assistant_mod.Reply(
-                                ok=False, engine=_INVESTIGATION_ENGINE,
-                                reason="internal_error",
-                                text=("勘查内核没有返回结果，本次没有完成取证（不是“没有异常”）。"
-                                      if not str(lang).lower().startswith("en")
-                                      else "The investigation kernel returned nothing; this round "
-                                           "did not complete (this is not a negative finding)."),
-                                plan={"source": "investigation", "steps": [],
-                                      "requested_mode": investigation_mode,
-                                      "actual_engine": "investigation_degraded",
-                                      "reason_code": "internal_error"})
-                        shadow_reply = reply
-                    else:
-                        inv_trace.update({
-                            "requested_mode": investigation_mode,
-                            "actual_engine": "skipped_by_sample",
-                            "reason_code": "shadow_sampled_out",
-                        })
-
-                # 032 / FR-036：追问必须能承接上文。历史已在本轮入口统一取过
-                # （T170 组合根与此处共用同一份，避免两次读库得到不同上下文）。
-                fallback = agent_runtime_mod.answer_with_fallback(
-                    runtime, db, settings, box,
-                    user_id=p.user_id, tenant_id=p.tenant_id,
-                    profile_id=str(body.get("model_profile_id") or ""),
-                    lang=lang, context=ctx,
-                    conversation_id=conversation_id, text=text,
-                    history=prior, task_facts="")
-                if investigation_mode == "shadow" and sampled:
-                    from ..agent.session import service as session_service_mod
-
-                    comparison = session_service_mod.build_shadow_comparison(
-                        primary=fallback,
-                        shadow=shadow_reply,
-                        trace=inv_trace,
-                    )
-                    inv_trace["shadow_comparison"] = comparison
-                    try:
-                        fallback.plan = {
-                            **(fallback.plan or {}),
-                            "investigation": inv_trace,
-                            "shadow_comparison": comparison,
-                        }
-                    except Exception:  # noqa: BLE001
-                        pass
-                # FR-002/FR-009：回退不是无声的——原因码写进回答元数据。
-                code = str(inv_trace.get("reason_code") or "")
-                if code and code not in ("ok", "shadow_sampled_out"):
-                    try:
-                        fallback.fallback_reason = f"investigation:{code}"
-                        fallback.plan = {**(fallback.plan or {}), "investigation": inv_trace}
-                    except Exception:  # noqa: BLE001 - 元数据标注失败不影响回答
-                        pass
-                return _attach_dispatch_shadow(
-                    fallback, text=text, video_ids=video_ids, context=context)
-
         try:
             result = await run_in_threadpool(
-                core.handle_turn, db, settings, box,
-                tenant_id=p.tenant_id, user_id=p.user_id,
-                conversation_id=conversation_id, text=text, lang=lang,
+                _run_chat_turn_sync, db, settings, box, app,
+                p=p, conversation_id=conversation_id, text=text, lang=lang,
                 video_ids=video_ids,
                 image_base64=str(body.get("image_base64") or ""),
                 context=context,
                 profile_id=str(body.get("model_profile_id") or ""),
                 requested_ladder=str(body.get("ladder") or ""),
-                observe_agent=observe_agent,
-                session_turn_runner=session_turn_runner,
-                session_tools=session_tools,
+                user_msg_id=str(user_msg.get("id") or ""),
             )
         except Exception as exc:  # noqa: BLE001 - 统一映射为稳定错误码
             _error(api_error, exc, lang)
             raise
-        result = _attach_dispatch_shadow(
-            result, text=text, video_ids=video_ids, context=context)
+        payload, executed_mode, a4_label, dossier_summary = _build_chat_payload(
+            result, requested_mode=mode or "auto",
+        )
         answer = result.get("answer") or {}
-        level = str((result.get("ladder") or {}).get("level") or "")
         routing = result.get("routing") or {}
-        # 实际执行形态以路由记录为准（它和判定是同一次计算出来的）；
-        # 没有记录时退回旧口径，避免旧调用方拿到空字段。
-        executed_mode = (
-            "deep" if routing.get("executed") == "deep" or answer.get("reasoning")
-            else "pipeline" if routing.get("executed") == "pipeline" or level in ("A3", "A4")
-            else "analysis")
-        payload = {
-            "agent": memory.state_payload(
-                result.get("intent") or {}, result.get("reasoning_memory")),
-            "answer": answer,
-            "ladder": result.get("ladder"),
-            "plan": result.get("plan"),
-            "confirmation": result.get("confirmation"),
-            "run_id": (result.get("run") or {}).get("run_id", ""),
-            "cards": _cards(result),
-            "i18n": (answer or {}).get("text") or {},
-            "requested_mode": mode or "auto",
-            "executed_mode": executed_mode,
-            "routing": routing,
-            "dispatch_shadow": result.get("dispatch_shadow"),
-        }
-        # T103/FR-076：A4 的真实执行结果自带口径标注；只有没有执行（计划/旧回退）
-        # 才补默认的“未迁移”标注。
-        a4_label: dict[str, Any] = {}
-        if level == "A4":
-            if answer.get("execution_consistency"):
-                a4_label = {
-                    "execution_consistency": answer.get("execution_consistency"),
-                    "execution_consistency_note": answer.get(
-                        "execution_consistency_note") or {},
-                }
-            else:
-                from ..agent import investigation
-
-                a4_label = investigation.consistency_label()
-            payload.update(a4_label)
-        # 025：走 ReAct 取证的 A2 把工具轨迹带给 Web，复用既有 agent-trace 折叠块。
-        if result.get("chat"):
-            payload["chat"] = result["chat"]
+        investigation_id = str(result.get("investigation_id") or "")
+        session_run_id = str(result.get("session_run_id") or "")
         stored = repo.add_message(
             db, conversation_id=conversation_id, tenant_id=p.tenant_id, user_id=p.user_id,
             role="assistant", kind="agent", text=_answer_text(answer, lang), payload=payload,
@@ -1289,26 +1456,7 @@ def mount_agent_api(
               detail=f"level={result.get('ladder', {}).get('level')} "
                      f"status={result.get('status')} run={(result.get('run') or {}).get('run_id', '')}")
         run_id = (result.get("run") or {}).get("run_id", gen_id("run_"))
-        plan = result.get("plan") or {}
-        for step in plan.get("steps") or []:
-            app.state.run_events.publish(run_id, "step.planned", {
-                "step_id": step.get("id"), "use": step.get("use"),
-                "status": step.get("status", "pending"),
-            })
-        answer = result.get("answer") or {}
-        for citation in answer.get("citations") or []:
-            app.state.run_events.publish(run_id, "observation.referenced", {
-                "observation_id": citation.get("observation_id"),
-                "citation_id": citation.get("citation_id"),
-            })
-        for observation_id in (result.get("run") or {}).get("evidence_ids") or []:
-            app.state.run_events.publish(run_id, "observation.created",
-                                         {"observation_id": observation_id})
-        for claim_id in (result.get("run") or {}).get("claim_ids") or []:
-            app.state.run_events.publish(run_id, "claim.created", {"claim_id": claim_id})
-        app.state.run_events.publish(
-            run_id, "run.finished",
-            {"status": result.get("status"), "level": (result.get("ladder") or {}).get("level")})
+        _publish_chat_run_events(app.state.run_events, run_id, result)
         return lang_response(request, {
             "conversation": {
                 "id": conversation_id,
@@ -1324,6 +1472,9 @@ def mount_agent_api(
             ],
             "requested_mode": mode or "auto",
             "executed_mode": executed_mode,
+            "investigation_id": investigation_id,
+            "session_run_id": session_run_id,
+            "dossier_summary": dossier_summary,
             "routing": routing,
             "dispatch_shadow": result.get("dispatch_shadow"),
             "result": result,
@@ -2942,26 +3093,33 @@ def mount_agent_api(
         if not record:
             raise api_error("not_found", 404, lang, detail="run_id")
         snapshot = execution.latest_snapshot(db, p.tenant_id, p.user_id, run_id)
-        trace = (snapshot or {}).get("trace") or (record.get("plan") or {}).get("reasoning")
-        # 043 cutover: the authoritative trace is the 041 append-only stream.  A
-        # legacy/deep projection may only carry a plan_version stub; expose the
-        # read-only 041 events explicitly instead of pretending it is trace@2.
-        if trace and not trace.get("schema_version"):
+        plan = record.get("plan") or {}
+        trace = (snapshot or {}).get("trace") or plan.get("reasoning")
+        # 043/046 cutover: the authoritative trace is the 041 append-only stream.  A
+        # legacy/session projection may only carry session_trace_id without a deep trace;
+        # expose the read-only 041 events explicitly instead of returning trace=null.
+        if not trace or not trace.get("schema_version"):
             from ..agent import run_events
 
-            trace_id = run_record.trace_id_for_run(db, p.tenant_id, p.user_id, run_id)
+            trace_id = (
+                str(plan.get("session_trace_id") or "")
+                or run_record.trace_id_for_run(db, p.tenant_id, p.user_id, run_id)
+            )
             if trace_id:
                 events = run_events.read_trace(
                     db, p.tenant_id, p.user_id, trace_id, after_seq=0, limit=2000)
-                trace = {
-                    **trace,
-                    "schema_version": "panoptes.trace@1",
-                    "trace_id": trace_id,
-                    "events": events,
-                    "authority": "041_append_only",
-                    "note_zh": "这是 041 只读 Trace 投影；不是 reasoning.trace@2。",
-                    "note_en": "Read-only 041 Trace projection; not reasoning.trace@2.",
-                }
+                if events or trace is not None:
+                    trace = {
+                        **(trace or {}),
+                        "schema_version": "panoptes.trace@1",
+                        "trace_id": trace_id,
+                        "investigation_id": plan.get("investigation_id"),
+                        "working_set_revision": plan.get("working_set_revision"),
+                        "events": events,
+                        "authority": "041_append_only",
+                        "note_zh": "这是 041 只读 Trace 投影；不是 reasoning.trace@2。",
+                        "note_en": "Read-only 041 Trace projection; not reasoning.trace@2.",
+                    }
         requested_version = str(request.query_params.get("version") or "")
         native_version = 2 if str((trace or {}).get("schema_version") or "") == "reasoning.trace@2" else 1
         if requested_version and int(requested_version) != native_version:

@@ -151,7 +151,7 @@ def test_session_cube_restores_the_typed_records() -> None:
 
 def test_envelope_round_trip_keeps_the_session_identity() -> None:
     """从 041 信封还原的 Observation 必须属于本次调查，而不是某个 legacy 占位。"""
-    snapshot = _session_shaped_cube(frame_count=3, duration_s=6.0)
+    _session_shaped_cube(frame_count=3, duration_s=6.0)
     envelope = {
         "evidence": {"kind": "observation", "id": "obs_contract_1"},
         "observation_type": "visual",

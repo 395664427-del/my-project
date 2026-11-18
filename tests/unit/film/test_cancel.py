@@ -27,7 +27,8 @@ from panoptes.film.store import FilmStore
 from panoptes.platform.db import Database
 
 PARAMS = SplitParams(split_k=3.0, floor=0.06, ceiling=0.45, min_gap_s=0.4,
-                     gradual_min_frames=3, gradual_floor_ratio=0.6)
+                     gradual_min_frames=3, gradual_floor_ratio=0.6,
+                     target_s_per_shot=6.0)
 SCENE_PARAMS = {"quantile": 0.75, "floor": 0.6, "ceiling": 0.95,
                 "max_scene_s": 180.0, "gap_break_s": 8.0}
 
@@ -56,7 +57,9 @@ def _fake_keyframes(video_path, shots, video_id, *, root=None, **kwargs):
         path = base / f"kf_{shot.index:05d}.jpg"
         path.write_bytes(b"\xff\xd8\xff\xd9")
         frames[shot.index] = path
-    return frames
+    from panoptes.film.frames import KeyframeResult
+
+    return KeyframeResult(frames=frames)
 
 
 def _fake_merge(shots, signatures, *, video_id, **kwargs):

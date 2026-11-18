@@ -179,17 +179,16 @@ def test_single_video_chat_with_session_runtime_answers_from_the_session_core(
 def test_multi_video_for_each_still_runs_through_its_explicit_side_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """T170：多视频 for-each 是显式旁路，不得被单视频的 fail-closed 误伤。"""
+    """046 T036（继承 043 T170）：拆除 len(videos)>1 旁路后，多视频统一走 InvestigationSession。"""
     settings, db, videos = _platform(tmp_path, monkeypatch)
-    calls: list[dict[str, Any]] = []
+    fake = _FakeSessionReAct()
+    legacy_calls: list[dict[str, Any]] = []
 
     def observe_agent(*, text: str, video_id: str, lang: str,
                       tier: str = "standard", video_ids: list[str] | None = None,
                       prior_coverage: dict | None = None, duration_s: float = 0.0):
-        calls.append({"text": text, "video_id": video_id, "video_ids": list(video_ids or [])})
-        from panoptes.agent.assistant import Reply
-
-        return Reply(ok=True, text=f"for-each:{video_id}", engine="test.for_each")
+        legacy_calls.append({"text": text, "video_id": video_id, "video_ids": list(video_ids or [])})
+        raise AssertionError("Legacy multi-video observe_agent bypass must not run after 046 T036")
 
     result = core.handle_turn(
         db, settings, None,
@@ -197,10 +196,11 @@ def test_multi_video_for_each_still_runs_through_its_explicit_side_path(
         conversation_id=CONVERSATION, text="联合检查两段视频", lang="zh",
         video_ids=[videos[0]["id"], videos[1]["id"]],
         observe_agent=observe_agent,
+        session_turn_runner=_runner(fake),
+        session_tools=_descriptors(),
     )
-    assert calls, "多视频 for-each 没有被调用"
-    assert len(calls) == 1
-    assert len(calls[0]["video_ids"]) == 2
+    assert legacy_calls == []
+    assert fake.run_calls, "多视频必须进入统一 InvestigationSession"
     assert result.get("answer") is not None
 
 
@@ -214,7 +214,7 @@ def test_first_turn_creates_exactly_one_required_question(
     """
     settings, db, videos = _platform(tmp_path, monkeypatch)
     fake = _FakeSessionReAct()
-    result = core.handle_turn(
+    core.handle_turn(
         db, settings, None,
         tenant_id=videos[0]["tenant_id"], user_id=videos[0]["user_id"],
         conversation_id=CONVERSATION, text=QUESTION, lang="zh",

@@ -21,7 +21,8 @@ def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
              searched_scope: dict | None = None,
              not_analyzed: list[str] | None = None,
              recipe: str = "", unseen: list[dict] | None = None,
-             coverage_map: dict | None = None) -> dict:
+             coverage_map: dict | None = None,
+             sufficient: bool | None = None) -> dict:
     """证据覆盖声明；A0 必须 0 帧且明确“未查看视频”。
 
     `observed_windows`（025）：ReAct 取证环按"秒"看窗口，没有逐帧文件名；
@@ -33,8 +34,9 @@ def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
     windows = list(observed_windows or [])
     missing = list(not_analyzed or [])
     unseen_rows = list(unseen or [])
+    full_covered = bool(sufficient is True or (unseen is not None and len(unseen_rows) == 0 and bool(windows)))
     statement = _coverage_statement(level, watched_frames, observed_frames or [],
-                                    missing, windows)
+                                    missing, windows, full_covered=full_covered)
     if unseen_rows and level == "A2":
         spans = "、".join(
             f"{float(g.get('t_start') or 0):.1f}–{float(g.get('t_end') or 0):.1f}s"
@@ -48,7 +50,7 @@ def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
             "en": (statement["en"].rstrip(".")
                    + f"; unseen/failed spans: {spans_en} (not evidence of absence)."),
         }
-    return {
+    out = {
         "level": level,
         "scope": scope or {},
         "watched_frames": 0 if level == "A0" else max(0, int(watched_frames or 0)),
@@ -61,10 +63,14 @@ def coverage(*, level: str, scope: dict | None = None, watched_frames: int = 0,
         "coverage_map": coverage_map or {},
         "statement": statement,
     }
+    if sufficient is not None:
+        out["sufficient"] = bool(sufficient)
+    return out
 
 
 def _coverage_statement(level: str, watched: int, frames: list[str], missing: list[str],
-                        windows: list[dict] | None = None) -> dict:
+                        windows: list[dict] | None = None, *,
+                        full_covered: bool = False) -> dict:
     if level == "A0":
         return {"zh": "本次没有查看视频画面。", "en": "No video frames were viewed for this answer."}
     if level == "A1":
@@ -78,6 +84,11 @@ def _coverage_statement(level: str, watched: int, frames: list[str], missing: li
             spans_en = ", ".join(
                 f"{float(w.get('start_s') or 0):.1f}-{float(w.get('end_s') or 0):.1f}s"
                 for w in windows[:6])
+            if full_covered:
+                return {
+                    "zh": f"已完成全片覆盖观察，共查看 {len(windows)} 个窗口（{spans}）。",
+                    "en": f"Full video covered across {len(windows)} window(s) ({spans_en}).",
+                }
             return {
                 "zh": f"本次只观察了 {len(windows)} 个窗口（{spans}），未看完整视频。",
                 "en": f"Only {len(windows)} window(s) were observed ({spans_en}); "

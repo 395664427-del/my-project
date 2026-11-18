@@ -473,7 +473,12 @@ class StopPolicy:
         blocked = False
 
         required_nodes = [] if question_graph is None else [
-            item for item in question_graph.questions if item.requirement == "required"
+            item for item in question_graph.questions
+            if item.requirement == "required"
+            and not (
+                item.status == "cancelled"
+                and getattr(item.status_reason, "code", None) == "superseded_by_new_goal"
+            )
         ]
         required_ids = tuple(item.question_id for item in required_nodes)
         open_question_ids = () if question_graph is None else question_graph.required_open_question_ids

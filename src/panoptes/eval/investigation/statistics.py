@@ -681,6 +681,111 @@ def segmentation_cluster_bootstrap(
     }
 
 
+def clopper_pearson_one_sided_upper_bound(
+    errors: int,
+    n_trials: int,
+    *,
+    confidence: float = 0.95,
+) -> float | None:
+    """Exact one-sided Clopper-Pearson upper confidence bound for binomial rate."""
+    if type(errors) is not int or type(n_trials) is not int:
+        raise ValueError("errors and n_trials must be integers")
+    if not (0.0 < float(confidence) < 1.0):
+        raise ValueError("confidence must lie strictly in (0, 1)")
+    if n_trials <= 0:
+        return None
+    if errors < 0 or errors > n_trials:
+        raise ValueError("errors must be within [0, n_trials]")
+    if errors == n_trials:
+        return 1.0
+    alpha = 1.0 - float(confidence)
+    if errors == 0:
+        return 1.0 - (alpha ** (1.0 / float(n_trials)))
+
+    def _binom_cdf(p: float) -> float:
+        log_n_fact = math.lgamma(n_trials + 1)
+        log_p = math.log(p)
+        log_q = math.log(1.0 - p)
+        total = 0.0
+        for k in range(errors + 1):
+            log_pmf = (
+                log_n_fact
+                - math.lgamma(k + 1)
+                - math.lgamma(n_trials - k + 1)
+                + k * log_p
+                + (n_trials - k) * log_q
+            )
+            total += math.exp(log_pmf)
+        return total
+
+    lo, hi = 0.0, 1.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if _binom_cdf(mid) > alpha:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def evaluate_sc009_false_confirmation_bound(
+    *,
+    false_confirmations: int,
+    n_independent_groups: int,
+    max_rate: float = 0.05,
+    confidence: float = 0.95,
+) -> dict[str, Any]:
+    """043 T177: Judge SC-009 via exact one-sided Clopper-Pearson upper bound.
+
+    Never lowers ``max_rate`` to fit smaller samples: at ``max_rate=0.05`` and
+    ``confidence=0.95``, even 0 false confirmations yields upper bound ~9.50% at
+    n=30 (``provisional_unachievable_at_sample_size``) and requires n>=60 (~4.87%).
+    """
+    if not (0.0 < float(max_rate) < 1.0):
+        raise ValueError("max_rate must lie strictly in (0, 1)")
+    alpha = 1.0 - float(confidence)
+    min_groups_zero_err = math.ceil(math.log(alpha) / math.log(1.0 - float(max_rate)))
+    upper = clopper_pearson_one_sided_upper_bound(
+        false_confirmations, n_independent_groups, confidence=confidence
+    )
+    if upper is None:
+        return {
+            "method": "clopper_pearson_one_sided_upper",
+            "confidence": float(confidence),
+            "max_rate": float(max_rate),
+            "false_confirmations": int(false_confirmations),
+            "n_independent_groups": int(n_independent_groups),
+            "observed_rate": None,
+            "upper_bound": None,
+            "statistically_achievable": False,
+            "meets_threshold": False,
+            "min_independent_groups_at_zero_errors": min_groups_zero_err,
+            "certification_status": "unmeasured",
+        }
+    best_possible = clopper_pearson_one_sided_upper_bound(0, n_independent_groups, confidence=confidence)
+    achievable = best_possible is not None and best_possible <= float(max_rate)
+    meets = achievable and (upper <= float(max_rate))
+    if not achievable:
+        status = "provisional_unachievable_at_sample_size"
+    elif meets:
+        status = "certified"
+    else:
+        status = "failed"
+    return {
+        "method": "clopper_pearson_one_sided_upper",
+        "confidence": float(confidence),
+        "max_rate": float(max_rate),
+        "false_confirmations": int(false_confirmations),
+        "n_independent_groups": int(n_independent_groups),
+        "observed_rate": safe_ratio(false_confirmations, n_independent_groups),
+        "upper_bound": upper,
+        "statistically_achievable": achievable,
+        "meets_threshold": meets,
+        "min_independent_groups_at_zero_errors": min_groups_zero_err,
+        "certification_status": status,
+    }
+
+
 def sc008_bootstrap(outcomes: Iterable[Any], cases: Any = None, **kwargs: Any) -> dict[str, Any]:
     """Fail-closed fresh test_general_30@2 wrapper; no quality verdict is inferred."""
 
@@ -703,7 +808,9 @@ __all__ = [
     "RISK_COVERAGES",
     "RISK_METRICS",
     "SEGMENT_CI_PATHS",
+    "clopper_pearson_one_sided_upper_bound",
     "cluster_bootstrap_segmentation",
+    "evaluate_sc009_false_confirmation_bound",
     "paired_bootstrap",
     "paired_cluster_bootstrap",
     "risk_coverage",

@@ -31,7 +31,8 @@ PARAMS = SplitParams(split_k=float(FILM.shot_split_k), floor=float(FILM.shot_sco
                      ceiling=float(FILM.shot_score_ceiling),
                      min_gap_s=float(FILM.shot_min_gap_s),
                      gradual_min_frames=int(FILM.shot_gradual_min_frames),
-                     gradual_floor_ratio=float(FILM.shot_gradual_floor_ratio))
+                     gradual_floor_ratio=float(FILM.shot_gradual_floor_ratio),
+                     target_s_per_shot=float(FILM.shot_target_s_per_shot))
 SCENE_PARAMS = {
     "quantile": float(FILM.scene_merge_quantile),
     "floor": float(FILM.scene_similarity_floor),
@@ -71,7 +72,9 @@ def _keyframes(video_path, shots, video_id, *, root=None, **kwargs):
         path = base / f"kf_{shot.index:05d}.jpg"
         path.write_bytes(b"\xff\xd8\xff\xd9")
         frames[shot.index] = path
-    return frames
+    from panoptes.film.frames import KeyframeResult
+
+    return KeyframeResult(frames=frames)
 
 
 def _scenes(shots, signatures, *, video_id, **kwargs):
@@ -183,3 +186,30 @@ def test_too_few_scenes_marks_acts_skipped(tmp_path, monkeypatch):
 
     assert result.coverage["stage_status"]["acts"] == "skipped"
     assert any("无法分幕" in note for note in result.notes), result.notes
+
+
+def test_rebuild_same_db_is_allowed_and_reuses_keyframes(tmp_path, monkeypatch):
+    """同一 DB 重跑必须成功（场景段主键跨版本稳定，重建前要清层），且关键帧全部复用。"""
+    monkeypatch.setattr(build_mod, "probe_film", _profile)
+    monkeypatch.setattr(build_mod, "detect_shots_adaptive", _shots)
+    monkeypatch.setattr(build_mod.frames_mod, "extract_keyframes", _keyframes)
+    monkeypatch.setattr(scene_index, "keyframe_signature", lambda path: [0.5] * 8)
+    monkeypatch.setattr(build_mod.scene_index, "merge_shots_into_scenes", _scenes)
+    db = Database(tmp_path / "rebuild.db")
+    kwargs = dict(video_id="v1", video_path="ignored.mp4", tenant_id="t1",
+                  user_id="u1", params=PARAMS, scene_params=SCENE_PARAMS,
+                  frame_root=tmp_path / "var" / "film")
+
+    first = build_mod.run_build(db, **kwargs)
+    second = build_mod.run_build(db, **kwargs)  # 不能抛 UNIQUE constraint
+
+    assert first.shots == second.shots == SCENE_COUNT
+    assert first.scenes == second.scenes
+    scene_rows = db.query(
+        "SELECT count(*) AS total FROM temporal_segments WHERE level = 'scene'"
+        " AND tenant_id = ? AND user_id = ? AND video_id = ?", ("t1", "u1", "v1"))
+    assert int(scene_rows[0]["total"]) == SCENE_COUNT, "重建后不能残留/重复场景段"
+    act_rows = db.query(
+        "SELECT count(*) AS total FROM temporal_segments WHERE level = 'act'"
+        " AND tenant_id = ? AND user_id = ? AND video_id = ?", ("t1", "u1", "v1"))
+    assert int(act_rows[0]["total"]) == 9, "重建后幕段也不应重复"

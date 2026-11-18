@@ -11,7 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 CURRENT = REPO / "specs/043-unified-investigation-session/eval/thresholds-v2.json"
 PREVIOUS = REPO / "specs/043-unified-investigation-session/eval/thresholds-v1.json"
-EXPECTED_V2_HASH = "791ad1447c0f7e08cd995600699853f98d34c0826a771d003f18db6a5c89092c"
+EXPECTED_V2_HASH = "e56d562d0e6a3ba1eeee2ce17fcdb6d3bdea92221af1e338443ed91f0cfdbde2"
 EXPECTED_V1_HASH = "d88491397d5cc5f5e5081c2286e2c091388951bd9aec790dc58adf93365c3da3"
 EXPECTED_BUDGET_HASH = "6cbf7736eb22665fbdd3371c8afa76fda6100283895bf3445b223b24f337fb94"
 EXPECTED_BASELINES = [

@@ -177,6 +177,7 @@ def _extract_uncached(
     max_frames: int = MAX_FRAMES_PER_CALL,
     quality: int = JPEG_QUALITY,
     triple_only: bool = False,
+    stamp_offset_s: float = 0.0,
 ) -> ExtractedFrames:
     """抽帧全流程：解码 → 时间戳叠加 → (SSIM 去冗) → 载荷封顶 → base64 JPEG。
 
@@ -225,7 +226,7 @@ def _extract_uncached(
             frame = np.stack([frame] * 3, axis=2)
         img = Image.fromarray(frame[:, :, ::-1])  # BGR → RGB
         t_rel = idx / fps if fps > 0 else 0.0
-        stamp_timestamp(img, t_rel, fps)
+        stamp_timestamp(img, max(0.0, float(stamp_offset_s or 0.0)) + t_rel, fps)
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=quality)
         payloads.append(base64.b64encode(buf.getvalue()).decode())
@@ -257,6 +258,7 @@ def extract(
     max_frames: int = MAX_FRAMES_PER_CALL,
     quality: int = JPEG_QUALITY,
     triple_only: bool = False,
+    stamp_offset_s: float = 0.0,
 ) -> ExtractedFrames:
     """带缓存的抽帧入口（P1-A）。参数与 `_extract_uncached` 完全一致。"""
     from dataclasses import asdict
@@ -268,15 +270,19 @@ def extract(
             video, start, duration, fps=fps, width=width, dedup=dedup,
             ssim_target_range=ssim_target_range,
             ssim_threshold_start=ssim_threshold_start, max_frames=max_frames,
-            quality=quality, triple_only=triple_only)
-    key = frame_cache.make_key(video, kind="frames.extract", params={
+            quality=quality, triple_only=triple_only,
+            stamp_offset_s=stamp_offset_s)
+    cache_params: dict[str, object] = {
         "start": float(start), "duration": float(duration), "fps": float(fps),
         "width": int(width), "dedup": bool(dedup),
         "ssim_target_range": list(ssim_target_range),
         "ssim_threshold_start": float(ssim_threshold_start),
         "max_frames": int(max_frames), "quality": int(quality),
         "triple_only": bool(triple_only),
-    })
+    }
+    if float(stamp_offset_s or 0.0) != 0.0:
+        cache_params["stamp_offset_s"] = round(float(stamp_offset_s), 3)
+    key = frame_cache.make_key(video, kind="frames.extract", params=cache_params)
     hit = frame_cache.load(key)
     if hit is not None:
         try:
@@ -287,7 +293,8 @@ def extract(
         video, start, duration, fps=fps, width=width, dedup=dedup,
         ssim_target_range=ssim_target_range,
         ssim_threshold_start=ssim_threshold_start, max_frames=max_frames,
-        quality=quality, triple_only=triple_only)
+        quality=quality, triple_only=triple_only,
+        stamp_offset_s=stamp_offset_s)
     if result.count > 0:
         frame_cache.store(key, asdict(result))
     return result

@@ -82,17 +82,47 @@ export function normalizeCoverage(answer) {
   const legacy = answer?.reasoning?.coverage || {};
   if (legacy.scanned_ranges || legacy.unscanned_ranges || legacy.level) return legacy;
   const v2 = answer?.coverage_v2;
-  if (!v2 || !v2.scope) return legacy;
-  const ranges = v2.ranges || [];
-  const gaps = v2.gaps || [];
+  if (v2 && v2.scope) {
+    const ranges = v2.ranges || [];
+    const gaps = v2.gaps || [];
+    return {
+      level: "coverage_v2",
+      scope: v2.scope,
+      scanned_ranges: ranges.map((r) => ({ ...r, mode: r.mode, start_s: r.start_s, end_s: r.end_s })),
+      unscanned_ranges: gaps.map((g) => ({ ...g, mode: "unscanned", start_s: g.start_s, end_s: g.end_s })),
+      watched_frames: ranges.reduce((sum, r) => sum + (Number(r.unique_frame_count) || 0), 0),
+      sufficient: v2.evidence_status === "sufficient",
+      index_version: (v2.index_versions || []).join(",") || "none",
+    };
+  }
+  const ev = answer?.evidence_coverage || {};
+  const windows = ev.observed_windows || answer?.observed_windows || [];
+  const covMap = ev.coverage_map || answer?.coverage_map || {};
+  const unseen = ev.unseen || answer?.unseen || [];
+  if (!windows.length && !unseen.length && !covMap.duration_s) return legacy;
+  const scanned = windows.map((w) => ({
+    mode: w.partition === "indexed" ? "index_only" : "fine",
+    start_s: Number(w.start_s ?? w.t_start ?? 0),
+    end_s: Number(w.end_s ?? w.t_end ?? 0),
+  }));
+  const unscanned = unseen.map((g) => ({
+    mode: "unscanned",
+    start_s: Number(g.t_start ?? g.start_s ?? 0),
+    end_s: Number(g.t_end ?? g.end_s ?? 0),
+  }));
+  const duration = Number(covMap.duration_s || Math.max(
+    0,
+    ...scanned.map((r) => r.end_s),
+    ...unscanned.map((r) => r.end_s),
+  ));
   return {
-    level: "coverage_v2",
-    scope: v2.scope,
-    scanned_ranges: ranges.map((r) => ({ ...r, mode: r.mode, start_s: r.start_s, end_s: r.end_s })),
-    unscanned_ranges: gaps.map((g) => ({ ...g, mode: "unscanned", start_s: g.start_s, end_s: g.end_s })),
-    watched_frames: ranges.reduce((sum, r) => sum + (Number(r.unique_frame_count) || 0), 0),
-    sufficient: v2.evidence_status === "sufficient",
-    index_version: (v2.index_versions || []).join(",") || "none",
+    level: ev.level || "A2",
+    scope: duration > 0 ? { time: { start_s: 0, end_s: duration } } : (ev.scope || {}),
+    scanned_ranges: scanned,
+    unscanned_ranges: unscanned,
+    watched_frames: Number(ev.watched_frames || 0),
+    sufficient: ev.sufficient != null ? Boolean(ev.sufficient) : (unscanned.length === 0 && scanned.length > 0),
+    statement: ev.statement,
   };
 }
 

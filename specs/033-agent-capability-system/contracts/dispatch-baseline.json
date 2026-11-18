@@ -8,7 +8,7 @@
       "_open_exploration": "146928eeece9feea",
       "_scene_domain": "8211d53b14386427",
       "_should_react_observe": "5d3dc4913d02308a",
-      "handle_turn": "88b1864963e79786"
+      "handle_turn": "e13d3e1acd1e0919"
     },
     "panoptes.agent.intent_rules": {
       "_ACT": "dec43ecf21d9b526",
@@ -42,8 +42,8 @@
       "legacy_label_for_shape": "e3b0c44298fc1c14"
     }
   },
-  "combined": "fb252129dbe2c6ef",
-  "checked_at": "2026-11-17T02:19:13Z",
+  "combined": "dbc4c5f95a060fe5",
+  "checked_at": "2026-11-18T08:40:16Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -276,6 +276,21 @@
             "legacy_label_for_shape": "e3b0c44298fc1c14"
           }
         }
+      }
+    },
+    {
+      "at": "2026-11-18",
+      "kind": "session_closure_non_dispatch",
+      "issue": "046 / live chat follow-up closure",
+      "reason_zh": "core.handle_turn 未新增任何意图/题型/领域分发分支（intent_rules 与 loop.dispatch 指纹完全未变）；仅增加 re-entry 空文本回退保留前序答复、传入 evidence_graph 核验待定 EvidenceUnit、继续已有调查会话时传显式 user budget_expansion_approval，并将错误回退文案与 reply 合并抽离至顶层私有辅助函数（保持 handle_turn if 分支数 <= 21）。",
+      "reason_en": "No intent, question-type, or domain dispatch branches added in core.handle_turn (intent_rules and loop.dispatch hashes unchanged); only preserves prior non-empty reply when reentry returns empty text, passes evidence_graph to _remember_evidence_unit, passes explicit user budget_expansion_approval on follow-up turns, and extracts fallback/merge helpers above handle_turn (keeping handle_turn ifs <= 21).",
+      "before": {
+        "combined": "fb252129dbe2c6ef",
+        "panoptes.agent.core:handle_turn": "88b1864963e79786"
+      },
+      "after": {
+        "combined": "dbc4c5f95a060fe5",
+        "panoptes.agent.core:handle_turn": "e13d3e1acd1e0919"
       }
     }
   ]

@@ -32,7 +32,7 @@ from . import characters as characters_mod
 from . import frames as frames_mod
 from . import scene_index
 from .probe import FilmProfile, Shot, detect_shots, probe_film, shot_stats
-from .shot_split import SplitParams, detect_shots_adaptive
+from .shot_split import SplitParams, detect_shots_adaptive, min_gap_stats
 from .store import FilmStore
 
 STAGES = ("decode", "shots", "scenes", "characters", "cards", "acts", "assemble")
@@ -160,6 +160,7 @@ def run_build(
             notes.extend(diag.notes)
         else:
             shots = detect_shots(video_path, profile, split_k=shot_split_k)
+        shot_metrics = min_gap_stats(shots, params.min_gap_s)
         _timed(cpu_s, "shots", t0)
         shot_rows = []
         for position, shot in enumerate(shots, start=1):
@@ -175,8 +176,9 @@ def run_build(
         # --- keyframes（场景合并的输入，也算 decode 资产）--------------------
         t0 = time.perf_counter()
         keyframe_fallbacks: list[dict] = []
-        keyframes = frames_mod.extract_keyframes(
+        keyframe_result = frames_mod.extract_keyframes(
             video_path, shots, video_id, root=frame_root, fallbacks=keyframe_fallbacks)
+        keyframes = keyframe_result.frames
         signatures = {
             index: scene_index.keyframe_signature(path) for index, path in keyframes.items()
         }
@@ -239,14 +241,23 @@ def run_build(
                 out_dir=frames_mod.frames_dir(video_id, root=frame_root) / "persons",
             )
             characters_mod.embed_crops(crops, embedder=embedder)
-            clusters, low_evidence = characters_mod.cluster_crops(
-                crops,
-                merge_similarity=float(cfg.get("merge_similarity", 0.86)),
-                desc_compat_min=float(cfg.get("desc_compat_min", 0.6)),
-                min_cluster_size=int(cfg.get("min_cluster_size", 5)),
-            )
-            characters, appearances = characters_mod.character_rows(
-                clusters, video_id=str(video_id))
+            if crops:
+                clusters, low_evidence = characters_mod.cluster_crops(
+                    crops,
+                    merge_similarity=float(cfg.get("merge_similarity", 0.86)),
+                    desc_compat_min=float(cfg.get("desc_compat_min", 0.6)),
+                    min_cluster_size=int(cfg.get("min_cluster_size", 5)),
+                )
+                characters, appearances = characters_mod.character_rows(
+                    clusters, video_id=str(video_id))
+            else:
+                # Zero detected people is a valid BUILD outcome, not a failed BUILD.
+                # `cluster_crops` correctly rejects an empty input for direct callers;
+                # the orchestrator must not turn a locally valid empty result into a
+                # whole-index failure (T157).
+                clusters = []
+                low_evidence = []
+                characters, appearances = [], []
             if characters:
                 store.replace_characters(video_id, characters)
                 store.replace_appearances(video_id, appearances)
@@ -310,8 +321,7 @@ def run_build(
                     act_range=(int(FILM.act_range[0]), int(FILM.act_range[1])),
                     character_counts=counts)
                 act_version = acts_mod.version_tag(act_list, video_id=str(video_id))
-                segment_repo.delete_version(db, tenant_id, user_id, str(video_id),
-                                            act_version)
+                segment_repo.delete_level(db, tenant_id, user_id, str(video_id), "act")
                 segment_repo.create_segments(
                     db, tenant_id=tenant_id, user_id=user_id, video_id=str(video_id),
                     segments=acts_mod.act_segment_rows(
@@ -332,7 +342,8 @@ def run_build(
         # --- assemble（分段树）-----------------------------------------------
         t0 = time.perf_counter()
         version = scene_index.new_version_tag()
-        segment_repo.delete_version(db, tenant_id, user_id, str(video_id), version)
+        # 场景段 id 就是 scene_id（跨版本稳定），重建时必须先清这一层，否则主键冲突
+        segment_repo.delete_level(db, tenant_id, user_id, str(video_id), "scene")
         segment_repo.create_segments(
             db, tenant_id=tenant_id, user_id=user_id, video_id=str(video_id),
             segments=scene_index.to_segment_rows(scenes, version=version),
@@ -379,6 +390,15 @@ def run_build(
         key: int(rel_skipped.get(key, 0)) for key in ("co_occurs", "same_shot", "adjacent")
     }
     coverage["keyframes_fallback"] = len(keyframe_fallbacks)
+    coverage["keyframes_reused"] = int(keyframe_result.reused)
+    coverage["keyframes_extracted"] = int(keyframe_result.extracted)
+    coverage["keyframes_stitched_from_other"] = int(keyframe_result.stitched_from_other)
+    coverage["keyframes_legacy_ignored"] = int(keyframe_result.legacy_ignored)
+    coverage["keyframe_cache_version"] = str(keyframe_result.cache_version)
+    if keyframe_result.stitched_from_other:
+        notes.append(
+            f"关键帧复用 {keyframe_result.stitched_from_other} 张来自中点偏差 ≤50ms 的缓存"
+            f"（记为 stitched_from_other，不是精确中点帧）")
     if keyframe_fallbacks:
         coverage["keyframes_fallback_samples"] = keyframe_fallbacks[:5]
         notes.append(
@@ -391,6 +411,13 @@ def run_build(
     coverage["characters_total"] = len(characters)
     coverage["characters_low_evidence"] = len(low_evidence)
     coverage["shots_adaptive"] = bool(adaptive)
+    coverage["shot_target_per_shot"] = float(params.target_s_per_shot)
+    coverage["threshold_source"] = str(diagnostics.get("threshold_source") or "")
+    coverage["shot_threshold"] = float(diagnostics.get("threshold") or 0.0)
+    coverage["shots_total"] = int(shot_metrics["shots_total"])
+    coverage["shots_at_min_gap"] = int(shot_metrics["shots_at_min_gap"])
+    coverage["shots_at_min_gap_ratio"] = float(shot_metrics["shots_at_min_gap_ratio"])
+    coverage["mean_shot_s"] = float(shot_metrics["mean_shot_s"])
     coverage["scene_segments_version"] = version
     coverage["stage_status"] = {stage: "done" for stage in ("decode", "shots", "scenes")}
     coverage["stage_status"].update(
@@ -507,7 +534,13 @@ def co_occurrence_rows(
     for item in appearances:
         character_id = str(item.get("character_id") or "")
         scene_id = str(item.get("scene_id") or "")
-        frames = item.get("evidence_frames") or []
+        # 2026-11-10 起 appearance.evidence_frames 里是**标注框 dict**（含 frame 路径），
+        # 不再只是路径字符串；两种形态都要能读——旧库是字符串，新库是 dict。
+        frames = [
+            str(entry.get("frame") or "") if isinstance(entry, dict) else str(entry)
+            for entry in (item.get("evidence_frames") or [])
+        ]
+        frames = [frame for frame in frames if frame]
         if character_id and scene_id and frames:
             appearance_frames[(scene_id, character_id)] = [
                 str(_store_frame(frame, frame_root)) for frame in frames

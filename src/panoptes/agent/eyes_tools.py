@@ -93,7 +93,8 @@ def resolve_tool(requested: str, policy: ScenePolicy) -> tuple[str, str]:
 
 
 def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
-                 policy: ScenePolicy, *, tool: str = "") -> tuple[float, float, str]:
+                 policy: ScenePolicy, *, tool: str = "",
+                 max_frames: int = 0) -> tuple[float, float, str]:
     """把请求窗口钳制到 `[0, duration]`；场景上限**只约束"看"，不约束"采样"**。
 
     032 修的正是这里：`scan` 是采样器（先粗看全片），不是"盯着一段看"。此前它被
@@ -101,6 +102,7 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
     对话里物理上不存在（见 `docs/upgrade-v2/recon/01-agent-loop.md` §3）。
 
     规则：`tool="scan"` 时不套用场景窗口上限；省略区间时扫描全片。
+    当 `dense_frames` 显式传入较大 `max_frames`（如分段细扫 15–28s）时，按帧预算放宽窗口上限。
     """
     try:
         duration = max(0.5, float(duration_s or 0.0))
@@ -115,7 +117,8 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
             return None
 
     # motion_map 也是"定位/采样"工具（零 token 帧差），场景窗口上限只约束"盯着看"。
-    is_scan = str(tool or "").strip().lower() in ("scan", "overview", "motion_map")
+    tool_norm = str(tool or "").strip().lower()
+    is_scan = tool_norm in ("scan", "overview", "motion_map")
     start_raw, end_raw = _num(start_s), _num(end_s)
     if start_raw is None and end_raw is None:
         if is_scan:
@@ -131,8 +134,11 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
     if end > duration:
         end = duration
         notes.append("clamped_to_duration")
-    if not is_scan and end - start > policy.max_window_s:
-        end = start + policy.max_window_s
+    eff_max_window = float(policy.max_window_s)
+    if tool_norm in ("dense_frames", "dense", "frames") and int(max_frames or 0) >= 12:
+        eff_max_window = max(eff_max_window, min(24.0, float(max_frames) * 1.5))
+    if not is_scan and end - start > eff_max_window:
+        end = start + eff_max_window
         notes.append("clamped_to_scene_window")
     if end - start < 0.6:
         end = min(duration, start + 0.6)
@@ -330,7 +336,8 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
     `payload["error"]` 仍是 `tool_unavailable`（运行时按它短路，不再发起视觉调用），
     具体是哪一类不可用，看 `reason_code`。
     """
-    start, end, note = clamp_window(duration_s, start_s, end_s, policy, tool=tool)
+    start, end, note = clamp_window(duration_s, start_s, end_s, policy, tool=tool,
+                                    max_frames=max_frames)
     evidence = run_tool(video_path, tool=tool, start_s=start, end_s=end,
                         max_frames=max_frames, fps=fps, roi=roi,
                         coordinate_space=coordinate_space)

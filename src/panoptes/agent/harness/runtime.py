@@ -316,6 +316,13 @@ class HarnessRuntime:
 
         async def _on_model(ctx: Any) -> None:
             response = getattr(getattr(ctx, "inputs", None), "response", None)
+            if response is not None:
+                c_txt = getattr(response, "content", None)
+                if isinstance(c_txt, str) and c_txt.strip():
+                    sink["last_content"] = c_txt.strip()
+                r_txt = getattr(response, "reasoning_content", None)
+                if isinstance(r_txt, str) and r_txt.strip():
+                    sink["last_reasoning"] = r_txt.strip()
             meta = getattr(response, "usage_metadata", None)
             if meta is None and isinstance(response, dict):
                 meta = response.get("usage_metadata") or response.get("usage")
@@ -333,7 +340,7 @@ class HarnessRuntime:
         return AgentCallbackEvent, callback
 
     @staticmethod
-    def _configure_model_limits(config: Any) -> None:
+    def _configure_model_limits(config: Any, *, max_tokens: int = 2000) -> None:
         """Bind every ReAct model call to the approved HTTP/output envelope.
 
         openjiuwen defaults to three additional OpenAI-SDK retries and no output
@@ -343,7 +350,7 @@ class HarnessRuntime:
         if config.model_client_config is None or config.model_config_obj is None:
             raise ValueError("ReAct model limits require complete client/request config")
         config.model_client_config.max_retries = 2
-        config.model_config_obj.max_tokens = 2000
+        config.model_config_obj.max_tokens = int(max_tokens)
 
     def _configure_tls(self, config: Any) -> None:
         if not bool(getattr(self.settings, "agent_verify_ssl", True)):
@@ -416,7 +423,10 @@ class HarnessRuntime:
                       .configure_prompt_template([{
                           "role": "system", "content": req.system_prompt,
                       }]))
-            self._configure_model_limits(config)
+            self._configure_model_limits(
+                config,
+                max_tokens=8192 if "inspect_video_window" in tools else 2000,
+            )
             self._configure_tls(config)
             if (
                 req.context_processors
@@ -537,6 +547,14 @@ class HarnessRuntime:
                     timeout=max(0.1, req.budget.remaining_s()),
                 )
                 answer = self.text_of(out).strip()
+                if not answer or "maximum iterations" in answer.lower():
+                    fallback_ans = str(
+                        usage_sink.get("last_content")
+                        or usage_sink.get("last_reasoning")
+                        or ""
+                    ).strip()
+                    if fallback_ans:
+                        answer = fallback_ans
                 if not answer:
                     raise RuntimeError("SDK returned an empty answer")
                 if usage_sink["available"]:

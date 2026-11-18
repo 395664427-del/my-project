@@ -629,6 +629,18 @@ class BudgetLedger:
             tuple(unknown_fields),
         )
 
+    def can_afford_model_call(self, calls: int = 1) -> bool:
+        """Preflight check whether the unified ledger allows additional model calls."""
+        if self.status in {"exhausted", "closed"} or self.stopped_by_budget:
+            return False
+        limit = self._limits.get("model_calls")
+        if limit is None:
+            return True
+        used = self._aggregate().get("model_calls")
+        if used is None:
+            return limit >= max(1, int(calls))
+        return (int(used) + max(1, int(calls))) <= int(limit)
+
     def snapshot(self) -> dict[str, Any]:
         """Return the exact 043 BudgetLedger shape, with no internal event cache."""
         return {

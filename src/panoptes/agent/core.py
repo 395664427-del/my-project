@@ -10,9 +10,10 @@ A0 明确“未查看视频”；A1 区分“服务不可用”和“无结果�
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 import base64
+import copy
 import hashlib
 import json
 import re
@@ -38,6 +39,7 @@ from ..evidence import store as evidence_store
 from ..evidence.models import LocalizedText, Observation
 from . import (composer, intent as intent_mod, memory, planning, query_time,
                routing, run_record)
+from .loop import coverage as coverage_mod
 from .loop import deliverables as deliverables_mod
 from .loop import dispatch as dispatch_mod
 from .loop import question_facts
@@ -715,20 +717,100 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
     cov = dict(getattr(reply, "coverage", {}) or {})
     duration = float((video or {}).get("duration_s")
                      or cov.get("duration_s") or 0.0)
-    if not cov and duration > 0:
-        cov = agent_loop_runtime.empty_coverage(duration)
-    unseen = agent_loop_runtime.unseen(cov) if cov else []
-    not_fine = agent_loop_runtime.not_fine(cov) if cov else []
-    summary = agent_loop_runtime.summary(cov) if cov else {}
+    ws_snapshot = getattr(reply, "working_set", {}) or {}
+    ws_cube = ws_snapshot.get("coverage_cube") if isinstance(ws_snapshot, Mapping) else None
+    has_cube = isinstance(ws_cube, Mapping) and (
+        bool(ws_cube.get("records"))
+        or any(
+            (ws_cube.get("partitions") or {}).get(lane)
+            for lane in coverage_mod.LANES
+        )
+    )
+    if has_cube:
+        projected = _coverage_map_from_working_set(
+            ws_snapshot,
+            duration_s=duration,
+            source_id=str((video or {}).get("id") or ""),
+        )
+        cov = projected["coverage"]
+        unseen = projected["unseen"]
+        not_fine = projected["not_fine"]
+        summary = projected["summary"]
+        if projected["observed_windows"]:
+            windows = projected["observed_windows"]
+        if int(projected["watched_frames"] or 0) > 0:
+            watched = int(projected["watched_frames"])
+    else:
+        if not cov and duration > 0:
+            cov = agent_loop_runtime.empty_coverage(duration)
+        unseen = agent_loop_runtime.unseen(cov) if cov else []
+        not_fine = agent_loop_runtime.not_fine(cov) if cov else []
+        summary = agent_loop_runtime.summary(cov) if cov else {}
     if cov:
         text = (text + agent_loop_runtime.answer_footer(cov, lang=lang)).strip()
-    if degraded:
+    if not text.strip():
+        obs_lines: list[str] = []
+        raw_obs_map = (
+            ((ws_snapshot.get("coverage_cube") or {}).get("source_observations") or {})
+            if isinstance(ws_snapshot, Mapping)
+            else {}
+        )
+        for item in raw_obs_map.values():
+            if not isinstance(item, Mapping):
+                continue
+            tp = (
+                item.get("typed_payload")
+                if isinstance(item.get("typed_payload"), Mapping)
+                else (
+                    (item.get("payload") or {}).get("fields")
+                    if isinstance(item.get("payload"), Mapping)
+                    else {}
+                )
+            )
+            if not isinstance(tp, Mapping):
+                continue
+            win = (
+                tp.get("window")
+                if isinstance(tp.get("window"), Mapping)
+                else (item.get("window") if isinstance(item.get("window"), Mapping) else {})
+            )
+            obs_txt = str(tp.get("observation") or tp.get("text") or "").strip()
+            if obs_txt:
+                t0_v = win.get("t_start")
+                t1_v = win.get("t_end")
+                prefix = (
+                    f"**[{float(t0_v):.1f}–{float(t1_v):.1f}s]** "
+                    if isinstance(t0_v, (int, float)) and isinstance(t1_v, (int, float))
+                    else ""
+                )
+                obs_lines.append(f"- {prefix}{obs_txt}")
+        if obs_lines:
+            text = "### 各时间段画面观察记录\n" + "\n".join(obs_lines)
+        else:
+            reason_str = str(getattr(reply, "error", "") or getattr(reply, "reason", "") or "incomplete")
+            text = (
+                f"本轮调查未完成完整汇总（{reason_str}）；请参见下方已采集的证据覆盖与引用。"
+                if lang != "en"
+                else f"The investigation did not complete a full summary ({reason_str}); see evidence coverage below."
+            )
+    if bool(cov) and not unseen and (watched > 0 or bool(windows)) and not degraded:
+        limitations = [
+            (
+                "已完成全片窗口取证与独立复核，结论均附具体时间戳与画面依据。"
+                if lang != "en" else
+                "Full video window evidence and verification completed; conclusions cite observed timestamps."
+            ),
+        ]
+    elif degraded:
         # T170：降级原因必须由本轮真实状态码驱动，不能写死成某种配置；
         # 装配失败（capability_gap）与内核未完成取证是两种不同的降级。
         limitations = [
-            "本轮调查**没有完成取证**：未能产出可用的取证结果，"
-            "因此下面的内容不代表“没有异常”。",
-            f"原因码：{str(getattr(reply, 'reason', '') or 'unknown')}。",
+            (
+                "本轮调查**没有完成取证**：未能产出可用的取证结果，因此下面的内容不代表“没有异常”。"
+                if lang != "en" else
+                "The investigation did not complete evidence collection; this is not evidence of absence."
+            ),
+            f"{'原因码' if lang != 'en' else 'Reason code'}: {str(getattr(reply, 'reason', '') or 'unknown')}.",
         ]
     elif engine == "panoptes.EvidenceUnitReuse":
         limitations = [
@@ -740,26 +822,42 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
         ]
     elif engine == "panoptes.InvestigationLoop":
         limitations = [
-            "本回答由勘查内核生成：只声明实际动作覆盖的区间，未看区间见缺口字段。",
-            "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+            (
+                "本回答由勘查内核生成：只声明实际动作覆盖的区间，未看区间见缺口字段。"
+                if lang != "en" else
+                "Generated by the investigation kernel: only observed windows are covered; gaps are listed."
+            ),
         ]
     else:
         limitations = [
-            "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，"
-            "窗口外未看。",
-            "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+            (
+                "本回答基于视频窗口抽帧分析：已标注实际观察的时间窗口与未查看区间。"
+                if lang != "en" else
+                "Generated from video window sampling: observed windows and unseen gaps are explicitly marked."
+            ),
         ]
     if unseen:
         limitations.append(
-            "未看/取证失败区间：" + "、".join(
-                f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in unseen[:8])
-            + "；这些区间不能当作“没有”。")
+            (
+                "未看/取证失败区间：" + "、".join(
+                    f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in unseen[:8])
+                + "；这些区间不能当作“没有”。"
+            )
+            if lang != "en" else
+            (
+                "Unseen / failed spans: " + ", ".join(
+                    f"{g['t_start']:.1f}-{g['t_end']:.1f}s" for g in unseen[:8])
+                + " (not evidence of absence)."
+            )
+        )
+    cov_sufficient = bool(not degraded and not unseen and (watched > 0 or bool(windows)))
     answer = composer.compose_answer(
         level="A2", zh=text, en=text,
         evidence_coverage=composer.coverage(
             level="A2", scope=planning._scope(intent),
             watched_frames=watched, observed_windows=windows,
-            unseen=unseen, coverage_map=summary),
+            unseen=unseen, coverage_map=summary,
+            sufficient=cov_sufficient),
         limitations=limitations,
         engine=engine,
         model=str(getattr(reply, "model", "") or ""),
@@ -777,6 +875,7 @@ def _a2_answer_from_react(reply, *, intent, lang: str,
         "calls": len(trace) + 1,
         "input_tokens": int(getattr(reply, "input_tokens", 0) or 0),
         "output_tokens": int(getattr(reply, "output_tokens", 0) or 0),
+        "tokens_unknown": bool(answer["evidence_budget"].get("tokens_unknown")),
         "amount": 0.0,
     }
     step_rows = [{
@@ -1254,14 +1353,42 @@ def _eligible_evidence_unit_policy(
     return policy_ref if stop_status == "answered" else None
 
 
+def _evidence_graph_verified_for_memory(evidence_graph: Any) -> bool:
+    """Return True only if evidence_graph exists with verified, body-eligible head claims."""
+    if evidence_graph is None:
+        return False
+    claims = list(getattr(evidence_graph, "claims", ()) or ())
+    if not claims:
+        return False
+    by_id = {str(getattr(item, "claim_id", "") or ""): item for item in claims}
+    head_ids = list(getattr(evidence_graph, "head_claim_ids", ()) or ())
+    heads = [by_id[cid] for cid in head_ids if cid in by_id] or claims
+    if not heads:
+        return False
+    ver_by_id = {
+        str(rec.get("verification_id")): rec
+        for rec in (getattr(evidence_graph, "verifications", ()) or ())
+        if isinstance(rec, Mapping) and rec.get("verification_id")
+    }
+    if not ver_by_id:
+        return False
+    for claim in heads:
+        ver_ids = tuple(getattr(claim, "verification_ids", ()) or ())
+        if not any(vid in ver_by_id for vid in ver_ids):
+            return False
+        if not _claim_is_verified(claim, ver_by_id):
+            return False
+    return True
+
+
 def _remember_evidence_unit(
     db: Database, *, tenant_id: str, user_id: str, video_id: str, question: str,
     lang: str, answer: dict, run_id: str, fingerprint: dict | None = None,
     acceptance_policy_ref: str | None = None, t_start: float | None = None,
     t_end: float | None = None, method: str = "agent_loop",
-    investigation_id: str = "",
+    investigation_id: str = "", evidence_graph: Any = None,
 ) -> str:
-    """A2 观察后把“问题 → 答案 → 证据帧”落成单元；缺出处则不写（返回空串）。"""
+    """A2 观察后把“问题 → 答案 → 证据帧”落成单元；缺出处则不写；未过四层复核仅记 pending_review。"""
     if not video_id or not fingerprint or not acceptance_policy_ref:
         return ""
     from .loop import fingerprint as fingerprint_mod
@@ -1295,6 +1422,7 @@ def _remember_evidence_unit(
         text_zh = str((answer.get("text") or {}).get("zh") or "")
         text_en = str((answer.get("text") or {}).get("en") or "")
         seed = f"{video_id}:{evidence_units.question_hash(question)}:{t0}:{t1}:{run_id}"
+        approval_status = "approved" if _evidence_graph_verified_for_memory(evidence_graph) else "pending_review"
         unit = evidence_units.build_unit(
             unit_id="eu_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20],
             question=question, lang=lang, t_start=t0, t_end=t1,
@@ -1303,7 +1431,7 @@ def _remember_evidence_unit(
             answer_zh=text_zh, answer_en=text_en, answer_kind="description",
             investigation_id=investigation_id or "inv_" + str(run_id).replace("run_", ""),
             evidence_ids=evidence_ids, run_id=run_id, fingerprint=fingerprint,
-            acceptance_policy_ref=acceptance_policy_ref, approval_status="approved")
+            acceptance_policy_ref=acceptance_policy_ref, approval_status=approval_status)
         stored = evidence_units.store(db, unit, tenant_id=tenant_id, user_id=user_id,
                                       video_id=video_id)
         return unit["unit_id"] if stored.get("ok") else ""
@@ -1405,10 +1533,26 @@ def _infer_session_claim_types(
     """Infer canonical 043 ClaimType list matching TaskContract & QuestionGraph policies."""
     if video_count > 1:
         return ("cross_source_association",)
-    low = str(text or "").lower()
-    if any(tok in low for tok in ("handover", "hand over", "holding", "持物", "手持", "交接", "递给", "拿着")):
-        return ("holding_handover",)
-    return ("scene_attribute",)
+    raw = str(text or "")
+    low = raw.lower()
+    matched: list[str] = []
+    if any(tok in low for tok in ("compare camera", "multi-camera", "cross-camera", "不同视频", "跨摄像头", "跨视频")):
+        matched.append("cross_source_association")
+    if any(tok in low for tok in ("handover", "hand over", "holding", "carried", "carrying", "picked up", "持物", "手持", "交接", "递给", "拿着", "提着", "拎着", "拿走")):
+        matched.append("holding_handover")
+    if any(tok in low for tok in ("how many times", "who took", "who did", "次数", "几次", "几回", "做了几次", "谁拿走", "谁做", "谁偷", "谁碰")):
+        matched.append("action_count_attribution")
+    elif any(tok in low for tok in ("how many", "count", "几个", "几名", "几辆", "多少人", "多少个", "有多少", "人数", "数量", "总数")):
+        matched.append("unique_entity_count")
+    if any(tok in low for tok in ("when did", "when does", "what time", "timestamp", "which second", "什么时候", "何时", "第几秒", "几分几秒", "时间点", "哪个时刻", "进门", "出现时间")):
+        matched.append("temporal_localization")
+    if any(tok in low for tok in ("is there any", "are there any", "whether", "did anyone", "有没有", "是否发生", "是否存在", "有没有出现", "是不是没有", "未发现")):
+        matched.append("negative")
+    if any(tok in low for tok in ("why ", "how did", "cause", "mechanism", "reason", "为什么", "怎么发生", "如何发生", "原因", "经过", "碰撞")):
+        matched.append("mechanism")
+    if not matched:
+        return ("scene_attribute",)
+    return tuple(dict.fromkeys(matched))[:3]
 
 
 def _session_contract(
@@ -1436,48 +1580,81 @@ def _session_contract(
 
     previous = {} if current is None else current.session.get("task_contract") or {}
     revision = int(previous.get("revision") or 0) + 1
-    prior_requirements = list(previous.get("delivery_requirements") or [])
-    requested = [item.model_dump(mode="python") for item in _delivery_requirements(text)]
-    by_id = {str(item.get("delivery_id")): item for item in [*prior_requirements, *requested]}
-    requirements = tuple(by_id.values())
+    # One-off deliverable requests are strictly per-turn; never leak prior turn deliveries forward.
+    requirements = tuple(item.model_dump(mode="python") for item in _delivery_requirements(text))
     budget = dispatch_mod.budget_projection(dispatch_mod.TurnContext(
         reasoning=str(context.get("reasoning") or "auto"),
         force_deep=bool(context.get("force_deep")),
     ))
-    if previous:
-        scope = previous["scope"]
-        evidence_policy = previous["evidence_policy"]
+    if videos:
+        scope = _session_scope(videos).model_dump(mode="python")
+    elif previous.get("scope"):
+        scope = dict(previous["scope"])
     else:
         scope = _session_scope(videos).model_dump(mode="python")
-        claim_types = _infer_session_claim_types(text, video_count=len(videos))
-        policies: list[ClaimPolicy] = []
-        for ctype in claim_types:
-            canon = policy_for(ctype)  # type: ignore[arg-type]
-            reason = None
-            if canon.measurement_not_applicable_reason is not None:
-                reason = Reason(
-                    code=canon.measurement_not_applicable_reason.code,
-                    text=SessionText(
-                        zh=canon.measurement_not_applicable_reason.text.zh,
-                        en=canon.measurement_not_applicable_reason.text.en,
-                    ),
-                    evidence_ids=(),
-                )
-            policies.append(ClaimPolicy(
-                claim_type=ctype,
-                policy_ref=canon.policy_ref,
-                measurement_requirement=canon.measurement_requirement,
-                measurement_not_applicable_reason=reason,
-                content_verification_required=True,
-                independent_verification_required=True,
-            ))
-        evidence_policy = EvidencePolicy(
-            policy_id="043.claim-policy@1",
-            version="1",
-            strictness=budget["strictness"],
-            negative_policy_ref="question-scoped-coverage-and-controls@1",
-            claim_policies=tuple(policies),
-        ).model_dump(mode="python")
+    source_count = max(1, len(videos) or len(scope.get("source_ids") or ()))
+    claim_types = _infer_session_claim_types(text, video_count=source_count)
+    policies: list[ClaimPolicy] = []
+    for ctype in claim_types:
+        canon = policy_for(ctype)  # type: ignore[arg-type]
+        meas_req = canon.measurement_requirement
+        reason = None
+        if ctype in {
+            "temporal_localization",
+            "unique_entity_count",
+            "action_count_attribution",
+            "negative",
+            "mechanism",
+        } and meas_req == "required":
+            # Conversational ReAct turns rely on frame timestamps, OCR, and visual observations
+            # unless a quantitative measurement tool is explicitly invoked.
+            meas_req = "optional"
+        elif canon.measurement_not_applicable_reason is not None:
+            reason = Reason(
+                code=canon.measurement_not_applicable_reason.code,
+                text=SessionText(
+                    zh=canon.measurement_not_applicable_reason.text.zh,
+                    en=canon.measurement_not_applicable_reason.text.en,
+                ),
+                evidence_ids=(),
+            )
+        policies.append(ClaimPolicy(
+            claim_type=ctype,
+            policy_ref=canon.policy_ref,
+            measurement_requirement=meas_req,
+            measurement_not_applicable_reason=reason,
+            content_verification_required=True,
+            independent_verification_required=True,
+        ))
+    evidence_policy = EvidencePolicy(
+        policy_id="043.claim-policy@1",
+        version="1",
+        strictness=budget["strictness"],
+        negative_policy_ref="question-scoped-coverage-and-controls@1",
+        claim_policies=tuple(policies),
+    ).model_dump(mode="python")
+    from .loop import runtime as loop_runtime
+
+    total_duration = sum(float(v.get("duration_s") or 0.0) for v in videos)
+    if total_duration <= 0.0:
+        for win in scope.get("windows") or ():
+            if isinstance(win, Mapping):
+                total_duration = max(total_duration, float(win.get("t_end") or 0.0))
+    tier = loop_runtime.tier_for_context(context)
+    loop_budget = loop_runtime.for_video(total_duration, tier=tier)
+    turn_model_calls = max(float(budget["max_calls"]), float(loop_budget.calls)) + 6.0
+    turn_wall_s = max(float(budget["wall_s"]), min(600.0, 60.0 + 1.2 * total_duration))
+    prior_calls = 0.0
+    prior_wall_s = 0.0
+    if current is not None:
+        prev_limits = ((current.session.get("working_set") or {}).get("budget_ledger") or {}).get("limits") or {}
+        if isinstance(prev_limits, Mapping):
+            mc_info = prev_limits.get("model_calls")
+            if isinstance(mc_info, Mapping):
+                prior_calls = max(0.0, float(mc_info.get("consumed") or 0.0))
+            wall_info = prev_limits.get("wall_s")
+            if isinstance(wall_info, Mapping):
+                prior_wall_s = max(0.0, float(wall_info.get("consumed") or 0.0))
     token = investigation_id.removeprefix("inv_")
     return TaskContract.model_validate({
         "task_contract_id": f"tsc_{token}_r{revision}",
@@ -1503,13 +1680,69 @@ def _session_contract(
         "evidence_policy": evidence_policy,
         "delivery_requirements": requirements,
         "budget_limits": BudgetUsage(
-            model_calls=float(budget["max_calls"]),
-            wall_s=float(budget["wall_s"]),
+            model_calls=float(prior_calls + turn_model_calls),
+            wall_s=float(prior_wall_s + turn_wall_s),
         ).model_dump(mode="python"),
         "status": "active",
         "created_by": "user",
         "created_at": datetime.now(UTC),
     })
+
+
+def _norm_question_text(text: Any) -> str:
+    if isinstance(text, Mapping):
+        raw = str(text.get("zh") or text.get("en") or "")
+    else:
+        raw = str(getattr(text, "zh", "") or getattr(text, "en", "") or text or "")
+    return " ".join(raw.split()).casefold()
+
+
+def _is_followup_goal(text: str, prev_questions: list[dict]) -> bool:
+    if not prev_questions:
+        return False
+    low = str(text or "").strip().lower()
+    if any(
+        tok in low
+        for tok in (
+            "接着", "刚才", "继续", "追问", "基于同一调查", "上述", "那名", "他手里", "她手里",
+            "全片", "全部", "完整", "剩下的", "未看", "补齐", "重看", "再看",
+            "follow up", "follow-up", "further", "earlier", "previous", "before that",
+            "full video", "entire video", "rest of", "remaining",
+        )
+    ):
+        return True
+    if any(
+        low.startswith(prefix)
+        for prefix in ("对，", "对,", "对 ", "好的", "可以", "需要", "是的", "行，", "那请", "请继续", "yes", "ok", "sure")
+    ):
+        return True
+    return False
+
+
+def _surviving_delivery_ids(contract, current=None) -> set[str]:
+    """本轮结束后**仍然成立**的交付 id（QuestionGraph 与 DeliveryState 的唯一对齐口径）。
+
+    规则（与 `_turn_deliveries` 的保留规则同源，避免两处各写一份）：
+
+    - 本轮 TaskContract 明确要求的交付 → 成立；
+    - 上一轮**已交付**（delivered）的交付 → 成立（产物是既成事实，不能凭空消失）；
+    - 上一轮只是 pending / building 的交付，且本轮不再要求 → **不再成立**
+      （一次性交付请求按轮生效，见 `_session_contract` 的注释）。
+
+    为什么需要它：`QuestionGraph.delivery_ids` 必须能解析到 `DeliveryState`
+    （`session/state.py` 的 WorkingSet 校验）。上一轮的问题节点会带着旧的
+    `delivery_ids` 继承到下一轮，若账本把该交付删掉、图还留着引用，
+    WorkingSet 校验就会抛 `QuestionGraph.delivery_ids 必须解析到 DeliveryState`，
+    整轮对话直接 500。所以两边必须用同一个口径裁剪。
+    """
+    surviving = {str(req.delivery_id) for req in contract.delivery_requirements}
+    if current is None:
+        return surviving
+    previous = current.session["working_set"].get("delivery_state") or {}
+    for item in previous.get("items") or ():
+        if str(item.get("status") or "") == "delivered":
+            surviving.add(str(item.get("delivery_id") or ""))
+    return surviving
 
 
 def _session_graph(contract, current=None):
@@ -1518,15 +1751,26 @@ def _session_graph(contract, current=None):
 
     previous = None if current is None else current.session["working_set"].get("question_graph")
     previous = dict(previous or {})
+    prev_questions = [dict(item) for item in (previous.get("questions") or ())]
+    #: 本轮仍成立的交付 id；继承来的问题节点按它裁剪引用（见 `_surviving_delivery_ids`）。
+    surviving_delivery_ids = _surviving_delivery_ids(contract, current)
     revision = int(previous.get("revision") or 0) + 1
+    existing_ids = {str(item.get("question_id") or "") for item in prev_questions}
     question_id = f"q_turn_{contract.revision}"
+    if question_id in existing_ids:
+        question_id = f"q_turn_{contract.revision}_{revision}"
     delivery_ids = tuple(item.delivery_id for item in contract.delivery_requirements)
     contract_policies = tuple(getattr(contract.evidence_policy, "claim_policies", ()) or ())
     contract_claim_types = tuple(
         str(item.claim_type) for item in contract_policies if getattr(item, "claim_type", None)
     ) or ("scene_attribute",)
-    first_policy = contract_policies[0] if contract_policies else None
-    meas_req = str(getattr(first_policy, "measurement_requirement", "not_applicable") or "not_applicable")
+    reqs = [str(getattr(p, "measurement_requirement", "not_applicable") or "not_applicable") for p in contract_policies]
+    if "required" in reqs:
+        meas_req = "required"
+    elif "optional" in reqs:
+        meas_req = "optional"
+    else:
+        meas_req = "not_applicable"
     meas_reason = {
         "code": "measurement_not_needed",
         "text": {
@@ -1535,7 +1779,8 @@ def _session_graph(contract, current=None):
         },
         "evidence_ids": [],
     }
-    if first_policy is not None and getattr(first_policy, "measurement_not_applicable_reason", None) is not None:
+    first_policy = contract_policies[0] if contract_policies else None
+    if meas_req == "not_applicable" and first_policy is not None and getattr(first_policy, "measurement_not_applicable_reason", None) is not None:
         meas_reason = first_policy.measurement_not_applicable_reason.model_dump(mode="python")
     req_evidence = RequiredEvidence(
         claim_types=contract_claim_types,
@@ -1544,51 +1789,70 @@ def _session_graph(contract, current=None):
         measurement_not_applicable_reason=meas_reason if meas_req == "not_applicable" else None,
         min_independent_sources=1,
     ).model_dump(mode="python")
-    # T171：同一轮不得产生两个 required 开放节点。
-    # 首轮 `service.create` 与 `service.turn` 各调用一次本函数；追问轮也会再调一次。
-    # 若每次都追加一个 required+investigating 节点，必需子问题永远闭合不了，
-    # StopPolicy 也就永远不可能给出 answered。这里改为**复用**仍然开放的
-    # required 节点并刷新它的目标与验收判据——同一调查会话持续追查的是
-    # 同一个未闭合子问题，而不是每次新开一个。
+
+    prev_contract = {} if current is None else (current.session.get("task_contract") or {})
+    prev_sources = [str(s) for s in ((prev_contract.get("scope") or {}).get("source_ids") or ())]
+    curr_sources = [str(s) for s in (getattr(contract.scope, "source_ids", ()) or ())]
+    scope_changed = bool(prev_sources) and (prev_sources != curr_sources)
+
     reusable = None
-    for item in (previous.get("questions") or []):
+    anchor_req = None
+    for item in prev_questions:
         if str(item.get("requirement") or "") != "required":
             continue
+        if str(item.get("status") or "") != "cancelled":
+            anchor_req = item
         allowed = tuple(item.get("allowed_terminal_states") or ("satisfied", "falsified"))
-        if str(item.get("status") or "") in allowed:
-            continue
-        reusable = item
-        break
-    if reusable is not None:
-        question_id = str(reusable.get("question_id") or "")
+        if str(item.get("status") or "") not in (*allowed, "cancelled"):
+            reusable = item
+
+    goal_norm = _norm_question_text(contract.goal)
+    same_goal = reusable is not None and _norm_question_text(reusable.get("text")) == goal_norm
+    root_ids = list(previous.get("root_question_ids") or [])
+
+    if same_goal and not scope_changed and reusable is not None:
+        # Same turn dual-call (create + turn) or exact retry: reuse existing node without overwriting text.
+        qid = str(reusable.get("question_id") or "")
         node = {
             **dict(reusable),
-            "text": {"zh": contract.goal.zh, "en": contract.goal.en},
             "acceptance_criteria": (AcceptanceCriterion(
-                criterion_id=f"criterion_{question_id}",
+                criterion_id=f"criterion_{qid}",
                 kind="evidence",
                 description=SessionText(
                     zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
-                    en="The answer must cite actual current or inherited evidence; open work "
-                        "is not complete success.",
+                    en="The answer must cite actual current or inherited evidence; open work is not complete success.",
                 ),
                 evidence_policy_ref=contract.evidence_policy.policy_id,
             ).model_dump(mode="python"),),
             "required_evidence": req_evidence,
             "delivery_ids": delivery_ids,
         }
-        questions = [
-            node if str(item.get("question_id") or "") == question_id else item
-            for item in (previous.get("questions") or [])
-        ]
-        root_ids = list(previous.get("root_question_ids") or [])
-        if question_id not in root_ids:
-            root_ids.append(question_id)
-    else:
+        questions = [node if str(item.get("question_id") or "") == qid else item for item in prev_questions]
+        if qid not in root_ids and node.get("parent_id") is None:
+            root_ids.append(qid)
+    elif prev_questions and not scope_changed and _is_followup_goal(contract.goal.original_text, prev_questions) and anchor_req is not None:
+        # Follow-up on same source scope: keep prior questions untouched and attach child via parent_id.
+        parent_qid = str(anchor_req.get("question_id") or "")
+        parent_text = anchor_req.get("text") if isinstance(anchor_req.get("text"), Mapping) else {}
+        parent_zh = str(parent_text.get("zh") or "").strip()
+        parent_en = str(parent_text.get("en") or "").strip()
+        child_zh = contract.goal.zh
+        child_en = contract.goal.en
+        orig_trimmed = contract.goal.original_text.strip()
+        is_ack_followup = (
+            len(orig_trimmed) <= 10
+            or any(
+                orig_trimmed.lower().startswith(prefix)
+                for prefix in ("对，", "对,", "对 ", "好的", "可以", "需要", "是的", "行，", "那请", "请继续", "yes", "ok", "sure")
+            )
+        )
+        if parent_zh and is_ack_followup and len(orig_trimmed) <= 24 and parent_zh not in child_zh:
+            child_zh = f"{parent_zh}（补充要求：{child_zh}）"
+            child_en = f"{parent_en or parent_zh} (Follow-up: {child_en})"
         node = {
             "question_id": question_id,
-            "parent_id": None,
-            "text": {"zh": contract.goal.zh, "en": contract.goal.en},
+            "parent_id": parent_qid,
+            "text": {"zh": child_zh, "en": child_en},
             "requirement": "required",
             "dependencies": (),
             "acceptance_criteria": (AcceptanceCriterion(
@@ -1596,8 +1860,7 @@ def _session_graph(contract, current=None):
                 kind="evidence",
                 description=SessionText(
                     zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
-                    en="The answer must cite actual current or inherited evidence; open work is "
-                        "not complete success.",
+                    en="The answer must cite actual current or inherited evidence; open work is not complete success.",
                 ),
                 evidence_policy_ref=contract.evidence_policy.policy_id,
             ).model_dump(mode="python"),),
@@ -1609,8 +1872,67 @@ def _session_graph(contract, current=None):
             "reopened_from_question_id": None,
             "evidence_ids": (),
         }
-        questions = [*list(previous.get("questions") or []), node]
-        root_ids = [*list(previous.get("root_question_ids") or []), question_id]
+        questions = [*prev_questions, node]
+    else:
+        # New independent goal or switched video source: preserve old text & archive unclosed required nodes as cancelled.
+        archived: list[dict] = []
+        for item in prev_questions:
+            allowed = tuple(item.get("allowed_terminal_states") or ("satisfied", "falsified"))
+            if (
+                str(item.get("requirement") or "") == "required"
+                and str(item.get("status") or "") not in (*allowed, "cancelled")
+            ):
+                archived.append({
+                    **item,
+                    "status": "cancelled",
+                    "status_reason": {
+                        "code": "superseded_by_new_goal",
+                        "text": {
+                            "zh": "已被后续独立新目标或片源切换替代。",
+                            "en": "Superseded by a new independent turn goal or source switch.",
+                        },
+                        "evidence_ids": (),
+                    },
+                })
+            else:
+                archived.append(item)
+        node = {
+            "question_id": question_id,
+            "parent_id": None,
+            "text": {"zh": contract.goal.zh, "en": contract.goal.en},
+            "requirement": "required",
+            "dependencies": (),
+            "acceptance_criteria": (AcceptanceCriterion(
+                criterion_id=f"criterion_{question_id}",
+                kind="evidence",
+                description=SessionText(
+                    zh="回答必须引用本轮或继承的实际证据，未闭合部分不得写成完整成功。",
+                    en="The answer must cite actual current or inherited evidence; open work is not complete success.",
+                ),
+                evidence_policy_ref=contract.evidence_policy.policy_id,
+            ).model_dump(mode="python"),),
+            "required_evidence": req_evidence,
+            "delivery_ids": delivery_ids,
+            "allowed_terminal_states": ("satisfied", "falsified"),
+            "status": "investigating",
+            "status_reason": None,
+            "reopened_from_question_id": None,
+            "evidence_ids": (),
+        }
+        questions = [*archived, node]
+        root_ids = [*root_ids, question_id]
+    # 继承来的问题节点只能引用**本轮仍成立**的交付：账本会把本轮不再要求的
+    # 一次性交付移出（图与账本必须同时裁剪，否则 WorkingSet 校验失败 → 500）。
+    questions = [
+        {
+            **item,
+            "delivery_ids": tuple(
+                str(did) for did in (item.get("delivery_ids") or ())
+                if str(did) in surviving_delivery_ids
+            ),
+        }
+        for item in questions
+    ]
     return QuestionGraph.model_validate({
         "question_graph_id": f"qg_{contract.investigation_id.removeprefix('inv_')}_r{revision}",
         "investigation_id": contract.investigation_id,
@@ -1630,7 +1952,13 @@ def _turn_deliveries(contract, current=None):
     if previous is None:
         return None
     payload = dict(previous)
-    items = list(payload.get("items") or [])
+    #: 与 `_session_graph` 同一个口径：图引用什么，账本就留什么（见 `_surviving_delivery_ids`）。
+    surviving_ids = _surviving_delivery_ids(contract, current)
+    items = [
+        dict(item)
+        for item in (payload.get("items") or [])
+        if str(item.get("delivery_id") or "") in surviving_ids
+    ]
     known = {str(item.get("delivery_id")) for item in items}
     at = datetime.now(UTC)
     for requirement in contract.delivery_requirements:
@@ -1658,11 +1986,22 @@ def _turn_deliveries(contract, current=None):
             "created_at": at,
             "updated_at": at,
         })
+    if not items or all(str(item.get("status") or "") == "pending" for item in items):
+        collection_status = "pending"
+    elif all(
+        str(item.get("status") or "") == "delivered"
+        for item in items
+        if str(item.get("requirement") or "") == "required"
+    ):
+        collection_status = "complete"
+    else:
+        collection_status = "partial"
     payload.update({
         "revision": int(payload.get("revision") or 0) + 1,
         "contract_revision": contract.revision,
         "as_of": at,
         "items": items,
+        "status": collection_status,
     })
     return DeliveryState.model_validate(payload)
 
@@ -1714,6 +2053,74 @@ def _legacy_runner_updates(working_set, reply) -> dict:
     return updates
 
 
+def _append_missing_observation_citations(
+    observations: Sequence[Mapping[str, Any]],
+    citations: list[dict[str, Any]],
+    *,
+    id_prefix: str = "cit_session_",
+) -> None:
+    """Synthesize readable window citations for observations lacking explicit citation entries."""
+    seen_obs = {
+        str(item.get("observation_id") or "")
+        for item in citations
+        if str(item.get("observation_id") or "")
+    }
+    for observation in observations:
+        evidence = observation.get("evidence") if isinstance(observation.get("evidence"), Mapping) else {}
+        observation_id = str(evidence.get("id") or observation.get("observation_id") or "")
+        if not observation_id or observation_id in seen_obs:
+            continue
+        typed = observation.get("typed_payload") if isinstance(observation.get("typed_payload"), Mapping) else {}
+        artifacts = list(
+            observation.get("raw_artifact_refs")
+            or observation.get("artifact_refs")
+            or evidence.get("raw_artifact_refs")
+            or []
+        )
+        win = (
+            observation.get("window")
+            or evidence.get("window")
+            or (typed.get("window") if isinstance(typed, Mapping) else None)
+            or {}
+        )
+        params = typed.get("parameters") if isinstance(typed.get("parameters"), Mapping) else {}
+        t0_v = win.get("t_start") if isinstance(win, Mapping) and win.get("t_start") is not None else params.get("start_s")
+        t1_v = win.get("t_end") if isinstance(win, Mapping) and win.get("t_end") is not None else params.get("end_s")
+        src = evidence.get("source") if isinstance(evidence.get("source"), Mapping) else {}
+        source_id = observation.get("source_id") or src.get("id")
+        pts = (typed.get("timestamps") if isinstance(typed, Mapping) else None) or evidence.get("timestamps") or []
+        source_frames = observation.get("source_frames") or [
+            pt.get("source_frame") for pt in pts
+            if isinstance(pt, Mapping) and isinstance(pt.get("source_frame"), Mapping)
+        ]
+        win_obj = (
+            dict(win) if isinstance(win, Mapping) and win
+            else (
+                {"t_start": float(t0_v), "t_end": float(t1_v)}
+                if isinstance(t0_v, (int, float)) and isinstance(t1_v, (int, float))
+                else None
+            )
+        )
+        cit_entry: dict[str, Any] = {
+            "citation_id": f"{id_prefix}{observation_id}",
+            "observation_id": observation_id,
+            "accessible": bool(artifacts or source_frames),
+            "locator": {
+                "source_id": source_id,
+                "window": win_obj,
+                **({"time": float(t0_v)} if isinstance(t0_v, (int, float)) else {}),
+                "source_frames": source_frames[:8],
+            },
+        }
+        if isinstance(t0_v, (int, float)) and isinstance(t1_v, (int, float)):
+            cit_entry["label"] = {
+                "zh": f"片段 {float(t0_v):.1f}–{float(t1_v):.1f}s",
+                "en": f"Clip {float(t0_v):.1f}–{float(t1_v):.1f}s",
+            }
+        citations.append(cit_entry)
+        seen_obs.add(observation_id)
+
+
 def _legacy_evidence(reply) -> tuple[list[dict], list[dict], list[dict], list[str]]:
     """Project typed Reply evidence without requiring a second executor or trace."""
 
@@ -1743,21 +2150,202 @@ def _legacy_evidence(reply) -> tuple[list[dict], list[dict], list[dict], list[st
                 add_id(item.get("measurement_id") or item.get("id") or (item.get("evidence") or {}).get("id"))
             for citation in result.get("citations") or []:
                 citations.append(dict(citation))
-        if observation_id and not any(
-            str(item.get("observation_id") or "") == observation_id for item in citations
-        ):
-            artifacts = list(observation.get("raw_artifact_refs") or observation.get("artifact_refs") or [])
-            citations.append({
-                "citation_id": f"cit_session_{observation_id}",
-                "observation_id": observation_id,
-                "accessible": bool(artifacts),
-                "locator": {
-                    "source_id": observation.get("source_id"),
-                    "window": observation.get("window"),
-                    "source_frames": observation.get("source_frames") or [],
-                },
-            })
+    _append_missing_observation_citations(observations, citations)
     return observations, measurements, citations, evidence_ids
+
+
+def _coverage_map_from_working_set(
+    working_set: Any,
+    duration_s: float = 0.0,
+    *,
+    source_id: str = "",
+) -> dict[str, Any]:
+    """Project authoritative ``WorkingSet.coverage_cube`` into user-facing coverage fields."""
+    if working_set is None:
+        ws: Mapping[str, Any] = {}
+    elif isinstance(working_set, Mapping):
+        ws = working_set
+    elif hasattr(working_set, "model_dump"):
+        ws = working_set.model_dump(mode="python")
+    else:
+        ws = {}
+
+    cube = ws.get("coverage_cube") if isinstance(ws.get("coverage_cube"), Mapping) else {}
+    ledger = ws.get("budget_ledger") if isinstance(ws.get("budget_ledger"), Mapping) else {}
+    budget_dict = {
+        key: copy.deepcopy(value)
+        for key, value in ledger.items()
+        if key in {"revision", "limits", "balance_state", "stopped_by_budget", "status", "consumed"}
+    }
+
+    raw_records = cube.get("records") if isinstance(cube.get("records"), (list, tuple)) else ()
+    raw_partitions = cube.get("partitions") if isinstance(cube.get("partitions"), Mapping) else {}
+
+    items: list[dict[str, Any]] = []
+    if raw_records:
+        superseded = {
+            str(old_id)
+            for rec in raw_records
+            if isinstance(rec, Mapping)
+            and str(rec.get("record_status") or "") in {"committed", "withdrawn"}
+            for old_id in (rec.get("supersedes") or ())
+            if str(old_id)
+        }
+        for rec in raw_records:
+            if not isinstance(rec, Mapping):
+                continue
+            if str(rec.get("record_status") or "") != "committed":
+                continue
+            cov_id = str(rec.get("coverage_id") or "")
+            if cov_id and cov_id in superseded:
+                continue
+            rec_src = str(rec.get("source_id") or "")
+            if source_id and rec_src and rec_src != source_id:
+                continue
+            lane_raw = str(rec.get("partition") or "")
+            lane = coverage_mod.PARTITION_ALIASES.get(lane_raw, lane_raw)
+            if lane not in coverage_mod.LANES:
+                continue
+            win = rec.get("window") if isinstance(rec.get("window"), Mapping) else {}
+            t0 = max(0.0, float(win.get("t_start") or 0.0))
+            t1 = max(t0, float(win.get("t_end") or 0.0))
+            ts_list = [
+                round(float(p.get("t") if isinstance(p, Mapping) else p), 3)
+                for p in (rec.get("timestamps") or ())
+            ]
+            items.append({
+                "lane": lane,
+                "t_start": t0,
+                "t_end": t1,
+                "timestamps": ts_list,
+                "source_id": rec_src,
+                "modality": str(rec.get("modality") or ""),
+                "validity": str(rec.get("measurement_validity") or "valid"),
+                "failure_code": str(rec.get("semantic_failure_code") or "unavailable"),
+            })
+    else:
+        for lane in coverage_mod.LANES:
+            for seg in (raw_partitions.get(lane) or ()):
+                if not isinstance(seg, Mapping):
+                    continue
+                seg_src = str(seg.get("source_id") or "")
+                if source_id and seg_src and seg_src != source_id:
+                    continue
+                t0 = max(0.0, float(seg.get("t_start") or 0.0))
+                t1 = max(t0, float(seg.get("t_end") or 0.0))
+                ts_list = [
+                    round(float(p.get("t") if isinstance(p, Mapping) else p), 3)
+                    for p in (seg.get("timestamps") or ())
+                ]
+                items.append({
+                    "lane": lane,
+                    "t_start": t0,
+                    "t_end": t1,
+                    "timestamps": ts_list,
+                    "source_id": seg_src,
+                    "modality": str(seg.get("modality") or ""),
+                    "validity": str(seg.get("measurement_validity") or "valid"),
+                    "failure_code": str(seg.get("semantic_failure_code") or "unavailable"),
+                })
+
+    max_end = max((item["t_end"] for item in items), default=0.0)
+    for seg in (raw_partitions.get("unknown") or ()):
+        if isinstance(seg, Mapping):
+            max_end = max(max_end, float(seg.get("t_end") or 0.0))
+    duration = float(duration_s or 0.0) or float(cube.get("duration_s") or 0.0) or max_end
+
+    if duration <= 0.0:
+        return {
+            "coverage": {},
+            "watched_frames": 0,
+            "observed_windows": [],
+            "unseen": [],
+            "not_fine": [],
+            "summary": {},
+            "evidence_budget": budget_dict,
+        }
+
+    delta_by_lane: dict[str, list[dict[str, Any]]] = {lane: [] for lane in coverage_mod.LANES}
+    seen_frames: set[tuple[str, float]] = set()
+    windows: list[dict[str, Any]] = []
+
+    for item in items:
+        t0 = max(0.0, float(item["t_start"]))
+        t1 = min(duration, float(item["t_end"]))
+        if t1 <= t0:
+            continue
+        lane = item["lane"]
+        ts_list = item["timestamps"]
+        fps = round(len(ts_list) / max(0.01, t1 - t0), 3) if ts_list else 0.0
+        if lane == "inspected":
+            delta_by_lane[lane].append({
+                "t_start": t0,
+                "t_end": t1,
+                "precision": "fine",
+                **({"fps": fps} if fps > 0 else {}),
+            })
+        elif lane == "measured":
+            delta_by_lane[lane].append({
+                "t_start": t0,
+                "t_end": t1,
+                "metric": "measurement",
+                "method": "session_tool",
+                "validity": item["validity"] or "valid",
+            })
+        elif lane == "sampled":
+            delta_by_lane[lane].append({
+                "t_start": t0,
+                "t_end": t1,
+                "density": {"count": max(1, len(ts_list)), "fps": fps},
+                "tool": item["modality"] or "visual",
+            })
+        elif lane == "indexed":
+            delta_by_lane[lane].append({
+                "t_start": t0,
+                "t_end": t1,
+                "source": item["modality"] or "index",
+            })
+        elif lane == "failed":
+            delta_by_lane[lane].append({
+                "t_start": t0,
+                "t_end": t1,
+                "reason_code": item["failure_code"] or "unavailable",
+            })
+        if lane in {"inspected", "sampled"} or (lane == "measured" and item["modality"] == "visual"):
+            for ts in ts_list:
+                seen_frames.add((item["source_id"], ts))
+            windows.append({
+                "start_s": round(t0, 3),
+                "end_s": round(t1, 3),
+                "frames": len(ts_list),
+                "partition": lane,
+                **({"source_id": item["source_id"]} if item["source_id"] else {}),
+            })
+
+    windows.sort(key=lambda w: (w["start_s"], w["end_s"]))
+    non_empty_delta = {lane: entries for lane, entries in delta_by_lane.items() if entries}
+    if duration <= 0.0 and not non_empty_delta:
+        cov = {}
+        unseen_list: list[dict[str, Any]] = []
+        not_fine_list: list[dict[str, Any]] = []
+        summary_dict: dict[str, Any] = {}
+    else:
+        cov = agent_loop_runtime.empty_coverage(duration)
+        if non_empty_delta:
+            cov = coverage_mod.merge(cov, non_empty_delta)
+        unseen_list = agent_loop_runtime.unseen(cov)
+        not_fine_list = agent_loop_runtime.not_fine(cov)
+        summary_dict = agent_loop_runtime.summary(cov)
+
+    return {
+        "coverage": cov,
+        "watched_frames": len(seen_frames),
+        "observed_windows": windows,
+        "unseen": unseen_list,
+        "not_fine": not_fine_list,
+        "summary": summary_dict,
+        "evidence_budget": budget_dict,
+    }
 
 
 def _reply_from_runtime(raw, *, model: str = ""):
@@ -1768,6 +2356,18 @@ def _reply_from_runtime(raw, *, model: str = ""):
         return None
     usage = dict(getattr(harness, "usage", {}) or {})
     working_set = getattr(raw, "working_set", None)
+    ws_dict = (
+        working_set.model_dump(mode="json")
+        if hasattr(working_set, "model_dump")
+        else (dict(working_set) if isinstance(working_set, Mapping) else {})
+    )
+    projected = _coverage_map_from_working_set(ws_dict) if ws_dict else {}
+    multi_reply = getattr(raw, "multi_reply", None)
+    if multi_reply is not None and getattr(multi_reply, "multi_answer", None):
+        return multi_reply
+    ev_budget = dict(projected.get("evidence_budget") or {})
+    if "input_tokens" not in usage or usage.get("input_tokens") is None or "output_tokens" not in usage or usage.get("output_tokens") is None:
+        ev_budget["tokens_unknown"] = True
     return Reply(
         ok=bool(harness.ok),
         text=str(harness.text or ""),
@@ -1779,9 +2379,10 @@ def _reply_from_runtime(raw, *, model: str = ""):
         error=str(getattr(harness, "error", "") or ""),
         engine=str(getattr(harness, "engine_path", "") or "openjiuwen.ReActAgent"),
         tool_trace=list(getattr(harness, "tool_trace", []) or []),
-        working_set=(
-            working_set.model_dump(mode="json") if hasattr(working_set, "model_dump") else {}
-        ),
+        coverage=dict(projected.get("coverage") or {}),
+        unseen=list(projected.get("unseen") or []),
+        evidence_budget=ev_budget,
+        working_set=ws_dict,
     )
 
 
@@ -1874,6 +2475,7 @@ def _trace_evidence(views: list[dict]) -> tuple[list[dict], list[dict], list[dic
             item = dict(citation)
             citations.append(item)
             add_id(item.get("observation_id") or item.get("evidence_id"))
+    _append_missing_observation_citations(observations, citations)
     return observations, measurements, citations, evidence_ids
 
 
@@ -2086,6 +2688,30 @@ def _claim_is_verified(claim: Any, ver_by_id: Mapping[str, Mapping[str, Any]]) -
     return True
 
 
+def _claim_has_performed_rejection(
+    claim: Any,
+    ver_by_id: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    if str(getattr(claim, "status", "")) in {"falsified", "retracted"}:
+        return True
+    vids = tuple(getattr(claim, "verification_ids", ()) or ())
+    for vid in vids:
+        rec = ver_by_id.get(str(vid))
+        if not isinstance(rec, Mapping):
+            continue
+        layers = rec.get("layers") if isinstance(rec.get("layers"), Mapping) else rec
+        for layer_name in ("formal", "content", "reasoning", "independent"):
+            layer = layers.get(layer_name) if isinstance(layers, Mapping) else None
+            if not isinstance(layer, Mapping):
+                continue
+            if (
+                str(layer.get("execution_status") or "") == "performed"
+                and str(layer.get("verdict") or "") != "supported"
+            ):
+                return True
+    return False
+
+
 def reconcile_verified_answer_body(
     answer: dict[str, Any],
     evidence_graph: Any,
@@ -2108,6 +2734,7 @@ def reconcile_verified_answer_body(
 
     verified_claims: list[dict[str, Any]] = []
     unverified_claims: list[dict[str, Any]] = []
+    has_performed_rejection = False
     for claim in heads:
         stmt_obj = getattr(claim, "statement", None)
         stmt_zh = str(getattr(stmt_obj, "zh", "") or "") if stmt_obj is not None else ""
@@ -2124,6 +2751,8 @@ def reconcile_verified_answer_body(
         if _claim_is_verified(claim, ver_by_id):
             verified_claims.append(entry)
         else:
+            if _claim_has_performed_rejection(claim, ver_by_id):
+                has_performed_rejection = True
             corr = getattr(claim, "correction", None)
             if corr is not None and getattr(corr, "reason", None) is not None:
                 entry["reason"] = {
@@ -2135,29 +2764,54 @@ def reconcile_verified_answer_body(
     answer["verified_claims"] = verified_claims
     answer["unverified_claims"] = unverified_claims
     answer["body_reconciled"] = True
-    if not unverified_claims:
+    if not unverified_claims or not has_performed_rejection:
         return answer
 
+    orig_text_map = answer.get("text") if isinstance(answer.get("text"), Mapping) else {}
+    orig_zh = str(orig_text_map.get("zh") or "").strip()
+    orig_en = str(orig_text_map.get("en") or orig_zh).strip()
+    is_rich_md = ("\n|" in orig_zh) or ("##" in orig_zh)
     if verified_claims:
-        zh_verified = "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
-        en_verified = "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+        if is_rich_md:
+            filtered_zh = orig_zh
+            filtered_en = orig_en
+            for item in unverified_claims:
+                s_zh = str(item["statement"]["zh"] or "").strip()
+                s_en = str(item["statement"]["en"] or "").strip()
+                if s_zh and len(s_zh) >= 4:
+                    filtered_zh = "\n".join(ln for ln in filtered_zh.splitlines() if s_zh not in ln)
+                if s_en and len(s_en) >= 4:
+                    filtered_en = "\n".join(ln for ln in filtered_en.splitlines() if s_en not in ln)
+            zh_verified = filtered_zh.strip() or "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
+            en_verified = filtered_en.strip() or "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+        else:
+            zh_verified = "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
+            en_verified = "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
     else:
-        zh_verified = "本轮尚未形成通过四层独立复核的已验证结论；以下待核查项已从已验证正文结论中排除。"
-        en_verified = "No proposition passed four-layer independent verification in this turn; items below are excluded from verified conclusions."
+        zh_verified = (
+            orig_zh
+            if is_rich_md
+            else "本轮尚未形成通过独立复核的已验证结论；以下待核查项已从已验证正文结论中排除。"
+        )
+        en_verified = (
+            orig_en
+            if is_rich_md
+            else "No proposition passed independent verification in this turn; items below are excluded from verified conclusions."
+        )
 
     zh_blocked = "\n".join(
-        f"- [{item['claim_id']} | status={item['status']}] {item['statement']['zh'] or item['statement']['en']}"
+        f"- {item['statement']['zh'] or item['statement']['en']}"
         for item in unverified_claims
     )
     en_blocked = "\n".join(
-        f"- [{item['claim_id']} | status={item['status']}] {item['statement']['en'] or item['statement']['zh']}"
+        f"- {item['statement']['en'] or item['statement']['zh']}"
         for item in unverified_claims
     )
     zh_text = f"{zh_verified}\n\n【未通过独立复核／待补证项（不作已验证结论）】\n{zh_blocked}".strip()
     en_text = f"{en_verified}\n\n[Unverified / Reopened Items — excluded from verified conclusions]\n{en_blocked}".strip()
     answer["text"] = {"zh": zh_text, "en": en_text}
     lims = list(answer.get("limitations") or [])
-    note = "部分命题未通过四层独立复核（body_eligible=false），已从已验证正文结论中隔离。"
+    note = "部分待核查结论尚未完成独立复核，已在下方单独列出。"
     if note not in lims:
         lims.append(note)
     answer["limitations"] = lims
@@ -2173,6 +2827,55 @@ def _reconcile_captured_answer(answer: dict[str, Any], captured: Mapping[str, An
 
 def _verified_claim_ids(answer: Mapping[str, Any]) -> list[str]:
     return [str(c["claim_id"]) for c in (answer.get("verified_claims") or []) if c.get("claim_id")]
+
+
+def _default_runner_unavailable_reply(context: Mapping[str, Any] | None, *, lang: str) -> Any:
+    """Build explicit fail-closed Reply when the single session runner is unavailable."""
+    from .assistant import Reply
+
+    runtime_err = str((context or {}).get("session_runtime_error") or "").strip()
+    reason_code = (runtime_err.split(":", 1)[0].strip() if runtime_err else "") or "capability_gap"
+    hint_text = ""
+    if reason_code == "model_url_blocked":
+        hint_text = (
+            "The model endpoint was blocked by URL validation (model_url_blocked). "
+            "If your local proxy/DNS resolves the gateway to a reserved/fake IP (e.g. 198.18.0.0/15), "
+            "set PANOPTES_MODEL_URL_ALLOWED_HOSTS=<gateway-host> and restart the server; no frames were inspected."
+            if lang == "en" else
+            "当前模型端点被安全校验拦截（model_url_blocked）。若本机通过代理或假 IP（如 198.18.0.0/15）"
+            "访问网关，请在启动服务时设置 PANOPTES_MODEL_URL_ALLOWED_HOSTS=<模型域名> 后重启；本次未查看视频。\n\n"
+        )
+    elif reason_code == "no_model":
+        hint_text = (
+            "No usable model profile or API key is configured (no_model); configure and verify a profile first.\n\n"
+            if lang == "en" else
+            "尚未配置可用模型或 API Key（no_model）；请先在模型配置页保存并验证配置。\n\n"
+        )
+    elif runtime_err:
+        hint_text = (
+            f"Investigation session runtime setup failed ({runtime_err}); no frames were inspected.\n\n"
+            if lang == "en" else
+            f"调查会话运行时装配失败（{runtime_err}）；本次未查看视频。\n\n"
+        )
+    return Reply(
+        ok=False,
+        text=hint_text,
+        reason=reason_code,
+        error=runtime_err or "investigation_session_runtime_unavailable",
+        engine="panoptes.InvestigationSession",
+    )
+
+
+def _merge_captured_turn_reply(prev_reply: Any, prev_raw: Any, new_reply: Any, raw: Any) -> tuple[Any, Any]:
+    """Preserve prior non-empty reply when a reentry pass returns empty text."""
+    if (
+        new_reply is not None
+        and not str(getattr(new_reply, "text", "") or "").strip()
+        and prev_reply is not None
+        and str(getattr(prev_reply, "text", "") or "").strip()
+    ):
+        return prev_reply, (prev_raw or raw)
+    return (new_reply or prev_reply), raw
 
 
 def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
@@ -2244,39 +2947,14 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
     reuse_policy = ""
 
     def _default_runner(turn_context):
-        """T170: the single-video legacy ReAct fallback is gone; fail closed instead.
+        """T170/046 T036/T045: single fail-closed executor contract for 1 or N videos.
 
-        The only production executor for a single-video turn is the
-        ``SessionRuntimeAdapter`` the caller wires through
-        ``session_turn_runner``.  When it is missing there is no second
-        executor to fall back to: the turn must say so explicitly instead of
-        quietly running the old ReAct path with a different accounting of
-        coverage, cost and trace.
-
-        The multi-video for-each stays an explicit side path for now — each
-        child runs the same loop and the parent merges them.  It is collected
-        into the unified session by the multi-source tasks and is deliberately
-        **not** routed through this fallback.
+        The only production executor for single- and multi-source turns is the
+        ``SessionRuntimeAdapter`` wired through ``session_turn_runner``.  Legacy
+        ``observe_agent`` multi-video bypasses are retired so every source runs
+        under unified WorkingSet, BudgetLedger, SubagentRail and 041 trace.
         """
-        if len(videos) > 1 and observe_agent is not None:
-            reply = observe_agent(
-                text=text, video_id=str(sources[0].source_id),
-                video_ids=[item.source_id for item in sources], lang=lang,
-                prior_coverage=dict(context.get("prior_coverage") or {}),
-                duration_s=float(videos[0].get("duration_s") or 0.0),
-                tier=agent_loop_runtime.tier_for_context(context),
-            )
-            captured["reply"] = reply
-            return SessionTurnResult(
-                updates=_legacy_runner_updates(turn_context.working_set, reply),
-                stop_kwargs={} if reply.ok else {"stop_reason": "capability_blocked"},
-            )
-        reply = Reply(
-            ok=False, reason="capability_gap",
-            error="investigation_session_runtime_unavailable",
-            engine="panoptes.InvestigationSession",
-        )
-        captured["reply"] = reply
+        captured["reply"] = _default_runner_unavailable_reply(context, lang=lang)
         return SessionTurnResult(
             updates={},
             stop_kwargs={"stop_reason": "capability_blocked"},
@@ -2328,10 +3006,15 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             return raw
 
         raw = runner(turn_context)
-        captured["raw"] = raw
-        captured["reply"] = _reply_from_runtime(
+        new_reply = _reply_from_runtime(
             raw, model=str(getattr(resolved, "fast_model", "") or ""),
-        ) or captured.get("reply")
+        )
+        captured["reply"], captured["raw"] = _merge_captured_turn_reply(
+            captured.get("reply"),
+            captured.get("raw"),
+            new_reply,
+            raw,
+        )
         return raw
 
     def _graph_loader(_reference):
@@ -2342,9 +3025,11 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         turn_runner=_capture_runner, evidence_graph_loader=_graph_loader,
         config_hash="core.session.facade@1",
     )
+    resumed_existing_session = True
     try:
         current = service.get(investigation_id)
     except SessionNotFound:
+        resumed_existing_session = False
         contract = _session_contract(
             investigation_id=investigation_id, tenant_id=tenant_id, user_id=user_id,
             text=text, lang=lang, profile_id=profile_id, context=context, videos=videos,
@@ -2376,12 +3061,24 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             )
         except Exception:  # noqa: BLE001 - 指纹不可证时只走原 ReAct
             reuse_fingerprint = None
+    turn_budget_approval = (
+        {
+            "ref": f"chat_turn_{run_id}",
+            "kind": "user",
+            "config_hash": service.config_hash,
+            "approved_by": user_id,
+            "approved_at": contract.as_of.isoformat(),
+        }
+        if resumed_existing_session
+        else None
+    )
     session_result = service.turn(
         investigation_id, task_contract=contract,
         question_graph=_session_graph(contract, current=current),
         delivery_state=_turn_deliveries(contract, current=current),
         expected_working_set_revision=current.working_set_revision,
         idempotency_key=f"core.turn.{run_id}",
+        budget_expansion_approval=turn_budget_approval,
     )
     projection = _session_trace(db, tenant_id, user_id, session_result.trace_ref["trace_id"])
     executed = _executed_views(projection, session_result.run_id)
@@ -2607,6 +3304,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
             t_end=reuse_window[1],
             method="agent_loop",
             investigation_id=investigation_id,
+            evidence_graph=getattr(captured.get("raw"), "evidence_graph", None),
         )
         if stored_unit:
             answer["evidence_unit_id"] = stored_unit

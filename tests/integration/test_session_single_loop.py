@@ -214,7 +214,6 @@ def _outcome(
 
     name = descriptor.capability_id
     observation_id = f"obs_{request_kind}_{name}"
-    evidence = {"kind": "observation", "id": observation_id}
     result = {
         "summary": f"observed:{request_kind}:{name}",
         "suggested_next_tool": suggested_next_tool,

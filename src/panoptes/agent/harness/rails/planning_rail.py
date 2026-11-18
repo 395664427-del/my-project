@@ -34,6 +34,7 @@ class TaskPlanningRail(_BaseAgentRail):
         self.trace_emitter = trace_emitter
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self.last_packet: dict[str, Any] | None = None
+        self.last_dossier_view: dict[str, Any] | None = None
 
     def build_hint_packet(
         self,
@@ -150,6 +151,12 @@ class TaskPlanningRail(_BaseAgentRail):
             "suggested_graph_deltas": deltas,
         }
         self.last_packet = packet
+        try:
+            from panoptes.agent.session.runtime import build_dossier_view
+
+            self.last_dossier_view = build_dossier_view(ws)
+        except Exception:
+            self.last_dossier_view = None
         if emit_trace and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="task_planning_rail",
@@ -167,23 +174,47 @@ class TaskPlanningRail(_BaseAgentRail):
 
     def render_prompt_section(self, packet: Mapping[str, Any] | None = None) -> str:
         pkt = dict(packet or self.last_packet or self.build_hint_packet())
-        open_q = pkt.get("open_required_questions") or []
+        dossier = dict(self.last_dossier_view or {})
+        open_q = dossier.get("open_required_questions") or pkt.get("open_required_questions") or []
+        active_h = dossier.get("active_hypotheses") or pkt.get("active_hypotheses") or []
+        entity_summary = dossier.get("entity_summary") or {}
+        handles = entity_summary.get("handles") or []
         gaps = pkt.get("coverage_gaps") or []
         deltas = pkt.get("suggested_graph_deltas") or []
         if self.lang == "en":
+            q_labels = [f"{q.get('question_id')}: {str(q.get('text_en') or q.get('text_zh') or '')[:80]}" for q in open_q]
+            h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_en') or h.get('statement_zh') or '')[:80]}" for h in active_h]
             lines = [
                 f"[Dynamic WorkingSet State r{pkt.get('working_set_revision', 0)}]",
-                f"- Open required subquestions: {[q.get('question_id') for q in open_q]}",
+                f"- Open required subquestions: {q_labels}",
+                f"- Active hypotheses: {h_labels}",
+                f"- Entity ledger: tracklets={entity_summary.get('unique_tracklet_count')}, entities={entity_summary.get('unique_entity_count')}, handles={len(handles)}",
                 f"- Coverage gaps (coarse/failed): {len(gaps)}",
             ]
+            if handles:
+                lines.append(
+                    "- Top target handles: " + ", ".join(
+                        f"{h.get('handle_id')}({h.get('label')}@{h.get('t_last')}s)" for h in handles[:6]
+                    )
+                )
             for d in deltas:
                 lines.append(f"- Advisory hint ({d.get('trigger_code')}): {d.get('rationale_en')}")
             return "\n".join(lines)
+        q_labels = [f"{q.get('question_id')}: {str(q.get('text_zh') or q.get('text_en') or '')[:80]}" for q in open_q]
+        h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_zh') or h.get('statement_en') or '')[:80]}" for h in active_h]
         lines = [
             f"【动态工作集状态 r{pkt.get('working_set_revision', 0)}】",
-            f"- 未闭合必需子问题：{[q.get('question_id') for q in open_q]}",
+            f"- 未闭合必需子问题：{q_labels}",
+            f"- 活动假说：{h_labels}",
+            f"- 实体台账：tracklet={entity_summary.get('unique_tracklet_count')}，entity={entity_summary.get('unique_entity_count')}，句柄数={len(handles)}",
             f"- 待细看/待重试覆盖缺口数：{len(gaps)}",
         ]
+        if handles:
+            lines.append(
+                "- 可引用目标句柄：" + "、".join(
+                    f"{h.get('handle_id')}({h.get('label')}@{h.get('t_last')}s)" for h in handles[:6]
+                )
+            )
         for d in deltas:
             lines.append(f"- 动态规划提示（{d.get('trigger_code')}）：{d.get('rationale_zh')}")
         return "\n".join(lines)

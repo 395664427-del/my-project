@@ -97,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--embedder-dir", default="var/models/embeddinggemma-2")
     parser.add_argument("--skip-characters", action="store_true")
     parser.add_argument("--skip-acts", action="store_true")
+    parser.add_argument("--report-only", action="store_true",
+                        help="不跑构建，只从已有库出报告（构建已完成但脚本报错时用）")
     parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction, default=True,
                         help="镜头切分用自适应阈值（默认开；--no-adaptive 走固定 k）")
     args = parser.parse_args(argv)
@@ -114,22 +116,26 @@ def main(argv: list[str] | None = None) -> int:
     detector, embedder, port_notes = _ports(args, var_dir)
     params = build_params()
     started = time.perf_counter()
-    result = run_build(
-        db,
-        video_id=args.video_id,
-        video_path=str(video_path),
-        tenant_id=args.tenant,
-        user_id=args.user,
-        params=params.split,
-        scene_params=params.scenes,
-        frame_root=frame_root,
-        adaptive=bool(args.adaptive),
-        shot_split_k=params.shot_split_k,
-        detector=detector,
-        embedder=embedder,
-        character_params=params.characters,
-        acts_enabled=not args.skip_acts,
-    )
+    if args.report_only:
+        result = None
+        port_notes = ["--report-only：跳过构建，仅读取已有索引"]
+    else:
+        result = run_build(
+            db,
+            video_id=args.video_id,
+            video_path=str(video_path),
+            tenant_id=args.tenant,
+            user_id=args.user,
+            params=params.split,
+            scene_params=params.scenes,
+            frame_root=frame_root,
+            adaptive=bool(args.adaptive),
+            shot_split_k=params.shot_split_k,
+            detector=detector,
+            embedder=embedder,
+            character_params=params.characters,
+            acts_enabled=not args.skip_acts,
+        )
     wall = round(time.perf_counter() - started, 1)
 
     index = store.get_index(args.video_id) or {}
@@ -154,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         act_sizes.append(len(attributes.get("scene_ids") or []))
 
     report = {
+        "mode": "report-only" if args.report_only else "build",
         "video_path": str(video_path),
         "video_id": args.video_id,
         "db": str(args.db),
@@ -168,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
                   "embedder": getattr(embedder, "profile_id", ""),
                   "notes": port_notes},
         "wall_s": wall,
-        "profile": result.profile,
+        "profile": (result.profile if result else {"note": "report-only"}),
         "shots": len(shots),
         "scenes": len(scenes),
         "acts": {
@@ -198,14 +205,10 @@ def main(argv: list[str] | None = None) -> int:
             "cards_ok": coverage.get("cards_ok"),
         },
         "cost": cost,
-        "notes": result.notes,
+        "notes": (result.notes if result else ["report-only：未重新构建"]),
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
 
 
 def _character_report(store: FilmStore, video_id: str, coverage: dict) -> dict:
@@ -216,3 +219,7 @@ def _character_report(store: FilmStore, video_id: str, coverage: dict) -> dict:
         "low_evidence": coverage.get("characters_low_evidence"),
         "naming_sources": sorted({str(c.get("naming_source") or "") for c in characters}),
     }
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

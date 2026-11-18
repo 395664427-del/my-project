@@ -552,9 +552,9 @@
     {
       "rule": "state_writer",
       "path": "src/panoptes/agent/core.py",
-      "line": 1246,
+      "line": 1312,
       "symbol": "_remember_evidence_unit",
-      "key": "state_writer|src/panoptes/agent/core.py|_remember_evidence_unit|FunctionDef|3968e00a478bf527",
+      "key": "state_writer|src/panoptes/agent/core.py|_remember_evidence_unit|FunctionDef|cc215e7822865455",
       "detail": "a legacy/local investigation-state writer remains authoritative"
     },
     {
@@ -754,22 +754,22 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "9de238812fc131bec736ba02ccb587ca9b11fcc65e7a02960715d0f3530b5c99",
+      "_make_tools": "186fdd7d64f70bc4d376654fae9beaecc517a920c5c6c102677ffbf933fb93f9",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_system_prompt": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
+      "_system_prompt": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56",
       "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
     },
     "src/panoptes/agent/core.py": {
-      "_a2_answer_from_react": "168cc854a4b19425ef8a5af7570623d412f5e119844a50c4795ba04f6b9c0602",
+      "_a2_answer_from_react": "08357c1d093f1772a41d374d84a57de874c9663b5c94064d033c3692138612e3",
       "_deep_reasoning": "3202fbcd9c04e1b5cc54a1c1dd1e15d81c6d612c064ca728ec26920386014579",
       "_finish_run": "8a2286faff51e84bf96cb802778a37cb7ae8c11a97822b28147dd8e82cd036c6",
       "_observe_reply_route": "c8b9aa4e3bbca9fe1c6221d6f850be95d926f4d36b73d206df1c28cff63991f3",
-      "_remember_evidence_unit": "3968e00a478bf527f637c941ab7ba57805f0b17867076ade5c1eec97680a885e",
+      "_remember_evidence_unit": "cc215e782286545554da5de2a81ec5c3eb0c9e3e77bd52098f4ab2f91245f58b",
       "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
       "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
       "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
-      "handle_turn": "23dedbb040c462affbb199d4705b0cb6dd87f81642825f1fb3162a1f719bb7b8"
+      "handle_turn": "b497601c66426978390910a1d08c9482219d4fcf54989ccf35b371520a2195ab"
     },
     "src/panoptes/agent/harness/budget.py": {
       "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "ef733cdf0e5971a839a52f728ca6a8e1cedad1d130697bed5906ad30c7f9951c",
-      "HarnessRuntime.run": "2429eb0c07da1d4771b21903acc6cc5b4c981930642a7b4a38f73caa4f612cdc"
+      "HarnessRuntime._build_agent": "326c589d8f26c850b8521391a168eb358280bbd7e525b27a3ebd9b2b38699c1d",
+      "HarnessRuntime.run": "b7347186c98290fb8b74ca592b6d0ded41a3350d1805c7ab57abdfff47b06bba"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -927,26 +927,22 @@
       "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34"
+      "mount_agent_api": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203"
     }
   },
-  "combined_fingerprint": "507ac70d0ed9a06689510887055c980d7b012dbb774be37d23e7bdfbc36a5d89",
+  "combined_fingerprint": "0521313dd7086f8a73b430d3e906b22b6c44b564b20534c18fc577655201072a",
   "enforce_wiring": true,
   "wiring_baseline": {
-    "policy": "043 T175: 7/8 critical capabilities are wired; EntityRegistry (T186) + 5 pre-existing offline helper modules stay explicitly inventoried for ratchet no-growth while --wiring-only remains strictly failing until 0 gaps.",
-    "known_unwired_critical": [
-      "EntityRegistry"
-    ],
+    "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
+    "known_unwired_critical": [],
     "known_unwired_modules": [
-      "panoptes.agent.session.budget_review",
-      "panoptes.agent.session.entity_tools",
       "panoptes.agent.session.incremental",
       "panoptes.agent.session.independence",
       "panoptes.evidence.conflicts"
     ],
     "owner_tasks": {
-      "EntityRegistry": "T186",
-      "panoptes.agent.session.entity_tools": "T186"
+      "EntityRegistry": "T186_CLOSED_BY_046",
+      "panoptes.agent.session.entity_tools": "T186_CLOSED_BY_046"
     }
   },
   "session_only": {
@@ -1421,6 +1417,90 @@
         "scripts/dispatch_fingerprint.py --check: OK dispatch baseline fb252129dbe2c6ef",
         "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth (state_writer=27 unchanged)",
         "tests/unit/session/test_proposition_verification_body.py + tests/integration/test_session_verification_reopen_e2e.py + tests/integration/test_dynamic_workflow_backtrack.py + tests/integration/test_045_ablation_harness.py: all passed"
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "reason": "046 Dossier-Reducer Closure（T029–T031, T036–T037 + 跟踪帧号对齐修复）显式评审更新：① agent_runtime.py:_make_tools 注册零模型工具 propose_claim、将在线 measure_gap_window 统一经 tools.measure.measure_window(..., metric='gap') 接回 gap_scan.v1（method_owner='gap_scan'）并按持久 tracker 的 frame_index_offset 对齐窗口帧索引（修复跨窗口复调后 frame_index 偏移导致 boxes_a/b 全空），另注册多源动态协同工具 investigate_source（绑定 SubagentRail + 同租户 404 隔离）；② core.py:handle_turn 拆除 len(videos)>1 的 legacy observe_agent 旁路，仅保留单条 InvestigationSession 控制面并向 _a2_answer_from_react 透传 tokens_unknown；③ core.py:_remember_evidence_unit 增加基于 verified head claims 的 delayed approval 门（未全通过四层核验一律落 pending_review，禁自批 approved）；④ session/reducer.py + session/runtime.py 接入 WorkingSetReducer 与 EntityRegistry（8/8 关键能力接线闭合，budget_review 与 entity_tools 脱离 unwired 缺口），count_growth 与 domain_boundary_findings 均为零。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "9de238812fc131bec736ba02ccb587ca9b11fcc65e7a02960715d0f3530b5c99",
+          "after": "4669a710b333fb01b63fddd9721f5affbe6c289c70bc82151def08869aafcc79"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "168cc854a4b19425ef8a5af7570623d412f5e119844a50c4795ba04f6b9c0602",
+          "after": "07ecfb1b0e6a5a274506317da776837429a8f64701479570c4071227e93a76cd"
+        },
+        "src/panoptes/agent/core.py:_remember_evidence_unit": {
+          "before": "3968e00a478bf527f637c941ab7ba57805f0b17867076ade5c1eec97680a885e",
+          "after": "cc215e782286545554da5de2a81ec5c3eb0c9e3e77bd52098f4ab2f91245f58b"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "23dedbb040c462affbb199d4705b0cb6dd87f81642825f1fb3162a1f719bb7b8",
+          "after": "2b3d0d443cdead3abf81c42998f17762e08651513ca05c925d8b490c4563ffb2"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34",
+          "after": "6c92b137536c4d417e40761cb57ea0a853edaa2e2acde8d43314e889d017d170"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline 826a422a35292ef4",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth and 8/8 critical capabilities wired",
+        "046 US1–US6 + T045–T047 live frontend & error-transparency contracts + full session unit/contract/integration suites"
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "reason": "046 T045–T047 补充评审（在线错误透明 + 前端案卷工作台接线）：① core.py:handle_turn(_default_runner) 停止把 context['session_runtime_error']（如 model_url_blocked / no_model）吞并改写为泛化 capability_gap，改为如实保留原因码并生成双语修复提示（不增控制分支或第二执行器）；② platform/agent_api.py:mount_agent_api 经只读 _session_dossier_summary 向 /api/agent/chat 返回与消息载荷持久写入 investigation_id / session_run_id / dossier_summary，并补全 GET /api/agent/runs/{id}/trace 对 plan.session_trace_id 的 041 只读投影（仍 zero state_writer growth）。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "bcaa9e9d4729835e01a166d669b9e94de90f30dc77b3d4ac3df116e7de52f146",
+          "after": "2b3d0d443cdead3abf81c42998f17762e08651513ca05c925d8b490c4563ffb2"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34",
+          "after": "6c92b137536c4d417e40761cb57ea0a853edaa2e2acde8d43314e889d017d170"
+        }
+      }
+    },
+    {
+      "date": "2026-11-18",
+      "reason": "046 收口后通用推理与实时思考过程可视化评审更新：① agent_runtime.py (_make_tools, _system_prompt): 允许截断容错保底仅在严格直视觉模式/过短文本降级，扩展通用视频推理提示指引与表格输出规范（domain_boundary_findings 维持 0）；② harness/runtime.py (_build_agent, run): 视频取证工具场景放宽 max_tokens 至 8192 并保留迭代触顶前的最后模型正文/推理草稿；③ core.py (_a2_answer_from_react, handle_turn): 空正文时展示分区观察清单、非空 cov 才宣称全片完成、保留前序有效答复、传显式 user budget_expansion_approval（不静默改写累计额度），并将错误回退/答复合并抽离至顶层辅助函数（维持 handle_turn ifs <= 21）；④ platform/agent_api.py (mount_agent_api): 为 auto/analysis/deep 绑定视频首问/追问统一支持 Prefer: respond-async / respond_async=true 立即 202 返回并接入只读 ChatProgressRecorder 增量推送与思考过程落盘，不增第二执行器或写存储。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "4669a710b333fb01b63fddd9721f5affbe6c289c70bc82151def08869aafcc79",
+          "after": "186fdd7d64f70bc4d376654fae9beaecc517a920c5c6c102677ffbf933fb93f9"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
+          "after": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "07ecfb1b0e6a5a274506317da776837429a8f64701479570c4071227e93a76cd",
+          "after": "08357c1d093f1772a41d374d84a57de874c9663b5c94064d033c3692138612e3"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "2b3d0d443cdead3abf81c42998f17762e08651513ca05c925d8b490c4563ffb2",
+          "after": "b497601c66426978390910a1d08c9482219d4fcf54989ccf35b371520a2195ab"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "ef733cdf0e5971a839a52f728ca6a8e1cedad1d130697bed5906ad30c7f9951c",
+          "after": "326c589d8f26c850b8521391a168eb358280bbd7e525b27a3ebd9b2b38699c1d"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "2429eb0c07da1d4771b21903acc6cc5b4c981930642a7b4a38f73caa4f612cdc",
+          "after": "b7347186c98290fb8b74ca592b6d0ded41a3350d1805c7ab57abdfff47b06bba"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "6c92b137536c4d417e40761cb57ea0a853edaa2e2acde8d43314e889d017d170",
+          "after": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with count_growth=[] and domain_boundary_findings=[]",
+        "tests/contract/test_chat_live_progress_and_a2ui.py + tests/contract/test_046_live_frontend_wiring.py + tests/unit + tests/contract + tests/integration: verified"
       ]
     }
   ]

@@ -62,7 +62,8 @@ _TERMS: dict[str, tuple[str, ...]] = {
         "ar overlay", "annotated video", "hud overlay",
     ),
     "clip": (
-        "片段", "剪一段", "截一段", "导出视频", "短视频", "clip", "cut a clip", "export video",
+        "导出片段", "剪辑片段", "截取片段", "给我一个片段", "来一个片段", "发我一个片段", "切个片段",
+        "剪一段", "截一段", "导出视频", "切一段", "cut a clip", "export video", "export clip",
     ),
     "table": (
         "清单", "表格", "逐条", "列表", "明细", "table", "list them", "itemized",

@@ -6,7 +6,7 @@
    - 未连平台后端（dev/demo）时**不假装能提交**：发送按钮禁用并说明原因
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
-import { Store, listPacks, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261028a";
+import { Store, listPacks, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261118d";
 import { icon, esc, notice } from "../ui.js";
 
 registerDict({
@@ -55,6 +55,9 @@ registerDict({
     "welcome.start": "开始",
     "welcome.pack.only": "当前内置：{name} v{version}",
     "welcome.signedAs": "已登录：{user} · {tenant}",
+    "welcome.status.uploading": "正在上传视频（{pct}%），完成后自动进入实时分析…",
+    "welcome.status.dispatching": "正在调度 Agent 分析引擎，即将跳转查看实时推理过程…",
+    "welcome.status.redirecting": "已创建分析任务，正在进入实时进度视图…",
   },
   en: {
     "welcome.hero": "Panoptes, see every frame",
@@ -101,6 +104,9 @@ registerDict({
     "welcome.start": "Start",
     "welcome.pack.only": "Built-in: {name} v{version}",
     "welcome.signedAs": "Signed in: {user} · {tenant}",
+    "welcome.status.uploading": "Uploading video ({pct}%), then opening live analysis…",
+    "welcome.status.dispatching": "Dispatching agent investigation; opening live thinking view…",
+    "welcome.status.redirecting": "Task accepted, entering live conversation view…",
   },
 });
 
@@ -177,6 +183,10 @@ export async function view(ctx) {
         <button class="send-btn round" id="sendBtn" title="${esc(t("common.send"))}">${icon("send", { size: 17 })}</button>
       </div>
       <div class="upload-progress" id="up" style="display:none;"><i style="width:0%"></i></div>
+      <div class="welcome-live-status" id="welcomeStatus" hidden>
+        <span class="typing"><i></i><i></i><i></i></span>
+        <span id="welcomeStatusText"></span>
+      </div>
     </div>
 
     <div class="suggest-list" id="suggests"></div>
@@ -310,6 +320,14 @@ export async function view(ctx) {
 
   const send = ctx.main.querySelector("#sendBtn");
   const sendHtml = send.innerHTML;
+  const statusBox = ctx.main.querySelector("#welcomeStatus");
+  const statusText = ctx.main.querySelector("#welcomeStatusText");
+  const setStatus = (msg) => {
+    if (!statusBox || !statusText) return;
+    if (!msg) { statusBox.hidden = true; statusText.textContent = ""; return; }
+    statusText.textContent = msg;
+    statusBox.hidden = false;
+  };
   const setBusy = (on) => {
     send.disabled = on;
     // 纯文本首句现在会调用模型（闲聊/平台问答），给一个可见的思考态，
@@ -317,6 +335,7 @@ export async function view(ctx) {
     send.innerHTML = on ? `<span class="typing"><i></i><i></i><i></i></span>` : sendHtml;
     ctx.main.querySelector("#pickVideo").disabled = on;
     up.style.display = on && attach ? "block" : "none";
+    if (!on) setStatus("");
   };
 
   async function doSend() {
@@ -327,26 +346,30 @@ export async function view(ctx) {
     try {
       let videoId = "";
       if (attach) {
+        setStatus(t("welcome.status.uploading", { pct: 0 }));
         const v = await uploadVideo(attach, {
           onProgress: (pct) => {
             up.style.display = "block";
             upBar.style.width = pct + "%";
             up.title = t("welcome.uploading", { pct });
+            setStatus(t("welcome.status.uploading", { pct }));
           },
         });
         videoId = v.id;
       }
-      // 统一入口：意图、档位、计划、证据覆盖都由 Agent 核心决定。
-      // A3 只返回待确认计划，不会在这里直接创建任务。
+      setStatus(t("welcome.status.dispatching"));
+      // 统一入口：带视频首条消息立即 202 异步受理并跳入对话页展示实时取证进度。
       const res = await agentChat({
         text,
         video_ids: videoId ? [videoId] : [],
         mode: reasoningMode,
+        respond_async: Boolean(videoId),
         model_profile_id: profileId || undefined,
         context: pack ? { pack: pack.id } : {},
-      });
+      }, { asyncDeep: reasoningMode === "deep", asyncVideo: Boolean(videoId) });
       const convId = res.conversation?.id || res.messages?.[0]?.conversation_id || "";
       if (!convId) throw new Error("agent returned no conversation");
+      setStatus(t("welcome.status.redirecting"));
       location.href = `chat.html?id=${encodeURIComponent(convId)}&mode=${encodeURIComponent(reasoningMode)}`;
     } catch (err) {
       setBusy(false);

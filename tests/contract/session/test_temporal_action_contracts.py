@@ -1040,7 +1040,7 @@ def _dataset_fixture() -> tuple[dict, list[dict]]:
         "comparison_protocol": "043-evaluation-protocol@2",
         "threshold_set": {
             "path": "specs/043-unified-investigation-session/eval/thresholds-v2.json",
-            "content_sha256": "791ad1447c0f7e08cd995600699853f98d34c0826a771d003f18db6a5c89092c",
+            "content_sha256": "e56d562d0e6a3ba1eeee2ce17fcdb6d3bdea92221af1e338443ed91f0cfdbde2",
         },
         "previous_threshold_set": {
             "path": "specs/043-unified-investigation-session/eval/thresholds-v1.json",

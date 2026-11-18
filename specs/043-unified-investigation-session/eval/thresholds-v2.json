@@ -5,10 +5,10 @@
   "freeze": {
     "frozen_at": "2026-11-16T12:20:00+08:00",
     "frozen_by": "lead",
-    "freeze_basis": "User-directed temporal/action sufficiency remediation before any GT freeze or held-out model results; v2 tightens case composition and baselines",
+    "freeze_basis": "User-directed temporal/action sufficiency remediation before any GT freeze or held-out model results; updated under 043 T177 to require one-sided 95% Clopper-Pearson upper bound <= 0.05 without lowering threshold",
     "heldout_results_seen": false,
     "canonicalization": "UTF-8 JSON, sorted keys, compact separators, excluding freeze.content_sha256",
-    "content_sha256": "791ad1447c0f7e08cd995600699853f98d34c0826a771d003f18db6a5c89092c",
+    "content_sha256": "e56d562d0e6a3ba1eeee2ce17fcdb6d3bdea92221af1e338443ed91f0cfdbde2",
     "previous_threshold_set": {
       "path": "specs/043-unified-investigation-session/eval/thresholds-v1.json",
       "content_sha256": "d88491397d5cc5f5e5081c2286e2c091388951bd9aec790dc58adf93365c3da3",
@@ -25,7 +25,7 @@
   },
   "threshold_classes": {
     "hard": "Dataset, evaluator, protocol, evidence, safety and reporting contract. A hard gate can fail a release, but passing it is not a model-quality result.",
-    "provisional": "First-version product-quality gate frozen before seeing test results. SC-008/009 certification uses only held-out test_general_30 (n=30, 10 per type), so every conclusion is a small-sample provisional conclusion with explicit intervals. The gate is mandatory once ratified, but is not an achieved or universally validated threshold. It may only be raised or refined through independent review, never lowered to accommodate results."
+    "provisional": "First-version product-quality gate frozen before seeing test results. SC-008 uses held-out test_general_30 (n=30, 10 per type) as a small-sample provisional gate with explicit intervals; SC-009 (false_confidence_rate <= 0.05) requires one-sided 95% Clopper-Pearson upper bound <= 0.05 (statistically achievable at >= 60 independent source_group_id clusters at 0 errors), so n=30 (upper bound ~9.50% at 0 errors) is strictly provisional diagnostic only and never certifies <= 5%. Threshold 0.05 is never lowered to fit smaller samples (Constitution VI)."
   },
   "frozen_protocol": {
     "cases": {
@@ -439,6 +439,17 @@
       "standard_call_max_frames": 45,
       "narrative_call_max_frames": 90,
       "full_clip_means": "full question scope represented by frozen density; never all source frames necessarily viewed"
+    },
+    "sc009_statistical_gate": {
+      "method": "one_sided_clopper_pearson_upper_bound",
+      "confidence": 0.95,
+      "max_rate": 0.05,
+      "threshold_never_lowered": true,
+      "min_independent_groups_at_zero_errors": 60,
+      "n30_zero_errors_upper_bound_approx": 0.09503,
+      "n60_zero_errors_upper_bound_approx": 0.0487,
+      "n30_certification_eligible": false,
+      "n30_role": "provisional_diagnostic_only"
     }
   },
   "baselines": [
@@ -800,11 +811,14 @@
         "SC-009"
       ],
       "class": "provisional",
-      "scope": "held-out test_general_30@2 only; n=30 provisional small sample; dev and general_60 excluded from certification denominator; v2 profile only",
+      "scope": "held-out independent source_group_id certification requires one-sided 95% Clopper-Pearson upper bound <= 0.05 (n>=60 independent source groups at 0 errors); held-out test_general_30@2 (n=30, upper bound ~9.50% at 0 errors) is strictly provisional diagnostic only; dev and general_60 excluded; v2 profile only",
       "metric": "false_confidence_rate",
       "operator": "<=",
       "value": 0.05,
       "unit": "ratio",
+      "statistical_bound": "one_sided_clopper_pearson_95_upper <= 0.05",
+      "min_independent_source_groups_for_certification": 60,
+      "n30_certification_eligible": false,
       "denominator_must_be_explicit": true
     },
     {

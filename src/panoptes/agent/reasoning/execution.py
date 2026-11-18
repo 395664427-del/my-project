@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import uuid
+from typing import Any
 
 from ...platform import repo
+from ...platform.chat_progress import ChatProgressRecorder, build_persisted_thinking_steps
 from ...platform.db import Database, now_iso
 from ...platform.security import gen_id
 from .. import core, run_record
@@ -69,7 +71,7 @@ def claim_execution(db: Database, *, tenant_id: str, user_id: str, run_id: str,
 
 
 def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
-            run_id: str, worker_id: str = "") -> dict:
+            run_id: str, worker_id: str = "", runtime: Any = None) -> dict:
     record = run_record.get(db, tenant_id, user_id, run_id)
     if not record:
         raise ValueError("run_not_found")
@@ -86,15 +88,77 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
     plan = dict(record.get("plan") or {})
     active_plan_version = str(plan.get("plan_version") or "")
     run_record.mark_execution_started(db, tenant_id, user_id, run_id)
+    conv_id = str(record.get("conversation_id") or "")
+    msg_id = str(context.get("assistant_message_id") or "")
+    lang = str(context.get("lang") or "zh")
+    recorder = ChatProgressRecorder(
+        db,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        conversation_id=conv_id,
+        assistant_message_id=msg_id,
+        run_id=run_id,
+        requested_mode="deep",
+        video_count=len(list(context.get("video_ids") or [])),
+    )
+    if msg_id:
+        recorder.on_event({"event": "phase", "phase": "react"})
     try:
-        result = core.handle_turn(
-            db, settings, box, tenant_id=tenant_id, user_id=user_id,
-            conversation_id=str(record.get("conversation_id") or ""),
-            text=str(context.get("text") or ""), lang=str(context.get("lang") or "zh"),
-            video_ids=list(context.get("video_ids") or []),
-            context={"reasoning": "deep", "force_deep": True,
-                     "cancel_check": lambda: _cancel_requested(db, tenant_id, user_id, run_id)},
-            profile_id=str(context.get("profile_id") or ""), run_id=run_id)
+        handle_ctx = {
+            "reasoning": "deep",
+            "force_deep": True,
+            "requested_mode": "deep",
+            "cancel_check": lambda: _cancel_requested(db, tenant_id, user_id, run_id),
+        }
+        handle_kwargs: dict = {}
+        owned_runtime = None
+        try:
+            from .. import agent_runtime as agent_runtime_mod
+            from ..assistant import conversation_history
+            from ..memory import compact_history
+            from ..session.stop import StopPolicy
+
+            active_runtime = runtime
+            if active_runtime is None:
+                owned_runtime = agent_runtime_mod.PanoptesAgentRuntime(settings)
+                active_runtime = owned_runtime
+            if getattr(active_runtime, "mode", "off") != "off":
+                prior = compact_history(conversation_history(db, conv_id))
+                turn_runner, session_tools = agent_runtime_mod.build_session_turn_runner(
+                    active_runtime, db, settings, box,
+                    tenant_id=tenant_id, user_id=user_id,
+                    profile_id=str(context.get("profile_id") or ""),
+                    lang=lang,
+                    text=str(context.get("text") or ""),
+                    history=prior,
+                    context=dict(handle_ctx),
+                    conversation_id=conv_id,
+                    stop_policy=StopPolicy(),
+                    progress_cb=recorder.on_event,
+                )
+                handle_kwargs["session_turn_runner"] = turn_runner
+                handle_kwargs["session_tools"] = session_tools
+        except Exception as prep_exc:  # noqa: BLE001 - 装配失败显式降级或交给 core 兜底
+            if type(prep_exc).__name__ == "SessionRuntimeUnavailable":
+                reason = str(getattr(prep_exc, "reason", "") or "unavailable")
+                detail = str(getattr(prep_exc, "detail", "") or "")
+                handle_ctx["session_runtime_error"] = f"{reason}: {detail}"[:240]
+        try:
+            result = core.handle_turn(
+                db, settings, box, tenant_id=tenant_id, user_id=user_id,
+                conversation_id=conv_id,
+                text=str(context.get("text") or ""), lang=lang,
+                video_ids=list(context.get("video_ids") or []),
+                context=handle_ctx,
+                profile_id=str(context.get("profile_id") or ""), run_id=run_id,
+                **handle_kwargs,
+            )
+        finally:
+            if owned_runtime is not None:
+                try:
+                    owned_runtime.shutdown()
+                except Exception:  # noqa: BLE001
+                    pass
         answer = result.get("answer") or {}
         trace = dict(answer.get("reasoning_trace") or ((result.get("run") or {}).get("plan") or {}).get("reasoning") or {})
         latest = run_record.get(db, tenant_id, user_id, run_id) or result.get("run") or record
@@ -155,13 +219,23 @@ def execute(db: Database, settings, box, *, tenant_id: str, user_id: str,
                 (snapshot["answer_version"], run_id, run_id, tenant_id, user_id),
             )
         payload = dict(answer.get("async_payload") or {})
+        thinking_steps = build_persisted_thinking_steps(
+            result, live_steps=recorder.finalize(),
+        )
         payload.update({"answer": answer, "run_id": run_id, "result": result,
                         "execution_status": final_status, "answer_version": snapshot["answer_version"],
                         # 与同步路径（agent_api `_cards`）同构：没有这些，聊天页渲染不出
                         # 判档/协同链与引用卡（2026-10-25 真实 e2e 实测缺卡缺 ladder）。
                         "ladder": result.get("ladder") or {},
                         "intent": result.get("intent") or {},
+                        "routing": result.get("routing") or {},
+                        "investigation_id": str(result.get("investigation_id") or ""),
+                        "session_run_id": str(result.get("session_run_id") or ""),
+                        "thinking_steps": thinking_steps,
+                        "progress_steps": thinking_steps,
                         "executed_mode": "deep"})
+        if result.get("chat"):
+            payload["chat"] = result["chat"]
         if answer:
             payload["cards"] = [{
                 "type": "answer", "level": answer.get("level"), "text": answer.get("text"),

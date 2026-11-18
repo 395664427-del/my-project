@@ -59,17 +59,29 @@ _REASON_TEXT = {
     "budget_ledger_required": ("支出调用必须连接统一预算账本。", "A spend invocation requires the unified budget ledger."),
     "invocation_projection_invalid": ("调用投影不符合 043 契约。", "The invocation projection does not satisfy the 043 contract."),
     "capability_version_mismatch": ("当前 Provider 与已批准版本不一致。", "The current provider differs from the approved version."),
+    "unknown_question_id": ("传入了不存在的 question_id；请改用当前案卷中的合法子问题 ID。", "Unknown question_id; select one of the active question IDs in dossier_view."),
+    "unknown_hypothesis_id": ("传入了不存在的 hypothesis_id；请改用当前案卷中的合法假说 ID。", "Unknown hypothesis_id; select one of the valid hypothesis IDs in dossier_view."),
 }
 
 
 class InvocationError(ValueError):
     """Safe bilingual wrapper rejection; never includes provider argument values."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, valid_ids: Iterable[str] = (), detail: str = ""):
         self.code = code
+        ids = [str(item) for item in valid_ids if str(item)]
+        self.valid_ids = tuple(ids)
         zh, en = _REASON_TEXT.get(code, ("工具调用请求被拒绝。", "The tool invocation was rejected."))
+        if ids:
+            joined = ", ".join(ids[:12])
+            zh = f"{zh}（合法 ID：[{joined}]）"
+            en = f"{en} (valid IDs: [{joined}])"
+        elif detail:
+            zh = f"{zh}（{detail}）"
+            en = f"{en} ({detail})"
         self.message = {"zh": zh, "en": en}
-        super().__init__(code)
+        msg = f"{code}: valid_ids={ids}" if ids else (f"{code}: {detail}" if detail else code)
+        super().__init__(msg)
 
 
 @dataclass(frozen=True)

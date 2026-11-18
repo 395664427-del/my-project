@@ -40,7 +40,7 @@ TOP_LEVEL_KEYS = {
 SCENE_KEYS = {
     "scene_id", "t_start", "t_end", "act_id", "place_zh", "place_en",
     "place_inferred", "action_zh", "action_en", "card_status", "confidence",
-    "evidence_frames", "characters",
+    "evidence_frames", "characters", "annotations",
 }
 
 
@@ -148,6 +148,7 @@ def test_payload_field_set_with_index():
 
     assert set(payload) == TOP_LEVEL_KEYS
     assert set(payload["scenes"][0]) == SCENE_KEYS
+    assert payload["scenes"][0]["annotations"] == [], "没有标注框时必须是空数组"
     assert payload["index"]["index_id"] == "fix_v1"
     coverage = payload["index"]["coverage"]
     assert coverage["coverage_source"] == "recomputed_from_tables"

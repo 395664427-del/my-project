@@ -127,7 +127,7 @@ def reid_compare(
         o0, o1 = float(object_window.get("t_start", 0.0)), float(object_window.get("t_end", 0.0))
         overlap = max(s0, o0) < min(s1, o1)
 
-    cand_state = "candidate" if (sim >= min_similarity_threshold and not overlap) else "below_threshold"
+    cand_state = "candidate" if (sim >= min_similarity_threshold and not overlap) else "rejected"
     fspace = (
         active_provider.feature_space.to_dict()
         if active_provider.feature_space is not None

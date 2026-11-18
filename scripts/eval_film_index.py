@@ -9,6 +9,10 @@
   `card_status` 五类计数、成本双记、`coverage_json` 是否陈旧；
 - 自检吻合度：`action_ok` 分布、卡片地点非空率、GT 时间点唯一归属、
   ±2s 边界吻合（**自证**，因为 GT 边界取自索引）、边界抽检分布；
+- act_id 一致性（FR-010）：`film_scenes.act_id` 有值但不在 `temporal_segments(level='act')`
+  里 → 非 0 即失败（孤儿 act_id 说明"按幕查场景"会静默落空）。
+- 卡片计数自洽：`coverage_json` 五类之和必须 = 场景数，且逐项与实际 `card_status` 一致；
+  未跑卡片的片允许全 `unreviewed`。
 - 关系证据（FR-029 / SC-005）：`relations_with_evidence_ratio` 必须 = 100%，
   且每张 `evidence_frames` 都要能按 `<var>/<path>` 落到真实文件——不满足即退出码非 0；
 - 修复对照：读 `fixes-2026-11-10.json` 的"修复前"数字，与本次实测的"修复后"并排。
@@ -136,6 +140,11 @@ def collect_structure(db_path: Path, video_id: str, tenant: str, user: str,
     finally:
         conn.close()
 
+    act_ids = {str(row["segment_id"]) for row in acts}
+    scene_act_ids = [str(scene["act_id"] or "") for scene in scenes]
+    orphan_act_ids = sorted({act_id for act_id in scene_act_ids
+                             if act_id and act_id not in act_ids})
+
     attributed = sum(1 for s in shots if str(s["scene_id"] or "").strip())
     total_shots = len(shots)
     cards: dict[str, int] = {key: 0 for key in CARD_STATUSES}
@@ -196,6 +205,17 @@ def collect_structure(db_path: Path, video_id: str, tenant: str, user: str,
         "cards_meta_stale": any(
             recorded_cards[key] not in (None, cards.get(key, 0)) for key in CARD_STATUSES
         ),
+        # 卡片计数自洽（门禁）：coverage_json 五类之和必须等于场景总数，
+        # 且逐项与 film_scenes 实际值一致——否则"部分有卡但计数对不上"会被放过。
+        "cards_recorded_sum": sum(int(recorded_cards.get(key) or 0)
+                                  for key in CARD_STATUSES),
+        "cards_recorded_sum_ok": (
+            sum(int(recorded_cards.get(key) or 0) for key in CARD_STATUSES) == len(scenes)),
+        "cards_recorded_consistent": not any(
+            recorded_cards[key] not in (None, cards.get(key, 0)) for key in CARD_STATUSES),
+        "act_ids_total": len(act_ids),
+        "act_id_orphans": len(orphan_act_ids),
+        "act_id_orphans_sample": orphan_act_ids[:5],
         "characters_total": len(characters),
         "characters_naming": {
             key: sum(1 for c in characters if str(c["naming_source"] or "") == key)
@@ -550,6 +570,26 @@ def render_markdown(targets: list[dict[str, Any]], tenant: str, user: str,
               "其 token 在 `var/tasks/<film>/card_run.json`，不在 `cost_json` 里——"
               "这是元数据缺口，不是「没有成本」。", ""]
 
+    lines += ["### 2.7 门禁数据一致性（act_id / 卡片计数）", ""]
+    rows = []
+    for t in targets:
+        s = t["struct"]
+        rows.append([
+            f"`{t['label']}`",
+            f"{s['act_id_orphans']}（幕段 {s['act_ids_total']}）",
+            f"{s['cards_recorded_sum']} / {s['scenes_total']}",
+            "✅" if s["cards_recorded_sum_ok"] else "❌",
+            "✅" if s["cards_recorded_consistent"] else "❌",
+            "✅ 通过" if (s["act_id_orphans"] == 0 and s["cards_recorded_sum_ok"]
+                         and s["cards_recorded_consistent"]) else "❌ 门禁失败",
+        ])
+    lines += _md_table(["目标", "act_id 孤儿（幕段数）", "卡片记录合计 / 场景数",
+                        "合计一致", "逐项一致", "判定"], rows)
+    lines.append("")
+    lines += ["> `act_id` 孤儿 = 场景写了幕 id 但 `temporal_segments(level='act')` 里找不到；"
+              "卡片记录合计 = `coverage_json` 五类之和。两者任一不成立即 **exit 1**；"
+              "未跑卡片的片允许全 `unreviewed`（合计仍须等于场景数）。", ""]
+
     # ---------------- 自检吻合度 ----------------
     lines += ["## 3. 自检吻合度（`hit_rate` 只能读作「与自检标注的吻合度」）", ""]
     if not gt_targets:
@@ -673,18 +713,48 @@ def render_markdown(targets: list[dict[str, Any]], tenant: str, user: str,
 def parse_target(spec: str) -> dict[str, str]:
     parts = spec.split("|")
     if len(parts) < 3:
-        raise SystemExit(f"--target 格式应为 label|db|video[|gt]：{spec}")
+        raise SystemExit(f"--target 格式应为 label|db|video[|gt[|var_dir]]：{spec}")
     label, db, video = parts[0].strip(), parts[1].strip(), parts[2].strip()
     gt = parts[3].strip() if len(parts) > 3 else ""
+    # 第 5 段：该片自己的媒体根（不同片的帧可能在不同目录，例如 lsj 在 var_v2）
+    var_dir = parts[4].strip() if len(parts) > 4 else ""
     if not label or not db or not video:
         raise SystemExit(f"--target 缺少 label/db/video：{spec}")
-    return {"label": label, "db": db, "video_id": video, "gt_path": gt}
+    return {"label": label, "db": db, "video_id": video, "gt_path": gt,
+            "var_dir": var_dir}
+
+
+def gate_failures(struct: dict[str, Any], label: str = "") -> list[str]:
+    """门禁判定（**纯函数**，可单测）：返回失败原因列表，空列表 = 通过。
+
+    覆盖：结构不变量 / 关系证据率 / 证据帧落地 / act_id 孤儿 / 卡片计数自洽。
+    """
+    prefix = f"{label}:" if label else ""
+    failed: list[str] = []
+    if (not struct["invariant_shot_sum"] or not struct["invariant_card_sum"]
+            or struct["scene_overlaps"] > 0):
+        failed.append(f"{prefix}结构不变量")
+    if (struct["relations_total"]
+            and struct["relations_with_evidence"] != struct["relations_total"]):
+        failed.append(f"{prefix}关系证据率"
+                      f"={struct['relations_with_evidence']}/{struct['relations_total']}")
+    if struct["relations_evidence_unresolved"]:
+        failed.append(f"{prefix}证据帧落地失败"
+                      f"={struct['relations_evidence_unresolved']}")
+    if struct["act_id_orphans"]:
+        failed.append(f"{prefix}act_id 孤儿={struct['act_id_orphans']}")
+    if not struct["cards_recorded_sum_ok"]:
+        failed.append(f"{prefix}卡片计数合计"
+                      f"={struct['cards_recorded_sum']}/{struct['scenes_total']}")
+    if not struct["cards_recorded_consistent"]:
+        failed.append(f"{prefix}卡片记录与场景不一致")
+    return failed
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="040 电影索引自检评测（只读，不调模型）")
     parser.add_argument("--target", action="append", default=[],
-                        help="label|db|video[|gt]，可重复")
+                        help="label|db|video[|gt[|var_dir]]，可重复；第 5 段可给该片自己的媒体根")
     parser.add_argument("--tenant", default="t1")
     parser.add_argument("--user", default="u1")
     parser.add_argument("--var-dir", default="var",
@@ -699,8 +769,9 @@ def main(argv: list[str] | None = None) -> int:
     targets: list[dict[str, Any]] = []
     for spec in args.target:
         target = parse_target(spec)
+        target_var = Path(target["var_dir"] or args.var_dir)
         struct = collect_structure(Path(target["db"]), target["video_id"],
-                                   args.tenant, args.user, Path(args.var_dir))
+                                   args.tenant, args.user, target_var)
         gt_info = None
         gt_sha = ""
         if target["gt_path"]:
@@ -721,19 +792,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(markdown)
 
-    # 结构不变量失败 / 关系证据率不足 / 证据帧落不了地 → 非 0（都是缺陷，不是精度问题）
+    # 结构不变量失败 / 关系证据率不足 / 证据帧落不了地 / act_id 孤儿 / 卡片计数不符
+    # → 非 0（都是缺陷，不是精度问题）
     failed: list[str] = []
     for t in targets:
-        struct = t["struct"]
-        if (not struct["invariant_shot_sum"] or not struct["invariant_card_sum"]
-                or struct["scene_overlaps"] > 0):
-            failed.append(f"{t['label']}:结构不变量")
-        if struct["relations_total"] and struct["relations_with_evidence"] != struct["relations_total"]:
-            failed.append(f"{t['label']}:关系证据率"
-                          f"={struct['relations_with_evidence']}/{struct['relations_total']}")
-        if struct["relations_evidence_unresolved"]:
-            failed.append(f"{t['label']}:证据帧落地失败"
-                          f"={struct['relations_evidence_unresolved']}")
+        failed.extend(gate_failures(t["struct"], t["label"]))
     if failed:
         print(f"评测门禁失败：{failed}", file=sys.stderr)
         return 1

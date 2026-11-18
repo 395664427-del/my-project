@@ -1,0 +1,3167 @@
+{
+  "schema": "film-workbench@1",
+  "video_id": "v_xcw",
+  "fingerprint": "film@bd97cba2c58d9082",
+  "status": "ready",
+  "coverage": {
+    "shots_total": 229,
+    "shots_attributed": 229,
+    "shots_unprocessed": 0,
+    "scenes_total": 177,
+    "cards_unreviewed": 0,
+    "characters_total": 8,
+    "characters_low_evidence": 105,
+    "shots_adaptive": true,
+    "scene_segments_version": "film_scene_v1@f311f283",
+    "stage_status": {
+      "decode": "done",
+      "shots": "done",
+      "scenes": "done",
+      "characters": "done",
+      "cards": "not_implemented",
+      "acts": "not_implemented",
+      "assemble": "partial"
+    },
+    "cards_ok": 177,
+    "coverage_updated_at": "2026-11-10T13:15:49+08:00",
+    "relations_total": 35,
+    "relations_with_evidence": 35,
+    "relations_skipped_no_evidence": 0,
+    "relations_rebuilt_at": "2026-11-10T13:15:35+0800",
+    "cards_parse_failed": 0,
+    "cards_low_evidence": 0,
+    "cards_degraded_skipped": 0,
+    "relations_skipped_by_type": {
+      "co_occurs": 0,
+      "same_shot": 0,
+      "adjacent": 0
+    },
+    "relations_co_occurs": 17,
+    "relations_same_shot": 13,
+    "relations_adjacent": 5,
+    "possible_same_person_basis": "centroid_cosine",
+    "possible_same_person_degenerate": true,
+    "possible_same_person_updated_at": "2026-11-10T13:15:49+0800",
+    "possible_same_person_thresholds": {
+      "similarity_min": 0.86,
+      "desc_compat_min": 0.6
+    },
+    "possible_same_person_skipped": {
+      "similarity_not_discriminative@all": 154
+    },
+    "possible_same_person_count": 0,
+    "merged_within_film_count": 0,
+    "cross_video_candidate_count": 0,
+    "characters_centroid_dim": 768,
+    "characters_rebuilt_at": "2026-11-10T12:59:55+0800",
+    "characters_rebuild_timing_s": {
+      "detect": 11.1,
+      "embed": 115.9,
+      "wall": 127.2
+    }
+  },
+  "cost": {
+    "cpu_s": {
+      "decode": 0.084,
+      "shots": 18.568,
+      "keyframes": 18.077,
+      "scenes": 0.001,
+      "characters": 122.006,
+      "assemble": 0.026
+    },
+    "token": {
+      "measured": 0,
+      "estimated": 0
+    },
+    "note": "本版只跑零 token 链路：镜头/场景/关键帧全部本地计算"
+  },
+  "acts": [
+    {
+      "act_id": "act_vxcw_0000",
+      "t_start": 0.0,
+      "t_end": 809.04,
+      "scene_ids": [
+        "scn_vxcw_00000000000000",
+        "scn_vxcw_00010000042000",
+        "scn_vxcw_00020000044440",
+        "scn_vxcw_00030000054440",
+        "scn_vxcw_00040000086360",
+        "scn_vxcw_00050000088800",
+        "scn_vxcw_00060000124840",
+        "scn_vxcw_00070000127200",
+        "scn_vxcw_00080000131480",
+        "scn_vxcw_00090000133920",
+        "scn_vxcw_00100000139200",
+        "scn_vxcw_00110000144640",
+        "scn_vxcw_00120000147080",
+        "scn_vxcw_00130000156280",
+        "scn_vxcw_00140000166360",
+        "scn_vxcw_00150000176000",
+        "scn_vxcw_00160000188080",
+        "scn_vxcw_00170000205640",
+        "scn_vxcw_00180000228680",
+        "scn_vxcw_00190000236680",
+        "scn_vxcw_00200000323600",
+        "scn_vxcw_00210000326400",
+        "scn_vxcw_00220000333680",
+        "scn_vxcw_00230000338720",
+        "scn_vxcw_00240000342120",
+        "scn_vxcw_00250000350240",
+        "scn_vxcw_00260000351320",
+        "scn_vxcw_00270000355840",
+        "scn_vxcw_00280000357320",
+        "scn_vxcw_00290000364920",
+        "scn_vxcw_00300000397920",
+        "scn_vxcw_00310000534960",
+        "scn_vxcw_00320000599520",
+        "scn_vxcw_00330000601960",
+        "scn_vxcw_00340000651680",
+        "scn_vxcw_00350000660520",
+        "scn_vxcw_00360000696800",
+        "scn_vxcw_00370000706320",
+        "scn_vxcw_00380000708680",
+        "scn_vxcw_00390000720480",
+        "scn_vxcw_00400000732160",
+        "scn_vxcw_00410000737480",
+        "scn_vxcw_00420000751800",
+        "scn_vxcw_00430000773200",
+        "scn_vxcw_00440000779520",
+        "scn_vxcw_00450000789280",
+        "scn_vxcw_00460000802840"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0001",
+      "t_start": 809.04,
+      "t_end": 1279.72,
+      "scene_ids": [
+        "scn_vxcw_00470000809040",
+        "scn_vxcw_00480000848280",
+        "scn_vxcw_00490000866040",
+        "scn_vxcw_00500000868440",
+        "scn_vxcw_00510000892120",
+        "scn_vxcw_00520000895880",
+        "scn_vxcw_00530000896360",
+        "scn_vxcw_00540000911160",
+        "scn_vxcw_00550000921360",
+        "scn_vxcw_00560000949200",
+        "scn_vxcw_00570000969120",
+        "scn_vxcw_00580001022880",
+        "scn_vxcw_00590001053240",
+        "scn_vxcw_00600001062200",
+        "scn_vxcw_00610001071680",
+        "scn_vxcw_00620001080560",
+        "scn_vxcw_00630001083560",
+        "scn_vxcw_00640001096800",
+        "scn_vxcw_00650001098920",
+        "scn_vxcw_00660001102040",
+        "scn_vxcw_00670001104720",
+        "scn_vxcw_00680001120840"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0002",
+      "t_start": 1279.72,
+      "t_end": 2006.2,
+      "scene_ids": [
+        "scn_vxcw_00690001279720",
+        "scn_vxcw_00700001328160",
+        "scn_vxcw_00710001330600",
+        "scn_vxcw_00720001346880",
+        "scn_vxcw_00730001370960",
+        "scn_vxcw_00740001471880",
+        "scn_vxcw_00750001487040",
+        "scn_vxcw_00760001499600",
+        "scn_vxcw_00770001506440",
+        "scn_vxcw_00780001635000",
+        "scn_vxcw_00790001689560",
+        "scn_vxcw_00800001691920",
+        "scn_vxcw_00810001696320",
+        "scn_vxcw_00820001699840",
+        "scn_vxcw_00830001727360",
+        "scn_vxcw_00840001783760"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0003",
+      "t_start": 2006.2,
+      "t_end": 2101.88,
+      "scene_ids": [
+        "scn_vxcw_00850002006200",
+        "scn_vxcw_00860002009840",
+        "scn_vxcw_00870002013120",
+        "scn_vxcw_00880002026600",
+        "scn_vxcw_00890002046000",
+        "scn_vxcw_00900002061520",
+        "scn_vxcw_00910002064280",
+        "scn_vxcw_00920002074040",
+        "scn_vxcw_00930002078000",
+        "scn_vxcw_00940002086160",
+        "scn_vxcw_00950002087080",
+        "scn_vxcw_00960002092720",
+        "scn_vxcw_00970002094800",
+        "scn_vxcw_00980002097720"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0004",
+      "t_start": 2101.88,
+      "t_end": 3445.8,
+      "scene_ids": [
+        "scn_vxcw_00990002101880",
+        "scn_vxcw_01000002155680",
+        "scn_vxcw_01010002182520",
+        "scn_vxcw_01020002210760",
+        "scn_vxcw_01030002322640",
+        "scn_vxcw_01040002602360",
+        "scn_vxcw_01050002604760",
+        "scn_vxcw_01060002620520",
+        "scn_vxcw_01070002693720",
+        "scn_vxcw_01080002708640",
+        "scn_vxcw_01090002899000",
+        "scn_vxcw_01100003020680",
+        "scn_vxcw_01110003061360",
+        "scn_vxcw_01120003255480",
+        "scn_vxcw_01130003352280"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0005",
+      "t_start": 3445.8,
+      "t_end": 3862.0,
+      "scene_ids": [
+        "scn_vxcw_01140003445800",
+        "scn_vxcw_01150003494880",
+        "scn_vxcw_01160003576120",
+        "scn_vxcw_01170003605000",
+        "scn_vxcw_01180003769680",
+        "scn_vxcw_01190003771960",
+        "scn_vxcw_01200003812600"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0006",
+      "t_start": 3862.0,
+      "t_end": 4795.44,
+      "scene_ids": [
+        "scn_vxcw_01210003862000",
+        "scn_vxcw_01220003869360",
+        "scn_vxcw_01230003870880",
+        "scn_vxcw_01240003872560",
+        "scn_vxcw_01250003881480",
+        "scn_vxcw_01260003883280",
+        "scn_vxcw_01270003904720",
+        "scn_vxcw_01280003923960",
+        "scn_vxcw_01290003933880",
+        "scn_vxcw_01300004046320",
+        "scn_vxcw_01310004091920",
+        "scn_vxcw_01320004105600",
+        "scn_vxcw_01330004116680",
+        "scn_vxcw_01340004188040",
+        "scn_vxcw_01350004195000",
+        "scn_vxcw_01360004233360",
+        "scn_vxcw_01370004241840",
+        "scn_vxcw_01380004252640",
+        "scn_vxcw_01390004256360",
+        "scn_vxcw_01400004269520",
+        "scn_vxcw_01410004351640",
+        "scn_vxcw_01420004355080",
+        "scn_vxcw_01430004467760",
+        "scn_vxcw_01440004499560",
+        "scn_vxcw_01450004600000",
+        "scn_vxcw_01460004602440",
+        "scn_vxcw_01470004615880",
+        "scn_vxcw_01480004696920",
+        "scn_vxcw_01490004710280",
+        "scn_vxcw_01500004714760",
+        "scn_vxcw_01510004719280",
+        "scn_vxcw_01520004724000",
+        "scn_vxcw_01530004727160",
+        "scn_vxcw_01540004750800",
+        "scn_vxcw_01550004755920",
+        "scn_vxcw_01560004768120",
+        "scn_vxcw_01570004793000"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0007",
+      "t_start": 4795.44,
+      "t_end": 5269.2,
+      "scene_ids": [
+        "scn_vxcw_01580004795440",
+        "scn_vxcw_01590004840400",
+        "scn_vxcw_01600004876920",
+        "scn_vxcw_01610004976480",
+        "scn_vxcw_01620005003880",
+        "scn_vxcw_01630005019400",
+        "scn_vxcw_01640005097240"
+      ]
+    },
+    {
+      "act_id": "act_vxcw_0008",
+      "t_start": 5269.2,
+      "t_end": 5565.28,
+      "scene_ids": [
+        "scn_vxcw_01650005269200",
+        "scn_vxcw_01660005317840",
+        "scn_vxcw_01670005321040",
+        "scn_vxcw_01680005461240",
+        "scn_vxcw_01690005498160",
+        "scn_vxcw_01700005500600",
+        "scn_vxcw_01710005505360",
+        "scn_vxcw_01720005512960",
+        "scn_vxcw_01730005514920",
+        "scn_vxcw_01740005516240",
+        "scn_vxcw_01750005556640",
+        "scn_vxcw_01760005558080"
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "scn_vxcw_00000000000000",
+      "t_start": 0.0,
+      "t_end": 42.0,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "野外（草地、河流、茅草屋与土墙遗迹）",
+      "place_en": "Outdoors (grassland, river, thatched huts, and earthen wall ruins)",
+      "place_inferred": true,
+      "action_zh": "画面依次呈现草地与深色土坡、河流与石砌结构、林间茅草屋，以及一人站在土墙遗迹顶部。",
+      "action_en": "The frames sequentially show grassland with a dark earthen slope, a river with stone structures, thatched huts among trees, and a person standing atop earthen wall ruins.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00010000042000",
+      "t_start": 42.0,
+      "t_end": 44.44,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "野外草地与石砌废墟旁",
+      "place_en": "Outdoor grassy area beside stone ruins",
+      "place_inferred": true,
+      "action_zh": "一个人提着篮子从废墟旁的草地中走过。",
+      "action_en": "A person carrying a basket walks through the grass beside the ruins.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00020000044440",
+      "t_start": 44.44,
+      "t_end": 54.44,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外草地，左侧有砖石废墟，右侧有树木，背景为天空",
+      "place_en": "Outdoor grassy field with brick ruins on the left, trees on the right, and sky in the background",
+      "place_inferred": true,
+      "action_zh": "一个人提着篮子从草地左侧向右侧行走。",
+      "action_en": "A person carrying a basket walks from the left side to the right side across the grassy field.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00030000054440",
+      "t_start": 54.44,
+      "t_end": 86.36,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "乡村野外",
+      "place_en": "rural countryside",
+      "place_inferred": true,
+      "action_zh": "三个人在土路上行走，随后画面显示一名穿深色连衣裙的人提着篮子背对镜头在草地上行走。",
+      "action_en": "Three people walk on a dirt road, then a person in a dark dress carrying a basket walks away from the camera on grassy terrain.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00040000086360",
+      "t_start": 86.36,
+      "t_end": 88.8,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外草地，远处有山丘和建筑",
+      "place_en": "Outdoor grassy field with hills and buildings in the distance",
+      "place_inferred": true,
+      "action_zh": "一个人沿着草地上的土路行走，随后另一个人从后方出现并与其同行。",
+      "action_en": "A person walks along a dirt path on a grassy field, and another person appears from behind and walks alongside them.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00050000088800",
+      "t_start": 88.8,
+      "t_end": 124.84,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外草地与砖石废墟旁",
+      "place_en": "outdoors near a grassy field and brick ruins",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长袖连衣裙的女子提着装有植物的篮子从砖墙旁走过。",
+      "action_en": "A woman in a dark long-sleeved dress walks past a brick wall carrying a basket filled with plants.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00060000124840",
+      "t_start": 124.84,
+      "t_end": 127.2,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外，有开白花的灌木丛和模糊的建筑物",
+      "place_en": "Outdoors, with white-flowering bushes and blurred buildings",
+      "place_inferred": true,
+      "action_zh": "一名女子提着装有布料的篮子从花丛前走过，随后画面转为花丛与背景建筑的空镜。",
+      "action_en": "A woman carrying a basket with cloth walks past flowering bushes, followed by an empty shot of the bushes and background buildings.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00070000127200",
+      "t_start": 127.2,
+      "t_end": 131.48,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "庭院与石墙小路",
+      "place_en": "courtyard and stone-walled path",
+      "place_inferred": true,
+      "action_zh": "镜头透过前景开花的枝条，缓慢平移展现一条通向石墙与房屋的石板路。",
+      "action_en": "The camera slowly pans through flowering branches in the foreground, revealing a stone-paved path leading toward stone walls and buildings.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00080000131480",
+      "t_start": 131.48,
+      "t_end": 133.92,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "带有石阶、白墙房屋和树木的户外院落",
+      "place_en": "outdoor courtyard with stone steps, white-walled buildings, and trees",
+      "place_inferred": true,
+      "action_zh": "画面从前景模糊的白色花枝后展现石阶与白墙房屋，随后切换至一条土路旁的白墙建筑，墙边有一人露出头部。",
+      "action_en": "The view shows stone steps and white-walled buildings behind blurred white blossoms in the foreground, then cuts to a white-walled building beside a dirt path where a person's head is visible.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00090000133920",
+      "t_start": 133.92,
+      "t_end": 139.2,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "一条土路旁的白色长墙边",
+      "place_en": "Beside a long white wall along a dirt road",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服的男子在墙边弯腰捡起一个物体，随后直起身查看并走向墙上的门洞。",
+      "action_en": "A man in dark clothing bends down to pick up an object by the wall, then straightens up to look at it and walks toward a doorway in the wall.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00100000139200",
+      "t_start": 139.2,
+      "t_end": 144.64,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名男子在深色木门或木板旁低头、侧脸并弯腰。",
+      "action_en": "A man lowers his head, turns his profile, and bends over next to a dark wooden door or board.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00110000144640",
+      "t_start": 144.64,
+      "t_end": 147.08,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "带有瓦顶的破旧建筑与土墙的户外区域",
+      "place_en": "Outdoor area with dilapidated buildings, tiled roofs, and earthen walls",
+      "place_inferred": true,
+      "action_zh": "一名男子从画面右侧的土墙处走过，随后画面转向长有植物的残破建筑。",
+      "action_en": "A man walks past an earthen wall on the right side of the frame, after which the view shifts to a dilapidated building with plants.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00120000147080",
+      "t_start": 147.08,
+      "t_end": 156.28,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "乡村土路与破旧白墙房屋旁",
+      "place_en": "A dirt path next to dilapidated white-walled houses in a rural area",
+      "place_inferred": true,
+      "action_zh": "一个人从右侧房屋的门口走出，沿着土路向画面左侧走去。",
+      "action_en": "A person walks out from the doorway of the house on the right and moves along the dirt path toward the left side of the frame.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00130000156280",
+      "t_start": 156.28,
+      "t_end": 166.36,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "中式传统庭院及房屋门前",
+      "place_en": "Traditional Chinese courtyard and house entrance",
+      "place_inferred": true,
+      "action_zh": "一个身穿深色上衣和深色裤子的人背对镜头，从长有植物的庭院走向并进入敞开的房屋大门。",
+      "action_en": "A person in a dark jacket and dark trousers, with their back to the camera, walks from a plant-filled courtyard towards and into an open house door.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00140000166360",
+      "t_start": 166.36,
+      "t_end": 176.0,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内，一扇带有几何格栅的木门前",
+      "place_en": "Indoors, in front of a wooden door with geometric lattice",
+      "place_inferred": true,
+      "action_zh": "一名穿深色外套的男子走到木门前，伸手打开门并走入其中。",
+      "action_en": "A man in a dark jacket walks to a wooden door, reaches out to open it, and steps inside.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00150000176000",
+      "t_start": 176.0,
+      "t_end": 188.08,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内，有中式木格窗和深色木质家具",
+      "place_en": "Indoor room with Chinese wooden lattice windows and dark wooden furniture",
+      "place_inferred": true,
+      "action_zh": "一名穿深色中式上衣的男子在室内从站立到低头看手中的小册子。",
+      "action_en": "A man in a dark Chinese-style jacket stands indoors and then looks down at a small booklet in his hands.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00160000188080",
+      "t_start": 188.08,
+      "t_end": 205.64,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内及室外院落",
+      "place_en": "Indoor and outdoor courtyard",
+      "place_inferred": true,
+      "action_zh": "一名男子在室内整理物品后，转身穿过门走向长满杂草的室外院落。",
+      "action_en": "A man organizes items indoors, then turns and walks through a doorway into an outdoor courtyard overgrown with weeds.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00170000205640",
+      "t_start": 205.64,
+      "t_end": 228.68,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名穿紫红色上衣的人从破墙的洞口旁走过并向右移动。",
+      "action_en": "A person in a purple-red top walks past a hole in a broken wall and moves to the right.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00180000228680",
+      "t_start": 228.68,
+      "t_end": 236.68,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "一处破败的院落，有残墙、木梁和瓦顶",
+      "place_en": "A dilapidated courtyard with broken walls, wooden beams, and tiled roofs",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服的人坐在残墙边，另一人从右侧走近并与其同处画面中。",
+      "action_en": "A person in dark clothing sits by a broken wall while another person approaches from the right and appears in the same frame.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00190000236680",
+      "t_start": 236.68,
+      "t_end": 323.6,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内外混合场景，包括砖墙院落和带木门、书桌、盆栽的房间",
+      "place_en": "Mixed indoor and outdoor scenes, including a brick-walled courtyard and a room with a wooden door, desk, and potted plants",
+      "place_inferred": true,
+      "action_zh": "一名男子坐在砖墙旁手持物件，另一名男子站在其旁，随后一名女子在室内走动并整理衣物。",
+      "action_en": "A man sits by a brick wall holding an object while another man stands beside him, and a woman moves about indoors adjusting her clothing.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00200000323600",
+      "t_start": 323.6,
+      "t_end": 326.4,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "带木制凉亭和藤蔓的庭院",
+      "place_en": "A courtyard with a wooden gazebo and vines",
+      "place_inferred": true,
+      "action_zh": "一个人从凉亭内部走到木制柜台后方站立。",
+      "action_en": "A person walks from inside the gazebo to stand behind a wooden counter.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00210000326400",
+      "t_start": 326.4,
+      "t_end": 333.68,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名女子站在破旧建筑前，随后转身背对镜头。",
+      "action_en": "A woman stands in front of a dilapidated building and then turns her back to the camera.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00220000333680",
+      "t_start": 333.68,
+      "t_end": 338.72,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一个穿深色衣服的人从画面右侧走向左侧的破旧墙体前，随后被前景的植物遮挡。",
+      "action_en": "A person in dark clothing walks from the right side of the frame toward the left in front of a dilapidated wall, then is obscured by foreground plants.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00230000338720",
+      "t_start": 338.72,
+      "t_end": 342.12,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "带瓦顶的庭院",
+      "place_en": "courtyard with tiled roof",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服的男子坐在石台上，先后将手抬至脸旁并转头看向镜头方向。",
+      "action_en": "A man in dark clothing sits on a stone platform, raising his hand near his face and turning his head toward the camera.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00240000342120",
+      "t_start": 342.12,
+      "t_end": 350.24,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名女子站在由残破砖墙和树木构成的缺口前，双手在胸前摆弄物品。",
+      "action_en": "A woman stands in front of a gap formed by a dilapidated brick wall and trees, manipulating an object with her hands in front of her chest.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00250000350240",
+      "t_start": 350.24,
+      "t_end": 351.32,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "Unknown",
+      "place_inferred": true,
+      "action_zh": "一名男子身穿深色立领服装站在户外，面部朝向镜头方向。",
+      "action_en": "A man wearing a dark high-collared garment stands outdoors, facing toward the camera.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00260000351320",
+      "t_start": 351.32,
+      "t_end": 355.84,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名女子站在残破的砖墙缺口前，双手在胸前摆弄一个小物件。",
+      "action_en": "A woman stands in front of a gap in a ruined brick wall, handling a small object with her hands in front of her chest.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00270000355840",
+      "t_start": 355.84,
+      "t_end": 357.32,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外，有瓦顶和砖墙的旧建筑前",
+      "place_en": "Outdoors in front of an old building with tiled roof and brick wall",
+      "place_inferred": true,
+      "action_zh": "一名男子穿着深色立领外套，侧身转头看向镜头方向。",
+      "action_en": "A man in a dark high-collared jacket turns his head to look toward the camera.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00280000357320",
+      "t_start": 357.32,
+      "t_end": 364.92,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外，有树木、水面和石质建筑",
+      "place_en": "Outdoors, with trees, water, and stone architecture",
+      "place_inferred": true,
+      "action_zh": "一名穿深色外套的女子站在户外，低头双手摆弄手中的小物件，随后转身背对镜头。",
+      "action_en": "A woman in a dark coat stands outdoors, looking down and manipulating a small object with both hands, then turns her back to the camera.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00290000364920",
+      "t_start": 364.92,
+      "t_end": 397.92,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内与室外巷道",
+      "place_en": "Indoor and outdoor alley",
+      "place_inferred": true,
+      "action_zh": "一名男子在堆满木块的墙边低头，一名女子在室内桌旁站立并走动，随后在室外土路上背对镜头行走。",
+      "action_en": "A man looks down by a wall stacked with wood blocks, a woman stands and moves by a table indoors, then walks away from the camera on an outdoor dirt path.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_04",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00300000397920",
+      "t_start": 397.92,
+      "t_end": 534.96,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外砖石废墟与土墙旁",
+      "place_en": "Outdoor area beside a brick rubble and earthen wall",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服的人弯腰在砖堆中搬动砖块，随后与一名穿蓝色长衫的女子在废墟旁相对站立。",
+      "action_en": "A person in dark clothing bends over to move bricks in a pile, then stands facing a woman in a blue long gown beside the ruins.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00310000534960",
+      "t_start": 534.96,
+      "t_end": 599.52,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外，有树木、草地和水面的自然环境中",
+      "place_en": "Outdoors in a natural setting with trees, grass, and water",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长裙的女子与一名穿深色外套、戴帽子的男子在户外相对而立，随后两人背对镜头向水边走去。",
+      "action_en": "A woman in a dark long dress and a man in a dark jacket and hat stand facing each other outdoors, then both walk away from the camera toward the water.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00320000599520",
+      "t_start": 599.52,
+      "t_end": 601.96,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内外场景（包含庭院、树木与室内房间）",
+      "place_en": "indoor and outdoor scenes (including a courtyard, trees, and an indoor room)",
+      "place_inferred": true,
+      "action_zh": "一名男子站在户外，画面随后叠化至室内，一名女子在房间内走动。",
+      "action_en": "A man stands outdoors, and the scene dissolves to a woman walking inside a room.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00330000601960",
+      "t_start": 601.96,
+      "t_end": 651.68,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内房间，有中式窗格、圆桌和窗帘",
+      "place_en": "indoor room with Chinese lattice windows, a round table, and curtains",
+      "place_inferred": true,
+      "action_zh": "一名穿深色旗袍的女子在室内站立、转身并走向窗边。",
+      "action_en": "A woman in a dark qipao stands, turns, and walks toward the window indoors.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00340000651680",
+      "t_start": 651.68,
+      "t_end": 660.52,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内及带顶棚的庭院",
+      "place_en": "Indoor and covered courtyard",
+      "place_inferred": true,
+      "action_zh": "一个人影在室内站立，随后画面切换到有植物的庭院，最后该人影出现在室内木栏杆后方。",
+      "action_en": "A figure stands indoors, then the scene shifts to a courtyard with plants, and finally the figure appears behind a wooden railing indoors.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00350000660520",
+      "t_start": 660.52,
+      "t_end": 696.8,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "室内房间与户外土路",
+      "place_en": "indoor room and outdoor dirt road",
+      "place_inferred": true,
+      "action_zh": "一名女子在室内桌旁和椅子上活动后，提着包走在户外的土路上。",
+      "action_en": "A woman moves around a table and chair indoors, then walks along an outdoor dirt road carrying bags.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00360000696800",
+      "t_start": 696.8,
+      "t_end": 706.32,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外，石砌拱门与树木附近",
+      "place_en": "Outdoors, near a stone archway and trees",
+      "place_inferred": true,
+      "action_zh": "一个人从远处走向并穿过石砌拱门。",
+      "action_en": "A person walks from a distance toward and through a stone archway.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00370000706320",
+      "t_start": 706.32,
+      "t_end": 708.68,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "乡村石砌拱门及土墙巷道",
+      "place_en": "A rural stone archway and earthen wall alley",
+      "place_inferred": true,
+      "action_zh": "一个人提着两个桶从石砌拱门中走出，沿着土墙旁的巷道向前行走。",
+      "action_en": "A person carrying two buckets walks out of a stone archway and moves forward along an alley beside an earthen wall.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00380000708680",
+      "t_start": 708.68,
+      "t_end": 720.48,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "一条两侧有高墙的户外小路",
+      "place_en": "an outdoor path flanked by high walls",
+      "place_inferred": true,
+      "action_zh": "一个戴帽子、穿长风衣的人提着两个包沿着小路向前走。",
+      "action_en": "A person wearing a hat and a long trench coat walks forward along the path carrying two bags.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00390000720480",
+      "t_start": 720.48,
+      "t_end": 732.16,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名戴帽穿风衣的男子在墙边行走并伸手触碰一扇深色门。",
+      "action_en": "A man wearing a hat and trench coat walks along a wall and reaches out to touch a dark door.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00400000732160",
+      "t_start": 732.16,
+      "t_end": 737.48,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "未知",
+      "place_en": "Unknown",
+      "place_inferred": true,
+      "action_zh": "画面中静止呈现一面白墙、黑色瓦檐、一根斜杆与竹竿及深色栅栏，多帧之间无可见变化。",
+      "action_en": "The frames statically show a white wall, black roof tiles, a diagonal rod, bamboo poles, and a dark fence, with no visible change across the frames.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00410000737480",
+      "t_start": 737.48,
+      "t_end": 751.8,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "一条白墙旁的窄巷",
+      "place_en": "a narrow alley beside a white wall",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长风衣、戴帽子的男子提着包从墙边走出，沿巷子行走。",
+      "action_en": "A man in a dark long trench coat and a hat, carrying bags, steps out from beside a wall and walks along the alley.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00420000751800",
+      "t_start": 751.8,
+      "t_end": 773.2,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外山坡与石墙旁",
+      "place_en": "outdoor hillside next to a stone wall",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服的人从石块上走下，随后画面转向树木和石墙。",
+      "action_en": "A person in dark clothing steps down from a rock, and the view then shifts to trees and a stone wall.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00430000773200",
+      "t_start": 773.2,
+      "t_end": 779.52,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外长有植被的坡地",
+      "place_en": "outdoor vegetated slope",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服、戴帽子的男子坐在植被覆盖的坡地上，身体略微前倾，双手放在身前。",
+      "action_en": "A man in dark clothing and a hat sits on a vegetated slope, leaning slightly forward with his hands in front of him.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00440000779520",
+      "t_start": 779.52,
+      "t_end": 789.28,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外砖石堆旁",
+      "place_en": "outdoors next to piles of bricks and stones",
+      "place_inferred": true,
+      "action_zh": "一名戴帽子、穿风衣的男子提着箱子从砖石堆旁走过并停下。",
+      "action_en": "A man wearing a hat and trench coat carries a case past piles of bricks and stones and stops.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00450000789280",
+      "t_start": 789.28,
+      "t_end": 802.84,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "户外长有灌木和树木的土坡",
+      "place_en": "outdoor slope with shrubs and trees",
+      "place_inferred": true,
+      "action_zh": "一名穿深色衣服、戴深色帽子的男子坐在土坡上，身体前倾后抬头并露出笑容。",
+      "action_en": "A man in dark clothing and a dark hat sits on a dirt slope, leaning forward before looking up and smiling.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00460000802840",
+      "t_start": 802.84,
+      "t_end": 809.04,
+      "act_id": "act_vxcw_0000",
+      "place_zh": "树林中的小径",
+      "place_en": "a path in the woods",
+      "place_inferred": true,
+      "action_zh": "一名穿深色外套的人沿着林间小径向前走，画面下方出现另一名戴帽子的背影。",
+      "action_en": "A person in a dark jacket walks forward along a wooded path while the back of another person wearing a hat appears at the bottom of the frame.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00470000809040",
+      "t_start": 809.04,
+      "t_end": 848.28,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有树木和蓝天",
+      "place_en": "outdoors with trees and blue sky",
+      "place_inferred": true,
+      "action_zh": "两名男子在户外握手后松开，面对面站立交谈。",
+      "action_en": "Two men shake hands outdoors, then release and stand facing each other talking.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00480000848280",
+      "t_start": 848.28,
+      "t_end": 866.04,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有灌木和树枝",
+      "place_en": "outdoors, with bushes and branches",
+      "place_inferred": true,
+      "action_zh": "两名男子坐在灌木旁，其中一人手持帽子，两人面对面交谈并握手。",
+      "action_en": "Two men sit near bushes; one holds a hat, and they face each other talking and shaking hands.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00490000866040",
+      "t_start": 866.04,
+      "t_end": 868.44,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外农田",
+      "place_en": "outdoor farmland",
+      "place_inferred": true,
+      "action_zh": "一名穿深色上衣的男子在农田中向前走动，双手在身前交握。",
+      "action_en": "A man in a dark top walks forward in a farmland with his hands clasped in front of him.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00500000868440",
+      "t_start": 868.44,
+      "t_end": 892.12,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外灌木丛旁",
+      "place_en": "outdoors next to bushes",
+      "place_inferred": true,
+      "action_zh": "两名男子在灌木旁蹲坐并握手，随后其中一人站立。",
+      "action_en": "Two men crouch and shake hands next to bushes, then one of them stands up.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00510000892120",
+      "t_start": 892.12,
+      "t_end": 895.88,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有灌木和树枝",
+      "place_en": "outdoors, with bushes and branches",
+      "place_inferred": true,
+      "action_zh": "两名男子在户外坐着，其中一人握着另一人的手，随后一人站起。",
+      "action_en": "Two men are sitting outdoors, one holding the other's hand, and then one stands up.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00520000895880",
+      "t_start": 895.88,
+      "t_end": 896.36,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有树木枝叶",
+      "place_en": "outdoors, among trees and foliage",
+      "place_inferred": true,
+      "action_zh": "一名穿浅色风衣的男子手持深色帽子站在一名蹲坐着的男子旁边，两人均抬头看向画面外。",
+      "action_en": "A man in a light trench coat holding a dark hat stands beside a crouching man, both looking upward off-screen.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00530000896360",
+      "t_start": 896.36,
+      "t_end": 911.16,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外草地",
+      "place_en": "outdoor grassy area",
+      "place_inferred": true,
+      "action_zh": "两名男子在草地上相遇并面对面站立交谈，其中一人手持帽子。",
+      "action_en": "Two men meet and stand facing each other talking in a grassy area, with one holding a hat.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00540000911160",
+      "t_start": 911.16,
+      "t_end": 921.36,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，背景有树枝和树叶",
+      "place_en": "outdoors, with branches and leaves in the background",
+      "place_inferred": true,
+      "action_zh": "一名戴深色帽子和格子围巾、穿深色上衣的人站在户外，面部朝向镜头并轻微转动。",
+      "action_en": "A person wearing a dark hat, plaid scarf, and dark top stands outdoors, facing the camera and turning slightly.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00550000921360",
+      "t_start": 921.36,
+      "t_end": 949.2,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外树林",
+      "place_en": "outdoor woods",
+      "place_inferred": true,
+      "action_zh": "两名男子在树林中相遇交谈，其中一人随后转身跑开，之后又出现另一名戴帽子的男子与其中一人面对面站立。",
+      "action_en": "Two men meet and talk in the woods; one then turns and runs off, after which another man wearing a hat stands face to face with one of them.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00560000949200",
+      "t_start": 949.2,
+      "t_end": 969.12,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "带木制栏杆和盆栽的室外走廊",
+      "place_en": "Outdoor corridor with wooden railings and potted plants",
+      "place_inferred": true,
+      "action_zh": "一名男子在栏杆旁查看盆栽，随后一名女子端着碗走到栏杆前。",
+      "action_en": "A man examines potted plants by the railing, and then a woman carrying a bowl walks to the railing.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00570000969120",
+      "t_start": 969.12,
+      "t_end": 1022.88,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "室内，有木制栏杆、木桌和带藤蔓的墙壁",
+      "place_en": "Indoors, with a wooden railing, a wooden table, and walls with vines",
+      "place_inferred": true,
+      "action_zh": "一名男子站在木制栏杆旁，一名女子坐在栏杆后低头摆弄手中的白色物件，随后男子走近。",
+      "action_en": "A man stands near a wooden railing while a woman sits behind it, looking down and handling a white object in her hands; the man then approaches.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00580001022880",
+      "t_start": 1022.88,
+      "t_end": 1053.24,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "室内，有带帷幔的床、木制家具和盆栽",
+      "place_en": "Indoor room with a curtained bed, wooden furniture, and a potted plant",
+      "place_inferred": true,
+      "action_zh": "一名女子坐在椅子上低头摆弄手中的白色布料，随后起身站立在房间中。",
+      "action_en": "A woman sits in a chair looking down while handling white cloth in her hands, then stands up in the room.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00590001053240",
+      "t_start": 1053.24,
+      "t_end": 1062.2,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "未知",
+      "place_en": "Unknown",
+      "place_inferred": true,
+      "action_zh": "一名女子站在带有镂空木雕的柱子旁，侧脸望向画面左侧，头部有轻微转动。",
+      "action_en": "A woman stands beside a pillar with openwork wooden carvings, looking toward the left side of the frame with slight head movement.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00600001062200",
+      "t_start": 1062.2,
+      "t_end": 1071.68,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有树木和建筑结构",
+      "place_en": "outdoors, with trees and building structures",
+      "place_inferred": true,
+      "action_zh": "两名男子在户外并排站立或坐着交谈，其中一人手持帽子。",
+      "action_en": "Two men stand or sit side by side outdoors talking, with one holding a hat.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00610001071680",
+      "t_start": 1071.68,
+      "t_end": 1080.56,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "一处有斑驳白墙残垣和草地的户外场地，背景有树木和一座塔状建筑",
+      "place_en": "An outdoor area with a mottled, ruined white wall and grass, with trees and a tower-like structure in the background",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长裙的女子从远处走向镜头，最后停在画面中央。",
+      "action_en": "A woman in a dark long dress walks from a distance toward the camera and stops in the center of the frame.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00620001080560",
+      "t_start": 1080.56,
+      "t_end": 1083.56,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "未知",
+      "place_en": "Unknown",
+      "place_inferred": true,
+      "action_zh": "一名身穿浅色翻领上衣的男子正面朝向镜头，面部有细微表情变化。",
+      "action_en": "A man in a light-colored collared shirt faces the camera directly, with subtle facial expression changes.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00630001083560",
+      "t_start": 1083.56,
+      "t_end": 1096.8,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外灌木丛旁",
+      "place_en": "outdoors near bushes",
+      "place_inferred": true,
+      "action_zh": "三个人站在长满植物的户外，其中一人手持帽子，另一人背对镜头。",
+      "action_en": "Three people stand outdoors among plants, with one holding a hat and another facing away from the camera.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00640001096800",
+      "t_start": 1096.8,
+      "t_end": 1098.92,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，背景有绿色植物和建筑结构",
+      "place_en": "outdoors, with green plants and building structures in the background",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色高领上衣的女子站在户外，先看向前方，随后低下头。",
+      "action_en": "A woman in a dark high-necked top stands outdoors, first looking forward and then lowering her head.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00650001098920",
+      "t_start": 1098.92,
+      "t_end": 1102.04,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有树木和天空",
+      "place_en": "outdoors, with trees and sky",
+      "place_inferred": true,
+      "action_zh": "两名男子并排站立，左侧男子转头看向右侧男子，右侧男子目视前方。",
+      "action_en": "Two men stand side by side; the man on the left turns his head to look at the man on the right, while the man on the right looks straight ahead.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00660001102040",
+      "t_start": 1102.04,
+      "t_end": 1104.72,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，背景有绿色植物和棚状结构",
+      "place_en": "outdoors, with green plants and a canopy-like structure in the background",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色高领上衣、梳着卷发的女子在户外先看向镜头，随后低头。",
+      "action_en": "A woman in a dark high-necked top with curled hair looks toward the camera and then lowers her head outdoors.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00670001104720",
+      "t_start": 1104.72,
+      "t_end": 1120.84,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "户外，有树木和残破的砖石墙体",
+      "place_en": "Outdoors, with trees and a dilapidated brick wall",
+      "place_inferred": true,
+      "action_zh": "两名男子在户外交谈，随后画面切换到一男一女在残墙前站立。",
+      "action_en": "Two men are talking outdoors, then the scene cuts to a man and a woman standing in front of a ruined wall.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_04",
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00680001120840",
+      "t_start": 1120.84,
+      "t_end": 1279.72,
+      "act_id": "act_vxcw_0001",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名穿深色西装的男子在门口与一名女子交谈，随后画面转到室内，一名穿深色上衣的女子站在前景，背景中一名男子坐着，另一名穿深色外套的女子站在门口微笑，最后几人围在桌旁，其中一人低头摆弄桌上的深色物件。",
+      "action_en": "A man in a dark suit talks with a woman at a doorway, then the scene shifts indoors where a woman in dark clothing stands in the foreground, a seated man and a smiling woman in a dark coat are in the background, and finally several people gather around a table as one person handles a dark object on it.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00690001279720",
+      "t_start": 1279.72,
+      "t_end": 1328.16,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子在房间内走动，另一名穿深色外套的男子站在桌旁，随后两人在桌边有动作。",
+      "action_en": "A man in a dark long gown moves around the room while another man in a dark coat stands by a table, and then both act near the table.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00700001328160",
+      "t_start": 1328.16,
+      "t_end": 1330.6,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一盆细长叶片的植物在深色背景和右侧光斑下静止不动。",
+      "action_en": "A potted plant with long slender leaves remains still against a dark background with a light patch on the right.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00710001330600",
+      "t_start": 1330.6,
+      "t_end": 1346.88,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名穿深色上衣的男子在窗边拉动窗帘，随后转身走向坐在前景背对镜头的人。",
+      "action_en": "A man in a dark top pulls a curtain by the window and then turns to walk toward a person sitting in the foreground with their back to the camera.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00720001346880",
+      "t_start": 1346.88,
+      "t_end": 1370.96,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "夜晚的庭院与房屋外",
+      "place_en": "courtyard and exterior of a house at night",
+      "place_inferred": true,
+      "action_zh": "一个人影从布满碎石的地面走过，踏上台阶，走向一扇亮着灯的格子窗。",
+      "action_en": "A figure walks across a gravelly ground, steps up onto stairs, and approaches a lit lattice window.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00730001370960",
+      "t_start": 1370.96,
+      "t_end": 1471.88,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名女子在桌旁持物，一名男子从后方走近并站到她身旁，两人随后牵手。",
+      "action_en": "A woman holds an object by a table while a man approaches from behind and stands beside her, after which they hold hands.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00740001471880",
+      "t_start": 1471.88,
+      "t_end": 1487.04,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内门口",
+      "place_en": "indoor doorway",
+      "place_inferred": true,
+      "action_zh": "一名女子从门内走出，随后一名男子跟出并站在门口。",
+      "action_en": "A woman walks out from a doorway, followed by a man who stands at the entrance.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00750001487040",
+      "t_start": 1487.04,
+      "t_end": 1499.6,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名女子在室内用长杆状物触碰墙上的物件，随后坐到桌边，画面切至一名男子低头摆弄手中的小物件。",
+      "action_en": "A woman in a room uses a long rod to touch an object on the wall, then sits by a table, and the scene cuts to a man looking down while handling a small object in his hands.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00760001499600",
+      "t_start": 1499.6,
+      "t_end": 1506.44,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "夜晚的庭院与房屋门口",
+      "place_en": "courtyard and doorway at night",
+      "place_inferred": true,
+      "action_zh": "画面从地面上的昆虫和行走的脚切换到一名女子走向并进入亮着灯的房屋门口。",
+      "action_en": "The scene transitions from insects on the ground and walking feet to a woman walking toward and entering a lit doorway.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00770001506440",
+      "t_start": 1506.44,
+      "t_end": 1635.0,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名女子站在圆桌旁低头整理桌上的纸张，一名男子从旁走近并拿起桌上的玻璃器皿。",
+      "action_en": "A woman stands by a round table looking down at papers on it, while a man approaches from the side and picks up a glass vessel from the table.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00780001635000",
+      "t_start": 1635.0,
+      "t_end": 1689.56,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名男子站在室内，一名女子在桌旁整理物品，男子随后拿起一件衣物。",
+      "action_en": "A man stands in a room while a woman handles items at a desk, and the man then picks up a piece of clothing.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00790001689560",
+      "t_start": 1689.56,
+      "t_end": 1691.92,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名男子闭眼侧卧在枕头和被褥之间。",
+      "action_en": "A man lies on his side with his eyes closed among pillows and bedding.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00800001691920",
+      "t_start": 1691.92,
+      "t_end": 1696.32,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名男子坐在桌前低头看桌上的物品，一名女子站在他身后侧方。",
+      "action_en": "A man sits at a table looking down at items on it while a woman stands behind and to the side of him.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00810001696320",
+      "t_start": 1696.32,
+      "t_end": 1699.84,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名男子闭眼侧卧在枕头上，身上盖着被子。",
+      "action_en": "A man lies on his side on a pillow with his eyes closed, covered by a blanket.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00820001699840",
+      "t_start": 1699.84,
+      "t_end": 1727.36,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内，有带格子的窗户和扇形窗",
+      "place_en": "Indoor room with lattice windows and a fan-shaped window",
+      "place_inferred": true,
+      "action_zh": "一个人站在室内，另一个人俯身趴在桌边，随后站立的人移动并俯身靠近趴着的人。",
+      "action_en": "One person stands in the room while another leans over a table, then the standing person moves and leans toward the leaning person.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00830001727360",
+      "t_start": 1727.36,
+      "t_end": 1783.76,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "夜晚的庭院与房屋门口",
+      "place_en": "courtyard and doorway at night",
+      "place_inferred": true,
+      "action_zh": "一个人从亮着灯的门口走出，另一个人随后出现在门口，之后一个人站在门前的台阶旁。",
+      "action_en": "A person walks out of a lit doorway, another person appears at the doorway afterward, and then one person stands by the steps in front of the door.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00840001783760",
+      "t_start": 1783.76,
+      "t_end": 2006.2,
+      "act_id": "act_vxcw_0002",
+      "place_zh": "室内房间与室外水边",
+      "place_en": "indoor room and outdoor waterside",
+      "place_inferred": true,
+      "action_zh": "一名穿西装的男子与一名穿花纹长裙的女子在室内交谈，随后室内出现一名躺着的男子，最后场景转到室外水边，三人站立。",
+      "action_en": "A man in a suit and a woman in a patterned dress talk indoors, then a lying man appears indoors, and finally the scene shifts outdoors to a waterside where three people stand.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_04",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00850002006200",
+      "t_start": 2006.2,
+      "t_end": 2009.84,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面上的小船",
+      "place_en": "a small boat on the water",
+      "place_inferred": true,
+      "action_zh": "四个人坐在小船上，其中三人手持船桨划水，船在水面上移动。",
+      "action_en": "Four people are sitting in a small boat, three of them holding oars and rowing, and the boat is moving on the water.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_07"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00860002009840",
+      "t_start": 2009.84,
+      "t_end": 2013.12,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "户外，背景有天空和山丘",
+      "place_en": "outdoors, with sky and hills in the background",
+      "place_inferred": true,
+      "action_zh": "一名穿浅色衬衫和深色领带的男子双手握着一根木棍，身体略微转动。",
+      "action_en": "A man in a light-colored shirt and dark tie holds a wooden stick with both hands and turns his body slightly.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00870002013120",
+      "t_start": 2013.12,
+      "t_end": 2026.6,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面上的木船",
+      "place_en": "wooden boat on the water",
+      "place_inferred": true,
+      "action_zh": "四个人坐在木船上，其中三人手持船桨，船在水面上移动。",
+      "action_en": "Four people are sitting in a wooden boat, three of them holding oars, as the boat moves on the water.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00880002026600",
+      "t_start": 2026.6,
+      "t_end": 2046.0,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水边",
+      "place_en": "waterside",
+      "place_inferred": true,
+      "action_zh": "一名女子站在水边，一名男子手持长杆站在草地上。",
+      "action_en": "A woman stands by the water while a man holding a long pole stands on the grass.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00890002046000",
+      "t_start": 2046.0,
+      "t_end": 2061.52,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "户外水面上的一条小船",
+      "place_en": "a small boat on an outdoor water surface",
+      "place_inferred": true,
+      "action_zh": "四个人坐在小船上，其中三人手持木桨划水，一人坐在后方。",
+      "action_en": "Four people are sitting in a small boat, with three of them holding wooden oars and rowing, and one person sitting at the back.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00900002061520",
+      "t_start": 2061.52,
+      "t_end": 2064.28,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面",
+      "place_en": "water surface",
+      "place_inferred": true,
+      "action_zh": "画面中水面持续泛起波纹，倒映着天空与云层。",
+      "action_en": "Ripples continuously spread across the water surface, reflecting the sky and clouds.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00910002064280",
+      "t_start": 2064.28,
+      "t_end": 2074.04,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面上的木筏",
+      "place_en": "wooden raft on the water",
+      "place_inferred": true,
+      "action_zh": "一名女子坐在木筏上手持木桨，身后坐着另一名女子，一名男子在木筏上走动并坐下。",
+      "action_en": "A woman sits on a wooden raft holding a wooden oar, another woman sits behind her, and a man walks and sits down on the raft.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00920002074040",
+      "t_start": 2074.04,
+      "t_end": 2078.0,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "户外水域（可见水面与背景植被）",
+      "place_en": "outdoor water area (water surface and background vegetation visible)",
+      "place_inferred": true,
+      "action_zh": "一名穿花纹上衣的女子在水边手持木桨，随后一只手从画面右侧伸来握住木桨。",
+      "action_en": "A woman in a patterned top holds a wooden oar by the water, and then a hand reaches in from the right side of the frame and grasps the oar.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00930002078000",
+      "t_start": 2078.0,
+      "t_end": 2086.16,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "河流或湖泊的水面上",
+      "place_en": "On a river or lake",
+      "place_inferred": true,
+      "action_zh": "四个人坐在一条小船上，其中三人手持木桨划水，一人站在船尾。",
+      "action_en": "Four people are on a small boat; three of them are holding wooden oars and rowing, while one person stands at the stern.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_07"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00940002086160",
+      "t_start": 2086.16,
+      "t_end": 2087.08,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面（船上视角）",
+      "place_en": "on the water (boat perspective)",
+      "place_inferred": true,
+      "action_zh": "画面从船上视角拍摄水面，船体边缘和一根白色横杆随船移动在水面上方。",
+      "action_en": "The frames show a view from a boat over the water, with the boat's edge and a white horizontal bar moving above the water surface.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00950002087080",
+      "t_start": 2087.08,
+      "t_end": 2092.72,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "户外水边，背景有山丘和植被",
+      "place_en": "Outdoors by the water, with hills and vegetation in the background",
+      "place_inferred": true,
+      "action_zh": "一名穿浅色衬衫打领带的男子手持木棍，随后画面中出现一名穿花纹上衣的女子手持船桨。",
+      "action_en": "A man in a light shirt and tie holds a wooden stick, and then a woman in a patterned top holding a boat oar appears in the frame.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00960002092720",
+      "t_start": 2092.72,
+      "t_end": 2094.8,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面上的小船",
+      "place_en": "on a small boat on the water",
+      "place_inferred": true,
+      "action_zh": "一男一女坐在小船上，各自握着船桨划水，背景中还有另一名女子。",
+      "action_en": "A man and a woman sit in a small boat, each holding an oar and rowing, with another woman in the background.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00970002094800",
+      "t_start": 2094.8,
+      "t_end": 2097.72,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "河流",
+      "place_en": "river",
+      "place_inferred": true,
+      "action_zh": "四个人坐在一条小船上，其中三人手持船桨划水，船在水面上移动。",
+      "action_en": "Four people are sitting in a small boat, with three of them holding oars and rowing as the boat moves on the water.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_07"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_00980002097720",
+      "t_start": 2097.72,
+      "t_end": 2101.88,
+      "act_id": "act_vxcw_0003",
+      "place_zh": "水面（有荷叶和建筑倒影）",
+      "place_en": "water surface with lily pads and building reflections",
+      "place_inferred": true,
+      "action_zh": "画面从布满荷叶和建筑倒影的水面逐渐过渡到全黑。",
+      "action_en": "The frames transition from a water surface covered with lily pads and building reflections to complete darkness.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_00990002101880",
+      "t_start": 2101.88,
+      "t_end": 2155.68,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "一处带门框和院墙的室外通道",
+      "place_en": "An outdoor passage with a doorframe and courtyard wall",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的女子从门内走出，与一名穿浅色衬衫、系领带的男子在门框处相对而立，随后两人一前一后走向门外。",
+      "action_en": "A woman in a dark long gown walks out from a doorway, stands facing a man in a light shirt and tie at the doorframe, and then the two walk out one after the other.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01000002155680",
+      "t_start": 2155.68,
+      "t_end": 2182.52,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "户外长满杂草的砖石废墟旁",
+      "place_en": "outdoors beside a brick and stone ruin overgrown with weeds",
+      "place_inferred": true,
+      "action_zh": "一名穿浅色西装的男子背对镜头走向坐在废墟旁的女子。",
+      "action_en": "A man in a light-colored suit walks away from the camera toward a woman sitting by the ruins.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01010002182520",
+      "t_start": 2182.52,
+      "t_end": 2210.76,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "户外石墙旁",
+      "place_en": "outdoors next to a stone wall",
+      "place_inferred": true,
+      "action_zh": "一名穿浅色西装的男子与一名穿浅色长裙、戴深色围巾的女子在石墙旁站立，女子伸手触碰男子手臂，随后两人分开站立。",
+      "action_en": "A man in a light suit and a woman in a light dress with a dark scarf stand by a stone wall; the woman reaches toward the man's arm, and then they stand apart.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01020002210760",
+      "t_start": 2210.76,
+      "t_end": 2322.64,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "户外，砖石墙边及草地土路",
+      "place_en": "Outdoors, near a brick/stone wall and a grassy dirt path",
+      "place_inferred": true,
+      "action_zh": "一男一女在砖墙前并排站立，随后两人背对镜头沿着草地土路向前走。",
+      "action_en": "A man and a woman stand side by side in front of a brick wall, then walk away from the camera along a grassy dirt path.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01030002322640",
+      "t_start": 2322.64,
+      "t_end": 2602.36,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "树林小径、室内房间",
+      "place_en": "Wooded path, indoor room",
+      "place_inferred": true,
+      "action_zh": "两人在树林小径上行走，随后在室内两人相对而坐交谈，最后一人靠在另一人肩上。",
+      "action_en": "Two people walk on a wooded path, then sit facing each other indoors talking, and finally one leans on the other's shoulder.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01040002602360",
+      "t_start": 2602.36,
+      "t_end": 2604.76,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "室内，有中式木格窗和爬满藤蔓的斑驳墙壁",
+      "place_en": "Indoors, with Chinese wooden lattice windows and a mottled wall covered in vines",
+      "place_inferred": true,
+      "action_zh": "一名穿深色外套的男子从木格窗旁走到斑驳墙边，期间转头并抬手。",
+      "action_en": "A man in a dark coat walks from beside a wooden lattice window to a mottled wall, turning his head and raising his hand.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01050002604760",
+      "t_start": 2604.76,
+      "t_end": 2620.52,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名穿灰色西装的男子站在斑驳的墙边，随后画面切换到一名穿深色外套的男子站在砖砌的缺口处。",
+      "action_en": "A man in a gray suit stands by a mottled wall, then the scene cuts to a man in a dark coat standing at a gap in a brick wall.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01060002620520",
+      "t_start": 2620.52,
+      "t_end": 2693.72,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "户外，有树木和砖石堆的场所",
+      "place_en": "Outdoors, an area with trees and a pile of bricks",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子与一名穿深色西装的男子在砖石堆旁相遇并交谈，随后另一名穿灰色西装的男子出现在斑驳的墙边。",
+      "action_en": "A man in a dark long gown and a man in a dark suit meet and talk near a pile of bricks, then another man in a grey suit appears by a mottled wall.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01070002693720",
+      "t_start": 2693.72,
+      "t_end": 2708.64,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "长满草的户外高地，有砖石废墟",
+      "place_en": "grassy outdoor highland with brick and stone ruins",
+      "place_inferred": true,
+      "action_zh": "一名女子张开双臂在草地上向前走，一名男子坐在地上看着她。",
+      "action_en": "A woman walks forward on the grass with her arms outstretched while a man sits on the ground watching her.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01080002708640",
+      "t_start": 2708.64,
+      "t_end": 2899.0,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "户外山坡与室内房间",
+      "place_en": "Outdoor hillside and indoor room",
+      "place_inferred": true,
+      "action_zh": "一名女子与一名男子在户外坡地相邻而坐并交谈，随后场景转换到室内，两人在桌旁站立。",
+      "action_en": "A woman and a man sit next to each other talking on an outdoor slope, then the scene changes to an indoor room where the two stand near a table.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01090002899000",
+      "t_start": 2899.0,
+      "t_end": 3020.68,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "室内，有带格栅的窗户",
+      "place_en": "Indoors, with a latticed window",
+      "place_inferred": true,
+      "action_zh": "一名男子与一名女子在室内相对而立，女子先后用围巾遮住面部并低头，男子抬手触碰其肩部。",
+      "action_en": "A man and a woman stand facing each other indoors; the woman covers her face with a scarf and lowers her head, and the man raises a hand to touch her shoulder.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01100003020680",
+      "t_start": 3020.68,
+      "t_end": 3061.36,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名女子站在室内，一名男子坐在书桌前阅读书籍并端起茶杯，随后两人相对而立和坐。",
+      "action_en": "A woman stands indoors while a man sits at a desk reading a book and holding a teacup, then the two face each other standing and sitting.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01110003061360",
+      "t_start": 3061.36,
+      "t_end": 3255.48,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名女子与一名男子在室内相对而立并发生肢体接触，随后女子站立、男子坐着或蹲着仰视女子。",
+      "action_en": "A woman and a man stand facing each other indoors and make physical contact, after which the woman stands while the man sits or crouches looking up at her.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01120003255480",
+      "t_start": 3255.48,
+      "t_end": 3352.28,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "室内房间与室外草地废墟",
+      "place_en": "indoor room and outdoor grassy ruins",
+      "place_inferred": true,
+      "action_zh": "一名男子在室内背对镜头站立后转身与一名女子面对面，随后两人一前一后走在室外的草地上。",
+      "action_en": "A man stands with his back to the camera indoors, then turns to face a woman, and later the two walk one after the other on an outdoor grassy area.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01130003352280",
+      "t_start": 3352.28,
+      "t_end": 3445.8,
+      "act_id": "act_vxcw_0004",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名穿灰色西装的男子与一名穿深色立领上衣的女子在浅色背景前，女子先靠近男子肩部，随后两人并排站立。",
+      "action_en": "A man in a gray suit and a woman in a dark high-collared top are in front of a light background; the woman first leans near the man's shoulder, and then the two stand side by side.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01140003445800",
+      "t_start": 3445.8,
+      "t_end": 3494.88,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "户外废墟与室内房间",
+      "place_en": "Outdoor ruins and indoor room",
+      "place_inferred": true,
+      "action_zh": "几个人在户外废墟间行走，随后画面切换至室内，几个人围坐在桌旁，其中一人站立并举起手臂。",
+      "action_en": "Several people walk among outdoor ruins, then the scene cuts indoors where people sit around a table and one person stands with an arm raised.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01150003494880",
+      "t_start": 3494.88,
+      "t_end": 3576.12,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "室内餐厅",
+      "place_en": "indoor dining room",
+      "place_inferred": true,
+      "action_zh": "四人在摆有餐具和食物的圆桌旁，一名穿西装的男子站立并与坐着的男子握手，随后另一名男子提起金属壶。",
+      "action_en": "Four people are around a round table with dishes and food; a standing man in a suit shakes hands with a seated man, and another man lifts a metal pot.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01160003576120",
+      "t_start": 3576.12,
+      "t_end": 3605.0,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名穿深色花纹上衣的女子低头、以手掩面，随后侧头与另一名女子相对。",
+      "action_en": "A woman in a dark patterned top lowers her head and covers her face with her hand, then turns her head toward another woman.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01170003605000",
+      "t_start": 3605.0,
+      "t_end": 3769.68,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "室内（有中式家具、字画和床榻）",
+      "place_en": "Indoor room with Chinese furniture, calligraphy, and a bed",
+      "place_inferred": true,
+      "action_zh": "一名穿深色花纹旗袍的女子在室内与两名男子互动，随后坐在床榻边，一名男子站在她面前。",
+      "action_en": "A woman in a dark patterned qipao interacts with two men in a room, then sits by a bed while a man stands in front of her.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_05",
+        "chr_v_xcw_08"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01180003769680",
+      "t_start": 3769.68,
+      "t_end": 3771.96,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "夜晚的中式庭院建筑外",
+      "place_en": "Outside a traditional Chinese courtyard building at night",
+      "place_inferred": true,
+      "action_zh": "画面保持静止，没有可见的人物动作。",
+      "action_en": "The scene remains static with no visible human action.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01190003771960",
+      "t_start": 3771.96,
+      "t_end": 3812.6,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "室内，有木质家具、屏风、台灯和装饰画",
+      "place_en": "Indoor room with wooden furniture, a screen, a lamp, and decorative paintings",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色花纹上衣的女子站在室内，抬手整理耳饰并低头看手中的白色物件。",
+      "action_en": "A woman in a dark patterned top stands indoors, raising a hand to adjust her earring and looking down at a white object in her hand.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_08"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01200003812600",
+      "t_start": 3812.6,
+      "t_end": 3862.0,
+      "act_id": "act_vxcw_0005",
+      "place_zh": "夜晚的庭院与建筑外",
+      "place_en": "Outdoor courtyard and building exterior at night",
+      "place_inferred": true,
+      "action_zh": "画面从夜空中的月亮和树木切换到一名女子在建筑前回头，随后她与一名男子面对面站立。",
+      "action_en": "The scene transitions from the moon and trees in the night sky to a woman turning her head in front of a building, after which she and a man stand facing each other.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01210003862000",
+      "t_start": 3862.0,
+      "t_end": 3869.36,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有圆桌、香炉和带格栅的窗",
+      "place_en": "Indoor room with a round table, incense burner, and latticed window",
+      "place_inferred": true,
+      "action_zh": "一名穿深色花纹上衣的人站在圆桌旁，另一人从后方暗处逐渐显现并站在其身后。",
+      "action_en": "A person in a dark patterned top stands by a round table while another person gradually emerges from the shadows behind them.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01220003869360",
+      "t_start": 3869.36,
+      "t_end": 3870.88,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "夜空",
+      "place_en": "night sky",
+      "place_inferred": true,
+      "action_zh": "一轮明亮的圆月被周围暗色的云层部分遮挡，画面基本静止。",
+      "action_en": "A bright full moon is partially obscured by surrounding dark clouds, with the scene remaining largely static.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01230003870880",
+      "t_start": 3870.88,
+      "t_end": 3872.56,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "画面整体呈深暗色调，可见模糊的浅色斑点和纹理，右下角有模糊的标识。",
+      "action_en": "The frames show a dark overall scene with faint light spots and textures, and a blurry logo in the bottom right corner.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01240003872560",
+      "t_start": 3872.56,
+      "t_end": 3881.48,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有带格子的窗户和桌子",
+      "place_en": "Indoors, with a latticed window and a table",
+      "place_inferred": true,
+      "action_zh": "一名穿深色花纹衣服的人站在窗边，另一名穿深色衣服的人从左侧靠近并伸手触碰其手臂。",
+      "action_en": "A person in dark patterned clothing stands by the window while another person in dark clothing approaches from the left and reaches toward their arm.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02",
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01250003881480",
+      "t_start": 3881.48,
+      "t_end": 3883.28,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "未知",
+      "place_en": "Unknown",
+      "place_inferred": true,
+      "action_zh": "画面中一盆细长叶片的植物在暗色背景与光斑前静止不动。",
+      "action_en": "A potted plant with long, slender leaves remains motionless against a dark background and a patch of light.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01260003883280",
+      "t_start": 3883.28,
+      "t_end": 3904.72,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有带格子的窗户",
+      "place_en": "Indoors, with latticed windows",
+      "place_inferred": true,
+      "action_zh": "一个穿深色衣服的人从背后靠近并抱住另一个穿深色花纹衣服的人，随后两人分开。",
+      "action_en": "A person in dark clothing approaches and embraces another person in dark patterned clothing from behind, after which the two separate.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01270003904720",
+      "t_start": 3904.72,
+      "t_end": 3923.96,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "夜晚的庭院，有带木格窗的墙和攀附的藤蔓",
+      "place_en": "A courtyard at night with a wall featuring a wooden lattice window and climbing vines",
+      "place_inferred": true,
+      "action_zh": "一个人背对镜头站在窗前，窗内可见一张人脸，随后该人转身并伸手靠近窗户。",
+      "action_en": "A person stands with their back to the camera in front of a window where a face is visible inside, then turns and reaches toward the window.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01280003923960",
+      "t_start": 3923.96,
+      "t_end": 3933.88,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "在昏暗的室内，一个人影与另一个人影靠近，随后一个人影抬起手臂，另一个人影在带格子的窗户前移动。",
+      "action_en": "In a dimly lit room, one figure approaches another, then one figure raises an arm while the other moves in front of a latticed window.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01290003933880",
+      "t_start": 3933.88,
+      "t_end": 4046.32,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内昏暗房间及室外走廊",
+      "place_en": "A dimly lit indoor room and an outdoor corridor",
+      "place_inferred": true,
+      "action_zh": "一名女子在昏暗室内与一名男子相对而立，随后独自走向室外走廊。",
+      "action_en": "A woman stands facing a man in a dimly lit room, then walks alone toward an outdoor corridor.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_08"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01300004046320",
+      "t_start": 4046.32,
+      "t_end": 4091.92,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名穿西装的男子坐在桌前低头摆弄手中的小物件，随后抬头看向前方，画面中另有一名穿深色衣服的人站在桌旁。",
+      "action_en": "A man in a suit sits at a table, looks down at a small object in his hands, then raises his head to look forward, while another person in dark clothing stands beside the table.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01310004091920",
+      "t_start": 4091.92,
+      "t_end": 4105.6,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名男子在室内低头摆弄手中的小物件，随后画面切换为暗处一个模糊人影的局部。",
+      "action_en": "A man indoors looks down while manipulating a small object in his hands, then the scene cuts to a partial view of a blurry figure in the dark.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01320004105600",
+      "t_start": 4105.6,
+      "t_end": 4116.68,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内床帐内",
+      "place_en": "inside a bed canopy indoors",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色花纹外衣的人坐在床帐内，身体前倾并抬起一只手。",
+      "action_en": "A person wearing a dark patterned outer garment sits inside a bed canopy, leaning forward and raising one hand.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01330004116680",
+      "t_start": 4116.68,
+      "t_end": 4188.04,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有布帘和床铺",
+      "place_en": "Indoor room with a curtain and a bed",
+      "place_inferred": true,
+      "action_zh": "一个人躺在床上，另一个人站在床边，画面中有布帘和暖色光影。",
+      "action_en": "One person lies on a bed while another stands beside it, with a curtain and warm lighting in the scene.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01340004188040",
+      "t_start": 4188.04,
+      "t_end": 4195.0,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色花纹旗袍的女子在室内抬起手并放下。",
+      "action_en": "A woman in a dark patterned cheongsam raises and lowers her hand indoors.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01350004195000",
+      "t_start": 4195.0,
+      "t_end": 4233.36,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名穿西装的男子在室内桌旁低头查看并整理纸张。",
+      "action_en": "A man in a suit stands by a table indoors, looking down at and handling papers.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01360004233360",
+      "t_start": 4233.36,
+      "t_end": 4241.84,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内（有镜子和屏风）",
+      "place_en": "Indoor (with mirror and screen)",
+      "place_inferred": true,
+      "action_zh": "一名女子在镜前，镜中映出两人持械在假山场景中活动的画面。",
+      "action_en": "A woman is in front of a mirror, and the mirror reflects two people holding weapons moving in a rockery scene.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01370004241840",
+      "t_start": 4241.84,
+      "t_end": 4252.64,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名穿西装的男子在点着蜡烛的桌旁站立、坐下并低头看手中的物品，旁边有人躺着。",
+      "action_en": "A man in a suit stands and sits by a candlelit table, looking down at an object in his hands, while another person lies nearby.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01380004252640",
+      "t_start": 4252.64,
+      "t_end": 4256.36,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有带格栅的窗户或屏风",
+      "place_en": "Indoors, with a latticed window or screen",
+      "place_inferred": true,
+      "action_zh": "一个深色的人影在昏暗的室内从画面左侧向右侧移动，经过带格栅的窗户前。",
+      "action_en": "A dark figure moves from the left to the right side of the frame in a dimly lit room, passing in front of a latticed window.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01390004256360",
+      "t_start": 4256.36,
+      "t_end": 4269.52,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有中式木制窗格与字画",
+      "place_en": "Indoor room with Chinese wooden lattice windows and calligraphy",
+      "place_inferred": true,
+      "action_zh": "一名长发人物手持白色小物件在昏暗的室内走过，画面中可见木制窗格、字画和发光的灯罩。",
+      "action_en": "A long-haired figure holding a small white object walks through a dimly lit room featuring wooden lattice windows, calligraphy, and a glowing lampshade.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01400004269520",
+      "t_start": 4269.52,
+      "t_end": 4351.64,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有布帘遮挡的床铺",
+      "place_en": "Indoors, a bed with a curtain",
+      "place_inferred": true,
+      "action_zh": "一个人站在床帘旁，另一个人躺着，站着的人伸手触碰床帘。",
+      "action_en": "One person stands by the bed curtain while another lies down, and the standing person reaches out to touch the curtain.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01410004351640",
+      "t_start": 4351.64,
+      "t_end": 4355.08,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名男子躺在靠垫上，旁边桌上点着一根蜡烛。",
+      "action_en": "A man lies on a cushion next to a table with a lit candle.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01420004355080",
+      "t_start": 4355.08,
+      "t_end": 4467.76,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有布帘和蜡烛",
+      "place_en": "Indoor room with fabric drapes and a candle",
+      "place_inferred": true,
+      "action_zh": "一名女子与一名男子在布帘旁相对而坐，女子低头看向男子，男子抬头看向女子，随后男子低头。",
+      "action_en": "A woman and a man sit facing each other near fabric drapes; the woman looks down at the man, the man looks up at her, then the man lowers his head.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02",
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01430004467760",
+      "t_start": 4467.76,
+      "t_end": 4499.56,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "土坡与砖墙旁的河道边",
+      "place_en": "beside a river channel near earthen slopes and brick walls",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衣的人站在土坡与砖墙旁，低头看手中的物品。",
+      "action_en": "A person in a dark long garment stands beside earthen slopes and brick walls, looking down at an object in their hands.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01440004499560",
+      "t_start": 4499.56,
+      "t_end": 4600.0,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有带格栅的窗户和陈列架",
+      "place_en": "Indoors, with latticed windows and display shelves",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子坐着，另一名穿西装的男子站在他旁边，随后两人有手部接触，最后西装男子整理衣物。",
+      "action_en": "A man in a dark long gown sits while another man in a suit stands beside him; they then have hand contact, and finally the man in the suit adjusts his clothing.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01450004600000",
+      "t_start": 4600.0,
+      "t_end": 4602.44,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有木质窗格和陈列架",
+      "place_en": "Indoors, with wooden window frames and display shelves",
+      "place_inferred": true,
+      "action_zh": "两名男子站在室内，其中一名穿深色长衫的男子在陈列架前查看器物。",
+      "action_en": "Two men stand indoors, with one man in a dark long gown examining objects in front of a display shelf.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01460004602440",
+      "t_start": 4602.44,
+      "t_end": 4615.88,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，摆放有古董瓷器的房间",
+      "place_en": "Indoor room with antique porcelain",
+      "place_inferred": true,
+      "action_zh": "一名穿深色中式上衣的男子站在摆放着多件瓷器的木桌旁，低头查看并伸手触碰其中一件瓷器。",
+      "action_en": "A man in a dark Chinese-style jacket stands by a wooden table with several porcelain pieces, looking down and reaching out to touch one of them.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01470004615880",
+      "t_start": 4615.88,
+      "t_end": 4696.92,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内（有中式木制门窗和家具）",
+      "place_en": "Indoor (with Chinese-style wooden doors, windows, and furniture)",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衣的女子在室内走动，随后与一名坐在椅子上的男子同处一室。",
+      "action_en": "A woman in a dark long garment moves around indoors and is later in the same room with a man sitting in a chair.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02",
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01480004696920",
+      "t_start": 4696.92,
+      "t_end": 4710.28,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，背景有深色雕花木柜",
+      "place_en": "Indoors, with a dark carved wooden cabinet in the background",
+      "place_inferred": true,
+      "action_zh": "一名女子低头用一块浅色布擦拭双手。",
+      "action_en": "A woman looks down and wipes her hands with a light-colored cloth.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01490004710280",
+      "t_start": 4710.28,
+      "t_end": 4714.76,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "户外树林",
+      "place_en": "outdoor woods",
+      "place_inferred": true,
+      "action_zh": "一个人站在茂密的树丛旁，身体朝向树丛方向。",
+      "action_en": "A person stands beside dense bushes, facing toward the bushes.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01500004714760",
+      "t_start": 4714.76,
+      "t_end": 4719.28,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内门口",
+      "place_en": "indoor doorway",
+      "place_inferred": true,
+      "action_zh": "一扇深色木格玻璃门从关闭状态被打开，一名穿深色旗袍的女子从门后走出。",
+      "action_en": "A dark wooden lattice glass door opens from a closed state, and a woman in a dark qipao walks out from behind it.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01510004719280",
+      "t_start": 4719.28,
+      "t_end": 4724.0,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有带格栅窗棂的窗户",
+      "place_en": "Indoors, near a window with lattice panes",
+      "place_inferred": true,
+      "action_zh": "一名男子靠在毛皮上，一名女子在窗边低头站立。",
+      "action_en": "A man leans against fur while a woman stands by the window looking down.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01520004724000",
+      "t_start": 4724.0,
+      "t_end": 4727.16,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色立领上衣的男子坐在原地，面部朝向前方。",
+      "action_en": "A man wearing a dark high-collared top sits in place, facing forward.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01530004727160",
+      "t_start": 4727.16,
+      "t_end": 4750.8,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内及带破洞的墙边",
+      "place_en": "Indoors and beside a wall with a hole",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子在室内走动，随后站在有破洞的墙边向外看。",
+      "action_en": "A man in a dark long gown moves indoors and then stands by a wall with a hole, looking outward.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01540004750800",
+      "t_start": 4750.8,
+      "t_end": 4755.92,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "户外树林",
+      "place_en": "outdoor woods",
+      "place_inferred": true,
+      "action_zh": "两人站在树林中，其中一人抬手触碰另一人的头部区域。",
+      "action_en": "Two people stand in the woods, and one of them raises a hand to touch the other's head area.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01550004755920",
+      "t_start": 4755.92,
+      "t_end": 4768.12,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子在破损的墙边走动，经过墙上的缺口和门洞。",
+      "action_en": "A man in a dark long gown walks beside a damaged wall, passing a gap and a doorway in the wall.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01560004768120",
+      "t_start": 4768.12,
+      "t_end": 4793.0,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内卧室",
+      "place_en": "indoor bedroom",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子在雕花木床前站立、坐下并用手捂住口鼻。",
+      "action_en": "A man in a dark long gown stands by an ornately carved wooden bed, sits down, and covers his mouth and nose with his hand.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01570004793000",
+      "t_start": 4793.0,
+      "t_end": 4795.44,
+      "act_id": "act_vxcw_0006",
+      "place_zh": "室内，有木质雕花隔断和床铺",
+      "place_en": "Indoor room with wooden carved partition and bed",
+      "place_inferred": true,
+      "action_zh": "一名穿深色上衣的男子在室内手持白色小杯，随后转身背对镜头面向木质隔断。",
+      "action_en": "A man in a dark top holds a small white cup indoors, then turns his back to the camera facing a wooden partition.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_02"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01580004795440",
+      "t_start": 4795.44,
+      "t_end": 4840.4,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "室内房间",
+      "place_en": "indoor room",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子在室内从床边起身，走到桌旁摆弄桌上的器皿和瓶子，随后转身走向窗边。",
+      "action_en": "A man in a dark long gown rises from a bed in a room, goes to a table to handle vessels and bottles, then turns and walks toward a window.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01590004840400",
+      "t_start": 4840.4,
+      "t_end": 4876.92,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "室内，有床铺、木质柜子和白色床帐",
+      "place_en": "Indoors, with a bed, wooden cabinet, and white bed curtains",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子在室内从站立到躺下并伸手掀开白色床帐。",
+      "action_en": "A man in a dark long gown goes from standing to lying down indoors and reaches out to lift a white bed curtain.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01600004876920",
+      "t_start": 4876.92,
+      "t_end": 4976.48,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "室内，有中式木制格栅门窗",
+      "place_en": "Indoors, with Chinese-style wooden lattice doors and windows",
+      "place_inferred": true,
+      "action_zh": "一名穿深色长衫的男子提着毛皮状物品从门口走向室内，一名穿深色长裙的女子站在门内。",
+      "action_en": "A man in a dark long gown carrying a fur-like object walks from the doorway into the room, while a woman in a dark long dress stands inside the door.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_03",
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01610004976480",
+      "t_start": 4976.48,
+      "t_end": 5003.88,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "室内，有床和帷幔的房间",
+      "place_en": "Indoor room with a bed and canopy",
+      "place_inferred": true,
+      "action_zh": "一名女子站在床边，一名男子站在她身旁，床上躺着一个人，随后女子低头看着自己的手，最后女子俯身靠近床上的人。",
+      "action_en": "A woman stands by a bed with a man beside her and a person lying on the bed, then the woman looks down at her hands, and finally the woman leans over the person on the bed.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01620005003880",
+      "t_start": 5003.88,
+      "t_end": 5019.4,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "户外山坡灌木丛",
+      "place_en": "outdoor hillside with bushes",
+      "place_inferred": true,
+      "action_zh": "一名穿西装的男子从灌木丛中站起，与另一名穿深色外套的男子在坡地上发生肢体接触。",
+      "action_en": "A man in a suit stands up from bushes and makes physical contact with another man in a dark coat on a slope.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01630005019400",
+      "t_start": 5019.4,
+      "t_end": 5097.24,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "室内（有床铺、门框和窗户）",
+      "place_en": "Indoor (with bed, door frame and window)",
+      "place_inferred": true,
+      "action_zh": "画面中几个人物在室内或门口出现，其中有人俯身靠近躺着的人，也有人站在门边。",
+      "action_en": "Several people appear indoors or at a doorway, with one person leaning over someone lying down and another standing by the door.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_02",
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01640005097240",
+      "t_start": 5097.24,
+      "t_end": 5269.2,
+      "act_id": "act_vxcw_0007",
+      "place_zh": "室内，有床铺和布帘",
+      "place_en": "Indoor room with a bed and fabric curtains",
+      "place_inferred": true,
+      "action_zh": "几个人围在床铺旁，其中一人俯身查看或处理躺着的人，另有一人站在旁边。",
+      "action_en": "Several people are gathered around a bed, with one person leaning over the person lying down while another stands nearby.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_05",
+        "chr_v_xcw_08"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01650005269200",
+      "t_start": 5269.2,
+      "t_end": 5317.84,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "室内",
+      "place_en": "indoor",
+      "place_inferred": true,
+      "action_zh": "一名躺着的男子与一名俯身的男子近距离相对，另一名男子在旁注视，随后俯身的男子将头靠在躺着男子的肩侧。",
+      "action_en": "A lying man and a leaning man face each other closely while another man watches, then the leaning man rests his head near the lying man's shoulder.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_08"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01660005317840",
+      "t_start": 5317.84,
+      "t_end": 5321.04,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "未知",
+      "place_en": "Unknown",
+      "place_inferred": true,
+      "action_zh": "一名留着小胡子、穿着深色外套和浅色内搭的男子在画面中低头并略微转动头部。",
+      "action_en": "A man with a mustache, wearing a dark jacket over a light-colored undershirt, lowers his head and slightly turns it in the frame.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01670005321040",
+      "t_start": 5321.04,
+      "t_end": 5461.24,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "室内房间，有深色木桌、木柜和带几何纹样的墙面",
+      "place_en": "Indoor room with dark wooden desks, a wooden cabinet, and geometrically patterned walls",
+      "place_inferred": true,
+      "action_zh": "一名穿深色点纹长旗袍的女子在室内走动，随后与一名穿灰色格纹上衣的女子在木桌旁相对而立并低头看向下方。",
+      "action_en": "A woman in a dark patterned long qipao walks in the room, then stands facing a woman in a gray plaid top by a wooden desk, both looking downward.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01",
+        "chr_v_xcw_04"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01680005461240",
+      "t_start": 5461.24,
+      "t_end": 5498.16,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "户外土路旁，背景有树木和灌木",
+      "place_en": "outdoors beside a dirt road, with trees and bushes in the background",
+      "place_inferred": true,
+      "action_zh": "三个人在户外土路上行走并停下交谈，其中两人握手。",
+      "action_en": "Three people walk along an outdoor dirt road, stop to talk, and two of them shake hands.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_03",
+        "chr_v_xcw_04",
+        "chr_v_xcw_06"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01690005498160",
+      "t_start": 5498.16,
+      "t_end": 5500.6,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "户外树林与草地",
+      "place_en": "Outdoor woods and grassland",
+      "place_inferred": true,
+      "action_zh": "一名戴帽穿西装的男子与一名女子在户外握手，另一名穿深色外套的男子站在旁边，随后画面出现两人在天空中的叠影。",
+      "action_en": "A man in a hat and suit shakes hands with a woman outdoors while another man in a dark coat stands nearby, followed by a superimposed image of the two figures in the sky.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_05"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01700005500600",
+      "t_start": 5500.6,
+      "t_end": 5505.36,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "乡间土路与草地",
+      "place_en": "dirt path and grassland in the countryside",
+      "place_inferred": true,
+      "action_zh": "三个人沿着土路背向镜头向前走。",
+      "action_en": "Three people walk away from the camera along a dirt path.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01710005505360",
+      "t_start": 5505.36,
+      "t_end": 5512.96,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "户外，背景有天空、云和低矮植被",
+      "place_en": "outdoors, with sky, clouds, and low vegetation in the background",
+      "place_inferred": true,
+      "action_zh": "一名穿深色上衣的女子双手提着一个竹篮，站在户外，身体和头部有轻微转动。",
+      "action_en": "A woman in a dark top holds a bamboo basket with both hands while standing outdoors, with slight movements of her body and head.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01720005512960",
+      "t_start": 5512.96,
+      "t_end": 5514.92,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "一名身穿深色高领上衣的女子双手握着藤编篮子的提手，侧头望向画面左侧。",
+      "action_en": "A woman in a dark high-necked top holds the handle of a woven basket with both hands and looks toward the left side of the frame.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01730005514920",
+      "t_start": 5514.92,
+      "t_end": 5516.24,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "户外，背景有天空、云层和岩石",
+      "place_en": "Outdoors, with sky, clouds, and rocks in the background",
+      "place_inferred": true,
+      "action_zh": "一名穿深色高领上衣的女子手持带绳的篮子站在前景，背景远处有另一名女子站立。",
+      "action_en": "A woman in a dark high-collared top holds a basket with a rope in the foreground, while another woman stands in the distant background.",
+      "card_status": "ok",
+      "characters": [
+        "chr_v_xcw_01"
+      ]
+    },
+    {
+      "scene_id": "scn_vxcw_01740005516240",
+      "t_start": 5516.24,
+      "t_end": 5556.64,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "户外山坡，背景有天空、云和岩石",
+      "place_en": "outdoor hillside with sky, clouds and rocks in the background",
+      "place_inferred": true,
+      "action_zh": "两个人影先后出现在山坡上，其中一人手持带柄的圆形物体，另一人拄着长棍，两人最终并排站立。",
+      "action_en": "Two silhouetted figures appear on a hillside, one holding a round object with a handle and the other holding a long stick, and they end up standing side by side.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01750005556640",
+      "t_start": 5556.64,
+      "t_end": 5558.08,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "户外山坡",
+      "place_en": "outdoor hillside",
+      "place_inferred": true,
+      "action_zh": "两个人影站在山坡上，画面中依次出现文字。",
+      "action_en": "Two silhouetted figures stand on a hillside as text appears on the screen.",
+      "card_status": "ok",
+      "characters": []
+    },
+    {
+      "scene_id": "scn_vxcw_01760005558080",
+      "t_start": 5558.08,
+      "t_end": 5565.28,
+      "act_id": "act_vxcw_0008",
+      "place_zh": "未知",
+      "place_en": "unknown",
+      "place_inferred": true,
+      "action_zh": "四帧画面均为全黑，仅右上角显示白色文字和标志。",
+      "action_en": "All four frames are completely black, with only white text and a logo visible in the top right corner.",
+      "card_status": "ok",
+      "characters": []
+    }
+  ],
+  "characters": [
+    {
+      "character_id": "chr_v_xcw_01",
+      "label_zh": "角色01 · 偏暗中性色上衣",
+      "label_en": "Character 01 · dark neutral top",
+      "naming_source": "descriptive",
+      "first_seen_t": 106.82,
+      "scene_count": 35
+    },
+    {
+      "character_id": "chr_v_xcw_02",
+      "label_zh": "角色02 · 偏暗中性色上衣",
+      "label_en": "Character 02 · dark neutral top",
+      "naming_source": "descriptive",
+      "first_seen_t": 171.18,
+      "scene_count": 8
+    },
+    {
+      "character_id": "chr_v_xcw_03",
+      "label_zh": "角色03 · 偏暗中性色上衣",
+      "label_en": "Character 03 · dark neutral top",
+      "naming_source": "descriptive",
+      "first_seen_t": 266.9,
+      "scene_count": 52
+    },
+    {
+      "character_id": "chr_v_xcw_04",
+      "label_zh": "角色04 · 偏暗中性色上衣",
+      "label_en": "Character 04 · dark neutral top",
+      "naming_source": "descriptive",
+      "first_seen_t": 346.18,
+      "scene_count": 12
+    },
+    {
+      "character_id": "chr_v_xcw_05",
+      "label_zh": "角色05 · 偏暗红上衣",
+      "label_en": "Character 05 · dark red top",
+      "naming_source": "descriptive",
+      "first_seen_t": 370.32,
+      "scene_count": 26
+    },
+    {
+      "character_id": "chr_v_xcw_06",
+      "label_zh": "角色06 · 中间调中性色上衣",
+      "label_en": "Character 06 · mid-tone neutral top",
+      "naming_source": "descriptive",
+      "first_seen_t": 495.92,
+      "scene_count": 9
+    },
+    {
+      "character_id": "chr_v_xcw_07",
+      "label_zh": "角色07 · 中间调中性色上衣",
+      "label_en": "Character 07 · mid-tone neutral top",
+      "naming_source": "descriptive",
+      "first_seen_t": 2008.02,
+      "scene_count": 3
+    },
+    {
+      "character_id": "chr_v_xcw_08",
+      "label_zh": "角色08 · 偏暗红紫上衣",
+      "label_en": "Character 08 · dark red-violet top",
+      "naming_source": "descriptive",
+      "first_seen_t": 3633.12,
+      "scene_count": 5
+    }
+  ],
+  "relations": [
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_03",
+      "rel_type": "CO_OCCURS",
+      "weight": 12.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_03",
+      "rel_type": "SAME_SHOT",
+      "weight": 12.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "CO_OCCURS",
+      "weight": 8.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_04",
+      "rel_type": "CO_OCCURS",
+      "weight": 4.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_08",
+      "rel_type": "CO_OCCURS",
+      "weight": 4.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "CO_OCCURS",
+      "weight": 3.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "SAME_SHOT",
+      "weight": 3.0
+    },
+    {
+      "source_id": "chr_v_xcw_05",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "ADJACENT",
+      "weight": 3.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_04",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_02",
+      "target_id": "chr_v_xcw_04",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_07",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_04",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_04",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_05",
+      "target_id": "chr_v_xcw_08",
+      "rel_type": "CO_OCCURS",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_04",
+      "rel_type": "SAME_SHOT",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "SAME_SHOT",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_07",
+      "rel_type": "SAME_SHOT",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_03",
+      "target_id": "chr_v_xcw_08",
+      "rel_type": "SAME_SHOT",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_04",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "SAME_SHOT",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_08",
+      "rel_type": "ADJACENT",
+      "weight": 2.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_02",
+      "rel_type": "CO_OCCURS",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "CO_OCCURS",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_07",
+      "rel_type": "CO_OCCURS",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_02",
+      "target_id": "chr_v_xcw_03",
+      "rel_type": "CO_OCCURS",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_02",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "CO_OCCURS",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_04",
+      "rel_type": "SAME_SHOT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_06",
+      "rel_type": "SAME_SHOT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_01",
+      "target_id": "chr_v_xcw_07",
+      "rel_type": "SAME_SHOT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_02",
+      "target_id": "chr_v_xcw_04",
+      "rel_type": "SAME_SHOT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_02",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "SAME_SHOT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_04",
+      "target_id": "chr_v_xcw_05",
+      "rel_type": "SAME_SHOT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_02",
+      "target_id": "chr_v_xcw_08",
+      "rel_type": "ADJACENT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_04",
+      "target_id": "chr_v_xcw_07",
+      "rel_type": "ADJACENT",
+      "weight": 1.0
+    },
+    {
+      "source_id": "chr_v_xcw_05",
+      "target_id": "chr_v_xcw_07",
+      "rel_type": "ADJACENT",
+      "weight": 1.0
+    }
+  ],
+  "honesty": {
+    "no_audio": true,
+    "ground_truth": "none",
+    "accuracy_claim": false,
+    "note_zh": "无对白转写、无字幕轨；无人工标注 GT，本文件不含任何准确率结论。",
+    "note_en": "Visual-only (no dialogue/subtitles) and no human GT; this file carries no accuracy claim."
+  }
+}

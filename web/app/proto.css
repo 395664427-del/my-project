@@ -838,3 +838,5 @@ html[data-motion="off"] .drawer,html[data-motion="off"] .nav-drawer{transition:n
 /* 回答卡可读性：16px 内边距在窄分栏下文字贴边，加深一档并放宽行距（2026-10-25 反馈） */
 .oc-card.answer-card{padding:18px 20px;}
 .oc-card.answer-card .agent-text{line-height:1.78;margin-bottom:12px;}
+.welcome-live-status{display:flex;align-items:center;gap:9px;margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);font-size:12.5px;color:var(--ink-2);}
+.welcome-live-status[hidden]{display:none;}

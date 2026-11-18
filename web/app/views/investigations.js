@@ -4,13 +4,14 @@
    - 纪律：一切数字来自 /api/investigations*，前端不重算覆盖与成本
    ========================================================================== */
 import { Store, req } from "../api.js";
-import { esc, notice } from "../ui.js";
+import { esc } from "../ui.js";
+import { createSessionWorkbench } from "../session.js?v=20261118a";
 
 const dict = {
   zh: {
     title: "勘查",
     sub: "模型决定看哪里；未看的地方必须列出来。",
-    empty: "还没有勘查记录。调用 /api/investigations 或等聊天入口接入（T044）。",
+    empty: "还没有勘查或调查会话记录。可在对话页附带视频提问或调用 /api/investigation-sessions。",
     loading: "加载中…",
     claims: "结论",
     gaps: "未覆盖区间",
@@ -34,7 +35,7 @@ const dict = {
   en: {
     title: "Investigations",
     sub: "The model decides where to look; unwatched spans must be listed.",
-    empty: "No investigations yet. Call /api/investigations or wait for the chat entry (T044).",
+    empty: "No investigations or session dossiers yet. Ask with a video in chat or call /api/investigation-sessions.",
     loading: "Loading…",
     claims: "Claims",
     gaps: "Uncovered spans",
@@ -62,7 +63,7 @@ const fmt = (n, digits = 1) => Number(n ?? 0).toFixed(digits).replace(/\.0$/, ""
 export function view(ctx) {
   const L = () => (Store.lang === "en" ? "en" : "zh");
   const t = (k) => dict[L()][k] || dict.zh[k] || k;
-  const state = { items: [], current: null, detail: null };
+  const state = { items: [], current: null, detail: null, sessionWorkbench: null };
 
   ctx.main.innerHTML = `
     <div class="page-head">
@@ -85,18 +86,26 @@ export function view(ctx) {
       listEl.innerHTML = `<div class="inv-empty">${esc(t("empty"))}</div>`;
       return;
     }
-    listEl.innerHTML = state.items.map((it) => `
+    listEl.innerHTML = state.items.map((it) => {
+      const title = it._kind === "session"
+        ? (it.goal?.[L()] || it.goal?.zh || it.goal?.en || it.investigation_id)
+        : (it.video_id || it.investigation_id || "—");
+      const sub = it._kind === "session"
+        ? `Session · r${esc(String(it.working_set_revision ?? 0))}`
+        : `${esc(it.role_id || "")} · v${esc(String(it.state_version ?? 1))}`;
+      return `
       <div class="inv-item ${it.investigation_id === state.current ? "active" : ""}"
-           data-id="${esc(it.investigation_id)}">
-        <div><strong>${esc(it.video_id || "—")}</strong></div>
+           data-id="${esc(it.investigation_id)}" data-kind="${esc(it._kind || "legacy")}">
+        <div><strong>${esc(String(title || "—").slice(0, 48))}</strong></div>
         <div class="inv-muted">
           <span class="inv-badge">${esc(it.status)}</span>
-          ${esc(it.role_id || "")} · v${esc(String(it.state_version ?? 1))}
+          ${sub}
         </div>
-        <div class="inv-muted">${esc(it.created_at || "")}</div>
-      </div>`).join("");
+        <div class="inv-muted">${esc(it.as_of || it.created_at || "")}</div>
+      </div>`;
+    }).join("");
     listEl.querySelectorAll(".inv-item").forEach((el) => {
-      el.addEventListener("click", () => select(el.dataset.id));
+      el.addEventListener("click", () => select(el.dataset.id, el.dataset.kind));
     });
   }
 
@@ -180,9 +189,20 @@ export function view(ctx) {
       <div class="page-card"><h3>${esc(t("steps"))}</h3>${steps}</div>`;
   }
 
-  async function select(id) {
+  async function select(id, kind = "legacy") {
     state.current = id;
     renderList();
+    state.sessionWorkbench?.destroy();
+    state.sessionWorkbench = null;
+    if (kind === "session") {
+      state.sessionWorkbench = createSessionWorkbench(detailEl, {
+        sessionId: id,
+        request: req,
+        lang: L(),
+      });
+      await state.sessionWorkbench.load();
+      return;
+    }
     detailEl.innerHTML = `<div class="inv-empty">${esc(t("loading"))}</div>`;
     try {
       const [detail, answer] = await Promise.all([
@@ -198,14 +218,19 @@ export function view(ctx) {
 
   (async () => {
     try {
-      const data = await req("/api/investigations?limit=50");
-      state.items = data.items || [];
+      const [sessionsRes, legacyRes] = await Promise.all([
+        req("/api/investigation-sessions?limit=50").catch(() => ({ items: [] })),
+        req("/api/investigations?limit=50").catch(() => ({ items: [] })),
+      ]);
+      const sessionItems = (sessionsRes.items || []).map((it) => ({ ...it, _kind: "session" }));
+      const legacyItems = (legacyRes.items || []).map((it) => ({ ...it, _kind: "legacy" }));
+      state.items = [...sessionItems, ...legacyItems];
       renderList();
-      if (state.items.length) select(state.items[0].investigation_id);
+      if (state.items.length) select(state.items[0].investigation_id, state.items[0]._kind);
     } catch (err) {
       listEl.innerHTML = `<div class="inv-empty">${esc(String(err.message || err))}</div>`;
     }
   })();
 
-  return { destroy() {} };
+  return { destroy() { state.sessionWorkbench?.destroy(); } };
 }

@@ -141,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
         desc_compat_min=float(FILM.desc_compat_min),
         min_cluster_size=int(FILM.min_cluster_size),
     )
-    characters, appearances = character_rows(clusters, video_id=str(args.video_id))
+    characters, appearances = character_rows(
+        clusters, video_id=str(args.video_id), var_dir=var_dir)
     centroid_dim = len(characters[0]["centroid"]) if characters else 0
     wall = round(time.perf_counter() - started, 1)
 
@@ -163,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
                  if a["character_id"] == c["character_id"]) for c in characters),
             reverse=True)[:10],
         "assigned_crops": len(appearances),
+        "appearances_with_bbox": sum(
+            1 for item in appearances if item.get("evidence_frames")),
         "low_evidence_clusters": len(low_evidence),
         "centroid_dim": centroid_dim,
         "embedder": getattr(embedder, "profile_id", ""),
