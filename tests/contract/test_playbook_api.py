@@ -29,7 +29,7 @@ pytestmark = pytest.mark.contract
 
 # 029 时为 6 个；040 增加 film_index（叙事索引型，无事件清单、无 playbook）。
 BUILTIN_PACKS = ("traffic", "road_debris", "wrong_way", "flow_stats",
-                 "zone_intrusion", "rail_intrusion", "film_index")
+                 "zone_intrusion", "rail_intrusion", "station_congestion", "film_index")
 
 
 # ---------------------------------------------------------------------------

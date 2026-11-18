@@ -282,6 +282,29 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="启用大模型对候选列车区间的逐区间裁决（US4；需网关）")
     zn.add_argument("--quiet", action="store_true")
 
+    stn = sub.add_parser(
+        "station",
+        help="站台拥挤与无法上车分析（station_congestion）：占用曲线 + 拥挤分级 + 门态复核 + 标注视频",
+    )
+    stn.add_argument("video", help="视频文件路径")
+    stn.add_argument("--pack", default="station_congestion",
+                     help="场景包 id（默认 station_congestion）")
+    stn.add_argument("--pack-path", default=None, help="自定义场景包文件（YAML/JSON）")
+    stn.add_argument("--out", default="runs", help="产物目录（默认 runs/）")
+    stn.add_argument("--lang", choices=["zh", "en"], default="zh", help="产物语言")
+    stn.add_argument("--zones-json", default=None,
+                     help="候车区定义 JSON 文件：[{\"name\", \"polygon\": [[x,y],...]}]"
+                          "（1280×720 标准系，源分辨率会等比换算）")
+    stn.add_argument("--camera-label", default="", help="HUD 显示的机位名（默认取文件名）")
+    stn.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL）")
+    stn.add_argument("--no-hud", dest="render_hud", action="store_false",
+                     help="跳过拥挤 HUD 标注视频渲染（默认渲染）")
+    stn.add_argument("--review", action="store_true",
+                     help="启用大模型对最拥挤窗口的门态/列车/载客复核（需网关）")
+    stn.add_argument("--max-review-windows", type=int, default=8,
+                     help="本轮最多复核多少个拥挤窗口（默认 8）")
+    stn.add_argument("--quiet", action="store_true")
+
     sp = sub.add_parser(
         "superpod",
         help="视频/大图并行分析（016）：片段粗扫 → 窗口细看 → 证据合并",
@@ -477,6 +500,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_stats(args)
     if args.cmd == "zone":
         return _cmd_zone(args)
+    if args.cmd == "station":
+        return _cmd_station(args)
     if args.cmd == "agent":
         return _cmd_agent(args)
     if args.cmd == "superpod":
@@ -692,6 +717,96 @@ def _cmd_stats(args) -> int:
         "elapsed_s": round(result.elapsed_s, 1),
         "calls": 0,
     }, ensure_ascii=False))
+    return 0
+
+
+def _cmd_station(args) -> int:
+    """站台拥挤与无法上车分析（station_congestion）。"""
+    from .pipeline.station_pipeline import StationError, run_station_analysis
+    from .scenario import loader as pack_loader
+
+    try:
+        pack = pack_loader.load(args.pack, path=args.pack_path)
+    except Exception as exc:  # noqa: BLE001 - 明确失败
+        print(f"✘ 场景包加载失败：{exc}", file=sys.stderr)
+        return 2
+    if pack.analysis_mode != "monitoring":
+        print(f"✘ 场景包 {pack.id} 不是监测型（analysis_mode={pack.analysis_mode}）",
+              file=sys.stderr)
+        return 2
+
+    zones: list[dict] = []
+    if args.zones_json:
+        try:
+            zones = json.loads(Path(args.zones_json).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"✘ --zones-json 读取失败：{exc}", file=sys.stderr)
+            return 2
+        if not isinstance(zones, list) or not zones:
+            print("✘ --zones-json 必须是非空数组", file=sys.stderr)
+            return 2
+
+    reviewer = None
+    if args.review:
+        from .pipeline.station_pipeline import review_windows
+
+        def reviewer(*, windows, video_path, thresholds, lang):  # noqa: ANN001 - 闭包签名
+            model_fn = None
+            model = ""
+            try:
+                from .config import RunConfig
+                from .llm.client import LLMClient
+                from .llm.credentials import get_gateway
+
+                cfg = RunConfig(out_dir=Path(args.out), lang=lang)
+                client = LLMClient(get_gateway(), cfg)
+                # 视觉调用必须走 fast 模型（strong 模型收 image_url 会 400）
+                model = cfg.fast_model
+
+                def model_fn(images, prompt):  # noqa: ANN001 - 注入给复核器
+                    return client.call_vision(images, prompt, model=model, max_tokens=300)
+            except Exception as exc:  # noqa: BLE001 - 降级留痕
+                print(f"  · 复核网关不可用（{type(exc).__name__}）：拥挤窗口按未复核处理",
+                      file=sys.stderr)
+            out = review_windows(
+                windows, video_path=video_path, thresholds=thresholds, lang=lang,
+                model_fn=model_fn, max_windows=int(args.max_review_windows))
+            out["model"] = model
+            return out
+
+    label = args.camera_label or Path(args.video).stem
+    print(f"▶ 站台拥挤分析（确定性占用曲线 + 拥挤分级）：{args.video}")
+    try:
+        run_log = run_station_analysis(
+            args.video,
+            out_dir=Path(args.out),
+            pack=pack,
+            lang=args.lang,
+            progress_path=args.progress_file,
+            render_hud=args.render_hud,
+            reviewer=reviewer,
+            camera_label=label,
+            zones=zones,
+        )
+    except StationError as exc:
+        print(f"✘ {exc.code}: {exc.detail}", file=sys.stderr)
+        print("#PANOPTES_SUMMARY " + json.dumps(
+            {"cmd": "station", "exit_code": 2, "error": exc.code, "detail": exc.detail},
+            ensure_ascii=False))
+        return 2
+
+    summary = run_log.get("summary", {})
+    if not args.quiet:
+        print(f"✔ 分析完成：最高等级 {summary.get('overall_level')}，"
+              f"占用峰值 ≈{summary.get('occupancy_peak')}，"
+              f"拥挤时段 {summary.get('segments')} 段，"
+              f"列车进站候选 {summary.get('train_candidates')} 个，"
+              f"模型调用 {run_log.get('calls', 0)} 次")
+        print(f"  产物目录：{args.out}")
+    print("#PANOPTES_SUMMARY " + json.dumps(
+        {"cmd": "station", "exit_code": 0, "out_dir": args.out, "summary": summary,
+         "calls": run_log.get("calls", 0), "elapsed_s": run_log.get("elapsed_s", 0)},
+        ensure_ascii=False))
     return 0
 
 

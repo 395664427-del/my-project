@@ -21,11 +21,17 @@ def _observable_events(pack: dict) -> list[tuple]:
 
 
 def test_all_builtin_packs_convert():
-    # 029 首版是 6 个；040 增加 film_index（叙事索引型，无事件清单）后为 7 个。
+    # 029 首版是 6 个；040 增加 film_index（叙事索引型，无事件清单）后为 7 个；
+    # 站台拥挤包（station_congestion，监测型，无事件清单）后为 8 个。
     # 这条断言的价值在于"新增内置包必须同时补进 BUILTIN_PACK_IDS"，
-    # 不是把数量钉死在某个历史值上。
-    assert len(BUILTIN_PACK_IDS) == 7
+    # 不是把数量钉死在某个历史值上——所以同时断言注册表与声明表**完全一致**。
+    from panoptes.packs.builtin.registry import BUILTIN_MODULES
+
+    assert len(BUILTIN_PACK_IDS) == 8
     assert "film_index" in BUILTIN_PACK_IDS
+    assert "station_congestion" in BUILTIN_PACK_IDS
+    # 注册表（执行实现）与声明表（契约声明）必须一一对应：漏一个就是"装了包但没声明"
+    assert set(BUILTIN_PACK_IDS) == set(BUILTIN_MODULES)
 
 
 def test_each_builtin_pack_matches_scenario_observable_fields():

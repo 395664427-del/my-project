@@ -1147,6 +1147,81 @@ _ZONE_STRINGS: dict[str, tuple[str, str]] = {
     ),
 }
 # ---------------------------------------------------------------------------
+# station_congestion 站台拥挤与「上不了车」分析：报告 / HUD / 判定三态 / 边界
+# ---------------------------------------------------------------------------
+_STATION_STRINGS: dict[str, tuple[str, str]] = {
+    "station.report.title": ("站台拥挤与无法上车分析记录", "Station Congestion & Unable-to-Board Record"),
+    "station.report.provenance": (
+        "场景包 `station_congestion@1.0`：免费信号（帧差活动度）+ 判别式测量（整帧 person 检测占用）"
+        "+ 有界语义复核（门态/列车/载客）。分级阈值**相对于本机位自身分布**。",
+        "Scenario pack `station_congestion@1.0`: free signals (frame-difference activity) + "
+        "discriminative measurement (whole-frame person occupancy) + bounded semantic review "
+        "(door/train/load). Grading thresholds are **relative to this camera's own distribution**.",
+    ),
+    "station.report.reviewed": ("本记录已经大模型复核（{model}）。", "This record was reviewed by the LLM ({model})."),
+    "station.report.not_reviewed": (
+        "本记录**未经**大模型复核：只给出拥挤分级与占用曲线，不给「上不了车」结论。",
+        "This record was **NOT** reviewed by the LLM: only congestion grading and the occupancy "
+        "curve are given, no unable-to-board conclusion.",
+    ),
+    "station.report.section.summary": ("拥挤分级摘要", "Congestion Grading Summary"),
+    "station.report.section.segments": ("拥挤时段", "Congested Segments"),
+    "station.report.section.train": (
+        "活动度突变候选（免费信号，**未定性**；是否真有列车需门态复核确认）",
+        "Activity-spike candidates (free signal, **not a conclusion**; whether a train is "
+        "actually present needs door-state review)",
+    ),
+    "station.report.section.limits": ("边界与诚实声明", "Boundaries & Honest Disclosures"),
+    "station.metric.duration": ("视频时长", "Video duration"),
+    "station.metric.samples": ("采样帧数", "Sampled frames"),
+    "station.metric.occupancy_peak": ("占用峰值（估计人数）", "Peak occupancy (estimated people)"),
+    "station.metric.occupancy_p95": ("占用 P95（估计人数）", "Occupancy P95 (estimated people)"),
+    "station.metric.level": ("整段等级（按 p90 占用）", "Clip level (by p90 occupancy)"),
+    "station.metric.peak_level": ("峰值等级（全段最严重时刻）", "Peak level (worst moment in the clip)"),
+    "station.metric.busy_share": ("拥挤及以上时长占比", "Share of time busy or worse"),
+    "station.metric.train_candidates": ("活动度突变候选数（非列车计数）", "Activity-spike candidates (not a train count)"),
+    "station.metric.model_calls": ("模型调用次数", "Model calls"),
+    "station.col.item": ("项目", "Item"),
+    "station.col.value": ("数值", "Value"),
+    "station.col.level": ("等级", "Level"),
+    "station.col.share": ("占比", "Share"),
+    "station.col.time": ("时段", "Time"),
+    "station.col.occupancy": ("占用（估计）", "Occupancy (est.)"),
+    "station.col.verdict": ("判定", "Verdict"),
+    "station.col.reason": ("依据", "Basis"),
+    "station.level.empty": ("无人", "empty"),
+    "station.level.quiet": ("通畅", "quiet"),
+    "station.level.normal": ("正常", "normal"),
+    "station.level.busy": ("拥挤", "busy"),
+    "station.level.crowded": ("严重拥挤", "crowded"),
+    "station.verdict.passive_retention": ("疑似上不了车（车厢满载被动滞留）", "suspected unable-to-board (passive retention, carriage full)"),
+    "station.verdict.boarded_ok": ("开门期间占用下降（上车有效）", "occupancy dropped during doors-open (boarding effective)"),
+    "station.verdict.waiting_for_train": ("门未开（尚未到上车窗口）", "doors not open (outside a boarding window)"),
+    "station.verdict.no_train": ("该窗口无列车", "no train in this window"),
+    "station.verdict.unsure": ("证据不足，无法判定", "insufficient evidence"),
+    "station.verdict.unreviewed": ("未经大模型复核", "not reviewed by the LLM"),
+    "station.limit.no_segments": ("本段未出现达到「拥挤」等级的时段。", "No segment reached the 'busy' level in this clip."),
+    "station.limit.no_gt": (
+        "**边界**：本包没有人工标注 GT，产出的是**拥挤分级与复核意见**，不是拥堵检出率；"
+        "占用数是整帧检测的**估计值**，可能漏检/误检，不得当作精确人数。",
+        "**Boundary**: this pack has no human-annotated GT; the output is a **congestion grading "
+        "and review opinion**, not a congestion detection rate. Occupancy is an **estimate** from "
+        "whole-frame detection and may miss or over-count; it is not an exact headcount.",
+    ),
+    "station.footer": (
+        "panoptes station_congestion · 耗时 {elapsed:.0f}s · 模型 {model}",
+        "panoptes station_congestion · elapsed {elapsed:.0f}s · model {model}",
+    ),
+    "station.error.model_missing": (
+        "缺少本机 YOLOX 权重，站台占用无法测量（不产出任何占用数字）。",
+        "Local YOLOX weights are missing, station occupancy cannot be measured "
+        "(no occupancy figure is produced).",
+    ),
+    "station.hud.occupancy": ("占用", "occ"),
+    "station.hud.busy_tag": ("拥挤", "busy"),
+    "station.hud.cannot_board_tag": ("疑似上不了车", "cannot board?"),
+}
+# ---------------------------------------------------------------------------
 # 016 视频/大图并行分析（superpod）：状态 / 七类错误 / 降级 / 覆盖三态 / 成本三态
 # ---------------------------------------------------------------------------
 _SUPERPOD_STRINGS: dict[str, tuple[str, str]] = {
@@ -1285,6 +1360,7 @@ _SESSION_STRINGS: dict[str, tuple[str, str]] = {
 STRINGS.update(_SESSION_STRINGS)
 STRINGS.update(_STATS_STRINGS)
 STRINGS.update(_ZONE_STRINGS)
+STRINGS.update(_STATION_STRINGS)
 STRINGS.update(_SUPERPOD_STRINGS)
 STRINGS.update(_VERDICT_STRINGS)
 

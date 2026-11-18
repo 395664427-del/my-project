@@ -14,12 +14,13 @@ BUILTIN_MODULES: dict[str, str] = {
     "flow_stats": "panoptes.scenario.packs.flow_stats:PACK",
     "zone_intrusion": "panoptes.scenario.packs.zone_intrusion:PACK",
     "rail_intrusion": "panoptes.scenario.packs.rail_intrusion:PACK",
+    "station_congestion": "panoptes.scenario.packs.station_congestion:PACK",
     "film_index": "panoptes.scenario.packs.film_index:PACK",
 }
 
 #: 展示顺序：碰撞包保持默认首位，新增 hazard 包排在其后。
 ORDER = ("traffic", "road_debris", "wrong_way", "flow_stats", "zone_intrusion",
-         "rail_intrusion", "film_index")
+         "rail_intrusion", "station_congestion", "film_index")
 
 
 def available() -> list[str]:

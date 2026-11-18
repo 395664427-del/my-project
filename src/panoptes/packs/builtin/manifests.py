@@ -23,6 +23,7 @@ BUILTIN_PACK_IDS = (
     "flow_stats",
     "zone_intrusion",
     "rail_intrusion",
+    "station_congestion",
     "film_index",
 )
 
