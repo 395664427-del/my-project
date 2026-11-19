@@ -202,6 +202,18 @@ python web/tools/smoke.py
   表现是**右侧推理工作台空白**（`web/app/reasoning-workbench.js` 里 `render()` 前的 `refresh()` 永不返回）。
   改动同步了 `tests/contract/test_chat_api.py::test_sse_replays_finished_event`（现在显式带 Accept）。
 
+- 异步聊天的运行记录必须**受理即落**（2026-11-19 修）：`/api/agent/chat` 的
+  `Prefer: respond-async` 视频分支此前只回一个 `run_id` 却不落运行记录，而工作台的五个
+  取数入口（`/api/agent/runs/{id}` 与 `plan`/`trace`/`artifacts`/`events`）全部按 run_id 读记录，
+  于是**整轮运行期间一律 404**（跨用户/不存在同形 404），工作台直接显示"加载失败"，
+  用户看到的就是"跑着跑着停了"；运行结束（`core._finish_run` 落终态）后才恢复 200。
+  修法：`agent_api._accept_async_chat_run` 受理即落一条 `status=running` 的运行记录
+  （`run_record.write`，041 append-only，终态仍由 `core._finish_run` 追加），
+  `_fail_async_chat_run` 在后台异常时补 `failed` 终态（工作台不会永远停在 running）。
+  结束后 `/trace` 经 `plan.session_trace_id` 回到 041 真实 Trace（`authority=041_append_only`）。
+  回归测试 `tests/contract/test_chat_live_progress_and_a2ui.py::test_async_auto_video_chat_run_stays_readable_for_the_workbench`；
+  架构门禁 baseline 按流程显式评审更新（`count_growth`/`unexpected_findings` 仍为零）。
+
 - 场景适配门禁（2026-11-01）：A3 确认前先判场景，**包不适配就明确拒绝**，不再硬跑。
   `agent/scene_guard.py` 用 2–3 帧问一次闭集问题（A 道路 / B 铁路 / C 室内 / D 其他），
   结论缓存在 `videos.media_meta_json.scene_probe`（同一条视频只探一次）。
