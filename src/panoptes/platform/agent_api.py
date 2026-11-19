@@ -838,6 +838,66 @@ def _run_chat_turn_sync(
     return _attach_dispatch_shadow(result, text=text, video_ids=video_ids, context=ctx_copy)
 
 
+def _accept_async_chat_run(
+    db, settings, *, run_id: str, tenant_id: str, user_id: str,
+    conversation_id: str, video_ids: list[str], profile_id: str = "",
+    text: str = "",
+) -> dict:
+    """受理异步聊天轮次时**立刻**落一条运行记录（status=running）。
+
+    043 之后聊天轮次由 InvestigationSession 执行，但推理工作台是按 run_id 取数的
+    （`/api/agent/runs/{id}` 与 plan/trace/artifacts/events）。若受理时不落记录，
+    这些端点在整个运行期间全部 404（跨用户/不存在同形 404），工作台只会显示
+    "加载失败"，用户看到的就是"跑着跑着停了"。
+
+    这里补一条受理记录；终态由 `core._finish_run` 追加（041 append-only，不覆盖）。
+    受理记录只写状态与作用域，不写 prompt 原文/凭证。
+    """
+    plan = {
+        "plan_id": gen_id("plan_"), "run_id": run_id, "level": "A2",
+        "status": "running", "plan_version": "investigation_session@1",
+        "question_contract": {"question": str(text or "")[:400], "question_type": "auto"},
+        "task_graph": {"nodes": [], "edges": [], "plan_version": "investigation_session@1"},
+        "video_ids": list(video_ids or []), "model_profile_id": profile_id,
+        "execution": "investigation_session",
+        "created_at": now_iso(), "updated_at": now_iso(),
+    }
+    record = run_record.build_record(
+        run_id=run_id, tenant_id=tenant_id, user_id=user_id,
+        intent={"intent": "observe", "slots": {"video_ids": list(video_ids or [])}},
+        plan=plan, steps=[],
+        versions={"pack": "none", "recipe": "investigation_session@1",
+                  "model": profile_id or "none", "prompt": "none",
+                  "capability": "registry@1"},
+        conversation_id=conversation_id,
+    )
+    return run_record.write(db, record, var_dir=settings.var_dir)
+
+
+def _fail_async_chat_run(
+    db, settings, *, run_id: str, tenant_id: str, user_id: str,
+    conversation_id: str, summary: str,
+) -> None:
+    """后台失败时补终态记录，避免工作台永远停在 running。"""
+    try:
+        record = run_record.get(db, tenant_id, user_id, run_id)
+        if not record:
+            return
+        plan = dict(record.get("plan") or {})
+        if str(plan.get("status") or "") in execution.TERMINAL:
+            return
+        plan["status"] = "failed"
+        plan["updated_at"] = now_iso()
+        record["plan"] = plan
+        record["degradations"] = [{
+            "code": "async_chat_failed", "reason": str(summary or "")[:200],
+            "step": "chat_turn", "capability": "agent.session", "impact": "answer_unavailable",
+        }]
+        run_record.write(db, record, var_dir=settings.var_dir)
+    except Exception:  # noqa: BLE001 - 终态补写失败不能盖掉原始异常
+        pass
+
+
 def _finish_async_video_turn(
     db, settings, box, app, *,
     p, conversation_id: str, assistant_message_id: str, user_msg_id: str,
@@ -881,6 +941,10 @@ def _finish_async_video_turn(
         summary = redact(f"{type(exc).__name__}: {exc}")[:240]
         print(f"[agent_chat_async] run {run_id} failed: {summary}\n" + _tb.format_exc(limit=6),
               file=__import__("sys").stderr)
+        _fail_async_chat_run(
+            db, settings, run_id=run_id, tenant_id=p.tenant_id, user_id=p.user_id,
+            conversation_id=conversation_id, summary=summary,
+        )
         live_steps = recorder.finalize()
         msg = (
             f"Analysis did not finish ({type(exc).__name__}); please verify your model configuration and retry."
@@ -1395,6 +1459,12 @@ def mount_agent_api(
             and (mode in ("", "auto", "analysis"))
         ):
             run_id = gen_id("run_")
+            # 受理即落运行记录：否则工作台在整轮运行期间都拿不到 run（404）。
+            _accept_async_chat_run(
+                db, settings, run_id=run_id, tenant_id=p.tenant_id, user_id=p.user_id,
+                conversation_id=conversation_id, video_ids=video_ids,
+                profile_id=str(body.get("model_profile_id") or ""), text=text,
+            )
             recorder = ChatProgressRecorder(
                 db,
                 tenant_id=p.tenant_id,

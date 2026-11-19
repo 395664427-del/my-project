@@ -140,6 +140,59 @@ def test_async_auto_video_chat_returns_202_and_streams_progress_steps(
     app.state.runner.shutdown()
 
 
+def test_async_auto_video_chat_run_stays_readable_for_the_workbench(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """受理即落运行记录：工作台按 run_id 取数，运行期间与结束后都不得 404。
+
+    2026-11-19 回归：异步视频聊天受理时只回了一个 run_id，却不落运行记录，
+    `/api/agent/runs/{id}` 与 plan/trace/artifacts/events 在整轮运行期间全部 404
+    （跨用户/不存在同形 404），推理工作台因此显示"加载失败"，用户看到"跑着跑着停了"。
+    """
+    from panoptes.agent import run_record
+    from panoptes.platform import agent_api
+
+    cfg = platform_settings(tmp_path, var_dir=tmp_path / "var", agent_loop_enabled=True)
+    app = create_app(cfg)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        login_admin(client)
+        video = upload_seed_video(client, make_video(tmp_path / "clip.mp4", 3.0), "clip.mp4")
+
+        observed: dict = {}
+
+        def fake_turn(*_args, **kwargs):
+            principal = kwargs["p"]
+            run_id = str(kwargs.get("run_id") or "")
+            observed["run_id"] = run_id
+            # 轮次刚开始时运行记录就必须已经可读，否则整轮 404。
+            observed["record"] = run_record.get(
+                app.state.db, principal.tenant_id, principal.user_id, run_id)
+            raise RuntimeError("stubbed turn failure")
+
+        monkeypatch.setattr(agent_api, "_run_chat_turn_sync", fake_turn)
+        res = client.post(
+            "/api/agent/chat",
+            headers={**H, "Prefer": "respond-async"},
+            json={"text": "统计传球和投篮次数", "video_ids": [video["id"]], "mode": "auto"},
+        )
+        assert res.status_code == 202, res.text
+        run_id = res.json()["run_id"]
+        assert observed["run_id"] == run_id
+        assert observed["record"] is not None
+        assert (observed["record"].get("plan") or {}).get("status") == "running"
+
+        # 工作台的五个取数入口：任何一个 404 都会让工作台显示"加载失败"。
+        for suffix in ("", "/plan", "/trace?include_rounds=true",
+                       "/artifacts", "/events?after_seq=0"):
+            r = client.get(f"/api/agent/runs/{run_id}{suffix}", headers=H)
+            assert r.status_code == 200, (suffix, r.status_code, r.text)
+
+        # 后台失败必须落终态：工作台不能永远停在 running。
+        detail = client.get(f"/api/agent/runs/{run_id}", headers=H).json()["reasoning_run"]
+        assert detail["execution_status"] == "failed"
+    app.state.runner.shutdown()
+
+
 def test_frontend_a2ui_lists_and_thinking_ui_smoke() -> None:
     node = shutil.which("node") or ("/usr/local/bin/node" if Path("/usr/local/bin/node").is_file() else None)
     assert node, "node binary required"

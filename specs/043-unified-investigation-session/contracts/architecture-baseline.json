@@ -927,10 +927,10 @@
       "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203"
+      "mount_agent_api": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a"
     }
   },
-  "combined_fingerprint": "0521313dd7086f8a73b430d3e906b22b6c44b564b20534c18fc577655201072a",
+  "combined_fingerprint": "2adf62e0c8875b38fbb58ba49eca09313670f8ad973b44cc93b7950064fbac5b",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1502,6 +1502,16 @@
         "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with count_growth=[] and domain_boundary_findings=[]",
         "tests/contract/test_chat_live_progress_and_a2ui.py + tests/contract/test_046_live_frontend_wiring.py + tests/unit + tests/contract + tests/integration: verified"
       ]
+    },
+    {
+      "date": "2026-11-19",
+      "reason": "异步视频聊天工作台 404 修复（推理工作台加载失败）显式评审更新：agent_api.py 新增 _accept_async_chat_run/_fail_async_chat_run 两个 helper，在 /api/agent/chat 的 respond-async 视频分支**受理时**即落一条 status=running 的运行记录（run_record.write，041 append-only），终态仍由 core._finish_run 追加；此前受理只回 run_id 不落记录，导致 /api/agent/runs/{id} 与 plan/trace/artifacts/events 在整个运行期间全部 404（跨用户/不存在同形 404），工作台因此显示“加载失败”。两个 helper 只调用既有 run_record 门面，未新增执行器/前置 Planner/清证据/权威 writer：count_growth 与 unexpected_findings 均为零，current_counts 与评审前完全一致。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203",
+          "after": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a"
+        }
+      }
     }
   ]
 }
