@@ -1,216 +1,238 @@
-# 九问百目 · Jiuwen Panoptes — AI 视频异常事件分析通用平台
+<p align="center">
+  <img src="docs/branding/assets/light-logo.png" alt="九问百目 · Jiuwen Panoptes" width="380" />
+</p>
 
-> 中文名「九问百目」：「九问」承 openJiuwen 之问，「百目」即百眼——多路相机、多个 agent，每一眼都在看。
-> 英文名 **Panoptes**（帕诺普提斯）：希腊语「百眼者」，「百目」的希腊语本尊；与 Jiuwen 家族神话命名风一致（JiuwenSwarm/Symbiosis）。
-> Slogan：**A hundred eyes on every frame.** 百目所视，纤毫毕现。
+<h1 align="center">九问百目 · Jiuwen Panoptes</h1>
 
-> **BS 架构 · 多用户 · 对外 API · 中英双语** 的通用视频分析平台（v1.2）：上传视频提要求 → 平台自动完成"体检 → 初筛 → 聚焦 → 校验 → 定量验证 → AR 标注 → 报告"；支持**以文搜视频 / 以图搜视频 / 以视频搜视频**；全栈 Docker 部署。
-> **双语硬规则**：UI 每个可见字符串与分析产物（事件名/处置指引/报告）均中英双份，页内即时切换；品牌双语并排——中文语境「九问百目」，英文语境 **Panoptes**。
-> 技术路线：通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）+ **确定性 P0–P6 管线**；spec 008 起增加**可选本地感知层**（D-FINE 路用户检测 + ByteTrack 风格跟踪 + 掩码接触测量，ONNX Runtime，Apache-2.0），作为宪法 Principle III 的受控例外登记在 `specs/008-traffic-accident-quality/plan.md`。感知权重不进仓库；缺失时回退 YOLOX/模板链路并如实降级。前台视觉分析指挥中心（风格对标 MetroGuard 并超越）。
-> **运行时的诚实说明（2026-10-20 更新）**：**对话助手已接入 openjiuwen `ReActAgent`**（SDK 0.1.11）：自由提问、进度、事件、报告等问题由 agent 调用平台只读工具（`get_task_status` / `get_task_events` / `get_task_report` / `list_my_videos` / `list_my_tasks` / `list_scenario_packs`）后再作答，回复带工具轨迹；当所选模型档案声明视觉能力时，还会注册 `inspect_evidence_frame`（复用 openjiuwen `ImageOCRTool`/`VisualQuestionAnsweringTool` 的 OCR+VQA 能力，只读本任务 `frames/`，结果标为“单帧观察”）。导出/处置/候选事件表等写操作或确定性卡片仍由编排器处理。**任务页新增「执行过程」时间线**：阶段事实、预算降档决策和逐笔真实模型调用都来自引擎进度文件与台账，运行中每 2 秒更新。**spec 002 的 Harness 层已落地**（角色/工具规格/策略/预算/会话/运行记录），对话助手与 **Opsis P2 三选一裁决**已接入 ReAct；**P0/P1/P3–P6 的阶段内决策仍是确定性规则**，Skopos 的 HTTP 检索数据面已落地 P1（事件/报告文本 + 词法检索），agent 内检索工具装配仍待接入，平台不会把确定性管线伪装成全链路 agent 调度。**2026-10-20 用本机 5 段 `gt_v2` 种子真实跑过：harness 路径通过，但事件级召回未达 SC-001（4 段正样本均未按 GT 定型，负样本 0 事件）；修复项见 `specs/002-agent-runtime/validation-2026-10-20.md`。**2026-10-21 对话助手补通用只读工具**：当前时间、受限算术、公网搜索、受控网页抓取、能力自描述（`TOOL_SPECS`/`ROLE_TOOLS` 声明，SSRF 收口，外部内容视为不可信）；没有任务上下文时不再把“最新进展/状态”误判成“没有任务”。**2026-10-21 新增 `road_debris` / `wrong_way` 快速链路**：小模型（YOLOX-S ONNX + MOG2/亮斑）先出候选，VLM 逐条复核并可否定，输出中英六章报告；本机真实网关实测抛洒物约 7s、逆行约 20s，详见 `specs/001-pipeline-engine/hazard-fast-path.md`。多摄像头轨迹推演与 3–5 分钟长时深析仍未实现，不能把快速链路说成完整 agent 工作流。**2026-10-21 spec 008 感知层已落地骨架**：场景路由、跟踪、几何、GrabCut 掩码接触、确定性决策、原生 ROI 裁片与报告字段；摩托车—MPV 正样本在零提示下确认（接触 1.75s，测量有效），白车超车段未 confirmed。**但 D-FINE 11 类权重尚未训练/导入，当前只能用 YOLOX-S COCO 兜底（6 类）**；30 段 VRU 召回、≥5 分钟长视频、真实 60 段分层评测均未执行，详见 `specs/008-traffic-accident-quality/validation-*.md`。**
-> **诚实降级**：openjiuwen SDK 不可用、运行失败或超时时，回复回退到单次模型回答，并在回复元信息里标注 `fallback_reason`；不会把回退冒充成 agent 成功。
+<p align="center">
+  <strong>Agentic 视频理解 · 自主取证调查 · 可审计异常分析通用平台</strong><br/>
+  <em>A hundred eyes on every frame. 百目所视，纤毫毕现。</em>
+</p>
 
-## 项目定位
+<p align="center">
+  <a href=".specify/memory/constitution.md">项目宪法 v1.5.0</a> ·
+  <a href="docs/architecture.md">架构总览</a> ·
+  <a href="docs/agentic-video-platform/architecture.html">交互式架构图</a> ·
+  <a href="docs/competitive/vlx-vr.md">联汇 VLX-VR 研判</a> ·
+  <a href="docs/research/02-academic-sota.md">学术 SOTA 综述</a> ·
+  <a href="specs/_registry/README.md">规格注册表</a> ·
+  <a href="SECURITY.md">安全与生产清单</a>
+</p>
 
-分析视频中**无需提问就该被发现的异常事件**：交通事故、违停、逆行、抛洒物、路面障碍、扶梯上小孩无人监管、大件行李、老人摔倒等，按行业场景包扩展（政务/工地/校园/医疗/消防/园区/零售…）。
-与"视频问答"类工作（如港大 VideoAgent）的本质区别：**主动巡检式事件检测 + 跨模态检索**——输出不是一段回答，而是事件时刻 + 类型 + 证据链 + 标注视频，且分析产物自动进入可检索索引。
+---
 
-- 完整方案文档：[docs/视频异常事件分析Agent平台方案.md](docs/视频异常事件分析Agent平台方案.md)（**v1.2**：BS 平台形态 / 识别-聚焦-验证范式 / 升级阶梯 L0-L4 / 场景包+行业全景 / 重叠≠接触教训 / 时延预算）
-- **架构入口（10 分钟看懂）**：[docs/architecture.md](docs/architecture.md) · 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md) · 安全策略与生产清单：[SECURITY.md](SECURITY.md) · AI 代理须知：[AGENTS.md](AGENTS.md)
-- 011 目标架构与实现验证：[架构图](docs/agentic-video-platform/architecture.html) · [设计](docs/agentic-video-platform/architecture.md) · [验证记录](specs/011-agentic-video-platform/validation.md)
-- 架构图：[docs/diagrams/platform-architecture.html](docs/diagrams/platform-architecture.html) · 流程图：[docs/diagrams/agent-analysis-workflow.html](docs/diagrams/agent-analysis-workflow.html)
-- 目标架构（011 平台总纲）：[可交互架构图](docs/agentic-video-platform/architecture.html) · [详细设计](docs/agentic-video-platform/architecture.md) · [代码结构](docs/agentic-video-platform/structure.md)
-- 品牌视觉 / Logo 定稿：[docs/branding/品牌视觉-Logo.md](docs/branding/品牌视觉-Logo.md)（「盾中之眼」浅 SaaS 蓝白 / 深 MetroGuard 成对，含透明底、独立图形标与 light/dark 自动切换用法，资产在 `docs/branding/assets/`）
-- 账号 / 模型档案 / 用户隔离 / 台账增量规格：[specs/007-accounts-and-model-profiles/spec.md](specs/007-accounts-and-model-profiles/spec.md)
-- 界面视觉：[docs/design/界面视觉规范-openJiuwen风格.md](docs/design/界面视觉规范-openJiuwen风格.md)（对标 openJiuwen 蓝紫配色/字体/组件 token）· 门户首页原型 `docs/design/portal-prototype.html`（默认中文可切英文）
-- 视觉体系系统分析：[docs/design/视觉体系系统分析-openJiuwen与华为系.md](docs/design/视觉体系系统分析-openJiuwen与华为系.md)（openJiuwen 全站实测 + 华为云对照 + HarmonyOS 规范溯源，含色彩/字体/组件/布局/质感与 Panoptes 适配映射）
-- 控制台工作台设计原型（SDD 留痕）：[specs/005-command-center/design/design.md](specs/005-command-center/design/design.md)（首屏布局分区 + openJiuwen token 映射 + US/FR 需求映射 + 设计图，原型副本与截图同目录）
-- 方法论原型：`~/Desktop/AIVIDEOTEST`（5 段真实事故视频的完整分析实战，jilin 两次低速碰撞的定位过程是核心方法论来源）
+## 一、项目定位与核心价值
 
-## 目录结构
+**九问百目（Jiuwen Panoptes）** 是一套面向真实复杂视频场景的 **BS 架构多用户 Agentic 视频理解与异常取证平台**——旨在打造**「视频领域的 Claude Code」**。
+
+* 中文名 **「九问百目」**：「九问」承自 OpenJiuwen 多轮探究范式；「百目」取希腊神话全视巨人 Panoptes 之意——多路机位、多层信号与多工具协同，每一眼都有据可查。
+* 英文名 **Panoptes**：与 Jiuwen 家族保持一致的工程语义定位。
+
+### 为什么不做“把整段视频塞进一个 VLM 碰运气”？
+
+一线安防、交通与轨交场景反复暴露出纯端到端大模型的四个硬伤：
+
+1. **只看 2D 画面重叠会误判碰撞/接触**：远近景错车、栏杆遮挡下，仅凭大模型“看着像碰上了”就会给出严重假阳性，而压缩行车记录仪里低速剐蹭又往往没有碎片飞溅，导致严格 prompt 下反而大量漏判。
+2. **整片硬灌上下文既贵又易漏细节**：长视频或高并发下每帧都走云端 VLM 在成本、时延和注意力稀释（丢帧缝、看漏小目标）上均不可持续。
+3. **只有文字总结、没有可审计证据链**：业务复核、交通理赔或安全巡检需要的不是一句“可能有异常”，而是**精确时间区间 + 局部放大帧 + 确定性测量/轨迹依据 + 模型原话 + 未查看区间声明**。
+4. **单靠大模型写不稳“全片台账”**：车辆/客流精确计数、停留时长、越线判断必须依靠确定性感知与状态机，而非语言模型“估算”。
+
+为此，九问百目提出并落地了一套 **「自主勘查 Harness × 判别式定量测量 × 通用大模型语义 × 跨模态检索与并行切片」** 的工程体系：
+
+| 核心价值 | 传统方案痛点 | 九问百目的解决路径 |
+|---|---|---|
+| **像调查员一样自主看片** | 固定抽帧脚本，问什么都扫一遍固定流程 | 基于 `OpenJiuwen ReActAgent` + 统一调查会话（WorkingSet / CoverageCube），围绕假设自主决定`粗扫 → 重叠滑窗细看 → 小模型定位 → 接缝高清放大 → 校验复核` |
+| **模型做语义，测量做裁决** | VLM 数数不准、把透视重叠当碰撞 | **宪法 Principle III 分层**：YOLOX / 跟踪器 / 掩码 / 几何规则做定位、框距收敛与计数台账；通用多模态大模型只做语义理解与推理；任何结论不得缺三元组证据 |
+| **零 token 免费信号先行** | 全量视频直接调 VLM，算力与接口费用失控 | **L0–L4 注意力阶梯**：帧差突变、路面运动团块、列车在场信号、候选交汇对先本地零 token 筛片，命中高价值区间再按预算升档放大 |
+| **绝不捏造“没看到 = 没有”** | 抽帧漏过关键 2 秒却自信回答“无异常” | 显式追踪 6 种覆盖分区（细看 / 测量 / 仅索引 / 抽样 / 未看 / 失败），未完整覆盖区间强制声明，单模型缺独立背书如实标记 `unverified` |
+| **一套底座同时支撑开放问答 + 行业专包** | 一个新场景就要重写整条后端流水线 | **开放 Agent Loop + 声明式场景包（Scenario Packs）**：零代码/参数化扩展交通碰撞、抛洒物、逆行、车流统计、周界/铁路侵入、站台拥挤等场景 |
+
+---
+
+## 二、技术血脉：融合 Agentic 论文与海内外一线工业实践
+
+本项目并非闭门造车，而是系统性消化了 **2024–2026 年 Agentic Video Understanding 学术界前沿工作**，结合 **国内深度推理方案（联汇科技 VLX-VR）** 与 **海外及澳大利亚智能安防产品（icetana、NVIDIA Metropolis VSS、Ambient.ai 等）** 的深度调研与真实素材实测，收敛出工程可落地、可审计的架构选择：
+
+| 来源谱系 | 参考代表 / 调研基准 | 我们吸收并工程化的核心思想 | 调研文档 |
+|---|---|---|---|
+| **Agentic 视频理解论文** | **VideoAgent**（ECCV 2024）、**Deep Video Discovery**（NeurIPS 2025）、**ActiveVideoPerception**（CVPR 2026 Findings）、**VideoARM**（CVPR 2026）、**VideoLucy**（NeurIPS 2025） | 把视频视作可主动探索的交互环境：`plan → observe → think → memorize` 多轮取证；结构化时序与目标记忆代替纯文本长摘要；由粗到细工具调用配合有界停止规则 | [学术 SOTA 综述](docs/research/02-academic-sota.md) · [外部生态调研](docs/upgrade-v2/EXTERNAL-LANDSCAPE-2026-11-09.md) |
+| **滑窗触发与视觉提示增强** | **SimpleStream**（`arXiv:2604.02317`）、**DeltaStreamer**（`arXiv:2610.19849`）、**ExtremeWhenBench**（`arXiv:2606.12300`）、**SeeUnsafe**（AAP 2025）、**PANDA**（NeurIPS 2025） | 先做对重叠滑窗、变化触发与检索定位再谈记忆（避免帧缝盲区与 85% 定位失败）；局部 ROI 裁切与框提示叠加大幅提升低速小目标/角碰辨识度；定向证据回放不丢上下文 | [学术 SOTA 综述](docs/research/02-academic-sota.md) · [方案总纲](docs/视频异常事件分析Agent平台方案.md) |
+| **国内 · 杭州联汇科技（OmAI 联汇）** | **VLX-VR / om-agent**（`arXiv:2609.09985`，`Think–Memory–Observation` 视频深度推理） | 深入拆解其显式记忆读写与 MINERVA 评测口径（区分学术五选一 MCQ 与工业开放取证）；确立 **“不跟模型厂商卷榜单参数，把护城河建在 Harness 层的可审计记忆、四层复核门禁与确定性物理测量”** 的差异化策略 | [联汇 VLX-VR 研判](docs/competitive/vlx-vr.md) |
+| **海外及澳大利亚 · icetana / NVIDIA VSS / Ambient.ai** | **澳大利亚 `icetana`**（自学习常态基线与人审低负荷工作点）、**NVIDIA Metropolis VSS**（切片检索与告警复核）、**Ambient.ai**（边缘 VLM 降误报与非人脸合规） | ① 借鉴 **澳大利亚 `icetana`** 的自学习常态异常发现作为 **L0 可选候选触发源**（只做候选触发、不越权定性）及“每路每日少量高价值待复核”的值班工作点建模；② 吸收 **NVIDIA VSS** 的片段时间合并与 `confirmed / rejected / unreviewed` 三态复核；③ 对齐非生物特征匿名统计合规红线 | [第二轮交叉验证](docs/general-video-agent/03-round2-cross-validation.md) · [系统总设计](docs/general-video-agent/02-overall-system-design.md) · [NVIDIA VSS 解剖](docs/research/nvidia-vss-2026.md) |
+
+> **我们的理性收敛（参见 [`AGENTS.md`](AGENTS.md) 与 [系统诊断报告](docs/upgrade-v2/AGENTIC-VIDEO-DIAGNOSIS-AND-TARGET-ARCHITECTURE-2026-11-10.md)）**：  
+> 行业内没有任何一家把「**自主取证 ReAct 循环 + 确定性小模型测量 + 证据链三元组/覆盖面追踪 + 诚实降级 + 多租户 BS 平台 + 场景包引擎**」完整收口成开源/可私有化白盒工程。我们不靠模型榜单数字营销，而是靠 **Harness 工程可验证性** 解决真实业务里“看得见、算得准、说得清、查得到”的最后一公里。
+
+---
+
+## 三、总体方案与核心架构
+
+### 3.1 系统全景图
 
 ```
+浏览器工作台（28 页零构建 HarmonyOS v2 全浅色前端 /web）
+        │  JWT HttpOnly Cookie / API Key / Accept-Language + ?lang=
+        ▼
+FastAPI 平台网关（src/panoptes/platform/app.py）
+  ├─ 认证与多租户隔离（scrypt 口令 · 同租户跨用户 404 隔离 · 游客一次性令牌 · 审计台账）
+  ├─ 模型档案与 SSRF 门禁（fast / strong 两级路由 · 多模态连通测试 · 逐笔 token/成本账本）
+  ├─ 统一对话与自主取证（/api/agent/chat → OpenJiuwen ReActAgent + 统一调查会话 043/045/046）
+  │    ├─ TaskPlanningRail / SkillUseRail / TaskCompletionRail / VisualWorkingMemoryProcessor
+  │    └─ 证据工具环：scan / 重叠 dense_frames / detect_window(MOT+pair_events) / zoom(seam ROI) / OCR-VQA
+  ├─ 确定性与并行任务队列（platform/tasks.py + worker.py 子进程隔离执行）
+  │    ├─ Opsis 深析（P0–P6） & 快速链路（road_debris / wrong_way）
+  │    ├─ 确定性统计/监测管线（flow_stats / zone_intrusion / rail_intrusion / station_congestion）
+  │    └─ Superpod 并行调度（15s 片段 / 地理栅格瓦片多池并发：agent/superpod + geo/）
+  └─ 跨模态检索与空间视图（retrieval/：google/embeddinggemma-2 768d + RRF 融合 + 二维投影 /api/index/space）
+        │
+        ├── PostgreSQL（生产）/ SQLite WAL（开发）
+        └── LocalStorage / S3 兼容对象存储（HTTP 206 Range 逐帧流播放）
+```
+
+> 更多细节见 [架构入口](docs/architecture.md)、[011 目标架构说明](docs/agentic-video-platform/architecture.md) 与可交互图表 [architecture.html](docs/agentic-video-platform/architecture.html)。
+
+### 3.2 四大差异化技术支柱
+
+1. **统一 Agentic 调查内核（`agent/agent_runtime.py` + `agent/session/` + `agent/loop/` + `agent/harness/`）**
+   * **重叠滑窗防漏**：短片自动以带重叠步长切窗（如 6–8s 窗长、2s 步长重叠），强制 `max_frames<=12` 保持网关 `detail="high"` 高清输入，彻底消除“事件恰好卡在分段边界秒”的盲区。
+   * **零 token 小模型反哺 VLM 放大**：[`detect_window`](src/panoptes/agent/tools/detect.py) 自动过滤行车记录仪底缘本车引擎盖干扰框，计算非本车目标的像素距离收敛与撞后共停特征（`pair_events`），并紧贴两车交界接缝算出 `contact_roi_xyxy` 喂给 [`tool_zoom`](src/panoptes/agent/eyes.py) 做均匀全窗高倍率核验——**不手猜 ROI、不盲信 2D 框重叠，也不以缺少碎片飞溅否定低速同深度相抵碰撞**。
+   * **全链路可审计账本**：每次工具调用写明 `why`、预算余量与覆盖增量；`Observation / Claim / Citation` 严格校验，单模型缺独立验证时如实保留在未背书断言区，不污染已核实正文。
+
+2. **宪法 `v1.5.0` 工程治理（[`.specify/memory/constitution.md`](.specify/memory/constitution.md)）**
+   * **12 条核心原则（I–XII）** 硬约束代码行为：证据三元组优先（I）、免费信号先行（II）、判别式测量×通用模型语义分离（III）、全站中英双语零缺翻（IV）、诚实降级（V）、对照组与回归纪律（VI）、场景包参数化边界（VII）、凭证不出内存（VIII）、不以内部档位拒绝用户意图（IX）、模型决策权与统一执行循环（X）、记忆与时间线是一等产物（XI）、追加式单一轨迹事实源（XII）。
+   * 受控静态门禁保障演化不走样：`scripts/dispatch_fingerprint.py --check`、`scripts/check_session_architecture.py`、`scripts/check_i18n.py`、`ruff` 与多级 pytest。
+
+3. **跨模态检索与语义空间视图（004 + 010）**
+   * 自 2026-10-23 起默认编码器升级为 **`google/embeddinggemma-2`**（740M，768 维 `omni_v1`：文本走 query/document 非对称 prompt，图像/视频帧同空间对齐；保留 SigLIP 2 int8 ONNX 兼容回滚），融合词法检索（`lexical_v1`）与 RRF（`rrf_fused_v2`），并支持视频级聚合及同视频相邻片段智能合并。
+   * 提供离线二维投影空间视图（`web/space.html` + `/api/index/space`、`POST /api/search/space`）：投影仅作可视化展示，打分排序严格以高维原始余弦与检索融合为准（带单测门禁）。
+
+4. **多尺度长内容并行架构（016 Superpod）**
+   * 支持长视频（15s 片段 ±1s 重叠 / 1fps 粗扫 + 3–5s 细看）与 **GeoTIFF / 常规大图栅格瓦片**（`512–1024px` + 20% 重叠 + 父图坐标并集融合，支持无 CRS 纯像素坐标、>200MP 显式拒绝）的进程内多池并发调度，兼顾覆盖完整性与调用预算收敛。
+
+---
+
+## 四、界面预览与功能矩阵
+
+平台前台采用 **零构建原生 ES Module + 全浅色 HarmonyOS v2 视觉规范**（`web/app/harmony.css`，共 **28 个 HTML 页面**，参见 [视觉规范文档](docs/frontend-visual-system.md) 与 [`web/README.md`](web/README.md)）：
+
+| 主控制台（欢迎页与智能路由） | 跨模态检索与素材库 |
+|---|---|
+| ![主控制台欢迎页](docs/shots/frontend-v2/web-welcome.png) | ![跨模态检索页](docs/shots/frontend-v2/web-search.png) |
+
+* **主对话与推理工作台（`chat.html` / `analysis.html` / `report.html`）**：支持自动判档 / 视频分析 / 深度推理 / 交通流统计 / 区域监测 / Superpod 并行分析切换；展示实时推理轨迹、证据封面图、关键帧 BBOX 叠加与 HUD 切换、六章节双语取证报告及导出。
+* **检索与空间视图（`search.html` / `space.html`）**：支持以文搜视频、以图搜视频、以视频搜视频及向量分布探索。
+* **并行分析与行业专包台（`superpod.html` / `packs.html` / `events.html` / `investigations.html` / `dossier.html` / `duty.html`）**：覆盖场景包测试、多视频案卷汇总、ROI 区域绘制与值班监测演示视图。
+
+### 已登记场景包与分析模式一览（[源码目录](src/panoptes/scenario/packs/)）
+
+| 场景包 ID / 模块 | 模式 | 核心机制与能力 |
+|---|---|---|
+| `traffic` | `analyze`（P0–P6） | 交通事故全流程深析：008 感知骨架（YOLOX/D-FINE 路由、ByteTrack 风格跟踪、单方撞护栏/翻车轨迹、`sustained_contact` 边界、GrabCut 接触核查）+ AR 标注视频 + 双语六章报告 |
+| `road_debris` / `wrong_way` | 快速链路（L0+L1→P2→P6） | 固定机位公路抛洒物（YOLOX + MOG2/亮斑）与逆行快速识别；夜间仅有车灯时保持“疑似”保守定性 |
+| `flow_stats`（013） | `statistics`（零 token 主线） | `2fps` + `3×3` 切片车辆/行人双跟踪 + 停车段状态机 → 逐车台账、截图画廊与统计 HUD 标注视频；可选有界 VLM 复核（硬限 ≤30 分钟） |
+| `zone_intrusion` / `rail_intrusion`（014） | `monitoring` | `2fps` + `6×6` 切片人员检测、断档/并发碎片缝合 + 脚点区域包含状态机 + 列车在场两级三态裁决；场景门禁检测到铁路场景时可自动改派 `rail_intrusion` |
+| `station_congestion`（048） | `monitoring` | 基于真实 704×576 站台 DVR 素材打磨：`tile_grid=1` 整帧防虚增人数 + 本机位分位数拥挤分级 + 门态三字段（`train_present`/`psd_state`/`car_load`）有界复核「上不了车」 |
+| `escalator_verdict` / `train_verdict` / `film_index` / `water_level` | 专用/扩展包 | 扶梯/列车/电影分镜索引与水位扩展能力 |
+
+---
+
+## 五、目录结构
+
+```text
 AIVideoPlatform/
-├── .specify/                 # ★ Spec Kit：宪法、模板、脚本（SDD 骨架）
-├── .zcode/skills/speckit-*   # ★ 用 $speckit-* 调用的 SDD 技能（zcode 集成）
-├── specs/                    # ★ 规格库：00N = MN（见 specs/README.md 路线图）
-│   ├── 001-pipeline-engine/  #   M1 深析引擎（Opsis P0-P6）——开发中
-│   └── 002..006-*/           #   M2-M6 规格（plan/tasks 按 spec-kit 纪律在动手前生成）
-├── src/panoptes/             # ★ 实现：models / media / signals / llm / prompts / pipeline / scenario / i18n
-├── tests/                    # 单元（L0/L4 确定性）+ 集成（桩客户端，零 token）
-├── eval/                     # 种子评测集：videos/（git-lfs）+ seed/gt_v2.yaml
-├── legacy/aivideotest/       # 冻结的方法论原型脚本（M1 重构来源，含重构纪律）
-├── docs/                     # 方案文档 + 架构/流程图 + 品牌视觉 + 界面视觉规范
-├── notes/                    # 调研笔记、精读笔记
-└── references/               # 第三方对标项目（只读；不入库，来源见 SOURCES.md）
+├── .specify/memory/constitution.md   # ★ 项目宪法 v1.5.0（十二条不可协商约束）
+├── specs/                            # ★ Spec Kit 规格库（001–048 + _registry 唯一注册表）
+├── src/panoptes/                     # ★ 核心实现
+│   ├── agent/                        #   ReAct 主循环 · session/ 工作集与四层复核 · harness/ · superpod/
+│   ├── pipeline/                     #   P0–P6 深析引擎 · stats/zone/station 确定性管线 · HUD 渲染
+│   ├── perception/ & smallmodel/     #   YOLOX-S / D-FINE 适配 · ByteTrack 跟踪 · 几何/缝合 · 可选姿态接口
+│   ├── signals/                      #   L0/L4 零 token 免费信号（帧差 / SSIM / 间隙扫描 / 列车信号）
+│   ├── retrieval/ & geo/             #   EmbeddingGemma 2 / SigLIP 2 跨模态检索 · 二维投影 · 地理栅格切片
+│   ├── scenario/packs/               #   声明式场景包（领域阈值/提示词/词表与平台层严格隔离）
+│   ├── platform/                     #   FastAPI 网关 · 多租户隔离 · 任务租约队列 · 凭证加密库 · 双语协商
+│   ├── capabilities/ & packs/ & i18n/#   能力目录与诚实降级校验 · 扩展包校验 · 中英双语表
+├── web/                              # ★ 28 页零构建前端（HarmonyOS v2 视觉层 + 原生 ES Module）
+├── deploy/                           #   Docker Compose / Dockerfile / Caddyfile / 环境模板
+├── docs/                             #   方案文档 · 学术/竞品研判 · 架构图 · 视觉规范
+├── tests/                            #   unit（零 token）/ integration / contract（含契约与架构指纹校验）
+├── scripts/                          #   架构指纹门禁 · 双语检查 · 锚点评测 · 索引重建脚本
+└── eval/                             #   种子视频与 gt_v2 评测配置
 ```
 
-## 开发方式：Spec-Driven Development
+---
 
-本仓库使用 **GitHub Spec Kit**。规格先行、代码随后；宪法（[`.specify/memory/constitution.md`](.specify/memory/constitution.md)）是不可协商条款，8 条原则涵盖证据链优先、免费信号先行、通用模型优先、双语完备、诚实降级、对照组与回归、场景包边界、凭证纪律。
+## 六、快速开始
+
+### 1. 环境准备（Python 3.11+，推荐 3.13 + `uv`）
 
 ```bash
-# 在 ZCode 里按顺序使用（$ 前缀）
-$speckit-specify    # 写需求（用户故事 + FR + SC）
-$speckit-clarify    # 可选：消歧
-$speckit-plan       # 出实现方案（含 Constitution Check 逐条对齐）
-$speckit-tasks      # 拆任务
-$speckit-analyze    # 可选：交叉一致性检查
-$speckit-implement  # 执行
+# 基础环境（引擎 + FastAPI 平台）
+uv venv .venv --python 3.13
+uv sync --frozen --all-extras   # 含 openjiuwen ReAct / onnxruntime / embeddinggemma 依赖
+
+# 可选：拉取本地小模型权重（YOLOX-S ONNX 等，权重不随仓库提交，放 var/models/）
+bash scripts/fetch_smallmodel.sh
 ```
 
-引擎怎么跑（M1 形态为 CLI）：
+> 说明：不装 `agent` extra 时对话会诚实回退单次模型问答；不装 `perception` extra 时小模型检测会明确标为不可用而不伪造“未检出”。生产容器化编排可参考 [`deploy/compose.yaml`](deploy/compose.yaml) 与 [`deploy/.env.example`](deploy/.env.example)。
+
+### 2. 启动 BS 平台服务与控制台
 
 ```bash
-uv venv .venv --python 3.13 && uv sync --frozen --all-extras
-# uv.lock 锁定全部依赖（含 agent/storage/redis）；改依赖后请运行 `uv lock` 并审查 diff
-# agent extra = openjiuwen ReAct 运行时；不装也能跑，但对话会回退到单次模型回答
-# （`/api/agent/status` 会如实显示 runtime=unavailable）。
-# perception extra = onnxruntime（D-FINE 路用户检测）；不装时回退 YOLOX/模板链路，
-# 报告必须写“感知模型不可用”，不得写成“未检出”。GPU 部署改装 onnxruntime-gpu。
-.venv/bin/python -m panoptes.cli doctor    # 环境自检（ffmpeg/依赖/凭证/双语，不显示凭证内容）
-.venv/bin/python -m panoptes.cli packs     # 场景包一览
-.venv/bin/python -m panoptes.cli audit     # 双语缺翻检测（应报 0）
-.venv/bin/python -m panoptes.cli scan eval/videos/jilin_tonghua_rear_end.mp4   # 扫描分析：P0+L0，零 token
-.venv/bin/python -m panoptes.cli analyze eval/videos/jilin_tonghua_rear_end.mp4 \
-    --concern "分析有没有交通事故" --lang zh
-.venv/bin/python -m panoptes.contracts     # 由模型生成观影包 JSON Schema（contracts/player-package.schema.json）
-```
-
-> ⚠️ `analyze` 会调用真实模型网关并**产生费用**（42.6s 视频全流程 ≈30 次调用，实测参考见方案文档 §8）。
-> `scan` 不读凭证、不发一次模型调用：只跑 P0 体检 + L0 免费信号（覆盖 100% 时长），产出可播放的**观影包**，
-> 模型层如实标 `pending`——"先给免费结论，再决定要不要花钱"（宪法 Principle II 的可执行形态）。
-> 想先零成本验证链路：`pytest tests/integration`（桩客户端，不消耗 token）。
-
-### 前台观演台原型（在线播放 / AR HUD / 逐帧分析 / 扫描分析）
-
-```bash
-python3 specs/005-command-center/design/serve.py     # 本地预览服务（支持 HTTP Range，必要时）
-# 打开 http://127.0.0.1:8000/specs/005-command-center/design/console-player.html
-python3 specs/005-command-center/design/shot_player.py --lang en   # 无头浏览器出图 + 零报错自检
-```
-
-原型是**可运行**的：真实种子视频 + 真实 L0 免费信号曲线（jilin 实测）+ 三个镜头（播放 HUD / 逐帧读数 /
-扫描矩阵）共用一条时间轴；模型层为示例数据，逐层自报家门，可一键切到实测包看"模型层待执行"的真实形态。
-设计留痕见 [`design-player.md`](specs/005-command-center/design/design-player.md)。
-
-> ⚠️ **别用 `python3 -m http.server` 预览**：它不响应 `Range`，浏览器拿不到可寻址的媒体流
-> （`video.seekable` 为 `[0,0]`），画面会永远停在第 0 秒，逐帧与跳时刻全部失效。`serve.py` 补上单段 Range（206）——
-> 这是"在网页上逐帧分析视频"的最低服务要求。
-
-### 控制台前台（`web/`，14 个页面，零构建，对话优先）
-
-```bash
-# ① 真平台（推荐）：一条命令起网关 + 控制台 + 任务队列
 .venv/bin/python -m panoptes.platform serve --port 18898
-# 打开 http://127.0.0.1:18898/web/index.html  （默认管理员 jamespang）
-
-# ② 只读预览数据面（不装后端，直接读 runs/ 真实产物）
-python3 web/server.py 8000                 # 静态 + Range 媒体 + /api/{tasks,packs,observability}
-
-# ③ 连静态服务都不用：走 web/demo/ 的静态样例数据
-python3 -m http.server 8000
+# 或使用 uvicorn（接入外部网关域名白名单时按需设置 PANOPTES_MODEL_URL_ALLOWED_HOSTS）
+.venv/bin/uvicorn panoptes.platform.app:create_app --factory --host 127.0.0.1 --port 18898
 ```
 
-前台**零构建**（原生 ES module，无 CDN、无打包器），三种数据模式（真平台 / 只读预览 / 静态样例）
-由 `web/app/api.js` 一个适配层切换，**同一套渲染路径**：切到哪种模式，页面上都会写明当前数据从哪来。
+浏览器访问 `http://127.0.0.1:18898/web/index.html`（内置默认管理员账号 `jamespang`；部署前请修改口令，详见 [`SECURITY.md`](SECURITY.md)）。模型 API Key 仅在运行时经控制台“模型与接入”配置并加密入库，绝不写入代码或日志。
 
-按 `design/prototypes/` 的 v3 原型落地：**首屏即对话**（欢迎页 → 对话主控台）。
-对话里依次呈现管线足迹卡（P0–P6 / 耗时 / 调用）、事件结果卡与候选事件对比表
-（表头排序 / 导出 CSV / 并入报告）；历史记录、AR 证据工作台、六章节报告、场景包工作台、设置
-由对话卡与顶栏按需调出。另保留事件、模型与接入、系统管理、双速可观测、批量提交等辅助页。
+### 3. CLI 常用命令
 
 ```bash
-python3 web/tools/make_demo_run.py         # 可选：零 token 桩运行，产出全量产物供前端联调（产物自报"桩生成"）
-python3 web/tools/make_demo_api.py         # 可选：把 runs/ 导出成 web/demo/ 静态数据面
-python3 web/tools/smoke.py                 # 自检①（只读预览）：14 页渲染 + 零控制台报错 + 双语
-.venv/bin/python web/tools/smoke_platform.py --port 8161  # 自检②（真平台）：真登录/真上传/真任务/对话链路
+.venv/bin/panoptes doctor                                        # 环境、依赖、双语与凭证路径自检
+.venv/bin/panoptes packs                                         # 查看全部已加载场景包
+.venv/bin/panoptes scan eval/videos/jilin_tonghua_rear_end.mp4   # 零 token L0 扫描分析
+.venv/bin/panoptes analyze eval/videos/jilin_tonghua_rear_end.mp4 --concern "分析有没有交通事故" --lang zh
+.venv/bin/panoptes stats <video>                                 # 013 交通流统计台账与 HUD
+.venv/bin/panoptes zone <video>                                  # 014 区域/轨道侵入监测
+.venv/bin/panoptes station <video>                               # 048 地铁站台拥挤分析（默认关 HUD 盲测，可加 --hud）
 ```
 
-实现说明见 [`web/README.md`](web/README.md)，设计留痕见
-[`design-web.md`](specs/005-command-center/design/design-web.md)。
+### 4. 代码与契约校验（修改后必跑）
 
-## 路线（详见方案文档 §9）
+```bash
+ruff check src tests                                             # 代码规范检查
+python scripts/dispatch_fingerprint.py --check                   # 核心调度/循环 AST 指纹守护
+python scripts/check_session_architecture.py --check --tree WORKTREE  # 会话接线完整性与不增长门禁
+python scripts/check_i18n.py --check                             # 中英双语 0 缺翻门禁
+pytest tests/unit -q                                             # 确定性单元测试（零网络、零 token）
+```
 
-| 里程碑 | 内容 | 状态 |
-|--------|------|------|
-| **M1** 引擎 PoC | Opsis P0-P6 管线 + T1-T8 工具 + 免费信号 L0/L4 + 预算断路器（CLI） | 🚧 **开发中**：spec/plan/tasks + 管线端到端跑通；另加 `road_debris`/`wrong_way` 快速链路（小模型 → VLM 复核） |
-| M2 | openjiuwen agent 化：Opsis/Skopos 注册，衔接 Aletheia 第二意见与 Noesis 报告 | **部分实现**：对话助手已用 openjiuwen `ReActAgent` + 平台只读工具；Opsis/Skopos 的阶段内 ReAct 与 Aletheia/Noesis 仍未接入（分析仍走确定性 P0–P6） |
-| **M3** 平台骨架 | FastAPI 网关（JWT 多用户 + API Key 配额审计）+ 队列 + 受权媒体 + 模型配置 | 🚧 **开发中**：网关/多租户/队列/媒体/模型配置/管理面已落地（26 项集成测试）；对象存储与 docker compose 待做（本地为 SQLite + 文件系统） |
-| M4 | 检索子系统：跨模态索引 + 词法/属性辅助 + RRF 融合 + 误报记忆降权 | **P0/P1 文本 + P2/P3 视觉已实现**：事件/报告文本索引、任意视频入库抽帧、SigLIP 2 base 224 int8 ONNX（文本/图像/视频帧共享 768 维空间）、`clip_cosine_v1`/`rrf_fused_v2`、视频级 `groups` + 片段级 `clip`、三模式检索页、事务性 outbox、历史任务回填、`/api/search` + `/capabilities` + `/index/status`；**未实现**：EmbeddingGemma 2、原生视频/音频、误报记忆、语义去重、场景包路由、pgvector；未跑多场景精度基准，不宣称准确率 |
-| M5 | 指挥中心前台：检索首屏 / 任务时间线 / 场景包工作台 / 地图-时间轴双视图 + 双语 | 规格就绪 + 界面设计原型 |
-| M6 | 评测回归 + 场景包扩展：eval_harness（gt_v2）+ 扶梯/政务两个新包 | 规格就绪 |
+---
 
-> 与旧版路线（"M2 服务化 → M3 AR 渲染 → M4 前端 → M5 评测"）的差异：编号已按设计文档 **v1.2 §9** 对齐（M2=agent 化、M3=平台骨架、M4=检索、M5=前台、M6=评测回归）。
+## 七、当前真实状态与诚实边界（不夸大、可核验）
 
-### M1 当前能力与已知边界（诚实登记，不掩盖）
+按照宪法 Principle V 与 [`AGENTS.md`](AGENTS.md) 的工程纪律，本 README 明确区分 **“已跑通”** 与 **“尚未闭环 / 待实测”**，不把单段定性样本或离线 fixture 测试宣传为通用指标：
 
-**已实现**：P0 体检与策略分档 · L0 帧差突变榜（全片 100% 覆盖、零 token）· SSIM 关键帧去冗（默认开启，实测 50→9-12 帧）· 含强制对照窗的滑窗初筛 · V-gap 聚焦审问与 Gap 触发器升档 · P3 连续校验（消除时序伪影，含矛盾登记）· P4 定量测量（模板匹配 + 相位相关 + 间隙扫描，与 P3 并行）· AR 标注视频 + contact sheet · 六章证据链报告（中英双语）· 预算断路器与固定降级链 · 结果缓存。
+1. **交通事故与对话自主取证（008 / 043 / 045 / 046）**：
+   * 确定性 P0–P6 在 `jilin_tonghua_rear_end.mp4` 实测全链路打通；对话 ReAct 重叠滑窗 + 小模型 `pair_events` + 接缝 `zoom` 已在第三方低速碰撞实片（`stream.mp4` 无剧透中文提问）验证检出碰撞与同深度核验。
+   * **尚未完成**：大规模真实 60 段分层盲测人类真值（GT）评测集与多模型消融回归；D-FINE 11 类自定义权重训练接入（当前由 YOLOX-S COCO 兜底）；街景 `gap_scan.v1` 对暗色沥青路面像素间隙退化仍待后续掩码升级；未配置双模型档案时，单模型断言将如实标为未获独立模型背书。
+2. **交通流 / 区域闯入 / 站台客流专项管线（013 / 014 / 048）**：
+   * 产品流水线、报告与 HUD 已落地并在真实样本跑通（`flow_stats` 184s 道口片段 371 轨/132 停、`zone_intrusion` 真实网关 3/3 列车误报复核通过、`station_congestion` 22 段 SD 站台参数基线验证通过）。
+   * **尚未完成**：`flow_stats` / `zone_intrusion` / `station_congestion` 的独立人工标注事件级 GT 尚未完备（不宣称全局 P/R）；`flow_stats` 当前受单段解码算力限制**硬上限 30 分钟**，>30 分钟分段统计与跨块轨迹缝合归属于待实现的 **047 通用长视频分层上下文底座**。
+3. **开放词汇检测与人体关键点（045 Wing A）**：
+   * 开放词汇/参考图指称（`OpenReferringProvider`）与人体关键点（`perception/pose.py` RTMPose 适配器）已做好接口与诚实降级契约，**默认环境下均不挂载外部权重**，遇到特定专有大件物品识别或高精度摔倒姿态估计时，明确返回 `capability_gap` 或退回框比例/VLM 辅助观察，不冒充精密骨骼/开集检测。
+4. **在线实时流与长视频冷热分层底座（017 / 047 / 048）**：
+   * `017` 在线实时运行时（`web/duty.html` 最小演示界面已就位）**后端流式服务尚未动手**，平台当前严格定位为**离线视频与已归档片段的事后深度取证与复核**（不宣称毫秒级实时布控）；`047` 三源 `TimeBase` 与五级长视频上下文体系处于规格已立项待实施阶段。
+5. **跨模态检索与并行（004 / 010 / 016）**：
+   * 音频理解塔与原生整段视频编码器尚未加载（语音查询返回 0 命中）；向量仍存储在关系库 `vector_json`（pgvector 与独立 embed sidecar 待扩展）；`016` Superpod 已完成 112.9MP Maxar GeoTIFF 与平台图像/视频入口验证，真实 1 小时超长视频全量消融待跑。
 
-**已定型的实现事实（核验过，与文档表述有出入）**：
-- 种子集 5 段视频的容器时长与 `帧数/fps` **完全一致**（差异 0.000s）——设计文档教训 9 的 "30.1s vs 28.6s" 是**内容覆盖时刻**（21.3s 后篷布遮挡），不是元数据缺口。
-- legacy 脚本里**没有**帧差/SSIM/模板匹配/相位相关的实现（只留下当时的结果常量），L0/L4 是从零实现并重新基线的：在 jilin 上复核，设计文档点名的四个突变时刻在原始帧差榜上的排名为 1/3/4/20。
-- `legacy` 脚本内联 GT 把 motorcycle 记在 24-30s，与权威 `gt_v2` 的 2.0-4.5s 冲突——**以 gt_v2 为唯一评测口径**。
+---
 
-**尚未完成 / 边界**：
-- 真实模型端到端效果验证已在 2026-10-20 跑过 5 段种子：harness 路径通过，但事件级召回未达 SC-001；见 `specs/002-agent-runtime/validation-2026-10-20.md`。
-- 长视频（>10min）的完整分段分析与时间线合并未实现（P0 只给分段策略决策）。
-- 场景包现有 `traffic`、`road_debris`、`wrong_way` 三个实例；扶梯/政务包与"通用事件原语"机制属 M6。
-- 碰撞管线的目标框来自 L4 模板匹配跟踪；快速链路的框来自 YOLOX-S/MOG2/亮斑小模型，二者口径不同，报告里分开标注。
+## 八、延伸阅读
 
-### M3 当前能力与已知边界（诚实登记）
-
-**已实现**：账号口令（scrypt）+ JWT 会话（HttpOnly Cookie，改密/停用即失效）、
-平台管理员 / 租户管理员 / 成员三种角色、**用户级内容隔离（同租户成员也互不可见，跨用户一律 404）**、
-API Key 签发（完整值仅一次）- 吊销 - 用量 - 审计、**游客一次性令牌**（管理员签发、单次兑换、可过期/吊销，独立工作区）、
-视频上传（ffprobe 解码实测体检，不可解析不登记）、任务队列（scan 零 token / analyze 全流程）与子进程执行、
-阶段进度（引擎写 JSONL，平台不推断）、取消、超时、重启后孤儿任务如实置失败、
-受权媒体（单段 Range 206，逐帧与跳时刻的前提）、产物下载白名单、
-场景包与双速可观测（用户范围）、**多模型档案**（一个账号多份、多厂家并存、任务/对话按次选择）、
-**多模态测试门禁**（快/强模型都通过带图测试才允许 analyze，改配置即失效）、
-**逐笔 token 台账**（每次模型调用含失败与缓存命中；失败任务也保留已发生用量）、
-平台级双语（含语言协商 `?lang=` > `Accept-Language` > 用户 > 租户 > 默认，缺翻数 0）、审计（追加式）。
-
-**尚未完成 / 边界**：
-- **对象存储与 docker compose 未做**：本机形态是 SQLite（WAL）+ 本地文件系统（`var/`），一键起栈是"一条命令"而非容器编排。
-- **通知/推送未做**：任务状态只能轮询（003 spec 已把推送列为 M5 之后）。
-- **邮件未接入**：注册只要求用户名+密码（姓名/组织可选），不发送验证邮件，也没有密码找回；SSO 同样未做。
-- **通用开放世界分析未做**：`concern` 可以留空，但管线仍受交通场景包约束；"任意视频自由理解/描述"不在本轮。
-- **配额只做限制与计量，不做结算**：`call_quota = 0` 表示不限；逐笔台账已可用，但计费结算未实现。
-- **长视频（>10min）与并发排队策略**：单租户并发上限未做，执行位由 `PANOPTES_TASK_CONCURRENCY` 控制。
-- **产物语言**：报告与观影包的语言在**提交时**确定（`--lang`）。用中文跑的任务在英文界面里打开时，
-  页面会如实标注"产物文字是中文，界面是英文"，不重跑、不假翻译。
-
-## 对标项目与借鉴点
-
-| 项目 | 现状 | 我们借鉴什么 |
-|------|------|-------------|
-| [PANDA](https://github.com/showlab/PANDA)（NeurIPS 2025） | ⚠️ 代码未放出（repo 只有 README）；论文已存 papers/ | 场景感知策略规划、异常知识 RAG、chain-of-memory——对应我们的"场景包+Agent 决策点"，是方法论对标 |
-| [SeeUnsafe](https://github.com/ai4ce/SeeUnsafe)（AAP 2025） | 代码完整，需配 GroundingDINO+SAM+GPT-4o | **视觉提示增强**：检测框+分割叠加后再给 VLM 看——解决低速角落剐蹭（jilin 事件①型）漏检的强化版 ROI 方案 |
-| [ai_video_stream](https://github.com/jin38324/ai_video_stream)（MIT） | 代码完整可跑（vLLM+Qwen2.5-VL） | SSIM 关键帧去冗余、事件分级告警、摘要聚合、WebSocket 推送——P1/P6 的工程雏形 |
-| [LAVAD](https://github.com/lucazanella/lavad)（CVPR 2024）*第二梯队* | 代码完整 | caption→异常打分的免训练流程 |
-| [AnomalyRuler](https://github.com/Yuchen413/AnomalyRuler)（ECCV 2024）*第二梯队* | 代码完整 | 从正常片段归纳规则——场景包提示词的规则化 |
-
-**差异化定位**（GitHub 调研 2026-10 结论）：完整组合无人做过。我们的独门点：
-1. **定量测量通道**（模板匹配位移曲线/相位相关/间隙归零判接触）——学术圈口径是分段 AUC，无人做时刻级定量验证；
-2. **证据链报告 + 人工复核建议**（帧 + 测量值 + 模型原话三元组）；
-3. **成本断路器与诚实降级**（超限自动降参并把降级写进报告）；
-4. **场景包机制**（交通/扶梯/养老各一包：事件清单+提示词版本+GT 回归集）；
-5. 国产大模型直连（deepseek-v4.1-flash / GLM-5.3-flash，OpenAI 兼容）。
-
-## 实现载体（2026-10-19 决策，v1.3 修订）
-
-**本仓库承载方案文档 + SDD 规格 + M1 引擎实现**；CityGuard（`~/Desktop/AgenticVideoPlatfrom`）作为 openjiuwen 运行时与组件的**参考底座**（M2 起对接，按 spec 002 的装配契约挂载，不作为本仓库的运行时依赖）：
-
-1. **离线深分析管线 P0-P6** → 已在 `src/panoptes/` 实现为独立可测的引擎；M2 再把它注册为中心上的 Opsis agent（`TOOL_SPECS`/`ROLE_TOOLS` 同款方式），确定性兜底路径保留（符合其 honesty contract）
-2. **定量测量工具**（模板匹配位移/相位相关/间隙归零）→ 已实现为 `signals/` 零 token 模块，M2 注册为 Opsis 的零 token tool
-3. **AR 标注渲染器** → 已实现为交付物生成模块（标注视频 + 关键帧 contact sheet）
-4. **证据链事件 schema** → 已定型为 `models/evidence.py` 三元组 + `contracts/event.schema.json`
-5. **低速接触场景 + 困难样本回归** → `eval/seed/gt_v2.yaml` 已并入 AIVIDEOTEST 5 段（含 jilin 负转正的修订史）；场景包按 `extend, never rename` 扩展
-6. **场景包机制** → 已实现为 `scenario/`（交通包实例就绪；扶梯/政务包属 M6）
-
-> v1.2 的"不另起代码库"决策已在 v1.3 修订为"本仓库实现 + CityGuard 作参考底座"。原因：v1.2 的产品定位（BS 平台 + 新前台 + API 网关 + 新管线）与 CityGuard 的原型形态差异已大到"改它不如按规格新建"，而 CityGuard 中真正可复用的部分（openjiuwen 运行时模式、embedding 服务、场景 id 词表）通过 spec 002 的装配契约对接，比直接改写更可控。
-
-## 精读笔记约定
-
-`notes/` 下每个对标项目一篇 `<名字>-精读.md`：架构图、可复用部件清单、与 P0-P6 管线的映射、不能用的部分及原因。
+* 完整产品与演进方案：[docs/视频异常事件分析Agent平台方案.md](docs/视频异常事件分析Agent平台方案.md)
+* 系统架构与目标演进：[docs/architecture.md](docs/architecture.md) · [docs/agentic-video-platform/architecture.md](docs/agentic-video-platform/architecture.md)
+* 竞品与学术调研：[联汇 VLX-VR 研判](docs/competitive/vlx-vr.md) · [工业平台调研](docs/research/01-industry-platforms.md) · [学术 SOTA 综述](docs/research/02-academic-sota.md) · [外部生态调研](docs/upgrade-v2/EXTERNAL-LANDSCAPE-2026-11-09.md)
+* 前端设计规范与控制台说明：[docs/frontend-visual-system.md](docs/frontend-visual-system.md) · [web/README.md](web/README.md)
+* 安全合规与贡献约定：[SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [感知模型合规政策](docs/perception-models.md)
