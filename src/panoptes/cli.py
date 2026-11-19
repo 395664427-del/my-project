@@ -297,8 +297,12 @@ def _build_parser() -> argparse.ArgumentParser:
                           "（1280×720 标准系，源分辨率会等比换算）")
     stn.add_argument("--camera-label", default="", help="HUD 显示的机位名（默认取文件名）")
     stn.add_argument("--progress-file", default=None, help="阶段进度落点（JSONL）")
+    stn.add_argument("--hud", dest="render_hud", action="store_true",
+                     help="生成 HUD 标注视频（**默认关闭**：把判定烧进画面等于把答案写进题面，"
+                          "评测时不应在素材上打标；仅用于人工复核/演示）")
     stn.add_argument("--no-hud", dest="render_hud", action="store_false",
-                     help="跳过拥挤 HUD 标注视频渲染（默认渲染）")
+                     help=argparse.SUPPRESS)
+    stn.set_defaults(render_hud=False)
     stn.add_argument("--review", action="store_true",
                      help="启用大模型对最拥挤窗口的门态/列车/载客复核（需网关）")
     stn.add_argument("--max-review-windows", type=int, default=8,
