@@ -2267,10 +2267,12 @@ class SessionRuntimeAdapter:
         self._rail_emitter = emitter
         default_mem_budget = int(
             token_budget_target
-            or getattr(getattr(self.harness, "settings", None), "investigation_projection_max_tokens", 12000)
-            or 12000
+            or getattr(getattr(self.harness, "settings", None), "investigation_projection_max_tokens", 120000)
+            or 120000
         )
-        keep_recent = 2 if (token_budget_target is not None and int(token_budget_target) < 1000) else 8
+        tiny_mem_budget = token_budget_target is not None and int(token_budget_target) < 1000
+        keep_recent = 2 if tiny_mem_budget else 24
+        max_unfolded = 4 if tiny_mem_budget else 24
         rails: tuple[Any, ...] = ()
         context_processors: tuple[tuple[str, Any], ...] = ()
         proc_ref_id = ""
@@ -2278,6 +2280,7 @@ class SessionRuntimeAdapter:
             mem_proc = VisualWorkingMemoryProcessor(
                 investigation_id=self.invocations.investigation_id,
                 token_budget_target=default_mem_budget,
+                max_unfolded_observations=max_unfolded,
                 keep_recent_tool_messages=keep_recent,
                 trace_emitter=emitter,
                 working_set_provider=lambda: self.working_set,

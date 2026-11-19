@@ -125,3 +125,30 @@ def test_dense_frames_short_window_respects_high_fps(tmp_path) -> None:
     assert ev.ok and ev.tool == "dense_frames"
     assert ev.meta["fps"] >= 5.0
     assert len(ev.frames_b64) >= 10
+
+
+def test_describe_separates_ego_and_third_party_vehicles() -> None:
+    ev = eyes.Evidence(tool="dense_frames", frames_b64=["x"], timestamps=[10.0, 11.5])
+    zh = eyes.describe(ev, "zh")
+    en = eyes.describe(ev, "en")
+    assert "本车引擎盖" in zh and "第三方车辆" in zh and "否定错误假设" in zh
+    assert "bottom hood" in en and "third-party vehicles" in en and "correct the pair" in en
+
+    zoom_ev = eyes.Evidence(tool="zoom", frames_b64=["x"], timestamps=[10.4, 13.8])
+    zoom_zh = eyes.describe(zoom_ev, "zh")
+    zoom_en = eyes.describe(zoom_ev, "en")
+    assert "同深度地面接触" in zoom_zh and "确认发生物理接触" in zoom_zh
+    assert "SAME road depth plane" in zoom_en and "CONFIRMED COLLISION" in zoom_en
+
+
+def test_tool_zoom_spreads_default_fps_across_multi_second_window(tmp_path) -> None:
+    video = _video(tmp_path, frames=60)
+    ev = eyes.tool_zoom(
+        video,
+        eyes.Doubt(kind="small_object", t_start=1.0, t_end=5.0, bbox=(40, 50, 80, 90)),
+        max_frames=8,
+        fps=0.0,
+    )
+    assert ev.ok
+    assert ev.timestamps[0] <= 1.2
+    assert ev.timestamps[-1] >= 4.0

@@ -433,7 +433,22 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
     crop = region.padded(0.2, w, h)
     frames, stamps, scale = extract_focus_frames(
         path, region, frame_w=w, frame_h=h,
-        fps=float(fps) if float(fps or 0) > 0 else 6.0, max_frames=max_frames)
+        fps=(
+            float(fps)
+            if float(fps or 0) > 0
+            else (
+                min(
+                    6.0,
+                    max(
+                        1.0,
+                        float(max_frames)
+                        / max(0.2, float(doubt.t_end or 0.0) - float(doubt.t_start or 0.0)),
+                    ),
+                )
+                if (doubt.t_end or 0.0) > (doubt.t_start or 0.0)
+                else 6.0
+            )
+        ), max_frames=max_frames)
     return Evidence(tool="zoom", frames_b64=frames, timestamps=stamps, note=note,
                     meta={"scale": scale, "region": [x, y, bw, bh],
                           "crop_region": [crop.x, crop.y, crop.w, crop.h],
@@ -663,7 +678,16 @@ def describe(evidence: Evidence, lang: str = "zh") -> str:
     span = ""
     if evidence.timestamps:
         span = f"{evidence.timestamps[0]:.2f}–{evidence.timestamps[-1]:.2f}s"
+    is_zoom = evidence.tool == "zoom"
     if lang == "en":
+        contact_rule = (
+            "In these magnified ROI seam frames: (a) check both subjects' bottom tyre-to-asphalt / ground-contact Y height to verify whether they lie on the SAME road depth plane (ruling out foreground/background perspective overlap); "
+            "(b) trace the gap across consecutive timestamps from pre-contact approach -> closest moment -> post-contact hold. Note that low-speed urban scrapes/impacts (~10-25 km/h) in compressed dashcam video rarely show flying debris or severe body crumpling; "
+            "therefore, if the zoomed seam directly shows an open road gap closing to ZERO asphalt gap with bumpers/fenders/tyres pressed flush together at the same ground depth plane AND an abrupt synchronized stop/wedged lock in an active lane or intersection (not ordinary red-light queuing), explicitly conclude CONFIRMED COLLISION / PHYSICAL CONTACT (naming exact touching parts, timestamps, and pre-contact lane/heading violation). "
+            "Declare NO CONTACT only if open asphalt clearance persists between tyres/bumpers or vehicles continue past each other; declare UNRESOLVED only if blur, glare, or occlusion completely hides the touching boundary."
+            if is_zoom else
+            "In a wide full-frame view, NEVER declare 'no contact' merely from apparent clearance when two non-ego vehicles stop adjacent/tightly beside each other over a crosswalk/lane line—explicitly flag it as SUSPECTED COLLISION / NEEDS ROI ZOOM + GAP MEASUREMENT."
+        )
         return (f"These are {evidence.tool} evidence frames of one region ({span}, "
                 f"{len(evidence.frames_b64)} frames). The timestamps stamped on each image are absolute "
                 "seconds from the start of the video (e.g. t=12.4s); quote them as given, never renumber "
@@ -673,12 +697,26 @@ def describe(evidence: Evidence, lang: str = "zh") -> str:
                 "(2) Judge vehicle motion ONLY against fixed road landmarks (crosswalk stripes, stop line, "
                 "curbs, poles, signs, buildings) plus camera speed—if vehicles move early in the window "
                 "and then stop or stay over the same road marking later, split those sub-ranges explicitly "
-                "(e.g. moving A–Bs, stationary/stopped B–Cs) rather than calling the whole window 'moving'; if two "
-                "vehicles overlap in an intersection/crosswalk and stay stopped for >1s, highlight potential "
-                "contact/post-crash standstill; "
-                "(3) Group identical consecutive frames into ranges instead of listing repetitive per-frame bullets "
+                "(e.g. moving A–Bs, stationary/stopped B–Cs) rather than calling the whole window 'moving'; "
+                "(3) Separate the ego dashcam car (bottom hood margin) from ALL other vehicles: check both "
+                "whether ego itself remains separated/uninvolved AND whether any two third-party vehicles "
+                "(including fast entries from the left/right edges) overlap in a crosswalk/intersection, "
+                "flash brake/high-mount lights, recoil/turn abruptly, or end up stopped side-by-side / pressed "
+                f"close together over the crosswalk for >=1s. {contact_rule} "
+                "If a question presupposes the wrong colliding pair (e.g. ego vs black SUV when ego stayed clear "
+                "and a third grey/silver car actually struck it), explicitly correct the pair and seconds; "
+                "(4) Group identical consecutive frames into ranges instead of listing repetitive per-frame bullets "
                 "(stay concise, <=900 words). Say 'cannot tell' when unclear, describe only visible content, "
                 "and never infer outside the region.")
+    zh_contact_rule = (
+        "【局部放大接触 seam 核验准则】：当前已是放大裁切画面，勿再推诿“需再放大”。请重点核对两点："
+        "（a）**同深度地面接触校验**：对比双方最近轮胎/接地底部在路面上的垂直位置（y 高度），确认处于同一地面深度而非远近景透视错觉；"
+        "（b）**间隙收敛与抵死锁停**：行车记录仪压缩画面中的低速剐蹭/角碰极少出现碎片飞溅或严重变形，绝不能因“无碎片/无明显凹陷”就否认碰撞；"
+        "只要放大接缝处清楚拍到“原有路面间隙归零、保险杠/翼子板/前轮在同一地面深度紧贴相抵（无可见路面缝隙）+ 交汇瞬间突发急停或焊死停驻在路口/斑马线中（非红灯正常排队）”，"
+        "**必须直接判定为「确认发生物理接触／交通事故」**，写明接触部位、具体秒数与撞前各车来向/压线或斜穿轨迹；仅在路面空隙持续可见或错车未停时判「无接触」，仅在反光/遮挡/模糊完全遮蔽交界区时才写「无法确认」。"
+        if is_zoom else
+        "**广角防漏判**：在未做局部放大与间隙测量前，若两辆第三方车辆在斑马线或路口处突然紧贴并排停驻（尤其前车斜占斑马线、旁车车头抵近其侧面），**绝不能仅凭广角小图就断定“无碰撞/只是并排停车”**，必须明确标注为**「疑似接触并撞后驻停，需对该时段及两车交界区放大+测量复核」**；"
+    )
     return (f"这是一组 `{evidence.tool}` 取证帧（{span}，{len(evidence.frames_b64)} 帧），"
             "每张图左上角已标注视频绝对时间（如 t=12.4s），引用时必须沿用这些秒数，不要从 0 重新编号。"
             "请简明分段作答（合并连续相同状态的秒数，严禁逐帧刷屏重复同句话；总字数控制在 900 字以内）："
@@ -686,7 +724,9 @@ def describe(evidence: Evidence, lang: str = "zh") -> str:
             "必须明示切镜边界与各分屏所见，勿把不同车混成同一辆；"
             "② 判断车辆是否在移动或停驻，**必须对照地面固定参照物（斑马线、停止线、护栏、路牌、建筑）与本车 km/h 读数**——"
             "若同一窗口前半段在行驶、后半段突然减速或停在斑马线/路口不动，**必须分段写清移动时段与静止时段**，绝不能因前半段在动就把后半段也说成“并排行驶/直行”，更不能把本车停稳后镜头里静止的碰撞现场当成行驶中；"
-            "③ 若两车在路口/斑马线高度重叠、角度突变并随后原地驻停，必须重点指出疑似接触/事故停驻及双方进入路口前的来向；看不清写“看不清”，只描述区域内可见内容，禁止推断区域外。")
+            "③ **严格区分本车与第三方车辆，严防提问先入为主与广角漏判**：先看清画面下缘**本车引擎盖**前方是否保有安全空隙未碰撞，再逐一排查从**左/右边缘快速驶入及前方的全部第三方车辆**两两之间是否发生间隙归零、角度突变、刹车灯（含高位刹车灯）突发亮起、或**交汇后在斑马线/路口并排紧贴停驻 ≥1s**；"
+            f"{zh_contact_rule}"
+            "若提问假设的双方与实际不符（例如问题问“某车是否与本车接触”，但实际是另两辆第三方车在斑马线/路口互撞、本车在后方停驻未碰），**必须直接否定错误假设并指明真实碰撞双方、部位、来向与秒数**；看不清写“看不清”，只描述区域内可见内容，禁止推断区域外。")
 
 
 def meta_line(evidence: Evidence, lang: str = "zh") -> str:

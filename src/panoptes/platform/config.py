@@ -394,9 +394,9 @@ class PlatformSettings:
     #: T-20261110-02：取证预算 = 视频时长比例 × 用户档位，并有下限保证
     #: 「1 次全片 motion_map + 若干次 scan/zoom」。
     agent_evidence_calls_per_minute: float = field(default_factory=lambda: max(0.1, _env_float(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 12.0)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 16.0)))
     agent_evidence_calls_floor: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 6)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 8)))
     agent_evidence_calls_cap: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_EVIDENCE_CALLS_CAP", 24)))
     #: 单次取证的默认帧数（工具可逐次覆盖）。
@@ -417,9 +417,9 @@ class PlatformSettings:
         "PANOPTES_INVESTIGATION_BUDGET_CPU_S", 300.0)))
     investigation_budget_frames: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_INVESTIGATION_BUDGET_FRAMES", 400)))
-    #: 进入提示词的视图投影 token 上限；超限按"结论 > 近因观测 > 覆盖摘要"压缩（FR-015）。
+    #: 进入提示词的视图投影 token 上限；适配 1M 上下文模型同时保留安全软上限（FR-015）。
     investigation_projection_max_tokens: int = field(default_factory=lambda: max(256, _env_int(
-        "PANOPTES_INVESTIGATION_PROJECTION_MAX_TOKENS", 6000)))
+        "PANOPTES_INVESTIGATION_PROJECTION_MAX_TOKENS", 120000)))
     #: 软预算触顶比例：到此必须二选一（收尾 / 申请扩张），默认 0.8（FR-046）。
     investigation_budget_warn_ratio: float = field(default_factory=lambda: min(0.95, max(0.5, _env_float(
         "PANOPTES_INVESTIGATION_BUDGET_WARN_RATIO", 0.8))))

@@ -269,3 +269,112 @@ def test_runtime_detect_then_measure_uses_the_same_pair_and_typed_session_eviden
     assert not list(Draft202012Validator(observation_schema).iter_errors(
         outcome.observations[0],
     ))
+
+
+def test_analyze_track_pairs_filters_ego_hood_and_extracts_converging_contact_roi() -> None:
+    tracks = [
+        {
+            "track_id": 6,
+            "class_name": "car",
+            "boxes": [
+                {"t": 9.0, "frame_index": 0, "x1": 20, "y1": 570, "x2": 1240, "y2": 715},
+                {"t": 10.5, "frame_index": 1, "x1": 24, "y1": 572, "x2": 1245, "y2": 716},
+                {"t": 12.0, "frame_index": 2, "x1": 22, "y1": 570, "x2": 1242, "y2": 718},
+            ],
+        },
+        {
+            "track_id": 1,
+            "class_name": "car",
+            "boxes": [
+                {"t": 9.0, "frame_index": 0, "x1": 20, "y1": 380, "x2": 180, "y2": 520},
+                {"t": 10.5, "frame_index": 1, "x1": 160, "y1": 370, "x2": 360, "y2": 620},
+                {"t": 12.0, "frame_index": 2, "x1": 162, "y1": 370, "x2": 365, "y2": 620},
+            ],
+        },
+        {
+            "track_id": 2,
+            "class_name": "car",
+            "boxes": [
+                {"t": 9.0, "frame_index": 0, "x1": 680, "y1": 350, "x2": 1150, "y2": 570},
+                {"t": 10.5, "frame_index": 1, "x1": 340, "y1": 360, "x2": 790, "y2": 595},
+                {"t": 12.0, "frame_index": 2, "x1": 338, "y1": 360, "x2": 788, "y2": 595},
+            ],
+        },
+    ]
+    res = detect_tool.analyze_track_pairs(tracks, frame_size=(1280, 720), span=(9.0, 15.0))
+    assert res["ego_hood_track_ids"] == [6]
+    assert len(res["pair_events"]) == 1
+    ev = res["pair_events"][0]
+    assert ev["track_pair"] == [1, 2]
+    assert ev["post_touch_stationary"] is True
+    assert ev["recommended_window"][0] <= 10.5 < ev["recommended_window"][1]
+    x1, y1, x2, y2 = ev["contact_roi_xyxy"]
+    assert 0 <= x1 < x2 <= 1280 and 0 <= y1 < y2 <= 720
+    assert x2 <= 900 and (x2 - x1) <= 460
+    assert "pixel_xyxy" in res["pair_summary_zh"]
+
+    parallel_only = detect_tool.analyze_track_pairs([
+        {
+            "track_id": 10,
+            "class_name": "car",
+            "boxes": [
+                {"t": 1.0, "frame_index": 0, "x1": 100, "y1": 300, "x2": 220, "y2": 420},
+                {"t": 2.0, "frame_index": 1, "x1": 110, "y1": 300, "x2": 230, "y2": 420},
+            ],
+        },
+        {
+            "track_id": 11,
+            "class_name": "car",
+            "boxes": [
+                {"t": 1.0, "frame_index": 0, "x1": 600, "y1": 300, "x2": 720, "y2": 420},
+                {"t": 2.0, "frame_index": 1, "x1": 610, "y1": 300, "x2": 730, "y2": 420},
+            ],
+        },
+    ], frame_size=(1280, 720), span=(1.0, 3.0))
+    assert parallel_only["pair_events"] == []
+
+    # Cross-depth non-stationary passing pairs (height_ratio > 2.2 or min_gap > 0 without
+    # post-close standstill) must not trigger false contact candidates.
+    cross_depth_passing = detect_tool.analyze_track_pairs([
+        {
+            "track_id": 20,
+            "class_name": "car",
+            "boxes": [
+                {"t": 6.0, "frame_index": 0, "x1": 200, "y1": 340, "x2": 260, "y2": 400},
+                {"t": 7.0, "frame_index": 1, "x1": 250, "y1": 340, "x2": 310, "y2": 400},
+                {"t": 8.0, "frame_index": 2, "x1": 320, "y1": 340, "x2": 380, "y2": 400},
+            ],
+        },
+        {
+            "track_id": 21,
+            "class_name": "car",
+            "boxes": [
+                {"t": 6.0, "frame_index": 0, "x1": 500, "y1": 300, "x2": 680, "y2": 438},
+                {"t": 7.0, "frame_index": 1, "x1": 280, "y1": 300, "x2": 460, "y2": 438},
+                {"t": 8.0, "frame_index": 2, "x1": 20, "y1": 300, "x2": 200, "y2": 438},
+            ],
+        },
+    ], frame_size=(1280, 720), span=(6.0, 9.0))
+    assert cross_depth_passing["pair_events"] == []
+
+    near_miss_no_stop = detect_tool.analyze_track_pairs([
+        {
+            "track_id": 30,
+            "class_name": "car",
+            "boxes": [
+                {"t": 6.0, "frame_index": 0, "x1": 100, "y1": 320, "x2": 220, "y2": 440},
+                {"t": 7.0, "frame_index": 1, "x1": 250, "y1": 320, "x2": 370, "y2": 440},
+                {"t": 8.0, "frame_index": 2, "x1": 430, "y1": 320, "x2": 550, "y2": 440},
+            ],
+        },
+        {
+            "track_id": 31,
+            "class_name": "car",
+            "boxes": [
+                {"t": 6.0, "frame_index": 0, "x1": 450, "y1": 320, "x2": 570, "y2": 440},
+                {"t": 7.0, "frame_index": 1, "x1": 376, "y1": 320, "x2": 496, "y2": 440},
+                {"t": 8.0, "frame_index": 2, "x1": 210, "y1": 320, "x2": 330, "y2": 440},
+            ],
+        },
+    ], frame_size=(1280, 720), span=(6.0, 9.0))
+    assert near_miss_no_stop["pair_events"] == []

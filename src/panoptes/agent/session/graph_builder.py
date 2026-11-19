@@ -234,7 +234,7 @@ def _split_sentences(text: str) -> list[str]:
     table_clauses: list[str] = []
     for line in raw.splitlines():
         cleaned = re.sub(r"^\s*(?:[-*•]+|\d+[.)、])\s+", "", line.strip()).strip()
-        if not cleaned or cleaned.startswith("#"):
+        if not cleaned or cleaned.startswith("#") or re.match(r"^[-*_]{3,}$", cleaned):
             continue
         if re.match(r"^\|[\s:|-]+\|?$", cleaned):
             continue
@@ -335,9 +335,7 @@ def _decompose_propositions(
             return []
         deduped = [fallback_prop]
     elif len(deduped) > _MAX_PROPOSITIONS:
-        head = deduped[: _MAX_PROPOSITIONS - 1]
-        tail = " ".join(deduped[_MAX_PROPOSITIONS - 1 :])
-        deduped = [*head, tail]
+        deduped = deduped[:_MAX_PROPOSITIONS]
 
     obs_tokens = {obs.observation_id: _extract_tokens(_obs_search_blob(obs)) for obs in supporting}
     results: list[tuple[str, list[Observation], list[Measurement]]] = []

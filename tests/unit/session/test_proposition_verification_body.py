@@ -593,3 +593,19 @@ def test_split_sentences_preserves_numbered_bold_items() -> None:
     clauses = _split_sentences("**1. 是否发生交通事故：是。** 11.5s 发生碰撞。\n**2. 两车来向：** 黑车从右侧来。")
     assert not any(c.strip() in {"**1.", "**2.", "**"} for c in clauses), clauses
     assert any("1. 是否发生交通事故：是。" in c for c in clauses), clauses
+
+
+def test_decompose_propositions_skips_hr_and_never_glues_tail_sections() -> None:
+    from panoptes.agent.session.graph_builder import _decompose_propositions, _split_sentences
+
+    long_md = (
+        "## 一、核心结论\n"
+        "第一句 1.0s。\n第二句 3.0s。\n第三句 5.0s。\n第四句 7.0s。\n"
+        "第五句 9.0s。\n第六句 11.5s 发生碰撞。\n---\n## 二、详细证据\n"
+        "第七句 13.0s。\n第八句 15.0s。\n第九句 17.0s。"
+    )
+    clauses = _split_sentences(long_md)
+    assert "---" not in clauses
+    props = _decompose_propositions(long_md, [])
+    assert len(props) <= 6
+    assert all("---" not in prop and "第九句" not in prop for prop, _, _ in props), props

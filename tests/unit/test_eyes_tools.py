@@ -441,3 +441,28 @@ def test_prepare_scales_short_clip_turn_timeout_and_prompts_sequential_coverage(
     assert not any(prepared.failure)
     assert prepared.budget.timeout_s >= 260.0
     assert "短视频完整取证说明" in prepared.system_prompt
+    assert "max_frames=12" in prepared.system_prompt
+    assert "0–6s" in prepared.system_prompt
+    assert "pair_events" in prepared.system_prompt
+
+    monkeypatch.setattr(
+        agent_runtime.repo,
+        "get_video",
+        lambda *a, **k: {"id": "v1", "rel_path": "walk.mp4", "duration_s": 30.97},
+    )
+    prepared_31 = rt._prepare(
+        object(), scope.settings, object(),
+        tenant_id="t", user_id="u", profile_id="", lang="zh", text="分析",
+        context={"video_id": "v1", "video_ids": ["v1"], "video_duration_s": 30.97},
+        conversation_id="c", timeout_s=None,
+    )
+    assert "4–10s" in prepared_31.system_prompt
+    assert "8–14s" in prepared_31.system_prompt
+
+
+def test_platform_settings_preserve_large_context_memory_defaults(monkeypatch) -> None:
+    from panoptes.platform.config import PlatformSettings
+
+    monkeypatch.delenv("PANOPTES_INVESTIGATION_PROJECTION_MAX_TOKENS", raising=False)
+    cfg = PlatformSettings()
+    assert cfg.investigation_projection_max_tokens >= 100000

@@ -1642,8 +1642,13 @@ def _session_contract(
                 total_duration = max(total_duration, float(win.get("t_end") or 0.0))
     tier = loop_runtime.tier_for_context(context)
     loop_budget = loop_runtime.for_video(total_duration, tier=tier)
-    turn_model_calls = max(float(budget["max_calls"]), float(loop_budget.calls)) + 6.0
-    turn_wall_s = max(float(budget["wall_s"]), min(600.0, 60.0 + 1.2 * total_duration))
+    turn_model_calls = max(float(budget["max_calls"]), float(loop_budget.calls)) + (
+        10.0 if total_duration > 0.0 else 6.0
+    )
+    turn_wall_s = max(
+        float(budget["wall_s"]),
+        min(600.0, (120.0 + 3.0 * total_duration) if total_duration > 0.0 else 60.0),
+    )
     prior_calls = 0.0
     prior_wall_s = 0.0
     if current is not None:
