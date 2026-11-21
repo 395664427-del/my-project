@@ -930,7 +930,7 @@
       "mount_agent_api": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2"
     }
   },
-  "combined_fingerprint": "dc17eff4a0ec9cf43a298ab8b8d786d72c4d59c2325e4f193c6ec935d723219f",
+  "combined_fingerprint": "27bd3d4856f88e3597de3f18ca6bde8e7a1fc8f979d9f5098958f76ced32c266",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1604,6 +1604,24 @@
         "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
           "before": "c3357627bdd944365f0af42d40f41a46ac450eac306412a0b98c5a0087658b06",
           "after": "27ef338a9cb41898a3283e80a0add68ddd11c3d3b1ab733ba9f6f45f1fd02eb5"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T014–T018 剩余批次与 049/052 同批次的最终符号态（三个受指纹符号随本批落地一并更新到基线，并补齐先前遗漏的显式评审条目）：① agent_runtime.py (_make_tools)：measure_gap_window 的 CoverageCube 覆盖改挂到与 session_observations 同一 evidence.observation（obs_id），修掉「另起一条 _frame_coverage 观测」造成的 obs_id 不匹配与 failed_coverage；_perception_session_observations 同步登记 tracking；interact_attribute / reid_compare 与 measure_gap_window / detect_window 的早退分支一律记整数 pending_decoded_frames / frames（0 或 len(frames)），杜绝 BudgetLedger.balance_state 被写成 unknown；另加同会话同区间 motion_map 去重与 45s<clip_s<120s 提示词死区收口（均为只读/幂等，不新增执行器）。② harness/runtime.py (HarnessRuntime._build_agent)：inspect_video_window 在场时经 _should_disable_main_loop_thinking 关闭主循环 thinking（受 PANOPTES_AGENT_MAIN_LOOP_THINKING 控制，glm-/o1/o3/o4 跳过，网关拒绝 thinking 时进 _thinking_unsupported 记忆并重试）。③ harness/runtime.py (HarnessRuntime.run)：_usage_from_sink 在超时/预算触顶三处错误返回如实保留已累计用量（宪法 V/XII 诚实低报，不伪造 0）。无第二执行器：handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）；count_growth=0、domain_boundary_findings=0、unexpected_findings=0、wiring 8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "b48540ee56861ae29a2fab8e31abbd6d0cd05d1d120e0d690fe689e10827c8d3",
+          "after": "d6d2d89f39f0372c42060f217c57ac6db19e2c6ca784613f68c3c0b4ffdf169e"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "326c589d8f26c850b8521391a168eb358280bbd7e525b27a3ebd9b2b38699c1d",
+          "after": "036e4eba3c03c809dd0d33dc17ba012e20506299f9c4165f309c77fa1928dd46"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "27ef338a9cb41898a3283e80a0add68ddd11c3d3b1ab733ba9f6f45f1fd02eb5",
+          "after": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367"
         }
       }
     }
