@@ -20,6 +20,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import concurrent.futures
+import contextvars
+import copy
 import hashlib
 import json
 import math
@@ -91,6 +93,9 @@ class _Scope:
     #: 本轮按「时长比例 × 档位」算出的取证预算（≤与提示词共用同一个数）。
     evidence_budget: dict = field(default_factory=dict)
     eyes_budget_governor: Any = None
+    #: 049：投入度档位与投影配置（空字符串表示交由 resolve_effort 从上下文/默认 high 解析）。
+    effort: str = ""
+    effort_profile: Any = None
     #: T150：提交计费任务要解析模型档案；没有 box 就如实说"未校验"。
     box: Any = None
     #: 本轮用户的**原话**（run_pipeline 的确认证据只能来自这里，不能来自模型）。
@@ -155,6 +160,24 @@ class _Prepared:
     run_id: str = ""
     failure: tuple[str, str] = ("", "")
 
+
+
+# 051 L0.1: per-invocation cost collector. Concurrent tool handlers (049 two-phase
+# parallel Phase A runs each handler in its own asyncio.to_thread worker) used to
+# share ``scope.cost_entries``: appends interleaved and the first ``_session_outcome``
+# drained everyone's entries, leaving later invocations an empty list and a spurious
+# unknown-dimension fallback that poisoned the ledger balance (budget_balance_unknown
+# -> reentry locked). Each handler now sets a fresh collector for its own execution;
+# append and drain both happen inside that handler, so isolation holds for sync and
+# parallel paths alike. ``None`` means "no isolated collector" -> legacy scope path.
+_COST_COLLECTOR: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar(
+    "panoptes_invocation_cost_collector", default=None,
+)
+
+
+def _cost_target(scope: _Scope) -> list[dict]:
+    collector = _COST_COLLECTOR.get()
+    return collector if collector is not None else scope.cost_entries
 
 
 def cost_entry(
@@ -304,7 +327,7 @@ def _record_model_call(
         model_profile_id=model_profile_id,
         prompt_version=prompt_version,
     )
-    scope.cost_entries.append(entry)
+    _cost_target(scope).append(entry)
     return result
 
 
@@ -313,14 +336,23 @@ def _decoded_frames_for_evidence(evidence: Any) -> int | None:
     tool = str(getattr(evidence, "tool", "") or "")
     meta = getattr(evidence, "meta", {}) or {}
     if tool == "motion_map":
+        decoded = meta.get("decoded_frames")
+        if decoded is not None and not isinstance(decoded, bool):
+            return max(0, int(decoded))
         curve = meta.get("curve")
-        # The first successfully decoded frame establishes ``prev`` and has no
-        # diff point; every subsequent successful decode contributes one point.
-        return len(curve) + 1 if isinstance(curve, list) and curve else None
+        # Fallback for callers/tests supplying only compact curve or samples_evaluated.
+        if isinstance(curve, list) and curve:
+            return len(curve) + 1
+        samples_eval = meta.get("samples_evaluated")
+        if samples_eval is not None and not isinstance(samples_eval, bool):
+            return max(0, int(samples_eval) + 1)
+        return 0
     if tool == "posture":
-        # meta.samples counts frames with a usable person ratio, not all successful
-        # decodes; frames_b64 is only the selected display subset.
-        return None
+        decoded = meta.get("decoded_frames")
+        if decoded is not None and not isinstance(decoded, bool):
+            return max(0, int(decoded))
+        frames = getattr(evidence, "frames_b64", None)
+        return len(frames) if isinstance(frames, (list, tuple)) else 0
     if tool == "pose":
         return 0
     frames = getattr(evidence, "frames_b64", None)
@@ -337,7 +369,7 @@ def _record_local_work(
     storage_bytes: int | None,
     kind: str = "media_decode",
 ) -> None:
-    scope.cost_entries.append(local_cost_entry(
+    _cost_target(scope).append(local_cost_entry(
         kind=kind,
         capability_id=capability_id,
         cpu_s=max(0.0, time.process_time() - cpu_started),
@@ -348,8 +380,9 @@ def _record_local_work(
 
 
 def _take_cost_entries(scope: _Scope) -> list[dict]:
-    entries = list(scope.cost_entries)
-    scope.cost_entries.clear()
+    target = _cost_target(scope)
+    entries = list(target)
+    target.clear()
     return entries
 
 
@@ -367,6 +400,7 @@ _NON_MEDIA_ZERO_TOKEN_TOOLS = frozenset({
     "get_task_status",
     "get_task_events",
     "get_task_report",
+    "get_evidence",
 })
 
 
@@ -539,23 +573,32 @@ def session_tool_descriptors(
         def handler(arguments: dict[str, Any], *, _fn=fn, _name=name, _spec=spec):
             cpu_started = time.process_time()
             wall_started = time.monotonic()
+            # 051 L0.1: isolate this invocation's costs from concurrent handlers.
+            # Append (_record_*) and drain (_session_outcome) both run inside this
+            # handler, so a fresh per-invocation collector keeps parallel windows
+            # from stealing each other's entries.
+            collector: list[dict] = []
+            token = _COST_COLLECTOR.set(collector)
             try:
-                raw = _fn._func(**dict(arguments or {}))
-            except Exception as exc:  # preserve any model/local costs before the failure
-                outcome, _code = _session_outcome(
-                    scope,
-                    _name,
-                    {"error": "tool_execution_failed", "reason": type(exc).__name__},
-                    cpu_started=cpu_started,
-                    wall_started=wall_started,
+                try:
+                    raw = _fn._func(**dict(arguments or {}))
+                except Exception as exc:  # preserve any model/local costs before the failure
+                    outcome, _code = _session_outcome(
+                        scope,
+                        _name,
+                        {"error": "tool_execution_failed", "reason": type(exc).__name__},
+                        cpu_started=cpu_started,
+                        wall_started=wall_started,
+                    )
+                    raise ToolExecutionError("tool_execution_failed", outcome=outcome) from exc
+                outcome, code = _session_outcome(
+                    scope, _name, raw, cpu_started=cpu_started, wall_started=wall_started,
                 )
-                raise ToolExecutionError("tool_execution_failed", outcome=outcome) from exc
-            outcome, code = _session_outcome(
-                scope, _name, raw, cpu_started=cpu_started, wall_started=wall_started,
-            )
-            if code:
-                raise ToolExecutionError(code, outcome=outcome)
-            return outcome
+                if code:
+                    raise ToolExecutionError(code, outcome=outcome)
+                return outcome
+            finally:
+                _COST_COLLECTOR.reset(token)
 
         descriptors.append(ToolDescriptor(
             capability_id=name,
@@ -588,6 +631,144 @@ def _scope_question_id(turn_context: Any) -> str:
         if str(getattr(question, "requirement", "")) == "required":
             return str(getattr(question, "question_id", "") or "")
     return ""
+
+
+def _build_inline_delivery_fulfiller(db: Database, settings: PlatformSettings, invocations: Any) -> Any:
+    """051 L2.1/T016: wire real artifact materialization for session inline deliveries.
+
+    本地存储后端：``storage.put`` 原子写 + ``storage_objects`` 持久注册（artifact_id
+    即行 id），产物根 = ``settings.objects_dir``（与 DeliveryValidator 同根）。S3/缺
+    root/装配失败 → ``materialize=None``：履行器仍工作，但对需要物化的交付诚实
+    declare_missing（绝不静默 pending，也不以文字摘要冒充文件产物）。
+    """
+    import logging
+
+    from .session.fulfillment import InlineDeliveryFulfiller
+
+    tenant_id = str(getattr(invocations, "tenant_id", "") or "")
+    user_id = str(getattr(invocations, "user_id", "") or "")
+    investigation_id = str(getattr(invocations, "investigation_id", "") or "")
+    run_id = str(getattr(invocations, "run_id", "") or "")
+    if not tenant_id or not user_id or not investigation_id:
+        return None
+    root = Path(str(getattr(settings, "objects_dir", "") or ""))
+    materialize = None
+    resolver = None
+    try:
+        backend = str(getattr(settings, "storage_backend", "local") or "local")
+        if backend in ("", "local") and str(root):
+            from ..platform.session_delivery import (
+                SessionDeliveryMaterializer,
+                StorageObjectResolver,
+            )
+            from ..platform.storage import make_storage
+
+            storage = make_storage(settings)
+            materializer = SessionDeliveryMaterializer(
+                db, storage, root=root, tenant_id=tenant_id, user_id=user_id,
+            )
+            materialize = materializer.materialize
+            resolver = StorageObjectResolver(db)
+    except Exception as exc:  # noqa: BLE001 - 接线缺失显式降级，绝不静默
+        logging.getLogger(__name__).warning(
+            "051 L2.1 delivery materialization wiring unavailable: %s: %s",
+            type(exc).__name__, exc,
+        )
+        materialize = None
+        resolver = None
+    return InlineDeliveryFulfiller(
+        root=root,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        investigation_id=investigation_id,
+        run_id=run_id,
+        materialize=materialize,
+        resolver=resolver,
+    )
+
+
+def _build_measurement_payload_store(db: Database, settings: PlatformSettings, invocations: Any) -> Any:
+    """051 T022/L1.1: wire the full measurement payload store (Constitution I).
+
+    摘要化信封入 trace 前，完整测量载荷必须先经 ``storage.put`` 原子写 +
+    ``storage_objects`` 持久注册（与 L2.1 交付物化同机制、同根）。本地存储后端
+    且 root 可用才接线；S3/缺 root/装配失败 → ``None``：摘要边界保持 fail-closed
+    （writer 继续拒绝超限载荷，绝不静默丢全量，也不放宽安全门）。
+    """
+    import logging
+
+    tenant_id = str(getattr(invocations, "tenant_id", "") or "")
+    user_id = str(getattr(invocations, "user_id", "") or "")
+    investigation_id = str(getattr(invocations, "investigation_id", "") or "")
+    if not tenant_id or not user_id or not investigation_id:
+        return None
+    try:
+        backend = str(getattr(settings, "storage_backend", "local") or "local")
+        root = str(getattr(settings, "objects_dir", "") or "")
+        if backend in ("", "local") and root:
+            from ..platform.measurement_payloads import MeasurementPayloadStore
+            from ..platform.storage import make_storage
+
+            return MeasurementPayloadStore(
+                db, make_storage(settings),
+                tenant_id=tenant_id,
+                user_id=user_id,
+                investigation_id=investigation_id,
+            )
+    except Exception as exc:  # noqa: BLE001 - 接线缺失显式降级，绝不静默
+        logging.getLogger(__name__).warning(
+            "051 L1.1 measurement payload store wiring unavailable: %s: %s",
+            type(exc).__name__, exc,
+        )
+    return None
+
+
+def _reentry_harness_budget(budget: HarnessBudget, turn_context: Any) -> HarnessBudget:
+    """Derive a targeted follow-up HarnessBudget from unified BudgetLedger & reopen feedback (053 FR-003)."""
+    ledger = getattr(turn_context, "ledger", None)
+    ledger_rem_calls: int | None = None
+    if ledger is not None:
+        try:
+            raw_rem = None
+            if hasattr(ledger, "snapshot") and callable(ledger.snapshot):
+                snap = ledger.snapshot() or {}
+                limits = snap.get("limits") if isinstance(snap, Mapping) else None
+                mc = limits.get("model_calls") if isinstance(limits, Mapping) else None
+                if isinstance(mc, Mapping):
+                    raw_rem = mc.get("remaining")
+            elif hasattr(ledger, "remaining") and callable(ledger.remaining):
+                raw_rem = ledger.remaining("model_calls")
+            if raw_rem is not None:
+                ledger_rem_calls = max(0, int(raw_rem))
+        except Exception:
+            ledger_rem_calls = None
+    reopen_items = list(getattr(turn_context, "reopen_feedback", ()) or ())
+    reentry_floor = min(24, max(8, len(reopen_items) * 3 + 6))
+    rem_iter = (
+        max(8, int(budget.max_iterations) - int(budget.iterations))
+        if int(budget.max_iterations) > 0
+        else 0
+    )
+    if int(budget.max_tool_calls) > 0:
+        raw_rem_tools = int(budget.max_tool_calls) - int(budget.tool_calls)
+        if ledger_rem_calls is not None and ledger_rem_calls > 0:
+            rem_tools = max(reentry_floor, min(int(budget.max_tool_calls), ledger_rem_calls))
+        elif raw_rem_tools > 0:
+            rem_tools = max(reentry_floor, raw_rem_tools)
+        else:
+            rem_tools = reentry_floor
+    else:
+        rem_tools = 0
+    rem_in = max(0, int(budget.max_input_tokens) - int(budget.input_tokens)) if budget.max_input_tokens else 0
+    rem_out = max(0, int(budget.max_output_tokens) - int(budget.output_tokens)) if budget.max_output_tokens else 0
+    timeout_s = max(120.0, float(budget.timeout_s) * 0.5) if float(budget.timeout_s) > 0 else 0.0
+    return HarnessBudget(
+        max_iterations=rem_iter,
+        max_tool_calls=rem_tools,
+        max_input_tokens=rem_in,
+        max_output_tokens=rem_out,
+        timeout_s=timeout_s,
+    )
 
 
 def build_session_turn_runner(
@@ -649,17 +830,12 @@ def build_session_turn_runner(
                     approved_by="session_reentry",
                 )
         if reentry > 0 and budget is not None:
-            rem_iter = max(4, int(budget.max_iterations) - int(budget.iterations))
-            rem_tools = max(3, int(budget.max_tool_calls) - int(budget.tool_calls))
-            rem_in = max(0, int(budget.max_input_tokens) - int(budget.input_tokens)) if budget.max_input_tokens else 0
-            rem_out = max(0, int(budget.max_output_tokens) - int(budget.output_tokens)) if budget.max_output_tokens else 0
-            budget = HarnessBudget(
-                max_iterations=rem_iter,
-                max_tool_calls=rem_tools,
-                max_input_tokens=rem_in,
-                max_output_tokens=rem_out,
-                timeout_s=max(90.0, float(budget.timeout_s) * 0.5),
-            )
+            budget = _reentry_harness_budget(budget, turn_context)
+        # 051 T022/L1.1: full measurement payloads must be durable before any
+        # trace-bound envelope is summarized (Constitution I); None keeps the
+        # writer fail-closed for oversized payloads.
+        turn_context.invocations.measurement_store = _build_measurement_payload_store(
+            db, settings, turn_context.invocations)
         adapter = SessionRuntimeAdapter(
             runtime,
             invocations=turn_context.invocations,
@@ -671,6 +847,8 @@ def build_session_turn_runner(
             review_payloads=prepared.scope.review_payloads,
             progress_cb=progress_cb,
             video_duration_s=float((prepared.scope.context or {}).get("video_duration_s") or 0.0),
+            effort=str(getattr(prepared.scope, "effort", "") or (prepared.scope.context or {}).get("effort") or "high"),
+            delivery_fulfiller=_build_inline_delivery_fulfiller(db, settings, turn_context.invocations),
         )
         # 状态工具读的是**活的**会话状态：适配器每次合并后都会换新快照，
         # 所以这里交出的是适配器本身，而不是本轮开始时的那一份。
@@ -715,6 +893,8 @@ def build_session_turn_runner(
             evidence_policy=getattr(task_contract, "evidence_policy", None),
             reopen_feedback=getattr(turn_context, "reopen_feedback", ()),
             prior_evidence_graph=getattr(turn_context, "prior_evidence_graph", None),
+            # 051 L0.2/T021：主循环成本按 turn+reentry 唯一入账（幂等键来源）。
+            reentry=reentry,
         )
 
     return session_turn_runner, descriptors
@@ -1110,6 +1290,20 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
     payload_fields: dict[str, Any] = {"tool": tool, "parameters": parameters}
     if str(observation_text or "").strip():
         payload_fields["observation"] = str(observation_text).strip()
+    aligned_refs: list[Any] | None = list(frame_artifact_refs) if frame_artifact_refs is not None else None
+    if (
+        aligned_refs
+        and len(aligned_refs) < len(timestamps)
+        and (tool == "scan" or str((method_parameters or {}).get("layout") or "") == "contact_sheet")
+    ):
+        # 2×2 contact_sheet packs multiple chronological panels into each JPEG sheet;
+        # map each panel timestamp to the exact sheet ArtifactRef that contains it.
+        panels_per_sheet = max(1, (len(timestamps) + len(aligned_refs) - 1) // len(aligned_refs))
+        aligned_refs = [
+            aligned_refs[min(len(aligned_refs) - 1, idx // panels_per_sheet)]
+            for idx in range(len(timestamps))
+        ]
+        payload_fields["layout"] = "contact_sheet"
     observation = loop_runtime.observation_from_frames(
         investigation_id=cube.investigation_id,
         tenant_id=scope.tenant_id,
@@ -1133,7 +1327,7 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
         model_input_frame_count=model_input_frame_count,
         semantic_success_frame_count=semantic_success_frame_count,
         source_frames=source_frames,
-        frame_artifact_refs=frame_artifact_refs,
+        frame_artifact_refs=aligned_refs,
         model_input_indices=model_input_indices,
         semantic_success_indices=semantic_success_indices,
         observation_type="tool_output" if tool == "measure_gap_window" else "visual",
@@ -1283,6 +1477,13 @@ def _perception_session_observations(
     )
     if det_cov.get("session_coverage_delta"):
         scope.pending_coverage_deltas.extend(list(det_cov["session_coverage_delta"]))
+    trk_cov = _note_tool_coverage(
+        scope, video, tool="track_window", start_s=window.t_start, end_s=window.t_end,
+        frames=len(frames), observation=tracking, partition="indexed",
+        question_text=scope.user_text or "track_window",
+    )
+    if trk_cov.get("session_coverage_delta"):
+        scope.pending_coverage_deltas.extend(list(trk_cov["session_coverage_delta"]))
     scope.pending_decoded_frames = len(frames)
     _record_review_payload(scope, detection.observation_id, {
         "tool": tool,
@@ -1557,15 +1758,48 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     # 032：把"每轮 3 次取证"的硬编码换成可配置软预算（FR-014/046）。
     # T-20261110-02：预算改为「视频时长比例 × 用户档位」，下限保证能扫完全片
     # motion_map 再做若干次 scan/dense/zoom；提示词与运行时读同一个数。
+    from .effort import (
+        is_sports_scoreboard_context,
+        is_traffic_collision_context,
+        project_effort_profile,
+        resolve_effort,
+    )
+
+    _dur_for_effort = float((eyes_video or {}).get("duration_s") or (scope.context or {}).get("video_duration_s") or 0.0)
+    _eff_level, _eff_src = resolve_effort(effort=getattr(scope, "effort", "") or None, context=scope.context)
+    _eff_prof = getattr(scope, "effort_profile", None) or project_effort_profile(
+        _eff_level, _dur_for_effort, source=_eff_src, settings=getattr(scope, "settings", None),
+    )
+    scope.effort = _eff_level
+    scope.effort_profile = _eff_prof
     evidence_tier = loop_runtime.tier_for_context(
         scope.context,
         requested_mode=str((scope.context or {}).get("requested_mode") or ""))
     eyes_budget = governor.Governor.for_evidence(
         getattr(scope, "settings", None),
-        duration_s=float((eyes_video or {}).get("duration_s") or 0.0),
+        duration_s=_dur_for_effort,
         tier=evidence_tier,
     )
+    _explicit_ev_cap = int(getattr(getattr(scope, "settings", None), "agent_max_evidence_calls", 0) or 0)
+    _allow_effort_lift = _explicit_ev_cap <= 0 or _explicit_ev_cap >= 24
+    if (
+        _allow_effort_lift
+        and hasattr(eyes_budget, "remaining")
+        and hasattr(eyes_budget, "extend")
+        and _eff_prof.max_model_calls > int(eyes_budget.remaining("calls"))
+    ):
+        extra_calls = float(_eff_prof.max_model_calls - int(eyes_budget.remaining("calls")))
+        eyes_budget.extend(
+            calls=extra_calls,
+            frames=extra_calls * float(_eff_prof.l2_max_frames_per_call),
+            reason_zh=f"按 049 投入度 {_eff_level} 投影放宽长片取证上限",
+            reason_en=f"Align evidence governor cap with 049 effort={_eff_level} projection",
+            approved_by="effort_projection",
+        )
     scope.evidence_budget = dict(getattr(eyes_budget, "evidence_budget", {}) or {})
+    if _allow_effort_lift:
+        scope.evidence_budget["calls"] = max(int(scope.evidence_budget.get("calls") or 0), int(_eff_prof.max_model_calls))
+    scope.evidence_budget["effort"] = _eff_level
     scope.eyes_budget_governor = eyes_budget
     if eyes_video is not None:
         video_key = str(eyes_video.get("id") or "")
@@ -1715,6 +1949,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             # 上限是载荷物理边界（不是产品判断），超出即钳制并在载荷里说明。
             _default = int(getattr(scope.settings, "agent_evidence_frames", 12) or 12)
             _cap = int(getattr(scope.settings, "agent_evidence_frames_max", 48) or 48)
+            if chosen == "dense_frames":
+                _cap = min(_cap, int(_eff_prof.l2_max_frames_per_call))
             want_frames = int(max_frames or 0)
             want_frames = _default if want_frames <= 0 else max(1, min(want_frames, _cap))
             want_fps = max(0.0, float(fps or 0.0))
@@ -1723,7 +1959,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 end_s = _dur
             start, end, _window_note = eyes_tools.clamp_window(
                 eyes_video.get("duration_s"), start_s, end_s, eyes_policy,
-                tool=chosen, max_frames=want_frames)
+                tool=chosen, max_frames=want_frames, effort=_eff_level)
             rel = str(eyes_video.get("rel_path") or "")
             path = (Path(str(getattr(scope.settings, "var_dir", ""))) / rel) if rel else None
             if path is None or not path.is_file():
@@ -1734,22 +1970,59 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 }, ok=False)
             decode_cpu_started = time.process_time()
             decode_wall_started = time.monotonic()
-            try:
-                payload, evidence = eyes_tools.inspect_window(
-                    path, tool=chosen, start_s=start_s, end_s=end_s,
-                    duration_s=float(eyes_video.get("duration_s") or 0.0),
-                    policy=eyes_policy, lang=scope.lang,
-                    video_id=str(eyes_video.get("id") or ""),
-                    max_frames=want_frames, fps=want_fps,
-                    roi=roi, coordinate_space=coordinate_space,
+            _scan_layout = (
+                "contact_sheet"
+                if (chosen == "scan" and _eff_prof.l1_contact_sheet_enabled and (end - start) >= 90.0)
+                else ""
+            )
+            _scan_frames = (
+                min(want_frames, int(_eff_prof.l1_max_sheets_per_call))
+                if _scan_layout == "contact_sheet"
+                else want_frames
+            )
+            _use_adaptive_dedup = bool(
+                chosen == "dense_frames"
+                and (end - start) >= 8.0
+                and _eff_level in {"high", "max"}
+            )
+            _motion_cache_key = (
+                f"motion_map:{eyes_video.get('id')}:{round(float(start), 1)}:{round(float(end), 1)}:{int(_eff_prof.l0_top_k)}"
+                if chosen == "motion_map"
+                else ""
+            )
+            _cached_motion = scope.visual_track_results.get(_motion_cache_key) if _motion_cache_key else None
+            if _cached_motion is not None:
+                payload = copy.deepcopy(dict(_cached_motion))
+                payload["cache_hit"] = True
+                payload["hint"] = (
+                    "本轮已算过同区间全片 motion_map（零帧重解码缓存命中），请直接基于 candidate_windows 进行 scan 或窄窗 dense_frames/zoom，不要重复调用 motion_map。"
+                    if zh else
+                    "Same-window motion_map was already computed in this session (cached, 0 frames decoded); proceed directly to scan or targeted dense_frames/zoom on candidate_windows instead of repeating motion_map."
                 )
-            except Exception:
-                _record_local_work(
-                    scope, capability_id="inspect_video_window",
-                    cpu_started=decode_cpu_started, wall_started=decode_wall_started,
-                    decoded_frames=None, storage_bytes=None,
-                )
-                raise
+                evidence = eyes.Evidence(tool="motion_map", meta={"decoded_frames": 0})
+            else:
+                try:
+                    payload, evidence = eyes_tools.inspect_window(
+                        path, tool=chosen, start_s=start_s, end_s=end_s,
+                        duration_s=float(eyes_video.get("duration_s") or 0.0),
+                        policy=eyes_policy, lang=scope.lang,
+                        video_id=str(eyes_video.get("id") or ""),
+                        max_frames=_scan_frames, fps=want_fps,
+                        roi=roi, coordinate_space=coordinate_space,
+                        effort=_eff_level,
+                        layout=_scan_layout,
+                        top_k=int(_eff_prof.l0_top_k),
+                        adaptive_dedup=_use_adaptive_dedup,
+                    )
+                except Exception:
+                    _record_local_work(
+                        scope, capability_id="inspect_video_window",
+                        cpu_started=decode_cpu_started, wall_started=decode_wall_started,
+                        decoded_frames=None, storage_bytes=None,
+                    )
+                    raise
+                if _motion_cache_key and not payload.get("error"):
+                    scope.visual_track_results[_motion_cache_key] = copy.deepcopy(payload)
             _record_local_work(
                 scope, capability_id="inspect_video_window",
                 cpu_started=decode_cpu_started, wall_started=decode_wall_started,
@@ -1843,19 +2116,32 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             client = LLMClient(
                 Gateway(base_url=resolved.base_url, api_key=resolved.api_key,
                         source=resolved.source),
-                RunConfig(lang=scope.lang, timeout_s=55.0, max_retries=0,
+                # 052 D8b：只读幂等观察给一次瞬时错误重试（5xx/429）——此前单次
+                # 抖动即永久丢该窗口证据；两次失败仍如实 vision_failed。
+                RunConfig(lang=scope.lang, timeout_s=55.0, max_retries=1,
                           fast_model=vision_model, strong_model=vision_model),
             )
-            prompt = eyes.describe(evidence, scope.lang)
+            _ctx_pack = str((scope.context or {}).get("pack") or "")
+            _domain_hint = (
+                "traffic_collision"
+                if is_traffic_collision_context(
+                    query=f"{scope.user_text}\n{question or ''}",
+                    scene_domain=eyes_policy.domain,
+                    pack=_ctx_pack,
+                )
+                else (
+                    "sports"
+                    if is_sports_scoreboard_context(
+                        query=f"{scope.user_text}\n{question or ''}",
+                        scene_domain=eyes_policy.domain,
+                    )
+                    else "generic"
+                )
+            )
+            prompt = eyes.describe(evidence, scope.lang, domain_hint=_domain_hint)
             ask = str(question or "").strip()[:300]
             if ask:
                 prompt += ("\n用户想看的是：" + ask if zh else "\nThe user is asking: " + ask)
-            prompt += (
-                "\n如有记分牌、字幕、横幅或比分时钟变化，请按绝对秒数准确读出数字与队名/文字；请保持输出简明完整（总字数控制在 3200 字以内）。"
-                if zh else
-                "\nRead out any visible scoreboard numbers, game clocks, captions, banners, "
-                "or team names with their exact timestamps when relevant. Keep output concise and complete (under 3300 characters)."
-            )
             model_cpu_started = time.process_time()
             model_wall_started = time.monotonic()
             try:
@@ -1947,7 +2233,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 end = min(duration, float(end_s or duration))
                 if end <= start:
                     end = min(duration, start + 2.0)
-                n = max(2, min(8, int(count)))
+                n = max(2, min(60, int(count)))
                 out = []
                 for i in range(n):
                     t = start + (end - start) * i / max(1, n - 1)
@@ -1990,6 +2276,11 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             deltas = [right - left for left, right in zip(times, times[1:], strict=False)
                       if right > left]
             sample_fps = 1.0 / (sum(deltas) / len(deltas)) if deltas else 1.0
+            _include_pairs = is_traffic_collision_context(
+                query=scope.user_text,
+                scene_domain=eyes_policy.domain if eyes_policy is not None else "",
+                pack=str((scope.context or {}).get("pack") or ""),
+            )
             result = detect_tool.detect_window(
                 [frame for _at, frame in frames],
                 detector=lambda frame, at, index: detector.detect(
@@ -2004,6 +2295,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 tracker=tracker,
                 frame_index_offset=frame_offset,
                 finish=False,
+                include_collision_pairs=_include_pairs,
             )
             if isinstance(result, dict):
                 # Persistent session trackers advance cumulative frame_index across windows;
@@ -2020,9 +2312,12 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             zh = scope.lang != "en"
             target_video = _owned_video(video_id)
             if target_video is None:
+                scope.pending_decoded_frames = 0
                 return _record(scope, "detect_window", t0, _video_missing_payload(zh), ok=False)
+            _det_span = max(1.0, float(end_s or 0.0) - float(start_s or 0.0)) if float(end_s or 0.0) > float(start_s or 0.0) else 4.0
+            _det_count = max(6, min(int(_eff_prof.detect_max_frames), int(round(_det_span * float(_eff_prof.detect_target_fps)))))
             cache_sig = hashlib.sha256(
-                f"detect:{target_video.get('id')}:{round(float(start_s or 0.0), 2)}:{round(float(end_s or 0.0), 2)}:{target}:{target_video.get('content_hash') or target_video.get('size_bytes') or ''}".encode("utf-8"),
+                f"detect:{target_video.get('id')}:{round(float(start_s or 0.0), 2)}:{round(float(end_s or 0.0), 2)}:{target}:{_det_count}:{target_video.get('content_hash') or target_video.get('size_bytes') or ''}".encode("utf-8"),
             ).hexdigest()[:24]
             cached_res = _catalog_cache_read(target_video, cache_sig)
             if cached_res is not None and cached_res.get("available"):
@@ -2030,7 +2325,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 result["cache_hit"] = True
                 if str(target_video.get("id") or "") and result.get("tracks"):
                     scope.visual_track_results[str(target_video.get("id") or "")] = result
-                frames = _sample_video_frames(start_s, end_s, count=6, video=target_video)
+                frames = _sample_video_frames(start_s, end_s, count=_det_count, video=target_video)
             else:
                 detector = _detector()
                 if detector is None:
@@ -2045,12 +2340,14 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                         "hint": ("本地检测器不可用；不要编造目标数量。" if zh
                                  else "The local detector is unavailable; do not invent counts."),
                     }, ok=False)
-                frames = _sample_video_frames(start_s, end_s, count=6, video=target_video)
+                frames = _sample_video_frames(start_s, end_s, count=_det_count, video=target_video)
                 if not frames:
+                    scope.pending_decoded_frames = 0
                     return _record(scope, "detect_window", t0, {
                         "available": False,
                         "error": "no_frames",
                         "reason_code": "no_frames",
+                        "frames": 0,
                         "detection_count": None,
                         "unique_track_count": None,
                         "candidate_entity_count": None,
@@ -2059,8 +2356,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     }, ok=False)
                 result = _detect_frames(target_video, frames, detector, target=target)
                 if not result.get("available"):
+                    scope.pending_decoded_frames = len(frames)
                     return _record(scope, "detect_window", t0, {
                         **result,
+                        "frames": len(frames),
                         "hint": result.get("reason") or result.get("note"),
                     }, ok=False)
                 _catalog_cache_write(target_video, cache_sig, result)
@@ -2308,23 +2607,28 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
 
             frames = _sample_video_frames(start_s, end_s, count=8)
             if not frames:
+                scope.pending_decoded_frames = 0
                 return _record(scope, "measure_gap_window", t0, {
                     "error": "no_frames", "reason_code": "no_frames",
-                    "validity": "invalid",
+                    "validity": "invalid", "frames": 0,
                 }, ok=False)
             detected = _detect_frames(eyes_video, frames, detector)
             if not detected.get("available"):
+                scope.pending_decoded_frames = len(frames)
+                detected.setdefault("frames", len(frames))
                 return _record(scope, "measure_gap_window", t0, detected, ok=False)
             resolved = track_tool.resolve_track_pair(
                 detected.get("tracks") or [], track_pair=track_pair, entity_pair=entity_pair,
             )
             if not resolved.get("valid"):
+                scope.pending_decoded_frames = len(frames)
                 payload = {
                     "error": "no_pairs",
                     "reason_code": resolved["reason_code"],
                     "reason": resolved["reason"],
                     "reason_en": resolved["reason_en"],
                     "validity": "invalid",
+                    "frames": len(frames),
                     "targets": [],
                     "track_pair": track_pair,
                     "entity_pair": entity_pair,
@@ -2464,19 +2768,17 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             measurement = evidence.measurement.model_dump(mode="json")
             payload["measurement"] = measurement
             payload["measurements"] = [measurement]
-            payload["working_set"] = _frame_coverage(
+            # 053 follow-up: commit coverage against the SAME evidence.observation id so
+            # CitationResolver never gets `failed_coverage` from a detached second obs_id.
+            payload["working_set"] = _note_tool_coverage(
                 scope, eyes_video, tool="measure_gap_window",
-                start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
-                timestamps=[float(item[0]) for item in frames],
-                frame_artifact_refs=_cv_frame_artifacts(frames),
-                semantic_status="not_applicable",
-                validity="unknown" if failure_code else "valid",
-                failure_code=failure_code,
+                start_s=float(evidence.observation.window.t_start),
+                end_s=float(evidence.observation.window.t_end),
+                frames=len(frames),
+                error=failure_code,
+                observation=evidence.observation,
+                partition="failed" if failure_code else "measured",
                 question_text=scope.user_text or "measure_gap_window",
-                method_parameters={
-                    "method": payload["method"],
-                    "track_pair": resolved["track_pair"],
-                },
                 measurement_validity="invalid" if failure_code else "valid",
                 measurement_ids=[evidence.measurement.measurement_id],
             )
@@ -2733,6 +3035,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             if rel is not None:
                 res["relations"] = [rel.model_dump(mode="json")]
             reid_ok = bool(res.get("available"))
+            scope.pending_decoded_frames = len(crops_a) + len(crops_b)
+            res["frames"] = len(crops_a) + len(crops_b)
             res["working_set"] = _note_tool_coverage(
                 scope, eyes_video, tool="reid_compare",
                 start_s=win_t0, end_s=win_t1,
@@ -2796,6 +3100,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             if rel is not None:
                 res["relations"] = [rel.model_dump(mode="json")]
             int_ok = bool(res.get("available"))
+            scope.pending_decoded_frames = 0
+            res["frames"] = 0
             res["working_set"] = _note_tool_coverage(
                 scope, eyes_video, tool="interact_attribute",
                 start_s=win_t0, end_s=win_t1, frames=1,
@@ -3008,7 +3314,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             client = LLMClient(
                 Gateway(base_url=resolved.base_url, api_key=resolved.api_key,
                         source=resolved.source),
-                RunConfig(lang=scope.lang, timeout_s=25.0, max_retries=0,
+                # 052 D8b：单帧 OCR 同为只读幂等调用，同样给一次瞬时错误重试。
+                RunConfig(lang=scope.lang, timeout_s=25.0, max_retries=1,
                           fast_model=vision_model, strong_model=vision_model),
             )
             model_cpu_started = time.process_time()
@@ -4611,19 +4918,34 @@ class PanoptesAgentRuntime:
             (scope.context or {}).get("video_id") or (scope.context or {}).get("video_ids"))
         eyes_expected = bool(self._last_vision and has_video_context)
         tools = _make_tools(scope, run_id, resolved=resolved, model=model)
+        from .effort import (
+            is_traffic_collision_context,
+            project_effort_profile,
+            resolve_effort,
+        )
+
+        video_seconds = float((scope.context or {}).get("video_duration_s") or 0.0)
+        if scope.effort_profile is None:
+            _lvl, _src = resolve_effort(effort=scope.effort or None, context=scope.context)
+            scope.effort = _lvl
+            scope.effort_profile = project_effort_profile(
+                _lvl, video_seconds, source=_src, settings=settings,
+            )
+        eff_profile = scope.effort_profile
+        scope.context["effort"] = str(eff_profile.effort)
+        scope.context["effort_source"] = str(eff_profile.source)
+
         run_timeout = base_timeout
         if eyes_expected:
-            # 2026-11-17（MINERVA 锚点实测）：固定的 130s 墙钟让**任何**长视频都
-            # 必然被砍——411s 的视频已经跑不完，更谈不上 15 分钟档。墙钟随视频时长
-            # 伸缩（有硬上限，成本仍可控）。时长只有在解析出视频之后才知道，
-            # 所以这一步必须排在 _make_tools 之后。
-            video_seconds = float((scope.context or {}).get("video_duration_s") or 0.0)
-            cap = float(getattr(settings, "agent_max_turn_timeout_s", 600.0) or 600.0)
-            scaled = max(280.0, 180.0 + 2.5 * video_seconds)
-            run_timeout = max(base_timeout, min(cap, scaled))
+            # 049：墙钟预算由 EffortProfile 按 (effort, duration_s) 确定性投影；
+            # 高/最大档位长视频允许超过旧 600s 静态上限，同时保留显式 timeout_s 覆盖。
+            cap = float(getattr(settings, "agent_max_turn_timeout_s", 1500.0) or 1500.0)
+            min_wall = 280.0 if eff_profile.effort != "medium" else float(eff_profile.max_wall_s)
+            target_wall = max(min_wall, float(eff_profile.max_wall_s), 180.0 + 1.2 * video_seconds)
+            run_timeout = max(base_timeout, min(max(cap, float(eff_profile.max_wall_s)), target_wall))
         scope.deadline_monotonic = time.monotonic() + run_timeout
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
-        # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 130s。
+        # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 EffortProfile 墙钟。
         eyes_available = "inspect_video_window" in tools
         system_prompt = _system_prompt(scope, scope.lang, history,
                                        eyes_available=eyes_available)
@@ -4634,37 +4956,72 @@ class PanoptesAgentRuntime:
         if skill_section.get("text"):
             system_prompt += "\n\n" + skill_section["text"]
         scope.context["skills_used"] = list(skill_section.get("used") or [])
+        use_incident_card = is_traffic_collision_context(
+            query=scope.user_text,
+            scene_domain=str((scope.context or {}).get("scene_domain") or ""),
+            pack=str((scope.context or {}).get("pack") or ""),
+        )
         if "detect_window" in tools:
-            # 046/visual evidence: encourage zero-token local detector on key localized windows
-            # without altering fingerprinted _system_prompt or imposing a fixed tool sequence.
+            # 049：基础检测器说明保持领域中性，仅在明确碰撞/事故语境按需加载碰撞对与引擎盖提示。
             system_prompt += (
                 "\n\n[Local Detector & Visual Evidence Note]\n"
-                "The zero-token local small-model detector (`detect_window`) is active and now computes "
-                "`ego_hood_track_ids` plus `pair_events` (converging/overlapping subject pairs with "
-                "`recommended_window`, `contact_roi_xyxy`, and `track_pair`). Whenever subjects converge, "
-                "cross paths, stop abruptly, or pixel coordinates/HUD boxes are needed, call `detect_window` "
-                "on that window (`target='car'` or `'person'` when relevant; skip identical repeats). "
-                "When `pair_events` reports a candidate converging pair, prioritize checking its "
-                "`recommended_window` (never stopping short before contact/standstill completes) with "
-                "`inspect_video_window(tool='zoom', roi={'bbox': contact_roi_xyxy, 'coordinate_space': 'pixel_xyxy'}, "
-                "max_frames=10..12)` and `measure_gap_window(track_pair=...)` instead of guessing box ROIs "
-                "by eye. Boundary: `detect_window` runs closed-set COCO boxes on sparse (~6) frames—overturned, "
-                "crashing, or smoke-obscured vehicles frequently drop boxes or merge tracks, so detector gaps "
-                "NEVER disconfirm clear collisions/rollovers visible in `dense_frames`/`zoom`."
+                "The zero-token local small-model detector (`detect_window`) is active and runs at "
+                f"~{eff_profile.detect_target_fps:.1f}fps (up to {eff_profile.detect_max_frames} frames/window) "
+                "for object counts, pixel coordinates, dwell durations, and track trajectories. "
+                "Boundary: `detect_window` uses closed-set COCO axis-aligned boxes; occluded, distant, "
+                "or non-COCO items may drop boxes or split IDs, so detector gaps NEVER disconfirm "
+                "clear visual events seen in high-density frames or native ROI crops."
                 if scope.lang == "en" else
-                "\n\n[本地小模型检测与截图证据补充]\n"
-                "当前已启用零 token 本地小模型检测器（`detect_window`），且会自动过滤本车底缘引擎盖框（`ego_hood_track_ids`）并输出 "
-                "**`pair_events`（快速趋近/重叠的候选目标对、推荐跨峰窗 `recommended_window`、可直接用于裁切放大的 `contact_roi_xyxy` 与 `track_pair`）**。"
-                "当画面出现多车/行人交汇、压线并线、突发制动停驻，或问题涉及目标位置、接触判定、关键帧截图/BBOX/AR HUD 标注时，"
-                "应对候选窗口调用 `detect_window`（必要时传 `target='car'` 或 `'person'`；同一未变窗口勿重复调用）。"
-                "一旦 `pair_events` 给出交汇候选对，优先直接使用其 `recommended_window`（务必跨过峰值后停驻段，勿在碰撞前一秒截断）与 "
-                "`roi={'bbox': contact_roi_xyxy, 'coordinate_space': 'pixel_xyxy'}` 调 `zoom`（`max_frames=10..12`，自动高清），"
-                "并可对同一窗调 `measure_gap_window(track_pair=...)` 核实物理间隙是否归零（禁止手猜 `track_pair`）。"
-                "重要边界：`detect_window` 仅运行于少量稀疏帧上的 COCO 闭集轴对齐框；车辆侧翻、碰撞瞬间、浓烟遮挡或远距目标可能漏框或粘连，"
-                "**绝不能因检测框缺失/粘连/未翻转而否定高密度 `dense_frames`/`zoom` 画面中清晰可见的碰撞或侧翻**。"
+                "\n\n[本地小模型检测与结构化测量说明]\n"
+                f"当前已启用零 token 本地小模型检测器（`detect_window`，约 {eff_profile.detect_target_fps:.1f}fps、"
+                f"单窗上限 {eff_profile.detect_max_frames} 帧），可用于零成本获取目标像素框、停留时长、队列计数与运动轨迹（同一未变窗口勿重复调用）。"
+                "重要边界：`detect_window` 为 COCO 闭集轴对齐框，遮挡、远距或非 COCO 类别可能漏框或分轨，"
+                "**绝不能因检测框缺失或分轨而否定高清细看/局部放大画面中清晰可见的视觉事实**。"
             )
+            if use_incident_card:
+                system_prompt += (
+                    "\n[Road-Incident Pair Note]\n"
+                    "`detect_window` filters ego-hood boxes (`ego_hood_track_ids`) and computes `pair_events` "
+                    "(converging/overlapping pairs with `recommended_window`, `contact_roi_xyxy`, `track_pair`). "
+                    "When `pair_events` flags a candidate converging pair, verify its `recommended_window` "
+                    "(spanning through contact/standstill) using `inspect_video_window(tool='zoom', "
+                    "roi={'bbox': contact_roi_xyxy, 'coordinate_space': 'pixel_xyxy'}, max_frames=10..12)` "
+                    "and `measure_gap_window(track_pair=...)` instead of guessing ROIs by eye."
+                    if scope.lang == "en" else
+                    "\n[道路事故交汇候选补充]\n"
+                    "`detect_window` 会自动过滤本车底缘引擎盖框（`ego_hood_track_ids`）并输出 "
+                    "`pair_events`（趋近/重叠目标对、`recommended_window`、`contact_roi_xyxy`、`track_pair`）。"
+                    "一旦报出交汇候选对，优先对其 `recommended_window`（跨过接触与驻停段）用 "
+                    "`roi={'bbox': contact_roi_xyxy, 'coordinate_space': 'pixel_xyxy'}` 调 `zoom`（`max_frames=10..12`），"
+                    "并可调 `measure_gap_window(track_pair=...)` 核实物理间隙（禁止手猜 `track_pair`）。"
+                )
         if eyes_available:
             _clip_s = float((scope.context or {}).get("video_duration_s") or 0.0)
+            system_prompt += (
+                f"\n\n[Investigation Effort & Sampling Capabilities ({eff_profile.describe('en')})]\n"
+                f"- Effort tier: `{eff_profile.effort}`. Choose the right observation resolution per question:\n"
+                f"  * Free spatial-temporal radar: `inspect_video_window(tool='motion_map')` scans the entire clip "
+                f"on a 4x3 spatial grid at zero vision tokens and returns ranked `candidate_windows` plus `hotspot_roi`.\n"
+                f"  * Wide-span localization: `inspect_video_window(tool='scan', layout='contact_sheet')` packs "
+                f"2x2 labeled grids to cover long spans cheaply (localization only — never draw fine-action/count conclusions from contact sheets alone).\n"
+                f"  * High-density verification: `inspect_video_window(tool='dense_frames', adaptive_dedup=True)` "
+                f"keeps static frames deduplicated and concentrates frames on motion bursts (max window `{eff_profile.l2_max_window_s:.0f}s`, "
+                f"max `{eff_profile.l2_max_frames_per_call}` frames; if `truncated=True`, inspect the reported `uncovered_tail`).\n"
+                f"  * Native-pixel ROI verification: `inspect_video_window(tool='zoom', roi=...)` inspects small/ambiguous targets at original pixel resolution.\n"
+                f"  * Concurrency & recall: You may emit up to `{eff_profile.max_parallel_windows}` independent read-only "
+                f"window calls in a single turn, and call `recall_observation(observation_id=...)` to retrieve full text of earlier folded observations.\n"
+                f"- Evidence Density Precedence: native `zoom` / `measure` > `dense_frames` (>=1fps) > coarse `scan` / `contact_sheet`. "
+                f"Higher-density evidence supersedes coarse negative impressions on the same interval."
+                if scope.lang == "en" else
+                f"\n\n[勘查投入度与分级取证能力（{eff_profile.describe('zh')}）]\n"
+                f"- 当前投入度档位：`{eff_profile.effort}`。请按问题需要自主组合不同分辨力的只读取证工具：\n"
+                f"  * 零成本全片雷达：`inspect_video_window(tool='motion_map')` 以 4×3 空间网格零视觉 token 扫描全片，输出高活动 `candidate_windows` 与局部热区 `hotspot_roi`。\n"
+                f"  * 宽区间低成本定位：`inspect_video_window(tool='scan', layout='contact_sheet')` 以 2×2 带时间戳拼图快速浏览长时段（仅作定位，不得凭低清拼图下精细动作或精确计数结论）。\n"
+                f"  * 高密动态细看：`inspect_video_window(tool='dense_frames', adaptive_dedup=True)` 自动去重静止帧并向运动突变加密（单窗上限 `{eff_profile.l2_max_window_s:.0f}s`、上限 `{eff_profile.l2_max_frames_per_call}` 帧；若返回 `truncated=True`，务必补看 `uncovered_tail` 尾段）。\n"
+                f"  * 原生像素局部放大：`inspect_video_window(tool='zoom', roi=...)` 对小目标/文字/动作细节/遮挡疑点按原分辨率核实。\n"
+                f"  * 并发与回溯：单轮可并发发出最多 `{eff_profile.max_parallel_windows}` 个互不依赖的只读窗口调用；早期已折叠证据可用 `recall_observation(observation_id=...)` 随时精确调回全文。\n"
+                f"- 证据分辨率裁决阶梯：原生 `zoom` / 确定性测量 > `dense_frames` 高密细看 > 粗扫 `scan` / 拼图。同一时间区间内，高分辨力实证自动覆盖低分辨力“未见/未发现”的粗扫印象。"
+            )
             if 0.0 < _clip_s <= 45.0:
                 from .superpod.plan import segment_ranges as _sliding_ranges
 
@@ -4674,49 +5031,110 @@ class PanoptesAgentRuntime:
                 _grid_desc = "、".join(f"`{a:g}–{b:g}s`" for a, b in _windows)
                 _grid_desc_en = ", ".join(f"`{a:g}-{b:g}s`" for a, b in _windows)
                 system_prompt += (
-                    f"\n\n[Short-Clip Coverage Note ({_clip_s:.1f}s)]\n"
-                    f"This clip is short ({_clip_s:.1f}s). To keep every visual batch in `detail='high'` "
-                    f"(the gateway enables high detail ONLY when `max_frames<=12`) AND eliminate seam blind spots "
-                    f"between windows, use **integer overlapping sliding `dense_frames` windows** (`{_seg_s:g}s` width, "
-                    f"`{_ov_s:g}s` overlap: {_grid_desc_en}) with **`max_frames=12` per window** (never `16..20` in one "
-                    "call, which disables high-detail, and never drop overlap back to disjoint `0–6, 6–12`). You may "
-                    "emit independent adjacent sliding calls together and skip `get_task_events` when no task exists. "
-                    "When any window shows vehicles converging, crossing a crosswalk, or ending up stopped adjacent/side-by-side "
-                    "(even if wide-frame `dense_frames` says 'no apparent contact'), run zero-token `detect_window` on the "
-                    "**standstill/crossing single-camera full-screen window itself** (e.g. both the crossing span and the `10–16s` "
-                    "standstill span—NEVER stopping `detect_window` early at `10s`, and NEVER preferring the lower-res 4-panel replay!) "
-                    "so `pair_events` gives exact `recommended_window` + `contact_roi_xyxy` for follow-up `zoom` (`max_frames=10..12`) "
-                    "and `zoom` on the tight `contact_roi_xyxy` seam. **Anti-bias rule**: when passing `question` to `inspect_video_window`, keep "
-                    "questions open across BOTH (a) whether ego's hood stayed separated/uninvolved AND (b) ALL third-party "
-                    "vehicles entering from left/right/front—never presuppose that ego collided before verifying. "
-                    "If the clip switches between a full-screen front camera and a lower-res 4-panel split replay, "
-                    "NEVER choose the split-screen quadrant for `detect_window`/`zoom` when the full-screen segment "
-                    "already captures the same collision; align clips via OSD `HH:MM:SS`."
+                    f"\n\n[Short-Clip Full Coverage Note ({_clip_s:.1f}s)]\n"
+                    f"This clip is short ({_clip_s:.1f}s). To keep visual batches in `detail='high'` "
+                    f"(`max_frames<=12`) and avoid seam blind spots, use overlapping integer sliding "
+                    f"`dense_frames` windows (`{_seg_s:g}s` width, `{_ov_s:g}s` overlap: {_grid_desc_en}) "
+                    f"with `max_frames=12` per window. You may emit independent sliding calls in parallel "
+                    f"and follow any ambiguous small-scale action/object/text detail with `zoom` at native resolution."
                     if scope.lang == "en" else
-                    f"\n\n[短视频完整取证说明（全长 {_clip_s:.1f}s）]\n"
-                    f"当前视频较短（共 {_clip_s:.1f}s）。网关仅在单次 **`max_frames<=12`** 时开启高清 `detail=high`，"
-                    f"且无重叠硬切分（如 `0–6, 6–12`）会在边界秒漏掉快速进入/撞击动作。必须采用**整数重叠步长的滑窗 `dense_frames` 取证**"
-                    f"（窗长 `{_seg_s:g}s`、重叠 `{_ov_s:g}s`：{_grid_desc}），**每窗固定传 `max_frames=12`**（切勿单次传 16–20 帧导致丢失 `detail=high`，也勿退回无重叠窗口），"
-                    "确保片头、边界过渡与片尾均被高清覆盖；对话无任务时勿浪费额度调 `get_task_events`。\n"
-                    "**全屏主视角优先与并排停驻必检**：只要前半段单路全屏主画面看到车辆交汇、横穿斑马线，或**两车在路口/斑马线后紧邻并排停驻**（即使广角 `dense_frames` 暂写“未见明显接触”），"
-                    "**严禁只把 `detect_window` 跑到 `10s` 就停，必须覆盖包含停驻状态的单路全屏窗（如 `10–16s` 或 `8–14s`）**，且优先于后半段低清四分屏回放小窗！\n"
-                    "只要全屏 `detect_window` 的 `pair_events` 报出 `post_touch_stationary=true` 或交汇候选对（带跨峰 `recommended_window` 与 `contact_roi_xyxy`），"
-                    "立即对全屏窗调 `zoom(roi=contact_roi_xyxy, max_frames=12)` 居中跨峰核实（**严禁在碰撞前一秒截断窄窗**）；若放大接缝清楚显示同深度路面间隙归零相抵并撞后驻停，即使行车记录仪未见明显碎片或严重凹陷，也应直接确认碰撞并结合撞前信号灯与斜穿/直行轨迹给出责任分析。\n"
-                    "**去偏与切镜纪律**：给 `inspect_video_window` 传 `question` 时**不得先入为主只问“本车与某车是否碰撞”**，"
-                    "必须开放式要求同时核查“本车引擎盖是否保有空隙未参撞”与“左右/前方全部第三方车辆之间的接触/刹车灯突变/共停”；"
-                    "用叠加时钟 `HH:MM:SS` 对齐全屏与四分屏回放时间线，不得拿回放早期未碰撞帧推翻全屏撞击，也不得以低清分屏视角误判车辆原始来向。"
+                    f"\n\n[短视频完整覆盖说明（全长 {_clip_s:.1f}s）]\n"
+                    f"当前视频较短（共 {_clip_s:.1f}s）。网关在单次 `max_frames<=12` 时开启高清 `detail=high`，"
+                    f"且无重叠切分易在边界秒漏掉快速动作。建议采用整数重叠滑窗 `dense_frames`（窗长 `{_seg_s:g}s`、"
+                    f"重叠 `{_ov_s:g}s`：{_grid_desc}，每窗 `max_frames=12`），可单轮并发发出相邻窗口调用，"
+                    f"并对关键小目标/细节疑点补做原生像素 `zoom`；对话无任务时勿浪费额度调 `get_task_events`。"
+                )
+                if use_incident_card:
+                    system_prompt += (
+                        "\n[Road-Incident Short-Clip Verification]\n"
+                        "When vehicles converge, cross a crosswalk, or end up stopped adjacent/side-by-side, "
+                        "run `detect_window` across both the approach and standstill full-screen spans (never "
+                        "preferring a lower-res 4-panel split replay over a full-screen front camera; align via OSD `HH:MM:SS`). "
+                        "Keep `question` unbiased across BOTH ego-hood separation AND all third-party vehicle interactions."
+                        if scope.lang == "en" else
+                        "\n[道路事故短视频专项核查]\n"
+                        "若前半段单路全屏画面出现车辆交汇、横穿斑马线或并排停驻，请让 `detect_window` 完整覆盖交汇及撞后停驻段，"
+                        "优先使用单路全屏而非低清四分屏回放，并用叠加时钟 `HH:MM:SS` 对齐时间线；"
+                        "向视觉工具提问时保持开放，同时核查本车引擎盖间隙与全部第三方车辆接触/制动灯突变。"
+                    )
+            elif 45.0 < _clip_s < 120.0:
+                _seg_s = min(18.0, max(12.0, round(_clip_s / 5.0, 1)))
+                _n_seg = max(4, min(6, int(math.ceil(_clip_s / _seg_s))))
+                _w_seg = _clip_s / _n_seg
+                _m_wins = [
+                    (round(i * _w_seg, 1), round(min(_clip_s, (i + 1) * _w_seg), 1))
+                    for i in range(_n_seg)
+                ]
+                _m_desc_zh = "、".join(f"`{a:g}–{b:g}s`" for a, b in _m_wins)
+                _m_desc_en = ", ".join(f"`{a:g}-{b:g}s`" for a, b in _m_wins)
+                system_prompt += (
+                    f"\n\n[Medium-Short Clip Progressive Strategy ({_clip_s:.1f}s)]\n"
+                    f"This clip is {_clip_s:.1f}s. Use at most 1–2 parallel rounds of `inspect_video_window`:\n"
+                    f"- For global counting/timeline tasks, inspect a clean non-overlapping partition "
+                    f"({_m_desc_en}, `tool='dense_frames'`, `max_frames=16..24` per window) in parallel, "
+                    f"then verify key banners/scoreboards with 1 targeted `zoom` call and synthesize.\n"
+                    f"- For localized/causal queries, locate candidate segments with `scan` (`max_frames=16..20`), "
+                    f"then dispatch targeted parallel `dense_frames`/`zoom` ONLY on candidate spans.\n"
+                    f"- Never re-scan intervals already covered in `[VisualWorkingMemory]`."
+                    if scope.lang == "en" else
+                    f"\n\n[中短视频分层精查说明（全长 {_clip_s:.1f}s）]\n"
+                    f"当前视频为 {_clip_s:.1f}s（中短片段），请控制在 1–2 轮并发窗口调用内高质完结：\n"
+                    f"- 若需全片事件/动作统计：用不重叠分段 `dense_frames`（推荐分段：{_m_desc_zh}，每窗 `max_frames=16..24`）"
+                    f"并发一次扫全，必要时对记分牌/关键细节补 1 次局部 `zoom` 即合并结论，**严禁对已看区间重复重扫**。\n"
+                    f"- 若为局部定位/因果判断：可用全片 `scan`（`max_frames=16..20`）锁定候选区间后，只对活跃/异常候选窗并发高密细看或 `zoom`。"
+                )
+            elif _clip_s >= 120.0:
+                _sheets = max(4, int(eff_profile.l1_max_sheets_per_call or 18))
+                _pts_per_call = _sheets * 4
+                _max_chunk_s = max(180.0, min(480.0, float(_pts_per_call) * 6.5))
+                _max_chunks = 4 if eff_profile.effort == "medium" else 6
+                _n_chunks = max(1, min(_max_chunks, int(math.ceil(_clip_s / _max_chunk_s))))
+                _chunk_w = _clip_s / _n_chunks
+                _step_s = _chunk_w / max(1, _pts_per_call)
+                _chunks = [
+                    (round(i * _chunk_w, 1), round(min(_clip_s, (i + 1) * _chunk_w), 1))
+                    for i in range(_n_chunks)
+                ]
+                _chunks_zh = "、".join(f"`{a:g}–{b:g}s`" for a, b in _chunks)
+                _chunks_en = ", ".join(f"`{a:g}-{b:g}s`" for a, b in _chunks)
+                system_prompt += (
+                    f"\n\n[Long-Video Event-Gated Investigation Strategy ({_clip_s:.0f}s)]\n"
+                    f"For long videos, NEVER burn dense budget tiling the opening minutes while leaving the rest unseen, and NEVER densely tile confirmed-idle intervals after coarse screening.\n"
+                    f"Follow a strict breadth-before-depth pyramid:\n"
+                    f"1. **Identify the visual gating state**: From the user's task, identify what macro visual transition "
+                    f"gates the target event (e.g., door/gate opening, signal/light phase switch, subject entering/leaving "
+                    f"a target zone, process start-stop, or scene change). While gating is OFF/idle, target events cannot happen.\n"
+                    f"2. **Coarse full-clip sweep (<=20% of budget)**: Cover 100% of {_chunks_en} using ONE round of "
+                    f"parallel segmented `scan` calls (each `max_frames={_sheets}`, ~{_step_s:.1f}s/panel), optionally "
+                    f"paired with at most ONE full-clip `motion_map` call (never call `motion_map` multiple times). "
+                    f"Extract EVERY timestamp interval where gating turns ON or anomalies appear.\n"
+                    f"3. **Targeted fine verification on confirmed active intervals ONLY**: Dispatch `dense_frames` "
+                    f"and `zoom` ONLY on confirmed candidate intervals (padded ±3–5s around transitions). "
+                    f"If a candidate or coarse segment proves idle/doors-closed, accept the coarse exclusion and stop expanding.\n"
+                    f"4. **Circuit breaker & non-duplication**: Never repeat an already-covered `[start_s, end_s]` at the same tier; "
+                    f"if any tool fails twice with the same pattern, stop retrying that pattern immediately."
+                    if scope.lang == "en" else
+                    f"\n\n[长视频条件门控调查策略（全长 {_clip_s:.0f}s）]\n"
+                    f"面对中长视频，严禁在前几分钟连续平铺 `dense_frames`，也**严禁在粗扫排除空窗后仍逐段高密平铺**。请遵循逐级聚焦原则：\n"
+                    f"1. **归纳前置视觉门控状态（Gating State）**：结合问题确定决定目标发生的宏观状态切换"
+                    f"（如车门开闭、信号切换、人员进出关键区域、设备启停或镜头切换）；门控全程处于关/无事的长时段可直接粗扫排除。\n"
+                    f"2. **全局粗扫全片（预算 ≤20%）**：用一轮并发分段 `scan`（2×2 接触表，覆盖全部 {_chunks_zh}，"
+                    f"每段 `max_frames={_sheets}`、约 {_step_s:.1f}s/格）通览 100% 全片；全片 `motion_map` 最多调用 1 次（禁止重复调用）。"
+                    f"在 `question` 中明确要求列出全部触发/异常候选区间。\n"
+                    f"3. **仅对已确认活跃候选窗做窄窗精看**：把 `dense_frames` 与 `zoom` 集中投放到已发现的活跃/疑点窄窗（起止前后各留 3–5 秒）；"
+                    f"一旦某个候选窗确认门控未触发或无异动，立刻止损跳过；远距/拥挤/遮挡疑点优先使用 `zoom`。\n"
+                    f"4. **去重与止损**：已在 `[VisualWorkingMemory]` 覆盖且有结论的 `[start_s, end_s]` 禁止同粒度重看；同类调用连错 2 次立即换参/换工具。"
                 )
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))
-        # 取证调用之外还要查任务/事件/报告；工具总上限 = 取证预算 + 少量查询余量。
+        # 049：以 EffortProfile 解除旧 min(20, ...) 静态轮次天花板，长视频 high/max 可充分探索。
         tool_calls = int(getattr(settings, "agent_max_tool_calls", 12) or 12)
         if eyes_available:
-            tool_calls = max(tool_calls, evidence_limit + 6)
+            tool_calls = max(tool_calls, int(eff_profile.max_model_calls) + 8, evidence_limit + 6)
         iterations = int(getattr(settings, "agent_max_iterations", 10) or 10)
         if eyes_available:
-            # 取证轮次 + 最终作答都要占 iteration；长视频 6 次会在"还没答"时被截断。
-            iterations = max(iterations, min(20, evidence_limit + 6))
+            iterations = max(iterations, int(eff_profile.max_iterations))
         budget = HarnessBudget(
             max_iterations=iterations,
             max_tool_calls=tool_calls,

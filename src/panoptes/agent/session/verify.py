@@ -12,6 +12,7 @@ call a model gateway, persist a revision or choose an investigation path.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
@@ -58,6 +59,8 @@ from .segmentation import (
     TemporalSegmentationResult,
     compute_policy_confidence,
 )
+
+_LOG = logging.getLogger(__name__)
 
 VERIFICATION_METHOD = "043.multimodal-content-and-reasoning-review"
 VERIFICATION_VERSION = "043-session-verification@1"
@@ -1226,33 +1229,41 @@ def _parse_judge_response(raw: Any) -> dict[str, Any] | None:
     else:
         return None
     result: dict[str, Any] = {"aspects": {}}
+    # 052 D3b：逐 aspect 容错——单个 aspect 措辞无法归一/类型异常时只把该 aspect
+    # 如实记 undecidable，不再使整次复核作废（此前任一 None → 整次 None →
+    # reviewer_unavailable reopen）；整体结构非法（上面三处 return None）语义不变。
     for name, value in rows.items():
         if isinstance(value, str):
             verdict = _judge_verdict(value)
-            if verdict is None:
-                return None
-            result["aspects"][name] = {"content": verdict, "reasoning": "undecidable"}
+            result["aspects"][name] = {
+                "content": verdict if verdict is not None else "undecidable",
+                "reasoning": "undecidable",
+            }
             continue
         if not isinstance(value, Mapping):
-            return None
+            result["aspects"][name] = {"content": "undecidable", "reasoning": "undecidable"}
+            continue
         content = _judge_verdict(value.get("content") if "content" in value else value.get("verdict"))
         reasoning = _judge_verdict(value.get("reasoning"))
-        if content is None or reasoning is None:
-            return None
-        result["aspects"][name] = {"content": content, "reasoning": reasoning}
+        result["aspects"][name] = {
+            "content": content if content is not None else "undecidable",
+            "reasoning": reasoning if reasoning is not None else "undecidable",
+        }
     if "resolution" in raw:
         resolution = raw["resolution"]
         if isinstance(resolution, str):
             verdict = _judge_verdict(resolution)
-            if verdict is None:
-                return None
-            result["resolution"] = {"content": verdict, "reasoning": "undecidable"}
+            result["resolution"] = {
+                "content": verdict if verdict is not None else "undecidable",
+                "reasoning": "undecidable",
+            }
         elif isinstance(resolution, Mapping):
             content = _judge_verdict(resolution.get("content") if "content" in resolution else resolution.get("verdict"))
             reasoning = _judge_verdict(resolution.get("reasoning"))
-            if content is None or reasoning is None:
-                return None
-            result["resolution"] = {"content": content, "reasoning": reasoning}
+            result["resolution"] = {
+                "content": content if content is not None else "undecidable",
+                "reasoning": reasoning if reasoning is not None else "undecidable",
+            }
         else:
             return None
     result["reason"] = raw.get("reason")
@@ -1713,6 +1724,13 @@ def verify_claim(
             judge_error = True
 
     if not request.input_complete or judge is None or judge_error:
+        # 051 follow-up: make the unreviewed trigger auditable (codes only, VIII).
+        _LOG.warning(
+            "content review unreviewed: claim=%s input_complete=%s judge_available=%s "
+            "judge_error=%s read_errors=%s",
+            claim_data.get("claim_id"), request.input_complete, judge is not None,
+            judge_error, list(request.read_errors)[:8],
+        )
         record = unreviewed_content_review(
             request,
             method=method,
@@ -1877,10 +1895,26 @@ def apply_verification(
     if result.reopens:
         reason = result.reopens[0].reason.text.model_dump(mode="json")
     else:
-        reason = {
-            "zh": "形式、实际内容、推理与独立性分面复核支持该结论；保留原 Claim 状态，不自动确认。",
-            "en": "Formal, actual-content, reasoning and independence review support the Claim; its status is not auto-confirmed.",
-        }
+        # 051 T019/L4 (A1): the correction reason must state exactly which layers
+        # supported the Claim.  When independence was not established (e.g. a
+        # single-model deployment reviewed under a non-independent body policy),
+        # never write that independence review supported the conclusion (V).
+        ind_layer = result.evaluation.independent
+        independent_supported = bool(
+            ind_layer.execution_status == "performed"
+            and ind_layer.verdict == "supported"
+            and ind_layer.independence.status == "independent"
+        )
+        if independent_supported:
+            reason = {
+                "zh": "形式、实际内容、推理与独立性分面复核支持该结论；保留原 Claim 状态，不自动确认。",
+                "en": "Formal, actual-content, reasoning and independence review support the Claim; its status is not auto-confirmed.",
+            }
+        else:
+            reason = {
+                "zh": "形式、实际内容与推理复核支持该结论；未获得独立复核背书（独立层事实见复核记录），保留原 Claim 状态，不自动确认。",
+                "en": "Formal, actual-content and reasoning review support the Claim; no independent endorsement was obtained (see the independence layer record). Its status is not auto-confirmed.",
+            }
     correction = Correction(
         from_claim_ids=[current.claim_id],
         to_claim_id=claim_id,

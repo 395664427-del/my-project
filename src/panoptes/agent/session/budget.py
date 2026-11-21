@@ -11,6 +11,7 @@ usage (or for the empty, known-zero starting ledger).
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
 import re
 import uuid
@@ -171,6 +172,66 @@ def _sum_dimension(entries: list[dict[str, Any]], dimension: str) -> int | float
     if all(isinstance(value, int) and not isinstance(value, bool) for value in values):
         return sum(values)
     return math.fsum(float(value) for value in values)
+
+
+#: 052 D9（2026-11-20 SC-006 地铁 1800s 回归发现）：turn_completed 服务命令把完整
+#: ``ledger.snapshot()`` 嵌进 041 trace 载荷（``changes.session_service.budget_ledger``），
+#: 长会话 entries 超过通用 256 数组上限后被 fail-closed 拒绝，整轮在收尾崩溃。
+#: 快照边界改为**求和不变的滚动聚合**：最早的明细按 kind 折叠成聚合条目，仅保留最近
+#: ``_SNAPSHOT_DETAIL_LIMIT`` 条明细。全量逐调用明细的事实源仍是 041
+#: invocation-finished 事件（本模块只是消费方，不重复记录）；聚合条目保留每维度
+#: 求和与「任一 unknown 毒化该维度」的语义，恢复后的账本重算出相同余额。
+_SNAPSHOT_DETAIL_LIMIT = 200
+
+
+def _rolled_up_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bounded, sum-invariant snapshot view of cost entries.
+
+    In-memory ``_entries`` is untouched (live dedup keeps full entry ids); only the
+    serialized snapshot is projected. Deterministic entry ids make repeated snapshots
+    of the same head idempotent.
+    """
+    if len(entries) <= _SNAPSHOT_DETAIL_LIMIT:
+        return entries
+    keep = entries[-_SNAPSHOT_DETAIL_LIMIT:]
+    head = entries[:-_SNAPSHOT_DETAIL_LIMIT]
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for entry in head:
+        grouped.setdefault(str(entry.get("kind") or "tool"), []).append(entry)
+    rolled: list[dict[str, Any]] = []
+    for kind, group in grouped.items():
+        usage: dict[str, Any] = {}
+        unknown: list[str] = []
+        for dimension in DIMENSIONS:
+            values = [entry.get("usage", {}).get(dimension) for entry in group]
+            poisoned = any(
+                value is None or dimension in entry.get("unknown_dimensions", ())
+                for entry, value in zip(group, values, strict=True)
+            )
+            if poisoned:
+                usage[dimension] = None
+                unknown.append(dimension)
+            elif all(isinstance(value, int) and not isinstance(value, bool) for value in values):
+                usage[dimension] = sum(values)
+            else:
+                usage[dimension] = math.fsum(float(value) for value in values)
+        digest = hashlib.sha1("|".join(
+            sorted(str(entry.get("entry_id") or "") for entry in group),
+        ).encode()).hexdigest()[:12]
+        rolled.append({
+            "entry_id": f"cost_rollup_{digest}",
+            "tool_invocation_id": "rolled_up",
+            "trace_event_id": "rolled_up",
+            "kind": kind,
+            "capability_id": "rollup.multiple",
+            "model_profile_id": None,
+            "prompt_version": None,
+            "usage": usage,
+            "unknown_dimensions": unknown,
+            "recorded_at": group[-1].get("recorded_at"),
+            "rolled_up_count": len(group),
+        })
+    return [*rolled, *keep]
 
 
 def _approval_parts(approval: Mapping[str, Any]) -> tuple[Any, Any, Any]:
@@ -642,14 +703,18 @@ class BudgetLedger:
         return (int(used) + max(1, int(calls))) <= int(limit)
 
     def snapshot(self) -> dict[str, Any]:
-        """Return the exact 043 BudgetLedger shape, with no internal event cache."""
+        """Return the exact 043 BudgetLedger shape, with no internal event cache.
+
+        Entries are the bounded roll-up view (052 D9): per-dimension sums are
+        invariant, full per-call detail stays in the 041 invocation events.
+        """
         return {
             "budget_ledger_id": self.budget_ledger_id,
             "investigation_id": self.investigation_id,
             "revision": self.revision,
             "as_of": self.as_of,
             "limits": self._project_limits(),
-            "entries": self.entries,
+            "entries": _rolled_up_entries(self.entries),
             "expansions": self.expansions,
             "degradations": self.degradations,
             "balance_state": self.balance_state,

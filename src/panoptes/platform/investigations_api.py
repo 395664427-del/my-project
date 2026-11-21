@@ -1812,6 +1812,69 @@ class _InvestigationSessionAPI:
 
         return await self._perform(request, principal, operation, strict=True)
 
+    # ---- 051 L2.1/T016 authorized inline-delivery artifact content ---------
+    def _delivery_artifact_response(self, principal, investigation_id: str,
+                                    delivery_id: str, artifact_id: str):
+        """Re-validate a delivered inline artifact, then stream only its bytes.
+
+        租户纪律：working set 与 storage_objects 都按 tenant+user 双收窄；跨用户/
+        不存在/未交付/完整性失败同形 404（DeliveryValidator 裁决）。不返回本地路径。
+        """
+        from fastapi.responses import Response
+
+        from ..agent.session.delivery import DeliveryIncompleteError, DeliveryValidator
+        from .session_delivery import StorageObjectResolver
+        from .storage import make_storage
+
+        current = self._store(principal).current_working_set(investigation_id)
+        if current is None:
+            raise SessionNotFound()
+        state = current.delivery_state
+        if not isinstance(state, DeliveryState):
+            state = DeliveryState.model_validate(state)
+        validator = DeliveryValidator(
+            root=self.settings.objects_dir,
+            resolver=StorageObjectResolver(self.db),
+        )
+        # Real-file revalidation (owner scope + sha256 + size + type) before any byte
+        # is served; stale/missing/denied share the existing 404/422 error shapes.
+        validator.authorized_download_ref(
+            state,
+            delivery_id=delivery_id,
+            artifact_id=artifact_id,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+        )
+        record = validator.resolver.resolve_artifact(
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            artifact_id=artifact_id,
+        )
+        if record is None:
+            raise SessionNotFound()
+        if record.size_bytes > 16 * 1024 * 1024:
+            raise DeliveryIncompleteError()
+        storage = make_storage(self.settings)
+        data = b"".join(storage.open_range(
+            record.object_key, scope=(principal.tenant_id, principal.user_id),
+        ))
+        return Response(
+            content=data,
+            media_type=record.content_type,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _delivery_artifact_content(self, investigation_id: str, delivery_id: str,
+                                         artifact_id: str, request: Request):
+        principal = self.principal_of(request)
+        try:
+            return await run_in_threadpool(
+                self._delivery_artifact_response,
+                principal, investigation_id, delivery_id, artifact_id,
+            )
+        except Exception as exc:  # 公共错误白名单；绝不回显异常原文/secret/本地路径
+            return self._error_response(request, exc)
+
     # ---- 043 T116-T118 durable long-video catalog facade -----------------
     def _long_catalog(self, principal, investigation_id: str, *, source=None, body=None):
         if self.long_video_catalog_factory is None:
@@ -1971,6 +2034,10 @@ class _InvestigationSessionAPI:
         self.app.get("/api/investigation-sessions/{investigation_id}/coverage")(self._coverage)
         self.app.get("/api/investigation-sessions/{investigation_id}/budget")(self._budget)
         self.app.get("/api/investigation-sessions/{investigation_id}/deliveries")(self._deliveries)
+        self.app.get(
+            "/api/investigation-sessions/{investigation_id}/deliveries/{delivery_id}"
+            "/artifacts/{artifact_id}/content"
+        )(self._delivery_artifact_content)
         self.app.post("/api/investigation-sessions/{investigation_id}/long-video/build")(self._long_build)
         self.app.get("/api/investigation-sessions/{investigation_id}/long-video/builds/{build_id}")(self._long_status)
         self.app.post("/api/investigation-sessions/{investigation_id}/long-video/builds/{build_id}/cancel")(self._long_cancel)

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import json
 import time
 from dataclasses import dataclass
@@ -91,6 +92,15 @@ def _summary(payload: Any, name: str) -> str:
     return name
 
 
+#: 状态收口与只读记忆回溯控制工具（零视觉/媒体消耗）：一旦模型需要主动
+#: 收口或回读已折叠证据，绝不能被 `max_tool_calls` 拦截导致闸门死锁（053 FR-002）。
+_BUDGET_EXEMPT_CONTROL_TOOLS = frozenset({
+    "propose_stop",
+    "recall_observation",
+    "get_conversation_context",
+})
+
+
 class ToolPolicy:
     """把注册表检查 + 执行记录包成一个工具包装器。"""
 
@@ -124,21 +134,25 @@ class ToolPolicy:
     def wrap(self, role: str, name: str, ctx: PolicyContext,
              fn: Callable[..., Any], *,
              on_step: Callable[[dict], None] | None = None) -> Callable[..., Any]:
-        """返回带策略与步骤记录的同步工具函数。
+        """返回带策略与步骤记录的工具函数（同步或异步，与原函数形态一致）。
 
         用 ``functools.wraps`` 保留原签名——openjiuwen 的 ``tool()`` 装饰器靠签名
         生成 JSON Schema，包成 ``*args, **kwargs`` 会让模型看不到参数。
+        049：当原工具为 ``async def`` 时必须返回 ``async def``，否则 openjiuwen
+        不会 await 协程并会触发 ``cannot pickle 'coroutine' object``。
         """
         policy = self
 
-        @functools.wraps(fn)
-        def guarded(*args: Any, **kwargs: Any) -> Any:
-            t0 = time.time()
+        def _precheck(t0: float) -> tuple[ToolSpec | None, str | None]:
             try:
-                if policy.budget is not None:
-                    policy.budget.before_tool()
                 spec = policy.check(role, name, ctx)
+                if policy.budget is not None and name not in _BUDGET_EXEMPT_CONTROL_TOOLS:
+                    policy.budget.before_tool()
+                return spec, None
             except BudgetExceeded as exc:
+                if policy.budget is not None:
+                    policy.budget._tool_budget_exhausted = True
+                    policy.budget._last_budget_exceeded_code = str(exc.code)
                 record = {
                     "tool": name, "ok": False, "status": "denied",
                     "latency_ms": round((time.time() - t0) * 1000, 1),
@@ -152,7 +166,7 @@ class ToolPolicy:
                         pass
                 if on_step is not None:
                     on_step(record)
-                return json.dumps({
+                return None, json.dumps({
                     "error": "budget_exceeded",
                     "code": f"budget_exceeded:{exc.code}",
                     "hint": ("本次运行预算已触顶，不能再调用工具；请基于已有证据回答并说明缺口。"
@@ -174,21 +188,14 @@ class ToolPolicy:
                         pass
                 if on_step is not None:
                     on_step(record)
-                return json.dumps({
+                return None, json.dumps({
                     "error": "tool_not_allowed",
                     "code": exc.code,
                     "hint": ("这个动作需要用户确认或不在当前角色权限内；不要声称已经执行。"
                              "This action needs user confirmation or is outside this role."),
                 }, ensure_ascii=False)
-            try:
-                out = fn(*args, **kwargs)
-                status, error = "ok", ""
-            except Exception as exc:  # noqa: BLE001 - 工具失败要如实返回给模型
-                status = "error"
-                error = redact(f"{type(exc).__name__}: {exc}")[:240]
-                out = json.dumps({"error": "tool_failed", "detail": error,
-                                  "hint": "Report the failure; do not guess the result."},
-                                 ensure_ascii=False)
+
+        def _finish(t0: float, spec: ToolSpec, out: Any, status: str, error: str) -> Any:
             record = {
                 "tool": name, "ok": status == "ok", "status": status,
                 "latency_ms": round((time.time() - t0) * 1000, 1),
@@ -202,5 +209,42 @@ class ToolPolicy:
             if on_step is not None:
                 on_step(record)
             return out
+
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def guarded_async(*args: Any, **kwargs: Any) -> Any:
+                t0 = time.time()
+                spec, blocked = _precheck(t0)
+                if blocked is not None or spec is None:
+                    return blocked
+                try:
+                    out = await fn(*args, **kwargs)
+                    status, error = "ok", ""
+                except Exception as exc:  # noqa: BLE001 - 工具失败要如实返回给模型
+                    status = "error"
+                    error = redact(f"{type(exc).__name__}: {exc}")[:240]
+                    out = json.dumps({"error": "tool_failed", "detail": error,
+                                      "hint": "Report the failure; do not guess the result."},
+                                     ensure_ascii=False)
+                return _finish(t0, spec, out, status, error)
+
+            return guarded_async
+
+        @functools.wraps(fn)
+        def guarded(*args: Any, **kwargs: Any) -> Any:
+            t0 = time.time()
+            spec, blocked = _precheck(t0)
+            if blocked is not None or spec is None:
+                return blocked
+            try:
+                out = fn(*args, **kwargs)
+                status, error = "ok", ""
+            except Exception as exc:  # noqa: BLE001 - 工具失败要如实返回给模型
+                status = "error"
+                error = redact(f"{type(exc).__name__}: {exc}")[:240]
+                out = json.dumps({"error": "tool_failed", "detail": error,
+                                  "hint": "Report the failure; do not guess the result."},
+                                 ensure_ascii=False)
+            return _finish(t0, spec, out, status, error)
 
         return guarded

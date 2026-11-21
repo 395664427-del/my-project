@@ -566,6 +566,8 @@ def _build_chat_payload(
     result: dict,
     *,
     requested_mode: str,
+    effort: str = "",
+    effort_source: str = "",
     execution_status: str | None = None,
     live_steps: list[dict[str, Any]] | None = None,
     started_at: str = "",
@@ -597,6 +599,8 @@ def _build_chat_payload(
         "i18n": (answer or {}).get("text") or {},
         "requested_mode": requested_mode or "auto",
         "executed_mode": executed_mode,
+        "effort": effort or str(result.get("effort") or "high"),
+        "effort_source": effort_source or str(result.get("effort_source") or ""),
         "routing": routing,
         "dispatch_shadow": result.get("dispatch_shadow"),
         "thinking_steps": thinking_steps,
@@ -613,9 +617,13 @@ def _build_chat_payload(
         payload["started_at"] = started_at
     if execution_status is not None:
         st = str(result.get("status") or "")
+        ans = result.get("answer") if isinstance(result.get("answer"), dict) else {}
+        is_self_reviewed_clean = (
+            ans.get("execution_degraded") is False and ans.get("self_reviewed_only") is True
+        )
         payload["execution_status"] = (
             "awaiting_confirmation" if st == "awaiting_confirmation"
-            else "degraded" if st == "degraded"
+            else "degraded" if (st == "degraded" and not is_self_reviewed_clean)
             else execution_status
         )
     a4_label: dict[str, Any] = {}
@@ -918,6 +926,8 @@ def _finish_async_video_turn(
         payload, _exec_mode, _a4, _ds = _build_chat_payload(
             result,
             requested_mode=requested_mode,
+            effort=str(context.get("effort") or ""),
+            effort_source=str(context.get("effort_source") or ""),
             execution_status="completed",
             live_steps=live_steps,
             started_at=recorder.started_at,
@@ -1116,14 +1126,29 @@ def mount_agent_api(
         for video_id in video_ids:
             if not repo.get_video(db, p.tenant_id, video_id, p.user_id):
                 raise api_error("not_found", 404, lang, detail="video_id")
+        from ..agent.effort import EFFORT_LEVELS, legacy_preset_for_effort, resolve_effort
+
+        raw_effort = str(body.get("effort") or "").strip().lower()
+        if raw_effort and raw_effort not in EFFORT_LEVELS:
+            raise api_error("invalid_input", 422, lang, detail="effort")
+        raw_ctx = body.get("context") if isinstance(body.get("context"), dict) else {}
+        raw_mode = str(body.get("mode") or "").strip().lower()
+        effort_level, effort_source = resolve_effort(
+            effort=raw_effort or None,
+            preset=body.get("preset"),
+            budget_tier=body.get("budget_tier"),
+            mode=raw_mode or None,
+            context=raw_ctx,
+        )
         prefer_async = (
             "respond-async" in str(request.headers.get("Prefer") or "")
             or bool(body.get("respond_async"))
         )
-        async_requested = prefer_async and str(body.get("mode") or "") == "deep"
+        async_requested = prefer_async and raw_mode == "deep"
         idem_key = str(request.headers.get("Idempotency-Key") or "")
         request_hash = hashlib.sha256(json.dumps({
             "text": text, "video_ids": video_ids, "mode": body.get("mode"),
+            "effort": effort_level,
             "conversation_id": body.get("conversation_id"),
             "model_profile_id": body.get("model_profile_id"),
         }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
@@ -1188,6 +1213,10 @@ def mount_agent_api(
             context["reasoning"] = "auto"
             context["force_deep"] = False
         context["video_ids"] = video_ids
+        # 049：统一显性勘查投入度（medium / high[默认] / max），兼容历史 preset/budget_tier/mode。
+        context["effort"] = effort_level
+        context["effort_source"] = effort_source
+        context.setdefault("budget_tier", legacy_preset_for_effort(effort_level))
         # 用户视角的模式名（auto/analysis/deep/statistics/monitoring）：路由记录按它
         # 解释"是谁决定的"，不要把内部 reasoning=off 当成用户选择。
         context["requested_mode"] = mode or "auto"
@@ -1196,7 +1225,7 @@ def mount_agent_api(
         attachments = [{"kind": "video", "video_id": v} for v in provided_video_ids]
         if body.get("image_base64"):
             attachments.append({"kind": "image", "name": str(body.get("image_name") or "query.jpg")})
-        user_payload = {"attachments": attachments}
+        user_payload = {"attachments": attachments, "effort": effort_level}
         if inherited_video_id:
             user_payload["context_video_id"] = inherited_video_id
         if mode:
@@ -1499,6 +1528,8 @@ def mount_agent_api(
             response = lang_response(request, {
                 "run_id": run_id,
                 "execution_status": "running",
+                "effort": effort_level,
+                "effort_source": effort_source,
                 "answer": {
                     "message_id": assistant["id"],
                     "status": "pending",
@@ -1584,7 +1615,10 @@ def mount_agent_api(
             _error(api_error, exc, lang)
             raise
         payload, executed_mode, a4_label, dossier_summary = _build_chat_payload(
-            result, requested_mode=mode or "auto",
+            result,
+            requested_mode=mode or "auto",
+            effort=effort_level,
+            effort_source=effort_source,
         )
         answer = result.get("answer") or {}
         routing = result.get("routing") or {}
@@ -1618,6 +1652,8 @@ def mount_agent_api(
             ],
             "requested_mode": mode or "auto",
             "executed_mode": executed_mode,
+            "effort": effort_level,
+            "effort_source": effort_source,
             "investigation_id": investigation_id,
             "session_run_id": session_run_id,
             "dossier_summary": dossier_summary,

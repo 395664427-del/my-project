@@ -225,13 +225,15 @@ class PlatformSettings:
     agent_runtime: str = field(default_factory=lambda: os.environ.get(
         "PANOPTES_AGENT_RUNTIME", "auto").strip().lower() or "auto")
     agent_max_iterations: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_MAX_ITERATIONS", 10)))
+        "PANOPTES_AGENT_MAX_ITERATIONS", 20)))
     agent_timeout_s: int = field(default_factory=lambda: max(5, _env_int(
-        "PANOPTES_AGENT_TIMEOUT_S", 40)))
+        "PANOPTES_AGENT_TIMEOUT_S", 80)))
     #: 2026-11-17（MINERVA 锚点实测）：有视觉能力的调查轮，墙钟按**视频时长**伸缩
-    #: （60s + 1.2×时长），但不超过这个上限。固定墙钟会让长视频必然被砍。
+    #: （180s + 1.2×时长），但不超过这个上限。固定墙钟会让长视频必然被砍。
+    #: 2026-11-20：600→3600，须覆盖 effort 表 max/long 的 3000s 与 30min 视频的
+    #: 时长伸缩目标（180+1.2×1800=2340s），否则翻倍后的墙钟会被旧上限腰斩。
     agent_max_turn_timeout_s: int = field(default_factory=lambda: max(60, _env_int(
-        "PANOPTES_AGENT_MAX_TURN_TIMEOUT_S", 600)))
+        "PANOPTES_AGENT_MAX_TURN_TIMEOUT_S", 3600)))
     agent_concurrency: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_CONCURRENCY", 2)))
     #: 028：开放问题（"到底有没有事故"）是否允许 agent 自主粗看→精看。
@@ -249,9 +251,9 @@ class PlatformSettings:
     agent_deep_auto_index_min_s: float = field(default_factory=lambda: max(0.0, _env_float(
         "PANOPTES_AGENT_DEEP_AUTO_INDEX_MIN_S", 60.0)))
     # -- 011 统一 Agent 核心 --
-    #: 单次 ReAct/Recipe 的工具调用上限（与墙钟共同构成预算）。
+    #: 单次 ReAct/Recipe 的工具调用上限（与墙钟共同构成预算）。2026-11-20 翻倍 12→24。
     agent_max_tool_calls: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_MAX_TOOL_CALLS", 12)))
+        "PANOPTES_AGENT_MAX_TOOL_CALLS", 24)))
     #: 计划确认令牌有效期；计划范围/成本哈希变化即失效。
     agent_plan_ttl_s: int = field(default_factory=lambda: max(60, _env_int(
         "PANOPTES_AGENT_PLAN_TTL_S", 900)))
@@ -383,10 +385,10 @@ class PlatformSettings:
     investigation_index_threshold_s: float = field(default_factory=lambda: max(0.0, _env_float(
         "PANOPTES_INVESTIGATION_INDEX_THRESHOLD_S", 300.0)))
     #: 单轮取证次数硬顶。取代硬编码的 3（`agent_runtime.py:277`），可配置且可被用户覆盖；
-    #: T-20261110-02 起默认 24，与 `agent_evidence_calls_cap` 对齐，避免按时长算出的
-    #: 预算（10min ≈ 24 次）被旧的 12 次默认值腰斩。
+    #: T-20261110-02 起默认与 `agent_evidence_calls_cap` 对齐；2026-11-20 翻倍 24→48，
+    #: 与 effort 预算表翻倍保持一致，避免长视频细看被旧硬顶腰斩。
     agent_max_evidence_calls: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_MAX_EVIDENCE_CALLS", 24)))
+        "PANOPTES_AGENT_MAX_EVIDENCE_CALLS", 48)))
     #: T-20261110-02：有视频默认进同一条 Video Agent Loop（不再按题型挑引擎）。
     #: 关闭只用于隔离旧契约测试/离线部署；关闭时明确回退旧档位路径。
     agent_loop_enabled: bool = field(default_factory=lambda: _env_bool(
@@ -394,11 +396,11 @@ class PlatformSettings:
     #: T-20261110-02：取证预算 = 视频时长比例 × 用户档位，并有下限保证
     #: 「1 次全片 motion_map + 若干次 scan/zoom」。
     agent_evidence_calls_per_minute: float = field(default_factory=lambda: max(0.1, _env_float(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 16.0)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_PER_MINUTE", 32.0)))
     agent_evidence_calls_floor: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 8)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_FLOOR", 16)))
     agent_evidence_calls_cap: int = field(default_factory=lambda: max(1, _env_int(
-        "PANOPTES_AGENT_EVIDENCE_CALLS_CAP", 24)))
+        "PANOPTES_AGENT_EVIDENCE_CALLS_CAP", 48)))
     #: 单次取证的默认帧数（工具可逐次覆盖）。
     agent_evidence_frames: int = field(default_factory=lambda: max(1, _env_int(
         "PANOPTES_AGENT_EVIDENCE_FRAMES", 20)))

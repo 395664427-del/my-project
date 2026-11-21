@@ -96,7 +96,9 @@ def probe(settings, resolved, db, *, tenant_id: str, user_id: str, video: dict,
         return None
     client = LLMClient(
         Gateway(base_url=resolved.base_url, api_key=resolved.api_key, source=resolved.source),
-        RunConfig(lang=lang, timeout_s=45.0, max_retries=0, fast_model=model, strong_model=model),
+        # 052 D8b：只读闭集探测给一次瞬时错误重试（5xx/429）；判定失败仍一律放行
+        #（"判不出来"≠"不适用"），不改变 scene_guard 的语义。
+        RunConfig(lang=lang, timeout_s=45.0, max_retries=1, fast_model=model, strong_model=model),
     )
     try:
         result = client.call_vision(payload, _QUESTION, model=model, max_tokens=80, timeout=45.0)

@@ -8,6 +8,7 @@ measurements, OCR/ASR artifacts and reviewer decisions are all injected.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any, Iterable, Literal, Mapping, Protocol
 
@@ -16,6 +17,8 @@ from pydantic import AwareDatetime, Field, StrictBool, StrictInt
 from .citations import CitationResolution
 from .schema import ArtifactRef, ContractModel, LocalizedText
 from .score import ScoreInput, Scorecard, classify_outcome
+
+_LOG = logging.getLogger(__name__)
 
 Verdict = Literal["supported", "unsupported", "undecidable"]
 Aspect = Literal["occurrence", "process", "completion", "outcome", "boundary", "actor", "negative"]
@@ -206,7 +209,14 @@ def build_content_review_input(
                 user_id=user_id,
                 evidence_id=evidence_id,
             )
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - 读失败诚实记 evidence_not_found，但必须留痕
+            # 051 follow-up: a resolver crash (e.g. a malformed raw payload) used to
+            # vanish into evidence_not_found and silently unreview every claim.
+            # Log the machine identifiers only — never evidence content (VIII).
+            _LOG.warning(
+                "content review evidence read failed: evidence_id=%s error=%s: %s",
+                evidence_id, type(exc).__name__, exc,
+            )
             record = None
         if not isinstance(record, Mapping) or record.get("evidence_id") != evidence_id:
             errors.append(f"evidence_not_found:{evidence_id}")

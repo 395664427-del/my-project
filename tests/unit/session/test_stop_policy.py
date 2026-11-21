@@ -743,3 +743,148 @@ def test_open_hypothesis_on_cancelled_question_does_not_block_completion() -> No
     )
     decision = StopPolicy().evaluate(**inputs)
     assert "alternative_hypotheses_unresolved" not in decision.reason_codes
+
+
+# 051 T004: the morning-run degradation lock. A rejected claim opens a reopen
+# directive; reentry may run ONLY when the budget balance is known. The parallel
+# cost race (051 L0.1) used to poison the balance to "unknown", which fail-closed
+# continue_investigation and locked the already-built targeted re-evidence loop.
+def test_known_balance_with_reopen_and_action_allows_reentry() -> None:
+    inputs = _inputs()
+    inputs["evidence_graph"] = _evidence_graph(
+        verifications=_verification(unsupported_layer="content"))
+    inputs["hypothesis_set"] = _hypothesis_set(
+        _hypothesis(status="active", with_action=True), status="open")
+    # default _budget() balance is within_limit (known)
+    decision = StopPolicy().evaluate(**inputs)
+    assert "budget_balance_unknown" not in decision.reason_codes
+    assert "verification_rejected" in decision.reason_codes
+    assert decision.continue_investigation is True
+
+
+def test_unknown_balance_locks_reentry_even_with_reopen_and_action() -> None:
+    inputs = _inputs()
+    inputs["evidence_graph"] = _evidence_graph(
+        verifications=_verification(unsupported_layer="content"))
+    inputs["hypothesis_set"] = _hypothesis_set(
+        _hypothesis(status="active", with_action=True), status="open")
+    inputs["budget_ledger"] = {**inputs["budget_ledger"], "balance_state": "unknown"}
+    decision = StopPolicy().evaluate(**inputs)
+    assert "budget_balance_unknown" in decision.reason_codes
+    assert decision.continue_investigation is False
+
+
+# 051 L3.1: partial_verified granularity. The stop status mirrors the answer's
+# "verified / [Unverified·Reopened]" split: a verified proposition subset coexisting
+# with an explicitly rejected proposition is partial_verified, not a blanket partial.
+# This refines granularity only — answered still requires zero findings, and a single
+# rejected proposition with no verified remainder (or a delivery-only gap) stays partial.
+def _add_proposition(graph: EvidenceGraph, claim_id: str, *, unsupported_layer: str | None = None) -> EvidenceGraph:
+    cit_id = f"cit_{claim_id}"
+    ver_id = f"ver_{claim_id}"
+    graph.add_citation(Citation(
+        citation_id=cit_id,
+        claim_id=claim_id,
+        evidence_refs=[{"kind": "observation", "id": "obs_1"}],
+        locators=[{
+            "source_id": "video",
+            "window": _window(),
+            "frame_refs": [],
+            "roi": _roi(),
+            "artifact_ref": {"artifact_id": "art_frame", "kind": "frame", "sha256": "b" * 64},
+            "access_state": "accessible",
+        }],
+        content_support="supported",
+        verification_ids=[ver_id],
+    ))
+    layers = {
+        name: _layer(
+            performed=True,
+            verdict="unsupported" if name == unsupported_layer else "supported",
+            actual_read=name == "content",
+        )
+        for name in ("formal", "content", "reasoning")
+    }
+    graph.verifications.append({
+        "verification_id": ver_id,
+        "claim_id": claim_id,
+        "revision": 1,
+        "as_of": LATER.isoformat(),
+        **layers,
+        "independent": _layer(performed=False, verdict=None),
+        "aspects": [{
+            "aspect": "occurrence",
+            "required_evidence_ids": ["obs_1"],
+            **layers,
+            "reopen_question_ids": ["q_root"] if unsupported_layer else [],
+        }],
+    })
+    graph.add_claim(Claim(
+        claim_id=claim_id,
+        claim_key=f"clk_{claim_id}",
+        revision=1,
+        supersedes=[],
+        as_of=LATER,
+        recorded_at=LATER,
+        statement={"zh": "第二命题", "en": "Second proposition"},
+        claim_type="scene_attribute",
+        status="suspected",
+        lifecycle_state="active",
+        scope={"source_ids": ["video"], "windows": [_window()], "rois": [_roi()]},
+        question_ids=["q_root"],
+        evidence_ids=["obs_1"],
+        citation_ids=[cit_id],
+        evidence_policy=_policy("scene_attribute"),
+        verification_ids=[ver_id],
+        alternative_hypothesis_ids=(),
+        conflicts=[],
+        body_eligible=True,
+        correction=None,
+    ))
+    return graph
+
+
+def test_partial_verified_when_verified_subset_coexists_with_rejected_proposition() -> None:
+    inputs = _inputs()
+    inputs["evidence_graph"] = _add_proposition(_evidence_graph(), "clm_2", unsupported_layer="content")
+    decision = StopPolicy().evaluate(**inputs)
+    assert decision.status == "partial_verified"
+    assert decision.answered is False
+    assert decision.verified_claim_ids == ("clm_1",)
+    assert "verification_rejected" in decision.reason_codes
+
+
+def test_all_propositions_verified_is_answered_not_partial_verified() -> None:
+    inputs = _inputs()
+    inputs["evidence_graph"] = _add_proposition(_evidence_graph(), "clm_2")
+    decision = StopPolicy().evaluate(**inputs)
+    assert decision.status == "answered"
+    assert decision.verified_claim_ids == ()
+
+
+def test_all_propositions_rejected_is_not_partial_verified() -> None:
+    inputs = _inputs()
+    graph = _evidence_graph(verifications=_verification(unsupported_layer="content"))
+    inputs["evidence_graph"] = _add_proposition(graph, "clm_2", unsupported_layer="content")
+    decision = StopPolicy().evaluate(**inputs)
+    assert decision.status != "partial_verified"
+    assert decision.verified_claim_ids == ()
+    assert "verification_rejected" in decision.reason_codes
+
+
+def test_verified_subset_with_delivery_only_gap_stays_partial() -> None:
+    inputs = _inputs()
+    inputs["evidence_graph"] = _add_proposition(_evidence_graph(), "clm_2")
+    inputs["delivery_state"] = _delivery_state("missing")
+    decision = StopPolicy().evaluate(**inputs)
+    assert decision.status == "partial"
+    assert "required_delivery_incomplete" in decision.reason_codes
+    assert decision.verified_claim_ids == ()
+
+
+def test_single_rejected_proposition_without_verified_remainder_stays_partial() -> None:
+    inputs = _inputs()
+    inputs["evidence_graph"] = _evidence_graph(verifications=_verification(unsupported_layer="content"))
+    decision = StopPolicy().evaluate(**inputs)
+    assert decision.status == "partial"
+    assert decision.verified_claim_ids == ()

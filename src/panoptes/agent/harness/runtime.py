@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -161,6 +162,24 @@ class HarnessResult:
         }
 
 
+def _usage_from_sink(usage_sink: dict[str, Any]) -> dict[str, Any]:
+    """Build an accumulated usage dict from ``usage_sink`` without dropping partial counts."""
+    model_calls = int(usage_sink.get("model_calls", 0) or 0)
+    if usage_sink.get("available"):
+        return {
+            "input_tokens": int(usage_sink.get("input_tokens", 0) or 0),
+            "output_tokens": int(usage_sink.get("output_tokens", 0) or 0),
+            "model_calls": model_calls,
+            "usage_available": True,
+        }
+    return {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "model_calls": model_calls,
+        "usage_available": False,
+    }
+
+
 class HarnessRuntime:
     """一个进程一份；并发由信号量限制，每次运行使用独立工具 card id 与 session。"""
 
@@ -182,6 +201,26 @@ class HarnessRuntime:
         self._failed = 0
         self._last_error = ""
         self._last_latency_ms = 0
+        self._thinking_unsupported: set[str] = set()
+
+    @staticmethod
+    def _mentions_thinking_error(exc: BaseException) -> bool:
+        msg = str(exc or "").lower()
+        return any(tok in msg for tok in ("thinking", "extra_body", "reasoning_effort"))
+
+    def _should_disable_main_loop_thinking(self, model: str, tools: Mapping[str, Any]) -> bool:
+        if "inspect_video_window" not in tools:
+            return False
+        mode = str(os.environ.get("PANOPTES_AGENT_MAIN_LOOP_THINKING", "") or "").strip().lower()
+        if mode in {"enabled", "on", "true", "1"}:
+            return False
+        m_name = str(model or "").strip()
+        if not m_name or m_name in self._thinking_unsupported:
+            return False
+        m_low = m_name.lower()
+        if "glm-" in m_low or m_low.startswith(("o1", "o3", "o4")):
+            return False
+        return True
 
     # -- lifecycle -----------------------------------------------------
     def ensure_sdk(self) -> bool:
@@ -317,6 +356,9 @@ class HarnessRuntime:
         async def _on_model(ctx: Any) -> None:
             response = getattr(getattr(ctx, "inputs", None), "response", None)
             if response is not None:
+                # 051 L0.2/T021：主循环每次模型调用计数，供会话账本如实入账
+                # （只计次，不伪造 token；token 仍以下方 usage_metadata 为准）。
+                sink["model_calls"] = int(sink.get("model_calls", 0)) + 1
                 c_txt = getattr(response, "content", None)
                 if isinstance(c_txt, str) and c_txt.strip():
                     sink["last_content"] = c_txt.strip()
@@ -436,6 +478,8 @@ class HarnessRuntime:
                 config.configure_context_processors(list(req.context_processors))
             if config.model_config_obj is not None:
                 config.model_config_obj.temperature = 0.2
+                if self._should_disable_main_loop_thinking(req.model, tools):
+                    config.model_config_obj.extra_body = {"thinking": {"type": "disabled"}}
             card = AgentCard(
                 id=f"panoptes-{req.role}-{run_id}",
                 name=req.agent_name or f"Panoptes {req.role}",
@@ -530,112 +574,151 @@ class HarnessRuntime:
         agent: Any = None
         usage_event: Any = None
         usage_cb: Any = None
-        usage_sink = {"input_tokens": 0, "output_tokens": 0, "available": False}
+        usage_sink = {"input_tokens": 0, "output_tokens": 0, "available": False,
+                      "model_calls": 0}
         arm = resolve_ablation_arm(req.ablation_arm)
         from .rails import RailTraceEmitter
 
         emitter = req.rail_trace_emitter or RailTraceEmitter()
         with self._sem:
-            try:
-                req.budget.check_deadline()
-                req.budget.begin_iteration()
-                self.ensure_runner()
-                agent, tools, _registered = self._build_agent(req, run_id, trace)
-                usage_event, usage_cb = self._attach_usage_callback(agent, usage_sink)
-                out = self._loop.submit(
-                    self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
-                    timeout=max(0.1, req.budget.remaining_s()),
-                )
-                answer = self.text_of(out).strip()
-                if not answer or "maximum iterations" in answer.lower():
-                    fallback_ans = str(
-                        usage_sink.get("last_content")
-                        or usage_sink.get("last_reasoning")
-                        or ""
-                    ).strip()
-                    if fallback_ans:
-                        answer = fallback_ans
-                if not answer:
-                    raise RuntimeError("SDK returned an empty answer")
-                if usage_sink["available"]:
-                    usage = {"input_tokens": usage_sink["input_tokens"],
-                             "output_tokens": usage_sink["output_tokens"]}
-                    available = True
-                else:
-                    usage, available = self.usage_of(out)
-                req.budget.observe_model(
-                    usage.get("input_tokens", 0), usage.get("output_tokens", 0),
-                    available=available)
-                if not available:
-                    usage = {"input_tokens": 0, "output_tokens": 0,
-                             "usage_available": False}
-                else:
-                    usage["usage_available"] = True
-                latency = round((time.time() - t0) * 1000, 1)
-                if log is not None:
-                    try:
-                        log.step(run_id, kind="model", name=req.model,
-                                 status="ok", latency_ms=latency,
-                                 cost_kind="model",
-                                 cost_tokens=int(usage.get("input_tokens", 0)),
-                                 summary=f"{len(answer)} chars",
-                                 payload={"usage_available": available, "ablation_arm": arm})
-                    except Exception:
-                        pass
-                self._ok += 1
-                self._last_latency_ms = latency
-                self._last_error = ""
-                _finish("succeeded", usage=usage)
-                return HarnessResult(
-                    ok=True, text=answer, engine_path=ENGINE_REACT,
-                    tool_trace=trace, run_id=run_id, usage=usage,
-                    latency_ms=int(latency), sdk_version=self.sdk_version,
-                    ablation_arm=arm, rail_events=emitter.snapshot())
-            except concurrent.futures.TimeoutError:
-                self._failed += 1
-                self._last_error = "agent timeout"
-                _finish("failed", "timeout")
-                return HarnessResult(
-                    ok=False, engine_path=ENGINE_REACT, reason="timeout",
-                    error="ReAct loop timed out", tool_trace=trace, run_id=run_id,
-                    latency_ms=int((time.time() - t0) * 1000),
-                    sdk_version=self.sdk_version)
-            except BudgetExceeded as exc:
-                self._failed += 1
-                self._last_error = str(exc)
-                _finish("failed", f"budget_exceeded: {exc.code}")
-                return HarnessResult(
-                    ok=False, engine_path=ENGINE_REACT, reason="budget_exceeded",
-                    error=f"{exc.code}: {exc}", tool_trace=trace, run_id=run_id,
-                    latency_ms=int((time.time() - t0) * 1000),
-                    sdk_version=self.sdk_version)
-            except Exception as exc:
-                self._failed += 1
-                err = redact(f"{type(exc).__name__}: {exc}")[:300]
-                self._last_error = err
-                _finish("failed", err)
-                return HarnessResult(
-                    ok=False, engine_path=ENGINE_REACT, reason="failed", error=err,
-                    tool_trace=trace, run_id=run_id,
-                    latency_ms=int((time.time() - t0) * 1000),
-                    sdk_version=self.sdk_version)
-            finally:
-                if usage_cb is not None and agent is not None:
-                    async def _unregister() -> None:
-                        await agent.agent_callback_manager.unregister(usage_event, usage_cb)
-
-                    try:
-                        self._loop.submit(_unregister(), timeout=5)
-                    except Exception:
-                        pass
-                if tools:
-                    from openjiuwen.core.runner import Runner
-
-                    for fn in tools.values():
+            attempt = 0
+            while attempt < 2:
+                attempt += 1
+                agent = None
+                usage_event = None
+                usage_cb = None
+                tools = {}
+                try:
+                    req.budget.check_deadline()
+                    req.budget.begin_iteration()
+                    self.ensure_runner()
+                    agent, tools, _registered = self._build_agent(req, run_id, trace)
+                    usage_event, usage_cb = self._attach_usage_callback(agent, usage_sink)
+                    out = self._loop.submit(
+                        self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
+                        timeout=max(0.1, req.budget.remaining_s()),
+                    )
+                    answer = self.text_of(out).strip()
+                    # SDK 迭代触顶时返回 {"output": "Max iterations reached without
+                    # completion", "result_type": "error"}。旧判断只匹配 "maximum
+                    # iterations"，与 SDK 实际措辞 "Max iterations reached" 失配，
+                    # 错误串会被当成正常答案流入 claim/复核管线（2026-11-20 修）。
+                    result_type = str(out.get("result_type") or "") if isinstance(out, dict) else ""
+                    low = answer.lower()
+                    hit_iteration_cap = "maximum iterations" in low or "max iterations" in low
+                    if not answer or hit_iteration_cap or result_type == "error":
+                        fallback_ans = str(
+                            usage_sink.get("last_content")
+                            or usage_sink.get("last_reasoning")
+                            or ""
+                        ).strip()
+                        if fallback_ans:
+                            answer = fallback_ans
+                        elif hit_iteration_cap:
+                            raise BudgetExceeded("iterations", answer)
+                        elif result_type == "error":
+                            raise BudgetExceeded(
+                                "incomplete", answer or "ReAct stopped without a final answer")
+                    if not answer:
+                        raise RuntimeError("SDK returned an empty answer")
+                    if usage_sink["available"]:
+                        usage = {"input_tokens": usage_sink["input_tokens"],
+                                 "output_tokens": usage_sink["output_tokens"],
+                                 "model_calls": int(usage_sink.get("model_calls", 0))}
+                        available = True
+                    else:
+                        usage, available = self.usage_of(out)
+                        if available:
+                            # 051 L0.2：SDK 最终结果带 usage 时同样暴露主循环调用计数。
+                            usage["model_calls"] = int(usage_sink.get("model_calls", 0))
+                    req.budget.observe_model(
+                        usage.get("input_tokens", 0), usage.get("output_tokens", 0),
+                        available=available)
+                    if not available:
+                        usage = {"input_tokens": 0, "output_tokens": 0,
+                                 "usage_available": False}
+                    else:
+                        usage["usage_available"] = True
+                    latency = round((time.time() - t0) * 1000, 1)
+                    if log is not None:
                         try:
-                            Runner.resource_mgr.remove_tool(fn.card.id)
+                            log.step(run_id, kind="model", name=req.model,
+                                     status="ok", latency_ms=latency,
+                                     cost_kind="model",
+                                     cost_tokens=int(usage.get("input_tokens", 0)),
+                                     summary=f"{len(answer)} chars",
+                                     payload={"usage_available": available, "ablation_arm": arm})
                         except Exception:
                             pass
+                    self._ok += 1
+                    self._last_latency_ms = latency
+                    self._last_error = ""
+                    _finish("succeeded", usage=usage)
+                    return HarnessResult(
+                        ok=True, text=answer, engine_path=ENGINE_REACT,
+                        tool_trace=trace, run_id=run_id, usage=usage,
+                        latency_ms=int(latency), sdk_version=self.sdk_version,
+                        ablation_arm=arm, rail_events=emitter.snapshot())
+                except concurrent.futures.TimeoutError:
+                    timeout_usage = _usage_from_sink(usage_sink)
+                    self._failed += 1
+                    self._last_error = "agent timeout"
+                    _finish("failed", "timeout", usage=timeout_usage)
+                    return HarnessResult(
+                        ok=False, engine_path=ENGINE_REACT, reason="timeout",
+                        error="ReAct loop timed out", tool_trace=trace, run_id=run_id,
+                        usage=timeout_usage,
+                        latency_ms=int((time.time() - t0) * 1000),
+                        sdk_version=self.sdk_version)
+                except BudgetExceeded as exc:
+                    budget_usage = _usage_from_sink(usage_sink)
+                    self._failed += 1
+                    self._last_error = str(exc)
+                    _finish("failed", f"budget_exceeded: {exc.code}", usage=budget_usage)
+                    return HarnessResult(
+                        ok=False, engine_path=ENGINE_REACT, reason="budget_exceeded",
+                        error=f"{exc.code}: {exc}", tool_trace=trace, run_id=run_id,
+                        usage=budget_usage,
+                        latency_ms=int((time.time() - t0) * 1000),
+                        sdk_version=self.sdk_version)
+                except Exception as exc:
+                    if (
+                        attempt == 1
+                        and int(usage_sink.get("model_calls", 0) or 0) == 0
+                        and self._mentions_thinking_error(exc)
+                    ):
+                        self._thinking_unsupported.add(req.model)
+                        continue
+                    self._failed += 1
+                    err = redact(f"{type(exc).__name__}: {exc}")[:300]
+                    self._last_error = err
+                    _finish("failed", err)
+                    return HarnessResult(
+                        ok=False, engine_path=ENGINE_REACT, reason="failed", error=err,
+                        tool_trace=trace, run_id=run_id,
+                        latency_ms=int((time.time() - t0) * 1000),
+                        sdk_version=self.sdk_version)
+                finally:
+                    if usage_cb is not None and agent is not None:
+                        async def _unregister(
+                            _ag: Any = agent,
+                            _ev: Any = usage_event,
+                            _cb: Any = usage_cb,
+                        ) -> None:
+                            await _ag.agent_callback_manager.unregister(_ev, _cb)
+
+                        try:
+                            self._loop.submit(_unregister(), timeout=5)
+                        except Exception:
+                            pass
+                    if tools:
+                        from openjiuwen.core.runner import Runner
+
+                        for fn in tools.values():
+                            try:
+                                Runner.resource_mgr.remove_tool(fn.card.id)
+                            except Exception:
+                                pass
 
     def status(self, db: Any = None, *, tenant_id: str = "", user_id: str = "") -> dict:
         self.ensure_sdk()

@@ -440,10 +440,19 @@ def test_prepare_scales_short_clip_turn_timeout_and_prompts_sequential_coverage(
     )
     assert not any(prepared.failure)
     assert prepared.budget.timeout_s >= 260.0
-    assert "短视频完整取证说明" in prepared.system_prompt
+    assert "短视频完整覆盖说明" in prepared.system_prompt
     assert "max_frames=12" in prepared.system_prompt
     assert "0–6s" in prepared.system_prompt
-    assert "pair_events" in prepared.system_prompt
+    # 049 FR-012/FR-013: 通用提示词不应被硬塞碰撞专属 pair_events，仅碰撞语境按需加载
+    assert "pair_events" not in prepared.system_prompt
+
+    prepared_collision = rt._prepare(
+        object(), scope.settings, object(),
+        tenant_id="t", user_id="u", profile_id="", lang="zh", text="检查这段视频是否发生车辆碰撞事故",
+        context={"video_id": "v1", "video_ids": ["v1"], "video_duration_s": 30.97},
+        conversation_id="c", timeout_s=None,
+    )
+    assert "pair_events" in prepared_collision.system_prompt
 
     monkeypatch.setattr(
         agent_runtime.repo,

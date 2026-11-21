@@ -26,7 +26,7 @@ from .budget import BudgetLedger
 from .contracts import LocalizedText, QuestionGraph, QuestionNode, Reason, SessionContractModel
 from .state import DeliveryState, HypothesisSet, WorkingSet
 
-SessionStopStatus = Literal["answered", "partial", "unknown", "blocked"]
+SessionStopStatus = Literal["answered", "partial_verified", "partial", "unknown", "blocked"]
 ANSWER_STOP_REASONS = frozenset({"goal_closed_low_gain", "user_requested_stop"})
 _RESOURCE_STOP_REASONS = {
     "budget_exhausted": "budget_limit_reached",
@@ -41,6 +41,20 @@ _KNOWN_NON_ANSWER_REASONS = frozenset({
     "no_progress_stop",
 })
 _TERMINAL_QUESTION_STATES = frozenset({"satisfied", "falsified", "undeterminable"})
+# 051 L3.1: claim-level failure codes. A body-eligible Claim referenced by none of
+# these is a *verified* proposition; the verified subset lets the stop status report
+# ``partial_verified`` (some propositions verified, the rest explicitly rejected/open)
+# instead of a blanket ``partial``. This refines granularity only — it never relaxes a
+# gate: ``answered`` still requires zero findings (Constitution V).
+_FAILURE_CLAIM_CODES = frozenset({
+    "body_claim_policy_failed",
+    "verification_rejected",
+    "verification_not_performed",
+    "verification_undecidable",
+    "content_read_required",
+    "negative_coverage_missing",
+    "negative_coverage_insufficient",
+})
 _OPEN_HYPOTHESIS_STATES = frozenset({"proposed", "active", "undetermined"})
 _DECLARED_OPTIONAL_DELIVERY_STATES = frozenset({
     "delivered", "missing", "failed", "cancelled", "superseded",
@@ -74,6 +88,11 @@ class StopDecision(SessionContractModel):
     continue_investigation: bool = False
     open_question_ids: tuple[str, ...] = ()
     no_progress: NoProgressSignal | None = None
+    #: 051 L3.1: body-eligible Claims that passed every applicable verification gate.
+    #: Mirrors the answer's "verified / [Unverified·Reopened]" split so the status is
+    #: auditable at proposition granularity. Empty for answered/partial/unknown/blocked
+    #: unless a verified subset coexists with explicit failures (partial_verified).
+    verified_claim_ids: tuple[str, ...] = ()
 
     @property
     def answered(self) -> bool:
@@ -148,6 +167,14 @@ _REASON_TEXT: dict[str, tuple[str, str]] = {
     "content_read_required": (
         "内容复核缺少对实际证据或产物的读取，不能仅核对文本和指针。",
         "Content verification lacks an actual evidence/artifact read; text and pointers alone are insufficient.",
+    ),
+    # 051 T019/L4 (A1): the review actually ran and explicitly recorded that the
+    # reviewer is not independent (e.g. single-model deployment).  Body propositions
+    # may still be presented with mandatory disclosure, but the turn is never a
+    # complete ``answered`` success without independent endorsement (Constitution V).
+    "independent_review_unavailable": (
+        "正文命题已通过形式/内容/推理复核，但复核与作答为同一模型或缺少独立复核，不构成独立背书；只能按部分验证交付。",
+        "Body propositions passed formal/content/reasoning review, but the reviewer is the same model as the producer or independent review is missing; no independent endorsement exists, so delivery stays partial.",
     ),
     "negative_coverage_missing": (
         "否定 Claim 缺少对应问题的覆盖评估。",
@@ -653,6 +680,24 @@ class StopPolicy:
                         evidence_ids=(claim.claim_id,),
                         reopen_questions=verification_reopen,
                     )
+                # 051 T019/L4 (A1): a performed independence layer that does not
+                # support independence is an honest, known limitation — not an
+                # unknown balance and not a claim rejection.  It keeps the turn
+                # partial/partial_verified (never ``answered``) without reopening
+                # questions that a re-entry cannot fix (the deployment has no
+                # second model).  ``not_performed`` independence stays untouched:
+                # legacy/no-reviewer records are governed by the existing gates.
+                latest_record = linked_records[-1]
+                independent_layer = _layer(latest_record, ("independent",))
+                if (
+                    independent_layer is not None
+                    and independent_layer.get("execution_status") == "performed"
+                    and independent_layer.get("verdict") != "supported"
+                ):
+                    findings.add(
+                        "independent_review_unavailable",
+                        evidence_ids=(claim.claim_id,),
+                    )
 
             if claim.claim_type == "negative":
                 for question_id in claim.question_ids:
@@ -842,6 +887,20 @@ class StopPolicy:
         if stop_reason not in ANSWER_STOP_REASONS and stop_reason not in _KNOWN_NON_ANSWER_REASONS:
             findings.add("illegal_stop_reason")
 
+        # 051 L3.1: a body-eligible Claim untouched by any claim-level failure code is
+        # a verified proposition. ``partial_verified`` mirrors the answer's
+        # "verified / [Unverified·Reopened]" split: it requires BOTH a verified subset
+        # AND at least one proposition that failed verification (failed_claim_ids).
+        # Delivery/open-question/hypothesis/withdrawal findings alone stay ``partial``;
+        # a single rejected proposition with no verified remainder stays ``partial``.
+        # Granularity only — no gate is relaxed; ``answered`` still needs zero findings.
+        failed_claim_ids: set[str] = set()
+        for code in _FAILURE_CLAIM_CODES:
+            failed_claim_ids.update(findings.evidence_by_code.get(code, ()))
+        verified_claim_ids = tuple(
+            claim.claim_id for claim in body_claims if claim.claim_id not in failed_claim_ids
+        )
+
         if resource_limited:
             status: SessionStopStatus = "partial"
         elif unknown:
@@ -849,7 +908,7 @@ class StopPolicy:
         elif blocked:
             status = "blocked"
         elif findings.evidence_by_code:
-            status = "partial"
+            status = "partial_verified" if (verified_claim_ids and failed_claim_ids) else "partial"
         else:
             status = "answered"
 
@@ -876,6 +935,7 @@ class StopPolicy:
             continue_investigation=can_continue,
             open_question_ids=open_question_ids,
             no_progress=progress,
+            verified_claim_ids=verified_claim_ids if status == "partial_verified" else (),
         )
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
 import re
 from datetime import datetime
@@ -151,6 +152,24 @@ USAGE_DIMENSIONS = (
 _SERVER_OWNED_FIELDS = {"event_id", "seq", "recorded_at"}
 _REQUEST_HASH_EXCLUDED = _SERVER_OWNED_FIELDS | {"request_hash"}
 _MAX_CANONICAL_BYTES = 1024 * 1024
+_LOG = logging.getLogger(__name__)
+# 051 L1.1: typed measurement arrays scale with scene density (a crowded platform
+# window legitimately yields 300-600 detections). The generic 256-item guard killed
+# these legitimate evidence payloads mid-run (unsafe_trace_payload -> vision/detect
+# tools failed -> 47% of a 30-min video left uninspected). Measurement arrays get a
+# higher bounded cap; the 1MiB canonical-bytes ceiling still bounds total payload
+# size, and secrets/sensitive-key/depth checks remain fail-closed. Generic arrays
+# (e.g. "items") keep the 256 guard. Full payloads remain in the evidence store
+# (051 L5.1); a future refinement may project these to summaries + refs in the trace.
+_MEASUREMENT_ARRAY_KEYS = frozenset({
+    "detections", "boxes", "window_boxes", "tracks", "tracklets",
+    "candidate_entities", "candidate_detections", "instances", "measurements",
+    "pair_events", "merge_suggestions",
+    # 051 follow-up: count_instances pre-merge detection fragments (same family
+    # as detections; real subway windows exceeded the generic 256-item cap).
+    "fragments",
+})
+_MEASUREMENT_ARRAY_LIMIT = 4096
 _SENSITIVE_NORMALIZED_KEYS = frozenset({
     "systemprompt", "userprompt", "rawprompt", "rawmodeloutput", "rawtooloutput",
     "modelresponseraw", "tooloutputraw", "rawoutput", "chainofthought", "rawthought",
@@ -282,7 +301,12 @@ def _assert_safe_trace_value(value: Any) -> None:
                 walk(child, depth + 1, key, f"{path}.{key}")
             return
         if isinstance(item, list):
-            limit = 10000 if array_kind == "timestamps" else 256
+            if array_kind == "timestamps":
+                limit = 10000
+            elif array_kind in _MEASUREMENT_ARRAY_KEYS:
+                limit = _MEASUREMENT_ARRAY_LIMIT
+            else:
+                limit = 256
             if len(item) > limit:
                 raise TraceEventError("unsafe_trace_payload", details=[f"array_items:{path}"])
             for index, child in enumerate(item):
@@ -295,9 +319,19 @@ def _assert_safe_trace_value(value: Any) -> None:
         if isinstance(item, float) and not math.isfinite(item):
             raise TraceEventError("unsafe_trace_payload", details=[f"non_finite:{path}"])
 
-    walk(value, 0)
-    if len(canonical_bytes(value)) > _MAX_CANONICAL_BYTES:
-        raise TraceEventError("unsafe_trace_payload", details=["canonical_bytes"])
+    try:
+        walk(value, 0)
+        if len(canonical_bytes(value)) > _MAX_CANONICAL_BYTES:
+            raise TraceEventError("unsafe_trace_payload", details=["canonical_bytes"])
+    except TraceEventError as exc:
+        # 051 L1.1: rejections must be auditable (the morning-run failures left no
+        # log trace). Log the machine-readable code + triggering path/limit only;
+        # never echo payload values (Constitution VIII).
+        _LOG.warning(
+            "trace payload rejected: code=%s details=%s",
+            exc.code, ",".join(exc.details) or "-",
+        )
+        raise
 
 
 def _instant(value: str) -> datetime:

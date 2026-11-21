@@ -109,6 +109,20 @@ def _reason(code: str, zh: str, en: str) -> dict[str, Any]:
     return {"code": code, "text": {"zh": zh, "en": en}, "evidence_refs": []}
 
 
+def _effective_reentry_wall_s(explicit: float | None, contract_wall_s: float | None) -> float:
+    """052 T027：复核重入墙钟预算随合同墙钟缩放。
+
+    - 显式传参（含单测注入小超时）严格优先；
+    - 未指定时取 ``max(370.0, contract_wall_s × 0.85)``——050 预算翻倍后
+      high/medium(960s)→816s、max/long(3000s)→2550s，重入不再被固定 370s
+      拦死（交通 544s 触发复核重入即被旧值锁死的实测）。
+    """
+    if explicit is not None:
+        return max(0.0, float(explicit))
+    wall = float(contract_wall_s or 0.0)
+    return max(370.0, wall * 0.85)
+
+
 class SourceRef(SessionContractModel):
     """The schema-level source identity; duplicate hashes are not independent."""
 
@@ -322,7 +336,7 @@ class InvestigationSession:
         config_hash: str = "investigation-session@1",
         clock: Callable[[], str] | None = None,
         max_reentries: int = 1,
-        reentry_wall_budget_s: float = 185.0,
+        reentry_wall_budget_s: float | None = None,
         cancellation_provider: Callable[[str], bool] | None = None,
     ) -> None:
         if isinstance(db, InvestigationSessionStore):
@@ -348,7 +362,13 @@ class InvestigationSession:
         if isinstance(max_reentries, bool) or not isinstance(max_reentries, int) or max_reentries < 0:
             raise ValueError("max_reentries must be a non-negative integer")
         self.max_reentries = max_reentries
-        self.reentry_wall_budget_s = max(0.0, float(reentry_wall_budget_s))
+        # 052 T027：显式传参（含单测注入小超时）严格优先；None = 未指定，由 _drive
+        # 按合同墙钟动态缩放（见 _effective_reentry_wall_s）。
+        self._explicit_reentry_wall_s = (
+            None if reentry_wall_budget_s is None
+            else max(0.0, float(reentry_wall_budget_s))
+        )
+        self.reentry_wall_budget_s = self._explicit_reentry_wall_s
         self._cancellation_provider = cancellation_provider
         self._active: dict[str, _ActiveTurn] = {}
 
@@ -1529,7 +1549,11 @@ class InvestigationSession:
             ]
             reopened.extend(new_reopened)
             must_reopen = reopened_graph.revision != current.question_graph.revision
-            reentry_budget_ok = (time.monotonic() - drive_started_mono) < self.reentry_wall_budget_s
+            contract_wall_s = float(
+                getattr(getattr(contract, "budget_limits", None), "wall_s", 0.0) or 0.0)
+            reentry_budget_ok = (
+                time.monotonic() - drive_started_mono
+            ) < _effective_reentry_wall_s(self._explicit_reentry_wall_s, contract_wall_s)
             if decision.continue_investigation and reentry < self.max_reentries and reentry_budget_ok:
                 pending_reopen_feedback = self._collect_reopen_feedback(decision, evidence_graph)
                 prior_evidence_graph = evidence_graph
@@ -1697,12 +1721,14 @@ class InvestigationSession:
             return self._superseded_result(investigation_id, trace_id)
         session_status = {
             "answered": "answered",
+            "partial_verified": "partial",
             "partial": "partial",
             "unknown": "partial",
             "blocked": "failed",
         }[decision.status]
         trace_status = {
             "answered": "succeeded",
+            "partial_verified": "partial",
             "partial": "partial",
             "unknown": "partial",
             "blocked": "failed",

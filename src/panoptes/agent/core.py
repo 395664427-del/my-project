@@ -16,6 +16,7 @@ import base64
 import copy
 import hashlib
 import json
+import logging
 import re
 import time
 from typing import Any, Callable, Iterable
@@ -1497,6 +1498,172 @@ def _session_scope(videos: list[dict]):
     )
 
 
+def _persist_reviewed_evidence_graph(
+    db: Database, *, tenant_id: str, user_id: str,
+    investigation_id: str, captured: dict,
+) -> None:
+    """051 L5.1: persist the turn's reviewed evidence graph (Constitution XII).
+
+    The session path previously held the graph only in memory (graph_loader read the
+    captured turn result), leaving investigation_evidence_edges / investigation_findings
+    empty and the verification records behind degradation codes unrecoverable after
+    exit. Best-effort: a persistence failure is logged honestly and never blocks answer
+    delivery; the in-memory graph still serves this turn. Full observation content lives
+    here, which also lets a future L1.1 summarize oversized measurement arrays in the
+    trace without losing the full payload. Kept out of handle_turn so its dispatch
+    branch count stays frozen (Constitution X).
+    """
+    graph = getattr(captured.get("raw"), "evidence_graph", None)
+    if graph is None:
+        return
+    try:
+        evidence_store.EvidenceGraphStore(
+            db, tenant_id=tenant_id, user_id=user_id,
+        ).save_graph(graph)
+    except Exception as exc:  # noqa: BLE001 - 落库失败留痕，不阻断答案交付
+        logging.getLogger(__name__).warning(
+            "051 L5.1 evidence graph persistence failed for %s: %s: %s",
+            investigation_id, type(exc).__name__, exc,
+        )
+
+
+def _annotate_answer_stop_status(answer: dict, *, stop_status: str, session_result) -> None:
+    """051 L3.1 + 053 FR-006/007: surface epistemic status and calibrate coverage sufficiency.
+
+    Distinguishes single-model self-review (``independent_review_unavailable`` only,
+    no operational/content failure) from true execution degradation so UI cards and
+    chat status reflect honest provenance without falsely labelling completed video
+    answers as "Degraded" or "Insufficient evidence". Conditionals live here rather
+    than in handle_turn so dispatch branch count stays frozen (Constitution X).
+    """
+    answer["stop_status"] = stop_status
+    decision = getattr(session_result, "stop_decision", None)
+    reason_codes: tuple[str, ...] = ()
+    if decision is not None:
+        answer["verified_claim_ids"] = list(getattr(decision, "verified_claim_ids", ()) or ())
+        reason_codes = tuple(
+            str(getattr(r, "code", "") or "")
+            for r in (getattr(decision, "reasons", ()) or ())
+            if getattr(r, "code", None)
+        ) or tuple(str(c) for c in (getattr(decision, "reason_codes", ()) or ()) if c)
+
+    cov = answer.get("evidence_coverage")
+    cov_map = cov.get("coverage_map") if isinstance(cov, Mapping) else None
+    unseen_rows = list(cov.get("unseen") or ()) if isinstance(cov, Mapping) else []
+    failed_rows = [g for g in unseen_rows if isinstance(g, Mapping) and str(g.get("kind") or "") == "failed"]
+    unknown_rows = [g for g in unseen_rows if isinstance(g, Mapping) and str(g.get("kind") or "") == "unknown"]
+    unknown_s = sum(
+        max(0.0, float(g.get("t_end") or 0.0) - float(g.get("t_start") or 0.0))
+        for g in unknown_rows
+    )
+    has_failed_cov = bool(failed_rows) or bool(isinstance(cov_map, Mapping) and cov_map.get("failed"))
+    unverified = answer.get("unverified_claims") or ()
+    degrad_list = answer.get("degradations") or ()
+    substantive_unverified = answer.get("substantive_rejected_claim_ids")
+    effective_unverified = (
+        substantive_unverified
+        if isinstance(substantive_unverified, (list, tuple))
+        else unverified
+    )
+
+    self_reviewed_only = bool(
+        stop_status in {"partial", "partial_verified"}
+        and reason_codes
+        and set(reason_codes) <= {"independent_review_unavailable"}
+        and not has_failed_cov
+        and not effective_unverified
+        and not degrad_list
+    )
+    execution_degraded = (
+        False
+        if (stop_status == "answered" or self_reviewed_only)
+        else bool(
+            stop_status in {"partial", "partial_verified", "blocked", "unknown"}
+            or has_failed_cov
+            or effective_unverified
+            or degrad_list
+        )
+    )
+    answer["self_reviewed_only"] = self_reviewed_only
+    answer["execution_degraded"] = execution_degraded
+
+    if isinstance(cov, dict):
+        duration_s = float(cov_map.get("duration_s") or 0.0) if isinstance(cov_map, Mapping) else 0.0
+        visual_s = (
+            sum(
+                max(0.0, float(item.get("t_end") or 0.0) - float(item.get("t_start") or 0.0))
+                for lane in ("inspected", "measured", "sampled")
+                for item in (cov_map.get(lane) or ())
+                if isinstance(item, Mapping)
+            )
+            if isinstance(cov_map, Mapping)
+            else 0.0
+        )
+        has_visual = bool(cov.get("watched_frames") or cov.get("observed_windows") or visual_s > 0)
+        timeline_covered = (duration_s <= 0.0) or (visual_s >= max(0.0, duration_s * 0.9 - 2.0))
+        operational_failure_codes = {
+            "budget_limit_reached",
+            "time_limit_reached",
+            "iteration_limit_reached",
+            "timeout",
+            "blocked",
+            "no_frames_decoded",
+            "model_error",
+            "tool_error",
+        }
+        resource_truncated = bool(set(reason_codes) & operational_failure_codes) or bool(degrad_list)
+        visual_coverage_clean = bool(
+            not has_failed_cov
+            and unknown_s <= 2.0
+            and has_visual
+            and timeline_covered
+            and not resource_truncated
+        )
+        if (not execution_degraded or stop_status == "partial_verified") and visual_coverage_clean:
+            cov["sufficient"] = True
+            answer["evidence_status"] = "sufficient"
+        elif execution_degraded or has_failed_cov or unknown_s > 2.0:
+            answer.setdefault("evidence_status", "sufficient" if cov.get("sufficient") is True else "insufficient")
+        elif cov.get("sufficient") is True:
+            answer["evidence_status"] = "sufficient"
+
+
+#: 051 L2.1/T016（P3 保守解析）：具名表格（Table 1 / Table 2 / 表 1 / 表格2…）。
+_NAMED_TABLE_RE = re.compile(r"(?:table|表格|表)\s*([0-9]+)", re.IGNORECASE)
+#: 显式清单交付措辞；裸"列表"/"逐条"是弱匹配（可 incidental 命中），不再单独造
+#: required 义务——解析不出具体表格交付时退回 answer-only（不造不可履行义务）。
+_EXPLICIT_TABLE_TERMS = ("表格", "清单", "明细", "table", "itemized", "list them")
+
+
+def _named_table_requirements(text: str) -> list:
+    """把提示词中的具名表格解析为**具体** list 交付项（051 L2.1，Table 1/2）。
+
+    每个不同编号一项；履行器按标题（Table N / 表 N）在答案中匹配对应良构表格，
+    匹配不到就诚实 missing，不拿别的表冒充。
+    """
+    from .session.contracts import DeliveryRequirement, LocalizedText as SessionText
+
+    seen: dict[str, object] = {}
+    for match in _NAMED_TABLE_RE.finditer(str(text or "")):
+        number = str(int(match.group(1)))
+        if number in seen:
+            continue
+        token = hashlib.sha256(f"table:{number}".encode("utf-8")).hexdigest()[:12]
+        seen[number] = DeliveryRequirement(
+            delivery_id=f"del_{token}",
+            kind="list",
+            requirement="required",
+            title=SessionText(zh=f"表 {number}", en=f"Table {number}"),
+            validation_policy_ref="delivery/list@1",
+        )
+    return list(seen.values())
+
+
+def _explicit_table_request(text: str) -> bool:
+    low = str(text or "").lower()
+    return any(term in low for term in _EXPLICIT_TABLE_TERMS)
+
+
 def _delivery_requirements(text: str):
     from .session.contracts import DeliveryRequirement, LocalizedText as SessionText
 
@@ -1510,9 +1677,18 @@ def _delivery_requirements(text: str):
         "ar_hud": ("annotation", "AR HUD 标注", "AR HUD annotation"),
     }
     requirements = []
+    #: 051 L2.1/T016：具名表格优先解析为具体交付项；通用 "List" 占位仅在显式
+    #: 清单措辞时保留（且 turn 末由履行器真实校验/诚实 missing，不再永远 pending）。
+    named = _named_table_requirements(text)
+    requirements.extend(named)
     for output in deliverables_mod.requested(text):
         if output == "answer":
             continue
+        if output == "table":
+            if named:
+                continue
+            if not _explicit_table_request(text):
+                continue
         kind, zh, en = aliases[output]
         token = hashlib.sha256(output.encode("utf-8")).hexdigest()[:12]
         requirements.append(DeliveryRequirement(
@@ -1535,6 +1711,15 @@ def _infer_session_claim_types(
         return ("cross_source_association",)
     raw = str(text or "")
     low = raw.lower()
+    # 052 D6：计数判定改在"指令区"上做——先剥离输出模板区（Output: 说明段与
+    # 表格管道行），否则模板表头 `Table 2 | Incident Type | Count` 里的孤立 "count"
+    # 会把整轮命题全部误判为 unique_entity_count（连"按视频起点 0s 计："这类叙述
+    # 句都被送去计数复核）。真实计数问法都在指令区，不受剥离影响。
+    instruction = low
+    if "output:" in instruction:
+        instruction = instruction.split("output:", 1)[0]
+    instruction = "\n".join(
+        line for line in instruction.splitlines() if "|" not in line)
     matched: list[str] = []
     if any(tok in low for tok in ("compare camera", "multi-camera", "cross-camera", "不同视频", "跨摄像头", "跨视频")):
         matched.append("cross_source_association")
@@ -1542,9 +1727,9 @@ def _infer_session_claim_types(
         matched.append("holding_handover")
     if any(tok in low for tok in ("how many times", "who took", "who did", "次数", "几次", "几回", "做了几次", "谁拿走", "谁做", "谁偷", "谁碰")):
         matched.append("action_count_attribution")
-    elif any(tok in low for tok in ("how many", "count", "几个", "几名", "几辆", "多少人", "多少个", "有多少", "人数", "数量", "总数")):
+    elif any(tok in instruction for tok in ("how many", "count", "几个", "几名", "几辆", "多少人", "多少个", "有多少", "人数", "数量", "总数")):
         matched.append("unique_entity_count")
-    if any(tok in low for tok in ("when did", "when does", "what time", "timestamp", "which second", "什么时候", "何时", "第几秒", "几分几秒", "时间点", "哪个时刻", "进门", "出现时间")):
+    if any(tok in low for tok in ("when did", "when does", "when it happen", "when this happen", "when does it", "what happens", "what happened", "what time", "timestamp", "which second", "什么时候", "何时", "第几秒", "几分几秒", "时间点", "哪个时刻", "进门", "出现时间", "发生什么", "什么时候发生")):
         matched.append("temporal_localization")
     if any(tok in low for tok in ("is there any", "are there any", "whether", "did anyone", "有没有", "是否发生", "是否存在", "有没有出现", "是不是没有", "未发现")):
         matched.append("negative")
@@ -1553,6 +1738,32 @@ def _infer_session_claim_types(
     if not matched:
         return ("scene_attribute",)
     return tuple(dict.fromkeys(matched))[:3]
+
+
+# 051 T019/L4 (A1): in a single-model deployment independent review is physically
+# unavailable (fast == strong, no second reviewer profile).  Descriptive/observational
+# claim types may then enter the answer body after formal/content/reasoning review,
+# while the independence layer stays unsupported, the answer carries a mandatory
+# bilingual non-endorsement disclosure, and StopPolicy keeps the turn partial via
+# ``independent_review_unavailable`` (Constitution V: never claim independent
+# endorsement, never write failure as success).  Stronger epistemic commitments
+# (absence claims, causal mechanisms, high-risk events) keep requiring independence.
+_SINGLE_MODEL_INDEPENDENCE_EXEMPT_CLAIM_TYPES = frozenset({
+    "scene_attribute",
+    "temporal_localization",
+    "unique_entity_count",
+    "action_count_attribution",
+    "holding_handover",
+    "cross_source_association",
+    "other",
+})
+
+
+def _independent_review_available(resolved: Any) -> bool:
+    """True only when a reviewer model distinct from the answering model exists."""
+    fast = str(getattr(resolved, "fast_model", "") or "")
+    strong = str(getattr(resolved, "strong_model", "") or "")
+    return bool(fast and strong and fast != strong)
 
 
 def _session_contract(
@@ -1566,6 +1777,7 @@ def _session_contract(
     context: dict,
     videos: list[dict],
     current=None,
+    independent_review_available: bool = True,
 ):
     from ..evidence.policies import policy_for
     from .session.contracts import (
@@ -1594,8 +1806,16 @@ def _session_contract(
         scope = _session_scope(videos).model_dump(mode="python")
     source_count = max(1, len(videos) or len(scope.get("source_ids") or ()))
     claim_types = _infer_session_claim_types(text, video_count=source_count)
+    effective_policy_types: list[str] = list(claim_types)
+    # 053 follow-up: both ``negative`` refinement and ``mechanism`` -> ``scene_attribute``
+    # fallback in build_turn_evidence_graph produce descriptive sub-claims; include those
+    # fallback policies in single-model contracts while preserving exact claim_types elsewhere.
+    if any(ctype in effective_policy_types for ctype in ("negative", "mechanism")):
+        for fallback_type in ("temporal_localization", "scene_attribute"):
+            if fallback_type not in effective_policy_types:
+                effective_policy_types.append(fallback_type)
     policies: list[ClaimPolicy] = []
-    for ctype in claim_types:
+    for ctype in effective_policy_types:
         canon = policy_for(ctype)  # type: ignore[arg-type]
         meas_req = canon.measurement_requirement
         reason = None
@@ -1624,7 +1844,16 @@ def _session_contract(
             measurement_requirement=meas_req,
             measurement_not_applicable_reason=reason,
             content_verification_required=True,
-            independent_verification_required=True,
+            # 051 T019/L4 (A1): single-model deployments cannot produce independent
+            # review; descriptive claim types record that fact in the contract instead
+            # of silently demanding the impossible.  The independence layer itself is
+            # never relaxed — disclosure + stop finding carry the honesty (V).
+            independent_verification_required=(
+                False
+                if not independent_review_available
+                and ctype in _SINGLE_MODEL_INDEPENDENCE_EXEMPT_CLAIM_TYPES
+                else True
+            ),
         ))
     evidence_policy = EvidencePolicy(
         policy_id="043.claim-policy@1",
@@ -1640,14 +1869,21 @@ def _session_contract(
         for win in scope.get("windows") or ():
             if isinstance(win, Mapping):
                 total_duration = max(total_duration, float(win.get("t_end") or 0.0))
+    from .effort import project_effort_profile, resolve_effort
+
     tier = loop_runtime.tier_for_context(context)
     loop_budget = loop_runtime.for_video(total_duration, tier=tier)
-    turn_model_calls = max(float(budget["max_calls"]), float(loop_budget.calls)) + (
-        10.0 if total_duration > 0.0 else 6.0
-    )
-    turn_wall_s = max(
-        float(budget["wall_s"]),
-        min(600.0, (120.0 + 3.0 * total_duration) if total_duration > 0.0 else 60.0),
+    effort_level, effort_src = resolve_effort(context=context)
+    effort_prof = project_effort_profile(effort_level, total_duration, source=effort_src)
+    turn_model_calls = max(
+        float(effort_prof.max_model_calls),
+        float(budget["max_calls"]),
+        float(loop_budget.calls) + (10.0 if total_duration > 0.0 else 6.0),
+    ) if effort_level != "medium" else float(effort_prof.max_model_calls)
+    turn_wall_s = (
+        max(float(effort_prof.max_wall_s), float(budget["wall_s"]))
+        if effort_level != "medium"
+        else float(effort_prof.max_wall_s)
     )
     prior_calls = 0.0
     prior_wall_s = 0.0
@@ -2750,6 +2986,105 @@ def _format_blocked_items(
     return "\n".join(dict.fromkeys(lines))
 
 
+def _latest_verification_record(
+    claim: Any, ver_by_id: Mapping[str, Mapping[str, Any]],
+) -> Mapping[str, Any] | None:
+    ver_ids = tuple(getattr(claim, "verification_ids", ()) or ())
+    matching = [ver_by_id[vid] for vid in ver_ids if vid in ver_by_id]
+    return matching[-1] if matching else None
+
+
+def _claim_lacks_independent_endorsement(
+    claim: Any, ver_by_id: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """051 T019/L4 (A1): True unless the latest review explicitly records independence.
+
+    Reads both verification shapes (top-level layers and ``layers`` wrapper).  The
+    independent layer verdict is the authoritative fact (the review pipeline only
+    marks it supported when independence was established); missing/not-performed/
+    unsupported verdicts never count as endorsement, and an explicit non-independent
+    provenance assessment overrides a supported verdict (fail-closed).  This helper
+    only reports the fact — it never promotes a Claim.
+    """
+    rec = _latest_verification_record(claim, ver_by_id)
+    if rec is None:
+        return True
+    layers = rec.get("layers") if isinstance(rec.get("layers"), Mapping) else rec
+    layer = layers.get("independent") if isinstance(layers, Mapping) else None
+    if not isinstance(layer, Mapping):
+        return True
+    if str(layer.get("execution_status") or "") != "performed":
+        return True
+    if str(layer.get("verdict") or "") != "supported":
+        return True
+    independence = layer.get("independence")
+    if independence is None:
+        return False
+    status = (
+        independence.get("status")
+        if isinstance(independence, Mapping)
+        else getattr(independence, "status", None)
+    )
+    return str(status or "") != "independent"
+
+
+# 051 T019/L4 (A1): prominent bilingual disclosure that body conclusions passed
+# content review WITHOUT independent model endorsement (single-model deployment).
+_INDEPENDENCE_DISCLOSURE_ZH = (
+    "【复核口径】以上结论已通过形式、内容与推理复核，但本部署中复核与作答为同一模型，"
+    "未获得独立模型背书（独立复核层记录为不支持独立），请按需人工复核。"
+)
+_INDEPENDENCE_DISCLOSURE_EN = (
+    "[Review provenance] The conclusions above passed formal, content and reasoning review, "
+    "but in this deployment the reviewer model is the same as the answering model: no independent "
+    "model endorsement was obtained (the independence layer records non-independence); seek human review where needed."
+)
+_INDEPENDENCE_DISCLOSURE_LIMIT_ZH = (
+    "结论已通过内容复核，但复核与作答为同一模型，不构成独立背书。"
+)
+_INDEPENDENCE_DISCLOSURE_LIMIT_EN = (
+    "Conclusions passed content review, but the reviewer and answering models are the same; "
+    "this is not an independent endorsement."
+)
+
+
+def _apply_independence_disclosure(
+    answer: dict[str, Any],
+    verified_without_endorsement: list[str],
+) -> None:
+    """Append the non-endorsement disclosure after the business body and record provenance.
+
+    Conditions live here so callers stay unconditional (053 FR-005 / Constitution X).
+    The business answer always comes first; structured ``review_provenance``, bilingual
+    ``limitations``, and a concise footer note preserve epistemic honesty without
+    burying the business conclusion under review boilerplate.
+    """
+    if not verified_without_endorsement:
+        return
+    text_map = answer.get("text") if isinstance(answer.get("text"), Mapping) else {}
+    zh = str(text_map.get("zh") or "").strip()
+    en = str(text_map.get("en") or zh).strip()
+    if "【复核口径" not in zh:
+        zh = f"{zh}\n\n---\n\n{_INDEPENDENCE_DISCLOSURE_ZH}".strip() if zh else _INDEPENDENCE_DISCLOSURE_ZH
+    if "[Review provenance]" not in en:
+        en = f"{en}\n\n---\n\n{_INDEPENDENCE_DISCLOSURE_EN}".strip() if en else _INDEPENDENCE_DISCLOSURE_EN
+    answer["text"] = {"zh": zh, "en": en}
+    lims = list(answer.get("limitations") or [])
+    if _INDEPENDENCE_DISCLOSURE_LIMIT_ZH not in lims:
+        lims.append(_INDEPENDENCE_DISCLOSURE_LIMIT_ZH)
+    if _INDEPENDENCE_DISCLOSURE_LIMIT_EN not in lims:
+        lims.append(_INDEPENDENCE_DISCLOSURE_LIMIT_EN)
+    answer["limitations"] = lims
+    answer["independent_endorsement"] = False
+    answer["review_provenance"] = {
+        "independent_endorsement": False,
+        "mode": "self_reviewed_same_model",
+        "layers_passed": ["formal", "content", "reasoning"],
+        "unendorsed_claim_ids": list(verified_without_endorsement),
+        "note": {"zh": _INDEPENDENCE_DISCLOSURE_ZH, "en": _INDEPENDENCE_DISCLOSURE_EN},
+    }
+
+
 def reconcile_verified_answer_body(
     answer: dict[str, Any],
     evidence_graph: Any,
@@ -2772,6 +3107,7 @@ def reconcile_verified_answer_body(
 
     verified_claims: list[dict[str, Any]] = []
     unverified_claims: list[dict[str, Any]] = []
+    verified_without_endorsement: list[str] = []
     substantive_rejected_ids: set[str] = set()
     has_performed_rejection = False
     for claim in heads:
@@ -2789,6 +3125,8 @@ def reconcile_verified_answer_body(
         }
         if _claim_is_verified(claim, ver_by_id):
             verified_claims.append(entry)
+            if _claim_lacks_independent_endorsement(claim, ver_by_id):
+                verified_without_endorsement.append(entry["claim_id"])
         else:
             if _claim_has_performed_rejection(claim, ver_by_id):
                 has_performed_rejection = True
@@ -2819,70 +3157,70 @@ def reconcile_verified_answer_body(
 
     answer["verified_claims"] = verified_claims
     answer["unverified_claims"] = unverified_claims
+    answer["substantive_rejected_claim_ids"] = sorted(substantive_rejected_ids)
     answer["body_reconciled"] = True
-    if not unverified_claims or not has_performed_rejection:
-        return answer
-
-    orig_text_map = answer.get("text") if isinstance(answer.get("text"), Mapping) else {}
-    orig_zh = str(orig_text_map.get("zh") or "").strip()
-    orig_en = str(orig_text_map.get("en") or orig_zh).strip()
-    is_rich_md = ("\n|" in orig_zh) or ("##" in orig_zh)
-    if is_rich_md and not verified_claims and not substantive_rejected_ids:
-        lims = list(answer.get("limitations") or [])
-        note = "当前未启用独立双模型交叉复核，结论尚无独立模型背书。"
-        if note not in lims:
-            lims.append(note)
-        answer["limitations"] = lims
-        return answer
-    if verified_claims:
-        if is_rich_md:
-            filtered_zh = orig_zh
-            filtered_en = orig_en
-            for item in unverified_claims:
-                s_zh = str(item["statement"]["zh"] or "").strip()
-                s_en = str(item["statement"]["en"] or "").strip()
-                if s_zh and len(s_zh) >= 4:
-                    filtered_zh = "\n".join(ln for ln in filtered_zh.splitlines() if s_zh not in ln)
-                if s_en and len(s_en) >= 4:
-                    filtered_en = "\n".join(ln for ln in filtered_en.splitlines() if s_en not in ln)
-            zh_verified = filtered_zh.strip() or "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
-            en_verified = filtered_en.strip() or "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+    if unverified_claims and has_performed_rejection:
+        orig_text_map = answer.get("text") if isinstance(answer.get("text"), Mapping) else {}
+        orig_zh = str(orig_text_map.get("zh") or "").strip()
+        orig_en = str(orig_text_map.get("en") or orig_zh).strip()
+        is_rich_md = ("\n|" in orig_zh) or ("##" in orig_zh)
+        if not substantive_rejected_ids:
+            lims = list(answer.get("limitations") or [])
+            note = "当前未启用独立双模型交叉复核，结论尚无独立模型背书。"
+            if note not in lims:
+                lims.append(note)
+            answer["limitations"] = lims
         else:
-            zh_verified = "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
-            en_verified = "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
-        blocked_items = unverified_claims
-        reason_ids: set[str] = set()
-    else:
-        zh_verified = (
-            orig_zh
-            if is_rich_md
-            else "本轮尚未形成通过独立复核的已验证结论；以下待核查项已从已验证正文结论中排除。"
-        )
-        en_verified = (
-            orig_en
-            if is_rich_md
-            else "No proposition passed independent verification in this turn; items below are excluded from verified conclusions."
-        )
-        # When keeping the full rich markdown body verbatim (e.g. single-model unreviewed peers),
-        # list only claims rejected by formal/content/reasoning review instead of duplicating
-        # every unreviewed sentence and flattened tail block right below the body.
-        blocked_items = (
-            [item for item in unverified_claims if item["claim_id"] in substantive_rejected_ids]
-            if is_rich_md and substantive_rejected_ids
-            else unverified_claims
-        )
-        reason_ids = substantive_rejected_ids if is_rich_md else set()
+            if verified_claims:
+                if is_rich_md:
+                    filtered_zh = orig_zh
+                    filtered_en = orig_en
+                    for item in unverified_claims:
+                        s_zh = str(item["statement"]["zh"] or "").strip()
+                        s_en = str(item["statement"]["en"] or "").strip()
+                        if s_zh and len(s_zh) >= 4:
+                            filtered_zh = "\n".join(ln for ln in filtered_zh.splitlines() if s_zh not in ln)
+                        if s_en and len(s_en) >= 4:
+                            filtered_en = "\n".join(ln for ln in filtered_en.splitlines() if s_en not in ln)
+                    zh_verified = filtered_zh.strip() or "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
+                    en_verified = filtered_en.strip() or "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+                else:
+                    zh_verified = "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
+                    en_verified = "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
+                blocked_items = unverified_claims
+                reason_ids: set[str] = set()
+            else:
+                zh_verified = (
+                    orig_zh
+                    if is_rich_md
+                    else "本轮尚未形成通过复核的已验证结论；以下待核查项已从已验证正文结论中排除。"
+                )
+                en_verified = (
+                    orig_en
+                    if is_rich_md
+                    else "No proposition passed review in this turn; items below are excluded from verified conclusions."
+                )
+                blocked_items = (
+                    [item for item in unverified_claims if item["claim_id"] in substantive_rejected_ids]
+                    if is_rich_md and substantive_rejected_ids
+                    else unverified_claims
+                )
+                reason_ids = substantive_rejected_ids if is_rich_md else set()
 
-    zh_blocked = _format_blocked_items(blocked_items, lang="zh", include_reason_for=reason_ids)
-    en_blocked = _format_blocked_items(blocked_items, lang="en", include_reason_for=reason_ids)
-    zh_text = f"{zh_verified}\n\n【未通过独立复核／待补证项（不作已验证结论）】\n{zh_blocked}".strip()
-    en_text = f"{en_verified}\n\n[Unverified / Reopened Items — excluded from verified conclusions]\n{en_blocked}".strip()
-    answer["text"] = {"zh": zh_text, "en": en_text}
-    lims = list(answer.get("limitations") or [])
-    note = "部分待核查结论尚未完成独立复核，已在下方单独列出。"
-    if note not in lims:
-        lims.append(note)
-    answer["limitations"] = lims
+            zh_blocked = _format_blocked_items(blocked_items, lang="zh", include_reason_for=reason_ids)
+            en_blocked = _format_blocked_items(blocked_items, lang="en", include_reason_for=reason_ids)
+            zh_text = f"{zh_verified}\n\n【未通过独立复核／待补证项（不作已验证结论）】\n{zh_blocked}".strip()
+            en_text = f"{en_verified}\n\n[Unverified / Reopened Items — excluded from verified conclusions]\n{en_blocked}".strip()
+            answer["text"] = {"zh": zh_text, "en": en_text}
+            lims = list(answer.get("limitations") or [])
+            note = "部分待核查结论尚未完成独立复核，已在下方单独列出。"
+            if note not in lims:
+                lims.append(note)
+            answer["limitations"] = lims
+
+    # 051 T019 / 053 FR-005: append non-endorsement footer & provenance metadata cleanly
+    # at the single exit point so business conclusions lead every verified response.
+    _apply_independence_disclosure(answer, verified_without_endorsement)
     return answer
 
 
@@ -2935,15 +3273,52 @@ def _default_runner_unavailable_reply(context: Mapping[str, Any] | None, *, lang
 
 
 def _merge_captured_turn_reply(prev_reply: Any, prev_raw: Any, new_reply: Any, raw: Any) -> tuple[Any, Any]:
-    """Preserve prior non-empty reply when a reentry pass returns empty text."""
-    if (
-        new_reply is not None
-        and not str(getattr(new_reply, "text", "") or "").strip()
-        and prev_reply is not None
-        and str(getattr(prev_reply, "text", "") or "").strip()
-    ):
+    """Accumulate tool traces, wall latency & token usage across session reentries (053).
+
+    Preserves the richer non-empty prose while ensuring reentry never overwrites or
+    drops Entry-0 tool invocations, elapsed milliseconds, or token accounting.
+    """
+    from dataclasses import is_dataclass, replace
+
+    if prev_reply is None:
+        return new_reply, raw
+    if new_reply is None:
         return prev_reply, (prev_raw or raw)
-    return (new_reply or prev_reply), raw
+
+    new_text = str(getattr(new_reply, "text", "") or "").strip()
+    prev_text = str(getattr(prev_reply, "text", "") or "").strip()
+    keep_prev = (not new_text) and bool(prev_text)
+    winner = prev_reply if keep_prev else new_reply
+    winner_raw = (prev_raw or raw) if keep_prev else raw
+
+    combined_trace = [
+        *list(getattr(prev_reply, "tool_trace", ()) or ()),
+        *list(getattr(new_reply, "tool_trace", ()) or ()),
+    ]
+    combined_latency = max(0, int(getattr(prev_reply, "latency_ms", 0) or 0)) + max(
+        0, int(getattr(new_reply, "latency_ms", 0) or 0)
+    )
+    combined_in = max(0, int(getattr(prev_reply, "input_tokens", 0) or 0)) + max(
+        0, int(getattr(new_reply, "input_tokens", 0) or 0)
+    )
+    combined_out = max(0, int(getattr(prev_reply, "output_tokens", 0) or 0)) + max(
+        0, int(getattr(new_reply, "output_tokens", 0) or 0)
+    )
+    if is_dataclass(winner):
+        merged = replace(
+            winner,
+            tool_trace=combined_trace,
+            latency_ms=combined_latency,
+            input_tokens=combined_in,
+            output_tokens=combined_out,
+        )
+    else:
+        merged = copy.copy(winner)
+        merged.tool_trace = combined_trace
+        merged.latency_ms = combined_latency
+        merged.input_tokens = combined_in
+        merged.output_tokens = combined_out
+    return merged, winner_raw
 
 
 def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
@@ -3101,6 +3476,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         contract = _session_contract(
             investigation_id=investigation_id, tenant_id=tenant_id, user_id=user_id,
             text=text, lang=lang, profile_id=profile_id, context=context, videos=videos,
+            independent_review_available=_independent_review_available(resolved),
         )
         current = service.create(
             investigation_id=investigation_id, conversation_id=conversation_id,
@@ -3112,6 +3488,7 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         investigation_id=investigation_id, tenant_id=tenant_id, user_id=user_id,
         text=text, lang=lang, profile_id=profile_id, context=context, videos=videos,
         current=current,
+        independent_review_available=_independent_review_available(resolved),
     )
     if len(videos) == 1:
         reuse_window = _evidence_request_window(videos[0], intent)
@@ -3147,6 +3524,13 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         expected_working_set_revision=current.working_set_revision,
         idempotency_key=f"core.turn.{run_id}",
         budget_expansion_approval=turn_budget_approval,
+    )
+    # 051 L5.1: persist the reviewed evidence graph so degradation codes are
+    # auditable after exit (Constitution XII). The helper holds the conditional so
+    # handle_turn's dispatch branch count stays frozen (Constitution X).
+    _persist_reviewed_evidence_graph(
+        db, tenant_id=tenant_id, user_id=user_id,
+        investigation_id=investigation_id, captured=captured,
     )
     projection = _session_trace(db, tenant_id, user_id, session_result.trace_ref["trace_id"])
     executed = _executed_views(projection, session_result.run_id)
@@ -3297,6 +3681,10 @@ def handle_turn(db: Database, settings: PlatformSettings, box: SecretBox, *,
         "answered" if stop_status == "answered" and not failed_reply else
         "degraded"
     )
+    # 051 L3.1: expose the proposition-granularity stop status so the answer card can
+    # label partial_verified distinctly (still degraded, never "answered"). The helper
+    # holds the conditional so handle_turn's dispatch branch count stays frozen (X).
+    _annotate_answer_stop_status(answer, stop_status=stop_status, session_result=session_result)
     degradations: list[dict] = []
     if failed_reply:
         degradations.append(degradation(

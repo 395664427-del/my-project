@@ -161,8 +161,12 @@ def segment_mask(
                 resolved_backend = str(entry.get("backend") or "bbox_proxy.v1")
             if isinstance(entry.get("frame_wh"), list) and len(entry["frame_wh"]) >= 2:
                 frame_wh = (float(entry["frame_wh"][0]), float(entry["frame_wh"][1]))
-            all_frames.append(entry)
-            if entry.get("degenerate"):
+            # `prompt` matches 041 Trace SensitivePropertyName; store geometric ROI prompt as `mask_prompt`.
+            clean_entry = dict(entry)
+            if "prompt" in clean_entry:
+                clean_entry["mask_prompt"] = clean_entry.pop("prompt")
+            all_frames.append(clean_entry)
+            if clean_entry.get("degenerate"):
                 deg_count += 1
 
     total = max(1, len(all_frames))
@@ -255,7 +259,15 @@ def project_mask_evidence(
         parameters_hash="sha256:" + hashlib.sha256(f"{ts}:{subject_track_id}:{object_track_id}".encode("utf-8")).hexdigest(),
     )
     now = datetime.now(UTC)
-    frames = list(result.get("frames") or ())
+    frames = []
+    for raw_frame in (result.get("frames") or ()):
+        if isinstance(raw_frame, Mapping):
+            clean_frame = dict(raw_frame)
+            if "prompt" in clean_frame:
+                clean_frame["mask_prompt"] = clean_frame.pop("prompt")
+            frames.append(clean_frame)
+        else:
+            frames.append(raw_frame)
     obs = Observation(
         observation_id=obs_id,
         investigation_id=investigation_id,

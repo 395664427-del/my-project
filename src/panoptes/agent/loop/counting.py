@@ -16,6 +16,26 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
+#: 051 follow-up: the fragment-merge log is a diagnostic array carried in the tool
+#: result; on dense windows it exceeded the 041 generic 256-item array cap
+#: (array_items:$.payload.result.merge.log) and the whole invocation was rejected.
+#: Bound it at the source (the conservative trace contract keeps generic arrays
+#: fail-closed); explicit truncation meta keeps the model-facing result honest.
+_MERGE_LOG_LIMIT = 200
+
+
+def _merge_block(before: int, after: int, merge_log: list, ordinal_map: dict) -> dict:
+    block = {
+        "before": before, "after": after,
+        "rule": "iou/center + fragment merge",
+        "log": merge_log[:_MERGE_LOG_LIMIT],
+        "ordinal_map": ordinal_map,
+    }
+    if len(merge_log) > _MERGE_LOG_LIMIT:
+        block["log_total"] = len(merge_log)
+        block["log_truncated"] = True
+    return block
+
 #: 支持的测量判据（FR-043 的封闭枚举；新增判据必须同时补测试与文档）。
 CRITERIA: tuple[str, ...] = ("trajectory", "direction_reversal", "dwell")
 
@@ -339,10 +359,8 @@ def count_instances(
             "It says the trajectory reversed, not who hit it." + sample_note_en + en_extra)
         return {**base, "ok": True, "criterion": code, "count": len(instances),
                 "cross_track_instance_count": 0,
-                "instances": instances, "merge": {"before": len(tracks), "after": len(merged),
-                                                  "rule": "iou/center + fragment merge",
-                                                  "log": merge_log,
-                                                  "ordinal_map": ordinal_map},
+                "instances": instances,
+                "merge": _merge_block(len(tracks), len(merged), merge_log, ordinal_map),
                 "statement": statement, "unseen": spans,
                 "limitations": ["direction_only_no_actor", "uniform_sampling_misses_short_events"]
                 + (["sampling_below_2fps"] if sample_fps and sample_fps < 2.0 else [])}
@@ -382,9 +400,7 @@ def count_instances(
         "instances (evidence is kept for review)." + en_extra)
     return {**base, "ok": True, "criterion": code, "count": len(instances),
             "instances": instances, "fragments": fragments,
-            "merge": {"before": len(tracks), "after": len(merged),
-                      "rule": "iou/center + fragment merge", "log": merge_log,
-                      "ordinal_map": ordinal_map},
+            "merge": _merge_block(len(tracks), len(merged), merge_log, ordinal_map),
             "statement": statement, "unseen": spans,
             "limitations": ["detector_miss_possible", "occlusion_can_split_instances",
                             "uniform_sampling_misses_short_events"]

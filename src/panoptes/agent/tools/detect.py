@@ -448,6 +448,7 @@ def detect_window(
     tracker: Any = None,
     finish: bool = True,
     detector_method: str = METHOD,
+    include_collision_pairs: bool = True,
     **track_kwargs: Any,
 ) -> dict[str, Any]:
     """Run/reuse detection plus MOT and return an auditable, class-filtered projection."""
@@ -491,22 +492,37 @@ def detect_window(
         tracked.get("detections") or [], tracked.get("tracks") or [], target=target,
     )
     frame_size = _infer_frame_size(frame_list)
-    pair_info = analyze_track_pairs(
-        summary.get("tracks") or (),
-        frame_size=frame_size,
-        span=tracked.get("window") or span,
-    )
-    note_zh = (
-        "仅作当前窗稀疏轴对齐检测与轨迹候选（window_boxes 为本窗框，boxes 含跨窗累积历史）；"
-        "翻车/侧翻/浓烟遮挡或远距行人常出现漏检、多车粘连成单一框或长宽比变化不显著，"
-        "检测漏框或未翻转绝不否定高密度视觉帧中清晰可见的碰撞或侧翻。"
-    )
-    note_en = (
-        "Sparse axis-aligned detections and candidate tracklets only (window_boxes = this window; "
-        "boxes = cumulative session track); overturned, colliding, smoke-obscured cars or small "
-        "pedestrians frequently drop/merge boxes without aspect-ratio flips and never disconfirm "
-        "clear collisions or rollovers observed in dense_frames."
-    )
+    if include_collision_pairs:
+        pair_info = analyze_track_pairs(
+            summary.get("tracks") or (),
+            frame_size=frame_size,
+            span=tracked.get("window") or span,
+        )
+        note_zh = (
+            "仅作当前窗轴对齐检测与轨迹候选（window_boxes 为本窗框，boxes 含跨窗累积历史）；"
+            "翻车/侧翻/浓烟遮挡或远距行人常出现漏检、多车粘连成单一框或长宽比变化不显著，"
+            "检测漏框或未翻转绝不否定高密度视觉帧中清晰可见的碰撞或侧翻。"
+        )
+        note_en = (
+            "Axis-aligned detections and candidate tracklets only (window_boxes = this window; "
+            "boxes = cumulative session track); overturned, colliding, smoke-obscured cars or small "
+            "pedestrians frequently drop/merge boxes without aspect-ratio flips and never disconfirm "
+            "clear collisions or rollovers observed in dense_frames."
+        )
+    else:
+        pair_info = {
+            "pair_events": [],
+            "pair_summary_zh": "",
+            "pair_summary_en": "",
+        }
+        note_zh = (
+            "当前窗确定性目标检测与轨迹候选（window_boxes 为本窗框，boxes 含跨窗累积历史）；"
+            "检测框与轨迹是测量层数值，用于统计/定位/追踪参考，不单独替代视觉语义判定。"
+        )
+        note_en = (
+            "Deterministic detections and candidate tracklets for this window (window_boxes = this window; "
+            "boxes = cumulative session track); measurement-layer quantities only, not standalone semantic verdicts."
+        )
     if summary["capability_gap"]:
         note_zh = "目标超出闭集类别；未解析开放指称，候选类别仍保留供后续 Provider 使用"
         note_en = "the target exceeds closed classes; open reference is unresolved and candidate labels are preserved"

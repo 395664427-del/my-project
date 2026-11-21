@@ -137,3 +137,22 @@ def test_count_tool_is_registered_for_the_assistant() -> None:
               / "src/panoptes/agent/agent_runtime.py").read_text(encoding="utf-8")
     assert '@tool(name="count_instances"' in source
     assert 'tools["count_instances"] = count_instances' in source
+
+
+def test_merge_log_bounded_at_source_with_honest_truncation_meta() -> None:
+    """051 follow-up: dense-window merge logs exceeded the 041 generic 256-item
+    array cap (array_items:$.payload.result.merge.log).  The source now bounds the
+    log and declares truncation explicitly; small logs stay byte-identical."""
+    from panoptes.agent.loop.counting import _merge_block, _MERGE_LOG_LIMIT
+
+    small = [{"before": "1", "after": "2"}]
+    block = _merge_block(2, 1, small, {"2": "inst_002"})
+    assert block["log"] == small
+    assert "log_total" not in block and "log_truncated" not in block
+
+    big = [{"before": str(i), "after": str(i + 1)} for i in range(_MERGE_LOG_LIMIT + 50)]
+    block = _merge_block(len(big) + 1, 1, big, {})
+    assert len(block["log"]) == _MERGE_LOG_LIMIT
+    assert block["log_total"] == len(big)
+    assert block["log_truncated"] is True
+    assert len(block["log"]) <= 256  # passes the frozen generic array cap

@@ -286,6 +286,30 @@ class ChatProgressRecorder:
                             step["detail_en"] = summary
                         matched = True
                         break
+                if not matched and inv_id:
+                    for step in reversed(self._steps):
+                        old_id = str(step.get("id") or "")
+                        if (
+                            old_id.startswith("step_")
+                            and step.get("status") == "running"
+                            and step.get("tool") == cap
+                            and (not window or not step.get("window") or step.get("window") == window)
+                        ):
+                            if elapsed is None and old_id in self._inv_started:
+                                elapsed = int((time.monotonic() - self._inv_started.pop(old_id)) * 1000)
+                            step["id"] = inv_id
+                            step["status"] = step_status
+                            if window:
+                                step["window"] = window
+                                step["label_zh"] = label_zh
+                                step["label_en"] = label_en
+                            if elapsed is not None:
+                                step["latency_ms"] = elapsed
+                            if summary:
+                                step["detail_zh"] = summary
+                                step["detail_en"] = summary
+                            matched = True
+                            break
                 if not matched:
                     if phase != "reason":
                         self._steps.append({

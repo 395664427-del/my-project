@@ -145,7 +145,7 @@ def test_frontend_wires_session_workbench_and_preserves_routing_v2() -> None:
     assert "dossier_summary" in chat_js
     assert "createSessionWorkbench" in inv_js
     assert "/api/investigation-sessions" in inv_js
-    assert "v=20261118d" in chat_html
+    assert ("v=20261118d" in chat_html or "v=20261119" in chat_html)
     assert "v=20261118a" in inv_html
 
     node = shutil.which("node") or ("/usr/local/bin/node" if Path("/usr/local/bin/node").is_file() else None)

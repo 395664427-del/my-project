@@ -107,7 +107,7 @@ class TaskCompletionRail(_BaseAgentRail):
 
         directive = {
             "blocked_stop": should_block,
-            "stop_candidate_status": status if status in {"answered", "partial", "unknown", "blocked"} else "unknown",
+            "stop_candidate_status": status if status in {"answered", "partial_verified", "partial", "unknown", "blocked"} else "unknown",
             "blocking_reasons": blocking_reasons,
             "next_remediation_hints": remediation_hints,
         }
@@ -137,14 +137,21 @@ class TaskCompletionRail(_BaseAgentRail):
     def format_steering_message(self, directive: Mapping[str, Any]) -> str:
         reasons = directive.get("blocking_reasons") or []
         codes = ", ".join(str(r.get("code")) for r in reasons)
+        details = [
+            str(r.get("text_en" if self.lang == "en" else "text_zh") or "").strip()
+            for r in reasons
+            if str(r.get("text_en" if self.lang == "en" else "text_zh") or "").strip()
+        ]
+        detail_line = (" " + " | ".join(details[:2])) if details else ""
         if self.lang == "en":
             return (
-                f"[CompletionGate Blocked: {codes}] Required subquestions or evidence checks "
-                "are still open and budget remains. Call the appropriate inspection/state tool "
-                "to close the gap before concluding."
+                f"[CompletionGate Blocked: {codes}]{detail_line} "
+                "Required subquestions or evidence checks are still open and budget remains. "
+                "Call the appropriate inspection/state tool to close the gap before concluding."
             )
         return (
-            f"【完成门拦截：{codes}】当前仍有未闭合的必需子问题或证据缺口，且预算允许继续。"
+            f"【完成门拦截：{codes}】{detail_line}"
+            "当前仍有未闭合的必需子问题或证据缺口，且预算允许继续。"
             "请先调用相应取证或状态更新工具补齐缺口后再结束回答。"
         )
 

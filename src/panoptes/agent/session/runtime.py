@@ -13,9 +13,14 @@ committed through the same revision fence as ``WorkingSet.merge_invocation_resul
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
+import logging
+import os
+import re
+import threading
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -75,17 +80,79 @@ _ACCEPTED_EXECUTION = {"succeeded", "failed"}
 _QUARANTINED_EXECUTION = {"late_rejected", "cancelled"}
 _PARTITIONS = ("inspected", "measured", "sampled", "indexed", "failed", "unknown")
 PROPOSE_STOP_TOOL = "propose_stop"
+RECALL_OBSERVATION_TOOL = "recall_observation"
+_PARALLEL_READ_TOOLS = frozenset({
+    "inspect_video_window",
+    "detect_window",
+    "measure_gap_window",
+    "read_frame_text",
+})
+_LOG = logging.getLogger(__name__)
+#: 跨行（≤3 行、不含空行）的 **粗体** 对折叠成单行，行级渲染器才能配对。
+_MULTILINE_BOLD_RE = re.compile(r"\*\*((?:[^*\n]|\n(?!\n)){1,240}?)\*\*")
+_SENTENCE_END_RE = re.compile(r"[。！？.!?]\s|\n")
+
+
+def _normalize_obs_markdown(text: str) -> str:
+    """折叠跨行粗体对、清除落单的 ** 标记，避免展示层出现 markdown 残留。
+
+    成对粗体保留（只折叠跨行书写）；仅无法配对的落单标记被剥离。
+    """
+    collapsed = _MULTILINE_BOLD_RE.sub(
+        lambda m: "**" + " ".join(m.group(1).split()) + "**", str(text or ""))
+    parts = collapsed.split("**")
+    rebuilt: list[str] = []
+    for i, part in enumerate(parts):
+        if i > 0 and i % 2 == 1 and i != len(parts) - 1:
+            rebuilt.append("**" + part + "**")  # 有闭合标记的成对粗体
+        else:
+            rebuilt.append(part)  # 普通文本或落单标记后的残余
+    return "".join(rebuilt)
+
+
+def _clip_obs_excerpt(text: str, cap: int) -> str:
+    """按句/行边界截断摘录（不在词中间硬切），截断时显式加省略号。"""
+    cleaned = str(text or "").strip()
+    if len(cleaned) <= cap:
+        return cleaned
+    cut = cleaned[:cap]
+    ends = list(_SENTENCE_END_RE.finditer(cut))
+    if ends and ends[-1].end() >= cap * 0.5:
+        cut = cut[:ends[-1].end()]
+    else:
+        sp = cut.rfind(" ")
+        if sp >= cap * 0.6:
+            cut = cut[:sp]
+    return cut.rstrip() + " …"
+_PRECOMPUTED_OUTCOME_TLS = threading.local()
 _STOP_TOOL_SPEC = ToolSpec(
     name=PROPOSE_STOP_TOOL,
     description=(
         "Propose stopping the current investigation and receive the deterministic StopPolicy "
         "decision. A proposal never proves completion. / 建议停止当前调查并获取确定性 "
         "StopPolicy 裁决；提出建议本身不证明已完成。"
+        " stop_reason MUST be one of: goal_closed_low_gain (default; evidence gathered and marginal "
+        "gain low), user_requested_stop, capability_blocked. 'answered' is a StopPolicy OUTCOME, never "
+        "a stop_reason; budget/iteration/time caps are detected by the system, not claimed here. / "
+        "stop_reason 只能是 goal_closed_low_gain（默认，已取证且边际收益低）/ user_requested_stop / "
+        "capability_blocked；'answered' 是 StopPolicy 的裁决结果而非 stop_reason；预算/迭代/时间触顶由系统检测，不在此自称。"
     ),
     boundary=(
         "Control-only, read-only and zero-token. It executes no media/provider action and writes "
         "no second trace. Only StopPolicy may return answered/partial/unknown/blocked. "
         "仅控制与读取，不执行媒体或 Provider、不建立第二轨迹；只有 StopPolicy 能判定终态。"
+    ),
+)
+_RECALL_TOOL_SPEC = ToolSpec(
+    name=RECALL_OBSERVATION_TOOL,
+    description=(
+        "Recall the full original C0 observation text of a previously folded observation_id "
+        "from the current investigation (zero video decoding, zero vision calls). / "
+        "按 observation_id 回读此前已被折叠进 C2 工作记忆的完整原始观测文本（零解码、零视觉调用）。"
+    ),
+    boundary=(
+        "Read-only in-session C0 memory lookup; never decodes media or calls external models. / "
+        "仅只读查询当前会话 C0 观测原文，不解码视频、不调用外部模型。"
     ),
 )
 
@@ -108,10 +175,12 @@ class _SessionRoleRegistry:
         *,
         extra_specs: tuple[ToolSpec, ...] = (),
         include_stop: bool = True,
+        include_recall: bool = True,
     ) -> None:
         self.base = base
         self.extra = {spec.name: spec for spec in extra_specs}
         self.include_stop = include_stop
+        self.include_recall = include_recall
 
     def roles(self) -> tuple[str, ...]:
         return self.base.roles()
@@ -122,12 +191,16 @@ class _SessionRoleRegistry:
     def spec(self, name: str) -> ToolSpec:
         if self.include_stop and name == PROPOSE_STOP_TOOL:
             return _STOP_TOOL_SPEC
+        if self.include_recall and name == RECALL_OBSERVATION_TOOL:
+            return _RECALL_TOOL_SPEC
         if name in self.extra:
             return self.extra[name]
         return self.base.spec(name)
 
     def allows(self, role: str, name: str) -> bool:
         if self.include_stop and name == PROPOSE_STOP_TOOL:
+            return role == "assistant"
+        if self.include_recall and name == RECALL_OBSERVATION_TOOL:
             return role == "assistant"
         if name in self.extra:
             return role == "assistant"
@@ -147,6 +220,8 @@ class _SessionRoleRegistry:
                     names.append(name)
             if self.include_stop and PROPOSE_STOP_TOOL not in names:
                 names.append(PROPOSE_STOP_TOOL)
+            if self.include_recall and RECALL_OBSERVATION_TOOL not in names:
+                names.append(RECALL_OBSERVATION_TOOL)
         return names
 
     def snapshot(self) -> dict[str, Any]:
@@ -159,6 +234,8 @@ class _SessionRoleRegistry:
         ]
         if self.include_stop:
             additions.append(_STOP_TOOL_SPEC.as_dict())
+        if self.include_recall and RECALL_OBSERVATION_TOOL not in existing:
+            additions.append(_RECALL_TOOL_SPEC.as_dict())
         projected["tools"].extend(additions)
         for role in projected["roles"]:
             if role["role"] == "assistant":
@@ -816,13 +893,11 @@ def _numeric_remaining_model_calls(ledger_or_snapshot: Any) -> int | None:
         return None
 
 
-def _short_clip_uninspected_gaps(working_set: Any, duration_s: float) -> list[tuple[float, float]]:
+def _merged_inspected_spans(working_set: Any, total: float) -> tuple[list[list[float]], list[list[float]]]:
+    """Return merged (inspected_spans, sampled_or_inspected_spans) from CoverageCube."""
     cube = getattr(working_set, "coverage_cube", None)
-    if not isinstance(cube, Mapping):
-        return []
-    total = float(duration_s or 0.0) or float(cube.get("duration_s") or 0.0)
-    if not (5.0 <= total <= 45.0):
-        return []
+    if not isinstance(cube, Mapping) or total <= 0.0:
+        return [], []
     records = cube.get("records") if isinstance(cube.get("records"), (list, tuple)) else ()
     superseded = {
         str(old_id)
@@ -831,7 +906,8 @@ def _short_clip_uninspected_gaps(working_set: Any, duration_s: float) -> list[tu
         for old_id in (rec.get("supersedes") or ())
         if str(old_id)
     }
-    spans: list[tuple[float, float]] = []
+    fine: list[tuple[float, float]] = []
+    any_vis: list[tuple[float, float]] = []
     for rec in records:
         if not isinstance(rec, Mapping):
             continue
@@ -850,17 +926,40 @@ def _short_clip_uninspected_gaps(working_set: Any, duration_s: float) -> list[tu
             continue
         ts = rec.get("timestamps") or ()
         density = len(ts) / max(0.25, t1 - t0)
+        if part in {"inspected", "sampled", "measured"}:
+            any_vis.append((t0, t1))
         if part == "inspected" or (part == "sampled" and density >= 1.4):
-            spans.append((t0, t1))
-    if not spans:
+            fine.append((t0, t1))
+
+    def _merge(items: list[tuple[float, float]]) -> list[list[float]]:
+        items.sort()
+        out: list[list[float]] = []
+        for a, b in items:
+            if out and a <= out[-1][1] + 0.25:
+                out[-1][1] = max(out[-1][1], b)
+            else:
+                out.append([a, b])
+        return out
+
+    return _merge(fine), _merge(any_vis)
+
+
+def _short_clip_uninspected_gaps(
+    working_set: Any,
+    duration_s: float,
+    *,
+    min_coverage_ratio: float = 0.70,
+    max_short_duration_s: float = 60.0,
+) -> list[tuple[float, float]]:
+    cube = getattr(working_set, "coverage_cube", None)
+    if not isinstance(cube, Mapping):
+        return []
+    total = float(duration_s or 0.0) or float(cube.get("duration_s") or 0.0)
+    if not (5.0 <= total <= max_short_duration_s):
+        return []
+    merged, _any_vis = _merged_inspected_spans(working_set, total)
+    if not merged:
         return [(0.0, round(total, 1))]
-    spans.sort()
-    merged: list[list[float]] = []
-    for a, b in spans:
-        if merged and a <= merged[-1][1] + 0.25:
-            merged[-1][1] = max(merged[-1][1], b)
-        else:
-            merged.append([a, b])
     gaps: list[tuple[float, float]] = []
     cursor = 0.0
     for a, b in merged:
@@ -869,9 +968,117 @@ def _short_clip_uninspected_gaps(working_set: Any, duration_s: float) -> list[tu
         cursor = max(cursor, b)
     if total - cursor >= 3.5:
         gaps.append((round(cursor, 1), round(total, 1)))
-    if sum(b - a for a, b in gaps) < max(4.0, 0.30 * total):
+    covered = sum(b - a for a, b in merged)
+    target_uncovered = max(3.5, (1.0 - max(0.30, min(0.98, float(min_coverage_ratio)))) * total)
+    if (total - covered) < target_uncovered:
         return []
     return gaps
+
+
+def _long_clip_completion_gap(
+    working_set: Any,
+    duration_s: float,
+    *,
+    effort_profile: Any,
+    l0_candidates: Sequence[Mapping[str, Any]] = (),
+    ambiguity_hints: Sequence[str] = (),
+    zoom_calls: int = 0,
+) -> dict[str, Any] | None:
+    """049 FR-015: Full-duration completion gap check for medium/long videos (>60s)."""
+    cube = getattr(working_set, "coverage_cube", None)
+    total = float(duration_s or 0.0) or (float(cube.get("duration_s") or 0.0) if isinstance(cube, Mapping) else 0.0)
+    if total <= 60.0:
+        return None
+    fine_spans, any_vis_spans = _merged_inspected_spans(working_set, total)
+    any_vis_sec = sum(b - a for a, b in any_vis_spans)
+    fine_sec = sum(b - a for a, b in fine_spans)
+
+    # Gate 1: On >60s videos, require at least L0 discovery OR >=50% coarse visual scan coverage
+    if not l0_candidates and any_vis_sec < 0.50 * total:
+        return {
+            "code": "long_video_discovery_incomplete",
+            "text_zh": (
+                f"当前视频长达 {total:.0f}s，但尚未完成全片 L0 免费雷达（motion_map）或全片接触表粗扫"
+                f"（目前视觉仅覆盖 {any_vis_sec:.0f}s/{total:.0f}s）；请先跑全片 motion_map 或分段接触表 scan 定位全部活跃波峰。"
+            ),
+            "text_en": (
+                f"Video is {total:.0f}s long but neither whole-video L0 motion_map nor >=50% coarse scan coverage "
+                f"has completed ({any_vis_sec:.0f}s/{total:.0f}s); run motion_map or contact-sheet scan first."
+            ),
+        }
+
+    # Gate 2: Check whether Top-K L0 high-activity candidate windows were inspected with dense_frames/zoom
+    top_k = min(8, int(getattr(effort_profile, "l0_top_k", 8) or 8))
+    min_peak_ratio = float(getattr(effort_profile, "long_clip_min_peak_ratio", 0.65) or 0.65)
+    if l0_candidates:
+        tracked = list(l0_candidates)[:top_k]
+        uninspected: list[Mapping[str, Any]] = []
+        for cw in tracked:
+            c0 = float(cw.get("t_start") or 0.0)
+            c1 = float(cw.get("t_end") or c0)
+            overlapped = any(min(b, c1) - max(a, c0) >= min(2.0, 0.35 * max(0.5, c1 - c0)) for a, b in fine_spans)
+            if not overlapped:
+                uninspected.append(cw)
+        inspected_peaks = len(tracked) - len(uninspected)
+        inspected_ratio = inspected_peaks / max(1, len(tracked))
+        # Trust coarse full-timeline screening once >=85% of the video was visually sampled
+        # and at least 4 (or all) top candidates were finely verified.
+        coarse_filtered_ok = (
+            any_vis_sec >= 0.85 * total
+            and fine_sec >= min(60.0, 0.05 * total)
+            and inspected_peaks >= min(len(tracked), 4)
+        )
+        if uninspected and inspected_ratio < min_peak_ratio and not coarse_filtered_ok:
+            sample_zh = "、".join(
+                f"{float(c['t_start']):.0f}–{float(c['t_end']):.0f}s"
+                + (f"(热点ROI={c['hotspot_roi']['bbox']})" if isinstance(c.get("hotspot_roi"), Mapping) else "")
+                for c in uninspected[:4]
+            )
+            sample_en = ", ".join(
+                f"{float(c['t_start']):.0f}-{float(c['t_end']):.0f}s"
+                for c in uninspected[:4]
+            )
+            return {
+                "code": "l0_candidates_uninspected",
+                "text_zh": (
+                    f"L0 雷达发现 {len(tracked)} 个高活性候选窗，目前仅细看了 {len(tracked) - len(uninspected)}/{len(tracked)}"
+                    f"（低于 {effort_profile.effort} 档目标 {int(min_peak_ratio * 100)}%）；"
+                    f"预算仍充足，请优先并发细看未核查波峰：{sample_zh}。"
+                ),
+                "text_en": (
+                    f"L0 radar found {len(tracked)} active candidate windows but only {len(tracked) - len(uninspected)}/{len(tracked)} "
+                    f"were finely inspected (below {effort_profile.effort} target {int(min_peak_ratio * 100)}%); "
+                    f"budget permits inspecting: {sample_en}."
+                ),
+            }
+    elif fine_sec < min(120.0, 0.12 * total):
+        return {
+            "code": "long_video_fine_coverage_low",
+            "text_zh": (
+                f"长视频（{total:.0f}s）目前仅细看 {fine_sec:.0f}s，且预算仍充足；"
+                "请对可疑或代表性时间段补充 dense_frames/zoom 核验后再作结案。"
+            ),
+            "text_en": (
+                f"Only {fine_sec:.0f}s of a {total:.0f}s video was finely inspected while budget permits; "
+                "inspect key or representative windows with dense_frames/zoom before concluding."
+            ),
+        }
+
+    # Gate 3: If wide observations explicitly flagged small/blurry details and effort requires zoom, steer to zoom once
+    if bool(getattr(effort_profile, "require_zoom_on_ambiguity", False)) and ambiguity_hints and zoom_calls <= 0:
+        hint_preview = "; ".join(str(h)[:80] for h in ambiguity_hints[:2])
+        return {
+            "code": "ambiguity_needs_zoom",
+            "text_zh": (
+                f"广角视觉观测已提示关键区域像素过小/模糊（{hint_preview}），且尚未执行局部 zoom；"
+                "请对关键目标区域调用 inspect_video_window(tool='zoom', roi=...) 放大核实后再结案。"
+            ),
+            "text_en": (
+                f"Wide-angle observations flagged low-res/ambiguous detail ({hint_preview}) with 0 ROI zoom calls; "
+                "call inspect_video_window(tool='zoom', roi=...) on the critical region before concluding."
+            ),
+        }
+    return None
 
 
 def build_dossier_view(
@@ -1128,6 +1335,100 @@ def build_dossier_view(
     }
 
 
+_SESSION_OUTER_KEYS = frozenset({
+    "question_id",
+    "hypothesis_id",
+    "parent_invocation_id",
+    "why",
+    "expected_evidence_gain",
+    "gap_kind",
+    "estimated_usage",
+    "estimated_budget_left",
+    "coverage_intent",
+    "idempotency_key",
+    "money",
+    "spend_policy",
+    "essential",
+})
+
+
+def _normalize_tool_envelope_inputs(inputs: Any, descriptor: Any) -> Any:
+    """Wrap flat tool calls (e.g. ``{expression: ...}``) into ``{arguments: ...}`` before SDK validation."""
+    if isinstance(inputs, str):
+        try:
+            parsed = json.loads(inputs)
+            if isinstance(parsed, Mapping):
+                inputs = parsed
+        except (TypeError, ValueError):
+            return inputs
+    if not isinstance(inputs, Mapping) or "arguments" in inputs:
+        return inputs
+    arg_props = set(((getattr(descriptor, "input_schema", None) or {}).get("properties") or ()))
+    outer: dict[str, Any] = {}
+    inner: dict[str, Any] = {}
+    for key, value in inputs.items():
+        if key in _SESSION_OUTER_KEYS and key not in arg_props:
+            outer[key] = value
+        else:
+            inner[key] = value
+    return {**outer, "arguments": inner}
+
+
+def _wrap_parallel_local_function(
+    local_fn: Any,
+    parallel_dispatch: Callable[[Mapping[str, Any], Callable[..., Any]], Any] | None = None,
+    *,
+    input_normalizer: Callable[[Any], Any] | None = None,
+) -> Any:
+    """Subclass LocalFunction so `await tool.invoke(...)` normalizes flat inputs & supports parallel windows."""
+    import inspect as _inspect
+    from openjiuwen.core.common.exception.codes import StatusCode
+    from openjiuwen.core.common.exception.errors import build_error
+    from openjiuwen.core.common.utils.schema_utils import SchemaUtils
+    from openjiuwen.core.foundation.tool.base import Input, Output
+    from openjiuwen.core.foundation.tool.function.function import LocalFunction
+    from openjiuwen.core.runner.callback import trigger
+    from openjiuwen.core.runner.callback.events import ToolCallEvents
+
+    class _ParallelLocalFunction(LocalFunction):
+        async def invoke(self, inputs: Input, **kwargs: Any) -> Output:
+            formatted = input_normalizer(inputs) if input_normalizer is not None else inputs
+            if self.card.input_params is not None:
+                await trigger(
+                    ToolCallEvents.TOOL_PARSE_STARTED,
+                    tool_name=self.card.name,
+                    tool_id=self.card.id,
+                    raw_inputs=formatted,
+                    schema=self._card.input_params,
+                )
+                formatted = SchemaUtils.format_with_schema(
+                    formatted,
+                    self._card.input_params,
+                    skip_none_value=kwargs.get("skip_none_value", False),
+                    skip_validate=kwargs.get("skip_inputs_validate", False),
+                )
+                await trigger(
+                    ToolCallEvents.TOOL_PARSE_FINISHED,
+                    tool_name=self.card.name,
+                    tool_id=self.card.id,
+                    formatted_inputs=formatted,
+                )
+            if _inspect.isgeneratorfunction(self._func) or _inspect.isasyncgenfunction(self._func):
+                raise build_error(
+                    StatusCode.TOOL_LOCAL_FUNCTION_EXECUTION_ERROR,
+                    method="invoke",
+                    reason="func can not be generator",
+                    card=self._card,
+                )
+            if _inspect.iscoroutinefunction(self._func):
+                return await self._func(**formatted)
+            if parallel_dispatch is not None:
+                return await parallel_dispatch(formatted, self._func)
+            return self._func(**formatted)
+
+    return _ParallelLocalFunction(card=local_fn.card, func=local_fn._func)
+
+
 class SessionRuntimeAdapter:
     """Expose one typed catalogue to one existing Harness/Panoptes ReAct runtime."""
 
@@ -1150,6 +1451,8 @@ class SessionRuntimeAdapter:
         review_payloads: Mapping[str, Mapping[str, Any]] | None = None,
         progress_cb: Callable[[dict[str, Any]], None] | None = None,
         video_duration_s: float = 0.0,
+        effort: str = "",
+        delivery_fulfiller: Any = None,
     ) -> None:
         # PanoptesAgentRuntime is accepted without calling its run()/pre-planning path.
         harness = getattr(runtime, "harness", runtime)
@@ -1206,8 +1509,32 @@ class SessionRuntimeAdapter:
         self._rail_emitter: Any = None
         self._evidence_policy: Any = None
         self._prior_evidence_graph: EvidenceGraph | None = None
+        # 051 T019/L4: reentry index of the running turn (synthesis cost accounting).
+        self._current_reentry: int = 0
         self._progress_cb = progress_cb
+        # 051 L2.1/T016: optional inline list/report delivery fulfiller. None keeps
+        # the historical behavior (no fulfillment); the platform wires a real one.
+        self._delivery_fulfiller = delivery_fulfiller
         self._video_duration_s = max(0.0, float(video_duration_s or 0.0))
+        from ..effort import project_effort_profile, resolve_effort
+
+        resolved_effort, effort_src = resolve_effort(effort=effort)
+        self._effort: str = resolved_effort
+        self._effort_profile = project_effort_profile(
+            resolved_effort,
+            self._video_duration_s,
+            source=effort_src,
+            settings=getattr(self.harness, "settings", None),
+        )
+        self._state_lock = threading.RLock()
+        self._l0_candidate_windows: list[dict[str, Any]] = []
+        self._c0_observations: dict[str, dict[str, Any]] = {}
+        self._ambiguity_hints: list[str] = []
+        self._zoom_call_count: int = 0
+        self._active_harness_budget: HarnessBudget | None = None
+        self._entry_tool_wall_s_baseline: float = 0.0
+        self._parallel_sem: asyncio.Semaphore | None = None
+        self._parallel_sem_loop: Any = None
         self._reopen_feedback: tuple[dict[str, Any], ...] = ()
         self._obs_count_at_falsification: int | None = None
         self._obs_count_at_reopen: int = 0
@@ -1643,6 +1970,114 @@ class SessionRuntimeAdapter:
             ],
         )
 
+    @staticmethod
+    def _compact_observation_for_llm(obs: Mapping[str, Any]) -> dict[str, Any]:
+        """049 FR-010: Strip duplicate prose & 32-frame sha256 blobs from LLM ToolMessage."""
+        from ..effort import classify_evidence_tier
+
+        ev = obs.get("evidence") if isinstance(obs.get("evidence"), Mapping) else {}
+        typed = obs.get("typed_payload") if isinstance(obs.get("typed_payload"), Mapping) else {}
+        params = typed.get("parameters") if isinstance(typed.get("parameters"), Mapping) else {}
+        tool_name = str(typed.get("tool") or obs.get("observation_type") or "")
+        win = typed.get("window") if isinstance(typed.get("window"), Mapping) else (
+            {"t_start": params.get("start_s"), "t_end": params.get("end_s")}
+            if params.get("start_s") is not None and params.get("end_s") is not None
+            else None
+        )
+        compact_typed: dict[str, Any] = {}
+        for key in ("tool", "density_tier", "layout", "truncated", "uncovered_tail", "sheet_count", "timepoint_count"):
+            if key in typed and typed[key] is not None:
+                compact_typed[key] = copy.deepcopy(typed[key])
+        if "density_tier" not in compact_typed:
+            compact_typed["density_tier"] = classify_evidence_tier(
+                tool=tool_name,
+                fps=params.get("fps") if isinstance(params.get("fps"), (int, float)) else None,
+                layout=str(typed.get("layout") or ""),
+            )
+        if win is not None:
+            compact_typed["window"] = copy.deepcopy(win)
+        out: dict[str, Any] = {
+            "evidence": {
+                "kind": str(ev.get("kind") or "observation"),
+                "id": str(ev.get("id") or obs.get("observation_id") or ""),
+            },
+            "observation_type": obs.get("observation_type"),
+            "source_id": obs.get("source_id"),
+            "validity": copy.deepcopy(obs.get("validity")),
+            "semantic_status": obs.get("semantic_status"),
+            "density_tier": compact_typed["density_tier"],
+            "typed_payload": compact_typed,
+        }
+        if win is not None:
+            out["window"] = copy.deepcopy(win)
+        raw_refs = obs.get("artifact_refs")
+        if isinstance(raw_refs, Sequence) and raw_refs:
+            out["artifact_count"] = len(raw_refs)
+        return out
+
+    @staticmethod
+    def _compact_coverage_for_llm(cov: Mapping[str, Any]) -> dict[str, Any]:
+        """049 FR-010: Strip 32-element source_frame/timestamps arrays from LLM ToolMessage."""
+        ts = cov.get("timestamps")
+        frame_count = len(ts) if isinstance(ts, Sequence) else 0
+        out: dict[str, Any] = {
+            "coverage_id": cov.get("coverage_id"),
+            "question_id": cov.get("question_id"),
+            "partition": cov.get("partition"),
+            "window": copy.deepcopy(cov.get("window")),
+            "max_gap_s": cov.get("max_gap_s"),
+            "modality": cov.get("modality"),
+            "semantic_status": cov.get("semantic_status"),
+            "frame_count": frame_count,
+        }
+        if cov.get("roi"):
+            out["roi"] = copy.deepcopy(cov.get("roi"))
+        return out
+
+    def _harvest_turn_signals(
+        self,
+        result_raw: Any,
+        raw_observations: Sequence[Mapping[str, Any]],
+    ) -> None:
+        """Record full C0 observation texts, L0 candidates, zoom counts, and ambiguity hints."""
+        # 1. Cache full C0 observation text for zero-cost recall_observation(obs_id)
+        for obs in raw_observations or ():
+            if not isinstance(obs, Mapping):
+                continue
+            ev = obs.get("evidence") if isinstance(obs.get("evidence"), Mapping) else {}
+            oid = str(ev.get("id") or obs.get("observation_id") or "")
+            typed = obs.get("typed_payload") if isinstance(obs.get("typed_payload"), Mapping) else {}
+            text = str(typed.get("observation") or typed.get("summary") or typed.get("text") or "").strip()
+            if oid and text:
+                self._c0_observations[oid] = {
+                    "observation_id": oid,
+                    "source_id": str(obs.get("source_id") or ""),
+                    "tool": str(typed.get("tool") or ""),
+                    "window": copy.deepcopy(typed.get("window") or typed.get("parameters") or {}),
+                    "observation": text,
+                }
+        if not isinstance(result_raw, Mapping):
+            return
+        tool_kind = str(result_raw.get("tool") or result_raw.get("evidence_tool") or "").strip().lower()
+        if tool_kind == "zoom" and not result_raw.get("error"):
+            self._zoom_call_count += 1
+        # 2. Harvest L0 motion_map candidate windows for full-duration completion gate
+        motion = result_raw.get("motion")
+        if isinstance(motion, Mapping):
+            cands = motion.get("candidate_windows")
+            if isinstance(cands, Sequence) and cands:
+                self._l0_candidate_windows = [
+                    dict(item) for item in cands if isinstance(item, Mapping)
+                ]
+        # 3. Harvest explicit wide-angle ambiguity / zoom-needed self-reports
+        obs_text = str(result_raw.get("observation") or "")
+        if tool_kind in {"scan", "dense_frames"} and obs_text:
+            if any(tok in obs_text for tok in ("建议局部zoom", "建议局部 zoom", "[needs_zoom", "像素过小")):
+                win = result_raw.get("window") or result_raw.get("actual_window") or []
+                label = f"{win[0]}–{win[1]}s" if isinstance(win, Sequence) and len(win) == 2 else tool_kind
+                if label not in self._ambiguity_hints:
+                    self._ambiguity_hints.append(label)
+
     def _tool_response(
         self,
         invocation_id: str,
@@ -1659,11 +2094,32 @@ class SessionRuntimeAdapter:
             terminal_payload = terminal["payload"].get("late_result") or terminal["payload"]
         accepted = status in _ACCEPTED_EXECUTION
         actual_cost = terminal_payload.get("actual_cost")
-        result_copy = copy.deepcopy(terminal_payload.get("result"))
-        if isinstance(result_copy, dict) and isinstance(result_copy.get("working_set"), dict):
-            ws_inner = dict(result_copy["working_set"])
-            ws_inner.pop("coverage_cube", None)
-            result_copy["working_set"] = ws_inner
+        raw_result = terminal_payload.get("result")
+        raw_obs = list(view["observations"] if accepted else ())
+        self._harvest_turn_signals(raw_result, raw_obs)
+
+        # 049 FR-010: Purify ToolMessage payload for LLM context (041 Trace & WorkingSet keep full data)
+        result_copy = copy.deepcopy(raw_result)
+        if isinstance(result_copy, dict):
+            if isinstance(result_copy.get("working_set"), dict):
+                ws_inner = dict(result_copy["working_set"])
+                ws_inner.pop("coverage_cube", None)
+                ws_inner.pop("session_observations", None)
+                result_copy["working_set"] = ws_inner
+            if isinstance(result_copy.get("direct_visual"), dict):
+                dv = dict(result_copy["direct_visual"])
+                dv.pop("timestamps", None)
+                result_copy["direct_visual"] = dv
+            if isinstance(result_copy.get("detections"), list) and len(result_copy["detections"]) > 24:
+                result_copy["detections_truncated_count"] = len(result_copy["detections"])
+                result_copy["detections"] = result_copy["detections"][:24]
+
+        compact_obs = [self._compact_observation_for_llm(item) for item in raw_obs if isinstance(item, Mapping)]
+        compact_cov = [
+            self._compact_coverage_for_llm(item)
+            for item in (view["coverage_delta"] if accepted else ())
+            if isinstance(item, Mapping)
+        ]
         response = {
             "invocation_id": invocation_id,
             "plan_status": view["plan_status"],
@@ -1672,9 +2128,9 @@ class SessionRuntimeAdapter:
                 view["planned"]["payload"]["confirmation"],
             ),
             "result": result_copy,
-            # Only actually accepted observed events are fed back as observations.
-            "observations": copy.deepcopy(view["observations"] if accepted else []),
-            "coverage_delta": copy.deepcopy(view["coverage_delta"] if accepted else []),
+            # Compact observations & coverage deltas preserve IDs/windows/tiers without O(N^2) bloat
+            "observations": compact_obs,
+            "coverage_delta": compact_cov,
             "actual_cost": copy.deepcopy(actual_cost),
             "budget": {
                 key: copy.deepcopy(value)
@@ -1701,125 +2157,243 @@ class SessionRuntimeAdapter:
     def _make_harness_tool(self, descriptor: ToolDescriptor) -> Any:
         from openjiuwen.core.foundation.tool.tool import tool
 
-        def invoke(**envelope: Any) -> str:
-            try:
-                before = self._progress_snapshot(self.observations.projection())
-                req = self._request(descriptor, envelope)
-                planned = self.invocations.plan_react(req)
-                invocation_id = planned["invocation_id"]
-                if planned["execution_status"] == "not_executed":
-                    if planned["confirmation"]["required"]:
-                        return json.dumps(
-                            self._tool_response(invocation_id, merged=False),
-                            ensure_ascii=False,
-                        )
-                with bind_invocation(
-                    invocation_id=invocation_id,
-                    question_id=req.question_id,
-                    idempotency_key=planned["idempotency_key"],
-                    coverage_intent=req.coverage_intent,
-                    investigation_id=self.invocations.investigation_id,
-                    working_set_revision=planned["working_set_revision"],
-                ):
-                    self._emit_progress({
-                        "event": "tool_started",
-                        "capability_id": descriptor.capability_id,
-                        "arguments": dict(req.arguments or {}),
-                        "invocation_id": invocation_id,
-                    })
-                    terminal = self.invocations.execute(
-                        invocation_id,
-                        current_working_set_revision=self.working_set.revision,
-                        gap_kind=req.gap_kind,
-                        hypothesis_id=req.hypothesis_id,
-                        spend_policy=envelope.get("spend_policy"),
-                    )
-                observed = self.observations.observe(invocation_id)
-                res_payload = (terminal.get("payload") or {}).get("result") if isinstance(terminal, Mapping) else None
-                if isinstance(res_payload, Mapping) and isinstance(res_payload.get("claim_proposal"), Mapping):
-                    proposal = copy.deepcopy(dict(res_payload["claim_proposal"]))
-                    pid = str(proposal.get("proposal_id") or "")
-                    if pid and all(str(p.get("proposal_id") or "") != pid for p in self._proposed_claims):
-                        self._proposed_claims.append(proposal)
-                progress = self._record_progress(
-                    invocation_id=invocation_id,
-                    question_id=req.question_id,
-                    capability_id=descriptor.capability_id,
-                    parameters=req.arguments,
-                    execution_status=observed.execution_status,
-                    before=before,
-                )
-                response = self._tool_response(
-                    invocation_id,
-                    merged=observed.merged,
-                    progress=progress,
-                )
-                step_summary = ""
-                actual_window: dict[str, float] | None = None
-                for item in response.get("observations") or []:
-                    if isinstance(item, Mapping):
-                        win = item.get("window") or (item.get("payload") or {}).get("window")
-                        if isinstance(win, Mapping) and actual_window is None:
-                            t0 = win.get("t_start", win.get("start_s"))
-                            t1 = win.get("t_end", win.get("end_s"))
-                            if t0 is not None and t1 is not None:
-                                try:
-                                    actual_window = {"start_s": float(t0), "end_s": float(t1)}
-                                except (TypeError, ValueError):
-                                    pass
-                        summary_obj = item.get("summary") or (item.get("payload") or {}).get("summary") or {}
-                        if isinstance(summary_obj, Mapping):
-                            step_summary = str(summary_obj.get("zh") or summary_obj.get("en") or "")
-                        elif summary_obj:
-                            step_summary = str(summary_obj)
-                        if step_summary:
-                            break
-                if not step_summary and isinstance(res_payload, Mapping):
-                    step_summary = str(res_payload.get("summary") or res_payload.get("answer") or "")
-                emit_args = dict(req.arguments or {})
-                if actual_window is not None and "start_s" in emit_args and "end_s" in emit_args:
-                    emit_args["start_s"] = actual_window["start_s"]
-                    emit_args["end_s"] = actual_window["end_s"]
-                self._emit_progress({
-                    "event": "tool_completed",
-                    "capability_id": descriptor.capability_id,
-                    "arguments": emit_args,
-                    "invocation_id": invocation_id,
-                    "execution_status": observed.execution_status,
-                    "summary": step_summary[:220],
-                    "new_evidence": bool(getattr(progress, "gain", None) and (
-                        getattr(progress.gain, "observations_added", 0)
-                        or getattr(progress.gain, "coverage_added", 0)
-                    )),
-                })
-                response["projection_status"] = terminal["execution_status"]
-                return json.dumps(response, ensure_ascii=False)
-            except ExtensionError as exc:
-                return json.dumps({
-                    "error": "extension_rejected",
-                    **exc.as_dict(),
-                }, ensure_ascii=False)
-            except InvocationError as exc:
-                return json.dumps({
-                    "error": "invocation_rejected",
-                    "code": exc.code,
-                    "message": exc.message,
-                    "valid_ids": list(getattr(exc, "valid_ids", ()) or ()),
-                    "dossier_view": self._dossier_view(),
-                }, ensure_ascii=False)
-            except run_events.TraceEventError as exc:
-                return json.dumps({
-                    "error": "trace_rejected",
-                    "code": exc.code,
-                    "message": exc.message,
-                }, ensure_ascii=False)
+        def _commit_sync(envelope: Mapping[str, Any], precomputed: Any = None, has_precomputed: bool = False) -> str:
+            from .invocation import _PRECOMPUTED_UNSET
 
+            with self._state_lock:
+                try:
+                    before = self._progress_snapshot(self.observations.projection())
+                    req = self._request(descriptor, envelope)
+                    planned = self.invocations.plan_react(req)
+                    invocation_id = planned["invocation_id"]
+                    if planned["execution_status"] == "not_executed":
+                        if planned["confirmation"]["required"]:
+                            return json.dumps(
+                                self._tool_response(invocation_id, merged=False),
+                                ensure_ascii=False,
+                            )
+                    with bind_invocation(
+                        invocation_id=invocation_id,
+                        question_id=req.question_id,
+                        idempotency_key=planned["idempotency_key"],
+                        coverage_intent=req.coverage_intent,
+                        investigation_id=self.invocations.investigation_id,
+                        working_set_revision=planned["working_set_revision"],
+                    ):
+                        if not has_precomputed:
+                            self._emit_progress({
+                                "event": "tool_started",
+                                "capability_id": descriptor.capability_id,
+                                "arguments": dict(req.arguments or {}),
+                                "invocation_id": invocation_id,
+                            })
+                        terminal = self.invocations.execute(
+                            invocation_id,
+                            current_working_set_revision=self.working_set.revision,
+                            gap_kind=req.gap_kind,
+                            hypothesis_id=req.hypothesis_id,
+                            spend_policy=envelope.get("spend_policy"),
+                            precomputed_handler_result=(precomputed if has_precomputed else _PRECOMPUTED_UNSET),
+                        )
+                    observed = self.observations.observe(invocation_id)
+                    res_payload = (terminal.get("payload") or {}).get("result") if isinstance(terminal, Mapping) else None
+                    if isinstance(res_payload, Mapping) and isinstance(res_payload.get("claim_proposal"), Mapping):
+                        proposal = copy.deepcopy(dict(res_payload["claim_proposal"]))
+                        pid = str(proposal.get("proposal_id") or "")
+                        if pid and all(str(p.get("proposal_id") or "") != pid for p in self._proposed_claims):
+                            self._proposed_claims.append(proposal)
+                    progress = self._record_progress(
+                        invocation_id=invocation_id,
+                        question_id=req.question_id,
+                        capability_id=descriptor.capability_id,
+                        parameters=req.arguments,
+                        execution_status=observed.execution_status,
+                        before=before,
+                    )
+                    response = self._tool_response(
+                        invocation_id,
+                        merged=observed.merged,
+                        progress=progress,
+                    )
+                    step_summary = ""
+                    actual_window: dict[str, float] | None = None
+                    for item in response.get("observations") or []:
+                        if isinstance(item, Mapping):
+                            win = item.get("window") or (item.get("payload") or {}).get("window")
+                            if isinstance(win, Mapping) and actual_window is None:
+                                t0 = win.get("t_start", win.get("start_s"))
+                                t1 = win.get("t_end", win.get("end_s"))
+                                if t0 is not None and t1 is not None:
+                                    try:
+                                        actual_window = {"start_s": float(t0), "end_s": float(t1)}
+                                    except (TypeError, ValueError):
+                                        pass
+                            summary_obj = item.get("summary") or (item.get("payload") or {}).get("summary") or {}
+                            if isinstance(summary_obj, Mapping):
+                                step_summary = str(summary_obj.get("zh") or summary_obj.get("en") or "")
+                            elif summary_obj:
+                                step_summary = str(summary_obj)
+                            if step_summary:
+                                break
+                    if not step_summary and isinstance(res_payload, Mapping):
+                        step_summary = str(res_payload.get("summary") or res_payload.get("answer") or res_payload.get("observation") or "")
+                    emit_args = dict(req.arguments or {})
+                    if actual_window is not None and "start_s" in emit_args and "end_s" in emit_args:
+                        emit_args["start_s"] = actual_window["start_s"]
+                        emit_args["end_s"] = actual_window["end_s"]
+                    self._emit_progress({
+                        "event": "tool_completed",
+                        "capability_id": descriptor.capability_id,
+                        "arguments": emit_args,
+                        "invocation_id": invocation_id,
+                        "execution_status": observed.execution_status,
+                        "summary": step_summary[:220],
+                        "new_evidence": bool(getattr(progress, "gain", None) and (
+                            getattr(progress.gain, "observations_added", 0)
+                            or getattr(progress.gain, "coverage_added", 0)
+                        )),
+                    })
+                    response["projection_status"] = terminal["execution_status"]
+                    return json.dumps(response, ensure_ascii=False)
+                except ExtensionError as exc:
+                    return json.dumps({
+                        "error": "extension_rejected",
+                        **exc.as_dict(),
+                    }, ensure_ascii=False)
+                except InvocationError as exc:
+                    return json.dumps({
+                        "error": "invocation_rejected",
+                        "code": exc.code,
+                        "message": exc.message,
+                        "valid_ids": list(getattr(exc, "valid_ids", ()) or ()),
+                        "dossier_view": self._dossier_view(),
+                    }, ensure_ascii=False)
+                except run_events.TraceEventError as exc:
+                    return json.dumps({
+                        "error": "trace_rejected",
+                        "code": exc.code,
+                        "message": exc.message,
+                    }, ensure_ascii=False)
+
+        can_parallel = (
+            descriptor.capability_id in _PARALLEL_READ_TOOLS
+            and descriptor.permission == "read"
+            and descriptor.handler is not None
+            and int(getattr(self._effort_profile, "max_parallel_windows", 1) or 1) > 1
+        )
         description = self.harness.registry.spec(descriptor.capability_id).description
-        return tool(
+
+        def invoke(**envelope: Any) -> str:
+            pre = getattr(_PRECOMPUTED_OUTCOME_TLS, "value", None)
+            if isinstance(pre, tuple) and len(pre) == 2 and bool(pre[1]):
+                _PRECOMPUTED_OUTCOME_TLS.value = None
+                return _commit_sync(envelope, pre[0], True)
+            return _commit_sync(envelope)
+
+        local_fn = tool(
             invoke,
             name=descriptor.capability_id,
             description=description,
             input_params=self._model_schema(descriptor),
+            auto_extract=False,
+        )
+        def normalizer(raw_in: Any) -> Any:
+            return _normalize_tool_envelope_inputs(raw_in, descriptor)
+
+        if not can_parallel:
+            return _wrap_parallel_local_function(local_fn, None, input_normalizer=normalizer)
+
+        async def _dispatch_parallel(formatted_inputs: Mapping[str, Any], commit_fn: Callable[..., Any]) -> Any:
+            # Two-phase bounded parallel execution (049 FR-016):
+            # Phase A runs decode/VLM concurrently in worker threads under Semaphore(max_parallel_windows)
+            # when budget allows; Phase B commits 041 Trace + WorkingSet atomically under _state_lock
+            # via `commit_fn(**formatted_inputs)` so ToolPolicy / rate wrappers still execute.
+            pre_args: dict[str, Any] | None = None
+            with self._state_lock:
+                can_preflight = (
+                    _budget_allows_model_calls(getattr(self.invocations, "ledger", None))
+                    and _budget_allows_model_calls(self.working_set.budget_ledger)
+                )
+                if can_preflight:
+                    try:
+                        raw_args = formatted_inputs.get("arguments")
+                        if isinstance(raw_args, Mapping):
+                            pre_args = copy.deepcopy(dict(raw_args))
+                        elif isinstance(raw_args, str):
+                            pre_args = json.loads(raw_args)
+                    except Exception:
+                        pre_args = None
+            if pre_args is None or descriptor.handler is None:
+                return await asyncio.to_thread(lambda: commit_fn(**dict(formatted_inputs)))
+
+            max_par = max(1, int(getattr(self._effort_profile, "max_parallel_windows", 4) or 4))
+            running_loop = asyncio.get_running_loop()
+            if self._parallel_sem is None or getattr(self, "_parallel_sem_loop", None) is not running_loop:
+                self._parallel_sem = asyncio.Semaphore(max_par)
+                self._parallel_sem_loop = running_loop
+            self._emit_progress({
+                "event": "tool_started",
+                "capability_id": descriptor.capability_id,
+                "arguments": dict(pre_args),
+                "invocation_id": "",
+            })
+            async with self._parallel_sem:
+                try:
+                    raw_outcome = await asyncio.to_thread(descriptor.handler, pre_args)
+                except Exception as exc:
+                    # Preserve the Phase A failure so Phase B records it ONCE without re-running
+                    # `descriptor.handler` (which would double-bill API calls & eyes_budget).
+                    raw_outcome = exc
+
+            def _commit_with_precomputed() -> Any:
+                _PRECOMPUTED_OUTCOME_TLS.value = (raw_outcome, True)
+                try:
+                    return commit_fn(**dict(formatted_inputs))
+                finally:
+                    _PRECOMPUTED_OUTCOME_TLS.value = None
+
+            return await asyncio.to_thread(_commit_with_precomputed)
+
+        return _wrap_parallel_local_function(local_fn, _dispatch_parallel, input_normalizer=normalizer)
+
+    def _make_recall_tool(self) -> Any:
+        from openjiuwen.core.foundation.tool.tool import tool
+
+        def recall_observation(observation_id: str = "") -> str:
+            oid = str(observation_id or "").strip()
+            if not oid:
+                avail = list(self._c0_observations.keys())[-24:]
+                return json.dumps({
+                    "found": False,
+                    "error": "observation_not_found",
+                    "available_ids": avail,
+                    "available_observation_ids": avail,
+                }, ensure_ascii=False)
+            with self._state_lock:
+                item = self._c0_observations.get(oid)
+            if item is None:
+                avail = list(self._c0_observations.keys())[-24:]
+                return json.dumps({
+                    "found": False,
+                    "error": "observation_not_found",
+                    "observation_id": oid,
+                    "available_ids": avail,
+                    "available_observation_ids": avail,
+                }, ensure_ascii=False)
+            return json.dumps({"found": True, **item}, ensure_ascii=False)
+
+        return tool(
+            recall_observation,
+            name=RECALL_OBSERVATION_TOOL,
+            description=_RECALL_TOOL_SPEC.description,
+            input_params={
+                "type": "object",
+                "required": ["observation_id"],
+                "properties": {
+                    "observation_id": {"type": "string", "minLength": 1},
+                },
+                "additionalProperties": False,
+            },
             auto_extract=False,
         )
 
@@ -1904,7 +2478,11 @@ class SessionRuntimeAdapter:
                 "required": [],
                 "properties": {
                     "idempotency_key": {"type": "string"},
-                    "stop_reason": {"type": "string", "minLength": 1},
+                    "stop_reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "enum": ["goal_closed_low_gain", "user_requested_stop", "capability_blocked"],
+                    },
                     "iteration_limit_reached": {"type": "boolean"},
                     "time_limit_reached": {"type": "boolean"},
                     "withdrawn_evidence_ids": {
@@ -1935,6 +2513,8 @@ class SessionRuntimeAdapter:
         }
         if self.stop_policy is not None:
             tools[PROPOSE_STOP_TOOL] = self._make_stop_tool()
+        if self.harness.registry.allows(role, RECALL_OBSERVATION_TOOL):
+            tools[RECALL_OBSERVATION_TOOL] = self._make_recall_tool()
         return tools
 
     def _on_observation_accepted(
@@ -2107,20 +2687,57 @@ class SessionRuntimeAdapter:
             rem_inv = _numeric_remaining_model_calls(getattr(self.invocations, "ledger", None))
             rem_ws = _numeric_remaining_model_calls(getattr(ws, "budget_ledger", None))
             known_rems = [r for r in (rem_inv, rem_ws) if r is not None]
-            if known_rems and min(known_rems) >= 3:
-                gaps = _short_clip_uninspected_gaps(ws, self._video_duration_s)
-                if gaps:
-                    gap_text = "、".join(f"{a:.1f}–{b:.1f}s" for a, b in gaps[:4])
-                    gap_en = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in gaps[:4])
-                    return SimpleNamespace(
-                        status="partial",
-                        reasons=[{
-                            "code": "visual_coverage_gap_uninspected",
-                            "text_zh": f"当前仍有较大视觉未细看区间（{gap_text}），且调用预算充足；请用 inspect_video_window 补看后再作结论。",
-                            "text_en": f"Substantial visual spans remain uninspected ({gap_en}) while budget permits; inspect them with inspect_video_window before concluding.",
-                            "evidence_ids": required_open,
-                        }],
-                    )
+            # 052 D7：覆盖检查 fail-closed——剩余调用次数不可知或偏低时同样评估缺口，
+            # 绝不因"预算信息缺失"直接放行 answered（此前 known_rems 为空即跳过检查，
+            # 与宪法 V 相悖，且与"usage 不可得不入账"形成越读不出越放行的恶性互动）。
+            budget_sufficient = bool(known_rems) and min(known_rems) >= 3
+            min_cov = float(getattr(self._effort_profile, "short_clip_min_coverage_ratio", 0.85) or 0.85)
+            gaps = _short_clip_uninspected_gaps(
+                ws, self._video_duration_s, min_coverage_ratio=min_cov, max_short_duration_s=60.0,
+            )
+            if gaps:
+                gap_text = "、".join(f"{a:.1f}–{b:.1f}s" for a, b in gaps[:4])
+                gap_en = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in gaps[:4])
+                if budget_sufficient:
+                    hint_zh = (f"当前仍有较大视觉未细看区间（{gap_text}），且调用预算充足；"
+                               "请用 inspect_video_window 补看后再作结论。")
+                    hint_en = (f"Substantial visual spans remain uninspected ({gap_en}) while "
+                               "budget permits; inspect them with inspect_video_window before "
+                               "concluding.")
+                else:
+                    hint_zh = (f"当前仍有较大视觉未细看区间（{gap_text}），但剩余调用预算不足或不可知；"
+                               "若无法继续补看，请在最终答案中如实声明这些未看区间（未看不能当作没有）。")
+                    hint_en = (f"Substantial visual spans remain uninspected ({gap_en}) with "
+                               "insufficient or unknown call budget; if you cannot inspect "
+                               "further, declare these unseen spans honestly in the final "
+                               "answer (unseen is not evidence of absence).")
+                return SimpleNamespace(
+                    status="partial",
+                    reasons=[{
+                        "code": "visual_coverage_gap_uninspected",
+                        "text_zh": hint_zh,
+                        "text_en": hint_en,
+                        "evidence_ids": required_open,
+                    }],
+                )
+            long_gap = _long_clip_completion_gap(
+                ws,
+                self._video_duration_s,
+                effort_profile=self._effort_profile,
+                l0_candidates=self._l0_candidate_windows,
+                ambiguity_hints=self._ambiguity_hints,
+                zoom_calls=self._zoom_call_count,
+            )
+            if long_gap is not None:
+                return SimpleNamespace(
+                    status="partial",
+                    reasons=[{
+                        "code": long_gap["code"],
+                        "text_zh": long_gap["text_zh"],
+                        "text_en": long_gap["text_en"],
+                        "evidence_ids": required_open,
+                    }],
+                )
 
         return SimpleNamespace(status="answered", reasons=[])
 
@@ -2220,6 +2837,7 @@ class SessionRuntimeAdapter:
         evidence_policy: Any = None,
         reopen_feedback: Sequence[Mapping[str, Any]] = (),
         prior_evidence_graph: EvidenceGraph | None = None,
+        reentry: int = 0,
     ) -> SessionRuntimeResult:
         """Run one HarnessRuntime ReAct with live Wing B Rails and WorkingMemory; no fallback."""
         from ..harness.rails import RailTraceEmitter
@@ -2234,12 +2852,17 @@ class SessionRuntimeAdapter:
         )
 
         self._evidence_policy = evidence_policy
+        # 051 T019/L4: synthesis trigger/accounting need the turn's reentry index;
+        # the full-synthesis ablation switch is read separately (045 arms untouched).
+        self._current_reentry = int(reentry)
         self._reopen_feedback = tuple(dict(item) for item in (reopen_feedback or ()))
         self._prior_evidence_graph = prior_evidence_graph
         self._obs_count_at_reopen = len(self.observations.accepted_invocations)
         self._proposed_claims = []
         self._review_cost_proof_cache = None
         prior_projection = self.observations.projection()
+        self._zoom_call_count = self._seed_zoom_call_count(prior_projection)
+        active_budget = budget or HarnessBudget()
         effective_query = query
         if self._reopen_feedback:
             directive = self._format_reopen_directive(
@@ -2253,8 +2876,11 @@ class SessionRuntimeAdapter:
         tools_dict = self.harness_tools(role=role)
         evidence_tools = {
             name for name in tools_dict
-            if name not in {"propose_stop", "get_conversation_context"}
+            if name not in {"propose_stop", "get_conversation_context", RECALL_OBSERVATION_TOOL}
         }
+        # Fresh per-run semaphore bound to the active event loop in openjiuwen LoopThread
+        self._parallel_sem = None
+        self._parallel_sem_loop = None
         emitter = RailTraceEmitter(
             db=self.invocations.db,
             tenant_id=self.invocations.tenant_id,
@@ -2265,14 +2891,12 @@ class SessionRuntimeAdapter:
             investigation_id=self.invocations.investigation_id,
         )
         self._rail_emitter = emitter
-        default_mem_budget = int(
-            token_budget_target
-            or getattr(getattr(self.harness, "settings", None), "investigation_projection_max_tokens", 120000)
-            or 120000
-        )
+        effort_ctx_budget = int(getattr(self._effort_profile, "context_token_budget", 40000) or 40000)
+        default_mem_budget = int(token_budget_target) if token_budget_target is not None else effort_ctx_budget
         tiny_mem_budget = token_budget_target is not None and int(token_budget_target) < 1000
-        keep_recent = 2 if tiny_mem_budget else 24
-        max_unfolded = 4 if tiny_mem_budget else 24
+        effort_keep = int(getattr(self._effort_profile, "keep_recent_tool_messages", 5) or 5)
+        keep_recent = 2 if tiny_mem_budget else max(2, min(8, effort_keep))
+        max_unfolded = 4 if tiny_mem_budget else max(8, keep_recent + 4)
         rails: tuple[Any, ...] = ()
         context_processors: tuple[tuple[str, Any], ...] = ()
         proc_ref_id = ""
@@ -2336,10 +2960,14 @@ class SessionRuntimeAdapter:
                 budget_remaining_fn=lambda: bool(
                     _budget_allows_model_calls(getattr(self.invocations, "ledger", None))
                     and _budget_allows_model_calls(self.working_set.budget_ledger)
+                    and active_budget.can_afford(calls=1)
                 ),
                 no_progress_fn=lambda: bool(
                     self._progress_assessments
                     and self._progress_assessments[-1].recovery_recommended == "stop"
+                ),
+                max_steering_interceptions=int(
+                    getattr(self._effort_profile, "max_steering_interceptions", 3) or 3
                 ),
                 trace_emitter=emitter,
                 lang=lang,
@@ -2363,7 +2991,7 @@ class SessionRuntimeAdapter:
             ),
             model=model,
             resolved=resolved,
-            budget=budget or HarnessBudget(),
+            budget=active_budget,
             run_id=self.invocations.run_id,
             # Deliberately no DbRunLog/JsonlRunLog: 041 is the only execution trace.
             run_log=None,
@@ -2378,6 +3006,10 @@ class SessionRuntimeAdapter:
             rails=rails,
             context_processors=context_processors,
         )
+        self._active_harness_budget = active_budget
+        self._entry_tool_wall_s_baseline = self._sum_tool_wall_s(
+            getattr(self.observations, "ledger", None)
+        )
         try:
             self._emit_progress({"event": "phase", "phase": "react"})
             result = self.harness.run(request)
@@ -2385,6 +3017,28 @@ class SessionRuntimeAdapter:
             self._active_memory_processor = None
             if proc_ref_id:
                 unregister_memory_processor(proc_ref_id)
+        # 049/051 T019（L4）：绝不因超时/预算触顶丢弃已经采到的真实视频取证！
+        # 收尾汇总泛化为证据驱动最终综合：文本为空、资源截断（即使最后一条文本非空
+        # ——它可能只是工具前导语，重综合杜绝前导语成答案）、或正常结束但答案没有任何
+        # 观察引用时触发。综合输入=已采观察全文 bounded digest（重入时附 prior 图已验证
+        # 命题），成本经 L0.2 同款 041 synthetic invocation 入账；失败退回确定性实测清单。
+        # 原样保留 result.ok/result.reason 供 limitations 诚实披露未看区间与原因码。
+        try:
+            synthesis_reason = self._synthesis_trigger_reason(result)
+        finally:
+            self._active_harness_budget = None
+        if synthesis_reason:
+            wrapup = self._synthesize_partial_wrapup(
+                query=query,
+                reason=synthesis_reason,
+                model=model,
+                resolved=resolved if resolved is not None else self._resolved,
+                lang=lang,
+            )
+            if wrapup:
+                from dataclasses import replace as _dc_replace
+
+                result = _dc_replace(result, text=wrapup)
         # 只有在本轮没有更权威的图时才自建：模型显式 propose_stop 时加载的图
         # 优先，不能被自建的候选图覆盖。之后对未复核草稿图统一执行 T172 四层内容复核。
         built_from_turn = self._evidence_graph is None
@@ -2408,6 +3062,20 @@ class SessionRuntimeAdapter:
                 conversation_id=conversation_id,
                 built_from_turn=built_from_turn,
             )
+        # 051 L2.1/T016: turn-end fulfillment of required inline list/report
+        # deliveries from the final answer text (post wrap-up). Unconditional call;
+        # the helper holds every conditional so no dispatch branch is added (X).
+        self._fulfill_inline_deliveries(answer_text=str(getattr(result, "text", "") or ""))
+        # 051 L0.2/T021: account the main-loop model calls into the unified ledger
+        # before the service stop decision. Unconditional call; every conditional
+        # (usage availability, emission safety) lives inside the helper (X).
+        self._account_main_loop_cost(
+            result,
+            model_profile_id=str(getattr(
+                resolved if resolved is not None else self._resolved, "profile_id", "") or "") or None,
+            prompt_version=prompt_version,
+            reentry=reentry,
+        )
         return SessionRuntimeResult(
             harness=result,
             working_set=self.working_set,
@@ -2421,6 +3089,404 @@ class SessionRuntimeAdapter:
             progress_assessments=self.progress_assessments,
             updates=copy.deepcopy(self._runtime_updates),
         )
+
+    def _collect_observations_for_wrapup(self) -> list[dict[str, Any]]:
+        """Collect accepted real observations from C0 memory, WorkingSet, and 041 projection."""
+        entries: dict[str, dict[str, Any]] = {}
+        with self._state_lock:
+            c0_snap = dict(self._c0_observations)
+        for oid, item in c0_snap.items():
+            if not isinstance(item, Mapping):
+                continue
+            txt = str(item.get("observation") or "").strip()
+            if not txt:
+                continue
+            win = item.get("window") if isinstance(item.get("window"), Mapping) else {}
+            entries[oid] = {
+                "observation_id": oid,
+                "tool": str(item.get("tool") or "visual"),
+                "t_start": float(win.get("t_start") or 0.0),
+                "t_end": float(win.get("t_end") or 0.0),
+                "text": txt,
+            }
+
+        def _ingest_env(env: Mapping[str, Any], fallback_id: str = "") -> None:
+            ev = env.get("evidence") if isinstance(env.get("evidence"), Mapping) else {}
+            oid = str(ev.get("id") or env.get("observation_id") or fallback_id).strip()
+            if not oid or oid in entries:
+                return
+            tp = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
+            txt = str(
+                tp.get("observation")
+                or tp.get("summary")
+                or (
+                    ((env.get("summary") or {}).get("text") or {}).get("zh")
+                    if isinstance(env.get("summary"), Mapping)
+                    else ""
+                )
+                or ""
+            ).strip()
+            if not txt:
+                quotes = env.get("quotes")
+                if isinstance(quotes, Sequence) and not isinstance(quotes, (str, bytes)):
+                    txt = " ".join(str(q).strip() for q in quotes[:2] if str(q).strip())
+            if not txt:
+                return
+            win = tp.get("window") if isinstance(tp.get("window"), Mapping) else (
+                env.get("window") if isinstance(env.get("window"), Mapping) else {}
+            )
+            params = tp.get("parameters") if isinstance(tp.get("parameters"), Mapping) else {}
+            t0 = float(win.get("t_start") if win.get("t_start") is not None else (params.get("start_s") or 0.0))
+            t1 = float(win.get("t_end") if win.get("t_end") is not None else (params.get("end_s") or t0))
+            entries[oid] = {
+                "observation_id": oid,
+                "tool": str(tp.get("tool") or env.get("observation_type") or "visual"),
+                "t_start": t0,
+                "t_end": t1,
+                "text": txt,
+            }
+
+        cube = self.working_set.coverage_cube if isinstance(self.working_set.coverage_cube, Mapping) else {}
+        for key, item in (cube.get("source_observations") or {}).items():
+            if isinstance(item, Mapping):
+                _ingest_env(item, str(key))
+        try:
+            projection = self.observations.projection()
+            for view in (projection.get("invocations") or {}).values():
+                if not isinstance(view, Mapping) or view.get("execution_status") not in _ACCEPTED_EXECUTION:
+                    continue
+                for obs in view.get("observations") or ():
+                    if isinstance(obs, Mapping):
+                        _ingest_env(obs)
+        except Exception:
+            pass
+        return sorted(entries.values(), key=lambda x: (x["t_start"], x["t_end"], x["observation_id"]))
+
+    # 051 T019/L4: offline ablation switch — force evidence-driven synthesis on every
+    # turn (full-text vs folded-pointer comparison).  Deliberately separate from the
+    # 045 three-arm ablation set; real-gateway runs are coordinated by the lead.
+    _FULL_SYNTHESIS_ENV = "PANOPTES_051_L4_FULL_SYNTHESIS"
+
+    _DEADLOCK_META_MARKERS = (
+        "budget_exceeded:tool_calls",
+        "the gate cannot be closed",
+        "steering message says budget remains",
+        "tool backend disagrees",
+        "executor has refused every call",
+        "the run budget is exhausted; do not call more tools",
+    )
+
+    @staticmethod
+    def _seed_zoom_call_count(projection: Mapping[str, Any] | None) -> int:
+        count = 0
+        for view in ((projection or {}).get("invocations") or {}).values():
+            if not isinstance(view, Mapping):
+                continue
+            if view.get("execution_status") != "succeeded":
+                continue
+            fin_res = ((view.get("finished") or {}).get("payload") or {}).get("result") or {}
+            plan_args = ((view.get("planned") or {}).get("payload") or {}).get("requested_args") or {}
+            tool_kind = str(
+                (fin_res.get("tool") if isinstance(fin_res, Mapping) else "")
+                or (plan_args.get("tool") if isinstance(plan_args, Mapping) else "")
+                or ""
+            ).strip().lower()
+            err = fin_res.get("error") if isinstance(fin_res, Mapping) else None
+            if tool_kind == "zoom" and not err:
+                count += 1
+        return count
+
+    _PREAMBLE_ACTION_RE = re.compile(
+        r"\b(?:let\s+me\s+(?:confirm|check|inspect|verify|zoom|re-check|examine)|"
+        r"i(?:'ll|\s+will)\s+(?:now\s+)?(?:confirm|check|inspect|verify|zoom))\b"
+        r"|(?:让我(?:先|再)?(?:确认|核实|查看|放大|检查)|接下来(?:我(?:先|再)?|我将)(?:查看|确认|核实|放大))",
+        re.IGNORECASE,
+    )
+    _INTERNAL_ID_LEAK_RE = re.compile(
+        r"\b(?:obs|clm|cov|cit|ver|inv)_(?=[0-9a-f]{12,}\b)(?=.*\d)[0-9a-f]{12,}\b"
+    )
+
+    def _synthesis_trigger_reason(self, result: Any) -> str:
+        """Return why the final answer must be (re)synthesized from evidence, or "".
+
+        Conservative triggers (lead-approved 051 T019 decision 2 + 053 FR-004):
+        - empty final text (historical 049 wrap-up);
+        - resource truncation (timeout/budget/iterations) even when the last text is
+          non-empty — it may be a tool-call preamble, which must never become the answer;
+        - internal tool-budget deadlock, unfinished tool preamble, or raw internal ID leak;
+        - normal completion but the answer carries no observation citation (no time
+          anchor at all) while real observations exist;
+        - the explicit full-synthesis ablation switch.
+        """
+        try:
+            items = self._collect_observations_for_wrapup()
+        except Exception:  # noqa: BLE001 - trigger detection must never break the turn
+            return ""
+        if not items:
+            return ""
+        if os.environ.get(self._FULL_SYNTHESIS_ENV, "").strip().lower() in {"1", "true", "yes", "on"}:
+            return "ablation_full_synthesis"
+        text = str(getattr(result, "text", "") or "").strip()
+        reason = str(getattr(result, "reason", "") or "").lower()
+        error = str(getattr(result, "error", "") or "").lower()
+        if not text:
+            return str(getattr(result, "reason", "") or getattr(result, "error", "") or "incomplete")
+        low_text = text.lower()
+        deadlock_markers = getattr(
+            self, "_DEADLOCK_META_MARKERS", SessionRuntimeAdapter._DEADLOCK_META_MARKERS
+        )
+        if any(marker in low_text for marker in deadlock_markers):
+            return "budget_deadlock_recovery"
+        active_budget = getattr(self, "_active_harness_budget", None)
+        if active_budget is not None and bool(getattr(active_budget, "_tool_budget_exhausted", False)):
+            first_line = low_text.splitlines()[0] if low_text else ""
+            if "budget" in first_line or "gate cannot be closed" in first_line or "steering" in first_line:
+                return f"budget_exceeded:{getattr(active_budget, '_last_budget_exceeded_code', 'tool_calls')}"
+        preamble_re = getattr(
+            self, "_PREAMBLE_ACTION_RE", SessionRuntimeAdapter._PREAMBLE_ACTION_RE
+        )
+        id_leak_re = getattr(
+            self, "_INTERNAL_ID_LEAK_RE", SessionRuntimeAdapter._INTERNAL_ID_LEAK_RE
+        )
+        if len(text) <= 450 and preamble_re.search(text):
+            return "unfinished_tool_preamble"
+        if id_leak_re.search(text):
+            return "internal_id_leak"
+        truncated = (
+            not bool(getattr(result, "ok", True))
+            and any(marker in reason or marker in error for marker in ("timeout", "budget", "iteration"))
+        )
+        if truncated:
+            return str(getattr(result, "reason", "") or getattr(result, "error", "") or "truncated")
+        from .graph_builder import _extract_time_anchors
+
+        if not _extract_time_anchors(text):
+            return "answer_lacks_observation_citations"
+        return ""
+
+    def _prior_verified_claim_digest(self, *, is_en: bool) -> str:
+        """051 T019/L4: re-entry synthesis also sees prior-turn verified propositions."""
+        graph = self._prior_evidence_graph
+        if graph is None:
+            return ""
+        heads = [
+            claim for claim in getattr(graph, "claims", ()) or ()
+            if bool(getattr(claim, "body_eligible", False))
+            and str(getattr(claim, "lifecycle_state", "")) == "active"
+            and str(getattr(claim, "claim_id", "")) in set(getattr(graph, "head_claim_ids", ()) or ())
+        ]
+        if not heads:
+            return ""
+        lines: list[str] = []
+        for claim in heads[:12]:
+            stmt = getattr(claim, "statement", None)
+            txt = str(getattr(stmt, "en" if is_en else "zh", "") or getattr(stmt, "zh", "") or "").strip()
+            if not txt:
+                continue
+            windows = []
+            for win in (getattr(getattr(claim, "scope", None), "windows", ()) or ())[:4]:
+                t0 = float(getattr(win, "t_start", 0.0) or 0.0)
+                t1 = float(getattr(win, "t_end", 0.0) or 0.0)
+                windows.append(f"{t0:.1f}–{t1:.1f}s" if t1 > t0 else f"{t0:.1f}s")
+            win_lbl = ", ".join(windows)
+            lines.append(f"- [{win_lbl}] {txt}" if win_lbl else f"- {txt}")
+        if not lines:
+            return ""
+        header = (
+            "Previously verified propositions (prior turn, keep consistent unless new evidence contradicts):\n"
+            if is_en else
+            "上一轮已验证命题（保持与新证据一致；新证据矛盾时以本轮观察为准并说明）：\n"
+        )
+        return header + "\n".join(lines)
+
+    def _account_synthesis_cost(
+        self,
+        res: Any,
+        *,
+        model_profile_id: str | None,
+        prompt_version: str,
+    ) -> None:
+        """051 T019/L4: account the bounded synthesis call through the sole 041 ledger.
+
+        Reuses the L0.2 synthetic-invocation path (main_loop_accounting) with a
+        distinct capability/id prefix — no second executor or ledger (XII).  Tokens
+        unavailable → nothing emitted, honest log trail, never fabricated zeros (V).
+        """
+        from .main_loop_accounting import SYNTHESIS_CAPABILITY_ID, emit_main_loop_cost_event
+
+        ledger = getattr(self.observations, "ledger", None)
+        invocations = getattr(self, "invocations", None)
+        if ledger is None or invocations is None:
+            return
+        input_tokens = getattr(res, "input_tokens", None)
+        output_tokens = getattr(res, "output_tokens", None)
+        tokens_known = (
+            isinstance(input_tokens, int) and not isinstance(input_tokens, bool) and input_tokens >= 0
+            and isinstance(output_tokens, int) and not isinstance(output_tokens, bool) and output_tokens >= 0
+        )
+        usage: dict[str, Any] = {"usage_available": False}
+        if tokens_known:
+            usage = {
+                "usage_available": True,
+                "model_calls": 1,
+                "input_tokens": int(input_tokens),
+                "output_tokens": int(output_tokens),
+            }
+        try:
+            finished = emit_main_loop_cost_event(
+                invocations=invocations,
+                ledger=ledger,
+                working_set_revision=int(self.working_set.revision),
+                question_id=self._main_loop_question_id(),
+                reentry=int(getattr(self, "_current_reentry", 0)),
+                usage=usage,
+                latency_ms=float(getattr(res, "latency_s", 0.0) or 0.0) * 1000.0,
+                model_profile_id=model_profile_id,
+                prompt_version=prompt_version or None,
+                capability_id=SYNTHESIS_CAPABILITY_ID,
+                id_prefix="synthesis",
+                accounting_label="evidence_synthesis",
+            )
+            if finished is None:
+                return
+            ledger.consume_trace_event(finished)
+            self._runtime_updates["budget_ledger"] = ledger.snapshot()
+        except Exception as exc:  # noqa: BLE001 - 入账失败留痕，不阻断答案交付
+            _LOG.warning(
+                "051 T019 synthesis ledger accounting failed for %s: %s: %s",
+                getattr(invocations, "investigation_id", ""), type(exc).__name__, exc,
+            )
+
+    def _synthesize_partial_wrapup(
+        self,
+        *,
+        query: str,
+        reason: str,
+        model: str,
+        resolved: Any,
+        lang: str,
+    ) -> str:
+        """Synthesize the final answer from collected evidence (051 T019/L4 generalization).
+
+        Historically the 049 empty-text wrap-up; now the unified evidence-driven
+        synthesis for every trigger returned by ``_synthesis_trigger_reason`` (empty
+        text, resource truncation with a preamble-only last text, or an answer without
+        observation citations).  Input is the bounded full-text observation digest plus
+        prior-turn verified propositions on re-entry; every proposition must cite the
+        concrete observation windows it rests on.  One bounded call, accounted through
+        the sole 041 ledger; failure falls back to the deterministic observation list.
+        """
+        items = self._collect_observations_for_wrapup()
+        if not items:
+            return ""
+        is_en = str(lang or "").lower().startswith("en")
+        # Build bounded observation digest keeping full timeline coverage without leaking raw obs_ IDs.
+        if len(items) <= 48:
+            sampled_items = items
+        else:
+            hi_idxs = [
+                i for i, it in enumerate(items)
+                if str(it.get("tool") or "").lower() in {"zoom", "measure_gap_window", "segment_mask", "dense_frames", "detect_window"}
+            ]
+            step = max(1, (len(items) - 1) // 47)
+            uniform_idxs = list(range(0, len(items), step))
+            if (len(items) - 1) not in uniform_idxs:
+                uniform_idxs.append(len(items) - 1)
+            chosen_idxs = sorted(dict.fromkeys([*uniform_idxs, *hi_idxs]))
+            if len(chosen_idxs) > 56:
+                stride = len(chosen_idxs) / 56.0
+                sampled_idxs = [chosen_idxs[min(len(chosen_idxs) - 1, int(k * stride))] for k in range(56)]
+                chosen_idxs = sorted(dict.fromkeys([chosen_idxs[0], *sampled_idxs, len(items) - 1]))
+            sampled_items = [items[i] for i in chosen_idxs]
+        per_item_cap = max(320, min(3000, 60000 // max(1, len(sampled_items))))
+        digest_lines: list[str] = []
+        for it in sampled_items:
+            t0, t1 = float(it["t_start"]), float(it["t_end"])
+            win_lbl = f"{t0:.1f}–{t1:.1f}s" if t1 > t0 else f"{t0:.1f}s"
+            excerpt = _clip_obs_excerpt(
+                _normalize_obs_markdown(str(it["text"]).replace("\r", " ")), per_item_cap)
+            digest_lines.append(f"- [{win_lbl} | {it['tool']}] {excerpt}")
+        digest = "\n".join(digest_lines)
+
+        # Prefer one bounded text-only synthesis call over the already-collected observations
+        base_url = str(getattr(resolved, "base_url", "") or "").strip() if resolved is not None else ""
+        api_key = str(getattr(resolved, "api_key", "") or "").strip() if resolved is not None else ""
+        if base_url and api_key and model:
+            from ...llm.client import Gateway, LLMClient, RunConfig
+
+            prior_digest = self._prior_verified_claim_digest(is_en=is_en)
+            sys_msg = (
+                f"You are writing the structured final investigation report from {len(items)} real "
+                f"collected observations (synthesis trigger: `{reason}`). "
+                "Organize the answer cleanly using these Markdown `##` sections in exact order: "
+                "1) `## Core Conclusion` — direct answer to the user's question first, with confidence and key timestamps; "
+                "2) `## Timeline & Summary Table` — structured Markdown table (keep table cells plain text without **); "
+                "3) `## Reasoning & Key Evidence` — step-by-step causal/counting/text reasoning; "
+                "4) `## Coverage & Limitations` — honest unseen intervals and 'Not measurable' where unsupported. "
+                "EVERY factual proposition MUST cite the concrete observation window(s) t=X.X–Y.Ys it rests on. "
+                "Use ONLY collected observations; NEVER invent uninspected facts; NEVER output internal IDs (`obs_`/`clm_`/`cov_`/`run_`)."
+                if is_en else
+                f"你正在基于实际采集的 {len(items)} 条真实观测记录撰写结构化取证分析报告（综合触发原因：`{reason}`）。"
+                "请严格使用清晰分层的 `##` 章节结构，按顺序输出："
+                "1) `## 核心结论` —— 开门见山直接回答用户业务问题，给出关键判断、明确结果与关键时间戳；"
+                "2) `## 分时段事件时间线与统计摘要` —— 用规整 Markdown 表格列出各重要时段/事件/计数（单元格保持纯文本，不用 **）；"
+                "3) `## 证据推演与细节核实` —— 按时间线逐条说明因果链、画面与文字线索；"
+                "4) `## 覆盖范围与局限` —— 如实说明未查看区间或无法核实项（无依据时标“无法确认/无法统计”）。"
+                "每条事实命题必须标注其依据的具体观察窗口 t=X.X–Y.Ys。"
+                "严禁编造未看区间的事实，** bold 必须成对闭合，严禁输出任何内部 ID（obs_/clm_/cov_/run_）。"
+            )
+            user_msg = (
+                f"User request:\n{query}\n\nCollected real observations ({len(items)}):\n{digest}"
+                + (f"\n\n{prior_digest}" if prior_digest else "")
+                if is_en else
+                f"用户问题：\n{query}\n\n已采集的真实观测记录（共 {len(items)} 条）：\n{digest}"
+                + (f"\n\n{prior_digest}" if prior_digest else "")
+            )
+            client = LLMClient(
+                Gateway(base_url=base_url, api_key=api_key),
+                # 051 T019: RunConfig's field is timeout_s; the 050 wrap-up used
+                # `timeout=`, a TypeError swallowed by the retry loop so the bounded
+                # synthesis call never actually succeeded (always deterministic fallback).
+                RunConfig(timeout_s=90.0, max_retries=0, fast_model=model, strong_model=model),
+            )
+            last_err = ""
+            for attempt in (1, 2):
+                try:
+                    res = client.call_text(
+                        [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
+                        model=model,
+                        max_tokens=8192,
+                        timeout=90.0,
+                        disable_thinking=True,
+                        temperature=0.2,
+                    )
+                    if res.ok and str(res.text or "").strip():
+                        # 051 T019/L4: the extra bounded synthesis call is real spend;
+                        # account it through the same 041 ledger as the main loop (XII).
+                        self._account_synthesis_cost(
+                            res,
+                            model_profile_id=str(getattr(resolved, "profile_id", "") or "") or None,
+                            prompt_version="session.evidence_synthesis@1",
+                        )
+                        return str(res.text).strip()
+                    last_err = str(getattr(res, "error", "") or "empty_response")
+                except Exception as exc:  # noqa: BLE001 - 收尾汇总失败必须留痕后降级
+                    last_err = f"{type(exc).__name__}: {exc}"
+                _LOG.warning(
+                    "evidence synthesis failed (attempt %s/2, reason=%s): %s",
+                    attempt, reason, last_err[:200],
+                )
+
+        # Deterministic zero-model fallback: never drop collected observations into an empty card
+        header = (
+            f"## Evidence-based Investigation Findings (synthesis trigger: `{reason}`, {len(items)} real observations collected)\n\n"
+            f"Direct synthesis was unavailable; below are the verified observation excerpts in time order "
+            f"(each bounded to {per_item_cap} chars, full text remains in the evidence record).\n\n"
+            if is_en else
+            f"## 证据驱动取证结果（综合触发原因：`{reason}`，已汇总实际采集的 {len(items)} 条观测记录）\n\n"
+            f"自动综合暂不可用；以下按时间顺序列出已核实的观测摘录（每条限 {per_item_cap} 字符，完整文本仍在证据记录中）。\n\n"
+        )
+        return header + digest
 
     def _build_evidence_graph(self, harness_result: Any) -> EvidenceGraph | None:
         """T171: assemble the typed evidence graph of this turn.
@@ -2589,6 +3655,13 @@ class SessionRuntimeAdapter:
             citation_resolver=self._citation_resolver,
             evidence_policy=self._evidence_policy,
         )
+        # 051 follow-up: judge wiring must be auditable when claims stay unreviewed.
+        _LOG.info(
+            "051 review wiring: claims=%d budget_allows=%s judge=%s review_model=%s producer_model=%s",
+            len(graph.claims), budget_allows, judge is not None,
+            getattr(reviewer, "model_id", None) if not isinstance(reviewer, Mapping) else reviewer.get("model_id"),
+            getattr(producer, "model_id", None) if not isinstance(producer, Mapping) else producer.get("model_id"),
+        )
         for entry in verifier_judge.cost_entries(judge):
             self._review_cost_entries.append(entry)
         if self._review_cost_entries:
@@ -2655,8 +3728,8 @@ class SessionRuntimeAdapter:
             reason = SessionReason(
                 code="verified_body_claim_satisfied",
                 text=SessionText(
-                    zh="四层独立内容复核已全部通过，子问题满足验收判据。",
-                    en="Four-layer independent content review passed all propositions; the subquestion satisfies acceptance criteria.",
+                    zh="命题已通过形式、内容与推理复核，子问题满足验收判据；独立背书状态以复核记录为准（同模型复核不构成独立背书）。",
+                    en="Propositions passed formal, content and reasoning review; the subquestion satisfies acceptance criteria. Independent endorsement status is as recorded in the verification (same-model review is not independent endorsement).",
                 ),
                 evidence_ids=ev_ids,
             )
@@ -2673,6 +3746,64 @@ class SessionRuntimeAdapter:
                     satisfied_qids[qid] = ev_ids
             except Exception:  # noqa: BLE001
                 continue
+        hs = self._runtime_updates.get("hypothesis_set") or self.working_set.hypothesis_set
+        retire_executed_reopen = (
+            self._current_reentry > 0
+            and len(self.observations.accepted_invocations) > self._obs_count_at_reopen
+        )
+        if hs is not None and getattr(hs, "hypotheses", ()):
+            moment = datetime.now(UTC)
+            open_qids = set(qg.required_open_question_ids)
+            recent_obs_ids = tuple(
+                str(obs.get("evidence", {}).get("id") or "")
+                for inv in self.observations.accepted_invocations[self._obs_count_at_reopen:]
+                for obs in (inv.get("observations") or ())
+                if isinstance(obs, Mapping) and (obs.get("evidence") or {}).get("id")
+            )
+            updated_hyps: list[Hypothesis] = []
+            hs_changed = False
+            for hyp in hs.hypotheses:
+                if (
+                    hyp.hypothesis_id.startswith("hyp_reopen_")
+                    and hyp.status in {"proposed", "active", "undetermined"}
+                    and (
+                        hyp.question_id in satisfied_qids
+                        or hyp.question_id not in open_qids
+                        or retire_executed_reopen
+                    )
+                ):
+                    supp = tuple(dict.fromkeys([
+                        *hyp.support_evidence_ids,
+                        *satisfied_qids.get(hyp.question_id, ()),
+                        *(recent_obs_ids[:8] if retire_executed_reopen else ()),
+                    ]))
+                    if supp:
+                        updated_hyps.append(hyp.model_copy(update={
+                            "status": "supported",
+                            "support_evidence_ids": supp,
+                            "updated_at": moment,
+                        }))
+                    else:
+                        updated_hyps.append(hyp.model_copy(update={
+                            "status": "withdrawn",
+                            "updated_at": moment,
+                        }))
+                    hs_changed = True
+                else:
+                    updated_hyps.append(hyp)
+            if hs_changed:
+                has_open = any(h.status in {"proposed", "active", "undetermined"} for h in updated_hyps)
+                base_id = hs.hypothesis_set_id.split("_reopen_r")[0]
+                next_hs = HypothesisSet.model_validate({
+                    "hypothesis_set_id": f"{base_id}_reopen_r{hs.revision + 1}",
+                    "investigation_id": hs.investigation_id,
+                    "revision": hs.revision + 1,
+                    "as_of": moment,
+                    "status": "open" if has_open else "settled",
+                    "hypotheses": tuple(updated_hyps),
+                    "supersedes_set_id": hs.hypothesis_set_id,
+                })
+                self._runtime_updates["hypothesis_set"] = next_hs
         if changed:
             if not qg.required_open_question_ids and qg.status == "open":
                 try:
@@ -2680,49 +3811,7 @@ class SessionRuntimeAdapter:
                 except Exception:  # noqa: BLE001
                     pass
             self._runtime_updates["question_graph"] = qg
-            hs = self._runtime_updates.get("hypothesis_set") or self.working_set.hypothesis_set
-            if hs is not None and getattr(hs, "hypotheses", ()):
-                moment = datetime.now(UTC)
-                open_qids = set(qg.required_open_question_ids)
-                updated_hyps: list[Hypothesis] = []
-                hs_changed = False
-                for hyp in hs.hypotheses:
-                    if (
-                        hyp.hypothesis_id.startswith("hyp_reopen_")
-                        and hyp.status in {"proposed", "active", "undetermined"}
-                        and (hyp.question_id in satisfied_qids or hyp.question_id not in open_qids)
-                    ):
-                        supp = tuple(dict.fromkeys([
-                            *hyp.support_evidence_ids,
-                            *satisfied_qids.get(hyp.question_id, ()),
-                        ]))
-                        if supp:
-                            updated_hyps.append(hyp.model_copy(update={
-                                "status": "supported",
-                                "support_evidence_ids": supp,
-                                "updated_at": moment,
-                            }))
-                        else:
-                            updated_hyps.append(hyp.model_copy(update={
-                                "status": "withdrawn",
-                                "updated_at": moment,
-                            }))
-                        hs_changed = True
-                    else:
-                        updated_hyps.append(hyp)
-                if hs_changed:
-                    has_open = any(h.status in {"proposed", "active", "undetermined"} for h in updated_hyps)
-                    base_id = hs.hypothesis_set_id.split("_reopen_r")[0]
-                    next_hs = HypothesisSet.model_validate({
-                        "hypothesis_set_id": f"{base_id}_reopen_r{hs.revision + 1}",
-                        "investigation_id": hs.investigation_id,
-                        "revision": hs.revision + 1,
-                        "as_of": moment,
-                        "status": "open" if has_open else "settled",
-                        "hypotheses": tuple(updated_hyps),
-                        "supersedes_set_id": hs.hypothesis_set_id,
-                    })
-                    self._runtime_updates["hypothesis_set"] = next_hs
+        if changed or "hypothesis_set" in self._runtime_updates:
             if self.observations.writer is None:
                 update_fields: dict[str, Any] = {"question_graph": qg}
                 if "hypothesis_set" in self._runtime_updates:
@@ -2836,6 +3925,133 @@ class SessionRuntimeAdapter:
                 self.observations.working_set = self.working_set.model_copy(
                     update={"hypothesis_set": next_hs},
                 )
+
+    def _fulfill_inline_deliveries(self, *, answer_text: str) -> None:
+        """051 L2.1/T016: fulfill required inline list/report deliveries after review.
+
+        会话路径此前没有履行步骤：required 清单/报告交付永远 pending，StopPolicy
+        结构性报 required_delivery_incomplete。本方法在复核完成后把答案正文中的
+        良构表格/报告物化为真实 scoped 产物并经 DeliveryValidator 校验置 delivered；
+        履行不了则诚实 declare_missing（双语 reason+alternative）。所有条件都在
+        本方法内，run() 只做无条件调用（宪法 X：不新增执行分发分支）。
+
+        结果写入既有 ``_runtime_updates["delivery_state"]``：service._drive 在 CAS
+        更新后重跑 StopPolicy，041 runtime_update 事件留账（宪法 XII，不建第二账本）。
+        未接线履行器（None）时保持历史行为；任何异常只记录日志，不阻断答案交付。
+        """
+        fulfiller = self._delivery_fulfiller
+        if fulfiller is None:
+            return
+        state = self._runtime_updates.get("delivery_state") or self.working_set.delivery_state
+        if state is None:
+            return
+        try:
+            updated = fulfiller.fulfill(state, answer_text)
+        except Exception as exc:  # noqa: BLE001 - 履行失败留痕，不阻断答案交付
+            logging.getLogger(__name__).warning(
+                "051 L2.1 inline delivery fulfillment failed for %s: %s: %s",
+                getattr(self.invocations, "investigation_id", ""), type(exc).__name__, exc,
+            )
+            return
+        if updated is state or updated.revision <= state.revision:
+            return
+        self._runtime_updates["delivery_state"] = updated
+        if self.observations.writer is None:
+            self.observations.working_set = self.working_set.model_copy(
+                update={"delivery_state": updated},
+            )
+
+    def _main_loop_question_id(self) -> str:
+        """The question this turn's main loop serves (required first, then any)."""
+        graph = getattr(self.working_set, "question_graph", None)
+        questions = tuple(getattr(graph, "questions", ()) or ())
+        for question in questions:
+            if str(getattr(question, "requirement", "")) == "required":
+                qid = str(getattr(question, "question_id", "") or "")
+                if qid:
+                    return qid
+        for question in questions:
+            qid = str(getattr(question, "question_id", "") or "")
+            if qid:
+                return qid
+        return ""
+
+    @staticmethod
+    def _sum_tool_wall_s(ledger: Any) -> float:
+        if ledger is None:
+            return 0.0
+        total = 0.0
+        for entry in getattr(ledger, "entries", ()) or ():
+            if not isinstance(entry, Mapping):
+                continue
+            cap = str(entry.get("capability_id") or "")
+            if cap in {"session.main_loop_model", "session.evidence_synthesis_model"}:
+                continue
+            w = (entry.get("usage") or {}).get("wall_s")
+            if isinstance(w, (int, float)) and not isinstance(w, bool) and w > 0:
+                total += float(w)
+        return total
+
+    def _account_main_loop_cost(
+        self,
+        result: Any,
+        *,
+        model_profile_id: str | None = None,
+        prompt_version: str = "",
+        reentry: int = 0,
+    ) -> None:
+        """051 L0.2/T021: main-loop model cost into the ledger before the stop gate.
+
+        主循环 ReAct 模型调用不属于任何工具 invocation，此前不入 043 统一账本
+        （wall/model_calls/tokens 低报）。本方法在 harness.run 返回后把实测成本
+        作为 synthetic 041 invocation-finished 事件（call_mainloop_*，
+        kind=direct_model）发射，经账本既有摄入路径消费，并写入既有
+        ``_runtime_updates["budget_ledger"]``：service._drive 在 CAS 更新后重跑
+        StopPolicy，停止判定前的余额即含主循环成本（041 留账，宪法 XII）。
+
+        诚实门（宪法 V）：仅 tokens 可得（usage_available=True）时发射全 7 维
+        已知 entry；tokens 不可得不发射、留日志痕，余额保持已知（诚实低报），
+        绝不伪造 0、绝不以 unknown 毒化余额（那会回退 L0.1、锁死重入）。
+        所有条件都在本方法内，run() 只做无条件调用（宪法 X）。任何异常只记录
+        日志，不阻断答案交付。
+        """
+        from .main_loop_accounting import emit_main_loop_cost_event
+
+        ledger = getattr(self.observations, "ledger", None)
+        invocations = getattr(self, "invocations", None)
+        if ledger is None or invocations is None:
+            return
+        usage = getattr(result, "usage", None)
+        total_latency_ms = int(getattr(result, "latency_ms", 0) or 0)
+        tool_wall_delta = max(
+            0.0,
+            self._sum_tool_wall_s(ledger) - float(getattr(self, "_entry_tool_wall_s_baseline", 0.0) or 0.0),
+        )
+        exclusive_latency_ms = max(0, total_latency_ms - int(round(tool_wall_delta * 1000.0)))
+        try:
+            finished = emit_main_loop_cost_event(
+                invocations=invocations,
+                ledger=ledger,
+                working_set_revision=int(self.working_set.revision),
+                question_id=self._main_loop_question_id(),
+                reentry=int(reentry),
+                usage=usage if isinstance(usage, Mapping) else {},
+                latency_ms=exclusive_latency_ms,
+                model_profile_id=model_profile_id,
+                prompt_version=prompt_version or None,
+                main_loop_run_id=str(getattr(result, "run_id", "") or ""),
+            )
+            if finished is None:
+                return
+            # Consume through the existing invocation-finished ingestion path;
+            # an exact idempotent replay returns False and changes nothing.
+            ledger.consume_trace_event(finished)
+            self._runtime_updates["budget_ledger"] = ledger.snapshot()
+        except Exception as exc:  # noqa: BLE001 - 入账失败留痕，不阻断答案交付
+            logging.getLogger(__name__).warning(
+                "051 L0.2 main-loop ledger accounting failed for %s: %s: %s",
+                getattr(invocations, "investigation_id", ""), type(exc).__name__, exc,
+            )
 
     def _effective_working_set(self) -> WorkingSet:
         if not self._runtime_updates:

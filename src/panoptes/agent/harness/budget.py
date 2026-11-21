@@ -24,11 +24,13 @@ class BudgetExceeded(RuntimeError):
 
 @dataclass
 class HarnessBudget:
-    max_iterations: int = 6
-    max_tool_calls: int = 12
+    #: 2026-11-20 默认上限翻倍（6→12 / 12→24 / 40→80），与 effort 表翻倍一致；
+    #: 视频调查轮实际由 EffortProfile 投影覆盖这些默认值。
+    max_iterations: int = 12
+    max_tool_calls: int = 24
     max_input_tokens: int = 0
     max_output_tokens: int = 0
-    timeout_s: float = 40.0
+    timeout_s: float = 80.0
 
     iterations: int = 0
     tool_calls: int = 0
@@ -81,6 +83,13 @@ class HarnessBudget:
                     f"output-token limit {self.max_output_tokens} reached")
 
     def can_afford(self, calls: int = 1, tokens: int = 0) -> bool:
+        if bool(getattr(self, "_tool_budget_exhausted", False)):
+            return False
+        need = max(1, int(calls or 1))
+        if self.max_tool_calls > 0 and (self.tool_calls + need) > self.max_tool_calls:
+            return False
+        if self.max_iterations > 0 and self.iterations >= self.max_iterations:
+            return False
         if self.max_input_tokens and self.input_tokens + tokens > self.max_input_tokens:
             return False
         return not (self.timeout_s > 0 and self.elapsed_s() >= self.timeout_s)

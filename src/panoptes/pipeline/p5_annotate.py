@@ -614,7 +614,8 @@ def _draw_frame(
                     continue
                 drawn = True
                 _draw_box(
-                    frame, overlay, box, f"{role} {getattr(ent, 'desc', '')[:24]}",
+                    frame, overlay, box,
+                    _both_text(f"{role} {getattr(ent, 'desc', '')[:24]}"),
                     color, scale_x, scale_y,
                 )
         if not drawn:
@@ -623,7 +624,8 @@ def _draw_frame(
                 if box is None:
                     continue
                 _draw_box(
-                    frame, overlay, box, f"测量目标 {_target_letter(i)}", color,
+                    frame, overlay, box,
+                    f"{_both('annot.measure_target')} {_target_letter(i)}", color,
                     scale_x, scale_y,
                 )
 
@@ -631,7 +633,7 @@ def _draw_frame(
         if inside:
             _label(
                 frame,
-                f"{ev.name_en if ev.name_en else ev.type.value} {ev.t_start:.1f}-{ev.t_end:.1f}s",
+                f"{_event_both(ev)} {ev.t_start:.1f}-{ev.t_end:.1f}s",
                 (8, h - 14),
                 (0, 0, 160),
             )
@@ -642,13 +644,13 @@ def _draw_frame(
                 cv2.circle(frame, (cx, cy), max(30, int(min(w, h) * 0.28)), (0, 255, 255), 3)
                 cv2.putText(
                     frame,
-                    f"CONTACT t={ev.t_contact_est:.1f}s",
+                    f"{_both('annot.contact')} t={ev.t_contact_est:.1f}s",
                     (cx - 90, cy - max(36, int(min(w, h) * 0.30))),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4, cv2.LINE_AA,
                 )
                 cv2.putText(
                     frame,
-                    f"CONTACT t={ev.t_contact_est:.1f}s",
+                    f"{_both('annot.contact')} t={ev.t_contact_est:.1f}s",
                     (cx - 90, cy - max(36, int(min(w, h) * 0.30))),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 200 + pulse % 55, 255), 2, cv2.LINE_AA,
                 )
@@ -662,6 +664,36 @@ def _draw_frame(
     stamp_timestamp(pil, t_abs, 1.0)  # fps=1 使标签读作绝对秒数
     out = np.array(pil)[:, :, ::-1]
     return np.ascontiguousarray(out)
+
+
+def _event_both(ev) -> str:
+    """事件名并排：`name_zh / name_en`，缺一侧就只画有的那一侧。"""
+    zh = str(getattr(ev, "name_zh", "") or "")
+    en = str(getattr(ev, "name_en", "") or "")
+    if zh and en and zh != en:
+        return f"{zh} / {en}"
+    return zh or en or ev.type.value
+
+
+def _both(key: str) -> str:
+    """取「中文 / English」并排文案（HUD 一次渲染，两种读者都能读）。"""
+    zh = i18n.t(key, "zh")
+    en = i18n.t(key, "en")
+    return f"{zh} / {en}" if zh != en else zh
+
+
+def _both_text(text: str) -> str:
+    """把 `中文 / English` 形式的模型描述拆成并排；单语文本原样返回。
+
+    与 `report_narrative.entity_text` 同一约定（`role`/`desc` 用 ` / ` 分隔双语），
+    区别只是报告按当前语言取一侧，HUD 两侧都画。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    if " / " in raw:
+        return raw
+    return raw
 
 
 def _target_letter(index: int) -> str:

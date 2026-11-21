@@ -113,8 +113,8 @@ def test_posture_missing_video_degrades_without_keypoints(tmp_path) -> None:
 
 def test_describe_guides_standstill_and_osd_alignment() -> None:
     ev = eyes.Evidence(tool="dense_frames", frames_b64=["x"], timestamps=[11.0, 12.0])
-    zh = eyes.describe(ev, "zh")
-    en = eyes.describe(ev, "en")
+    zh = eyes.describe(ev, "zh", domain_hint="traffic_collision")
+    en = eyes.describe(ev, "en", domain_hint="traffic_collision")
     assert "HH:MM:SS" in zh and "停驻" in zh and "斑马线" in zh and "禁止推断区域外" in zh
     assert "HH:MM:SS" in en and "stationary" in en and "crosswalk" in en and "never infer outside" in en
 
@@ -129,14 +129,14 @@ def test_dense_frames_short_window_respects_high_fps(tmp_path) -> None:
 
 def test_describe_separates_ego_and_third_party_vehicles() -> None:
     ev = eyes.Evidence(tool="dense_frames", frames_b64=["x"], timestamps=[10.0, 11.5])
-    zh = eyes.describe(ev, "zh")
-    en = eyes.describe(ev, "en")
+    zh = eyes.describe(ev, "zh", domain_hint="traffic_collision")
+    en = eyes.describe(ev, "en", domain_hint="traffic_collision")
     assert "本车引擎盖" in zh and "第三方车辆" in zh and "否定错误假设" in zh
     assert "bottom hood" in en and "third-party vehicles" in en and "correct the pair" in en
 
     zoom_ev = eyes.Evidence(tool="zoom", frames_b64=["x"], timestamps=[10.4, 13.8])
-    zoom_zh = eyes.describe(zoom_ev, "zh")
-    zoom_en = eyes.describe(zoom_ev, "en")
+    zoom_zh = eyes.describe(zoom_ev, "zh", domain_hint="traffic_collision")
+    zoom_en = eyes.describe(zoom_ev, "en", domain_hint="traffic_collision")
     assert "同深度地面接触" in zoom_zh and "确认发生物理接触" in zoom_zh
     assert "SAME road depth plane" in zoom_en and "CONFIRMED COLLISION" in zoom_en
 

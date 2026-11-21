@@ -137,12 +137,19 @@ _REASON_LABELS = {
 }
 
 #: 复核模型输出的别名归一（模型自由文本 → 三态）；未知一律不解析。
+#: 052 D3：扩词 verified/confirmed/yes/支持；partially supported/部分支持 → undecidable
+#: （三态无 partial 档，宁不确定）；中文 支持/不支持/无法判定/不能判定 同批。
 _JUDGE_ALIASES = {
     "supported": "supported", "support": "supported",
+    "verified": "supported", "confirmed": "supported", "yes": "supported",
+    "支持": "supported",
     "unsupported": "unsupported", "unsupport": "unsupported",
     "rejected": "unsupported", "reject": "unsupported", "refuted": "unsupported",
+    "不支持": "unsupported",
     "undecidable": "undecidable", "unreviewed": "undecidable",
     "insufficient": "undecidable", "uncertain": "undecidable", "unknown": "undecidable",
+    "partially supported": "undecidable", "部分支持": "undecidable",
+    "无法判定": "undecidable", "不能判定": "undecidable",
 }
 
 

@@ -53,7 +53,10 @@ _META_UNSEEN_RE = re.compile(
     r"^(?:未看[／/]取证失败区间|未看[／/]未细看区间|未看区间|未观察区间|已完成全片检查|已完成分段检查|尚未检查|工具轨迹见|这些区间不能当作|unseen intervals?|covered full video|not observed|not inspected|insufficient coverage|treat.*absence)",
     re.I,
 )
-_ABBREV_RE = re.compile(r"\b(e\.g|i\.e|vs|approx|fig|dr|no)\.", re.I)
+_ABBREV_RE = re.compile(
+    r"\b(?:e\.g|i\.e|vs|approx|fig|dr|mr|mrs|ms|prof|jr|sr|st|mt|ave|rd|no|vol|ch|sec|min|hr)\."
+    r"|(?<![A-Za-z])[A-Z]\.(?=\s*(?:\d|[a-z]))",
+)
 _DECIMAL_RE = re.compile(r"(\d)\.(\d)")
 _ASCII_TOKEN_RE = re.compile(r"[a-z0-9_]{3,}")
 _CJK_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
@@ -219,8 +222,10 @@ _SCOPE_QUALIFIER_RE = re.compile(
     re.IGNORECASE,
 )
 _AGGREGATE_PROP_RE = re.compile(
-    r"全片|全文|整段|本片段|总计|合计|一共|总共有|最终|胜负|获胜|总结|"
-    r"\b(?:overall|total|full\s+video|entire\s+clip|final\s+score|winner|in\s+all)\b",
+    r"全片|全文|全程|全长|全视频|整段|本片段|总计|合计|一共|总共有|最终|胜负|获胜|总结|"
+    r"\b(?:overall|total|full\s+video|entire\s+clip|final\s+score|winner|in\s+all|"
+    r"(?:across|throughout)\s+the\s+(?:full|entire|whole)?\s*(?:\d+(?:\.\d+)?\s*(?:s|sec|secs)\s+)?(?:video|clip)|"
+    r"(?:full|entire)\s+\d+(?:\.\d+)?\s*(?:s|sec|secs)|across\s+all)\b",
     re.IGNORECASE,
 )
 
@@ -348,6 +353,14 @@ def _decompose_propositions(
                 (lo, hi) for lo, hi in anchors
                 if lo <= max_win_end + 1.0
             ]
+            # 053 follow-up: an aggregate/full-clip statement mentioning clip duration
+            # (e.g. "Across the full 82 s video...") is duration context, not a point at
+            # the trailing second `t = max_win_end`, so it must bind to ALL supporting windows.
+            if valid_anchors and _AGGREGATE_PROP_RE.search(prop) and not _RANGE_ANCHOR_RE.search(prop):
+                valid_anchors = [
+                    (lo, hi) for lo, hi in valid_anchors
+                    if not (lo == hi and max_win_end > 2.0 and abs(hi - max_win_end) <= 2.0)
+                ]
             if valid_anchors:
                 matched_obs = [
                     obs for obs in supporting
@@ -389,6 +402,38 @@ def _decompose_propositions(
     return results
 
 
+_ABSENCE_ASSERTION_RE = re.compile(
+    r"(?:未见|未发生|未发现|未出现|没有发生|没有出现|没有任何|无异常|未检测到|不存在|无人|均未|"
+    r"\b(?:no\s+(?:\w+\s+){0,3}(?:assault|fight|fighting|violence|incident|altercation|collision|"
+    r"person|people|vehicle|crash|contact|object|anomaly|one|evidence|activity|sign|signs|scuffle|"
+    r"occurred|happened|appeared|detected|found|observed|seen)|"
+    r"there\s+(?:is|are|was|were)\s+no\b|nobody|nothing|none\b|"
+    r"never\s+(?:occurred|happened|appeared)|"
+    r"did\s+not\s+(?:occur|happen|fight|assault|appear|detect|find|observe|see)|"
+    r"does\s+not\s+(?:occur|happen|show|contain)|without\s+any)\b)",
+    re.IGNORECASE,
+)
+_TIME_ANCHOR_CUE_RE = re.compile(
+    r"(?:\d+(?:\.\d+)?\s*(?:s\b|sec|seconds|秒)|t\s*=\s*\d+|\d+:\d{2})",
+    re.IGNORECASE,
+)
+
+
+def _is_absence_assertion(prop_text: str) -> bool:
+    """True only when a proposition affirmatively claims an event/object is absent."""
+    text = str(prop_text or "").strip()
+    if not text:
+        return True
+    return bool(_ABSENCE_ASSERTION_RE.search(text))
+
+
+def _refine_proposition_claim_type(raw_claim_type: str, prop_text: str) -> str:
+    """Avoid misclassifying positive detections as ``negative`` just because a question asked ``whether``."""
+    if raw_claim_type != "negative" or _is_absence_assertion(prop_text):
+        return raw_claim_type
+    return "temporal_localization" if _TIME_ANCHOR_CUE_RE.search(prop_text) else "scene_attribute"
+
+
 def _resolve_turn_claim_policy(
     claim_type: str,
     *,
@@ -425,6 +470,68 @@ def _resolve_turn_claim_policy(
             }
         return claim_type, policy_for(claim_type, **overrides)  # type: ignore[arg-type]
     return claim_type, canon
+
+
+def _obs_density_info(obs: Observation) -> dict[str, Any]:
+    from ..effort import classify_evidence_tier
+
+    raw_payload = getattr(obs, "payload", None)
+    fields = (
+        getattr(raw_payload, "fields", None)
+        if raw_payload is not None and isinstance(getattr(raw_payload, "fields", None), Mapping)
+        else (raw_payload if isinstance(raw_payload, Mapping) else {})
+    )
+    params = fields.get("parameters") if isinstance(fields.get("parameters"), Mapping) else {}
+    tool_name = str(
+        fields.get("tool")
+        or params.get("tool")
+        or getattr(obs.method, "capability_id", "")
+        or ""
+    )
+    layout = str(fields.get("layout") or params.get("layout") or "")
+    t0 = float(obs.window.t_start)
+    t1 = float(obs.window.t_end)
+    span = max(0.1, t1 - t0)
+    n_ts = len(obs.timestamps or ())
+    fps = float(params.get("fps") or fields.get("fps") or 0.0) or (n_ts / span if n_ts > 0 else 0.0)
+    max_gap = (span / max(1, n_ts - 1)) if n_ts >= 2 else span
+    explicit_tier = str(fields.get("density_tier") or "").strip().lower()
+    tier = (
+        explicit_tier
+        if explicit_tier in {"l1_coarse", "l2_dense", "l3_zoom", "l4_measure"}
+        else classify_evidence_tier(tool=tool_name, fps=fps, max_gap_s=max_gap, layout=layout)
+    )
+    return {
+        "density_tier": tier,
+        "tool": tool_name,
+        "window": {"t_start": t0, "t_end": t1},
+    }
+
+
+def _filter_superseded_coarse_observations(supporting: list[Observation]) -> list[Observation]:
+    """049 FR-018: Exclude L1 coarse scans overlapped by L2/L3/L4 observations from claim citation matching.
+
+    All observations remain in ``graph.observations`` for full auditability; only claim-evidence
+    binding prefers higher-density observations so 30-40s sparse scans never falsely veto 1fps+ dense checks.
+    """
+    from ..effort import supersedes_lower_density
+
+    if len(supporting) <= 1:
+        return supporting
+    infos = [_obs_density_info(obs) for obs in supporting]
+    kept: list[Observation] = []
+    for i, obs in enumerate(supporting):
+        if infos[i]["density_tier"] == "l1_coarse":
+            overridden = any(
+                j != i
+                and supporting[j].source_id == obs.source_id
+                and supersedes_lower_density(infos[j], infos[i])
+                for j in range(len(supporting))
+            )
+            if overridden:
+                continue
+        kept.append(obs)
+    return kept or supporting
 
 
 def build_turn_evidence_graph(
@@ -584,7 +691,9 @@ def build_turn_evidence_graph(
         graph.status = "active"
         return graph
 
-    propositions = _decompose_propositions(answer_text, supporting, parsed_measurements)
+    propositions = _decompose_propositions(
+        answer_text, _filter_superseded_coarse_observations(supporting), parsed_measurements,
+    )
     questions = list(getattr(question_graph, "questions", []) or [])
     active_required = [
         item for item in questions
@@ -598,8 +707,9 @@ def build_turn_evidence_graph(
             getattr(getattr(question, "required_evidence", None), "claim_types", ()) or ())
         raw_claim_type = str(claim_types[0] if claim_types else "scene_attribute")
         for p_idx, (prop_text, matched_obs, matched_meas) in enumerate(propositions):
+            effective_raw_type = _refine_proposition_claim_type(raw_claim_type, prop_text)
             claim_type, policy = _resolve_turn_claim_policy(
-                raw_claim_type,
+                effective_raw_type,
                 question=question,
                 has_measurements=bool(matched_meas),
             )
@@ -803,7 +913,16 @@ class _TurnScopedEvidenceResolver:
         if not _HEX64.fullmatch(media_hash):
             return None
         extra = dict(self._raw_payloads.get(obs.observation_id) or {})
-        frames = [str(item) for item in (extra.get("frames") or ()) if str(item)]
+        # 051 follow-up: tool results may carry ``frames`` as a decoded-frame
+        # COUNT (int), not a frame-path/base64 list.  Iterating an int raised
+        # TypeError, which build_content_review_input swallows into
+        # ``evidence_not_found`` → input_complete=False → every claim unreviewed.
+        # Only genuine sequences are frame payloads; counts are not evidence.
+        raw_frames = extra.get("frames")
+        frames = (
+            [str(item) for item in raw_frames if str(item)]
+            if isinstance(raw_frames, (list, tuple)) else []
+        )
         source_frames = [
             point.source_frame.model_dump(mode="json")
             for point in obs.timestamps
@@ -819,7 +938,7 @@ class _TurnScopedEvidenceResolver:
             content["frames"] = frames
         if source_frames:
             content["source_frames"] = source_frames
-        elif extra.get("source_frames"):
+        elif isinstance(extra.get("source_frames"), (list, tuple)):
             content["source_frames"] = list(extra["source_frames"])
         for key in ("measurement", "measurements", "detections", "tracks", "ocr", "asr", "text", "observation"):
             if extra.get(key) is not None:

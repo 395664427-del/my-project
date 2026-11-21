@@ -94,16 +94,18 @@ def resolve_tool(requested: str, policy: ScenePolicy) -> tuple[str, str]:
 
 def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
                  policy: ScenePolicy, *, tool: str = "",
-                 max_frames: int = 0) -> tuple[float, float, str]:
+                 max_frames: int = 0, effort: str = "") -> tuple[float, float, str]:
     """把请求窗口钳制到 `[0, duration]`；场景上限**只约束"看"，不约束"采样"**。
 
     032 修的正是这里：`scan` 是采样器（先粗看全片），不是"盯着一段看"。此前它被
     同一套 `max_window_s` 截断，`scan(0, 180)` 会变成 `scan(0, 6)` —— 全片粗看在
     对话里物理上不存在（见 `docs/upgrade-v2/recon/01-agent-loop.md` §3）。
 
-    规则：`tool="scan"` 时不套用场景窗口上限；省略区间时扫描全片。
-    当 `dense_frames` 显式传入较大 `max_frames`（如分段细扫 15–28s）时，按帧预算放宽窗口上限。
+    049 升级：`dense_frames` 的单窗上限随 `effort`（medium 24s / high 32s / max 45s）
+    放宽，且在发生钳制时由 `evidence_payload` 显式回告 `truncated=True` 与 `uncovered_tail`。
     """
+    from .effort import project_effort_profile
+
     try:
         duration = max(0.5, float(duration_s or 0.0))
     except (TypeError, ValueError):
@@ -135,8 +137,13 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
         end = duration
         notes.append("clamped_to_duration")
     eff_max_window = float(policy.max_window_s)
-    if tool_norm in ("dense_frames", "dense", "frames") and int(max_frames or 0) >= 12:
-        eff_max_window = max(eff_max_window, min(24.0, float(max_frames) * 1.5))
+    if tool_norm in ("dense_frames", "dense", "frames"):
+        if str(effort or "").strip():
+            prof = project_effort_profile(effort, duration)
+            if int(max_frames or 0) >= 12 or float(end - start) > eff_max_window:
+                eff_max_window = max(eff_max_window, float(prof.l2_max_window_s))
+        elif int(max_frames or 0) >= 12:
+            eff_max_window = max(eff_max_window, min(24.0, float(max_frames) * 1.5))
     if not is_scan and end - start > eff_max_window:
         end = start + eff_max_window
         notes.append("clamped_to_scene_window")
@@ -152,7 +159,12 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
 def _doubt(tool: str, start_s: float, end_s: float,
            max_frames: int = 0, fps: float = 0.0,
            roi: Any = None,
-           coordinate_space: str = "pixel_xywh") -> eyes.Doubt:
+           coordinate_space: str = "pixel_xywh",
+           *,
+           layout: str = "",
+           effort: str = "",
+           top_k: int = 0,
+           adaptive_dedup: bool = False) -> eyes.Doubt:
     """把工具参数变成 `eyes.Doubt`；ROI 形状/坐标系在这里就按契约解析。
 
     ROI 只对 `zoom` 有意义（其它工具不使用它），因此只有 zoom 会因非法 ROI 失败。
@@ -169,13 +181,21 @@ def _doubt(tool: str, start_s: float, end_s: float,
                       coordinate_space=space,
                       note=f"{tool} {start_s:.2f}-{end_s:.2f}s",
                       max_frames=max(0, int(max_frames or 0)),
-                      fps=max(0.0, float(fps or 0.0)))
+                      fps=max(0.0, float(fps or 0.0)),
+                      layout=str(layout or ""),
+                      effort=str(effort or ""),
+                      top_k=max(0, int(top_k or 0)),
+                      adaptive_dedup=bool(adaptive_dedup))
 
 
 def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
              max_frames: int = 0, fps: float = 0.0,
              roi: Any = None,
-             coordinate_space: str = "pixel_xywh") -> eyes.Evidence:
+             coordinate_space: str = "pixel_xywh",
+             layout: str = "",
+             effort: str = "",
+             top_k: int = 0,
+             adaptive_dedup: bool = False) -> eyes.Evidence:
     """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。
 
     032：`max_frames` / `fps` 为 0 时沿用工具默认；调用方按"时长 × 想要的帧率"
@@ -186,7 +206,8 @@ def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
     """
     try:
         doubt = _doubt(tool, start_s, end_s, max_frames, fps, roi=roi,
-                       coordinate_space=coordinate_space)
+                       coordinate_space=coordinate_space, layout=layout,
+                       effort=effort, top_k=top_k, adaptive_dedup=adaptive_dedup)
     except eyes.RoiError as exc:
         return eyes.Evidence(tool=tool, unavailable=exc.code,
                              meta={"reason_code": exc.code,
@@ -260,16 +281,29 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
                      roi_request: Any = None,
                      coordinate_space: str = "pixel_xywh") -> dict[str, Any]:
     """工具 → 模型的事实载荷。`observation` 由调用方在视觉调用后填入。"""
+    from .effort import classify_evidence_tier
+
     zh = lang != "en"
     start, end = window
+    meta = evidence.meta or {}
+    layout = str(meta.get("layout") or "")
+    eff_fps = meta.get("fps")
+    density_tier = classify_evidence_tier(
+        tool=evidence.tool,
+        fps=float(eff_fps) if isinstance(eff_fps, (int, float)) else None,
+        layout=layout,
+    )
     payload: dict[str, Any] = {
         "tool": evidence.tool,
+        "density_tier": density_tier,
         "video_id": video_id,
         "requested_window": [requested[0], requested[1]],
         "window": [start, end],
+        "actual_window": [start, end],
         "window_note": window_note,
+        "truncated": False,
         "frames": len(evidence.frames_b64),
-        "timestamps": [round(float(t), 2) for t in evidence.timestamps[:12]],
+        "timestamps": [round(float(t), 2) for t in evidence.timestamps[:16]],
         "observation": "",
         "coverage": {
             "scope": "window_only",
@@ -285,7 +319,23 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         "note": policy.note_zh if zh else policy.note_en,
         "degradation": "",
     }
-    meta = evidence.meta or {}
+    # 049 FR-007: explicit truncation disclosure so agent never leaves silent tail blind spots
+    req_end_val = requested[1]
+    if "clamped_to_scene_window" in str(window_note or "") and req_end_val is not None:
+        try:
+            capped_req_end = round(min(float(duration_s or 0.0), float(req_end_val)), 3)
+        except (TypeError, ValueError):
+            capped_req_end = end
+        if capped_req_end > end + 0.25:
+            payload["truncated"] = True
+            payload["uncovered_tail"] = [round(end, 3), capped_req_end]
+            payload["truncation_hint"] = (
+                f"注意：请求区间 [{requested[0]}, {capped_req_end}]s 超出单窗上限，本次仅覆盖 [{start}, {end}]s；"
+                f"剩余尾巴 [{end}, {capped_req_end}]s 尚未查看，如需完整覆盖请续看该区间。"
+                if zh else
+                f"Note: requested [{requested[0]}, {capped_req_end}]s exceeded single-window cap; only [{start}, {end}]s was inspected. "
+                f"Tail [{end}, {capped_req_end}]s remains uncovered—call again if needed."
+            )
     if evidence.tool == "zoom":
         payload["scale"] = meta.get("scale")
         payload["region"] = meta.get("region")
@@ -301,6 +351,20 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         }
     if evidence.tool in ("dense_frames", "scan"):
         payload["fps"] = meta.get("fps")
+        if layout:
+            payload["layout"] = layout
+        if layout == "contact_sheet":
+            payload["sheet_count"] = meta.get("sheet_count")
+            payload["timepoint_count"] = meta.get("timepoint_count")
+            payload["payload_bytes"] = meta.get("payload_bytes")
+            payload["coverage"]["note"] = (
+                "2×2 接触表粗扫仅用于宏观定位候选区间，不得单独作为事件定性或否证依据。"
+                if zh else
+                "2x2 contact sheet scan is for coarse candidate localization only; never use thumbnails alone for final verdicts or refutation."
+            )
+        elif meta.get("adaptive_dedup"):
+            payload["adaptive_dedup"] = True
+            payload["candidate_frames"] = meta.get("candidate_frames")
     if evidence.tool == "posture":
         payload["posture"] = {
             "method": meta.get("method"),
@@ -315,6 +379,10 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
             "curve": meta.get("curve") or [],
             "peak_t": meta.get("peak_t"),
             "peak_ratio": meta.get("peak_ratio"),
+            "samples_evaluated": meta.get("samples_evaluated"),
+            "grid_shape": meta.get("grid_shape"),
+            "candidate_windows": meta.get("candidate_windows") or [],
+            "static_baseline_spans": meta.get("static_baseline_spans") or [],
         }
         payload["observation"] = evidence.note
     return payload
@@ -325,7 +393,11 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                    lang: str = "zh", video_id: str = "",
                    max_frames: int = 0, fps: float = 0.0,
                    roi: Any = None,
-                   coordinate_space: str = "pixel_xywh") -> tuple[dict[str, Any], eyes.Evidence]:
+                   coordinate_space: str = "pixel_xywh",
+                   effort: str = "",
+                   layout: str = "",
+                   top_k: int = 0,
+                   adaptive_dedup: bool = False) -> tuple[dict[str, Any], eyes.Evidence]:
     """钳窗口 → 跑工具 → 组载荷。失败已写进 `payload["error"]`，不抛异常。
 
     这是 024 的"取证一次"最小单元：对话闭包与单测走同一条路径，
@@ -337,10 +409,12 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
     具体是哪一类不可用，看 `reason_code`。
     """
     start, end, note = clamp_window(duration_s, start_s, end_s, policy, tool=tool,
-                                    max_frames=max_frames)
+                                    max_frames=max_frames, effort=effort)
     evidence = run_tool(video_path, tool=tool, start_s=start, end_s=end,
                         max_frames=max_frames, fps=fps, roi=roi,
-                        coordinate_space=coordinate_space)
+                        coordinate_space=coordinate_space,
+                        layout=layout, effort=effort, top_k=top_k,
+                        adaptive_dedup=adaptive_dedup)
     payload = evidence_payload(
         evidence, video_id=video_id, duration_s=duration_s,
         requested=(start_s, end_s), window=(start, end), policy=policy,
@@ -365,10 +439,16 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
     elif tool != "motion_map" and not evidence.frames_b64:
         payload["error"] = "no_frames"
     elif tool == "motion_map":
+        cands = (payload.get("motion") or {}).get("candidate_windows") or []
         payload["hint"] = (
-            "这是零 token 的帧差曲线；如果峰值可疑，再用 dense_frames 或 zoom 看那一段。"
+            (f"L0 零 token 空间网格雷达发现 {len(cands)} 个候选窗；"
+             "请优先对高活性 candidate_windows 调用 dense_frames 或带 hotspot_roi 的 zoom 逐一精看。"
+             if cands else
+             "L0 零 token 雷达未发现剧烈运动脉冲（全片偏静态）；请抽查代表性窗口核实基线状态。")
             if lang != "en" else
-            "Zero-token frame-difference curve; if the peak matters, look at that window "
-            "with dense_frames or zoom."
+            (f"Zero-token L0 spatial-grid radar found {len(cands)} candidate windows; "
+             "inspect the top candidate_windows with dense_frames or zoom(roi=hotspot_roi)."
+             if cands else
+             "Zero-token L0 radar detected a mostly static baseline; verify representative windows visually.")
         )
     return payload, evidence

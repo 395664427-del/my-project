@@ -754,7 +754,7 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "186fdd7d64f70bc4d376654fae9beaecc517a920c5c6c102677ffbf933fb93f9",
+      "_make_tools": "d6d2d89f39f0372c42060f217c57ac6db19e2c6ca784613f68c3c0b4ffdf169e",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_system_prompt": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56",
@@ -769,7 +769,7 @@
       "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
       "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
       "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
-      "handle_turn": "b497601c66426978390910a1d08c9482219d4fcf54989ccf35b371520a2195ab"
+      "handle_turn": "b9031dc5683717ae95e6b2a4ff0f1fe240083a4899b3ec28f3ff7fdfa232bea4"
     },
     "src/panoptes/agent/harness/budget.py": {
       "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "326c589d8f26c850b8521391a168eb358280bbd7e525b27a3ebd9b2b38699c1d",
-      "HarnessRuntime.run": "b7347186c98290fb8b74ca592b6d0ded41a3350d1805c7ab57abdfff47b06bba"
+      "HarnessRuntime._build_agent": "036e4eba3c03c809dd0d33dc17ba012e20506299f9c4165f309c77fa1928dd46",
+      "HarnessRuntime.run": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -913,7 +913,7 @@
       "_save": "f043ee07763268ac21ea5b1837afc5d8820c14c21594b5b63439800ba4fabeac",
       "fit": "1c675e767fb1cf762f73b344ab78306d292ee70f7972ac76b6d43ad4704f5973",
       "generic_fallback": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "probe": "f648524591eccd4a9e11baff5bfba602351b337d38760093f81ec8862cd2e76b"
+      "probe": "a25032d6fcb9d270c14b9c8a610c7f1f432409a764065fb1dc4ac75c53db3ef8"
     },
     "src/panoptes/models/budget.py": {
       "BudgetLedger.apply_next_degrade": "374618e8771c014b8bf4b5a611e11eefe46c7c0e37a304d32df185f02fdd1e98",
@@ -927,10 +927,10 @@
       "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a"
+      "mount_agent_api": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2"
     }
   },
-  "combined_fingerprint": "2adf62e0c8875b38fbb58ba49eca09313670f8ad973b44cc93b7950064fbac5b",
+  "combined_fingerprint": "dc17eff4a0ec9cf43a298ab8b8d786d72c4d59c2325e4f193c6ec935d723219f",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1510,6 +1510,100 @@
         "src/panoptes/platform/agent_api.py:mount_agent_api": {
           "before": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203",
           "after": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a"
+        }
+      }
+    },
+    {
+      "date": "2026-11-19",
+      "reason": "049-adaptive-investigation-effort 显性投入度（medium/high[默认]/max）、四层智慧抽帧金字塔与纯 Agent 入口评审更新（Constitution v1.6.0）：① agent_runtime.py (_make_tools): 接入 EffortProfile 确定性参数投影（保持单一 ReAct 环、零第二执行器）、透传 effort/layout/adaptive_dedup/top_k/domain_hint、解除 8 帧硬锁提升 detect_window 至 1-2fps 零 token 采样并按需静音非碰撞场景的碰撞交汇提示、移除无条件体育记分牌后缀（domain_boundary_findings 维持 0）；② platform/agent_api.py (mount_agent_api): /api/agent/chat 受理顶层 effort（422 校验非法值、默认 high、向后兼容 preset/budget_tier/mode）并透传至上下文与响应体。count_growth 与 unexpected_findings 均为零，dispatch-baseline 未改动。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "186fdd7d64f70bc4d376654fae9beaecc517a920c5c6c102677ffbf933fb93f9",
+          "after": "d9a417904b8097bfe725b2e100deb8f16dd9e98de607c0336fd46cabc6e22b22"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a",
+          "after": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK (count_growth=[], domain_boundary_findings=[])",
+        "scripts/check_i18n.py --check: missing=0",
+        "ruff check src tests: All checks passed"
+      ]
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "迭代触顶诚实收尾修复（用户实测 run_537338a5f09cfc65：36 轮耗尽后 SDK 返回 'Max iterations reached without completion'，旧判断只匹配 'maximum iterations' 子串失配，错误串被当正常答案流入 claim/独立复核管线并展示为'未通过复核命题'）：HarnessRuntime.run 现按 result_type=='error' 与 'max iterations'/'maximum iterations' 双措辞识别触顶，优先抢救 last_content，否则抛 BudgetExceeded('iterations'/'incomplete') 走 049 阶段性汇总兜底。同批预算翻倍（effort 表/config 默认/reentry 墙钟 185→370s/HarnessBudget 默认）不改执行架构：count_growth=0、domain_boundary_findings=0、无第二执行器。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "b7347186c98290fb8b74ca592b6d0ded41a3350d1805c7ab57abdfff47b06bba",
+          "after": "5f8774188a137fa1bb795511c9c9bf4b5996e65734422cf05f40022b3300285d"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 L5.1 证据图落库（宪法 XII 可审计）：handle_turn 的会话 facade 在 service.turn 之后无条件调用模块级辅助函数 _persist_reviewed_evidence_graph（条件与 try/except 在辅助函数内，handle_turn if 分支数保持 20 不增，宪法 X；033 分发指纹完全未变），把当轮复核后的证据图（claim+四层复核+全量观察）持久化到 investigation_evidence_edges/investigation_findings；此前会话路径只在内存持图，三条上午 investigation 的 edges/findings 均 0 行，降级码背后的复核原文进程后不可审计。落库失败仅 warning 留痕、不阻断答案交付。同批 051 L0.1（agent_runtime 逐调用成本 contextvar 隔离）与 L1.1（run_events 测量数组按类型放宽上限+拒绝落日志）未改任何受指纹符号。无第二执行器：count_growth=0、domain_boundary_findings=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "b497601c66426978390910a1d08c9482219d4fcf54989ccf35b371520a2195ab",
+          "after": "b3a6977845865d791a783761c721e75cbfb761071d8d0ab46dd676d8a2ef7b0f"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 L3.1 部分可信认知态（partial_verified）：StopPolicy 在既有 verified/rejected 命题拆分上输出 partial_verified（存在已验证命题子集且至少一条命题复核失败时），镜像答案的 verified/[Unverified·Reopened] 并列；仅细化粒度，不放宽任何诚实门（answered 仍要求零 findings，partial_verified 经 service 映射仍归 session partial/degraded，宪法 V）。handle_turn 的会话 facade 无条件调用新增模块级辅助函数 _annotate_answer_stop_status（条件在辅助函数内，handle_turn if 分支数保持 20 不增，宪法 X；033 分发指纹完全未变 dbc4c5f9/e13d3e1），把 stop_status 与 verified_claim_ids 暴露到 answer 供前端区分徽章（部分验证，明确非 answered）。同批 stop.py 扩 SessionStopStatus 枚举+verified_claim_ids 字段、service.py 两状态映射补 partial_verified→partial、completion_rail 校验集补 partial_verified、cards.js 双语徽章。无第二执行器：count_growth=0、domain_boundary_findings=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "b3a6977845865d791a783761c721e75cbfb761071d8d0ab46dd676d8a2ef7b0f",
+          "after": "0fa1946ef0041ff224cb88abbaf76ee15aaeabdad60763ca115f8a9478449009"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 L0.2 主循环模型调用入活账本（T021，墙钟/token 记账精度精修）：HarnessRuntime.run 的 usage sink 增计主循环 model_calls（AFTER_MODEL_CALL 计数）并经 HarnessResult.usage 暴露（~3 行），供会话层 main_loop_accounting 以 synthetic invocation-finished 链（call_mainloop_<turn>_<reentry>，kind=direct_model，capability=session.main_loop_model）走既有 budget._cost_from_event scope=invocation 摄入路径发射主循环成本——budget.py 零改动、不新建第二账本（宪法 XII）。仅 usage_available=True 时发射全 7 维已知 entry（tokens 实测/wall=latency/model_calls=计数/cpu_s/decoded_frames/storage_bytes=已知 0），tokens 不可得不发射+日志留痕、余额保持已知（绝不 unknown 毒化/伪造 0，宪法 V）。排序在 session/runtime.py run() 末尾经 _runtime_updates[budget_ledger]→service CAS runtime_update→_stop 前消费（L2.1 同机制，R+1 避 replay 冲突），不选 scope=turn 扩展（041 转移校验器 turn finished 每 turn 一条+其后禁工具事件会锁重入，且在 ledger.close 后排序无解）。handle_turn 未动（if 数 20，宪法 X，033 分发指纹未变 dbc4c5f9）；agent_runtime 受指纹符号未动；_build_agent 未变。无第二执行器：count_growth=0、domain_boundary_findings=0、unexpected_findings=0。L0.2 非降级锁功能阻塞（L0.1 已使余额已知/重入解锁），真实墙钟另由 HarnessBudget.timeout_s 强制。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "5f8774188a137fa1bb795511c9c9bf4b5996e65734422cf05f40022b3300285d",
+          "after": "c3357627bdd944365f0af42d40f41a46ac450eac306412a0b98c5a0087658b06"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 T019/L4 证据驱动综合（A1 诚实分层+统一综合）：handle_turn 会话契约构建段加 independent_review_available 表达式 kwarg（=fast≠strong 部署能力事实，非新增 if 分支，AST 实测 if 数仍 20，宪法 X；033 分发指纹未变 dbc4c5f9）+ reconcile 独立背书披露辅助调用。同模型部署描述类 claim 三层 supported 可 body_eligible（status=suspected），independent 层 unsupported 事实保留+强制双语显眼披露+stop independent_review_unavailable finding 保持 partial/partial_verified 绝不 answered（宪法 V 不放宽独立层事实/不宣称独立背书）；content/reasoning unsupported 照拒；异模型部署不变。B 综合泛化（空/截断/无引用触发，成本经 L0.2 synthetic invocation 入账）。另 scene_guard.probe 漂移为并发 052 D8b（max_retries 0→1 瞬时错误重试，注释明示判定失败仍放行语义不变），非 051 改动，一并评审。无第二执行器：count_growth=0、unexpected=0、boundary=0。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "0fa1946ef0041ff224cb88abbaf76ee15aaeabdad60763ca115f8a9478449009",
+          "after": "b9031dc5683717ae95e6b2a4ff0f1fe240083a4899b3ec28f3ff7fdfa232bea4"
+        },
+        "src/panoptes/agent/scene_guard.py:probe": {
+          "before": "f648524591eccd4a9e11baff5bfba602351b337d38760093f81ec8862cd2e76b",
+          "after": "a25032d6fcb9d270c14b9c8a610c7f1f432409a764065fb1dc4ac75c53db3ef8"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "052 排队批（investigation-tool-reliability T014-T018/T027/T028）：_make_tools 内两处只读视觉调用 RunConfig max_retries 0→1（inspect_video_window 55s 观察 + read_frame_text 25s 单帧 OCR，均为只读幂等，单次瞬时 5xx/429 不再永久丢窗口证据；两次失败仍如实 vision_failed，重试语义由 test_llm_client 既有 4xx 不重试/5xx 重试测试背书）。同批 runtime._live_completion_evaluator 覆盖检查 fail-closed（known_rems 为空/<3 仍评估缺口，存在缺口绝不 answered，预算不足分支改双语文案要求如实声明未看区间）；service 重入墙钟 max(370, wall_s×0.85) 动态缩放（显式传参严格优先）；verify 逐 aspect 容错；core._infer_session_claim_types 模板区剥离（非 handle_turn 本体）。无第二执行器：dispatch dbc4c5f9 未变；宪法 X/V 边界见 specs/052-investigation-tool-reliability/validation.md。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "d9a417904b8097bfe725b2e100deb8f16dd9e98de607c0336fd46cabc6e22b22",
+          "after": "b48540ee56861ae29a2fab8e31abbd6d0cd05d1d120e0d690fe689e10827c8d3"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T014 超时与预算触顶累计用量保留（HarnessRuntime.run，3 处错误返回）：TimeoutError / BudgetExceeded 此前丢失 usage_sink 已累计的 input_tokens / output_tokens / model_calls，改为经纯辅助 _usage_from_sink(usage_sink) 如实传入 _finish 与 HarnessResult.usage，避免超时后遥测与成本投影归零（宪法 V/XII）。无第二执行器，handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）；count_growth=0、domain_boundary_findings=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "c3357627bdd944365f0af42d40f41a46ac450eac306412a0b98c5a0087658b06",
+          "after": "27ef338a9cb41898a3283e80a0add68ddd11c3d3b1ab733ba9f6f45f1fd02eb5"
         }
       }
     }

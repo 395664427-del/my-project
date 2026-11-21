@@ -43,7 +43,7 @@
     }
   },
   "combined": "dbc4c5f95a060fe5",
-  "checked_at": "2026-11-18T08:40:16Z",
+  "checked_at": "2026-11-20T03:51:34Z",
   "how_to_update": "仅在删除/迁移分发规则时：python scripts/dispatch_fingerprint.py --write",
   "change_log": [
     {
@@ -287,6 +287,21 @@
       "before": {
         "combined": "fb252129dbe2c6ef",
         "panoptes.agent.core:handle_turn": "88b1864963e79786"
+      },
+      "after": {
+        "combined": "dbc4c5f95a060fe5",
+        "panoptes.agent.core:handle_turn": "e13d3e1acd1e0919"
+      }
+    },
+    {
+      "at": "2026-11-20",
+      "kind": "session_closure_non_dispatch",
+      "issue": "051 L5.1 evidence graph persistence (Constitution XII auditability)",
+      "reason_zh": "core.handle_turn 未新增任何意图/题型/领域分发分支，分发指纹完全未变（intent_rules/loop.dispatch/handle_turn 哈希均不变）：051 L5.1 证据图落库逻辑抽到模块级辅助函数 _persist_reviewed_evidence_graph（含条件与 try/except），handle_turn 仅无条件调用，if 分支数保持 20 不增（宪法 X）。落库把当轮复核后证据图（claim+四层复核+全量观察）持久化到 investigation_evidence_edges/investigation_findings（宪法 XII；此前内存持图、0 行、复核原文进程后不可审计），失败仅 warning 留痕不阻断答案。同批 051 L0.1/L1.1 不在分发指纹模块内。",
+      "reason_en": "No intent/question-type/domain dispatch branch added; dispatch fingerprints fully unchanged (intent_rules/loop.dispatch/handle_turn hashes all unchanged). 051 L5.1 evidence-graph persistence was extracted into module-level helper _persist_reviewed_evidence_graph (holds the conditional + try/except); handle_turn only calls it unconditionally, keeping its if-branch count frozen at 20 (Constitution X). Persistence writes the reviewed graph (claims + four-layer verifications + full observations) to investigation_evidence_edges/investigation_findings (Constitution XII; previously memory-only, 0 rows, unrecoverable after exit); failure logs a warning and never blocks the answer. 051 L0.1/L1.1 are outside dispatch-fingerprinted modules.",
+      "before": {
+        "combined": "dbc4c5f95a060fe5",
+        "panoptes.agent.core:handle_turn": "e13d3e1acd1e0919"
       },
       "after": {
         "combined": "dbc4c5f95a060fe5",

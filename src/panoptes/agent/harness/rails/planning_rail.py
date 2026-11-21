@@ -19,6 +19,42 @@ except Exception:  # pragma: no cover - SDK-less fallback
         pass
 
 
+#: 052 D4：覆盖缺口差集判定参数——区间合并容差与最小可报残余。
+_GAP_MERGE_TOLERANCE_S = 0.25
+_MIN_RESIDUAL_GAP_S = 1.5
+
+
+def _merge_ranges(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """排序并合并相邻/重叠（含端点相接 ±0.25s 容差）的已细看区间。"""
+    spans = sorted((float(a), float(b)) for a, b in ranges if float(b) > float(a))
+    merged: list[tuple[float, float]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1] + _GAP_MERGE_TOLERANCE_S:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _residual_spans(
+    t0: float, t1: float, merged: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """粗扫段 [t0, t1] 扣除已细看合并区间后的残余子区间（精准残余，非整段）。"""
+    residuals: list[tuple[float, float]] = []
+    cursor = float(t0)
+    for start, end in merged:
+        if end <= cursor:
+            continue
+        if start > cursor:
+            residuals.append((cursor, min(start, float(t1))))
+        cursor = max(cursor, end)
+        if cursor >= t1:
+            break
+    if cursor < t1:
+        residuals.append((cursor, float(t1)))
+    return [(a, b) for a, b in residuals if b > a]
+
+
 class TaskPlanningRail(_BaseAgentRail):
     """Dynamic working-set gap & hypothesis projection rail (zero fixed tool sequence)."""
 
@@ -35,6 +71,9 @@ class TaskPlanningRail(_BaseAgentRail):
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self.last_packet: dict[str, Any] | None = None
         self.last_dossier_view: dict[str, Any] | None = None
+        self.last_injected_packet: dict[str, Any] | None = None
+        self._last_rendered_hint: str | None = None
+        self._last_rendered_agent: Any = None
 
     def build_hint_packet(
         self,
@@ -101,22 +140,25 @@ class TaskPlanningRail(_BaseAgentRail):
         sampled_segs = parts.get("sampled", []) if isinstance(parts, Mapping) else []
         inspected_segs = parts.get("inspected", []) if isinstance(parts, Mapping) else []
         failed_segs = parts.get("failed", []) if isinstance(parts, Mapping) else []
-        inspected_ranges = [
+        # 052 D4：先合并相邻/重叠已细看区间，再对每个粗扫段求差集残余——拼接细看
+        # （0–6/4–10/8–14/12–16.6）不再被判"未细看整段"（曾致同窗重看 11 次）；
+        # 真实残余以精准子区间上报，<1.5s 残余不构成缺口。
+        inspected_ranges = _merge_ranges([
             (float(s.get("t_start", 0.0)), float(s.get("t_end", 0.0)))
             for s in inspected_segs if isinstance(s, Mapping)
-        ]
+        ])
         for seg in sampled_segs:
             if not isinstance(seg, Mapping):
                 continue
             t0 = float(seg.get("t_start", 0.0))
             t1 = float(seg.get("t_end", 0.0))
-            covered_fine = any(i0 <= t0 and i1 >= t1 for i0, i1 in inspected_ranges)
-            if not covered_fine:
-                gaps.append({
-                    "source_id": str(seg.get("source_id") or "primary"),
-                    "gap_window": [round(t0, 3), round(t1, 3)],
-                    "gap_kind": "coarse_only",
-                })
+            for r0, r1 in _residual_spans(t0, t1, inspected_ranges):
+                if (r1 - r0) >= _MIN_RESIDUAL_GAP_S:
+                    gaps.append({
+                        "source_id": str(seg.get("source_id") or "primary"),
+                        "gap_window": [round(r0, 3), round(r1, 3)],
+                        "gap_kind": "coarse_only",
+                    })
         for seg in failed_segs:
             if not isinstance(seg, Mapping):
                 continue
@@ -125,6 +167,12 @@ class TaskPlanningRail(_BaseAgentRail):
                 "gap_window": [round(float(seg.get("t_start", 0.0)), 3), round(float(seg.get("t_end", 0.0)), 3)],
                 "gap_kind": "failed_retryable",
             })
+        # Once candidate-level fine inspection has started and no failed intervals remain,
+        # keep at most a compact preview of coarse-only spans and stop nagging with
+        # `coverage_gap_refinement` on every step (prevents 15-30m idle dense-tiling).
+        coarse_screened_done = bool(inspected_ranges) and not failed_segs
+        if coarse_screened_done and len(gaps) > 6:
+            gaps = gaps[:6]
 
         # 4. Suggested graph deltas (advisory only, never a static tool script)
         deltas: list[dict[str, Any]] = []
@@ -135,7 +183,7 @@ class TaskPlanningRail(_BaseAgentRail):
                 "rationale_zh": f"假说 {falsified_hyps} 已被反证，建议回粗（ascend）或倒序切换时窗探索替代假说。",
                 "rationale_en": f"Hypotheses {falsified_hyps} were falsified; ascend or backtrack to an earlier window to test alternatives.",
             })
-        if gaps and open_questions:
+        if gaps and open_questions and not coarse_screened_done:
             deltas.append({
                 "target_tool": "update_question_graph",
                 "trigger_code": "coverage_gap_refinement",
@@ -182,10 +230,10 @@ class TaskPlanningRail(_BaseAgentRail):
         gaps = pkt.get("coverage_gaps") or []
         deltas = pkt.get("suggested_graph_deltas") or []
         if self.lang == "en":
-            q_labels = [f"{q.get('question_id')}: {str(q.get('text_en') or q.get('text_zh') or '')[:80]}" for q in open_q]
-            h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_en') or h.get('statement_zh') or '')[:80]}" for h in active_h]
+            q_labels = [f"{q.get('question_id')}: {str(q.get('text_en') or q.get('text_zh') or '')[:400]}" for q in open_q]
+            h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_en') or h.get('statement_zh') or '')[:160]}" for h in active_h]
             lines = [
-                f"[Dynamic WorkingSet State r{pkt.get('working_set_revision', 0)}]",
+                "[Dynamic WorkingSet State]",
                 f"- Open required subquestions: {q_labels}",
                 f"- Active hypotheses: {h_labels}",
                 f"- Entity ledger: tracklets={entity_summary.get('unique_tracklet_count')}, entities={entity_summary.get('unique_entity_count')}, handles={len(handles)}",
@@ -200,10 +248,10 @@ class TaskPlanningRail(_BaseAgentRail):
             for d in deltas:
                 lines.append(f"- Advisory hint ({d.get('trigger_code')}): {d.get('rationale_en')}")
             return "\n".join(lines)
-        q_labels = [f"{q.get('question_id')}: {str(q.get('text_zh') or q.get('text_en') or '')[:80]}" for q in open_q]
-        h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_zh') or h.get('statement_en') or '')[:80]}" for h in active_h]
+        q_labels = [f"{q.get('question_id')}: {str(q.get('text_zh') or q.get('text_en') or '')[:400]}" for q in open_q]
+        h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_zh') or h.get('statement_en') or '')[:160]}" for h in active_h]
         lines = [
-            f"【动态工作集状态 r{pkt.get('working_set_revision', 0)}】",
+            "【动态工作集状态】",
             f"- 未闭合必需子问题：{q_labels}",
             f"- 活动假说：{h_labels}",
             f"- 实体台账：tracklet={entity_summary.get('unique_tracklet_count')}，entity={entity_summary.get('unique_entity_count')}，句柄数={len(handles)}",
@@ -230,12 +278,14 @@ class TaskPlanningRail(_BaseAgentRail):
         packet = self.build_hint_packet()
         rendered = self.render_prompt_section(packet)
         target_agent = getattr(ctx, "agent", None) or getattr(self, "_agent", None)
+        if rendered == self._last_rendered_hint and target_agent is self._last_rendered_agent:
+            return
         injected = False
         if target_agent is not None and hasattr(target_agent, "add_prompt_builder_section"):
             target_agent.add_prompt_builder_section(
                 "dynamic_planning_hints",
                 rendered,
-                priority=40,
+                priority=90,
             )
             builder = getattr(target_agent, "prompt_builder", None)
             if builder is not None and hasattr(builder, "build"):
@@ -252,12 +302,14 @@ class TaskPlanningRail(_BaseAgentRail):
                     PromptSection(
                         name="dynamic_planning_hints",
                         content={"cn": rendered, "en": rendered},
-                        priority=40,
+                        priority=90,
                     )
                 )
                 built = str(builder.build() or "") if hasattr(builder, "build") else rendered
                 injected = rendered.strip()[:32] in built
         if injected:
+            self._last_rendered_hint = rendered
+            self._last_rendered_agent = target_agent
             self.last_injected_packet = packet
             if self.trace_emitter is not None:
                 self.trace_emitter.emit(

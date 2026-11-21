@@ -28,6 +28,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from ...platform.db import Database
 from .. import run_events
+from . import measurement_summary
 from .budget import APPROVAL_KINDS, COST_KINDS, DIMENSIONS, BudgetError, BudgetLedger
 
 Permission = Literal["read", "spend", "write"]
@@ -215,11 +216,21 @@ def observation_envelope(value: Any) -> dict[str, Any]:
             else run_events.canonical_hash(raw["content_hash"])
         )
     artifacts = []
+    seen_artifacts: set[tuple[str, str, str]] = set()
     for artifact in raw.get("raw_artifact_refs") or []:
         reference = {"kind": "artifact", "id": artifact["artifact_id"]}
         artifact_hash = artifact.get("sha256")
         if isinstance(artifact_hash, str) and re.fullmatch(r"[a-f0-9]{64}", artifact_hash):
             reference["content_hash"] = f"sha256:{artifact_hash}"
+        # 052 D1：contact_sheet 把同一拼图工件对齐到多个时间点（idx // panels_per_sheet
+        # 展开），041 EvidenceRefs 要求 uniqueItems——写入前按 (kind, id, hash) 保序去重；
+        # 时间点→工件映射由 timestamps + panels_per_sheet 重建，不依赖重复引用。
+        dedupe_key = (
+            str(reference["kind"]), str(reference["id"]), str(reference.get("content_hash", ""))
+        )
+        if dedupe_key in seen_artifacts:
+            continue
+        seen_artifacts.add(dedupe_key)
         artifacts.append(reference)
     return {
         "evidence": {
@@ -414,6 +425,9 @@ def _reason(code: str, zh: str, en: str, evidence_refs: Iterable[dict[str, Any]]
     }
 
 
+_PRECOMPUTED_UNSET = object()
+
+
 class ToolInvocationWrapper:
     """Validate, approve and execute catalog tools through the sole 041 writer."""
 
@@ -433,6 +447,7 @@ class ToolInvocationWrapper:
         lease_store: ExecutionLeaseStore | None = None,
         revision_provider: Callable[[], int] | None = None,
         clock: Callable[[], str] | None = None,
+        measurement_store: Any = None,
     ) -> None:
         self.db = db
         self.tenant_id = tenant_id
@@ -452,6 +467,10 @@ class ToolInvocationWrapper:
         self.leases = lease_store or InMemoryExecutionLeaseStore()
         self.revision_provider = revision_provider
         self.clock = clock or _utc_now
+        # 051 T022/L1.1: optional full measurement payload store (Constitution I).
+        # None keeps the writer fail-closed for oversized payloads — summaries are
+        # only ever emitted after the full payload is durably persisted.
+        self.measurement_store = measurement_store
         self._contexts: dict[str, _ProjectionContext] = {}
         self._cancel_requests: set[str] = set()
         self._lease_owner = uuid.uuid4().hex
@@ -1244,6 +1263,14 @@ class ToolInvocationWrapper:
             return None
         if not outcome.observations:
             raise InvocationError("coverage_without_observation")
+        observed_payload = measurement_summary.project_observed_payload(
+            {
+                "executed_event_id": executed["event_id"],
+                "observations": copy.deepcopy(list(outcome.observations)),
+                "coverage_delta": copy.deepcopy(list(outcome.coverage_delta)),
+            },
+            store=self.measurement_store,
+        )
         event = self._base_event(
             "observed",
             invocation_id=executed["invocation_id"],
@@ -1252,11 +1279,7 @@ class ToolInvocationWrapper:
             idempotency_key=executed["idempotency_key"].replace(".executed.", ".observed."),
             occurred_at=self.clock(),
             caused_by_event_id=executed["event_id"],
-            payload={
-                "executed_event_id": executed["event_id"],
-                "observations": copy.deepcopy(list(outcome.observations)),
-                "coverage_delta": copy.deepcopy(list(outcome.coverage_delta)),
-            },
+            payload=observed_payload,
         )
         return self._append(event)
 
@@ -1282,15 +1305,8 @@ class ToolInvocationWrapper:
             {"kind": "coverage", "id": item["coverage_id"]}
             for item in outcome.coverage_delta
         ]
-        event = self._base_event(
-            "finished",
-            invocation_id=executed["invocation_id"],
-            parent_invocation_id=executed["parent_invocation_id"],
-            working_set_revision=executed["working_set_revision"],
-            idempotency_key=executed["idempotency_key"].replace(".executed.", f".{status}."),
-            occurred_at=self.clock(),
-            caused_by_event_id=(observed or executed)["event_id"],
-            payload={
+        finished_payload = measurement_summary.project_finished_payload(
+            {
                 "scope": "invocation",
                 "attempt": attempt,
                 "status": status,
@@ -1303,6 +1319,17 @@ class ToolInvocationWrapper:
                 "degradations": [],
                 "result": copy.deepcopy(outcome.result),
             },
+            store=self.measurement_store,
+        )
+        event = self._base_event(
+            "finished",
+            invocation_id=executed["invocation_id"],
+            parent_invocation_id=executed["parent_invocation_id"],
+            working_set_revision=executed["working_set_revision"],
+            idempotency_key=executed["idempotency_key"].replace(".executed.", f".{status}."),
+            occurred_at=self.clock(),
+            caused_by_event_id=(observed or executed)["event_id"],
+            payload=finished_payload,
         )
         return self._append(event)
 
@@ -1364,15 +1391,8 @@ class ToolInvocationWrapper:
             capability_id=planned["payload"]["capability"]["capability_id"],
             attempt=executed["payload"]["attempt"],
         )
-        event = self._base_event(
-            "rejected",
-            invocation_id=invocation_id,
-            parent_invocation_id=executed["parent_invocation_id"],
-            working_set_revision=executed["working_set_revision"],
-            idempotency_key=executed["idempotency_key"].replace(".executed.", ".late_rejected."),
-            occurred_at=self.clock(),
-            caused_by_event_id=executed["event_id"],
-            payload={
+        late_payload = measurement_summary.project_late_payload(
+            {
                 "rejection_kind": "late_result",
                 "reason": _reason(reason_code, zh, en),
                 "state_effect": "audit_only",
@@ -1393,6 +1413,17 @@ class ToolInvocationWrapper:
                     "result": copy.deepcopy(outcome.result),
                 },
             },
+            store=self.measurement_store,
+        )
+        event = self._base_event(
+            "rejected",
+            invocation_id=invocation_id,
+            parent_invocation_id=executed["parent_invocation_id"],
+            working_set_revision=executed["working_set_revision"],
+            idempotency_key=executed["idempotency_key"].replace(".executed.", ".late_rejected."),
+            occurred_at=self.clock(),
+            caused_by_event_id=executed["event_id"],
+            payload=late_payload,
         )
         return self._append(event)
 
@@ -1404,6 +1435,7 @@ class ToolInvocationWrapper:
         gap_kind: str | None = None,
         hypothesis_id: str | None = None,
         spend_policy: Mapping[str, Any] | None = None,
+        precomputed_handler_result: Any = _PRECOMPUTED_UNSET,
     ) -> dict[str, Any]:
         context = self._context(
             invocation_id,
@@ -1478,9 +1510,14 @@ class ToolInvocationWrapper:
             outcome = ExecutionOutcome()
             failure: ToolExecutionError | None = None
             try:
-                if tool.handler is None:
-                    raise ToolExecutionError("provider_unavailable")
-                raw_outcome = tool.handler(copy.deepcopy(payload["requested_args"]))
+                if precomputed_handler_result is not _PRECOMPUTED_UNSET:
+                    if isinstance(precomputed_handler_result, BaseException):
+                        raise precomputed_handler_result
+                    raw_outcome = precomputed_handler_result
+                else:
+                    if tool.handler is None:
+                        raise ToolExecutionError("provider_unavailable")
+                    raw_outcome = tool.handler(copy.deepcopy(payload["requested_args"]))
                 outcome = self._outcome(raw_outcome)
                 if tool.output_schema is not None:
                     errors = list(Draft202012Validator(

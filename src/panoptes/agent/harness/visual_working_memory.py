@@ -482,14 +482,15 @@ class VisualWorkingMemoryProcessor:
         folded_ids: list[str] = []
         active_notes: list[str] = []
         items = list(self._unfolded_notes.items())
-        if need_fold and len(items) > 2:
-            keep_recent = 2
+        keep_recent = max(2, min(int(self.keep_recent_tool_messages or 2), len(items)))
+        if need_fold and len(items) > keep_recent:
             for obs_id, note in items[:-keep_recent]:
                 folded_ids.append(obs_id)
                 short = note["summary_zh"] if lang != "en" else note["summary_en"]
+                digest = " ".join(str(short or "").split())[:280]
                 active_notes.append(
                     f"[FOLDED {obs_id} art={note['artifact_ref'].get('artifact_id')} "
-                    f"pts={note['source_frame'].get('presentation_index')}] {short[:80]}"
+                    f"pts={note['source_frame'].get('presentation_index')}] {digest}"
                 )
             for obs_id, note in items[-keep_recent:]:
                 active_notes.append(f"[{obs_id}] {note['detail_text']}")
@@ -530,6 +531,63 @@ class VisualWorkingMemoryProcessor:
             "folding_declaration": declaration.to_dict(),
         }
 
+    @staticmethod
+    def _pack_priority_memory(rendered_mem: str, *, max_chars: int) -> str:
+        """Pack rendered C1/C2 lines under ``max_chars`` without dropping tail notes or [NEG] spans.
+
+        Allocation priority (053 FR-010):
+        1. ``[NEG ...]`` negative-evidence anchors (chronological);
+        2. Recent unfolded active observations (newest first so live context survives);
+        3. Recent ``[FOLDED ...]`` pointers (newest first);
+        4. Older ``[PIN ...]`` cards (newest first) filling any remaining budget.
+        Selected lines are emitted in canonical order ``pin + neg + folded + raw``.
+        """
+        if max_chars <= 0 or len(rendered_mem) <= max_chars:
+            return rendered_mem
+        indexed_lines = list(enumerate(rendered_mem.splitlines()))
+        pins: list[tuple[int, str]] = []
+        negs: list[tuple[int, str]] = []
+        folded: list[tuple[int, str]] = []
+        raws: list[tuple[int, str]] = []
+        for idx, line in indexed_lines:
+            if line.startswith("[PIN "):
+                pins.append((idx, line))
+            elif line.startswith("[NEG "):
+                negs.append((idx, line))
+            elif line.startswith("[FOLDED "):
+                folded.append((idx, line))
+            else:
+                raws.append((idx, line))
+
+        selected_idx: dict[int, str] = {}
+        used_chars = 0
+
+        def _take_lines(candidates: list[tuple[int, str]], *, reverse_order: bool) -> None:
+            nonlocal used_chars
+            seq = list(reversed(candidates)) if reverse_order else candidates
+            for idx, line in seq:
+                sep = 1 if selected_idx else 0
+                remaining = max_chars - used_chars - sep
+                if remaining <= 0:
+                    break
+                if len(line) <= remaining:
+                    selected_idx[idx] = line
+                    used_chars += sep + len(line)
+                elif not selected_idx or idx in {c[0] for c in negs}:
+                    # Ensure at least the head of critical neg/latest lines fits cleanly
+                    clipped = line[:remaining]
+                    selected_idx[idx] = clipped
+                    used_chars += sep + len(clipped)
+
+        _take_lines(negs, reverse_order=False)
+        _take_lines(raws, reverse_order=True)
+        _take_lines(folded, reverse_order=True)
+        _take_lines(pins, reverse_order=True)
+
+        if not selected_idx:
+            return rendered_mem[-max_chars:]
+        return "\n".join(line for _, line in sorted(selected_idx.items()))
+
     def apply_to_context_window(
         self,
         context_window: Any,
@@ -546,6 +604,7 @@ class VisualWorkingMemoryProcessor:
         """
         from openjiuwen.core.foundation.llm import SystemMessage
 
+        prev_folded_ids = tuple(self.memory.folding_declaration.folded_observation_ids)
         summary = self.on_get_context_window(
             working_set=working_set,
             evidence_graph=evidence_graph,
@@ -556,9 +615,13 @@ class VisualWorkingMemoryProcessor:
         ctx_msgs = list(getattr(context_window, "context_messages", ()) or ())
         tokens_before = sum(_message_tokens(m) for m in [*sys_msgs, *ctx_msgs])
 
-        # Fold older ToolMessages while preserving the latest turn's tool outputs verbatim
+        # Fold older ToolMessages:
+        # 049 FR-011: Trigger immediate token-threshold folding even when tool_indices <= keep_recent
+        # (fixes the legacy keep_recent=24 deadlock that let context explode to 223K tokens),
+        # while always preserving at least the most recent 1-2 tool outputs verbatim.
         tool_indices = [i for i, m in enumerate(ctx_msgs) if str(getattr(m, "role", "")) == "tool"]
-        over_budget = tokens_before > self.token_budget_target or len(tool_indices) > self.keep_recent_tool_messages
+        over_token_budget = tokens_before > self.token_budget_target
+        over_count_budget = len(tool_indices) > self.keep_recent_tool_messages
         folded_msg_ids: list[str] = []
         evicted_msgs = 0
         retracted_terms = {
@@ -568,11 +631,23 @@ class VisualWorkingMemoryProcessor:
         } | self._evicted_obs_ids | self._evicted_tokens
 
         new_ctx_msgs = list(ctx_msgs)
-        foldable_tool_indices = set(
-            tool_indices[:-self.keep_recent_tool_messages]
-            if (over_budget and len(tool_indices) > self.keep_recent_tool_messages)
-            else ()
-        )
+        foldable_tool_indices: set[int] = set()
+        if over_count_budget:
+            foldable_tool_indices.update(tool_indices[:-self.keep_recent_tool_messages])
+        if over_token_budget and len(tool_indices) >= 2:
+            # Progressively fold oldest tool messages beyond the latest verbatim message(s)
+            # until estimated tokens fit under token_budget_target (keeping >=1 latest verbatim).
+            running_tokens = tokens_before
+            keep_floor = 1 if self.token_budget_target < 1000 else min(2, len(tool_indices) - 1)
+            for t_idx in tool_indices[:-keep_floor]:
+                if t_idx in foldable_tool_indices:
+                    continue
+                if running_tokens <= self.token_budget_target:
+                    break
+                cur_txt = _message_text(new_ctx_msgs[t_idx])
+                if len(cur_txt) > 140 and "[FOLDED_TOOL" not in cur_txt:
+                    foldable_tool_indices.add(t_idx)
+                    running_tokens = max(0, running_tokens - max(0, _estimate_tokens(cur_txt) - 45))
         for idx in range(len(new_ctx_msgs)):
             msg = new_ctx_msgs[idx]
             raw_txt = _message_text(msg)
@@ -599,12 +674,14 @@ class VisualWorkingMemoryProcessor:
                 else:
                     msg.content = updated_txt
 
-        # Upsert compact working-memory SystemMessage when pointers/memory exist
+        # Upsert tightly bounded C1/C2 working-memory SystemMessage AFTER static system_messages[0]
+        # so the base System Prompt prefix stays 100% immutable for Prefix KV Cache friendliness.
         rendered_mem = str(summary.get("rendered_context") or "").strip()
-        if not rendered_mem and folded_msg_ids:
+        if not rendered_mem and (folded_msg_ids or prev_folded_ids or self.memory.folding_declaration.applied):
+            folded_n = len(dict.fromkeys([*prev_folded_ids, *self.memory.folding_declaration.folded_observation_ids, *folded_msg_ids]))
             rendered_mem = (
                 f"[VisualWorkingMemory rev={self.memory.working_set_revision}] "
-                f"folded_tools={len(folded_msg_ids)}"
+                f"folded_tools={folded_n}"
             )
         new_sys_msgs = [
             m for m in sys_msgs
@@ -612,10 +689,17 @@ class VisualWorkingMemoryProcessor:
         ]
         injected_sys = False
         if rendered_mem:
-            mem_block = (
-                f"[VisualWorkingMemory rev={self.memory.working_set_revision}]\n"
-                + rendered_mem[: max(400, self.token_budget_target)]
-            )
+            max_mem_chars = min(18000, max(400, int(self.token_budget_target)))
+            mem_body = self._pack_priority_memory(rendered_mem, max_chars=max_mem_chars)
+            # Avoid unnecessary rev= churn when rendered memory body is unchanged across steps
+            prev_body = getattr(self, "_last_rendered_mem_body", None)
+            prev_block = getattr(self, "_last_rendered_mem_block", None)
+            if prev_body == mem_body and prev_block:
+                mem_block = prev_block
+            else:
+                mem_block = f"[VisualWorkingMemory rev={self.memory.working_set_revision}]\n{mem_body}"
+                self._last_rendered_mem_body = mem_body
+                self._last_rendered_mem_block = mem_block
             new_sys_msgs.append(SystemMessage(content=mem_block))
             injected_sys = True
 
@@ -623,7 +707,7 @@ class VisualWorkingMemoryProcessor:
         context_window.context_messages = new_ctx_msgs
         tokens_after = sum(_message_tokens(m) for m in [*new_sys_msgs, *new_ctx_msgs])
 
-        all_folded = list(dict.fromkeys([*self.memory.folding_declaration.folded_observation_ids, *folded_msg_ids]))
+        all_folded = list(dict.fromkeys([*prev_folded_ids, *self.memory.folding_declaration.folded_observation_ids, *folded_msg_ids]))
         now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         decl = FoldingDeclaration(
             applied=bool(all_folded),

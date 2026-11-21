@@ -651,24 +651,44 @@ def summary(cov: dict[str, Any]) -> dict[str, Any]:
 def unseen(cov: dict[str, Any]) -> list[dict[str, Any]]:
     """用户视角的「未看」：从未触碰 ∪ 只抽样/仅索引 ∪ 取证失败。
 
-    `coverage.gaps()` 是审计口径（unknown/failed）；但对用户来说，一次全片
-    `motion_map` 只是运动索引，不等于「看过」。这里把「未细看」也并入，
-    回答与下一轮工作集才不会把抽样说成已看全片。
+    按优先级分段去重（failed > unknown > not_fine），避免微小的 unknown 尾部
+    经重叠合并后把整段已抽样（sampled）区间误标为「未看（unknown）」（053 FR-006）。
     """
-    items = [*coverage_mod.gaps(cov), *not_fine(cov)]
+    raw_gaps = coverage_mod.gaps(cov)
     duration = float(cov.get("duration_s") or 0.0)
-    spans = coverage_mod.normalize(
-        [(float(g.get("t_start") or 0.0), float(g.get("t_end") or 0.0)) for g in items],
-        duration)
-    kinds = []
-    for t0, t1 in spans:
-        tags = {str(g.get("kind") or "") for g in items
-                if float(g.get("t_start") or 0.0) < t1 and float(g.get("t_end") or 0.0) > t0}
-        kind = ("failed" if "failed" in tags else
-                "unknown" if "unknown" in tags else "not_fine")
-        kinds.append(kind)
-    return [{"t_start": round(a, 3), "t_end": round(b, 3), "kind": kind}
-            for (a, b), kind in zip(spans, kinds, strict=False)]
+    failed_spans = coverage_mod.normalize(
+        [(float(g.get("t_start") or 0.0), float(g.get("t_end") or 0.0))
+         for g in raw_gaps if g.get("kind") == "failed"],
+        duration,
+    )
+    unknown_spans = coverage_mod.subtract(
+        [(float(g.get("t_start") or 0.0), float(g.get("t_end") or 0.0))
+         for g in raw_gaps if g.get("kind") != "failed"],
+        failed_spans,
+        duration,
+    )
+    not_fine_spans = coverage_mod.subtract(
+        [(float(g.get("t_start") or 0.0), float(g.get("t_end") or 0.0))
+         for g in not_fine(cov)],
+        [*failed_spans, *unknown_spans],
+        duration,
+    )
+    out = [
+        *[
+            {"t_start": round(a, 3), "t_end": round(b, 3), "kind": "failed"}
+            for a, b in failed_spans if b - a > coverage_mod.MIN_SPAN_S
+        ],
+        *[
+            {"t_start": round(a, 3), "t_end": round(b, 3), "kind": "unknown"}
+            for a, b in unknown_spans if b - a > coverage_mod.MIN_SPAN_S
+        ],
+        *[
+            {"t_start": round(a, 3), "t_end": round(b, 3), "kind": "not_fine"}
+            for a, b in not_fine_spans if b - a > coverage_mod.MIN_SPAN_S
+        ],
+    ]
+    out.sort(key=lambda item: (item["t_start"], item["t_end"]))
+    return out
 
 
 def not_fine(cov: dict[str, Any]) -> list[dict[str, Any]]:

@@ -79,6 +79,8 @@ class SkillUseRail(_BaseAgentRail):
         self._query = str(query or "")
         self._query_discovered = False
         self._advisory_notes: dict[str, str] = {}
+        self._last_rendered_skills: str | None = None
+        self._last_rendered_agent: Any = None
         for card in skill_cards:
             self.mount_skill_card(card, emit_trace=False)
 
@@ -209,18 +211,23 @@ class SkillUseRail(_BaseAgentRail):
         if not rendered:
             return
         target_agent = getattr(ctx, "agent", None) or getattr(self, "_agent", None)
+        if rendered == self._last_rendered_skills and target_agent is self._last_rendered_agent:
+            return
         injected = False
         if target_agent is not None and hasattr(target_agent, "add_prompt_builder_section"):
             target_agent.add_prompt_builder_section(
                 "advisory_skill_cards",
                 rendered,
-                priority=45,
+                priority=30,
             )
             builder = getattr(target_agent, "prompt_builder", None)
             if builder is not None and hasattr(builder, "build"):
                 injected = rendered.strip()[:24] in str(builder.build() or "")
             else:
                 injected = True
+        if injected:
+            self._last_rendered_skills = rendered
+            self._last_rendered_agent = target_agent
         if injected and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="skill_use_rail",

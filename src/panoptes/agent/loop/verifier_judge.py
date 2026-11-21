@@ -56,20 +56,30 @@ def build_judge(
 
     def judge(context: dict) -> str:
         prompt = verifier.render_prompt(context, lang=lang)
+        density_rule = (
+            "\n\n[Evidence Resolution Precedence (049)]: L4 deterministic measurement / L3 native ROI zoom "
+            "> L2 dense_frames (>=1fps) > L1 coarse scan/contact_sheet (<0.5fps). "
+            "When high-density dense_frames or zoom contradicts a sparse coarse scan on an overlapping interval, "
+            "trust the higher-density frames and do NOT reject the claim as self-contradictory."
+            if str(lang).lower().startswith("en") else
+            "\n\n【证据分辨率裁决阶梯（049）】：L4 确定性测量 / L3 原生像素 zoom > L2 高密连续帧 dense_frames（≥1fps） > L1 接触表/稀疏粗扫（<0.5fps）。"
+            "同一时间段内若高密度连续细看或局部放大与 30–40 秒间隔的稀疏粗扫结论不一致，应以更高密度的连续帧/放大证据为准，不得因粗扫误报而将细看结论判为自相矛盾。"
+        )
+        prompt_with_rule = prompt + density_rule
         frames, texts = _readable_content(context.get("reads") or ())
         if frames:
             # T172：内容复核必须真的看到像素。若同轮还读取了检测/测量等非图像证据摘要，
             # 一并附入多模态提示，保证复核员同时核对像素与工具证据。
             vision_prompt = (
-                prompt + "\n\n【已读取的证据内容】\n" + "\n".join(texts)
-                if texts else prompt
+                prompt_with_rule + "\n\n【已读取的证据内容】\n" + "\n".join(texts)
+                if texts else prompt_with_rule
             )
             result = client.call_vision(
                 frames, vision_prompt, model=chosen_model, max_tokens=int(max_tokens),
                 timeout=float(timeout_s), temperature=0.0)
         elif texts:
             result = client.call_text(
-                [{"role": "user", "content": prompt + "\n\n【已读取的证据内容】\n" + "\n".join(texts)}],
+                [{"role": "user", "content": prompt_with_rule + "\n\n【已读取的证据内容】\n" + "\n".join(texts)}],
                 model=chosen_model, max_tokens=int(max_tokens), timeout=float(timeout_s), temperature=0.0)
         else:
             # 没有可读内容就不能声称复核过：让上层把该层记为 not_performed，
@@ -121,10 +131,19 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
                     if group:
                         frame_groups.append(group)
                     break
+            tool_tag = str(content.get("tool") or "")
+            params = content.get("parameters") if isinstance(content.get("parameters"), dict) else {}
+            win_tag = (
+                f" {params.get('start_s')}–{params.get('end_s')}s"
+                if params.get("start_s") is not None and params.get("end_s") is not None
+                else ""
+            )
+            frames_tag = f" {params.get('frames')}f" if params.get("frames") else ""
+            prefix = f"[{tool_tag}{win_tag}{frames_tag}] " if tool_tag else ""
             for key in ("observation", "text", "texts", "content", "value", "ocr", "detections"):
                 value = content.get(key)
                 if isinstance(value, str) and value.strip():
-                    texts.append(value)
+                    texts.append(prefix + value)
                     break
             continue
         if isinstance(content, (list, tuple)):
