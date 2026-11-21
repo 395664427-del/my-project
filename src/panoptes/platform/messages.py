@@ -28,6 +28,37 @@ ERRORS: dict[str, dict[str, str]] = {
     "internal_error": {"zh": "服务内部错误，请稍后重试（请求标识 {request_id}）。", "en": "Internal server error, please retry later (request id {request_id})."},
     "unreachable": {"zh": "无法连接数据面。", "en": "The data plane is unreachable."},
     "rate_limited": {"zh": "请求过于频繁，请在 {retry_after} 秒后重试。", "en": "Too many requests. Please retry in {retry_after} seconds."},
+    # ---- 运行时翻译（兜底通道；译文是机器翻译，见 /api/translate）----
+    "translation_disabled": {
+        "zh": "本部署已关闭运行时翻译；原文仍按产物语言显示，可切换报告语言版本查看。",
+        "en": "Runtime translation is disabled on this deployment. The original text still shows in its artifact language; switch the report language version instead."},
+    "translation_text_limit": {
+        "zh": "待翻译文本过长（单次上限 {limit} 字符），调用方需要先分片。",
+        "en": "The text is too long for one translation request (limit {limit} characters); split it first."},
+    "translation_empty_text": {
+        "zh": "待翻译文本为空（或只有空白字符），没有可翻译的内容。",
+        "en": "The text to translate is empty (or whitespace-only); there is nothing to translate."},
+    "translation_same_language": {
+        "zh": "源语言与目标语言相同，无需翻译。",
+        "en": "Source and target languages are the same; translation is unnecessary."},
+    "translation_unknown_provider": {
+        "zh": "未知的翻译提供方；可用值为 gateway / bing / google。",
+        "en": "Unknown translation provider; supported values are gateway, bing and google."},
+    "translation_unavailable": {
+        "zh": "翻译服务不可用（未配置可用的模型档案或匿名端点被禁用）。原文已保留。",
+        "en": "Translation is unavailable (no usable model profile, or anonymous endpoints are disabled). The original text is preserved."},
+    "translation_timeout": {
+        "zh": "翻译超时，已保留原文。可以重试，或改用报告语言版本。",
+        "en": "Translation timed out; the original text is preserved. Retry, or use the report language version."},
+    "translation_request_failed": {
+        "zh": "翻译请求失败，已保留原文。",
+        "en": "The translation request failed; the original text is preserved."},
+    "translation_http_error": {
+        "zh": "翻译服务返回错误状态，已保留原文。",
+        "en": "The translation service returned an error status; the original text is preserved."},
+    "translation_invalid_response": {
+        "zh": "翻译服务返回了无法解析的内容，已保留原文。",
+        "en": "The translation service returned unparseable content; the original text is preserved."},
     "quota_exceeded": {"zh": "本租户的模型调用额度已用尽，本次提交未产生任何模型调用。请管理员在「系统管理」中调整额度。",
                        "en": "This tenant's model-call quota is exhausted; no model call was made. Ask the administrator to adjust the quota."},
     # ---- v1 收口：幂等 / 存储 / 媒体 / 租约 / 保留 ----

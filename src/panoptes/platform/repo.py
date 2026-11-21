@@ -1582,3 +1582,38 @@ def agent_run_counts(db: Database, role: str = "") -> dict:
     from ..agent.harness.runlog import DbRunLog
 
     return DbRunLog(db).counts(role)
+
+
+# ---------------------------------------------------------------------------
+# 运行时翻译缓存（V32）
+#
+# 只存**译文**与原文的 sha256 键；平台侧不持有原文副本。
+# 租户 + 用户双键：跨用户不共享译文（原文可能含私有对话内容）。
+# ---------------------------------------------------------------------------
+def get_translation_cache(db: Database, *, tenant_id: str, user_id: str,
+                          cache_key: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM translation_cache WHERE tenant_id = ? AND user_id = ? AND cache_key = ?",
+        (tenant_id, user_id, cache_key),
+    )
+    return dict(row) if row else None
+
+
+def put_translation_cache(db: Database, *, tenant_id: str, user_id: str, cache_key: str,
+                          provider: str, source_language: str, target_language: str,
+                          translated_text: str) -> dict:
+    """写入译文缓存。同一键重复写入按最新覆盖（幂等：同键同译文）。"""
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO translation_cache (tenant_id, user_id, cache_key, provider,"
+            " source_language, target_language, translated_text, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?)"
+            " ON CONFLICT (tenant_id, user_id, cache_key) DO UPDATE SET"
+            " translated_text = excluded.translated_text,"
+            " provider = excluded.provider,"
+            " created_at = excluded.created_at",
+            (tenant_id, user_id, cache_key, provider, source_language, target_language,
+             translated_text, now_iso()),
+        )
+    return get_translation_cache(db, tenant_id=tenant_id, user_id=user_id,
+                                 cache_key=cache_key) or {}

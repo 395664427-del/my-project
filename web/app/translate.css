@@ -1,0 +1,136 @@
+/* 运行时翻译控件（兜底通道）：原文 / 译文双视图 + 状态 + 重试。
+
+   设计原则：
+   - **译文是叠加视图，原文永远可切回**；失败保留原文，绝不显示空白。
+   - 颜色**全部继承容器**（`currentColor`）：这个控件会出现在深色气泡、报告纸、
+     卡片等不同底色的容器里，写死深色字会在品牌蓝气泡上变成黑底黑字。
+   - 只做必要的分隔线，不自带底色，避免在品牌色气泡上出现色块拼接。 */
+.tr-box {
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: var(--h-r-md, 12px);
+  padding: 8px 10px 10px;
+  margin: 8px 0;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.tr-box[data-phase="running"] {
+  border-style: dashed;
+}
+.tr-box[data-phase="failed"] {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.tr-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.tr-view {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--r-pill, 999px);
+  cursor: pointer;
+  font-family: inherit;
+  opacity: 0.72;
+}
+.tr-view:hover {
+  opacity: 1;
+}
+.tr-view.on {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  opacity: 1;
+}
+.tr-status {
+  font-size: 11px;
+  color: inherit;
+  opacity: 0.78;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.tr-box[data-phase="running"] .tr-status::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: tr-spin 0.8s linear infinite;
+}
+@keyframes tr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.tr-retry {
+  appearance: none;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.tr-body {
+  font-size: 13px;
+  line-height: 1.75;
+  color: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.tr-body p {
+  margin: 0 0 8px;
+}
+.tr-body p:last-child {
+  margin-bottom: 0;
+}
+.tr-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  opacity: 0.7;
+}
+
+/* 报告页：整篇正文的翻译入口放正文上方，不挤占排版 */
+.tr-doc-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+/* 顶栏「实时翻译」开关：和语言按钮并排，开启时用品牌色标出状态。
+   关闭 = 灰色描边（不抢视觉），开启 = 品牌色实心浅底，一眼能看出当前是否在翻译。 */
+.tr-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tr-toggle::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+}
+.tr-toggle.on {
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 34%, transparent);
+  background: color-mix(in srgb, var(--brand) 9%, transparent);
+}
+.tr-toggle.on::before {
+  opacity: 1;
+}

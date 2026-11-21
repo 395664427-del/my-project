@@ -1380,6 +1380,17 @@ def apply(db: "Database") -> dict:
         _record(db, 31, "trace events: additive envelope + atomic per-trace heads")
         applied.append(31)
 
+    if _needs(db, 34):
+        # 运行时翻译缓存：只存译文 + 原文哈希键，不存原文；租户 + 用户隔离。
+        for stmt in V34_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V34_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 34, "runtime translation cache (hash key + translated text, no source)")
+        applied.append(34)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -2303,3 +2314,32 @@ V31_INDEXES: list[str] = [
     " ON agent_trace_heads(tenant_id, user_id, trace_id)",
 ]
 
+
+# ---------------------------------------------------------------------------
+# V34：运行时翻译缓存（对齐 DSH 的 translator 持久结果复用）
+#
+# 只存**译文 + 哈希键**，**不存原文**：缓存键是原文的 sha256，
+# 平台侧因此不持有原文副本（原文始终由调用方/前端保留）。
+# 租户 + 用户隔离：跨用户不共享译文（对齐仓库「新增查询必须带 tenant_id + user_id」）。
+# ---------------------------------------------------------------------------
+_V34_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS translation_cache (
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  cache_key       TEXT NOT NULL,
+  provider        TEXT NOT NULL,
+  source_language TEXT NOT NULL DEFAULT 'auto',
+  target_language TEXT NOT NULL,
+  translated_text TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, user_id, cache_key)
+)""",
+]
+V34_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V34_SQLITE),
+    "postgresql": list(_V34_SQLITE),
+}
+V34_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_translation_cache_ts"
+    " ON translation_cache(created_at)",
+]

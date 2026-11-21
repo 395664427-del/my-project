@@ -313,6 +313,23 @@ class PlatformSettings:
     agent_web_allowed_hosts: str = field(default_factory=lambda: os.environ.get(
         "PANOPTES_AGENT_WEB_ALLOWED_HOSTS", "").strip())
 
+    # -- 运行时翻译（兜底通道：双语主路径是"产物层原生双语"，不是事后翻译）--
+    #: 总开关；关闭时 `/api/translate` 显式 503 + 原因，界面退回"只显示原文"。
+    translation_enabled: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_TRANSLATION_ENABLED", True))
+    #: 默认提供方：gateway（平台已配置模型的独立请求）/ bing / google / none。
+    translation_provider: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_TRANSLATION_PROVIDER", "gateway").strip().lower())
+    #: 单次请求的原文上限（UTF-16 code units）；**调用方负责分片**。
+    translation_max_text_chars: int = field(default_factory=lambda: max(500, _env_int(
+        "PANOPTES_TRANSLATION_MAX_TEXT_CHARS", 4000)))
+    #: 单次翻译的墙钟上限（秒）。
+    translation_timeout_s: float = field(default_factory=lambda: max(2.0, _env_float(
+        "PANOPTES_TRANSLATION_TIMEOUT_S", 20.0)))
+    #: 匿名提供方端点的额外允许域名（逗号分隔）；匿名端点仍走 SSRF 私网检查。
+    translation_allowed_hosts: str = field(default_factory=lambda: os.environ.get(
+        "PANOPTES_TRANSLATION_ALLOWED_HOSTS", "").strip())
+
     # -- 012 深推理：预算上界（全部环境变量可调；默认值与 research.md D10 一致）--
     #: 深推理总开关；关闭时显式降级为单轮观察，不静默假装“已推理”。
     agent_deep_reasoning: bool = field(default_factory=lambda: _env_bool(

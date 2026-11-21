@@ -225,6 +225,10 @@ STRINGS: dict[str, tuple[str, str]] = {
     # key: (中文, English)
     "brand.name": ("九问百目", "Panoptes"),
     "brand.slogan": ("百目所视，纤毫毕现", "A hundred eyes on every frame"),
+    # 标注视频 HUD（烧进画面的文字）：**并排双语**，一次渲染两种读者都能读，
+    # 不做"再渲一遍另一种语言"——解码是这块的主要成本，双份渲染等于双倍开销。
+    "annot.measure_target": ("测量目标", "Measure target"),
+    "annot.contact": ("接触", "Contact"),
     # 报告六章
     "report.title": ("视频异常事件分析报告", "Video Anomaly Analysis Report"),
     "report.scenario_pack": ("场景包", "Scenario pack"),

@@ -3461,6 +3461,15 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         lang_of=_lang, api_error=ApiError,
     )
 
+    # 运行时翻译（兜底通道：双语主路径是"产物层原生双语"）
+    from .translate_api import mount_translate_api
+
+    mount_translate_api(
+        app, settings=settings, db=db, box=box, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, api_error=ApiError,
+        audit=audit, run_in_threadpool=run_in_threadpool,
+    )
+
     # 043 独立评测（默认真实执行 BLOCKED；只接受显式离线假执行）
     mount_evaluation_api(
         app, settings=settings, db=db, principal_of=principal_of,
@@ -3905,7 +3914,11 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
                                 "height": video_row["height"], "n_frames": video_row["n_frames"]}
         detail = None if light else {
             "id": task["id"], "summary": summary, "pkg": None, "run_log": None,
-            "events_payload": None, "report": {"md": None}, "video_url": f"/api/media/{task['id']}",
+            "events_payload": None,
+            # 形状与"有产物"分支保持一致：md 为 None 是事实（还没有报告），
+            # langs 仍据实列出盘上已有的语言版本，不按"应该有什么"编造。
+            "report": {"md": None, "langs": langs, "lang": ""},
+            "video_url": f"/api/media/{task['id']}",
             "generated_at": now_iso(),
             "notes": ["该任务还没有产物（排队中或运行中）；下面显示的是进度与生命周期事实。"],
         }
@@ -3941,16 +3954,29 @@ def _task_payload(db: Database, settings: PlatformSettings, task: dict, *, princ
         return {"summary": summary, "detail": None, "platform": platform}
 
     report_md = None
-    rp = run_dir / "report.md"
-    if rp.exists():
-        report_md = rp.read_text(encoding="utf-8", errors="replace")
+    report_lang = ""
+    if run_dir:
+        # 产物一次跑出中英两版（report.zh.md / report.en.md）；界面语言决定读哪一版，
+        # 缺失时回退产物语言版（report.md）。**不翻译**：译文只作兜底，见 /api/translate。
+        artifact_lang = str((pkg or {}).get("lang") or "")
+        candidates = [run_dir / f"report.{lang}.md"]
+        if artifact_lang and artifact_lang != lang:
+            candidates.append(run_dir / f"report.{artifact_lang}.md")
+        candidates.append(run_dir / "report.md")
+        for cand in candidates:
+            if not cand.is_file():
+                continue
+            report_md = cand.read_text(encoding="utf-8", errors="replace")
+            report_lang = cand.stem.replace("report.", "") if cand.name != "report.md" else artifact_lang
+            break
     notes: list[str] = []
     if not report_md:
         notes.append("本产物没有报告文件（扫描分析只产出观影包）；报告页会说明这一点。")
     detail = {
         "id": task["id"], "summary": summary, "pkg": pkg, "run_log": run_log,
         "events_payload": artifacts._read_json(run_dir / "events.json"),
-        "report": {"md": report_md, "langs": langs}, "video_url": f"/api/media/{task['id']}",
+        "report": {"md": report_md, "langs": langs, "lang": report_lang},
+        "video_url": f"/api/media/{task['id']}",
         "generated_at": now_iso(), "notes": notes,
         # 处置结论与报告追加块是**平台数据**（引擎产物里没有），单独并列给出
         "dispositions": repo.list_dispositions(db, principal.tenant_id, task["id"]),
