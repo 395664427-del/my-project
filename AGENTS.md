@@ -551,6 +551,66 @@ python web/tools/smoke.py
   **不得宣称拥堵检出率**；活动度突变候选**不等于**列车进站（须门态复核确认）；
   「上不了车」结论必须带门态证据，证据不足一律 `unsure`、网关不可用一律 `unreviewed`。
   平台侧**未接**：chat/平台任务入口、候选区标定 UI、GT 标注与分层评测。
+- 050 勘查预算翻倍与诚实交付（2026-11-20，**补录 SDD，离线实现完成 12/17**）：用户实测 162s 走廊视频
+  两条坏输出定位——① `run_9beb3d772aeaf974`（high 档）ReAct 在**第 480s 整**被墙钟杀掉，兜底清单把
+  12 条观察各硬切 900 字符（断在词中间），45s 汇总调用失败被静默吞掉；② `run_537338a5f09cfc65`
+  （max 档）**36 轮迭代耗尽**，SDK 返回 "Max iterations reached without completion"，旧判断只匹配
+  "maximum iterations" 子串失配，错误串被当正常答案流入 claim/独立复核，显示为"未通过复核命题"。
+  **本轮修订**：049 `_BUDGET_TABLE` 9 格整体翻倍（high/medium 480s/24 轮/32 调用→960s/48 轮/64 调用；
+  max/long 1500→3000s）；平台 cap 600→3600s、迭代地板 10→20、工具地板 12→24、取证硬顶 24→48、
+  每分钟率 16→32、重入墙钟 185→370s、HarnessBudget 默认 6/12/40→12/24/80；043 `HarnessRuntime.run`
+  双措辞 + `result_type=="error"` 识别触顶（baseline 显式评审 b7347186→5f877418，count_growth=0）；
+  收尾汇总改**结论先行**双语提示词、90s/8192token/重试一次/失败写日志、摘录配额 20k/900→60k/3000
+  且先净化 markdown 再按句边界截断；前端 cards/ui/evidence 清除落单 `**` + 折叠跨行粗体对
+  （缓存版本 →20261120a）。**并行未启用（如实）**：SDK `asyncio.gather` 被同步工具串行化
+  （`LocalFunction.invoke` 直接在事件循环调同步函数）+ 实测模型每轮只发 1 个窗口调用；
+  **VPN 带宽假设无日志证据**：本地解码 20–34 帧仅 0.25–0.63s，视觉调用 wall 10–35.5s vs cpu 0.2–0.6s，
+  载荷 ≈1–1.7MB base64，无 TTFB 拆分/无连接错误——主要耗时是远端推理 + 主循环迭代（上下文增长，
+  每轮 10–45s）。**未验证**：真实网关复测（T013）、30min 视频实测、并行取证（T014）、ledger 墙钟
+  记账缺口（T015，实测 ledger 204s/250s vs 实际 436s/638s）、前端浏览器回归（T016）。
+  **不得**把预算翻倍说成准确率提升，也不得把投影断言说成真实网关结论。
+  spec/plan/tasks/validation 在 `specs/050-budget-uplift-honest-delivery/`。
+- 051 勘查交付可靠性（2026-11-20，**22/22 全部离线实现完成：第一波 L0.1/L1.1/L5.1 + 第二波 L3.1/L2.1/L2.2/L0.2/T022 + L4/T019 证据驱动综合；SC-006 真实回归确证：暴力降级码 6→1、579 帧全片覆盖、正文真实结论+非独立披露、重入真跑**）：050 上午审计（`050/validation.md §5`）
+  证明今早 run 均非预算触顶（暴力 331s/地铁 1248s/交通 278s « 1800s/3000s），降级来自停止门消费坏事实 + 不可履行义务 + 粒度过粗；
+  恶性循环：并行工具共享 `scope.cost_entries` → 成本串账 + unknown 回退条 → ledger `balance_state=unknown` →
+  StopPolicy fail-closed 且 `can_continue=False` → **已建好的定向补证重入被锁死**。系统求解设计见
+  `050/design-degradation-resolution.md`（解耦执行覆盖/命题认知态/交付履行；**不放宽诚实门**）。**第一波已落地**：
+  ① **L0.1** `agent_runtime` 逐调用成本 contextvar 隔离（`_COST_COLLECTOR`/`_cost_target`，handler 入口 set/reset；
+  append+drain 同线程，同步/并行统一隔离，plain ReAct 走 scope 回退）→ 余额已知 → 重入通电；
+  ② **L1.1** `run_events` 类型化测量数组键上限 256→4096（修地铁拥挤窗 detections 304/614 触发 `unsafe_trace_payload`
+  使视觉工具中途失效、47% 时长未细看），canonical_bytes 1MiB 与 secrets 仍 fail-closed，拒绝落 `_LOG.warning`；
+  ③ **L5.1** `core.py` 会话 facade 在 service.turn 后 best-effort `EvidenceGraphStore.save_graph`（claim+四层复核+全量观察落
+  `investigation_evidence_edges`/`investigation_findings`，宪法 XII；此前均 0 行、复核原文进程后不可审计）。
+  ④ **L3.1（第二波）** `stop.py` 扩 `SessionStopStatus` 增 `partial_verified` + `StopDecision.verified_claim_ids`：存在已验证命题子集
+  **且**至少一条命题复核失败时输出 partial_verified（镜像答案 verified/[Unverified·Reopened] 并列），仅交付/开放问题/假设/撤回缺口
+  或单命题被拒无剩余仍 partial、全验证仍 answered（**不放宽诚实门**，宪法 V；partial_verified 经 service 映射仍归 partial/degraded）。
+  `service.py` 两映射 + `completion_rail` 校验集补 partial_verified；`core.py` 模块级 `_annotate_answer_stop_status`（条件在辅助函数内，
+  handle_turn if 数保持 20，宪法 X）暴露 answer.stop_status；`cards.js` 双语徽章"部分验证（其余未通过复核）"明确非成功。
+  stop_policy +5（35/35 绿）；架构门禁 handle_turn b3a69778→0fa1946e 显式评审（combined fa8afc94，count_growth=0）；033 分发指纹未变。
+  **L3.1 仅细化判定粒度、本身不降低降级计数**（降级率下降靠 L0.1 通电重入 + L2 义务可履行）。
+  ⑤ **L2.1（第二波）** 交付解析+履行校验消除结构性 `required_delivery_incomplete`：新 `session/fulfillment.py`（保守 markdown 表格/报告解析
+  + `InlineDeliveryFulfiller`，唯一 delivered 决策点=`DeliveryValidator.validate_item` 真实文件校验，空 refs 永不 delivered，冻结契约不绕过；
+  缺内容/无接线/失败→双语 declare_missing）+ `platform/session_delivery.py`（storage.put 原子写+repo.upsert_storage_object 持久注册+resolver 跨进程 re-resolve）；
+  `session/runtime.py` 可选 fulfiller+`_fulfill_inline_deliveries`（条件全在方法内、run 无条件调用、写既有 _runtime_updates→service CAS 重跑 StopPolicy，**049 零改动**）；
+  `core.py` 仅改非指纹 `_delivery_requirements`（Table 1/2 具名表→具体项，裸"列表/逐条"弱匹配退回 answer-only，**handle_turn 零改动 if 数 20**）；
+  `investigations_api.py` 只读 GET 下载端点（tenant+user 双收窄/同形 404/重校验后流式）。`test_delivery_fulfillment_051.py` 30/30；session 1140 绿+2 预先存在/环境性；
+  契约 18+106+91 绿；i18n missing=0。**dispatch 未变 dbc4c5f9；架构 ok=True、fingerprint_changes=[]（受指纹符号零变化，无需 baseline 评审）**。
+  边界：S3/缺 root→诚实 missing；下载端点未跑真实 HTTP；EvidenceUnit 复用回合边缘路径不履行。
+  离线测试：cost_isolation_051 4/4、graph_persistence_051 2/2、trace_measurement_limit_051 6/6、stop_policy T004 2/2、
+  既有 cost/budget 44 + trace 安全 50 + chat/investigation/evidence 契约 160 + dispatch 15 无回归。**宪法 X**：L5.1 落库抽到模块级
+  `_persist_reviewed_evidence_graph`（条件+try/except 在辅助函数内），handle_turn 仅无条件调用、if 分支数保持 20 不增 →
+  **033 分发指纹完全未变**（dbc4c5f9/e13d3e1，--check OK，change_log 记 non_dispatch）；043 架构门禁 WORKTREE 转绿
+  （`handle_turn` b497601c→b3a69778 显式评审，count_growth=0）。完整 unit+contract 回归剩 4 失败零归因本变更
+  （repository_baseline=HEAD vs 未提交工作树提交后自愈、memory_limit×2=沙箱禁 /bin/ps 环境性、snapshot_report=他会话 schema 遗留）。
+  **L0.2 主循环入账已实现（T021，记账精度精修）**：新 `session/main_loop_accounting.py` synthetic invocation-finished 链（call_mainloop，kind=direct_model）
+  走既有 budget scope=invocation 摄入（**budget.py 零改动**，不选 scope=turn 因 041 转移校验器会锁重入+排序无解）；仅 usage_available 发射全 7 维已知 entry，
+  tokens 不可得不发射+留痕保余额已知（**绝不 unknown 毒化/伪造 0**，宪法 V）；harness usage sink 计 model_calls（HarnessRuntime.run 5f877418→c3357627 显式评审，combined a07eee81）；
+  runtime run() 末尾经 _runtime_updates→CAS→_stop 前消费（宪法 X handle_turn 不动）。27/27 测试绿、t175 转绿、dispatch 未变。**L0.2 非降级锁功能阻塞**（L0.1 已余额已知/重入解锁），真实墙钟另由 HarnessBudget.timeout_s 强制。
+  **未实现/不得宣称**：L2.2 完整子问题分解（可选精修，终态枚举已暴露）、
+  L4 证据驱动综合（折叠→矛盾因果未消融，原建议延期）未做，**内容质量问题尚未根治**（SC-006 暴力本轮 body_claim_missing：模型观察帧但未形成已验证结论）；L3.1 仅粒度细化；L2.1 已消除结构性 required_delivery_incomplete（local 存储+良构答案）；**T022 摘要化已实现**（SC-006 地铁证实必修：冻结 schema maxItems=256+canonical_bytes 1MiB 双关，measurement_summary 保 counts+样本+全量 ref，宪法 I 先持久化全量再摘要，23/23 测试绿；真实地铁重跑验证中）；
+  无 GT 不宣称准确率；真实网关回归（SC-006，同样 3 视频+提示词前后对比）pending，需重启平台加载新代码。
+  spec/plan/tasks/validation 在 `specs/051-investigation-delivery-reliability/`。
+- 051 第三轮根因补全（2026-11-20 17:30，lead 会话，详见 `051/validation.md §8`）：**根因 F coverage_cube 派生状态撞 1MiB**——T022 轮地铁重跑 trace 实测 130 executed/48 finished，每个工具结果内嵌的累积 coverage_cube（~27–90KB/记录）使 finished 在第 38 条记录起全部被 canonical_bytes 拒绝（37 条=1,041,370B 刚好低于上限）→ 成功视觉调用被回 trace_rejected → 长视频后半必然未看、短视频时好时坏。修复：`measurement_summary._project_coverage_cube` trace 边界有界指针化（全量先持久化，宪法 I；模型侧/工具 payload 零改动），真实 2.6MB 载荷 3,323,328B→13,193B 双门禁过；`test_cube_trace_projection_051.py` 9/9。**根因 G 复核证据读取 frames:int 崩溃**→被吞成 evidence_not_found→input_complete=False→judge 永不调用→全命题 unreviewed→body_claim_missing；已修（仅 list/tuple 视为帧载荷）+三处 codes-only 审计日志（eval/review 吞异常处、verify unreviewed 分支、runtime judge wiring）；`test_review_evidence_read_051.py` 4/4。cube 修复后地铁重跑终态：**未看区间 23%（含 1390–1800s 全尾段）→仅 1790–1799.9s（0.6%）、观察帧 478→1648、窗口 30→84、canonical_bytes 拒绝 64+→0**（该进程早于 L4 落地，内容层仍降级属预期；全栈确认重跑 inv_64bda7dad23f0b63760751ac 进行中，中期 29/29 finished）。**暴力全栈重跑（inv_f626ecaedb89f708c1c69db9）：降级码 6→2→1，仅剩 independent_review_unavailable（单模型部署事实），6/6 头部命题 body_eligible=1、答案自动附「已复核、非独立验证」声明，698 帧/41 窗全片**；审计日志证实 judge=True 内容复核真实执行。**F2 追加**：count_instances `fragments` 超通用 256 数组上限→已加入类型化键+采样表（32），全 writer 测试+trace 安全 44/44 无回归。**平台已重启加载全部修复（pid 91186→13286，health 200）**。翻译功能（用户问题 2）P0/P1 已修**：整篇翻译首点零请求且原文标"机器翻译"→真启动；截断/空/仅思考译文拒绝且零缓存；空原文 422；超时 504 接线；RECIPE_VERSION v1→v2 清除中毒缓存；新增 gateway 真实路径契约测试 14 条（含变异验证），翻译全套 56 passed。**并行会话正在 core.py 实施 T019/L4 A1 单模型独立性豁免**（fast==strong 时描述类命题豁免独立性层），本会话未动 core.py；架构门禁 handle_turn 指纹漂移来自该并行改动，需其作者评审 baseline。
 - 仓库纪律补充：本机 `.venv` 无 ruff（`uv pip install -e '.[dev]'` 超时），提交前至少跑
   `pytest tests/unit tests/contract -q`；工作区可能同时有其他会话在写（capacity/film/格式化），
   不要 `git add -A`。

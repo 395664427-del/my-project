@@ -7,15 +7,35 @@
      仍是确定性事实，所有数字来自任务产物，前端不计算
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
+import { autoSlot, mountPending, translateNeeded } from "../translate.js?v=20261121c";
 import {
-  req, Store, getConversation, agentChat, confirmAgentPlan, confirmAgentAction, answerMessage, uploadVideo,
-  appendReport, listPacks, listModelProfiles, listVideos, canWrite, CHAT_POLL_MS, getAgentRun, getReasoningTrace,
-} from "../api.js?v=20261118e";
+  req,
+  Store,
+  getConversation,
+  agentChat,
+  confirmAgentPlan,
+  confirmAgentAction,
+  answerMessage,
+  uploadVideo,
+  appendReport,
+  listModelProfiles,
+  listVideos,
+  canWrite,
+  CHAT_POLL_MS,
+  getAgentRun,
+  getReasoningTrace,
+} from "../api.js?v=20261119b";
 import { icon, esc, notice } from "../ui.js";
 import {
-  cardHtml, answerCard, formatAnswerMarkdown, pickI18n, sortTable, tableToCsv, downloadCsv,
-} from "../cards.js?v=20261119a";
-import { renderUISpec } from "../a2ui.js?v=20261119a";
+  cardHtml,
+  answerCard,
+  formatAnswerMarkdown,
+  pickI18n,
+  sortTable,
+  tableToCsv,
+  downloadCsv,
+} from "../cards.js?v=20261120a";
+import { renderUISpec } from "../a2ui.js?v=20261120a";
 import { reasoningTraceHtml, normalizeCoverage, mergedSeconds } from "../reasoning.js?v=20261118f";
 import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261119a";
@@ -26,6 +46,13 @@ registerDict({
     "chat.newTitle": "新对话",
     "chat.sub": "上传视频分析，或直接提问",
     "chat.ph": "描述分析需求，可拖入视频，或直接提问…",
+    "chat.effort.label": "勘查投入度",
+    "chat.effort.medium": "Medium · 快速",
+    "chat.effort.high": "High · 深度",
+    "chat.effort.max": "Max · 极致",
+    "chat.effort.mediumHint": "快速轻度取证：聚焦主波峰，适合简短提问与初筛",
+    "chat.effort.highHint": "默认深度取证：全片雷达 + 高密细看 + 局部放大核实",
+    "chat.effort.maxHint": "极致全量勘查：更密抽帧、全波峰核查与多轮深度验证，耗时更长",
     "chat.mode.auto": "自动判档",
     "chat.mode.autoHint": "默认：Agent 按提示词、题型与视频索引状态决定快答还是多轮取证",
     "chat.mode.analysis": "视频分析",
@@ -42,6 +69,10 @@ registerDict({
     "chat.mode.mismatch": "请求深度推理，本轮实际走 {mode}",
     "chat.mode.pipeline": "事件分析管线",
     "chat.upload": "上传视频",
+    "chat.uploadShort": "添加视频",
+    "chat.dropTitle": "松开以附加视频",
+    "chat.dropSub": "支持 MP4 / MOV / MKV / AVI / WebM",
+    "chat.execDetails": "执行与取证详情",
     "chat.pack": "场景包",
     "chat.model": "模型档案",
     "chat.model.default": "默认模型",
@@ -122,8 +153,17 @@ registerDict({
     "chat.newTitle": "New conversation",
     "chat.sub": "Upload a video to analyze, or just ask",
     "chat.ph": "Describe the request, drag in a video, or just ask…",
+    "chat.effort.label": "Investigation effort",
+    "chat.effort.medium": "Medium · Fast",
+    "chat.effort.high": "High · Thorough",
+    "chat.effort.max": "Max · Exhaustive",
+    "chat.effort.mediumHint": "Fast lightweight pass: focuses on primary peaks for quick triage",
+    "chat.effort.highHint": "Default thorough pass: full-clip radar + dense inspection + ROI zoom",
+    "chat.effort.maxHint":
+      "Exhaustive deep pass: denser sampling, all-peak verification and deeper review (longer)",
     "chat.mode.auto": "Auto",
-    "chat.mode.autoHint": "Default: the agent decides between a fast answer and multi-round evidence from your prompt, question type and the video's index status",
+    "chat.mode.autoHint":
+      "Default: the agent decides between a fast answer and multi-round evidence from your prompt, question type and the video's index status",
     "chat.mode.analysis": "Video analysis",
     "chat.mode.deep": "Deep reasoning",
     "chat.mode.analysisHint": "Default: frame sampling, or the event analysis pipeline",
@@ -133,16 +173,23 @@ registerDict({
     "chat.mode.monitoring": "Zone monitoring",
     "chat.mode.monitoringHint": "Intrusion timeline + train adjudication; fixed camera, zone required",
     "chat.mode.superpod": "Parallel analysis",
-    "chat.mode.superpodHint": "Segment scan → window review; needs a video attachment; run details live on the parallel-analysis page",
+    "chat.mode.superpodHint":
+      "Segment scan → window review; needs a video attachment; run details live on the parallel-analysis page",
     "chat.openSuperpod": "Open parallel analysis",
     "chat.mode.mismatch": "Deep reasoning requested; this turn ran {mode}",
     "chat.mode.pipeline": "Event analysis pipeline",
     "chat.upload": "Upload video",
+    "chat.uploadShort": "Attach video",
+    "chat.dropTitle": "Drop video to attach",
+    "chat.dropSub": "Supports MP4 / MOV / MKV / AVI / WebM",
+    "chat.execDetails": "Execution details",
     "chat.pack": "Pack",
     "chat.model": "Model profile",
     "chat.model.default": "Default model",
-    "chat.model.hint": "Choose the model profile for this conversation; only profiles with a passing multimodal test are listed",
-    "chat.model.none": "No model profile has passed the multimodal test; the server default is used and frame observation may degrade.",
+    "chat.model.hint":
+      "Choose the model profile for this conversation; only profiles with a passing multimodal test are listed",
+    "chat.model.none":
+      "No model profile has passed the multimodal test; the server default is used and frame observation may degrade.",
     "chat.model.system": "System",
     "chat.sendHint": "Enter to send · Shift+Enter for a new line",
     "chat.loadFailed": "Failed to load the conversation",
@@ -224,30 +271,64 @@ function fmtBytes(n) {
 }
 function fmtDur(s) {
   if (s == null) return "";
-  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  const m = Math.floor(s / 60),
+    sec = Math.floor(s % 60);
   return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
+/**
+ * 取回答正文并判断**是否缺当前界面语言**。
+ * 服务端回答是 `{zh,en}` 双份；只有单侧（旧记录、降级路径、单语模型输出）时才需要翻译。
+ */
+function pickI18nAuto(payload, fallback = "") {
+  const i = payload?.i18n;
+  const want = LANG === "en" ? "en" : "zh";
+  const other = LANG === "en" ? "zh" : "en";
+  // 052 T1：后端单语回答会把原文同时写进 zh/en（同文双份），只查字段非空
+  // 判不出"缺当前语言版"——必须检测实际语种（中文回答在英文界面要触发翻译）。
+  if (i && typeof i === "object" && i[want]) {
+    const text = String(i[want]);
+    return { text, needsTranslation: translateNeeded(text) };
+  }
+  const text = String((i && (i[other] || i.zh || i.en)) || fallback || "");
+  return { text, needsTranslation: !!text.trim() && translateNeeded(text) };
+}
+
+/** 052 T1：answer.text 是否已有"当前界面语言"的可用版本（非空且语种匹配）。 */
+function currentLangTextOk(textObj) {
+  if (!textObj || typeof textObj !== "object") return false;
+  const want = String(textObj[LANG === "en" ? "en" : "zh"] || "");
+  return !!want.trim() && !translateNeeded(want);
+}
+
 export async function view(ctx) {
-  if (!ctx.convId) { location.href = "index.html"; return; }
+  if (!ctx.convId) {
+    location.href = "index.html";
+    return;
+  }
   const convId = ctx.convId;
   const live = canWrite();
 
   let conv = null;
   let messages = [];
   let attach = null;
-  // 默认 auto：不预设快/深，由服务端按提示词+题型+索引判定（`agent.routing`），
-  // 判定理由显示在协同链第一步。显式的视频分析 / 深度推理仍然尊重。
-  const MODES = ["auto", "analysis", "deep", "statistics", "monitoring", "superpod"];
-  const initialMode = new URLSearchParams(location.search).get("mode");
-  let reasoningMode = MODES.includes(initialMode) ? initialMode : "auto";
-  let modeInitialized = false;
+  // 049：纯 Agent Harness 单入口——移除旧 6 模式与场景包按钮，仅保留三档勘查投入度（默认 High）。
+  const EFFORTS = ["medium", "high", "max"];
+  const urlParams = new URLSearchParams(location.search);
+  const urlEffort = String(urlParams.get("effort") || "").toLowerCase();
+  const savedEffort = String(localStorage.getItem("panoptes.effort") || "").toLowerCase();
+  let effortLevel = EFFORTS.includes(urlEffort)
+    ? urlEffort
+    : EFFORTS.includes(savedEffort)
+      ? savedEffort
+      : "high";
+  let effortInitialized = Boolean(EFFORTS.includes(urlEffort));
   // 会话内已出现的视频：追问默认沿用，用户可在下拉里切换，不必重复上传。
   let conversationVideos = [];
   let activeVideoId = "";
   let lastVideoSig = "";
   const videoMeta = new Map();
-  // 只有 Agent 一种入口：档位由服务端判，用户只选模型档案与取证模式。
+  // 只有 Agent 一种入口：用户只选投入度与模型档案。
   let profileId = localStorage.getItem("panoptes.modelProfile") || "";
   let profiles = [];
   let busy = false;
@@ -258,7 +339,6 @@ export async function view(ctx) {
   let stick = true;
   let lastRunning = null;
   let lastSig = "";
-  let packId = "traffic";
   const tables = new Map();
   const asks = new Map();
   const merged = new Set();
@@ -272,6 +352,13 @@ export async function view(ctx) {
 
   ctx.main.classList.add("chat-main");
   ctx.main.innerHTML = `
+    <div class="welcome-drop-overlay" id="chatDropOverlay" aria-hidden="true">
+      <div class="welcome-drop-box">
+        ${icon("upload", { size: 26 })}
+        <div class="t">${esc(t("chat.dropTitle"))}</div>
+        <div class="s">${esc(t("chat.dropSub"))}</div>
+      </div>
+    </div>
     <div class="chat-taskbar" id="taskbar" hidden></div>
     <aside id="reasoningWorkbench" aria-label="${esc(t("rw.title"))}" hidden></aside>
     <div class="chat-flow" id="flow">
@@ -283,30 +370,27 @@ export async function view(ctx) {
     <div class="chat-foot">
       <div class="chat-foot-inner">
         <div class="composer-box" id="composer">
-          <div class="composer-chips" id="chips" style="display:none;"></div>
-          <div id="videoContext" style="display:none;align-items:center;gap:8px;margin:0 0 8px;">
-            <span class="hint">${esc(t("chat.video.current"))}</span>
-            <label class="chip" title="${esc(t("chat.video.hint"))}">
-              ${icon("video", { size: 12 })}
-              <select id="videoSelect" class="model-select" aria-label="${esc(t("chat.video.current"))}"></select>
-            </label>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;">
-            <div class="seg" id="modeSeg" role="group" aria-label="${esc(t("chat.mode.auto"))}">
-              <button type="button" data-mode="auto" class="on">${esc(t("chat.mode.auto"))}</button>
-              <button type="button" data-mode="analysis">${esc(t("chat.mode.analysis"))}</button>
-              <button type="button" data-mode="deep">${esc(t("chat.mode.deep"))}</button>
-              <button type="button" data-mode="statistics">${esc(t("chat.mode.statistics"))}</button>
-              <button type="button" data-mode="monitoring">${esc(t("chat.mode.monitoring"))}</button>
-              <button type="button" data-mode="superpod">${esc(t("chat.mode.superpod"))}</button>
+          <div class="composer-top-meta" id="composerTopMeta">
+            <div class="composer-chips" id="chips" style="display:none;"></div>
+            <div id="videoContext" class="composer-video-ctx" style="display:none;">
+              <span class="hint">${esc(t("chat.video.current"))}</span>
+              <label class="chip" title="${esc(t("chat.video.hint"))}">
+                ${icon("video", { size: 12 })}
+                <select id="videoSelect" class="model-select" aria-label="${esc(t("chat.video.current"))}"></select>
+              </label>
             </div>
-            <span class="hint" id="modeHint">${esc(t("chat.mode.autoHint"))}</span>
           </div>
           <textarea class="composer-input" id="input" rows="1" placeholder="${esc(t("chat.ph"))}"></textarea>
           <div class="composer-row">
-            <button class="icon-btn" id="pickVideo" title="${esc(t("chat.upload"))}" style="width:36px;height:36px;">${icon("plus", { size: 17 })}</button>
-            <button class="side" id="uploadText">${esc(t("chat.upload"))}</button>
+            <button type="button" class="attach-btn" id="pickVideo" title="${esc(t("chat.upload"))}">
+              ${icon("upload", { size: 15 })}<span>${esc(t("chat.uploadShort"))}</span>
+            </button>
             <input type="file" id="fileInput" accept="video/*" class="sr-only">
+            <div class="seg" id="effortSeg" role="group" aria-label="${esc(t("chat.effort.label"))}">
+              <button type="button" data-effort="medium" title="${esc(t("chat.effort.mediumHint"))}">${esc(t("chat.effort.medium"))}</button>
+              <button type="button" data-effort="high" class="on" title="${esc(t("chat.effort.highHint"))}">${esc(t("chat.effort.high"))}</button>
+              <button type="button" data-effort="max" title="${esc(t("chat.effort.maxHint"))}">${esc(t("chat.effort.max"))}</button>
+            </div>
             <div class="spacer"></div>
             <label class="chip" title="${esc(t("chat.model.hint"))}">
               ${icon("cpu", { size: 12 })}
@@ -314,13 +398,14 @@ export async function view(ctx) {
                 <option value="">${esc(t("chat.model.default"))}</option>
               </select>
             </label>
-            <button class="chip" id="packChip" title="${esc(t("chat.pack"))}">
-              ${icon("clip", { size: 12 })}<span id="packText">${esc(t("chat.pack"))}</span></button>
-            <button class="send-btn round" id="send" title="${esc(t("common.send"))}">${icon("send", { size: 17 })}</button>
+            <button type="button" class="send-btn round" id="send" title="${esc(t("common.send"))}">${icon("arrowUp", { size: 17 })}</button>
           </div>
           <div class="upload-progress" id="up" style="display:none;"><i style="width:0%"></i></div>
         </div>
-        <div class="hint" style="margin-top:7px;text-align:right;">${esc(t("chat.sendHint"))}</div>
+        <div class="chat-foot-meta">
+          <span class="hint" id="effortHint">${esc(t("chat.effort.highHint"))}</span>
+          <span class="hint chat-send-hint">${esc(t("chat.sendHint"))}</span>
+        </div>
       </div>
     </div>`;
 
@@ -333,8 +418,8 @@ export async function view(ctx) {
   const fileInput = ctx.main.querySelector("#fileInput");
   const sendBtn = ctx.main.querySelector("#send");
   const modelSelect = ctx.main.querySelector("#modelSelect");
-  const modeSeg = ctx.main.querySelector("#modeSeg");
-  const modeHint = ctx.main.querySelector("#modeHint");
+  const effortSeg = ctx.main.querySelector("#effortSeg");
+  const effortHint = ctx.main.querySelector("#effortHint");
   const videoContext = ctx.main.querySelector("#videoContext");
   const videoSelect = ctx.main.querySelector("#videoSelect");
   const reasoningHost = ctx.main.querySelector("#reasoningWorkbench");
@@ -360,12 +445,13 @@ export async function view(ctx) {
     activeReasoningRunId = "";
     reasoningHost.hidden = false;
     ctx.main.classList.add("reason-open");
+    reasoningHost.classList.add("reason-workbench");
     reasoningHost.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--h-border,#e8e6e1);">
-        <div><strong>${esc(t("chat.dossierTitle"))}</strong> <span class="mono hint">${esc(sessionId)}</span></div>
-        <button type="button" class="btn sm" id="swCloseBtn">${esc(t("chat.dossierClose"))}</button>
+      <div class="rw-head">
+        <div class="rw-title">${icon("shield", { size: 15 })}<span>${esc(t("chat.dossierTitle"))}</span><span class="mono hint">${esc(sessionId.slice(0, 14))}</span></div>
+        <button type="button" class="btn sm ghost" id="swCloseBtn">${esc(t("chat.dossierClose"))}</button>
       </div>
-      <div id="swMount"></div>`;
+      <div class="rw-body" id="swMount"></div>`;
     reasoningHost.querySelector("#swCloseBtn")?.addEventListener("click", closeReasoning);
     const mountEl = reasoningHost.querySelector("#swMount");
     sessionWorkbench = createSessionWorkbench(mountEl, {
@@ -386,21 +472,27 @@ export async function view(ctx) {
     sessionWorkbench?.destroy();
     sessionWorkbench = null;
     const seekTime = Math.max(0, Number(opts.seekTime) || 0);
-    const assistantIndex = messages.findIndex((m) =>
-      m.role === "assistant" && (m.payload?.run_id === runId
-        || m.payload?.answer?.reasoning_trace?.run_id === runId));
+    const assistantIndex = messages.findIndex(
+      (m) =>
+        m.role === "assistant" &&
+        (m.payload?.run_id === runId || m.payload?.answer?.reasoning_trace?.run_id === runId),
+    );
     const fallback = assistantIndex >= 0 ? messages[assistantIndex].payload : null;
-    const priorUser = assistantIndex > 0
-      ? [...messages.slice(0, assistantIndex)].reverse().find((m) =>
-        m.role === "user" && (m.payload?.attachments || []).some((a) => a.kind === "video"))
-      : null;
-    const runVideoId = opts.videoId
-      || priorUser?.payload?.attachments?.find((a) => a.kind === "video")?.video_id
-      || priorUser?.payload?.context_video_id
-      || fallback?.answer?.hud_tracks?.video_id
-      || fallback?.answer?.evidence_frames?.[0]?.video_id
-      || fallback?.answer?.citations?.[0]?.locator?.source_id
-      || activeVideoId || "";
+    const priorUser =
+      assistantIndex > 0
+        ? [...messages.slice(0, assistantIndex)]
+            .reverse()
+            .find((m) => m.role === "user" && (m.payload?.attachments || []).some((a) => a.kind === "video"))
+        : null;
+    const runVideoId =
+      opts.videoId ||
+      priorUser?.payload?.attachments?.find((a) => a.kind === "video")?.video_id ||
+      priorUser?.payload?.context_video_id ||
+      fallback?.answer?.hud_tracks?.video_id ||
+      fallback?.answer?.evidence_frames?.[0]?.video_id ||
+      fallback?.answer?.citations?.[0]?.locator?.source_id ||
+      activeVideoId ||
+      "";
     reasoningRestoreClosed = false;
     if (activeReasoningRunId === runId && reasoningWorkbench) {
       if (seekTime > 0 && typeof reasoningWorkbench.seek === "function") {
@@ -410,7 +502,9 @@ export async function view(ctx) {
       }
       if (opts.focusHud) {
         requestAnimationFrame(() => {
-          reasoningHost.querySelector(".rw-video-wrap")?.scrollIntoView({ block: "start", behavior: "smooth" });
+          reasoningHost
+            .querySelector(".rw-video-wrap")
+            ?.scrollIntoView({ block: "start", behavior: "smooth" });
         });
       }
       return;
@@ -426,15 +520,19 @@ export async function view(ctx) {
       focusHud: !!opts.focusHud,
       onClose: closeReasoning,
       onOpenRun: openReasoning,
-      onUpdate: () => { load({ silent: true }).catch(() => {}); },
+      onUpdate: () => {
+        load({ silent: true }).catch(() => {});
+      },
       initialSeek: seekTime,
     });
   }
 
   function latestReasoningRunId() {
     for (const m of [...messages].reverse()) {
-      const runId = m.payload?.run_id || m.payload?.answer?.reasoning_trace?.run_id
-        || m.payload?.answer?.reasoning?.run_id;
+      const runId =
+        m.payload?.run_id ||
+        m.payload?.answer?.reasoning_trace?.run_id ||
+        m.payload?.answer?.reasoning?.run_id;
       if (runId) return runId;
     }
     return "";
@@ -451,14 +549,17 @@ export async function view(ctx) {
       return;
     }
     videoContext.style.display = "flex";
-    videoSelect.innerHTML = conversationVideos.map((video) =>
-      `<option value="${esc(video.id)}">${esc(videoLabel(video.id))}</option>`).join("");
+    videoSelect.innerHTML = conversationVideos
+      .map((video) => `<option value="${esc(video.id)}">${esc(videoLabel(video.id))}</option>`)
+      .join("");
     if (!activeVideoId || !conversationVideos.some((video) => video.id === activeVideoId)) {
       activeVideoId = conversationVideos[0].id;
     }
     videoSelect.value = activeVideoId;
   }
-  videoSelect.onchange = () => { activeVideoId = videoSelect.value; };
+  videoSelect.onchange = () => {
+    activeVideoId = videoSelect.value;
+  };
 
   async function refreshVideoContext(msgs) {
     const ids = [];
@@ -485,24 +586,26 @@ export async function view(ctx) {
     renderVideoContext();
   }
 
-  function setReasoningMode(next) {
-    const mode = MODES.includes(next) ? next : "auto";
-    reasoningMode = mode;
-    modeSeg.querySelectorAll("button[data-mode]").forEach((btn) => {
-      btn.classList.toggle("on", btn.dataset.mode === mode);
-      btn.setAttribute("aria-pressed", btn.dataset.mode === mode ? "true" : "false");
+  function setEffortLevel(next, { persist = false } = {}) {
+    const lvl = EFFORTS.includes(next) ? next : "high";
+    effortLevel = lvl;
+    if (persist) localStorage.setItem("panoptes.effort", lvl);
+    effortSeg.querySelectorAll("button[data-effort]").forEach((btn) => {
+      const on = btn.dataset.effort === lvl;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    const hintKey = `chat.mode.${mode}Hint`;
-    modeHint.textContent = t(hintKey) === hintKey ? t("chat.mode.autoHint") : t(hintKey);
+    const hintKey = `chat.effort.${lvl}Hint`;
+    effortHint.textContent = t(hintKey) === hintKey ? t("chat.effort.highHint") : t(hintKey);
   }
-  modeSeg.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-mode]");
+  effortSeg.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-effort]");
     if (btn) {
-      modeInitialized = true;
-      setReasoningMode(btn.dataset.mode);
+      effortInitialized = true;
+      setEffortLevel(btn.dataset.effort, { persist: true });
     }
   });
-  setReasoningMode(reasoningMode);
+  setEffortLevel(effortLevel);
 
   flow.addEventListener("scroll", () => {
     stick = flow.scrollHeight - flow.scrollTop - flow.clientHeight < 90;
@@ -543,18 +646,27 @@ export async function view(ctx) {
     renderAttach();
   }
   ctx.main.querySelector("#pickVideo").onclick = () => fileInput.click();
-  ctx.main.querySelector("#uploadText").onclick = () => fileInput.click();
   fileInput.onchange = () => pickFile(fileInput.files?.[0]);
-  const composer = ctx.main.querySelector("#composer");
-  ["dragover", "dragenter"].forEach((ev) => composer.addEventListener(ev, (e) => {
-    e.preventDefault(); composer.style.borderColor = "rgba(10,89,247,.45)";
-  }));
-  ["dragleave", "drop"].forEach((ev) => composer.addEventListener(ev, (e) => {
-    e.preventDefault(); composer.style.borderColor = "";
-  }));
-  composer.addEventListener("drop", (e) => pickFile(e.dataTransfer?.files?.[0]));
-
-  ctx.main.querySelector("#packChip").onclick = () => { location.href = "packs.html"; };
+  let chatDragDepth = 0;
+  ctx.main.addEventListener("dragenter", (e) => {
+    e.preventDefault();
+    chatDragDepth += 1;
+    ctx.main.classList.add("is-dragging");
+  });
+  ctx.main.addEventListener("dragover", (e) => {
+    e.preventDefault();
+  });
+  ctx.main.addEventListener("dragleave", (e) => {
+    e.preventDefault();
+    chatDragDepth = Math.max(0, chatDragDepth - 1);
+    if (chatDragDepth === 0) ctx.main.classList.remove("is-dragging");
+  });
+  ctx.main.addEventListener("drop", (e) => {
+    e.preventDefault();
+    chatDragDepth = 0;
+    ctx.main.classList.remove("is-dragging");
+    pickFile(e.dataTransfer?.files?.[0]);
+  });
 
   function renderModelOptions() {
     if (!profiles.length) {
@@ -563,27 +675,40 @@ export async function view(ctx) {
       modelSelect.title = t("chat.model.none");
       return;
     }
-    modelSelect.innerHTML = `<option value="">${esc(t("chat.model.default"))}</option>` +
-      profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === profileId ? "selected" : ""}>
-        ${esc(p.name || p.label || p.preset || p.id)}</option>`).join("");
+    modelSelect.innerHTML =
+      `<option value="">${esc(t("chat.model.default"))}</option>` +
+      profiles
+        .map(
+          (p) => `<option value="${esc(p.id)}" ${p.id === profileId ? "selected" : ""}>
+        ${esc(p.name || p.label || p.preset || p.id)}</option>`,
+        )
+        .join("");
     modelSelect.disabled = false;
   }
   if (Store.mode === "api") {
-    listModelProfiles().then((d) => {
-      profiles = ((d && d.profiles) || []).filter((p) => p.vision_ok);
-      const system = d && d.system_profile;
-      if (system && system.id && system.vision_ok && !profiles.some((p) => p.id === system.id)) {
-        profiles = [...profiles, {
-          ...system,
-          name: `${t("chat.model.system")} · ${system.name || system.label || system.preset || system.id}`,
-        }];
-      }
-      if (profileId && !profiles.some((p) => p.id === profileId)) {
-        profileId = "";
-        localStorage.removeItem("panoptes.modelProfile");
-      }
-      renderModelOptions();
-    }).catch(() => { profiles = []; renderModelOptions(); });
+    listModelProfiles()
+      .then((d) => {
+        profiles = ((d && d.profiles) || []).filter((p) => p.vision_ok);
+        const system = d && d.system_profile;
+        if (system && system.id && system.vision_ok && !profiles.some((p) => p.id === system.id)) {
+          profiles = [
+            ...profiles,
+            {
+              ...system,
+              name: `${t("chat.model.system")} · ${system.name || system.label || system.preset || system.id}`,
+            },
+          ];
+        }
+        if (profileId && !profiles.some((p) => p.id === profileId)) {
+          profileId = "";
+          localStorage.removeItem("panoptes.modelProfile");
+        }
+        renderModelOptions();
+      })
+      .catch(() => {
+        profiles = [];
+        renderModelOptions();
+      });
   } else {
     renderModelOptions();
   }
@@ -593,17 +718,9 @@ export async function view(ctx) {
     else localStorage.removeItem("panoptes.modelProfile");
   };
 
-  // 场景包名来自后端（真值），不在前端写死
-  listPacks().then((packs) => {
-    const p = packs?.[0];
-    if (!p) return;
-    packId = p.id;
-    ctx.main.querySelector("#packText").textContent = `${LANG === "en" ? p.name_en : p.name_zh} v${p.version}`;
-  }).catch(() => {});
-
   /* ------------------------------------------------------------ 渲染消息 */
   function attachmentHtml(a) {
-    const metaObj = a.video_id ? (videoMeta.get(a.video_id) || {}) : {};
+    const metaObj = a.video_id ? videoMeta.get(a.video_id) || {} : {};
     const durText = fmtDur(a.duration_s ?? metaObj.duration_s);
     const sizeText = fmtBytes(a.size_bytes ?? metaObj.size_bytes);
     const meta = [durText, sizeText].filter(Boolean).join(" · ");
@@ -634,7 +751,8 @@ export async function view(ctx) {
   function openVideo(videoId) {
     if (!videoId) return;
     const overlay = document.createElement("div");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(8,12,18,.72);display:flex;align-items:center;justify-content:center;padding:24px;";
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:90;background:rgba(8,12,18,.72);display:flex;align-items:center;justify-content:center;padding:24px;";
     overlay.innerHTML = `<div style="position:relative;width:min(1100px,100%);">
       <button type="button" class="icon-btn" aria-label="${esc(t("chat.video.close"))}" style="position:absolute;top:-18px;right:-18px;z-index:1;">${icon("x", { size: 16 })}</button>
       <video controls autoplay playsinline style="display:block;width:100%;max-height:86vh;background:#000;border-radius:10px;" src="/api/videos/${encodeURIComponent(videoId)}/stream"></video>
@@ -645,8 +763,12 @@ export async function view(ctx) {
       overlay.remove();
       document.removeEventListener("keydown", onKey);
     };
-    const onKey = (e) => { if (e.key === "Escape") close(); };
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close();
+    });
     overlay.querySelector("button").onclick = close;
     document.addEventListener("keydown", onKey);
   }
@@ -671,14 +793,20 @@ export async function view(ctx) {
     };
     if (routing.reason_code) {
       const execName = _humanExec(routing.executed) || (routing.tools || []).map(_humanExec).join("+");
-      const policy = routing.policy === "auto"
-        ? `${t("chat.mode.auto")} → ${execName}`
-        : `${t(`chat.mode.${routing.requested}`) === `chat.mode.${routing.requested}`
-          ? routing.requested : t(`chat.mode.${routing.requested}`)} → ${execName}`;
+      const policy =
+        routing.policy === "auto"
+          ? `${t("chat.mode.auto")} → ${execName}`
+          : `${
+              t(`chat.mode.${routing.requested}`) === `chat.mode.${routing.requested}`
+                ? routing.requested
+                : t(`chat.mode.${routing.requested}`)
+            } → ${execName}`;
       steps.push([t("chat.chain.route"), policy]);
     }
-    const plan = (routing.tools && routing.tools.length)
-      ? routing.tools : ((routing.dispatch && routing.dispatch.tools) || []);
+    const plan =
+      routing.tools && routing.tools.length
+        ? routing.tools
+        : (routing.dispatch && routing.dispatch.tools) || [];
     if (plan.length) {
       const counts = new Map();
       plan.forEach((toolName) => {
@@ -686,8 +814,8 @@ export async function view(ctx) {
         counts.set(label, (counts.get(label) || 0) + 1);
       });
       const bits = [...counts.entries()].map(([k, n]) => (n > 1 ? `${k} × ${n}` : k)).join(" · ");
-      const needsConfirm = routing.confirmation && routing.confirmation.required
-        ? t("chat.chain.confirm") : "";
+      const needsConfirm =
+        routing.confirmation && routing.confirmation.required ? t("chat.chain.confirm") : "";
       steps.push([t("chat.chain.plan"), [bits, needsConfirm].filter(Boolean).join(" · ")]);
     }
     const budget = [];
@@ -714,36 +842,52 @@ export async function view(ctx) {
       const answerBits = [];
       if (cites) answerBits.push(t("chat.chain.citeCount", { n: cites }));
       if (coverage.level) {
-        answerBits.push(coverage.sufficient
-          ? t("reason.coverage.sufficient") : t("reason.coverage.insufficient"));
+        answerBits.push(
+          coverage.sufficient ? t("reason.coverage.sufficient") : t("reason.coverage.insufficient"),
+        );
       }
       if (answerBits.length) steps.push([t("chat.chain.answer"), answerBits.join(" · ")]);
     }
     if (steps.length < 2) return "";
-    return `<div class="chain-strip">${steps.map(([label, value]) =>
-      `<div class="chain-step"><span class="chain-tag">${esc(label)}</span><div class="chain-val">${esc(value)}</div></div>`).join("")}</div>`;
+    return `<div class="chain-strip">${steps
+      .map(
+        ([label, value]) =>
+          `<div class="chain-step"><span class="chain-tag">${esc(label)}</span><div class="chain-val">${esc(value)}</div></div>`,
+      )
+      .join("")}</div>`;
   }
 
   const ACTIVE_EXEC_STATUSES = new Set(["queued", "running", "cancelling", "waiting_index"]);
-  const _cleanThinkText = (s) => String(s || "")
-    .replace(/\[?(?:obs|clm|inv|cit|trc|evid|run|tsk|msg|conv|session|hyp)_[A-Za-z0-9_]{3,}\]?/gi, "")
-    .replace(/\bq_turn_\d+\b/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+  const _cleanThinkText = (s) =>
+    String(s || "")
+      .replace(/\[?(?:obs|clm|inv|cit|trc|evid|run|tsk|msg|conv|session|hyp)_[A-Za-z0-9_]{3,}\]?/gi, "")
+      .replace(/\bq_turn_\d+\b/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
 
   function _collectThinkSteps(m) {
     const pl = m.payload || {};
-    const live = Array.isArray(pl.progress_steps) && pl.progress_steps.length
-      ? pl.progress_steps
-      : (Array.isArray(pl.thinking_steps) ? pl.thinking_steps : []);
+    const live =
+      Array.isArray(pl.progress_steps) && pl.progress_steps.length
+        ? pl.progress_steps
+        : Array.isArray(pl.thinking_steps)
+          ? pl.thinking_steps
+          : [];
     if (live.length) {
-      return live.map((s) => ({
-        status: s.status || "done",
-        label: (LANG === "en" ? (s.label_en || s.label_zh) : (s.label_zh || s.label_en)) || s.tool || "Step",
-        detail: _cleanThinkText(LANG === "en" ? (s.detail_en || s.detail_zh) : (s.detail_zh || s.detail_en)),
-        window: s.window || "",
-        latencyMs: s.latency_ms,
-      }));
+      return live.map((s) => {
+        // 步骤详情是**模型输出**：只有一种语言时也要能翻（实时翻译开着就自动翻）。
+        const want = LANG === "en" ? "en" : "zh";
+        const other = LANG === "en" ? "zh" : "en";
+        const detailRaw = _cleanThinkText(s[`detail_${want}`] || s[`detail_${other}`] || "");
+        return {
+          status: s.status || "done",
+          label: (LANG === "en" ? s.label_en || s.label_zh : s.label_zh || s.label_en) || s.tool || "Step",
+          detail: detailRaw,
+          detailNeedsTr: !!s[`detail_${other}`] && !s[`detail_${want}`],
+          window: s.window || "",
+          latencyMs: s.latency_ms,
+        };
+      });
     }
     const out = [];
     const reason = pl.routing?.reason;
@@ -751,7 +895,7 @@ export async function view(ctx) {
       out.push({
         status: "done",
         label: LANG === "en" ? "Routing & policy decision" : "路由与策略判定",
-        detail: _cleanThinkText(LANG === "en" ? (reason.en || reason.zh) : (reason.zh || reason.en)),
+        detail: _cleanThinkText(LANG === "en" ? reason.en || reason.zh : reason.zh || reason.en),
         window: "",
         latencyMs: null,
       });
@@ -780,28 +924,36 @@ export async function view(ctx) {
     const activeStep = [...steps].reverse().find((s) => s.status === "running") || steps[steps.length - 1];
     const startedIso = pl.started_at || m.created_at || "";
     const startedMs = startedIso ? Date.parse(startedIso) : NaN;
-    const elapsedBadge = isRunning && Number.isFinite(startedMs)
-      ? `<span class="think-pill live" data-elapsed-since="${startedMs}">${((Math.max(0, Date.now() - startedMs)) / 1000).toFixed(1)}s</span>`
-      : (pl.elapsed_ms
-        ? `<span class="think-pill">${(Number(pl.elapsed_ms) / 1000).toFixed(1)}s</span>`
-        : (pl.chat?.latency_ms ? `<span class="think-pill">${(Number(pl.chat.latency_ms) / 1000).toFixed(1)}s</span>` : ""));
+    const elapsedBadge =
+      isRunning && Number.isFinite(startedMs)
+        ? `<span class="think-pill live" data-elapsed-since="${startedMs}">${(Math.max(0, Date.now() - startedMs) / 1000).toFixed(1)}s</span>`
+        : pl.elapsed_ms
+          ? `<span class="think-pill">${(Number(pl.elapsed_ms) / 1000).toFixed(1)}s</span>`
+          : pl.chat?.latency_ms
+            ? `<span class="think-pill">${(Number(pl.chat.latency_ms) / 1000).toFixed(1)}s</span>`
+            : "";
     const title = isRunning
-      ? (activeStep ? activeStep.label : t("chat.thinking.liveTitle"))
+      ? activeStep
+        ? activeStep.label
+        : t("chat.thinking.liveTitle")
       : t("chat.thinking.completedTitle");
-    const stepsHtml = steps.map((s) => {
-      const st = s.status === "running" ? "running" : s.status === "failed" ? "failed" : "done";
-      const mark = st === "running" ? "·" : st === "failed" ? "!" : "✓";
-      const lat = s.latencyMs != null && Number(s.latencyMs) > 0
-        ? `<span class="think-step-meta mono">${(Number(s.latencyMs) / 1000).toFixed(1)}s</span>`
-        : "";
-      return `<div class="think-step">
+    const stepsHtml = steps
+      .map((s) => {
+        const st = s.status === "running" ? "running" : s.status === "failed" ? "failed" : "done";
+        const mark = st === "running" ? "·" : st === "failed" ? "!" : "✓";
+        const lat =
+          s.latencyMs != null && Number(s.latencyMs) > 0
+            ? `<span class="think-step-meta mono">${(Number(s.latencyMs) / 1000).toFixed(1)}s</span>`
+            : "";
+        return `<div class="think-step">
         <span class="think-step-mark ${st}" aria-hidden="true">${mark}</span>
         <div class="think-step-main">
           <div class="think-step-head"><span>${esc(s.label)}</span>${lat}</div>
-          ${s.detail ? `<div class="think-step-detail">${esc(s.detail)}</div>` : ""}
+          ${s.detail ? `<div class="think-step-detail">${esc(s.detail)}</div>${s.detailNeedsTr ? autoSlot(s.detail) : ""}` : ""}
         </div>
       </div>`;
-    }).join("");
+      })
+      .join("");
     const chev = `<span class="think-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>`;
     return `<details class="${isRunning ? "think-panel is-running" : "think-accordion"}" data-think-id="${esc(key)}" ${isOpen ? "open" : ""}>
       <summary>
@@ -819,11 +971,19 @@ export async function view(ctx) {
     if (m.role === "user") {
       const atts = m.payload?.attachments || [];
       const mode = m.payload?.mode;
+      const eff = m.payload?.effort;
+      const badge =
+        eff && EFFORTS.includes(eff)
+          ? t(`chat.effort.${eff}`)
+          : mode && mode !== "auto"
+            ? t(`chat.mode.${mode}`) === `chat.mode.${mode}`
+              ? mode
+              : t(`chat.mode.${mode}`)
+            : "";
       return `<div class="msg-user"><div class="bubble ${atts.length ? "" : "plain"}">
         ${atts.map(attachmentHtml).join("")}
-        ${mode && mode !== "auto"
-          ? `<div class="chat-gen">${esc(t(`chat.mode.${mode}`) === `chat.mode.${mode}` ? mode : t(`chat.mode.${mode}`))}</div>` : ""}
-        ${m.text ? `<div class="text">${esc(m.text)}</div>` : ""}
+        ${badge ? `<div class="user-effort-tag">${esc(badge)}</div>` : ""}
+        ${m.text ? `<div class="text">${esc(m.text)}</div>${autoSlot(m.text)}` : ""}
       </div></div>`;
     }
     // 服务端历史上曾把 table_card() 的 null 直接拼进 cards；这里过滤掉，
@@ -831,32 +991,46 @@ export async function view(ctx) {
     const cards = (m.payload?.cards || []).filter(Boolean);
     // agent 回答同时有 message.text 和 answer 卡；两者都渲染会把同一段回答显示两遍。
     const hasAnswerCard = !!m.payload?.answer || cards.some((c) => c.type === "answer");
-    const text = pickI18n(m.payload, m.text);
+    const picked = pickI18nAuto(m.payload, m.text);
+    const text = picked.text;
+    // 回答**缺当前界面语言**时才翻译（服务端会同时给 zh/en 时不必翻）。
+    const answerTr = picked.needsTranslation ? autoSlot(text, 'data-role="answer-tr"') : "";
     const chatMeta = m.payload?.chat;
-    let metaHtml = "";
+    let warnHtml = "";
+    let summaryText = "";
+    const detailBlocks = [];
     if (chatMeta && chatMeta.model) {
       const secs = Math.max(0.1, (chatMeta.latency_ms || 0) / 1000).toFixed(1);
       const tools = chatMeta.tool_trace || [];
+      const totalTools = Number.isFinite(Number(chatMeta.tool_trace_total))
+        ? Math.max(tools.length, Number(chatMeta.tool_trace_total))
+        : tools.length;
       const isReact = chatMeta.engine === "openjiuwen.ReActAgent";
-      const label = isReact
-        ? t("chat.reactMeta", { model: chatMeta.model, s: secs, n: tools.length })
+      summaryText = isReact
+        ? t("chat.reactMeta", { model: chatMeta.model, s: secs, n: totalTools })
         : t("chat.generatedBy", {
-            model: chatMeta.model, s: secs,
+            model: chatMeta.model,
+            s: secs,
             tokensIn: chatMeta.input_tokens || 0,
             tokensOut: chatMeta.output_tokens || 0,
           });
-      metaHtml = `<div class="chat-gen">${esc(label)}</div>`;
       if (!isReact && chatMeta.fallback_reason) {
-        metaHtml += `<div class="chat-gen fallback">${esc(t("chat.fallback", {
-          reason: String(chatMeta.fallback_reason).slice(0, 160),
-        }))}</div>`;
+        warnHtml += `<div class="chat-gen fallback">${esc(
+          t("chat.fallback", {
+            reason: String(chatMeta.fallback_reason).slice(0, 160),
+          }),
+        )}</div>`;
       }
       if (tools.length && !m.payload?.thinking_steps?.length && !m.payload?.progress_steps?.length) {
-        const rows = tools.map((x) => `<li><span class="mono">${esc(x.tool || "")}</span>
-          · ${esc(String(x.latency_ms ?? 0))}ms${x.summary ? ` · ${esc(_cleanThinkText(x.summary))}` : ""}</li>`).join("");
-        metaHtml += `<details class="agent-trace"><summary>${esc(t("chat.trace", {
-          n: tools.length,
-        }))}</summary><ul>${rows}</ul></details>`;
+        const rows = tools
+          .map(
+            (x) => `<li><span class="mono">${esc(x.tool || "")}</span>
+          · ${esc(String(x.latency_ms ?? 0))}ms${x.summary ? ` · ${esc(_cleanThinkText(x.summary))}` : ""}</li>`,
+          )
+          .join("");
+        detailBlocks.push(
+          `<div class="agent-trace"><div class="hint">${esc(t("chat.trace", { n: tools.length }))}</div><ul>${rows}</ul></div>`,
+        );
       }
     }
     const chainHtml = agentChainHtml(m.payload);
@@ -864,114 +1038,161 @@ export async function view(ctx) {
     // reasoning 是兼容摘要；reasoning_trace 才有完整轮次/引用/覆盖。
     const reasoning = answerObj.reasoning_trace || answerObj.reasoning;
     const covNorm = normalizeCoverage(answerObj);
-    const traceReasoning = (reasoning && covNorm
-      && (covNorm.scanned_ranges?.length || covNorm.level))
-      ? { ...reasoning, coverage: covNorm } : reasoning;
-    if (chainHtml) metaHtml += chainHtml;
-    if (reasoning) metaHtml += reasoningTraceHtml(traceReasoning);
+    const traceReasoning =
+      reasoning && covNorm && (covNorm.scanned_ranges?.length || covNorm.level)
+        ? { ...reasoning, coverage: covNorm }
+        : reasoning;
+    if (chainHtml) detailBlocks.push(chainHtml);
+    if (reasoning) detailBlocks.push(reasoningTraceHtml(traceReasoning));
     const runId = m.payload?.run_id || reasoning?.run_id || "";
     const sessionId = m.payload?.investigation_id || m.payload?.routing?.dispatch?.session_id || "";
     const ds = m.payload?.dossier_summary;
     if (ds) {
-      metaHtml += `<div class="chat-gen">${esc(t("chat.dossierBadge", {
-        id: String(ds.investigation_id || sessionId).slice(0, 14),
-        rev: ds.working_set_revision ?? 0,
-        q: `${ds.open_questions ?? 0}/${ds.total_questions ?? 0}`,
-        h: ds.active_hypotheses ?? 0,
-        t: ds.tracklets ?? 0,
-        c: ds.candidate_entities ?? 0,
-        e: ds.unique_entities ?? 0,
-      }))}</div>`;
-    }
-    const dossierBtn = sessionId
-      ? `<button type="button" class="btn sm" data-open-session="${esc(sessionId)}" data-session-run="${esc(runId)}">${icon("shield", { size: 13 })}${esc(t("chat.openDossier"))}</button>`
-      : "";
-    if (runId && m.payload?.mode === "superpod") {
-      // superpod 的 run_id 是 spr_*，不属于深度推理运行；不能套推理工作台/AR HUD。
-      metaHtml += `<div class="chat-reason-bar"><a class="btn sm" href="superpod.html?run=${encodeURIComponent(runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openSuperpod"))}</a></div>`;
-    } else if (runId) {
-      const execStatus = m.payload?.execution_status || "";
-      const statusPill = execStatus
-        ? `<span class="pill ${["failed", "cancelled"].includes(execStatus) ? "red" : ["completed"].includes(execStatus) ? "green" : "amber"}">${esc(t(`rw.status.${execStatus}`) === `rw.status.${execStatus}` ? execStatus : t(`rw.status.${execStatus}`))}</span>`
-        : "";
-      metaHtml += `<div class="chat-reason-bar">${statusPill}${dossierBtn}<button type="button" class="btn sm" data-open-run="${esc(runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openReasoning"))}</button><button type="button" class="btn sm" data-open-hud="${esc(runId)}">${icon("video", { size: 13 })}${esc(t("chat.arHud"))}</button></div>`;
-    } else if (dossierBtn) {
-      metaHtml += `<div class="chat-reason-bar">${dossierBtn}</div>`;
+      detailBlocks.push(
+        `<div class="chat-gen">${esc(
+          t("chat.dossierBadge", {
+            id: String(ds.investigation_id || sessionId).slice(0, 14),
+            rev: ds.working_set_revision ?? 0,
+            q: `${ds.open_questions ?? 0}/${ds.total_questions ?? 0}`,
+            h: ds.active_hypotheses ?? 0,
+            t: ds.tracklets ?? 0,
+            c: ds.candidate_entities ?? 0,
+            e: ds.unique_entities ?? 0,
+          }),
+        )}</div>`,
+      );
     }
     const requestedMode = m.payload?.requested_mode;
     const executedMode = m.payload?.executed_mode;
     if (requestedMode === "deep" && executedMode && executedMode !== "deep") {
-      const modeLabel = executedMode === "pipeline"
-        ? t("chat.mode.pipeline") : t("chat.mode.analysis");
-      metaHtml += `<div class="chat-gen fallback">${esc(t("chat.mode.mismatch", {
-        mode: modeLabel,
-      }))}</div>`;
+      const modeLabel = executedMode === "pipeline" ? t("chat.mode.pipeline") : t("chat.mode.analysis");
+      warnHtml += `<div class="chat-gen fallback">${esc(
+        t("chat.mode.mismatch", {
+          mode: modeLabel,
+        }),
+      )}</div>`;
     }
+    const dossierBtn = sessionId
+      ? `<button type="button" class="btn sm" data-open-session="${esc(sessionId)}" data-session-run="${esc(runId)}">${icon("shield", { size: 13 })}${esc(t("chat.openDossier"))}</button>`
+      : "";
+    let actionsHtml = "";
+    let statusPill = "";
+    if (runId && m.payload?.mode === "superpod") {
+      // superpod 的 run_id 是 spr_*，不属于深度推理运行；不能套推理工作台/AR HUD。
+      actionsHtml = `<a class="btn sm ghost" href="superpod.html?run=${encodeURIComponent(runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openSuperpod"))}</a>`;
+    } else if (runId) {
+      const execStatus = m.payload?.execution_status || "";
+      if (execStatus && execStatus !== "completed") {
+        statusPill = `<span class="pill ${["failed", "cancelled"].includes(execStatus) ? "red" : "amber"}">${esc(t(`rw.status.${execStatus}`) === `rw.status.${execStatus}` ? execStatus : t(`rw.status.${execStatus}`))}</span>`;
+      }
+      actionsHtml =
+        `<button type="button" class="btn sm ghost" data-open-run="${esc(runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openReasoning"))}</button>` +
+        `<button type="button" class="btn sm" data-open-hud="${esc(runId)}">${icon("video", { size: 13 })}${esc(t("chat.arHud"))}</button>` +
+        dossierBtn;
+    } else if (dossierBtn) {
+      actionsHtml = dossierBtn;
+    }
+    const hasFooterBar = Boolean(statusPill || summaryText || actionsHtml);
+    const footerBarHtml = hasFooterBar
+      ? `<div class="chat-reason-bar">
+          <div class="chat-reason-meta">${statusPill}${summaryText ? `<span class="chat-meta-text">${esc(summaryText)}</span>` : ""}</div>
+          ${actionsHtml ? `<div class="chat-reason-actions">${actionsHtml}</div>` : ""}
+        </div>`
+      : "";
+    const detailsHtml = detailBlocks.length
+      ? `<details class="exec-details">
+          <summary>${icon("info", { size: 13 })}<span>${esc(t("chat.execDetails"))}</span></summary>
+          <div class="exec-details-body">${detailBlocks.join("")}</div>
+        </details>`
+      : "";
+    const metaHtml = `${warnHtml}${footerBarHtml}${detailsHtml}`;
     const citeSeek = { citeSeek: !!runId };
     const answerPayload = m.payload?.answer;
-    const structuredAnswer = !m.payload?.ui_spec && answerPayload
-      && (answerPayload.reasoning_trace || answerPayload.coverage_map
-          || answerPayload.observed_windows)
-      ? answerCard({
-        ...answerPayload,
-        type: "answer",
-        // legacy_label 只给旧卡片样式用；新代码不按档位分支（T146）。
-        level: m.payload?.routing?.legacy_label || "A2",
-      }, citeSeek)
-      : "";
-    const cardHtmls = m.payload?.ui_spec ? renderUISpec(m.payload.ui_spec, citeSeek) : cards
-      .filter((c) => c && !(structuredAnswer && c.type === "answer"))
-      .map((c) => {
-        if (c.type === "table") {
-          const key = `t${++seq}`;
-          tables.set(key, c);
-          return cardHtml(c).replace('data-card="table"', `data-card="table" data-key="${key}"`);
-        }
-        if (c.type === "ask") {
-          const key = `a${++seq}`;
-          asks.set(key, c);
-          return cardHtml(c).replace('data-card="ask"', `data-card="ask" data-key="${key}" data-message-id="${esc(m.id)}"`);
-        }
-        return cardHtml(c, citeSeek);
-      }).join("");
+    const structuredAnswer =
+      !m.payload?.ui_spec &&
+      answerPayload &&
+      (answerPayload.reasoning_trace ||
+        answerPayload.coverage_map ||
+        answerPayload.observed_windows ||
+        answerPayload.coverage_v2 ||
+        answerPayload.text)
+        ? answerCard(
+            {
+              ...answerPayload,
+              type: "answer",
+              // legacy_label 只给旧卡片样式用；新代码不按档位分支（T146）。
+              level: m.payload?.routing?.legacy_label || "A2",
+            },
+            citeSeek,
+          )
+        : "";
+    // 结构化回答卡：`answer.text` 缺当前语言时，卡片内部会静默回退到另一种语言，
+    // 所以这里补一条自动翻译（与正文同一条判断口径；052 T1：同文双份/语种不符都算缺）。
+    const structuredAnswerNeedsTr =
+      !!structuredAnswer && !currentLangTextOk(answerPayload?.text);
+    const cardHtmls = m.payload?.ui_spec
+      ? renderUISpec(m.payload.ui_spec, citeSeek)
+      : cards
+          .filter((c) => c && !(structuredAnswer && c.type === "answer"))
+          .map((c) => {
+            if (c.type === "table") {
+              const key = `t${++seq}`;
+              tables.set(key, c);
+              return cardHtml(c).replace('data-card="table"', `data-card="table" data-key="${key}"`);
+            }
+            if (c.type === "ask") {
+              const key = `a${++seq}`;
+              asks.set(key, c);
+              return cardHtml(c).replace(
+                'data-card="ask"',
+                `data-card="ask" data-key="${key}" data-message-id="${esc(m.id)}"`,
+              );
+            }
+            return cardHtml(c, citeSeek);
+          })
+          .join("");
     const isRunningMsg = ACTIVE_EXEC_STATUSES.has(m.payload?.execution_status);
     const thinkingHtml = thinkingProcessHtml(m, isRunningMsg);
-    const bodyTextHtml = text && !hasAnswerCard && !isRunningMsg
-      ? `<div class="agent-text ans-conclusion">${formatAnswerMarkdown(text)}</div>`
-      : "";
+    const bodyTextHtml =
+      text && !hasAnswerCard && !isRunningMsg
+        ? `<div class="agent-text ans-conclusion">${formatAnswerMarkdown(text)}</div>${answerTr}`
+        : "";
     return `<div class="msg-agent" data-run="${esc(runId)}">
       <div class="agent-avatar">${icon("eye", { size: 15 })}</div>
       <div class="agent-body">
         ${thinkingHtml}
         ${bodyTextHtml}
-        ${isRunningMsg ? "" : structuredAnswer}
+        ${isRunningMsg ? "" : structuredAnswer}${isRunningMsg || !structuredAnswerNeedsTr ? "" : answerTr}
         ${isRunningMsg ? "" : cardHtmls}
         ${isRunningMsg ? "" : metaHtml}
       </div></div>`;
   }
 
   function renderFlow() {
-    tables.clear(); asks.clear(); seq = 0;
+    tables.clear();
+    asks.clear();
+    seq = 0;
     if (!messages.length && !thinking) {
       inner.innerHTML = `<div class="empty-state"><div class="big-ic">${icon("chat", { size: 24 })}</div>
         <h3>${esc(t("chat.noMessages"))}</h3></div>`;
       renderTaskbar();
       return;
     }
-    const pending = thinking ? (() => {
-      const st = optimisticStage || {
-        label: t("chat.thinking"),
-        detail: t("chat.thinking.dispatchStage"),
-        startedAtMs: Date.now(),
-      };
-      return `<div class="msg-agent">
+    const pending = thinking
+      ? (() => {
+          const st = optimisticStage || {
+            label: t("chat.thinking"),
+            detail: t("chat.thinking.dispatchStage"),
+            startedAtMs: Date.now(),
+          };
+          return `<div class="msg-agent">
         <div class="agent-avatar">${icon("eye", { size: 15 })}</div>
         <div class="agent-body">
           <details class="think-panel is-running" open>
             <summary>
               <span class="think-pulse" aria-hidden="true"></span>
               <span class="think-title">${esc(st.label)}</span>
-              <span class="think-pill live" data-elapsed-since="${st.startedAtMs}">${((Math.max(0, Date.now() - st.startedAtMs)) / 1000).toFixed(1)}s</span>
+              <span class="think-pill live" data-elapsed-since="${st.startedAtMs}">${(Math.max(0, Date.now() - st.startedAtMs) / 1000).toFixed(1)}s</span>
             </summary>
             <div class="think-steps">
               <div class="think-step">
@@ -984,8 +1205,10 @@ export async function view(ctx) {
             </div>
           </details>
         </div></div>`;
-    })() : "";
+        })()
+      : "";
     inner.innerHTML = messages.map(messageHtml).join("") + pending;
+    mountPending(flow);
     flow.querySelectorAll(".attach-poster-img").forEach((img) => {
       if (img.complete && img.naturalWidth > 0) {
         img.closest(".attach-poster-frame")?.classList.add("is-loaded");
@@ -993,13 +1216,19 @@ export async function view(ctx) {
     });
     renderTaskbar();
     syncElapsedTicker();
-    if (stick) requestAnimationFrame(() => { flow.scrollTop = flow.scrollHeight; });
+    if (stick)
+      requestAnimationFrame(() => {
+        flow.scrollTop = flow.scrollHeight;
+      });
   }
 
   function syncElapsedTicker() {
     const hasElapsed = flow.querySelector("[data-elapsed-since]");
     if (!hasElapsed) {
-      if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+      if (elapsedTimer) {
+        clearInterval(elapsedTimer);
+        elapsedTimer = null;
+      }
       return;
     }
     if (elapsedTimer) return;
@@ -1065,32 +1294,50 @@ export async function view(ctx) {
     }
     if (entry.kind === "reasoning") {
       const st = entry.status || "completed";
-      const statusKey = st === "running" || st === "awaiting_confirmation" || st === "waiting_index" ? "running"
-        : st === "queued" ? "queued"
-          : st === "cancelling" ? "cancelling"
-            : st === "degraded" ? "degraded"
-              : st === "cancelled" ? "cancelled"
-                : st === "failed" ? "failed" : "done";
-      const dot = ["running", "queued", "cancelling", "degraded"].includes(statusKey) ? "warn"
-        : ["failed", "cancelled"].includes(statusKey) ? "bad" : "ok";
+      const statusKey =
+        st === "running" || st === "awaiting_confirmation" || st === "waiting_index"
+          ? "running"
+          : st === "queued"
+            ? "queued"
+            : st === "cancelling"
+              ? "cancelling"
+              : st === "degraded"
+                ? "degraded"
+                : st === "cancelled"
+                  ? "cancelled"
+                  : st === "failed"
+                    ? "failed"
+                    : "done";
+      const dot = ["running", "queued", "cancelling", "degraded"].includes(statusKey)
+        ? "warn"
+        : ["failed", "cancelled"].includes(statusKey)
+          ? "bad"
+          : "ok";
       host.hidden = false;
-      const modeLabel = entry.requestedMode === "deep"
-        ? t("chat.taskbar.reasoning") : t("chat.taskbar.videoAnalysis");
+      const vidTitle = activeVideoId ? videoLabel(activeVideoId) : "";
+      const modeLabel =
+        vidTitle ||
+        (entry.requestedMode === "deep" ? t("chat.taskbar.reasoning") : t("chat.taskbar.videoAnalysis"));
       host.innerHTML = `
         <span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(`chat.taskbar.${statusKey}`))}</span>
-        <span class="hint" title="${esc(entry.runId)}">${esc(modeLabel)}</span>
+        <span class="taskbar-label" title="${esc(entry.runId)}">${esc(modeLabel)}</span>
         <span class="spacer"></span>
-        <button type="button" class="btn sm primary" data-open-run="${esc(entry.runId)}">${icon("eye", { size: 14 })}${esc(t("chat.openReasoning"))}</button>`;
+        <button type="button" class="btn sm ghost" data-open-run="${esc(entry.runId)}">${icon("eye", { size: 14 })}${esc(t("chat.openReasoning"))}</button>`;
       return;
     }
     const { taskId, report, pipeline } = entry;
     const ready = !!report || !!pipeline?.report_ready;
     const status = pipeline?.status || (ready ? "succeeded" : "");
-    const statusKey = status === "running" ? "running"
-      : status === "queued" ? "queued"
-        : status === "failed" ? "failed" : "done";
-    const dot = statusKey === "running" || statusKey === "queued" ? "warn"
-      : statusKey === "failed" ? "bad" : "ok";
+    const statusKey =
+      status === "running"
+        ? "running"
+        : status === "queued"
+          ? "queued"
+          : status === "failed"
+            ? "failed"
+            : "done";
+    const dot =
+      statusKey === "running" || statusKey === "queued" ? "warn" : statusKey === "failed" ? "bad" : "ok";
     host.hidden = false;
     host.innerHTML = `
       <span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(`chat.taskbar.${statusKey}`))}</span>
@@ -1105,24 +1352,31 @@ export async function view(ctx) {
   function messageSignature(list) {
     // 轮询时消息**条数**通常不变（同一个 turn 的阶段卡/实时思考步在原地更新），只比条数会漏掉
     // 阶段变化——这里把会变的进度与实时步骤字段纳入签名。
-    return JSON.stringify((list || []).map((m) => ({
-      id: m.id, text: m.text,
-      run_id: m.payload?.run_id || "",
-      execution_status: m.payload?.execution_status || "",
-      answer_version: m.payload?.answer_version || 0,
-      progress: (m.payload?.progress_steps || []).map((s) => [s.id, s.status, s.detail_zh, s.latency_ms]),
-      thinking_n: (m.payload?.thinking_steps || []).length,
-      cards: (m.payload?.cards || []).filter(Boolean).map((c) => ({
-        type: c.type, status: c.status, stage: c.stage, percent: c.percent,
-        elapsed_s: c.elapsed_s, cost: c.cost,
-        stages: (c.stages || []).map((s) => [s.key, s.state, s.duration_s]),
+    return JSON.stringify(
+      (list || []).map((m) => ({
+        id: m.id,
+        text: m.text,
+        run_id: m.payload?.run_id || "",
+        execution_status: m.payload?.execution_status || "",
+        answer_version: m.payload?.answer_version || 0,
+        progress: (m.payload?.progress_steps || []).map((s) => [s.id, s.status, s.detail_zh, s.latency_ms]),
+        thinking_n: (m.payload?.thinking_steps || []).length,
+        cards: (m.payload?.cards || []).filter(Boolean).map((c) => ({
+          type: c.type,
+          status: c.status,
+          stage: c.stage,
+          percent: c.percent,
+          elapsed_s: c.elapsed_s,
+          cost: c.cost,
+          stages: (c.stages || []).map((s) => [s.key, s.state, s.duration_s]),
+        })),
       })),
-    })));
+    );
   }
 
   // A3 计划卡在消息里是静态快照（plan.status=awaiting_confirmation），确认并执行完后
   // 卡片还挂着"确认执行"按钮，用户看不到结果入口。这里按 run 的实时状态回填卡片。
-  const planCardCache = new Map();   // plan_id -> {status, taskId} | null
+  const planCardCache = new Map(); // plan_id -> {status, taskId} | null
 
   async function hydratePlanCards() {
     const cards = [...ctx.main.querySelectorAll('[data-card="confirmation"]')];
@@ -1136,28 +1390,36 @@ export async function view(ctx) {
           return (pl.plan?.plan_id || pl.confirmation?.plan_id) === planId;
         });
         const runId = msg?.payload?.run_id || "";
-        if (!runId) { planCardCache.set(planId, null); continue; }
+        if (!runId) {
+          planCardCache.set(planId, null);
+          continue;
+        }
         try {
           const d = await getAgentRun(runId);
           const run = d?.run || {};
           const status = String(run.status || "");
-          cached = status && status !== "awaiting_confirmation"
-            ? { status, taskId: String(run.task_id || ""), runId } : null;
-        } catch { cached = null; }
+          cached =
+            status && status !== "awaiting_confirmation"
+              ? { status, taskId: String(run.task_id || ""), runId }
+              : null;
+        } catch {
+          cached = null;
+        }
         planCardCache.set(planId, cached);
       }
       if (!cached) continue;
       const actions = el.querySelector(".event-actions");
       if (!actions) continue;
       const running = ["queued", "running", "cancelling"].includes(cached.status);
-      const key = cached.status === "failed" ? "chat.planFailed"
-        : running ? "chat.planRunning" : "chat.planDone";
+      const key =
+        cached.status === "failed" ? "chat.planFailed" : running ? "chat.planRunning" : "chat.planDone";
       const dot = cached.status === "failed" ? "bad" : running ? "warn" : "ok";
-      actions.innerHTML = `<span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(key))}</span>`
-        + (cached.taskId
+      actions.innerHTML =
+        `<span class="dot-pill"><span class="dot ${dot}"></span>${esc(t(key))}</span>` +
+        (cached.taskId
           ? `<a class="btn sm primary" href="report.html?id=${encodeURIComponent(cached.taskId)}">${icon("report", { size: 13 })}${esc(t("chat.viewReport"))}</a>`
-          : "")
-        + `<button type="button" class="btn sm" data-open-run="${esc(cached.runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openReasoning"))}</button>`;
+          : "") +
+        `<button type="button" class="btn sm" data-open-run="${esc(cached.runId)}">${icon("eye", { size: 13 })}${esc(t("chat.openReasoning"))}</button>`;
     }
   }
 
@@ -1167,31 +1429,42 @@ export async function view(ctx) {
       conv = d.conversation;
       const prevSig = lastSig;
       messages = d.messages || [];
-      if (!modeInitialized && messages.length) {
-        modeInitialized = true;
-        const lastMode = [...messages].reverse()
-          .find((m) => m.role === "user" && m.payload?.mode)?.payload?.mode;
-        if (["deep", "analysis", "statistics", "monitoring", "superpod"].includes(lastMode)) setReasoningMode(lastMode);
+      if (!effortInitialized && messages.length) {
+        effortInitialized = true;
+        const lastEffort = [...messages]
+          .reverse()
+          .find((m) => m.role === "user" && EFFORTS.includes(m.payload?.effort))?.payload?.effort;
+        if (lastEffort) setEffortLevel(lastEffort);
       }
       await refreshVideoContext(messages);
       lastSig = messageSignature(messages);
       // 用户正在上翻阅读时不抢滚动：renderFlow 内部按 stick 判断
-      if (!silent || lastSig !== prevSig) { renderFlow(); hydratePlanCards().catch(() => {}); }
-      ctx.setTitle(conv.title || t("chat.newTitle"), t("chat.sub"));
+      if (!silent || lastSig !== prevSig) {
+        renderFlow();
+        hydratePlanCards().catch(() => {});
+      }
+      ctx.setTitle(conv.title || t("chat.newTitle"), "");
       const hasActiveReasoning = messages.some((m) =>
-        ["queued", "running", "cancelling", "awaiting_confirmation", "waiting_index"]
-          .includes(m.payload?.execution_status));
+        ["queued", "running", "cancelling", "awaiting_confirmation", "waiting_index"].includes(
+          m.payload?.execution_status,
+        ),
+      );
       const isRunning = Boolean(d.running || hasActiveReasoning);
       const latestEntry = latestTaskEntry();
-      const latestRunMsg = latestEntry?.kind === "reasoning"
-        ? messages.find((m) => m.payload?.run_id === latestEntry.runId) : null;
+      const latestRunMsg =
+        latestEntry?.kind === "reasoning"
+          ? messages.find((m) => m.payload?.run_id === latestEntry.runId)
+          : null;
       const isDeepWorkbenchRun = Boolean(
-        reasoningMode === "deep"
-        || latestRunMsg?.payload?.requested_mode === "deep"
-        || latestRunMsg?.payload?.answer?.reasoning_trace,
+        latestRunMsg?.payload?.requested_mode === "deep" ||
+        latestRunMsg?.payload?.answer?.reasoning_trace ||
+        ["queued", "running"].includes(latestRunMsg?.payload?.execution_status),
       );
       if (latestEntry?.kind === "reasoning" && !reasoningRestoreClosed && isDeepWorkbenchRun) {
-        if (!activeReasoningRunId && (reasoningMode === "deep" || hasActiveReasoning)) {
+        if (
+          !activeReasoningRunId &&
+          (latestRunMsg?.payload?.requested_mode === "deep" || hasActiveReasoning)
+        ) {
           openReasoning(latestEntry.runId);
         } else if (activeReasoningRunId && lastSig !== prevSig) {
           reasoningWorkbench?.refresh();
@@ -1199,14 +1472,17 @@ export async function view(ctx) {
       }
       if (lastRunning !== isRunning) {
         lastRunning = isRunning;
-        ctx.refreshRail(convId);   // 左栏的"进行中/已完成"跟着任务状态走
+        ctx.refreshRail(convId); // 左栏的"进行中/已完成"跟着任务状态走
       }
       schedule(isRunning, hasActiveReasoning);
       return d;
     } catch (err) {
       if (!silent) {
-        inner.innerHTML = notice(`${esc(t("chat.loadFailed"))}：${esc(err && err.message ? err.message : String(err))}
-          ${err && err.requestId ? `<span class="mono"> · ${esc(err.requestId)}</span>` : ""}`, "bad");
+        inner.innerHTML = notice(
+          `${esc(t("chat.loadFailed"))}：${esc(err && err.message ? err.message : String(err))}
+          ${err && err.requestId ? `<span class="mono"> · ${esc(err.requestId)}</span>` : ""}`,
+          "bad",
+        );
       }
       schedule(false);
       throw err;
@@ -1214,19 +1490,32 @@ export async function view(ctx) {
   }
 
   function schedule(running, fast = false) {
-    if (timer) { clearInterval(timer); timer = null; }
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
     if (!running) return;
-    timer = setInterval(() => {
-      if (document.hidden) return;
-      load({ silent: true }).catch(() => {});
-    }, fast ? 1000 : CHAT_POLL_MS);
+    timer = setInterval(
+      () => {
+        if (document.hidden) return;
+        load({ silent: true }).catch(() => {});
+      },
+      fast ? 1000 : CHAT_POLL_MS,
+    );
   }
 
   /* ------------------------------------------------------------ 发送 */
   async function doSend() {
     const text = input.value.trim();
-    if (!text && !attach) { input.focus(); ctx.notice(esc(t("chat.needText")), "warn"); return; }
-    if (!live) { ctx.notice(esc(t("chat.offline", { mode: Store.mode })), "warn"); return; }
+    if (!text && !attach) {
+      input.focus();
+      ctx.notice(esc(t("chat.needText")), "warn");
+      return;
+    }
+    if (!live) {
+      ctx.notice(esc(t("chat.offline", { mode: Store.mode })), "warn");
+      return;
+    }
     // “打开/显示 AR HUD”是 UI 指令，不是视频内容问题；不要把 HUD 当成画面里要找的物体。
     if (/AR\s*HUD/i.test(text) && /(打开|显示|切到|切换|看看|标识|工作台|你还是)/i.test(text)) {
       const runId = latestReasoningRunId();
@@ -1287,20 +1576,25 @@ export async function view(ctx) {
       renderFlow();
       const targetVideoIds = videoId
         ? [videoId]
-        : (activeVideoId && conversationVideos[0]?.id !== activeVideoId
-          ? [activeVideoId] : []);
+        : activeVideoId && conversationVideos[0]?.id !== activeVideoId
+          ? [activeVideoId]
+          : [];
       const hasVideoForTurn = Boolean(videoId || activeVideoId || conversationVideos.length > 0);
-      const res = await agentChat({
-        text,
-        // 新上传一定显式发送；沿用最新视频时交给服务端按会话回退，避免每条
-        // 追问都重复挂一张附件卡；只有用户切到较旧视频时才显式指定。
-        video_ids: targetVideoIds,
-        conversation_id: convId,
-        mode: reasoningMode,
-        respond_async: hasVideoForTurn && ["auto", "analysis", "deep", ""].includes(reasoningMode),
-        model_profile_id: profileId || undefined,
-        context: lastTaskContext(),
-      }, { asyncDeep: reasoningMode === "deep", asyncVideo: hasVideoForTurn });
+      const res = await agentChat(
+        {
+          text,
+          // 新上传一定显式发送；沿用最新视频时交给服务端按会话回退，避免每条
+          // 追问都重复挂一张附件卡；只有用户切到较旧视频时才显式指定。
+          video_ids: targetVideoIds,
+          conversation_id: convId,
+          mode: "auto",
+          effort: effortLevel,
+          respond_async: hasVideoForTurn,
+          model_profile_id: profileId || undefined,
+          context: lastTaskContext(),
+        },
+        { asyncVideo: hasVideoForTurn },
+      );
       optimisticStage = null;
       messages = [...messages, ...(res.messages || [])];
       input.value = "";
@@ -1313,7 +1607,7 @@ export async function view(ctx) {
       up.style.display = "none";
       upBar.style.width = "0%";
       const runId = res.run_id || res.run?.run_id || res.reasoning?.run_id || res.result?.run?.run_id || "";
-      if (runId && (reasoningMode === "deep" || res.executed_mode === "deep")) {
+      if (runId && res.executed_mode === "deep") {
         openReasoning(runId);
         schedule(true, true);
       } else if (res.execution_status === "running" || res.execution_status === "queued") {
@@ -1322,8 +1616,11 @@ export async function view(ctx) {
       await load({ silent: true });
       ctx.refreshRail(convId);
     } catch (err) {
-      ctx.notice(`${esc(err && err.message ? err.message : String(err))}
-        ${err && err.requestId ? `<span class="mono"> · ${esc(err.requestId)}</span>` : ""}`, "bad");
+      ctx.notice(
+        `${esc(err && err.message ? err.message : String(err))}
+        ${err && err.requestId ? `<span class="mono"> · ${esc(err.requestId)}</span>` : ""}`,
+        "bad",
+      );
     } finally {
       busy = false;
       thinking = false;
@@ -1334,7 +1631,10 @@ export async function view(ctx) {
   }
   sendBtn.onclick = doSend;
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSend(); }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      doSend();
+    }
   });
   flow.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
@@ -1345,42 +1645,57 @@ export async function view(ctx) {
     }
   });
 
-  flow.addEventListener("toggle", (e) => {
-    const det = e.target;
-    if (!(det instanceof HTMLDetailsElement)) return;
-    const key = det.dataset.thinkId;
-    if (!key) return;
-    if (det.classList.contains("is-running")) {
-      if (det.open) closedRunningThinkKeys.delete(key);
-      else closedRunningThinkKeys.add(key);
-    } else {
-      if (det.open) openThinkKeys.add(key);
-      else openThinkKeys.delete(key);
-    }
-  }, true);
+  flow.addEventListener(
+    "toggle",
+    (e) => {
+      const det = e.target;
+      if (!(det instanceof HTMLDetailsElement)) return;
+      const key = det.dataset.thinkId;
+      if (!key) return;
+      if (det.classList.contains("is-running")) {
+        if (det.open) closedRunningThinkKeys.delete(key);
+        else closedRunningThinkKeys.add(key);
+      } else {
+        if (det.open) openThinkKeys.add(key);
+        else openThinkKeys.delete(key);
+      }
+    },
+    true,
+  );
 
   /* ------------------------------------------------------------ 卡片交互 */
   ctx.main.querySelector("#taskbar")?.addEventListener("click", (e) => {
     const hudBtn = e.target.closest("[data-open-hud]");
-    if (hudBtn) { openReasoning(hudBtn.dataset.openHud, { focusHud: true }); return; }
+    if (hudBtn) {
+      openReasoning(hudBtn.dataset.openHud, { focusHud: true });
+      return;
+    }
     const runBtn = e.target.closest("[data-open-run]");
     if (runBtn) openReasoning(runBtn.dataset.openRun);
   });
 
-  flow.addEventListener("load", (e) => {
-    const img = e.target;
-    if (img instanceof HTMLImageElement && img.classList.contains("attach-poster-img")) {
-      img.closest(".attach-poster-frame")?.classList.add("is-loaded");
-    }
-  }, true);
+  flow.addEventListener(
+    "load",
+    (e) => {
+      const img = e.target;
+      if (img instanceof HTMLImageElement && img.classList.contains("attach-poster-img")) {
+        img.closest(".attach-poster-frame")?.classList.add("is-loaded");
+      }
+    },
+    true,
+  );
 
-  flow.addEventListener("error", (e) => {
-    const img = e.target;
-    if (img instanceof HTMLImageElement && img.classList.contains("attach-poster-img")) {
-      img.style.display = "none";
-      img.closest(".attach-poster-frame")?.classList.remove("is-loaded");
-    }
-  }, true);
+  flow.addEventListener(
+    "error",
+    (e) => {
+      const img = e.target;
+      if (img instanceof HTMLImageElement && img.classList.contains("attach-poster-img")) {
+        img.style.display = "none";
+        img.closest(".attach-poster-frame")?.classList.remove("is-loaded");
+      }
+    },
+    true,
+  );
 
   flow.addEventListener("click", async (e) => {
     const playBtn = e.target.closest("[data-play-video]");
@@ -1453,14 +1768,19 @@ export async function view(ctx) {
       if (!card || merged.has(card.task_id)) return;
       mergeBtn.disabled = true;
       try {
-        await appendReport(card.task_id, (LANG === "en" ? card.title_en : card.title_zh) || "candidates",
-          { columns: card.columns, rows: card.rows });
+        await appendReport(card.task_id, (LANG === "en" ? card.title_en : card.title_zh) || "candidates", {
+          columns: card.columns,
+          rows: card.rows,
+        });
         merged.add(card.task_id);
         mergeBtn.textContent = t("chat.merged");
         mergeBtn.classList.remove("primary");
       } catch (err) {
         mergeBtn.disabled = false;
-        ctx.notice(`${esc(t("chat.mergeFailed"))}：${esc(err && err.message ? err.message : String(err))}`, "bad");
+        ctx.notice(
+          `${esc(t("chat.mergeFailed"))}：${esc(err && err.message ? err.message : String(err))}`,
+          "bad",
+        );
       }
       return;
     }
@@ -1474,28 +1794,44 @@ export async function view(ctx) {
       try {
         const r = await confirmAgentPlan(planId, token, profileId || "");
         const cardEl = confirmBtn.closest('[data-card="confirmation"]');
-        if (cardEl) cardEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        if (cardEl)
+          cardEl.querySelectorAll("button").forEach((b) => {
+            b.disabled = true;
+          });
         confirmBtn.textContent = t("card.confirmed");
         if (r.task && r.task.id) {
           ctx.notice(esc(t("chat.planConfirmed", { task: r.task.id })), "ok");
         } else if (r.execution) {
-          ctx.notice(esc(t("chat.planUnavailable", {
-            reason: r.execution.message || r.execution.reason || "",
-          })), "warn");
+          ctx.notice(
+            esc(
+              t("chat.planUnavailable", {
+                reason: r.execution.message || r.execution.reason || "",
+              }),
+            ),
+            "warn",
+          );
         }
         await load({ silent: true });
       } catch (err) {
         confirmBtn.disabled = false;
-        ctx.notice(esc(t("chat.planConfirmFailed", {
-          reason: err && err.message ? err.message : String(err),
-        })), "bad");
+        ctx.notice(
+          esc(
+            t("chat.planConfirmFailed", {
+              reason: err && err.message ? err.message : String(err),
+            }),
+          ),
+          "bad",
+        );
       }
       return;
     }
     const cancelBtn = e.target.closest('[data-act="cancel-plan"]');
     if (cancelBtn) {
       const cardEl = cancelBtn.closest('[data-card="confirmation"]');
-      if (cardEl) cardEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      if (cardEl)
+        cardEl.querySelectorAll("button").forEach((b) => {
+          b.disabled = true;
+        });
       return;
     }
     // 追问选项
@@ -1504,16 +1840,30 @@ export async function view(ctx) {
       const cardEl = opt.closest('[data-card="ask"]');
       const card = asks.get(cardEl?.dataset.key);
       const option = opt.dataset.option;
-      if (option === "upload_video") { fileInput.click(); return; }
-      if (option === "browse_library") { location.href = "history.html"; return; }
-      if (option === "export") { location.href = `/api/tasks/${encodeURIComponent(card?.task_id || "")}/export/evidence`; return; }
+      if (option === "upload_video") {
+        fileInput.click();
+        return;
+      }
+      if (option === "browse_library") {
+        location.href = "history.html";
+        return;
+      }
+      if (option === "export") {
+        location.href = `/api/tasks/${encodeURIComponent(card?.task_id || "")}/export/evidence`;
+        return;
+      }
       if (!DISPO.includes(option)) return;
       const eventId = card?.event_id || "";
-      if (!eventId) { ctx.notice(esc(t("chat.askNoEvent")), "warn"); return; }
+      if (!eventId) {
+        ctx.notice(esc(t("chat.askNoEvent")), "warn");
+        return;
+      }
       opt.disabled = true;
       try {
         const r = await answerMessage(convId, cardEl.dataset.messageId, {
-          option, task_id: card.task_id, event_id: eventId,
+          option,
+          task_id: card.task_id,
+          event_id: eventId,
         });
         if (r.message) messages = [...messages, r.message];
         await load({ silent: true });

@@ -52,8 +52,10 @@ export async function mountAgentEvidence(host, taskId) {
     return;
   }
   const cited = new Set(claims.flatMap((c) => c.evidence_ids || []));
+  // 纯文本展示位：去掉模型文本里的 markdown 标记，避免 **/==/` 字面残留。
+  const plainMd = (s) => String(s || "").replace(/\*\*/g, "").replace(/==/g, "").replace(/`/g, "");
   const obsHtml = observations.slice(0, 40).map((o) => {
-    const summary = lx(o.content?.summary);
+    const summary = plainMd(lx(o.content?.summary));
     const frame = o.evidence_ref?.frame_path || "";
     const frameHtml = frame
       ? (frame.startsWith("/")
@@ -66,7 +68,7 @@ export async function mountAgentEvidence(host, taskId) {
       ${cited.has(o.observation_id) ? ` · <b>${esc(LANG === "en" ? "cited" : "被引用")}</b>` : ""}</li>`;
   }).join("");
   const claimsHtml = claims.slice(0, 40).map((c) => {
-    const statement = lx(c.statement);
+    const statement = plainMd(lx(c.statement));
     return `<li><span class="mono">${esc(c.claim_id)}</span>
       · <b>${esc(c.state)}</b> · ${esc(statement)}
       · ${esc(LANG === "en" ? "evidence" : "证据")} ${esc(String((c.evidence_ids || []).length))}</li>`;

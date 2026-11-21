@@ -24,6 +24,8 @@ registerDict({
     "card.evidenceSufficient": "证据充分",
     "card.evidenceInsufficient": "证据不足",
     "card.degraded": "有降级",
+    "card.selfReviewed": "单模型自审",
+    "card.partialVerified": "部分验证（其余未通过复核）",
     "card.followup": "本次只补看此前未查看的区间",
     "card.limit.index_stale": "索引未建或过期，已使用固定窗取证",
     "card.limit.capability_unavailable": "所需能力不可用",
@@ -135,6 +137,8 @@ registerDict({
     "card.evidenceSufficient": "Sufficient evidence",
     "card.evidenceInsufficient": "Insufficient evidence",
     "card.degraded": "Degraded",
+    "card.selfReviewed": "Self-reviewed",
+    "card.partialVerified": "Partially verified (rest unverified)",
     "card.followup": "This run only covered previously unviewed ranges",
     "card.limit.index_stale": "Index missing or stale; fixed-window fallback used",
     "card.limit.capability_unavailable": "Required capability unavailable",
@@ -684,6 +688,12 @@ function _scrubInternalTokens(raw) {
     .replace(/\(body_eligible=false\)/gi, "");
 }
 
+/* 模型常把 **粗体** 跨行书写（≤3 行、不含空行）；行级渲染无法跨行配对，
+   先折叠成单行对，避免表格/卡片里出现落单的 ** 残留（2026-11-20）。 */
+const _collapseMultilineBold = (text) => String(text || "")
+  .replace(/\*\*((?:[^*\n]|\n(?!\n)){1,240}?)\*\*/g,
+    (_, inner) => `**${inner.replace(/\s*\n\s*/g, " ").trim()}**`);
+
 const _IMPORTANT_TOPIC_RE = /(?:交通事故|发生.{0,3}事故|疑似事故|碰撞|发生.{0,3}接触|疑似接触|侧面接触|接触瞬间|接触点|接触部位|追尾|追撞|相撞|刮擦|剐蹭|翻车|侧翻|撞击|撞上|主要责任|全责|负主责|高风险|严重违|非法闯入|闯入|越线|逆行|闯红灯|抛洒物|遗撒|明火|起火|火灾|浓烟|烟雾|倒地|跌倒|持械|打架|肢体冲突|危险行为|未让行|未保持安全|未减速|未制动|未通过独立复核|证据缺口|重大不确定|collision|crash|impact|rear-end|sideswipe|T-bone|wrong-way|intrusion|trespass|fire|smoke|fall|primary fault|major fault|high risk|critical finding|hazard|rejected)/i;
 
 const _NEGATED_TOPIC_RE = /(?:没有|未曾|未能|并未|未见|未发现|未发生|未参与|未确认|无明显|无关|并非|不是|不构成|不属于|排除|无)\s*(?:任何|明显|可确认的|可确认|疑似|发生|出现|形成|导致|造成|涉及|存在)?\s*(?:任何|明显|可确认的|可确认|疑似|发生|出现|形成|构成)?\s*(?:交通\s*事故|事故|碰撞|接触|剐蹭|刮擦|追尾|追撞|撞击|危险|风险|异常|受伤|人员下车|火|烟|闯入|违法|冲突)|\b(?:no|not|never|neither|without|non-?existent|did not|didn't|does not|doesn't)\s+(?:any\s+|confirmed\s+|traffic\s+)?(?:accident|collision|crash|impact|contact|injury|hazard|intrusion|fire|smoke)\b/gi;
@@ -709,7 +719,9 @@ function _renderInlineMd(raw, { criticalContext = false } = {}) {
       const important = _isImportantPhrase(inner) || (useCriticalTime && _IMPORTANT_TIME_RE.test(inner.trim()));
       return important ? `<strong class="ans-important">${inner}</strong>` : `<strong>${inner}</strong>`;
     })
-    .replace(/`([^`]+)`/g, '<code class="mono">$1</code>');
+    .replace(/`([^`]+)`/g, '<code class="mono">$1</code>')
+    // 截断/模型笔误留下的落单 ** 不再以字面星号显示（2026-11-20）。
+    .replace(/\*\*/g, "");
 }
 
 function _parseListItemAnatomy(rawText) {
@@ -871,7 +883,7 @@ function _renderAnswerBody(lines) {
 }
 
 export function formatAnswerMarkdown(text) {
-  const cleaned = _scrubInternalTokens(text);
+  const cleaned = _collapseMultilineBold(_scrubInternalTokens(text));
   const lines = String(cleaned || "").split(/\n+/);
   return _renderAnswerBody(lines);
 }
@@ -881,7 +893,7 @@ export function formatAnswerMarkdown(text) {
    opts.compact：工作台“当前回答”只渲染结论/指标/事件链，覆盖与引用另有专区。 */
 export function answerCard(card, opts = {}) {
   const full = card || {};
-  const text = lx(full.text) || "";
+  const text = _collapseMultilineBold(lx(full.text) || "");
   const interpretation = full.interpretation || {};
   const coverage = normalizeCoverage(full);
   const resolvedCoverage = (coverage && Object.keys(coverage).length) ? coverage : (full.evidence_coverage || {});
@@ -895,17 +907,31 @@ export function answerCard(card, opts = {}) {
   const countUnit = (LANG === "en" ? interpretation.count_unit_en : interpretation.count_unit_zh)
     || (parsedCount ? parsedCount[2] : "");
   const explicitStatus = full.evidence_status || full.reasoning?.status;
-  const sufficient = explicitStatus === "sufficient" || explicitStatus === "insufficient"
-    || explicitStatus === "contradicted"
-    ? explicitStatus === "sufficient"
-    : (full.assessment?.sufficient === true
-      || full.evidence_coverage?.sufficient === true
-      || resolvedCoverage.sufficient === true);
+  const sufficient = full.evidence_status === "sufficient" || full.evidence_status === "insufficient"
+    || full.evidence_status === "contradicted"
+    ? full.evidence_status === "sufficient"
+    : (explicitStatus === "sufficient" || explicitStatus === "insufficient"
+      || explicitStatus === "contradicted"
+      ? explicitStatus === "sufficient"
+      : (full.assessment?.sufficient === true
+        || full.evidence_coverage?.sufficient === true
+        || resolvedCoverage.sufficient === true));
   const rawDegradations = full.reasoning?.degradations || full.degradations || [];
   const degradationCodes = rawDegradations
     .map((item) => (typeof item === "string" ? item : item?.code || item?.reason || ""))
     .filter((code) => code && !code.startsWith("termination="));
-  const degraded = full.reasoning?.status === "degraded" || degradationCodes.length > 0;
+  const selfReviewedOnly = full.self_reviewed_only === true || (
+    full.execution_degraded === false
+    && full.independent_endorsement === false
+    && (full.stop_status === "partial" || full.stop_status === "partial_verified")
+  );
+  const degraded = full.execution_degraded === false
+    ? false
+    : (full.reasoning?.status === "degraded" || degradationCodes.length > 0);
+  // 051 L3.1: a verified proposition subset coexisting with rejected propositions is
+  // partial_verified — still a degradation (never "answered"), but labelled distinctly
+  // so users see what was verified instead of a blanket "degraded".
+  const partialVerified = full.stop_status === "partial_verified";
   const questionType = full.question_type || full.reasoning_trace?.question_type
     || full.reasoning?.question_type || "";
   const level = full.level || "A2";
@@ -1033,7 +1059,7 @@ export function answerCard(card, opts = {}) {
       <span class="ans-kicker">${icon("eye", { size: 14 })}<span>${esc(t("card.answer", LANG))}</span></span>
       ${questionType ? `<span class="ans-badge">${esc(questionType)}</span>` : ""}
       <span class="ans-badge ${sufficient ? "ok" : "warn"}">${esc(t(sufficient ? "card.evidenceSufficient" : "card.evidenceInsufficient", LANG))}</span>
-      ${degraded ? `<span class="ans-badge warn">${esc(t("card.degraded", LANG))}</span>` : ""}
+      ${degraded ? `<span class="ans-badge warn">${esc(t(partialVerified ? "card.partialVerified" : "card.degraded", LANG))}</span>` : (selfReviewedOnly ? `<span class="ans-badge">${esc(t("card.selfReviewed", LANG))}</span>` : "")}
     </div>
     ${sections.main.length ? `<div class="ans-conclusion">${_renderAnswerBody(sections.main)}</div>`
       : (text ? `<div class="ans-conclusion">${_renderAnswerBody(text.split(/\n+/))}</div>` : "")}

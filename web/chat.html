@@ -4,19 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>九问百目 · 对话</title>
-<link rel="stylesheet" href="app/tokens.css?v=20261028a">
-<link rel="stylesheet" href="app/app.css?v=20261103demo">
-<link rel="stylesheet" href="app/proto.css?v=20261118f">
-<link rel="stylesheet" href="app/harmony.css?v=20261101i">
-<link rel="stylesheet" href="app/reasoning-workbench.css?v=20261119a">
-<link rel="stylesheet" href="app/answer.css?v=20261119a">
+<link rel="stylesheet" href="app/tokens.css?v=20261119c">
+<link rel="stylesheet" href="app/app.css?v=20261119c">
+<link rel="stylesheet" href="app/proto.css?v=20261119c">
+<link rel="stylesheet" href="app/harmony.css?v=20261119c">
+<link rel="stylesheet" href="app/reasoning-workbench.css?v=20261119c">
+<link rel="stylesheet" href="app/answer.css?v=20261119c">
+<link rel="stylesheet" href="app/translate.css?v=20261120b">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
   /* 原型 S3：对话主控台。?id= 指定会话；产出卡由服务端按任务产物展开。 */
-  import { mount } from "./app/shell.js?v=20261118d";
-  import { view } from "./app/views/chat.js?v=20261119a";
+  import { mount } from "./app/shell.js?v=20261121c";
+  import { view } from "./app/views/chat.js?v=20261121b";
   mount({ view, active: "chat.html", navActive: "index.html", layout: "chat", rail: "full" });
 </script>
 </body>

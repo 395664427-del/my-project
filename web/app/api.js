@@ -31,6 +31,7 @@ export const Store = (globalThis[_STORE_KEY] ||= {
   session: null,            // {user, tenant, role, lang, capabilities}（api 模式）
   tasks: [],
   task: null,               // 当前任务详情（含包/日志/报告）
+  taskLang: "",             // 该详情是按哪个界面语言取的（切语言要重取）
   packs: null,
   packsPayload: null,
   notes: [],
@@ -190,12 +191,18 @@ export async function listTasks({ force = false } = {}) {
 }
 
 export async function getTask(id, { force = false } = {}) {
-  if (Store.task && Store.task.id === id && !force) return Store.task;
+  // 语言必须走 `?lang=`，不能只靠 Accept-Language：服务端协商顺序是
+  // `?lang=` > 账号偏好 > 租户默认 > Accept-Language，切语言后账号偏好
+  // 还没写回（updatePrefs 是异步的）时会读到旧语言的报告版本。
+  if (Store.task && Store.task.id === id && Store.taskLang === LANG && !force) {
+    return Store.task;
+  }
   const url = Store.mode === "demo"
     ? new URL(`task-${id}.json`, DEMO).href
-    : `/api/tasks/${encodeURIComponent(id)}`;
+    : `/api/tasks/${encodeURIComponent(id)}?lang=${encodeURIComponent(LANG)}`;
   const data = await getJson(url, { timeout: 15000 });
   Store.task = data;
+  Store.taskLang = LANG;
   return data;
 }
 
@@ -540,7 +547,8 @@ export async function answerMessage(convId, messageId, payload) {
 export async function agentChat(payload, { asyncDeep = false, asyncVideo = false } = {}) {
   const hasVideo = Array.isArray(payload?.video_ids) && payload.video_ids.length > 0;
   const mode = String(payload?.mode || "auto").toLowerCase();
-  const useAsync = (asyncDeep && mode === "deep")
+  const useAsync = Boolean(payload?.respond_async)
+    || (asyncDeep && mode === "deep")
     || (asyncVideo && hasVideo && ["auto", "analysis", "deep", ""].includes(mode));
   return req("/api/agent/chat", {
     method: "POST", body: payload, timeout: useAsync ? 30000 : 330000,

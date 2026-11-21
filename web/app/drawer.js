@@ -8,7 +8,7 @@
 import { t, LANG, registerDict } from "./i18n.js?v=20261028a";
 import { Store, listConversations, createConversation, getConversation, agentChat } from "./api.js?v=20261118d";
 import { icon, esc } from "./ui.js";
-import { cardHtml, pickI18n } from "./cards.js?v=20261119a";
+import { cardHtml, pickI18n } from "./cards.js?v=20261120a";
 
 registerDict({
   zh: {

@@ -4,8 +4,9 @@
             ·FR-026（低置信度/伪影/跳过必须可见）·FR-028（时间口径一致）
    ========================================================================== */
 import { t, registerDict, LANG } from "../i18n.js?v=20261028a";
+import { autoSlot as trSlot, mountPending } from "../translate.js?v=20261121c";
 import { listTasks, getTask, listAlerts, transitionAlert, alertFeedback, proposeAgentAction, confirmAgentAction } from "../api.js?v=20261118d";
-import { actionCard } from "../cards.js?v=20261118d";
+import { actionCard } from "../cards.js?v=20261120a";
 import { fmtClock, fmtClockMs, fmtNum } from "../format.js";
 import { esc, icon, pill, card, empty, notice, pageHead } from "../ui.js";
 
@@ -190,7 +191,7 @@ export async function view(ctx) {
           <span class="hint">${esc(t("ev.confidence"))} <b class="mono">${fmtNum(ev.confidence, 2)}</b></span>
           <span class="hint">${esc(t("ev.level"))} <b class="mono">${esc(ev.reached_level || "—")}</b></span>
         </div>
-        <div class="hint" style="margin-top:8px;">${esc(contacts)}</div>
+        <div class="hint" style="margin-top:8px;">${esc(contacts)}</div>${trSlot(contacts)}
         ${flags.length ? `<div class="row wrap" style="gap:6px;margin-top:8px;">${flags.join("")}</div>` : ""}
         <div class="row wrap" style="gap:8px;margin-top:10px;">
           <a class="btn sm" href="analysis.html?id=${encodeURIComponent(r.task.id)}">${esc(t("eps.openTask"))}</a>
@@ -220,6 +221,8 @@ export async function view(ctx) {
         ${limited.length ? card(t("eps.group.limited"), limited.map(cardOf).join(""), { right: pill(String(limited.length), "grey") }) : ""}
       ` : empty(esc(t("eps.empty")), esc(t("eps.emptyHint")), "alert")}
       ${only ? `<a class="btn sm ghost" href="events.html">${esc(t("common.all"))}</a>` : ""}`;
+
+    mountPending(ctx.main);
 
     ctx.main.querySelectorAll("[data-f]").forEach((b) => {
       b.onclick = () => { filter = b.dataset.f; render(); };

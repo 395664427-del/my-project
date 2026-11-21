@@ -1,18 +1,19 @@
 /* A2UI 结构化回答卡：结论、指标、事件链、覆盖、引用、局限分层。 */
 .a2ui-answer{padding:2px 0;}
-.ans-head{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:10px;}
-.ans-kicker{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--ink-2);}
-.ans-badge{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:5px;background:var(--surface-2);color:var(--ink-3);font-size:10.5px;}
+.ans-head{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--h-line,var(--line));}
+.ans-kicker{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--ink);}
+.ans-badge{display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:var(--r-pill,999px);background:rgba(0,0,0,.045);color:var(--ink-3);font-size:10.5px;font-weight:600;}
 .ans-badge.ok{background:var(--ok-bg);color:var(--ok-ink);}
 .ans-badge.warn{background:var(--warn-bg);color:var(--warn-ink);}
-.ans-conclusion{font-size:14px;line-height:1.8;color:var(--ink);}
-.ans-conclusion p{margin:0 0 7px;}
+.ans-conclusion{font-size:14px;line-height:1.82;color:var(--ink);}
+.ans-conclusion p{margin:0 0 9px;}
 .ans-conclusion p:last-child{margin-bottom:0;}
-.ans-conclusion h4.ans-subhead{font-size:13.5px;font-weight:650;color:var(--ink);margin:14px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line);}
-.ans-conclusion .table-scroll{margin:10px 0;border:1px solid var(--line);border-radius:8px;overflow-x:auto;background:var(--surface);}
-.ans-conclusion .oc-table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.55;}
-.ans-conclusion .oc-table th,.ans-conclusion .oc-table td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;}
-.ans-conclusion .oc-table th{background:var(--surface-2);font-weight:600;color:var(--ink-2);}
+.ans-conclusion h4.ans-subhead{font-size:14px;font-weight:700;color:var(--brand-ink);margin:16px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--h-line,var(--line));letter-spacing:-.01em;}
+.ans-conclusion .table-scroll{margin:12px 0;border:1px solid var(--h-line,var(--line));border-radius:var(--h-r-md,12px);overflow-x:auto;background:var(--surface);}
+.ans-conclusion .oc-table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.58;font-variant-numeric:tabular-nums;}
+.ans-conclusion .oc-table th,.ans-conclusion .oc-table td{padding:8px 11px;border-bottom:1px solid var(--h-line,var(--line));text-align:left;vertical-align:top;}
+.ans-conclusion .oc-table th{background:rgba(0,0,0,.025);font-size:11.5px;font-weight:600;color:var(--ink-3);white-space:nowrap;}
+.ans-conclusion .oc-table tbody tr:hover{background:rgba(10,89,247,.025);}
 .ans-conclusion .oc-table tr:last-child td{border-bottom:none;}
 .ans-conclusion .ans-list{margin:6px 0 10px 18px;padding:0;font-size:13.5px;line-height:1.7;}
 .ans-conclusion .ans-list li{margin:4px 0;}
@@ -62,20 +63,32 @@
 .ans-a2ui-dot.is-important{background:var(--danger);}
 
 /* 实时/可折叠思考与取证过程 */
-.think-accordion,.think-panel{border:1px solid var(--line);border-radius:12px;background:var(--surface-3);margin:0 0 10px;overflow:hidden;}
-.think-panel.is-running{background:var(--surface);border-color:rgba(10,89,247,.24);box-shadow:0 4px 16px rgba(10,89,247,.06);}
-.think-accordion>summary,.think-panel>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12.5px;font-weight:600;color:var(--ink-2);user-select:none;}
+.think-accordion,.think-panel{
+  border:0;border-radius:var(--h-r-md,12px);background:var(--h-card,#fff);
+  box-shadow:var(--h-sh-1,var(--sh-1));margin:0 0 10px;overflow:hidden;
+}
+.think-panel.is-running{
+  background:var(--h-card,#fff);box-shadow:0 0 0 1px rgba(10,89,247,.22),var(--h-sh-2,var(--sh-2));
+}
+.think-accordion>summary,.think-panel>summary{
+  list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;
+  padding:9px 13px;font-size:12.5px;font-weight:600;color:var(--ink-2);user-select:none;
+}
 .think-accordion>summary::-webkit-details-marker,.think-panel>summary::-webkit-details-marker{display:none;}
-.think-accordion>summary:hover,.think-panel>summary:hover{background:rgba(10,89,247,.04);}
+.think-accordion>summary:hover,.think-panel>summary:hover{background:rgba(0,0,0,.022);}
 .think-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.think-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--ink-3);font-size:11px;font-weight:500;flex-shrink:0;}
-.think-pill.live{background:rgba(10,89,247,.09);color:var(--brand);}
-.think-chevron{display:inline-flex;color:var(--faint);transition:transform .16s ease;flex-shrink:0;}
+.think-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.045);color:var(--ink-3);font-size:11px;font-weight:500;flex-shrink:0;font-variant-numeric:tabular-nums;}
+.think-pill.live{background:var(--h-brand-soft,rgba(10,89,247,.09));color:var(--brand);}
+.think-chevron{display:inline-flex;color:var(--faint);transition:transform var(--h-dur-1,140ms) var(--h-ease,ease);flex-shrink:0;}
 details[open]>summary .think-chevron{transform:rotate(180deg);}
 .think-pulse{width:8px;height:8px;border-radius:50%;background:var(--brand);flex-shrink:0;animation:thinkPulse 1.4s ease-in-out infinite;}
 @keyframes thinkPulse{0%,100%{opacity:.45;transform:scale(.92);}50%{opacity:1;transform:scale(1.12);}}
 html[data-motion="off"] .think-pulse{animation:none;opacity:1;}
-.think-steps{border-top:1px solid var(--line);padding:9px 12px;display:flex;flex-direction:column;gap:8px;background:var(--surface);}
+.think-steps{
+  border-top:1px solid var(--h-line,var(--line));padding:10px 13px;
+  display:flex;flex-direction:column;gap:8px;background:var(--h-card,#fff);
+  max-height:280px;overflow-y:auto;overscroll-behavior:contain;
+}
 .think-step{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.55;}
 .think-step-mark{width:16px;height:16px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;font-size:10px;font-weight:700;}
 .think-step-mark.done{background:var(--ok-bg);color:var(--ok-ink);}

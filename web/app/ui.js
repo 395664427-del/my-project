@@ -213,7 +213,12 @@ export function sparkline(values, { w = 300, h = 64, color = "var(--brand)", mar
 /** 极简 Markdown → HTML（只支持报告用到的：标题/表格/列表/粗体/行内码/引用/图片）
  *  `resolveSrc` 用于把产物里的相对路径（如 `frames/x.jpg`）换成受权媒体地址。 */
 export function mdToHtml(md, { resolveSrc = (src) => src } = {}) {
-  const lines = String(md || "").split("\n");
+  // 跨行（≤3 行、不含空行）的 **粗体** 对先折叠成单行，行级解析才能配对。
+  const normalized = String(md || "").replace(
+    /\*\*((?:[^*\n]|\n(?!\n)){1,240}?)\*\*/g,
+    (_, inner) => `**${inner.replace(/\s*\n\s*/g, " ").trim()}**`,
+  );
+  const lines = normalized.split("\n");
   const out = [];
   let inTable = false, inList = false, inFrames = false;
   const closeList = () => { if (inList) { out.push("</ul>"); inList = false; } };
@@ -222,6 +227,9 @@ export function mdToHtml(md, { resolveSrc = (src) => src } = {}) {
   const inline = (s) => esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\*([^*\n]+)\*/g, "<i>$1</i>")
+    // 落单的 **（截断/笔误）不再以字面星号残留。
+    .replace(/\*\*/g, "")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, "");

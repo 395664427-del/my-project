@@ -204,32 +204,18 @@ table.tbl tbody tr:last-child td{border-bottom:none;}
 .seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(16,24,40,.12);}
 
 /* ---------- 14. 欢迎页 / 对话 ---------- */
-.welcome-hero .mascot{border:0;border-radius:30px;box-shadow:var(--h-sh-2);}
-.welcome-hero h1{font-size:30px;letter-spacing:-.03em;}
-.welcome-hero p{font-size:14.5px;color:var(--h-ink-3);}
-.cat-tabs{gap:8px;}
-.cat-tab{
-  border:1px solid var(--h-line-2);border-radius:var(--r-pill);background:#fff;color:var(--ink-2);
-  transition:background var(--h-dur-1) var(--h-ease),color var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease);
-}
-.cat-tab:hover{border-color:var(--h-brand-soft-2);color:var(--brand);}
-.cat-tab.on{background:var(--brand);border-color:transparent;color:#fff;}
-.cap-pill{
-  border:1px solid var(--h-line-2);border-radius:var(--h-r-md);box-shadow:var(--h-sh-1);
-  transition:box-shadow var(--h-dur-1) var(--h-ease),transform var(--h-dur-1) var(--h-ease),border-color var(--h-dur-1) var(--h-ease);
-}
-.cap-pill:hover{transform:translateY(-1px);border-color:var(--h-brand-soft-2);box-shadow:var(--h-sh-2);}
-.big-composer{border:0;border-radius:var(--h-r-xl);box-shadow:var(--h-sh-2);}
-.big-composer:focus-within{box-shadow:0 0 0 3px var(--h-brand-soft-2),var(--h-sh-2);}
-.big-composer .pack-chip{background:rgba(0,0,0,.045);border-radius:var(--h-r-sm);}
-.suggest-item{
-  border:0;border-radius:var(--h-r-md);box-shadow:var(--h-sh-1);
-  transition:box-shadow var(--h-dur-1) var(--h-ease),transform var(--h-dur-1) var(--h-ease);
-}
-.suggest-item:hover{transform:translateY(-1px);box-shadow:var(--h-sh-2);border-color:transparent;}
-.msg-user .bubble{background:var(--brand);border-radius:18px 18px 6px 18px;}
-.msg-user .bubble.plain{background:rgba(0,0,0,.05);}
+.welcome-hero .mascot{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-2);}
+.welcome-hero h1{letter-spacing:-.025em;}
+.welcome-hero p{color:var(--h-ink-2);}
+.big-composer,.composer-box{border:0;border-radius:var(--h-r-xl);box-shadow:var(--h-sh-2);}
+.big-composer:focus-within,.composer-box:focus-within{box-shadow:0 0 0 3px var(--h-brand-soft-2),var(--h-sh-2);}
+.big-composer .pack-chip,.composer-box .chip{background:rgba(0,0,0,.045);border-radius:var(--h-r-sm);}
+.msg-user .bubble{background:var(--brand);border-radius:18px 18px 6px 18px;box-shadow:var(--h-sh-1);}
+.msg-user .bubble.plain{background:var(--h-card);color:var(--ink);box-shadow:var(--h-sh-1);}
 .oc-card{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-1);}
+.menu-pop{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-3);}
+.nav-drawer{border-right:1px solid var(--h-line);box-shadow:var(--h-sh-3);}
+.drawer{border-left:1px solid var(--h-line);box-shadow:var(--h-sh-3);}
 
 /* ---------- 15. 流程/阶段（P0–P6、时间线） ---------- */
 .pstage .dot,.stages .cue{box-shadow:none;}

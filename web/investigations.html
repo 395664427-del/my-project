@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>九问百目 · 勘查</title>
-<link rel="stylesheet" href="app/tokens.css?v=20261028a">
-<link rel="stylesheet" href="app/app.css?v=20261103demo">
-<link rel="stylesheet" href="app/proto.css?v=20261101d">
-<link rel="stylesheet" href="app/harmony.css?v=20261101i">
+<link rel="stylesheet" href="app/tokens.css?v=20261119c">
+<link rel="stylesheet" href="app/app.css?v=20261119c">
+<link rel="stylesheet" href="app/proto.css?v=20261119c">
+<link rel="stylesheet" href="app/harmony.css?v=20261119c">
+<link rel="stylesheet" href="app/translate.css?v=20261120b">
 <style>
   .inv-grid { display:grid; grid-template-columns: 300px 1fr; gap:16px; align-items:start }
   @media (max-width: 900px) { .inv-grid { grid-template-columns: 1fr } }
@@ -30,7 +31,7 @@
 <script type="module">
   /* 032 勘查循环（US1）：列勘查、看答案/覆盖/缺口/预算/能力清单。
      只读页面——发起勘查仍走 /api/investigations（聊天入口未接，见 T044）。 */
-  import { mount } from "./app/shell.js?v=20261118d";
+  import { mount } from "./app/shell.js?v=20261121c";
   import { view } from "./app/views/investigations.js?v=20261118a";
   mount({ view, active: "investigations.html" });
 </script>

@@ -9,8 +9,9 @@
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
 import { coverageCardHtml } from "../reasoning.js?v=20261118f";
 import { getTask, getTaskAgentRun, setDisposition, artifactUrl, evidenceExportUrl, framesBase, canWrite } from "../api.js?v=20261118d";
-import { icon, esc, notice, sparkline, mdToHtml, localizeText, localizeDesc } from "../ui.js?v=20261028a";
-import { mountAgentEvidence } from "../evidence.js?v=20261028a";
+import { icon, esc, notice, sparkline, mdToHtml, localizeText, localizeDesc } from "../ui.js?v=20261120a";
+import { mountAgentEvidence } from "../evidence.js?v=20261120a";
+import { autoSlot as trSlot, mountPending, mountTranslation } from "../translate.js?v=20261121c";
 
 registerDict({
   zh: {
@@ -21,7 +22,10 @@ registerDict({
     "report.toc": "报告目录",
     "report.langVersion": "报告语言版本",
     "report.langArtifact": "产物语言：{lang}",
-    "report.langNote": "一次运行只产出一版报告语言（提交时决定）；切换界面语言不会翻译产物原文。",
+    "report.langNote": "报告一次运行产出中英两版；切换界面语言即切换阅读的版本，原文不做机器翻译。",
+    "report.singleLang": "该产物只有{lang}版（旧任务或单语产物）。可在此按需机器翻译整篇，原文随时可切回。",
+    "report.translateDoc": "翻译整篇（机器翻译）",
+    "report.translateSkip": "整篇翻译未启动：正文已是界面语言，或「实时翻译」开关已关闭。原文保持不变。",
     "report.exportMd": "导出 Markdown",
     "report.exportBundle": "导出证据包",
     "report.docSub": "视频异常事件分析报告 · 初步线索，建议人工复核",
@@ -116,7 +120,10 @@ registerDict({
     "report.toc": "Contents",
     "report.langVersion": "Report language",
     "report.langArtifact": "Artifact language: {lang}",
-    "report.langNote": "One run produces one report language (fixed at submission); switching the UI language does not translate the artifact text.",
+    "report.langNote": "Each run writes both a Chinese and an English report; switching the UI language switches which version you read, with no machine translation of the source text.",
+    "report.singleLang": "This artifact only has a {lang} version (legacy or single-language run). You can machine-translate the whole document here; the original is always one click away.",
+    "report.translateDoc": "Translate the whole document (machine translation)",
+    "report.translateSkip": "Whole-document translation was not started: the text is already in the interface language, or the live-translation switch is off. The original is unchanged.",
     "report.exportMd": "Export Markdown",
     "report.exportBundle": "Export bundle",
     "report.docSub": "Video anomaly analysis report · Preliminary lead, human review recommended",
@@ -252,6 +259,20 @@ export async function view(ctx) {
   const additions = detail.report_additions || [];
   const videoName = summary.video?.name || ctx.taskId;
   const artifactLang = pkg?.lang || platform.text_lang || summary.text_lang || "zh";
+  // 服务端按界面语言优先返回 report.{lang}.md；缺失才回退产物语言版。
+  // 导出链接必须指向**实际显示的那一版**，否则会出现"看到英文、导出中文"。
+  const reportLangs = detail.report?.langs || summary.report_langs || [];
+  const reportLang = detail.report?.lang || (reportLangs.includes(LANG) ? LANG : artifactLang);
+  const reportFile = reportLangs.length
+    ? (reportLangs.includes(reportLang) ? `report.${reportLang}.md` : "report.md")
+    : "report.md";
+  // 只有「该产物没有界面语言那一版」且「实际显示的正文不是界面语言」时才需要
+  // 运行时翻译兜底（旧产物/单语产物）。reportLang 是服务端实际送达的语言
+  // （legacy report.md 时即产物语言 artifactLang）；同语言正文不显示整篇翻译
+  // 按钮——否则点击后 mountTranslation 因语言守卫返回 null，按钮却已移除，
+  // 表现为"按钮消失、点了没反应"。
+  const reportNeedsTranslation = !!detail.report?.md && !reportLangs.includes(LANG)
+    && reportLang !== LANG;
   const artifactLangName = artifactLang === "en" ? t("common.langEn") : t("common.langZh");
   const dur = fmtDur(summary.video?.duration_s);
   const complete = events.filter((e) => e.evidence?.measurement || ["L4", "L3b"].includes(e.reached_level)).length;
@@ -356,7 +377,7 @@ export async function view(ctx) {
                ${perception ? `<span>${esc(t(`perception.validity.${perception.measurement_validity}`))}</span>` : ""}</div>`
           : `<div class="hint" style="margin-top:3px;">${esc(t("report.noMeasure"))}</div>`}
         <div style="margin-top:12px;font-size:12.5px;font-weight:600;color:var(--ink);">${esc(t("report.voice"))}</div>
-        ${ev.rationale ? `<p style="font-style:italic;">${esc(localizeText(ev.rationale, LANG))}</p>` : `<div class="hint" style="margin-top:4px;">${esc(t("report.noVoice"))}</div>`}
+        ${ev.rationale ? `<p style="font-style:italic;">${esc(localizeText(ev.rationale, LANG))}</p>${trSlot(localizeText(ev.rationale, LANG))}` : `<div class="hint" style="margin-top:4px;">${esc(t("report.noVoice"))}</div>`}
         ${ev.rationale ? `<div class="hint" style="margin-top:6px;">${esc(t("report.voiceMeta", {
           model: models.length ? models.join(", ") : "—",
           prompt: promptVers.length ? promptVers.join(", ") : "—",
@@ -384,10 +405,14 @@ export async function view(ctx) {
       <button data-view="cards">${esc(t("report.viewCards"))}</button>
     </div>
     <div class="grow"></div>
-    <a class="btn sm" href="${artifactUrl(ctx.taskId, "report.md")}">${esc(t("report.exportMd"))}</a>
+    <a class="btn sm" href="${artifactUrl(ctx.taskId, reportFile)}">${esc(t("report.exportMd"))}</a>
     <a class="btn sm primary" href="${evidenceExportUrl(ctx.taskId)}">${icon("download", { size: 14 })}${esc(t("report.exportBundle"))}</a>
   </div>
   <div class="hint" style="margin:-2px 0 12px;">${esc(t("report.viewMeta"))}</div>
+  ${reportNeedsTranslation ? `<div class="tr-doc-switch">
+    <span class="hint">${esc(t("report.singleLang", { lang: artifactLangName }))}</span>
+    <span id="reportTrSlot"></span>
+  </div>` : ""}
   <div id="docView" class="report-paper report-doc">${detail.report?.md
     ? mdToHtml(detail.report.md, { resolveSrc: reportFrameSrc })
     : `<div class="hint">${esc(t("report.noRaw"))}</div>`}</div>
@@ -418,7 +443,7 @@ export async function view(ctx) {
           <div class="sub">${esc(videoName)} · ${esc(ctx.taskId)}</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a class="btn" href="${artifactUrl(ctx.taskId, "report.md")}">${esc(t("report.exportMd"))}</a>
+          <a class="btn" href="${artifactUrl(ctx.taskId, reportFile)}">${esc(t("report.exportMd"))}</a>
           <a class="btn primary" href="${evidenceExportUrl(ctx.taskId)}">${icon("download", { size: 14 })}${esc(t("report.exportBundle"))}</a>
         </div>
       </div>
@@ -507,6 +532,46 @@ export async function view(ctx) {
   </div>`;
   mountAgentRun(document.getElementById("agentRun"), ctx.taskId, platform.mode || "");
   mountAgentEvidence(document.getElementById("agentEvidence"), ctx.taskId);
+
+  // 模型原话等"只有一种语言"的文本：挂上可切回的译文视图（幂等）。
+  mountPending(ctx.main);
+
+  // 单语产物（旧报告只有 report.md）：给整篇正文一个按需翻译入口。
+  // 用同一个控制器串行分片翻译，原文随时可切回；失败保留原文并给重试。
+  if (reportNeedsTranslation) {
+    const host = ctx.main.querySelector("#reportTrSlot");
+    if (host) {
+      const docText = String(detail.report?.md || "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn sm";
+      btn.textContent = t("report.translateDoc");
+      host.appendChild(btn);
+      btn.addEventListener("click", () => {
+        const wrap = document.createElement("div");
+        host.appendChild(wrap);
+        // 原文是 Markdown 源码：译文也走同一套 mdToHtml，图片相对路径按产物目录解析。
+        // initial:"translated" 现在会真正启动翻译（不再只切视图把原文标成译文）。
+        const inst = mountTranslation(wrap, {
+          text: docText,
+          initial: "translated",
+          render: (md) => mdToHtml(md, { resolveSrc: reportFrameSrc }),
+        });
+        if (!inst) {
+          // 语言守卫判定正文已是界面语言、或"实时翻译"总开关关闭：如实说明，
+          // 不留"按钮消失却没反应"的空壳，也不把原文标成机器翻译。
+          wrap.remove();
+          btn.remove();
+          const note = document.createElement("span");
+          note.className = "hint";
+          note.textContent = t("report.translateSkip");
+          host.appendChild(note);
+          return;
+        }
+        btn.remove();
+      }, { once: true });
+    }
+  }
 
   // ---- 完整报告 / 证据视图 ----
   const docView = ctx.main.querySelector("#docView");

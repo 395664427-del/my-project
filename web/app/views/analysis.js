@@ -7,8 +7,8 @@
    ========================================================================== */
 import { t, LANG, registerDict } from "../i18n.js?v=20261028a";
 import { Store, getTask, setDisposition, evidenceExportUrl, mediaUrl, framesBase, canWrite, taskCalls, getTaskAgentRun, artifactUrl } from "../api.js?v=20261118d";
-import { icon, esc, notice, sparkline, card, localizeText, localizeDesc } from "../ui.js?v=20261028a";
-import { pipelineDetailsHtml } from "../cards.js?v=20261118d";
+import { icon, esc, notice, sparkline, card, localizeText, localizeDesc } from "../ui.js?v=20261120a";
+import { pipelineDetailsHtml } from "../cards.js?v=20261120a";
 import { createPlayer } from "../player.js?v=20261028a";
 import { mountAgentEvidence } from "../evidence.js";
 

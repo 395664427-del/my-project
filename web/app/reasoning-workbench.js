@@ -6,7 +6,7 @@ import {
   createReasoningReport, sendReasoningFeedback, getVideoHudBoxes, renderAgentRunHudVideo,
 } from "./api.js?v=20261118d";
 import { normalizeCoverage } from "./reasoning.js?v=20261118f";
-import { answerCard, formatAnswerMarkdown } from "./cards.js?v=20261119a";
+import { answerCard, formatAnswerMarkdown } from "./cards.js?v=20261120a";
 import { esc, icon } from "./ui.js";
 
 registerDict({

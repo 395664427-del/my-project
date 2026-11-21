@@ -34,10 +34,10 @@
   --line-3:rgba(16,24,40,.12);
   --grid:#EEF1F6;
 
-  /* 滚动条（细、无轨道；只表达"还有内容"，不抢视觉） */
-  --scroll-thumb:rgba(16,24,40,.30);
-  --scroll-thumb-hover:rgba(16,24,40,.44);
-  --scroll-thumb-active:rgba(16,24,40,.56);
+  /* 滚动条（细、无轨道；轻盈柔和，不抢主内容视觉） */
+  --scroll-thumb:rgba(16,24,40,.16);
+  --scroll-thumb-hover:rgba(16,24,40,.28);
+  --scroll-thumb-active:rgba(16,24,40,.42);
 
   /* 状态：v2 对齐 HarmonyOS 语义色（原来是 #FF6E76/#FF9900/#2ED3A0 的高饱和糖果色） */
   --danger:#E84026;             /* HarmonyOS 警示红 */

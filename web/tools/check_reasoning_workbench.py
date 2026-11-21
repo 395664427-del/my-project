@@ -121,7 +121,7 @@ def main() -> int:
         page.click("button[type=submit]")
         page.wait_for_url("**/web/index.html*", timeout=15000)
         page.goto(f"{base}/web/chat.html?id={args.conv_id}", wait_until="load")
-        page.wait_for_selector("#modeSeg", timeout=10000)
+        page.wait_for_selector("#effortSeg", timeout=10000)
 
         # 2. 刷新恢复验证：首次进入含深推理历史的会话，工作台自动从服务端恢复，且不触发新的 /api/agent/chat
         page.wait_for_selector("#reasoningWorkbench:not([hidden]) .rw-head", timeout=10000)
@@ -264,8 +264,8 @@ def main() -> int:
         else:
             problems.append("未找到活跃 run 的打开按钮")
 
-        # 12. 在聊天框切到“深度推理”模式并发送新问题，验证 Prefer: respond-async + 202 + SSE
-        page.click('#modeSeg button[data-mode="deep"]')
+        # 12. 在聊天框切到 High/Max 投入度并发送新问题，验证 Prefer: respond-async + 202 + SSE
+        page.click('#effortSeg button[data-effort="max"]')
         page.fill("#input", "统计画面中车辆数量，停留超过 3 秒算临时停车，并分析可能原因")
         before_req_count = len(async_chat_requests)
         page.click("#send")

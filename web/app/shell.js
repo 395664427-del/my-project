@@ -11,7 +11,15 @@
    dev/demo 模式没有后端，不显示账号、也不假装登录，只在徽章里说清数据来源。
    ========================================================================== */
 import { t, LANG, setLang, toggleLang, audit, auditDom, registerDict } from "./i18n.js?v=20261028a";
-import { Store, boot, logout, listConversations, deleteConversation, updatePrefs } from "./api.js?v=20261118d";
+import { translationOn, setTranslationOn, translateInto } from "./translate.js?v=20261121c";
+import {
+  Store,
+  boot,
+  logout,
+  listConversations,
+  deleteConversation,
+  updatePrefs,
+} from "./api.js?v=20261118d";
 import { icon, esc, notice } from "./ui.js";
 
 const LOGO = "./assets/logo.png";
@@ -20,15 +28,19 @@ const MASCOT = "./assets/mascot.png";
 registerDict({
   zh: {
     "shell.newChat": "新建对话",
+    "shell.translateOn": "实时翻译",
+    "shell.translateHint": "打开时：缺少当前界面语言的内容自动机器翻译（原文可一键切回）。关闭后只显示原文。",
     "shell.back": "返回",
     "nav.duty": "值班台",
     "nav.chatHome": "主控台",
     "nav.history": "分析任务",
     "nav.superpod": "并行分析",
     "nav.filmStudio": "电影叙事",
-    "nav.investigations": "勘查",
+    "nav.investigations": "勘查案卷",
+    "nav.group.workspace": "专项工具",
     "nav.group.demo": "演示",
     "nav.demoParis": "巴黎 · 多路视频演示",
+    "shell.nav.moreTools": "更多工具与配置",
     "shell.rail.recent": "最近会话",
     "shell.nav.planned": "规划中",
     "shell.nav.assistant": "助理",
@@ -36,6 +48,7 @@ registerDict({
     "shell.nav.patrol": "定时巡检",
     "shell.nav.library": "资料库",
     "shell.nav.more": "更多",
+    "shell.menu.more": "导航菜单",
     "shell.rail.today": "今天",
     "shell.rail.yesterday": "昨天",
     "shell.rail.earlier": "更早",
@@ -56,9 +69,11 @@ registerDict({
     "shell.menu.reports": "报告库",
     "shell.menu.packs": "场景包",
     "shell.menu.models": "模型与接入",
+    "shell.menu.observability": "可观测性",
     "shell.menu.admin": "系统管理",
     "shell.menu.settings": "设置",
     "shell.menu.logout": "退出登录",
+    "shell.menu.changePwd": "默认管理员口令未修改 · 前往设置",
     "shell.nav.toggle": "收起 / 展开导航",
     "shell.mode.api": "平台数据",
     "shell.mode.dev": "只读预览",
@@ -70,6 +85,9 @@ registerDict({
   },
   en: {
     "shell.newChat": "New chat",
+    "shell.translateOn": "Auto-translate",
+    "shell.translateHint":
+      "When on, content missing your UI language is machine-translated automatically (original always one click away). When off, only the original is shown.",
     "shell.back": "Back",
     "nav.duty": "Duty",
     "nav.chatHome": "Console",
@@ -77,22 +95,25 @@ registerDict({
     "nav.superpod": "Parallel analysis",
     "nav.filmStudio": "Film narrative",
     "nav.investigations": "Investigations",
-    "nav.group.demo": "Demo",
+    "nav.group.workspace": "Tools",
+    "nav.group.demo": "Demos",
     "nav.demoParis": "Paris · Multi-camera demo",
+    "shell.nav.moreTools": "More tools & settings",
     "shell.rail.recent": "Recent chats",
     "shell.nav.assistant": "Assistant",
     "shell.nav.experts": "Experts · Packs · Skills",
     "shell.nav.patrol": "Scheduled patrol",
     "shell.nav.library": "Library",
     "shell.nav.more": "More",
-    "shell.nav.planned": "planned",
+    "shell.menu.more": "Navigation menu",
     "shell.rail.today": "Today",
     "shell.rail.yesterday": "Yesterday",
     "shell.rail.earlier": "Earlier",
     "shell.rail.empty": "No conversations yet. Your first message appears here.",
     "shell.rail.more": "More",
     "shell.rail.delete": "Delete conversation",
-    "shell.rail.deleteConfirm": "Delete this conversation? Messages cannot be recovered; analysis tasks stay on the Tasks page.",
+    "shell.rail.deleteConfirm":
+      "Delete this conversation? Messages cannot be recovered; analysis tasks stay on the Tasks page.",
     "shell.rail.deleteYes": "Delete",
     "shell.rail.deleteNo": "Cancel",
     "shell.rail.deleteFailed": "Failed to delete conversation",
@@ -106,9 +127,11 @@ registerDict({
     "shell.menu.reports": "Reports",
     "shell.menu.packs": "Scenario packs",
     "shell.menu.models": "Models & access",
+    "shell.menu.observability": "Observability",
     "shell.menu.admin": "Admin",
     "shell.menu.settings": "Settings",
     "shell.menu.logout": "Sign out",
+    "shell.menu.changePwd": "Default admin password active · Update in Settings",
     "shell.nav.toggle": "Collapse / expand navigation",
     "shell.mode.api": "Platform data",
     "shell.mode.dev": "Read-only preview",
@@ -120,98 +143,155 @@ registerDict({
   },
 });
 
-/** 全局一级导航：聊天栏、应用侧栏、抽屉、账号菜单共用同一套入口。
-    顺序就是用户旅程：开始分析 → 看任务 → 看报告 → 查事件 → 配场景/模型。 */
-const APP_NAV = [
-  { path: "duty.html", key: "nav.duty", icon: "gauge" },
+/** 核心一级导航：高频工作流始终可见，避免侧栏拥挤与嵌套滚动。 */
+const PRIMARY_NAV = [
   { path: "index.html", key: "nav.chatHome", icon: "chat" },
-  { path: "search.html", key: "nav.search", icon: "search" },
   { path: "history.html", key: "nav.tasks", icon: "history" },
-  { path: "superpod.html", key: "nav.superpod", icon: "layers" },
-  { path: "studio.html", key: "nav.filmStudio", icon: "layers" },
-  { path: "investigations.html", key: "nav.investigations", icon: "search" },
   { path: "reports.html", key: "nav.reports", icon: "report" },
   { path: "events.html", key: "nav.events", icon: "alert" },
+  { path: "search.html", key: "nav.search", icon: "search" },
+];
+
+/** 专项工作台与系统配置：在聊天栏收纳于折叠分组，在应用侧栏/抽屉清晰分组展示。 */
+const WORKSPACE_NAV = [
+  { path: "duty.html", key: "nav.duty", icon: "gauge" },
+  { path: "superpod.html", key: "nav.superpod", icon: "layers" },
+  { path: "investigations.html", key: "nav.investigations", icon: "folder" },
   { path: "packs.html", key: "nav.packs", icon: "pack" },
-  { group: true, key: "nav.group.demo" },
-  { path: "paris/index.html", key: "nav.demoParis", icon: "sparkle", target: "_blank", demo: true },
-  { group: true, key: "nav.group.config" },
+];
+
+const CONFIG_NAV = [
   { path: "models.html", key: "nav.models", icon: "cpu" },
-  { path: "observability.html", key: "nav.observability", icon: "gauge" },
+  { path: "observability.html", key: "nav.observability", icon: "spike" },
   { path: "settings.html", key: "nav.settings", icon: "settings" },
 ];
 
-/** 管理员入口只追加一次；不要在抽屉/账号菜单里再复制一套导航。 */
-function navItems() {
-  const items = [...APP_NAV];
+const DEMO_NAV = [
+  { path: "studio.html", key: "nav.filmStudio", icon: "video", demo: true },
+  { path: "paris/index.html", key: "nav.demoParis", icon: "sparkle", target: "_blank", demo: true },
+];
+
+function configItems() {
+  const items = [...CONFIG_NAV];
   if (isAdmin()) items.push({ path: "admin.html", key: "nav.admin", icon: "shield" });
   return items;
+}
+
+/** 全量导航列表（抽屉 / 侧栏用）。 */
+function navItems() {
+  return [
+    ...PRIMARY_NAV,
+    { group: true, key: "nav.group.workspace" },
+    ...WORKSPACE_NAV,
+    { group: true, key: "nav.group.config" },
+    ...configItems(),
+  ];
 }
 
 export const qs = (name, def = "") => new URLSearchParams(location.search).get(name) || def;
 
 const isAdmin = () => !!Store.session?.capabilities?.admin;
+const hasDefaultPwdWarn = () =>
+  Store.mode === "api" && (Store.notes || []).some((n) => String(n).includes("默认管理员口令"));
 
 function displayName() {
   const s = Store.session;
-  return s ? (s.user.display_name || s.user.username || "?") : t("shell.guest");
+  return s ? s.user.display_name || s.user.username || "?" : t("shell.guest");
 }
 const initial = () => (displayName() || "?").trim().charAt(0).toUpperCase();
 
-function navHtml(active, { items = APP_NAV } = {}) {
-  return items.map((item) => {
-    if (item.group) return `<div class="group">${esc(t(item.key))}</div>`;
-    const on = item.path === active;
-    const target = item.target ? ` target="${esc(item.target)}" rel="noopener"` : "";
-    const demo = item.demo ? `<span class="nav-demo">DEMO</span>` : "";
-    return `<a href="${item.path}" data-nav-path="${esc(item.path)}" class="${on ? "on" : ""}"${target}>
-      ${icon(item.icon, { size: 17 })}<span>${esc(t(item.key))}</span>${demo}</a>`;
-  }).join("");
+function navLinkHtml(item, active) {
+  if (item.group) return `<div class="group">${esc(t(item.key))}</div>`;
+  const on = item.path === active;
+  const target = item.target ? ` target="${esc(item.target)}" rel="noopener"` : "";
+  const demo = item.demo ? `<span class="nav-demo">DEMO</span>` : "";
+  return `<a href="${item.path}" data-nav-path="${esc(item.path)}" class="${on ? "on" : ""}"${target}>
+    ${icon(item.icon, { size: 16 })}<span>${esc(t(item.key))}</span>${demo}</a>`;
+}
+
+function navHtml(active, { items = navItems(), includeDemos = true } = {}) {
+  const main = items.map((item) => navLinkHtml(item, active)).join("");
+  if (!includeDemos) return main;
+  const demoActive = DEMO_NAV.some((d) => d.path === active);
+  const demos = DEMO_NAV.map((item) => navLinkHtml(item, active)).join("");
+  return `${main}
+    <details class="nav-more-group" ${demoActive ? "open" : ""}>
+      <summary>${icon("sparkle", { size: 14 })}<span>${esc(t("nav.group.demo"))}</span>${icon("chevR", { size: 13, cls: "nav-more-chev" })}</summary>
+      <div class="nav-more-body">${demos}</div>
+    </details>`;
+}
+
+function railNavHtml(active) {
+  const primary = PRIMARY_NAV.map((item) => navLinkHtml(item, active)).join("");
+  const secondary = [
+    { group: true, key: "nav.group.workspace" },
+    ...WORKSPACE_NAV,
+    { group: true, key: "nav.group.config" },
+    ...configItems(),
+    { group: true, key: "nav.group.demo" },
+    ...DEMO_NAV,
+  ];
+  const secondaryActive = secondary.some((item) => !item.group && item.path === active);
+  return `${primary}
+    <details class="rail-more" id="railMore" ${secondaryActive ? "open" : ""}>
+      <summary>${icon("grid", { size: 15 })}<span>${esc(t("shell.nav.moreTools"))}</span>${icon("chevR", { size: 13, cls: "nav-more-chev" })}</summary>
+      <div class="rail-more-body">${secondary.map((item) => navLinkHtml(item, active)).join("")}</div>
+    </details>`;
 }
 
 function drawerHtml(active) {
-  return navHtml(active, { items: navItems() });
+  return navHtml(active, { items: navItems(), includeDemos: true });
 }
 
 function accountMenuHtml() {
   const s = Store.session;
-  const admin = isAdmin() ? `<a href="admin.html">${icon("shield", { size: 15 })}${esc(t("shell.menu.admin"))}</a>` : "";
+  const admin = isAdmin()
+    ? `<a href="admin.html">${icon("shield", { size: 15 })}${esc(t("shell.menu.admin"))}</a>`
+    : "";
   const model = s?.capabilities?.model_source || "none";
+  const pwdWarn = hasDefaultPwdWarn()
+    ? `<a class="menu-warn" href="settings.html">${icon("alert", { size: 14 })}<span>${esc(t("shell.menu.changePwd"))}</span></a>`
+    : "";
   return `
     <div class="menu-head">
       <div class="who">${esc(displayName())}</div>
       <div class="sub">${esc(s?.tenant?.name || "")}${s?.tenant?.name ? " · " : ""}${esc(t("shell.model"))}：${esc(t(`model.source.${model}`))}</div>
     </div>
-    <a href="history.html">${icon("history", { size: 15 })}${esc(t("shell.menu.history"))}</a>
-    <a href="reports.html">${icon("report", { size: 15 })}${esc(t("shell.menu.reports"))}</a>
-    <a href="events.html">${icon("alert", { size: 15 })}${esc(t("shell.menu.events"))}</a>
-    <a href="packs.html">${icon("pack", { size: 15 })}${esc(t("shell.menu.packs"))}</a>
+    ${pwdWarn}
     <a href="models.html">${icon("cpu", { size: 15 })}${esc(t("shell.menu.models"))}</a>
+    <a href="observability.html">${icon("spike", { size: 15 })}${esc(t("shell.menu.observability"))}</a>
     <a href="settings.html">${icon("settings", { size: 15 })}${esc(t("shell.menu.settings"))}</a>
     ${admin}
     <div class="menu-sep"></div>
     <button class="menu-item" id="btnLogout">${icon("x", { size: 15 })}${esc(t("shell.menu.logout"))}</button>`;
 }
 
-function topbarHtml({ title, subtitle, chat = false, back = true }) {
+function topbarHtml({ active = "", title, subtitle, chat = false, back = true, sideNav = false }) {
+  const isWelcome = active === "index.html";
+  const warnDot = hasDefaultPwdWarn()
+    ? `<span class="avatar-warn-dot" title="${esc(t("shell.warnDefaultPassword"))}"></span>`
+    : "";
+  const toggleIcon = chat || sideNav ? "panel" : "menu";
+  const toggleTitle = chat || sideNav ? t("shell.nav.toggle") : t("shell.menu.more");
   return `
-  <header class="topbar ${chat ? "chat-topbar" : ""}">
+  <header class="topbar ${chat ? "chat-topbar" : ""} ${isWelcome ? "welcome-topbar" : ""}">
     ${!chat && back ? `<button class="btn back-btn" id="btnBack" title="${esc(t("shell.back"))}" aria-label="${esc(t("shell.back"))}">${icon("arrowL", { size: 15 })}<span>${esc(t("shell.back"))}</span></button>` : ""}
-    ${!chat ? `<button class="icon-btn nav-toggle" id="btnNavToggle" title="${esc(t("shell.nav.toggle"))}" aria-label="nav">${icon("panel", { size: 17 })}</button>` : ""}
-    <button class="icon-btn" id="btnMenu" title="${esc(t("shell.menu.more"))}" aria-label="menu">${icon("menu", { size: 17 })}</button>
+    <button class="icon-btn" id="btnMenu" title="${esc(toggleTitle)}" aria-label="menu">${icon(toggleIcon, { size: 17 })}</button>
     <a class="brand-lockup" href="index.html"><img src="${LOGO}" alt="${esc(t("brand.name"))}"></a>
     <div class="divider"></div>
     <div class="topbar-titles">
       <div class="title" id="shellTitle">${title || esc(t("brand.name"))}</div>
-      <div class="subtitle" id="shellSub">${subtitle || esc(t("brand.slogan"))}</div>
+      <div class="subtitle" id="shellSub">${subtitle || ""}</div>
     </div>
     <div class="spacer"></div>
     <div class="topbar-actions">
-      ${chat ? `<button class="btn ghost" id="btnNewChat">${icon("plus", { size: 14 })}${esc(t("shell.newChat"))}</button>` : ""}
+      ${chat ? `<button class="btn ghost topbar-new-chat" id="btnNewChat">${icon("plus", { size: 14 })}${esc(t("shell.newChat"))}</button>` : ""}
       <span id="shellChips" class="row" style="gap:7px;"></span>
-      <button class="lang-btn" id="btnLang">中文 / EN</button>
+      <button class="lang-btn tr-toggle ${translationOn() ? "on" : ""}" id="btnTranslate"
+        title="${esc(t("shell.translateHint"))}" aria-pressed="${translationOn() ? "true" : "false"}">${t("shell.translateOn")}</button>
+      <button class="lang-btn" id="btnLang" title="${esc(t("common.langSwitch"))}">${LANG === "en" ? "中文" : "EN"}</button>
       <div class="avatar-wrap">
-        <div class="avatar" id="avatarBtn" role="button" tabindex="0" aria-label="account">${esc(initial())}</div>
+        <div class="avatar" id="avatarBtn" role="button" tabindex="0" aria-label="account">${esc(initial())}${warnDot}</div>
         <div class="menu-pop" id="avatarMenu">${accountMenuHtml()}</div>
       </div>
     </div>
@@ -220,8 +300,18 @@ function topbarHtml({ title, subtitle, chat = false, back = true }) {
 
 /** 一级页面靠侧栏导航，不再放「返回」；只有工作台/报告/检索等子页面需要回退。 */
 const TOP_LEVEL = new Set([
-  "duty.html", "history.html", "reports.html", "events.html", "packs.html",
-  "models.html", "observability.html", "settings.html", "admin.html",
+  "duty.html",
+  "history.html",
+  "reports.html",
+  "events.html",
+  "packs.html",
+  "models.html",
+  "observability.html",
+  "settings.html",
+  "admin.html",
+  "search.html",
+  "superpod.html",
+  "investigations.html",
 ]);
 
 function appShellHtml(opts) {
@@ -233,7 +323,7 @@ function appShellHtml(opts) {
   </div>
   <div class="nav-backdrop" id="navBackdrop"></div>
   <aside class="nav-drawer" id="navDrawer">
-    <div class="rail-brand"><img src="${LOGO}" alt=""><span class="ver">v1.0</span><span class="spacer"></span>
+    <div class="rail-brand"><img src="${LOGO}" alt=""><span class="spacer"></span>
       <button class="icon-btn" id="btnDrawerClose" style="width:30px;height:30px;">${icon("x", { size: 15 })}</button></div>
     ${drawerHtml(active)}
   </aside>`;
@@ -241,24 +331,23 @@ function appShellHtml(opts) {
 
 function convRailHtml(opts) {
   const active = opts.navActive || opts.active;
-  const items = navItems();
   return `
   <aside class="conv-rail" id="convRail">
-    <!-- 品牌与语言切换只在顶栏保留一份；会话栏不再重复 logo / 中文·EN -->
-    <button class="rail-new" id="railNew">${icon("plus", { size: 16 })}${esc(t("shell.newChat"))}</button>
+    <!-- 品牌与语言切换只在顶栏保留一份；会话栏聚焦高频导航与历史会话 -->
+    <button class="rail-new" id="railNew">${icon("plus", { size: 15 })}${esc(t("shell.newChat"))}</button>
     <div class="rail-nav" id="railNav">
-      ${navHtml(active, { items })}
+      ${railNavHtml(active)}
     </div>
     <div class="rail-sep"></div>
-    <div class="rail-group" style="padding-top:0;">${esc(t("shell.rail.recent"))}</div>
+    <div class="rail-group rail-recent-head">${esc(t("shell.rail.recent"))}</div>
     <div id="railConvs" class="stack" style="gap:2px;"></div>
     <div class="rail-user">
-      <div class="avatar" style="width:34px;height:34px;border-radius:11px;font-size:12px;">${esc(initial())}</div>
+      <div class="avatar" style="width:32px;height:32px;border-radius:10px;font-size:12px;">${esc(initial())}</div>
       <div style="flex:1;min-width:0;">
         <div class="who">${esc(displayName())}</div>
         <div class="sub">${esc(Store.session?.tenant?.name || t("shell.mode." + (Store.mode === "api" ? "api" : Store.mode === "dev" ? "dev" : "demo")))}</div>
       </div>
-      <button class="icon-btn" id="railMenu" style="width:30px;height:30px;">${icon("more", { size: 15 })}</button>
+      <a class="icon-btn rail-settings-btn" href="settings.html" title="${esc(t("shell.menu.settings"))}" aria-label="${esc(t("shell.menu.settings"))}">${icon("settings", { size: 15 })}</a>
     </div>
   </aside>`;
 }
@@ -272,7 +361,7 @@ function chatShellHtml(opts) {
   </div>
   <div class="nav-backdrop" id="navBackdrop"></div>
   <aside class="nav-drawer" id="navDrawer">
-    <div class="rail-brand"><img src="${LOGO}" alt=""><span class="ver">v1.0</span><span class="spacer"></span>
+    <div class="rail-brand"><img src="${LOGO}" alt=""><span class="spacer"></span>
       <button class="icon-btn" id="btnDrawerClose" style="width:30px;height:30px;">${icon("x", { size: 15 })}</button></div>
     ${drawerHtml(opts.navActive || opts.active)}
   </aside>`;
@@ -298,38 +387,70 @@ function renderRail(convs, activeConvId = "") {
   const groups = [
     [t("shell.rail.today"), (c) => dayKey(c.updated_at) === dayKey(today)],
     [t("shell.rail.yesterday"), (c) => dayKey(c.updated_at) === dayKey(yest)],
-    [t("shell.rail.earlier"), (c) => dayKey(c.updated_at) !== dayKey(today) && dayKey(c.updated_at) !== dayKey(yest)],
+    [
+      t("shell.rail.earlier"),
+      (c) => dayKey(c.updated_at) !== dayKey(today) && dayKey(c.updated_at) !== dayKey(yest),
+    ],
   ];
   const statusKey = {
-    queued: "shell.status.queued", running: "shell.status.running",
-    succeeded: "shell.status.done", failed: "shell.status.failed", canceled: "shell.status.canceled",
+    queued: "shell.status.queued",
+    running: "shell.status.running",
+    succeeded: "shell.status.done",
+    failed: "shell.status.failed",
+    canceled: "shell.status.canceled",
   };
-  host.innerHTML = groups.map(([label, pick]) => {
-    const rows = convs.filter(pick);
-    if (!rows.length) return "";
-    const items = rows.map((c) => {
-      const on = c.id === activeConvId;
-      const tm = new Date(c.updated_at || Date.now());
-      const hhmm = `${String(tm.getHours()).padStart(2, "0")}:${String(tm.getMinutes()).padStart(2, "0")}`;
-      const st = statusKey[c.task_status] ? t(statusKey[c.task_status]) : "";
-      const meta = st ? `${st} · ${hhmm}` : hhmm;
-      const confirming = railConfirmId === c.id;
-      return `<div class="rail-item-wrap">
-        ${confirming ? `<div class="rail-confirm">
-          <div class="rail-confirm-t"><b>${esc(c.title || c.preview || "—")}</b> ${esc(t("shell.rail.deleteConfirm"))}</div>
+  host.innerHTML = groups
+    .map(([label, pick]) => {
+      const rows = convs.filter(pick);
+      if (!rows.length) return "";
+      const items = rows
+        .map((c) => {
+          const on = c.id === activeConvId;
+          const tm = new Date(c.updated_at || Date.now());
+          const hhmm = `${String(tm.getHours()).padStart(2, "0")}:${String(tm.getMinutes()).padStart(2, "0")}`;
+          const st = statusKey[c.task_status] ? t(statusKey[c.task_status]) : "";
+          const meta = st ? `${st} · ${hhmm}` : hhmm;
+          const titleText = c.title || c.preview || "—";
+          const isActiveRun = c.task_status === "running" || c.task_status === "queued";
+          const stDot = isActiveRun
+            ? '<span class="rail-st-dot running" aria-hidden="true"></span>'
+            : c.task_status === "failed"
+              ? '<span class="rail-st-dot failed" aria-hidden="true"></span>'
+              : "";
+          const confirming = railConfirmId === c.id;
+          return `<div class="rail-item-wrap">
+        ${
+          confirming
+            ? `<div class="rail-confirm">
+          <div class="rail-confirm-t"><b>${esc(titleText)}</b> ${esc(t("shell.rail.deleteConfirm"))}</div>
           <div class="rail-confirm-btns">
             <button class="link danger" data-rail-del-ok="${esc(c.id)}">${esc(t("shell.rail.deleteYes"))}</button>
             <button class="link muted" data-rail-del-no="${esc(c.id)}">${esc(t("shell.rail.deleteNo"))}</button>
           </div>
-        </div>` : `<a class="rail-item ${on ? "on" : ""}" href="chat.html?id=${encodeURIComponent(c.id)}">
-          <span>${esc(c.title || c.preview || "—")}</span>
-          <span class="m"><span class="dotline">${esc(meta)}</span></span>
+        </div>`
+            : `<a class="rail-item ${on ? "on" : ""}" href="chat.html?id=${encodeURIComponent(c.id)}" title="${esc(titleText)}">
+          <span class="rail-title" data-rail-title="${esc(titleText)}">${esc(titleText)}</span>
+          <span class="m"><span class="dotline">${stDot}${esc(meta)}</span></span>
         </a>
-        <button class="rail-del" data-rail-del="${esc(c.id)}" title="${esc(t("shell.rail.delete"))}" aria-label="${esc(t("shell.rail.delete"))}">${icon("trash", { size: 14 })}</button>`}
+        <button class="rail-del" data-rail-del="${esc(c.id)}" title="${esc(t("shell.rail.delete"))}" aria-label="${esc(t("shell.rail.delete"))}">${icon("trash", { size: 14 })}</button>`
+        }
       </div>`;
-    }).join("");
-    return `<div class="rail-group">${esc(label)}</div>${items}`;
-  }).join("");
+        })
+        .join("");
+      return `<div class="rail-group">${esc(label)}</div>${items}`;
+    })
+    .join("");
+
+  // 会话标题是用户输入，但演示给另一种语言的读者时需要能看懂：
+  // 走"就地替换 + title 保留原文"的轻量通道（窄栏放不下完整工具栏）。
+  // 进入视口才翻（滚动自动补），没有观察器时退化为"前 20 条"。
+  const railTitles = [...host.querySelectorAll(".rail-title")];
+  if (_railTrObserver) railTitles.forEach((el) => _railTrObserver.observe(el));
+  else
+    railTitles.slice(0, 20).forEach((el) => {
+      const raw = el.dataset.railTitle || el.textContent || "";
+      if (raw) void translateInto(el, raw);
+    });
 
   host.onclick = async (e) => {
     const del = e.target.closest("[data-rail-del]");
@@ -356,13 +477,23 @@ function renderRail(convs, activeConvId = "") {
         location.href = "index.html";
         return;
       }
-      renderRail(convs.filter((c) => c.id !== ok.dataset.railDelOk), activeConvId);
-      try { renderRail(await listConversations(), activeConvId); } catch { /* 本地已摘掉 */ }
+      renderRail(
+        convs.filter((c) => c.id !== ok.dataset.railDelOk),
+        activeConvId,
+      );
+      try {
+        renderRail(await listConversations(), activeConvId);
+      } catch {
+        /* 本地已摘掉 */
+      }
     } catch (err) {
       railConfirmId = "";
       renderRail(convs, activeConvId);
       const msg = err && err.message ? err.message : String(err);
-      host.insertAdjacentHTML("afterbegin", notice(`${esc(t("shell.rail.deleteFailed"))}：${esc(msg)}`, "bad"));
+      host.insertAdjacentHTML(
+        "afterbegin",
+        notice(`${esc(t("shell.rail.deleteFailed"))}：${esc(msg)}`, "bad"),
+      );
     }
   };
 }
@@ -385,24 +516,31 @@ export function setMotionPref(v) {
 export function applyMotionPref() {
   document.documentElement.setAttribute("data-motion", motionPref());
 }
-export function clear(el) { el.innerHTML = ""; return el; }
+export function clear(el) {
+  el.innerHTML = "";
+  return el;
+}
 export function requireMode(ctx) {
-  if (Store.mode === "none") { ctx.notice(t("common.banner.noData"), "warn"); return false; }
+  if (Store.mode === "none") {
+    ctx.notice(t("common.banner.noData"), "warn");
+    return false;
+  }
   return true;
 }
 
 function renderChips(el) {
   if (!el) return;
   const chips = [];
-  if (Store.mode === "api") {
-    chips.push(`<span class="dot-pill" title="${esc(t("common.banner.platform"))}">
-      <span class="dot ok"></span>${esc(t("shell.mode.api"))}</span>`);
-    const warn = (Store.notes || []).find((n) => n.includes("默认管理员口令"));
-    if (warn) chips.push(`<span class="dot-pill" title="${esc(warn)}"><span class="dot warn"></span>${esc(t("shell.warnDefaultPassword"))}</span>`);
-  } else if (Store.mode === "dev") {
-    chips.push(`<span class="dot-pill" title="${esc(t("common.banner.authMissing"))}"><span class="dot warn"></span>${esc(t("shell.mode.dev"))}</span>`);
-  } else {
-    chips.push(`<span class="dot-pill" title="${esc(t("common.banner.demo"))}"><span class="dot warn"></span>${esc(t("shell.mode.demo"))}</span>`);
+  // 生产平台态保持顶栏极简：不再常驻"平台数据"调试药丸；默认口令提醒收口到头像角标与账号菜单。
+  // dev / demo 预览态仍如实展示来源徽章（诚实边界）。
+  if (Store.mode === "dev") {
+    chips.push(
+      `<span class="dot-pill" title="${esc(t("common.banner.authMissing"))}"><span class="dot warn"></span>${esc(t("shell.mode.dev"))}</span>`,
+    );
+  } else if (Store.mode !== "api") {
+    chips.push(
+      `<span class="dot-pill" title="${esc(t("common.banner.demo"))}"><span class="dot warn"></span>${esc(t("shell.mode.demo"))}</span>`,
+    );
   }
   /* i18n 自检徽章是开发工具，不是用户内容：默认不渲染，?dev=1 时才出现。 */
   if (new URLSearchParams(location.search).get("dev") === "1") {
@@ -412,17 +550,24 @@ function renderChips(el) {
       <span class="dot ${a.ok && !dups ? "ok" : "bad"}"></span>i18n ${a.missing.length}·${dups}</span>`);
   }
   el.innerHTML = chips.join("");
+  el.style.display = chips.length ? "" : "none";
 }
 
 /** 子页面的返回：优先回到来路；直接打开时按页面类型回到合理上级。 */
 function goBack(active) {
-  const fallback = active === "report.html"
-    ? "reports.html"
-    : active === "analysis.html" || active === "task.html" ? "history.html"
-      : "index.html";
+  const fallback =
+    active === "report.html"
+      ? "reports.html"
+      : active === "analysis.html" || active === "task.html"
+        ? "history.html"
+        : "index.html";
 
   let ref = null;
-  try { ref = document.referrer ? new URL(document.referrer) : null; } catch { ref = null; }
+  try {
+    ref = document.referrer ? new URL(document.referrer) : null;
+  } catch {
+    ref = null;
+  }
   const sameOrigin = !!ref && ref.origin === location.origin;
   const cameFromAuth = !!ref && /\/(login|signup)\.html$/.test(ref.pathname);
   if (sameOrigin && !cameFromAuth && history.length > 1) {
@@ -432,14 +577,55 @@ function goBack(active) {
   location.href = fallback;
 }
 
-function wireCommon({ view, active, navActive, title, subtitle, taskId, rail = "full", activeConvId = "", layout }) {
-  const remount = () => mount({ view, active, navActive, title, subtitle, taskId, rail, convId: activeConvId, layout });
+/**
+ * 会话标题"进入视口才翻译"。
+ * 为什么不一次性全翻：会话可能有上百条，全翻会把服务端限流打满（实测 80 请求后全 429，
+ * 连聊天正文的译文都跟着失败）。为什么不只翻前 20 条：中文会话可能排在后面，
+ * 那样英文界面里仍会露出中文。观察器两者都解决：首屏翻首屏的，滚动再补。
+ */
+const _railTrObserver =
+  typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver(
+        (entries) => {
+          entries.forEach((en) => {
+            if (!en.isIntersecting) return;
+            _railTrObserver.unobserve(en.target);
+            const raw = en.target.dataset.railTitle || "";
+            if (raw) void translateInto(en.target, raw);
+          });
+        },
+        { rootMargin: "120px" },
+      )
+    : null;
+
+function wireCommon({
+  view,
+  active,
+  navActive,
+  title,
+  subtitle,
+  taskId,
+  rail = "full",
+  activeConvId = "",
+  layout,
+}) {
+  const remount = () =>
+    mount({ view, active, navActive, title, subtitle, taskId, rail, convId: activeConvId, layout });
   const switchLang = () => {
     toggleLang();
     // 语言偏好写回账户（api 模式）：否则服务端生成文案仍按旧语言
     if (Store.mode === "api" && Store.session) updatePrefs({ lang: LANG }).catch(() => {});
     remount();
   };
+  const trBtn = document.getElementById("btnTranslate");
+  if (trBtn) {
+    trBtn.onclick = () => {
+      const next = !translationOn();
+      setTranslationOn(next);
+      // 关掉时立刻重挂：已挂的翻译控件全部消失、在途请求留在内存里也不会被复用。
+      remount();
+    };
+  }
   const langBtn = document.getElementById("btnLang");
   if (langBtn) langBtn.onclick = switchLang;
   const railLang = document.getElementById("railLang");
@@ -454,21 +640,29 @@ function wireCommon({ view, active, navActive, title, subtitle, taskId, rail = "
   const menuBtn = document.getElementById("btnMenu");
   document.getElementById("btnBack")?.addEventListener("click", () => goBack(active));
   if (layout === "chat") {
-    // 桌面折叠会话栏；窄屏会话栏被 CSS 隐藏时，汉堡必须打开导航抽屉，否则无法换页。
+    document.body.classList.remove("rail-collapsed");
+    // 桌面折叠会话栏；窄屏会话栏被 CSS 隐藏时，按钮打开导航抽屉。
     menuBtn?.addEventListener("click", () => {
-      if (window.matchMedia("(max-width: 900px)").matches) openDrawer(true);
-      else document.getElementById("convRail")?.classList.toggle("collapsed");
+      if (window.matchMedia("(max-width: 900px)").matches) {
+        openDrawer(true);
+      } else {
+        const railEl = document.getElementById("convRail");
+        const collapsed = railEl?.classList.toggle("collapsed");
+        document.body.classList.toggle("rail-collapsed", !!collapsed);
+      }
     });
   } else {
-    menuBtn?.addEventListener("click", () => openDrawer(true));
-  }
-  const navToggle = document.getElementById("btnNavToggle");
-  if (navToggle) {
-    navToggle.onclick = () => {
-      const on = !document.body.classList.contains("nav-collapsed");
-      document.body.classList.toggle("nav-collapsed", on);
-      localStorage.setItem(NAV_KEY, on ? "1" : "0");
-    };
+    document.body.classList.remove("rail-collapsed");
+    const hasSideNav = Boolean(document.getElementById("sideNav"));
+    menuBtn?.addEventListener("click", () => {
+      if (!hasSideNav || window.matchMedia("(max-width: 900px)").matches) {
+        openDrawer(true);
+      } else {
+        const on = !document.body.classList.contains("nav-collapsed");
+        document.body.classList.toggle("nav-collapsed", on);
+        localStorage.setItem(NAV_KEY, on ? "1" : "0");
+      }
+    });
   }
   document.getElementById("btnDrawerClose")?.addEventListener("click", () => openDrawer(false));
   backdrop?.addEventListener("click", () => openDrawer(false));
@@ -476,22 +670,32 @@ function wireCommon({ view, active, navActive, title, subtitle, taskId, rail = "
   const avatarBtn = document.getElementById("avatarBtn");
   const avatarMenu = document.getElementById("avatarMenu");
   const toggleMenu = (on) => avatarMenu?.classList.toggle("on", on);
-  avatarBtn?.addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(!avatarMenu.classList.contains("on")); });
+  avatarBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMenu(!avatarMenu.classList.contains("on"));
+  });
+  avatarBtn?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggleMenu(!avatarMenu.classList.contains("on"));
+    }
+  });
   document.addEventListener("click", (e) => {
     if (avatarMenu && !avatarMenu.contains(e.target) && e.target !== avatarBtn) toggleMenu(false);
   });
   const out = document.getElementById("btnLogout");
-  if (out) out.onclick = async () => {
-    out.disabled = true;
-    await logout();
-    location.href = "login.html";
-  };
+  if (out)
+    out.onclick = async () => {
+      out.disabled = true;
+      await logout();
+      location.href = "login.html";
+    };
 
-  const newChat = () => { location.href = "index.html"; };
+  const newChat = () => {
+    location.href = "index.html";
+  };
   document.getElementById("btnNewChat")?.addEventListener("click", newChat);
   document.getElementById("railNew")?.addEventListener("click", newChat);
-  document.getElementById("railMenu")?.addEventListener("click", () => openDrawer(true));
-
 }
 
 /**
@@ -505,8 +709,16 @@ function wireCommon({ view, active, navActive, title, subtitle, taskId, rail = "
  * @param {boolean} [opts.public] 公开页（不需要登录态）
  */
 export async function mount({
-  view, active, navActive = "", title = "", subtitle = "", taskId = qs("id"), public: isPublic = false,
-  layout = "app", rail = "full", convId = qs("id"),
+  view,
+  active,
+  navActive = "",
+  title = "",
+  subtitle = "",
+  taskId = qs("id"),
+  public: isPublic = false,
+  layout = "app",
+  rail = "full",
+  convId = qs("id"),
 }) {
   document.body.classList.toggle("chat-page", layout === "chat");
   document.body.classList.toggle("auth-page", false);
@@ -525,14 +737,25 @@ export async function mount({
 
   const sideNav = layout === "app";
   const navActiveResolved = navActive || active;
-  const html = layout === "chat"
-    ? chatShellHtml({ active, navActive: navActiveResolved, taskId, title, subtitle, rail })
-    : appShellHtml({ active, navActive: navActiveResolved, taskId, title, subtitle, sideNav });
+  const html =
+    layout === "chat"
+      ? chatShellHtml({ active, navActive: navActiveResolved, taskId, title, subtitle, rail })
+      : appShellHtml({ active, navActive: navActiveResolved, taskId, title, subtitle, sideNav });
   document.getElementById("app").innerHTML = html;
 
   const main = document.getElementById("view");
   renderChips(document.getElementById("shellChips"));
-  wireCommon({ view, active, navActive: navActiveResolved, title, subtitle, taskId, rail, activeConvId: convId, layout });
+  wireCommon({
+    view,
+    active,
+    navActive: navActiveResolved,
+    title,
+    subtitle,
+    taskId,
+    rail,
+    activeConvId: convId,
+    layout,
+  });
 
   const ctx = {
     main,
@@ -548,10 +771,16 @@ export async function mount({
       if (sEl) sEl.textContent = sub || "";
       document.title = `${tt || t("brand.name")} · ${t("brand.en")}`;
     },
-    notice: (h, tone) => { main.insertAdjacentHTML("afterbegin", notice(h, tone)); },
+    notice: (h, tone) => {
+      main.insertAdjacentHTML("afterbegin", notice(h, tone));
+    },
     refreshRail: async (activeId = "") => {
       if (layout !== "chat") return;
-      try { renderRail(await listConversations(), activeId || convId); } catch { /* 栏位失败不影响主视图 */ }
+      try {
+        renderRail(await listConversations(), activeId || convId);
+      } catch {
+        /* 栏位失败不影响主视图 */
+      }
     },
     mascot: MASCOT,
   };
@@ -562,19 +791,24 @@ export async function mount({
   try {
     await view(ctx);
   } catch (err) {
-    main.innerHTML = notice(`${esc(t("state.renderFailed"))}：${esc(err && err.message ? err.message : String(err))}
-      <div class="hint" style="margin-top:6px;">${esc(t("state.errorHint"))}</div>`, "bad");
+    main.innerHTML = notice(
+      `${esc(t("state.renderFailed"))}：${esc(err && err.message ? err.message : String(err))}
+      <div class="hint" style="margin-top:6px;">${esc(t("state.errorHint"))}</div>`,
+      "bad",
+    );
     console.error(err);
   }
   // 全局指令窗格（design.md §13.1）：聊天主控台之外的业务视图挂右侧抽屉
   if (layout !== "chat") {
     try {
       const { mountDrawer } = await import("./drawer.js");
-      mountDrawer(ctx, { context: {
-        page: active,
-        task_id: taskId || "",
-        event_id: qs("event"),
-      } });
+      mountDrawer(ctx, {
+        context: {
+          page: active,
+          task_id: taskId || "",
+          event_id: qs("event"),
+        },
+      });
     } catch (err) {
       console.warn("command drawer failed:", err);
     }
@@ -582,7 +816,12 @@ export async function mount({
 
   const bad = auditDom(main);
   if (bad.length) {
-    main.insertAdjacentHTML("beforeend",
-      notice(`${esc(t("state.i18nSelfCheck"))}：${bad.length} ${esc(t("state.i18nBadKeys"))}（<span class="mono">${esc(bad.slice(0, 6).join(", "))}</span>）`, "warn"));
+    main.insertAdjacentHTML(
+      "beforeend",
+      notice(
+        `${esc(t("state.i18nSelfCheck"))}：${bad.length} ${esc(t("state.i18nBadKeys"))}（<span class="mono">${esc(bad.slice(0, 6).join(", "))}</span>）`,
+        "warn",
+      ),
+    );
   }
 }

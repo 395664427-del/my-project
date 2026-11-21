@@ -5,7 +5,7 @@
    - 文本一律 esc()；不执行组件里的任何字符串
    ========================================================================== */
 import { esc } from "./ui.js";
-import { cardHtml } from "./cards.js?v=20261119a";
+import { cardHtml } from "./cards.js?v=20261120a";
 
 export const UI_SPEC_VERSION = "1.0";
 export const COMPONENTS = new Set([
