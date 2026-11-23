@@ -125,3 +125,37 @@
 **从"经常翻车"到"稳定收敛且精准诚实"——机制层面 hold 得住。** 054 根治了 8 组代码级根因（空转死循环 / 失忆幻觉 / 假阴性误标 / 3 倍冗余序列化锁 / 静默降清 + zoom 拒签 / KV Cache 击穿 + 上下文滚雪球 / 串行裁判黑洞 + 帧饥饿 + 诚实误罚 / 长视频局部漏检），三个原始灵活场景的真实作答证明平台能**围绕用户实际目标**做粗看→细看→回看并诚实收敛，30 分钟长片实现四时段均衡全覆盖且大幅降本提速。
 
 **但"游刃有余"尚未达到**，差的是：① 独立 GT 评测（把定性精准变成可认证准确率）；② 异构双模型独立复核（脱离单模型 `independent_review_unavailable`）；③ 感知域扩展与轨迹/几何测量（让"斜穿""推行李"从语义判断升级为可测量判据）；④ 跨视频记忆与 60min+ 验证；⑤ 主循环真正并行。这些是后续特性（047/048 及 033 未竟任务）的方向，不是 054 已交付的范围。
+
+---
+
+## 6. 降级根因系统性分析与修复（2026-11-23 追加）
+
+针对"今早很多任务降级 + 有的答案没有直接结论"两个问题，对 2026-11-22/23 共 33 条助手作答逐条取停止码分类。
+
+### 6.1 降级分布与判定口径
+
+| 停止理由码 | 条数 | 性质 |
+|---|---|---|
+| `independent_review_unavailable` | 28 | 单模型 `fast=strong`，独立背书层无法满足（诚实降级，宪法 V） |
+| `alternative_hypotheses_unresolved` | 3 | 复核驳回后重开假设留在 active（诚实门禁） |
+| `body_claim_missing` | 2 | 无可入正文命题（**网络故障所致，可修复**） |
+
+`execution_status`：completed 18 / degraded 15。关键映射在 [`agent_api.py:621-627`](../../src/panoptes/platform/agent_api.py#L621-L627)：`is_self_reviewed_clean = (execution_degraded is False AND self_reviewed_only is True)`。**单模型只要"自审干净"（命题全复核、问题闭合、有正文、无操作降级）就映射 `completed`**（仅诚实披露 independent_review_unavailable）；叠加未复核命题/缺正文/开放假设/操作降级才映射 `degraded`。所以 28 条单模型里有的 completed 有的 degraded，差异不在单模型本身，而在是否叠加了别的缺陷。
+
+### 6.2 三类根因与可修复性
+
+1. **`body_claim_missing`（真 bug，已修）——网络代理干扰网关**：服务日志实证 `evidence synthesis failed ... ProxyError('Unable to connect...')` + `content review unreviewed: judge_error=True` + `llm_call_error: Connection error`。因果链：**本地代理/VPN 把网关 DNS 解析到 fake-IP 或代理进程不稳 → 综合/裁判调用失败 → 命题 unreviewed → `body_eligible=False` → `body_claim_missing` → `execution_degraded=True` → 降级**；综合失败还落到确定性兜底清单（"Direct synthesis was unavailable…"），其 header 被当成命题，进一步污染。今早代理开启时瞬态发作，代理关闭后网关直连可达（实测 401/0.2s）。
+2. **`independent_review_unavailable`（诚实降级，非 bug）**：当前唯一档案 `mp_mc_de55532291332706` 的 `fast=strong=deepseek-v4.1-flash`。**不能靠代码伪造独立背书**（宪法 V）。真正解法是配异构双模型——网关清单已有 `glm-5.3-flash / glm-5.3 / doubao-seed-2.1-pro / kimi-k2.7-code / qwen3.7-max` 可用（仅 deepseek 已测试），把 strong 设为另一模型并过多模态测试即可让独立复核真正成立。
+3. **`alternative_hypotheses_unresolved`（诚实门禁，非 bug）**：来自 [`runtime.py:4246`](../../src/panoptes/agent/session/runtime.py#L4246) 复核驳回重开假设（"Subquestion … claim rejected by verification … requires targeted re-evidence"），留在 active 触发 [`stop.py:819-848`](../../src/panoptes/agent/session/stop.py#L819-L848)。这是"命题被驳回需补证"的如实披露，不能伪造闭合。
+
+### 6.3 已落地修复
+
+- **空结论（代码修复，提交 `c741506`）**：新增确定性守卫 [`_ensure_lead_conclusion_text`](../../src/panoptes/agent/session/runtime.py) + `SessionRuntimeAdapter._ensure_lead_conclusion`，在四层复核后无条件调用：`## 核心结论 / Direct Answer` 段为空或缺失时，用**本轮已复核命题**补一个直接答案（绝不编造）；非空原样放行。8 条新单测全绿；`session/runtime.py` 不在架构指纹追踪范围，无需基线评审。
+- **网络降级（运维根治）**：服务进程 `NO_PROXY` 加入网关主机 `st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com`（requests 与 httpx 双传输都遵守），模型流量不再随本地代理 App 开关而抖动。服务已用新代码 + 该白名单重启（PID 61463，health 200）。
+- **端到端验证**：进程内复跑曾 `body_claim_missing` 的 ESD 内镜场景（`v_bf01c69b5bb722aa`，15s）→ `self_reviewed_only=true`、`execution_degraded=false`（映射 **completed**）、核心结论 **2273 字非空**、**零网络错误**、66.8s。证明网络降级与空结论均已消除。
+
+### 6.4 仍诚实保留的边界
+
+- 单模型 `independent_review_unavailable` 披露**保留**（不伪造）；要消除需用户授权配异构双模型档案。
+- `alternative_hypotheses_unresolved` 是复核驳回的诚实门禁，保留。
+- 全量 `tests/unit tests/contract` 仅 2 项**既有**失败（`test_focus_honours_requested_frame_count` 053 `roi_too_large`、`test_snapshot_report_artifact_feedback_and_release` `evidence_frames/hud_tracks` schema），均非本次引入；`repository_baseline` 因基线已随 `e4e62a9` 提交而转绿。
