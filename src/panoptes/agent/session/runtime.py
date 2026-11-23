@@ -124,6 +124,79 @@ def _clip_obs_excerpt(text: str, cap: int) -> str:
         if sp >= cap * 0.6:
             cut = cut[:sp]
     return cut.rstrip() + " …"
+
+
+_LEAD_CONCLUSION_KEYWORDS = ("核心结论", "Core Conclusion", "Direct Answer")
+
+
+def _lead_conclusion_span(lines: list[str]) -> tuple[int, int, int] | None:
+    """Return ``(heading_idx, body_start, body_end)`` of the first lead-conclusion ``##`` section.
+
+    ``body_end`` is exclusive (the next ``##`` heading or ``len(lines)``). ``None`` when the
+    answer carries no lead-conclusion heading at all.
+    """
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if s.startswith("## ") and any(k.lower() in s.lower() for k in _LEAD_CONCLUSION_KEYWORDS):
+            j = i + 1
+            while j < len(lines) and not lines[j].strip().startswith("## "):
+                j += 1
+            return i, i + 1, j
+    return None
+
+
+def _conclusion_bullets_from_claims(claims: Sequence[Any], lang: str) -> list[str]:
+    """Compose a truthful direct answer from active evidence-graph claims (never invents)."""
+    is_en = str(lang or "").lower().startswith("en")
+    ordered = sorted(
+        (c for c in claims if str(getattr(c, "lifecycle_state", "active")) == "active"),
+        key=lambda c: 0 if str(getattr(c, "status", "")) == "confirmed" else 1,
+    )
+    picked: list[str] = []
+    seen: set[str] = set()
+    for c in ordered:
+        stmt = getattr(c, "statement", None)
+        txt = str(getattr(stmt, "en" if is_en else "zh", "") or getattr(stmt, "zh", "") or "").strip()
+        if not txt or txt.lower() in seen:
+            continue
+        seen.add(txt.lower())
+        picked.append("- " + _clip_obs_excerpt(txt, 300))
+        if len(picked) >= 3:
+            break
+    return picked
+
+
+def _ensure_lead_conclusion_text(text: str, lang: str, claims: Sequence[Any]) -> str:
+    """Guarantee the lead ``## 核心结论 / Direct Answer`` section is never empty.
+
+    Deterministic safety net for an intermittent synthesis-adherence gap (present both pre-
+    and post-054) where the model emits an empty lead heading straight into a summary table,
+    leaving the GUI "direct answer" card blank. A lead with substantive content (>= 10 chars)
+    is returned unchanged; an empty/missing lead is filled from the *verified* evidence-graph
+    claims. With no truthful claims available the text is left untouched (never fabricate).
+    """
+    text = str(text or "")
+    if not text.strip():
+        return text
+    lines = text.split("\n")
+    span = _lead_conclusion_span(lines)
+    if span is not None:
+        _head_idx, body_start, body_end = span
+        if len("\n".join(lines[body_start:body_end]).strip()) >= 10:
+            return text
+    bullets = _conclusion_bullets_from_claims(claims, lang)
+    if not bullets:
+        return text
+    is_en = str(lang or "").lower().startswith("en")
+    if span is not None:
+        _head_idx, body_start, body_end = span
+        new_lines = lines[:body_start] + [""] + bullets + [""] + lines[body_end:]
+    else:
+        heading = "## Direct Answer" if is_en else "## 核心结论"
+        new_lines = [heading, ""] + bullets + [""] + lines
+    return "\n".join(new_lines)
+
+
 _PRECOMPUTED_OUTCOME_TLS = threading.local()
 _STOP_TOOL_SPEC = ToolSpec(
     name=PROPOSE_STOP_TOOL,
@@ -3250,6 +3323,16 @@ class SessionRuntimeAdapter:
                 conversation_id=conversation_id,
                 built_from_turn=built_from_turn,
             )
+        # 054 follow-up: guarantee the lead "核心结论 / Direct Answer" is never empty.
+        # Intermittent synthesis-adherence gap (pre-existing, not a 054 regression) left the
+        # lead heading blank above a summary table. Unconditional call; every conditional
+        # lives inside the helper (X). Fills an empty lead from verified claims, never invents.
+        from dataclasses import replace as _dc_replace_lead
+
+        result = _dc_replace_lead(
+            result,
+            text=self._ensure_lead_conclusion(str(getattr(result, "text", "") or ""), lang),
+        )
         # 051 L2.1/T016: turn-end fulfillment of required inline list/report
         # deliveries from the final answer text (post wrap-up). Unconditional call;
         # the helper holds every conditional so no dispatch branch is added (X).
@@ -3677,6 +3760,20 @@ class SessionRuntimeAdapter:
             f"自动综合暂不可用；以下按时间顺序列出已核实的观测摘录（每条限 {per_item_cap} 字符，完整文本仍在证据记录中）。\n\n"
         )
         return header + digest
+
+    def _ensure_lead_conclusion(self, text: str, lang: str) -> str:
+        """Deterministic lead-conclusion safety net (see ``_ensure_lead_conclusion_text``).
+
+        Fills an empty ``## 核心结论 / Direct Answer`` lead from this turn's verified
+        evidence-graph claims so the GUI direct-answer card is never blank. Never breaks
+        the turn: any failure returns the original text unchanged.
+        """
+        try:
+            graph = getattr(self, "_evidence_graph", None)
+            claims = list(getattr(graph, "claims", []) or []) if graph is not None else []
+            return _ensure_lead_conclusion_text(text, lang, claims)
+        except Exception:  # noqa: BLE001 - safety net must never break the turn
+            return str(text or "")
 
     def _build_evidence_graph(self, harness_result: Any) -> EvidenceGraph | None:
         """T171: assemble the typed evidence graph of this turn.
