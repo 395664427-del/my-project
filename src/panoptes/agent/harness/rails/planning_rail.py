@@ -64,14 +64,17 @@ class TaskPlanningRail(_BaseAgentRail):
         working_set_provider: Callable[[], Any],
         trace_emitter: RailTraceEmitter | None = None,
         lang: str = "zh",
+        hints_sink: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self._working_set_provider = working_set_provider
         self.trace_emitter = trace_emitter
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
+        self._hints_sink = hints_sink
         self.last_packet: dict[str, Any] | None = None
         self.last_dossier_view: dict[str, Any] | None = None
         self.last_injected_packet: dict[str, Any] | None = None
+        self.latest_rendered_hints: str = ""
         self._last_rendered_hint: str | None = None
         self._last_rendered_agent: Any = None
 
@@ -202,7 +205,7 @@ class TaskPlanningRail(_BaseAgentRail):
         try:
             from panoptes.agent.session.runtime import build_dossier_view
 
-            self.last_dossier_view = build_dossier_view(ws)
+            self.last_dossier_view = build_dossier_view(ws, lang=self.lang)
         except Exception:
             self.last_dossier_view = None
         if emit_trace and self.trace_emitter is not None:
@@ -220,6 +223,15 @@ class TaskPlanningRail(_BaseAgentRail):
             )
         return packet
 
+    @staticmethod
+    def _pick_localized(item: Mapping[str, Any], primary_key: str, fallback_key: str) -> str:
+        val = str(item.get(primary_key) or "").strip()
+        if not val or val.startswith("="):
+            alt = str(item.get(fallback_key) or "").strip()
+            if alt and not alt.startswith("="):
+                return alt
+        return val
+
     def render_prompt_section(self, packet: Mapping[str, Any] | None = None) -> str:
         pkt = dict(packet or self.last_packet or self.build_hint_packet())
         dossier = dict(self.last_dossier_view or {})
@@ -227,11 +239,13 @@ class TaskPlanningRail(_BaseAgentRail):
         active_h = dossier.get("active_hypotheses") or pkt.get("active_hypotheses") or []
         entity_summary = dossier.get("entity_summary") or {}
         handles = entity_summary.get("handles") or []
+        falsified_h = dossier.get("falsified_hypothesis_ids") or []
+        rejected_claims = dossier.get("rejected_claims") or []
         gaps = pkt.get("coverage_gaps") or []
         deltas = pkt.get("suggested_graph_deltas") or []
         if self.lang == "en":
-            q_labels = [f"{q.get('question_id')}: {str(q.get('text_en') or q.get('text_zh') or '')[:400]}" for q in open_q]
-            h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_en') or h.get('statement_zh') or '')[:160]}" for h in active_h]
+            q_labels = [f"{q.get('question_id')}: {self._pick_localized(q, 'text_en', 'text_zh')[:320]}" for q in open_q]
+            h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {self._pick_localized(h, 'statement_en', 'statement_zh')[:160]}" for h in active_h]
             lines = [
                 "[Dynamic WorkingSet State]",
                 f"- Open required subquestions: {q_labels}",
@@ -239,6 +253,10 @@ class TaskPlanningRail(_BaseAgentRail):
                 f"- Entity ledger: tracklets={entity_summary.get('unique_tracklet_count')}, entities={entity_summary.get('unique_entity_count')}, handles={len(handles)}",
                 f"- Coverage gaps (coarse/failed): {len(gaps)}",
             ]
+            if falsified_h:
+                lines.append(f"- Falsified hypotheses: {list(falsified_h)[:8]}")
+            if rejected_claims:
+                lines.append(f"- Rejected claims awaiting recheck: {[c.get('claim_id') for c in rejected_claims[:6]]}")
             if handles:
                 lines.append(
                     "- Top target handles: " + ", ".join(
@@ -248,8 +266,8 @@ class TaskPlanningRail(_BaseAgentRail):
             for d in deltas:
                 lines.append(f"- Advisory hint ({d.get('trigger_code')}): {d.get('rationale_en')}")
             return "\n".join(lines)
-        q_labels = [f"{q.get('question_id')}: {str(q.get('text_zh') or q.get('text_en') or '')[:400]}" for q in open_q]
-        h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {str(h.get('statement_zh') or h.get('statement_en') or '')[:160]}" for h in active_h]
+        q_labels = [f"{q.get('question_id')}: {self._pick_localized(q, 'text_zh', 'text_en')[:320]}" for q in open_q]
+        h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {self._pick_localized(h, 'statement_zh', 'statement_en')[:160]}" for h in active_h]
         lines = [
             "【动态工作集状态】",
             f"- 未闭合必需子问题：{q_labels}",
@@ -257,6 +275,10 @@ class TaskPlanningRail(_BaseAgentRail):
             f"- 实体台账：tracklet={entity_summary.get('unique_tracklet_count')}，entity={entity_summary.get('unique_entity_count')}，句柄数={len(handles)}",
             f"- 待细看/待重试覆盖缺口数：{len(gaps)}",
         ]
+        if falsified_h:
+            lines.append(f"- 已证伪假说：{list(falsified_h)[:8]}")
+        if rejected_claims:
+            lines.append(f"- 待定向复核命题：{[c.get('claim_id') for c in rejected_claims[:6]]}")
         if handles:
             lines.append(
                 "- 可引用目标句柄：" + "、".join(
@@ -277,58 +299,35 @@ class TaskPlanningRail(_BaseAgentRail):
     async def before_model_call(self, ctx: Any) -> None:
         packet = self.build_hint_packet()
         rendered = self.render_prompt_section(packet)
-        target_agent = getattr(ctx, "agent", None) or getattr(self, "_agent", None)
-        if rendered == self._last_rendered_hint and target_agent is self._last_rendered_agent:
+        self.latest_rendered_hints = rendered
+        if self._hints_sink is not None:
+            self._hints_sink(rendered)
+        extra = getattr(ctx, "extra", None)
+        if isinstance(extra, dict):
+            extra["dynamic_planning_hints"] = rendered
+        if rendered == self._last_rendered_hint:
             return
-        injected = False
-        if target_agent is not None and hasattr(target_agent, "add_prompt_builder_section"):
-            target_agent.add_prompt_builder_section(
-                "dynamic_planning_hints",
-                rendered,
-                priority=90,
+        self._last_rendered_hint = rendered
+        self.last_injected_packet = packet
+        if self.trace_emitter is not None:
+            self.trace_emitter.emit(
+                rail_id="task_planning_rail",
+                hook_event="BEFORE_MODEL_CALL",
+                working_set_revision=packet["working_set_revision"],
+                action_taken="inject_working_set_snapshot",
+                reason={
+                    "code": (
+                        packet["suggested_graph_deltas"][0]["trigger_code"]
+                        if packet["suggested_graph_deltas"]
+                        else "working_set_snapshot"
+                    ),
+                    "open_questions": len(packet["open_required_questions"]),
+                    "coverage_gaps": len(packet["coverage_gaps"]),
+                    "prompt_section": "dynamic_planning_hints",
+                    "placement": "tail",
+                    "prompt_chars": len(rendered),
+                },
             )
-            builder = getattr(target_agent, "prompt_builder", None)
-            if builder is not None and hasattr(builder, "build"):
-                built = str(builder.build() or "")
-                injected = rendered.strip()[:32] in built
-            else:
-                injected = True
-        elif target_agent is not None:
-            builder = getattr(target_agent, "prompt_builder", None)
-            if builder is not None and hasattr(builder, "add_section"):
-                from openjiuwen.core.single_agent.prompt_builder import PromptSection
-
-                builder.add_section(
-                    PromptSection(
-                        name="dynamic_planning_hints",
-                        content={"cn": rendered, "en": rendered},
-                        priority=90,
-                    )
-                )
-                built = str(builder.build() or "") if hasattr(builder, "build") else rendered
-                injected = rendered.strip()[:32] in built
-        if injected:
-            self._last_rendered_hint = rendered
-            self._last_rendered_agent = target_agent
-            self.last_injected_packet = packet
-            if self.trace_emitter is not None:
-                self.trace_emitter.emit(
-                    rail_id="task_planning_rail",
-                    hook_event="BEFORE_MODEL_CALL",
-                    working_set_revision=packet["working_set_revision"],
-                    action_taken="inject_working_set_snapshot",
-                    reason={
-                        "code": (
-                            packet["suggested_graph_deltas"][0]["trigger_code"]
-                            if packet["suggested_graph_deltas"]
-                            else "working_set_snapshot"
-                        ),
-                        "open_questions": len(packet["open_required_questions"]),
-                        "coverage_gaps": len(packet["coverage_gaps"]),
-                        "prompt_section": "dynamic_planning_hints",
-                        "prompt_chars": len(rendered),
-                    },
-                )
 
 
 __all__ = ["TaskPlanningRail"]

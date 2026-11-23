@@ -146,8 +146,8 @@ def test_visual_working_memory_folds_over_budget_without_deadlock_and_preserves_
 
     # 1. Static prefix system_messages[0] MUST remain untouched (KV cache stability)
     assert ctx_win.system_messages[0].content == static_prefix
-    assert len(ctx_win.system_messages) == 2
-    assert "[VisualWorkingMemory" in ctx_win.system_messages[1].content
+    assert len(ctx_win.system_messages) == 1
+    assert "[VisualWorkingMemory" in ctx_win.context_messages[-1].content
 
     # 2. Folding MUST have triggered despite len(tool_msgs)=4 < keep_recent=8
     assert out1["applied"] is True
@@ -159,11 +159,12 @@ def test_visual_working_memory_folds_over_budget_without_deadlock_and_preserves_
     )
     assert folded_count >= 2
 
-    # 3. Calling apply_to_context_window again with unchanged memory keeps system_messages[1] byte-identical
-    mem_snapshot = ctx_win.system_messages[1].content
+    # 3. Calling apply_to_context_window again with unchanged memory keeps tail [VisualWorkingMemory] byte-identical
+    mem_snapshot = ctx_win.context_messages[-1].content
     proc.apply_to_context_window(ctx_win, lang="zh")
+    assert len(ctx_win.system_messages) == 1
     assert ctx_win.system_messages[0].content == static_prefix
-    assert ctx_win.system_messages[1].content == mem_snapshot
+    assert ctx_win.context_messages[-1].content == mem_snapshot
 
 
 def test_recall_observation_retrieves_full_c0_text_and_handles_missing_id() -> None:

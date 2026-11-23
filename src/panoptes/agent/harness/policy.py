@@ -153,6 +153,12 @@ class ToolPolicy:
                 if policy.budget is not None:
                     policy.budget._tool_budget_exhausted = True
                     policy.budget._last_budget_exceeded_code = str(exc.code)
+                    policy.budget._budget_exhausted_at_iter = int(
+                        getattr(policy.budget, "iterations", 0) or 0
+                    )
+                    policy.budget._budget_exceeded_count = (
+                        int(getattr(policy.budget, "_budget_exceeded_count", 0) or 0) + 1
+                    )
                 record = {
                     "tool": name, "ok": False, "status": "denied",
                     "latency_ms": round((time.time() - t0) * 1000, 1),

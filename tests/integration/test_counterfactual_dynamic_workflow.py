@@ -448,18 +448,21 @@ def test_counterfactual_1_observation_triggers_handle_branching(tmp_path: Path) 
                     "name": "detect_window", "arguments": _env({"start_s": 5.0, "end_s": 8.0}),
                 }}],
             }, "tool_calls"
-        last = tool_msgs[-1]
-        handles = (last.get("dossier_view") or {}).get("entity_summary", {}).get("handles") or []
-        if len(tool_msgs) == 1 and handles:
-            # Sees trk_person_a automatically populated in dossier_view -> branches to inspect window with handle!
+        tail_txt = str(msgs[-1].get("content") or "")
+        import re as _re
+        handle_match = _re.search(r"可引用目标句柄：([^\s(]+)\(", tail_txt)
+        if len(tool_msgs) == 1 and handle_match:
+            hid = handle_match.group(1)
+            # Sees trk_person_a automatically populated in tail [DynamicPlanningHints] -> branches to inspect window with handle!
             return {
                 "role": "assistant", "content": "",
                 "tool_calls": [{"id": "c2", "type": "function", "function": {
                     "name": "inspect_video_window",
-                    "arguments": _env({"tool": "zoom", "start_s": 5.0, "end_s": 8.0, "target_handle": handles[0]["handle_id"]}),
+                    "arguments": _env({"tool": "zoom", "start_s": 5.0, "end_s": 8.0, "target_handle": hid}),
                 }}],
             }, "tool_calls"
-        return {"role": "assistant", "content": f"通过句柄 {handles[0]['handle_id']} 在 5-8s 确认人物轨迹。"}, "stop"
+        hid_final = handle_match.group(1) if handle_match else "trk_person_a"
+        return {"role": "assistant", "content": f"通过句柄 {hid_final} 在 5-8s 确认人物轨迹。"}, "stop"
 
     res, _ = _run_cf(tmp_path, "cf1_branch", _handler)
     assert res.working_set.entity_graph.count_semantics.unique_tracklet_count == 1
@@ -473,7 +476,6 @@ def test_counterfactual_2_falsified_hypothesis_causes_window_backtrack(tmp_path:
     def _handler(idx: int, body: dict[str, Any]):
         msgs = body.get("messages") or []
         tool_msgs = _tool_msgs(msgs)
-        sys_txt = " ".join(str(m.get("content") or "") for m in msgs if m.get("role") == "system")
         if len(tool_msgs) == 0:
             # First detect late window to produce grounded observation obs_cf_det.
             return {
@@ -498,9 +500,12 @@ def test_counterfactual_2_falsified_hypothesis_causes_window_backtrack(tmp_path:
                     }),
                 }}],
             }, "tool_calls"
+        tail_txt = str(msgs[-1].get("content") or "")
         if len(tool_msgs) == 2:
-            active_hyps = (tool_msgs[-1].get("dossier_view") or {}).get("active_hypotheses") or []
-            target_hid = active_hyps[0]["hypothesis_id"]
+            import re as _re
+            hyp_match = _re.search(r"'(hyp_[^'(]+)\(", tail_txt)
+            assert hyp_match, f"Expected active hyp in tail block: {tail_txt}"
+            target_hid = hyp_match.group(1)
             return {
                 "role": "assistant", "content": "",
                 "tool_calls": [{"id": "c2", "type": "function", "function": {
@@ -515,10 +520,9 @@ def test_counterfactual_2_falsified_hypothesis_causes_window_backtrack(tmp_path:
                 }}],
             }, "tool_calls"
         if len(tool_msgs) == 3:
-            # Verify TaskPlanningRail / dossier_view projects falsification before backtracking earlier [0, 4]!
-            last_view = tool_msgs[-1].get("dossier_view") or {}
-            assert last_view.get("falsified_hypothesis_ids")
-            assert "hypothesis_falsified_ascend_or_backtrack" in sys_txt
+            # Verify TaskPlanningRail tail block projects falsification before backtracking earlier [0, 4]!
+            assert "已证伪假说：" in tail_txt
+            assert "hypothesis_falsified_ascend_or_backtrack" in tail_txt
             seen_backtrack_window.append((0.0, 4.0))
             return {
                 "role": "assistant", "content": "",

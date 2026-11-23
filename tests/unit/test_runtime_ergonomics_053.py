@@ -93,29 +93,35 @@ def test_planning_and_skill_rails_preserve_prefix_kv_order_and_debounce() -> Non
         trace_emitter=RailTraceEmitter(),
         lang="zh",
     )
-    ctx = SimpleNamespace(agent=agent)
+    plan_emitter = plan_rail.trace_emitter
+    ctx = SimpleNamespace(agent=agent, extra={})
 
-    # First call injects both; SkillUseRail priority (30) precedes TaskPlanningRail (90)
+    # First call: SkillUseRail injects static skill card once; TaskPlanningRail writes tail hints without mutating prompt_builder
     asyncio.run(skill_rail.before_model_call(ctx))
     asyncio.run(plan_rail.before_model_call(ctx))
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert calls[0][0] == "advisory_skill_cards"
-    assert calls[1][0] == "dynamic_planning_hints"
-    assert calls[0][2] < calls[1][2]
-    assert "【动态工作集状态】" in calls[1][1]
-    assert " r1】" not in calls[1][1]
+    assert "【动态工作集状态】" in plan_rail.latest_rendered_hints
+    assert " r1】" not in plan_rail.latest_rendered_hints
+    assert ctx.extra["dynamic_planning_hints"] == plan_rail.latest_rendered_hints
+    snap1 = [e for e in plan_emitter.snapshot() if e["action_taken"] == "inject_working_set_snapshot"]
+    assert len(snap1) == 1
 
-    # Revision bump with identical semantic fields MUST debounce (Prefix KV Cache stable)
+    # Revision bump with identical semantic fields MUST debounce (tail & trace unchanged)
     ws.revision = 2
     asyncio.run(skill_rail.before_model_call(ctx))
     asyncio.run(plan_rail.before_model_call(ctx))
-    assert len(calls) == 2
+    assert len(calls) == 1
+    snap2 = [e for e in plan_emitter.snapshot() if e["action_taken"] == "inject_working_set_snapshot"]
+    assert len(snap2) == 1
 
-    # Semantic state change triggers fresh planning injection
+    # Semantic state change triggers fresh tail planning update & trace
     ws.question_graph.questions[0].status = "satisfied"
     ws.revision = 3
     asyncio.run(plan_rail.before_model_call(ctx))
-    assert len(calls) == 3
+    assert len(calls) == 1
+    snap3 = [e for e in plan_emitter.snapshot() if e["action_taken"] == "inject_working_set_snapshot"]
+    assert len(snap3) == 2
     assert ws_state["revision"] == 1  # sanity unused variable unused wait
 
 
@@ -152,10 +158,12 @@ def test_vwm_tail_protection_keeps_neg_and_recent_notes_when_pinned_blocks_excee
         context_messages=[],
     )
     proc.apply_to_context_window(ctx_win)
-    mem_sys = ctx_win.system_messages[1].content
-    assert neg_line in mem_sys
-    assert latest_line in mem_sys
-    assert folded_line in mem_sys
+    assert len(ctx_win.system_messages) == 1
+    assert ctx_win.system_messages[0].content == "STATIC PREFIX"
+    mem_tail = ctx_win.context_messages[-1].content
+    assert neg_line in mem_tail
+    assert latest_line in mem_tail
+    assert folded_line in mem_tail
 
 
 def test_get_evidence_classified_as_non_media_zero_token_tool_cost() -> None:
@@ -972,6 +980,241 @@ def test_planning_rail_preserves_long_question_and_agent_runtime_copy_imported()
     section = rail.render_prompt_section(rail.build_hint_packet())
     assert "emergency braking occurred across the entire timeline" in section
     assert hasattr(agent_runtime, "copy")
+
+
+def test_split_sentences_drops_circled_headings_confidence_only_and_repairs_orphan_bold() -> None:
+    from panoptes.agent.session import graph_builder
+
+    sample = (
+        "① 核心结论\n"
+        "整体置信度：**中**。\n"
+        "② 按时间顺序的事实叙述\n"
+        "**t=0.0–2.0s：无器械操作，血迹静止。\n"
+        "** 内镜位于管腔内，黏膜粉红，未见活动性出血（t=0.0–2.0s）。\n"
+    )
+    clauses = graph_builder._split_sentences(sample)  # noqa: SLF001
+    assert not any("核心结论" in c or "事实叙述" in c or "整体置信度" in c for c in clauses), clauses
+    assert not any(c.startswith("** ") for c in clauses), clauses
+    assert any("内镜位于管腔内" in c for c in clauses), clauses
+
+
+def test_reopen_directive_forbids_meta_commentary_and_high_budget_reserves_headroom() -> None:
+    from panoptes.agent.effort import project_effort_profile
+    from panoptes.agent.session.runtime import SessionRuntimeAdapter
+
+    prof_short = project_effort_profile("high", 15.0)
+    prof_med = project_effort_profile("high", 162.0)
+    assert prof_short.max_wall_s <= 360.0
+    assert prof_med.max_wall_s <= 480.0
+    assert prof_short.max_model_calls - prof_short.max_iterations - 4 >= 36
+
+    reopen_zh = SessionRuntimeAdapter._format_reopen_directive(  # noqa: SLF001
+        [{"claim_id": "c1", "question_ids": ["q1"], "reason_zh": "缺窗口"}],
+        lang="zh",
+    )
+    assert "严禁出现元叙事措辞" in reopen_zh
+    reopen_en = SessionRuntimeAdapter._format_reopen_directive(  # noqa: SLF001
+        [{"claim_id": "c1", "question_ids": ["q1"], "reason_en": "missing window"}],
+        lang="en",
+    )
+    assert "NEVER write meta-commentary" in reopen_en
+
+
+def test_l0_motion_map_suppresses_steady_traffic_and_surfaces_kinetic_burst(tmp_path) -> None:
+    import cv2
+    import numpy as np
+    from panoptes.agent import eyes
+
+    # 12s @ 10fps: steady busy multi-column crowd motion across whole clip, sharp kinetic burst at 7..8.5s
+    path = tmp_path / "crowded_burst.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 192))
+    for i in range(120):
+        t = i / 10.0
+        img = np.full((192, 320, 3), 50, dtype=np.uint8)
+        # Chronic steady crowd across left/bottom zones (>20% steady pixel motion)
+        for col_x in (10, 64, 118):
+            y_walk = 20 if ((i // 2 + col_x) % 2 == 0) else 100
+            img[y_walk:y_walk + 64, col_x:col_x + 44] = 210
+        # Sudden transient kinetic burst in right upper-mid at 7.0..8.5s
+        if 7.0 <= t <= 8.5:
+            x_b = 185 + ((i % 4) * 26)
+            img[16:140, x_b:x_b + 60] = 245 if (i % 2 == 0) else 85
+        writer.write(img)
+    writer.release()
+
+    ev = eyes.tool_motion_map(path, eyes.Doubt(kind="motion", effort="high", t_start=0.0, t_end=12.0))
+    assert not ev.unavailable and ev.frames_b64 == []
+    assert ev.meta["steady_busy_baseline"] is True
+    cands = ev.meta["candidate_windows"]
+    assert cands
+    top = max(cands, key=lambda item: item["peak_score"])
+    assert top["t_start"] <= 8.5 and top["t_end"] >= 7.0, cands
+    assert "signal_kind" in top
+
+
+def test_get_evidence_exposes_active_session_obs_hint_when_db_empty(tmp_path) -> None:
+    from panoptes.agent.harness.policy import PolicyContext
+    from panoptes.agent.loop import runtime as loop_runtime
+    from panoptes.platform.db import Database
+
+    db = Database(tmp_path / "ev_hint.db")
+    scope = agent_runtime._Scope(  # noqa: SLF001
+        db=db,
+        settings=None,
+        tenant_id="t1",
+        user_id="u1",
+        lang="en",
+        conversation_id="c1",
+        context={"video_id": "v1", "video_duration_s": 15.0, "effort": "high"},
+    )
+    scope.evidence_budget = {"calls": 16}
+    scope.coverage = {"v1": loop_runtime.empty_coverage(15.0)}
+    scope.session_context = lambda: {"observation_ids": ["obs_a1", "obs_b2"]}
+
+    tools = agent_runtime._make_tools(  # noqa: SLF001
+        scope, "run_hint", resolved=SimpleNamespace(fast_model="m1", strong_model="m1", source="test"), model="m1", session_state=True,
+    )
+    res_raw = asyncio.run(tools["get_evidence"].invoke({"video_id": "v1"}))
+    payload = json.loads(res_raw)
+    assert payload["count"] == 0
+    assert payload["session_observations_available"] == 2
+    assert payload["session_observation_ids"] == ["obs_a1", "obs_b2"]
+    assert "recall_observation" in payload["hint"]
+    assert isinstance(PolicyContext(tenant_id="t1", user_id="u1").tenant_id, str)
+
+
+def test_zoom_rejects_omitted_normalized_corner_crop_and_oversized_or_tiny_rois(tmp_path) -> None:
+    import cv2
+    import numpy as np
+    from panoptes.agent import eyes, eyes_tools
+
+    path = tmp_path / "endo_dummy.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 180))
+    for _ in range(20):
+        img = np.full((180, 320, 3), 120, dtype=np.uint8)
+        writer.write(img)
+    writer.release()
+
+    policy = eyes_tools.scene_policy("unknown")
+    # Explicit pixel_xywh with 0..1 normalized boxes -> must reject mismatch instead of 1x1 black crop
+    p_mis, ev_mis = eyes_tools.inspect_window(
+        path, tool="zoom", start_s=0.0, end_s=1.5, duration_s=2.0, policy=policy, lang="zh",
+        roi={"x": 0, "y": 0.45, "w": 0.6, "h": 0.55},
+        coordinate_space="pixel_xywh",
+    )
+    assert not ev_mis.ok and p_mis["reason_code"] == "roi_coordinate_space_mismatch"
+    assert "normalized" in p_mis["reason_zh"] and "normalized" in p_mis["reason_en"]
+
+    # Explicit normalized [0, 0, 1, 1] fake zoom (>=92% area) must be rejected cleanly
+    p_big, ev_big = eyes_tools.inspect_window(
+        path, tool="zoom", start_s=0.0, end_s=1.5, duration_s=2.0, policy=policy, lang="en",
+        roi={"x": 0, "y": 0, "w": 1, "h": 1}, coordinate_space="normalized",
+    )
+    assert not ev_big.ok and p_big["reason_code"] == "roi_too_large"
+
+    # Tiny <8px box in pixel space must be rejected cleanly
+    p_small, ev_small = eyes_tools.inspect_window(
+        path, tool="zoom", start_s=0.0, end_s=1.5, duration_s=2.0, policy=policy, lang="zh",
+        roi={"bbox": [10, 20, 13, 23]}, coordinate_space="pixel",
+    )
+    assert not ev_small.ok and p_small["reason_code"] == "roi_too_small"
+
+    # Valid localized normalized box succeeds
+    p_ok, ev_ok = eyes_tools.inspect_window(
+        path, tool="zoom", start_s=0.0, end_s=1.5, duration_s=2.0, policy=policy, lang="zh",
+        roi={"bbox": [0.25, 0.1, 0.9, 0.9]}, coordinate_space="normalized",
+    )
+    assert ev_ok.ok and p_ok["region"] == [80, 18, 208, 144]
+    assert isinstance(eyes.ROI_SPACES, tuple)
+
+
+def test_coverage_intent_preserves_top_level_coordinate_space_and_xywh_roi() -> None:
+    from panoptes.agent.session.runtime import SessionRuntimeAdapter
+
+    desc = SimpleNamespace(capability_id="inspect_video_window")
+    intent = SessionRuntimeAdapter._coverage_intent(  # noqa: SLF001
+        SimpleNamespace(),
+        desc,
+        {
+            "arguments": {
+                "tool": "zoom",
+                "start_s": 5.0,
+                "end_s": 9.0,
+                "roi": {"x": 0.2, "y": 0.1, "w": 0.6, "h": 0.7},
+                "coordinate_space": "normalized",
+            }
+        },
+        question_id="q_turn_1",
+    )
+    assert intent["roi"]["kind"] == "bounding_box"
+    assert intent["roi"]["coordinate_space"] == "normalized_xyxy"
+    assert [round(x, 2) for x in intent["roi"]["bbox"]] == [0.2, 0.1, 0.8, 0.8]
+
+
+def test_medical_endoscopy_skill_card_and_non_violence_isolation() -> None:
+    from panoptes.agent import effort, eyes, skills
+
+    loaded, errors = skills.load_skills(known_tools=skills.known_tool_names())
+    assert errors == []
+    names = {s.name for s in loaded}
+    assert "medical_endoscopy" in names
+    endo = next(s for s in loaded if s.name == "medical_endoscopy")
+    assert endo.matches("标注 ESD 手术操作时段，优先排查活动性出血")
+    assert not endo.matches("这个路口有没有事故？")
+    for lang in ("zh", "en"):
+        blk = skills.render_block(endo, lang=lang)
+        assert not blk["truncated"], (lang, len(blk["text"]))
+
+    assert effort.visual_domain_hint(query="标注 ESD 手术操作时段，优先排查活动性出血") == "medical_endoscopy"
+    # Corridor violence with bleeding mentions must NOT trigger endoscopy card
+    assert effort.visual_domain_hint(query="监控画面中有人殴打导致流血吗") == "generic"
+
+    ev = eyes.Evidence(tool="dense_frames", frames_b64=["x"], timestamps=[5.0, 6.0])
+    zh_card = eyes.describe(ev, "zh", domain_hint="medical_endoscopy")
+    en_card = eyes.describe(ev, "en", domain_hint="medical_endoscopy")
+    assert "黏膜皱襞" in zh_card and "消化内镜手术专项核验卡" in zh_card
+    assert "mucosal fold" in en_card and "Medical Endoscopy Verification Card" in en_card
+
+
+def test_is_absence_assertion_handles_contrastive_positive_and_l0_chroma_surge(tmp_path) -> None:
+    import cv2
+    import numpy as np
+    from panoptes.agent import eyes
+    from panoptes.agent.session import graph_builder
+
+    positive_with_caveat = (
+        "**00:09.0–00:10.6 的出血性质判定**：可见鲜红色血液在切口内及周边积聚、覆盖黏膜，"
+        "符合“动态渗出/积聚”特征，故判为活动性出血；但画面未见喷射状或快速流淌，把握度中。"
+    )
+    assert not graph_builder._is_absence_assertion(positive_with_caveat)  # noqa: SLF001
+    assert graph_builder._refine_proposition_claim_type("negative", positive_with_caveat) == "temporal_localization"  # noqa: SLF001
+    assert graph_builder._refine_proposition_claim_type("negative", "观测时段内未见任何止血操作。") == "negative"  # noqa: SLF001
+
+    # 15s clip with focused crimson emergence at 5.75..7.25s over pale mucosa
+    path = tmp_path / "chroma_surge.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 192))
+    for i in range(150):
+        t = i / 10.0
+        # Pale mucosal texture
+        img = np.full((192, 320, 3), (155, 165, 200), dtype=np.uint8)
+        for y in range(20, 180, 24):
+            cv2.line(img, (20, y), (300, y + 8), (110, 120, 170), 2)
+        if 5.75 <= t <= 7.5:
+            # Focused spreading bright-red (BGR = (18, 22, 220)) fluid region
+            w_grow = int(min(180, 40 + (t - 5.75) * 90))
+            cv2.rectangle(img, (90, 50), (90 + w_grow, 160), (18, 22, 220), -1)
+        writer.write(img)
+    writer.release()
+
+    ev = eyes.tool_motion_map(path, eyes.Doubt(kind="motion", effort="high", t_start=0.0, t_end=15.0))
+    assert not ev.unavailable and ev.frames_b64 == []
+    cands = ev.meta["candidate_windows"]
+    assert any(
+        cw["t_start"] <= 7.5 and cw["t_end"] >= 5.75 and cw["signal_kind"] == "chroma_surge"
+        for cw in cands
+    ), cands
+
+
 
 
 

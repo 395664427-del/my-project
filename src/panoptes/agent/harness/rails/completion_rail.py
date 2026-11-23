@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Callable, Mapping
 
+from ..policy import _BUDGET_EXEMPT_CONTROL_TOOLS
 from . import RailTraceEmitter
 
 try:
@@ -36,17 +37,64 @@ class TaskCompletionRail(_BaseAgentRail):
         max_steering_interceptions: int = 2,
         trace_emitter: RailTraceEmitter | None = None,
         lang: str = "zh",
+        harness_budget: Any = None,
     ) -> None:
         super().__init__()
         self._working_set_provider = working_set_provider
         self._stop_evaluator = stop_evaluator
         self._budget_remaining_fn = budget_remaining_fn
         self._no_progress_fn = no_progress_fn
+        self._harness_budget = harness_budget
         self.max_steering_interceptions = max(0, int(max_steering_interceptions))
         self.trace_emitter = trace_emitter
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self.interception_count = 0
         self.last_directive: dict[str, Any] | None = None
+        self._exhausted_wrapup_turns = 0
+        self._force_finish_requested = False
+
+    def _budget_state(self) -> tuple[bool, bool, bool]:
+        budget_ok = True if self._budget_remaining_fn is None else bool(self._budget_remaining_fn())
+        hb = self._harness_budget
+        tool_exhausted = bool(getattr(hb, "_tool_budget_exhausted", False)) if hb is not None else False
+        timed_out = False
+        if hb is not None:
+            try:
+                timeout_s = float(getattr(hb, "timeout_s", 0.0) or 0.0)
+                if timeout_s > 0.0 and float(hb.remaining_s()) <= 0.5:
+                    timed_out = True
+            except Exception:  # noqa: BLE001 - defensive clock read
+                timed_out = False
+        return budget_ok, tool_exhausted, timed_out
+
+    @staticmethod
+    def _tool_def_name(tool_def: Any) -> str:
+        if isinstance(tool_def, Mapping):
+            fn = tool_def.get("function") if isinstance(tool_def.get("function"), Mapping) else {}
+            return str(tool_def.get("name") or fn.get("name") or "")
+        fn = getattr(tool_def, "function", None)
+        return str(getattr(tool_def, "name", "") or getattr(fn, "name", "") or "")
+
+    @staticmethod
+    def _requested_tool_names(tool_calls: Any) -> list[str]:
+        names: list[str] = []
+        for tc in tool_calls or ():
+            if isinstance(tc, Mapping):
+                fn = tc.get("function") if isinstance(tc.get("function"), Mapping) else {}
+                name = str(tc.get("name") or fn.get("name") or "")
+            else:
+                fn = getattr(tc, "function", None)
+                name = str(getattr(tc, "name", "") or getattr(fn, "name", "") or "")
+            if name:
+                names.append(name)
+        return names
+
+    def _ws_revision(self) -> int:
+        try:
+            ws = self._working_set_provider() if self._working_set_provider is not None else None
+            return int(getattr(ws, "revision", 0) or 0)
+        except Exception:  # noqa: BLE001
+            return 0
 
     def evaluate_completion_gate(self, *, emit_trace: bool = False) -> dict[str, Any]:
         ws = self._working_set_provider()
@@ -159,6 +207,74 @@ class TaskCompletionRail(_BaseAgentRail):
         if hasattr(ctx, "bind_steering_queue") and getattr(ctx, "steering_queue", None) is None:
             ctx.bind_steering_queue(asyncio.Queue())
 
+    async def before_model_call(self, ctx: Any) -> None:
+        budget_ok, tool_exhausted, timed_out = self._budget_state()
+        if budget_ok and not tool_exhausted and not timed_out:
+            return
+        rev = self._ws_revision()
+        hb = self._harness_budget
+        if timed_out or self._exhausted_wrapup_turns >= 1:
+            self._force_finish_requested = True
+            if hb is not None:
+                hb._force_finished_due_to_budget = True
+            if self.trace_emitter is not None:
+                self.trace_emitter.emit(
+                    rail_id="task_completion_rail",
+                    hook_event="BEFORE_MODEL_CALL",
+                    working_set_revision=rev,
+                    action_taken="force_finish_budget_exhausted",
+                    reason={
+                        "code": "budget_exhausted_force_finish",
+                        "wrapup_turns": self._exhausted_wrapup_turns,
+                        "timed_out": timed_out,
+                    },
+                )
+            req_finish = getattr(ctx, "request_force_finish", None)
+            if callable(req_finish):
+                req_finish({
+                    "output": "budget_exhausted: terminating loop without spin turns.",
+                    "result_type": "error",
+                })
+            return
+
+        self._exhausted_wrapup_turns = 1
+        inputs = getattr(ctx, "inputs", None)
+        if inputs is not None and getattr(inputs, "tools", None) is not None:
+            if tool_exhausted:
+                inputs.tools = []
+            else:
+                inputs.tools = [
+                    td for td in (inputs.tools or ())
+                    if self._tool_def_name(td) in _BUDGET_EXEMPT_CONTROL_TOOLS
+                ]
+        model_ctx = getattr(ctx, "context", None)
+        if model_ctx is not None and hasattr(model_ctx, "add_messages"):
+            wrap_msg = (
+                "[BUDGET_EXHAUSTED_FINAL_WRAPUP] Tool-call budget is exhausted. Do NOT call any evidence/search tool. "
+                "Synthesize the final answer directly from collected observations and state uncovered intervals honestly."
+                if self.lang == "en"
+                else "【预算触顶收尾指令】工具调用预算已耗尽，禁止再调用任何看图/检索/检测工具。"
+                     "请立即基于已收集的观测直接输出最终答案，并如实说明未覆盖的时间边界。"
+            )
+            try:
+                from openjiuwen.core.foundation.llm import UserMessage
+
+                await model_ctx.add_messages(UserMessage(content=wrap_msg))
+            except Exception:  # noqa: BLE001 - optional SDK context injection
+                pass
+        if self.trace_emitter is not None:
+            self.trace_emitter.emit(
+                rail_id="task_completion_rail",
+                hook_event="BEFORE_MODEL_CALL",
+                working_set_revision=rev,
+                action_taken="shrink_tools_budget_wrapup",
+                reason={
+                    "code": "budget_exhausted_wrapup",
+                    "tool_exhausted": tool_exhausted,
+                    "remaining_tools": len(getattr(inputs, "tools", ()) or ()) if inputs is not None else 0,
+                },
+            )
+
     async def after_model_call(self, ctx: Any) -> None:
         inputs = getattr(ctx, "inputs", None)
         ai_msg = (
@@ -168,6 +284,31 @@ class TaskCompletionRail(_BaseAgentRail):
         )
         tool_calls = getattr(ai_msg, "tool_calls", None) if ai_msg is not None else None
         if tool_calls:
+            if self._exhausted_wrapup_turns >= 1:
+                budget_ok, tool_exhausted, timed_out = self._budget_state()
+                req_names = self._requested_tool_names(tool_calls)
+                disallowed = any(n not in _BUDGET_EXEMPT_CONTROL_TOOLS for n in req_names)
+                if not budget_ok or tool_exhausted or timed_out or disallowed:
+                    self._force_finish_requested = True
+                    if self._harness_budget is not None:
+                        self._harness_budget._force_finished_due_to_budget = True
+                    if self.trace_emitter is not None:
+                        self.trace_emitter.emit(
+                            rail_id="task_completion_rail",
+                            hook_event="AFTER_MODEL_CALL",
+                            working_set_revision=self._ws_revision(),
+                            action_taken="force_finish_budget_exhausted",
+                            reason={
+                                "code": "disallowed_tool_after_budget_exhausted",
+                                "requested_tools": req_names,
+                            },
+                        )
+                    req_finish = getattr(ctx, "request_force_finish", None)
+                    if callable(req_finish):
+                        req_finish({
+                            "output": str(getattr(ai_msg, "content", "") or "budget_exhausted"),
+                            "result_type": "error",
+                        })
             return
         directive = self.evaluate_completion_gate(emit_trace=False)
         meta = getattr(self, "_last_eval_meta", {}) or {}

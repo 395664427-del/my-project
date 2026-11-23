@@ -47,7 +47,7 @@
         "effort": { "$ref": "#/definitions/EffortLevel" },
         "source": { "type": "string" },
         "duration_s": { "type": "number", "minimum": 0 },
-        "duration_bucket": { "type": "string", "enum": ["short", "medium", "long"] },
+        "duration_bucket": { "type": "string", "enum": ["short", "medium", "long", "long_30m"] },
         "max_model_calls": { "type": "integer", "minimum": 4 },
         "max_iterations": { "type": "integer", "minimum": 4 },
         "max_wall_s": { "type": "number", "minimum": 30 },

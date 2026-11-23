@@ -754,10 +754,10 @@
     "src/panoptes/agent/agent_runtime.py": {
       "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "d6d2d89f39f0372c42060f217c57ac6db19e2c6ca784613f68c3c0b4ffdf169e",
+      "_make_tools": "1b16b413720c67e62a143f261265c96d2dae8b9001ff69cc52b2874eb3313369",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_system_prompt": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56",
+      "_system_prompt": "c3352bcd35bef5f725266ef14b51bcb97f78323baf68296b6e7f903356b25b5d",
       "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
     },
     "src/panoptes/agent/core.py": {
@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "036e4eba3c03c809dd0d33dc17ba012e20506299f9c4165f309c77fa1928dd46",
-      "HarnessRuntime.run": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367"
+      "HarnessRuntime._build_agent": "64d4e8bf7970b88f2f3bbf6c03f3bf3ff0a000d9984ce32a5e7da3d8b4af7ea5",
+      "HarnessRuntime.run": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -930,7 +930,7 @@
       "mount_agent_api": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2"
     }
   },
-  "combined_fingerprint": "27bd3d4856f88e3597de3f18ca6bde8e7a1fc8f979d9f5098958f76ced32c266",
+  "combined_fingerprint": "1475a9bd21a25c5a42bc4c92b849cfd9aa85f9a488dd6fb09f79e0fde2e62eb0",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1624,6 +1624,55 @@
           "after": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367"
         }
       }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T019 预算账本预留与会话记忆指引显式评审更新：agent_runtime.py (_make_tools)：① eyes_budget 预留 max_iterations + 4 轮给主循环与综合调用，避免 eyes + main_loop 合计静默越过 TaskContract.budget_limits.model_calls 造成虚报 budget_limit_reached；② get_evidence 在旧任务 DB 返回 0 行且实时会话已有 observation_ids 时返回 session_observations_available / session_observation_ids 与提示引导调用 recall_observation，防止模型误判“无任何观察”后重扫全片（只读查询，不增执行器或写入路径）。dispatch 与 handle_turn 指纹未变（dbc4c5f95a060fe5）；count_growth=0、domain_boundary_findings=0。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "d6d2d89f39f0372c42060f217c57ac6db19e2c6ca784613f68c3c0b4ffdf169e",
+          "after": "0f005d11d0dba32da11d47b5ad249b2d87b32545da0f3f544d4bd0cae88c1029"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T020 视觉取证域提示与 ROI 黑角漏洞收口显式评审更新：agent_runtime.py (_make_tools)：将 inspect_video_window 内联的碰撞/体育三元表达式收口为只读纯辅助 effort.visual_domain_hint(...)，透传 traffic_collision / medical_endoscopy / sports / generic 给 eyes.describe（零新增执行分支/写入路径，domain_boundary_findings=0）；配套在 eyes.py::_resolve_roi 与 eyes_tools.roi_hint 增加默认 pixel 下误传 0-1 小数 / 过小 / 全帧假放大拒止，并在 skills/medical_endoscopy 新增声明式内镜技能卡与 graph_builder._is_absence_assertion 对比从句豁免。dispatch 与 handle_turn 指纹未变（dbc4c5f95a060fe5）；count_growth=0、wiring=8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "0f005d11d0dba32da11d47b5ad249b2d87b32545da0f3f544d4bd0cae88c1029",
+          "after": "7d907498163a36ca6fe88dd89049701099bf758f60839066eb346834db346e3e"
+        }
+      }
+    },
+    {
+      "date": "2026-11-22",
+      "reason": "054 (investigation-precision-speed-scale) T001–T032 显式评审更新：严格遵守无 token 硬上限（HarnessBudget=0 / BudgetLedger=None）与 033 分发冻结（core.py:handle_turn 与 loop/dispatch.py 零改动，dispatch_fingerprint=dbc4c5f95a060fe5）。四处受指纹符号全部在既有单一 ReAct/Session 架构内重构：① agent_runtime.py (_make_tools)：注册按查询意图动态收敛工具视图 _select_active_tool_names（单视频默认 ≤14 核心只读工具）、补齐 zoom/dense 工具在单帧兜底时写入 source_frames 与 ObservationEnvelope 落库（WorkingSet 复用）、并接入单循环只读并发分段工具 scan_video_segments（复用 superpod.plan.segment_ranges 与 temporal_segments，经单一 BudgetLedger 与 041 Trace 记账）；② agent_runtime.py (_system_prompt)：<120s 短片分段全扫提示门控，避免 >=120s 长视频发生指令矛盾；③ harness/runtime.py (HarnessRuntime._build_agent)：为仅带 TaskPlanningRail 的运行挂载尾部 VisualWorkingMemoryProcessor 载具，并在 finally 注销（确保 [VisualWorkingMemory] 与 [DynamicPlanningHints] 只注末尾，不污染前缀 KV 缓存）；④ harness/runtime.py (HarnessRuntime.run)：补齐空转/重复调用预算超限防空转中断标记与异常处理，无token上限、不增第二执行器、不增状态 writer。count_growth=0、unexpected_findings=0、domain_boundary_findings=0、wiring=8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "7d907498163a36ca6fe88dd89049701099bf758f60839066eb346834db346e3e",
+          "after": "1b16b413720c67e62a143f261265c96d2dae8b9001ff69cc52b2874eb3313369"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56",
+          "after": "c3352bcd35bef5f725266ef14b51bcb97f78323baf68296b6e7f903356b25b5d"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "036e4eba3c03c809dd0d33dc17ba012e20506299f9c4165f309c77fa1928dd46",
+          "after": "64d4e8bf7970b88f2f3bbf6c03f3bf3ff0a000d9984ce32a5e7da3d8b4af7ea5"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367",
+          "after": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1"
+        }
+      },
+      "evidence": [
+        "ruff check src tests: All checks passed!",
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py: pairs_checked=1398; missing=0",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8",
+        "tests/unit/test_*_054.py: 43 passed"
+      ]
     }
   ]
 }

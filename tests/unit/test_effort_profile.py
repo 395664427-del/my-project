@@ -36,23 +36,28 @@ def test_default_effort_is_high_and_legacy_aliases_map_deterministically():
 def test_effort_projection_scales_with_duration_and_lifts_legacy_caps():
     short_med = project_effort_profile("medium", 31.0)
     short_hi = project_effort_profile("high", 31.0)
+    long_900 = project_effort_profile("high", 900.0)
     long_hi = project_effort_profile("high", 1800.0)
     long_max = project_effort_profile("max", 1800.0)
 
     assert short_med.duration_bucket == "short"
     assert short_hi.max_model_calls > short_med.max_model_calls
-    # Lifted legacy 20-iter / 24-call ceiling for long videos under high & max
-    assert long_hi.duration_bucket == "long"
+    # Lifted legacy 20-iter / 24-call ceiling for long (600-1799s) and long_30m (>=1800s) videos
+    assert long_900.duration_bucket == "long"
+    assert long_900.max_parallel_windows == 4
+    assert long_hi.duration_bucket == "long_30m"
     assert long_hi.max_model_calls >= 48
     assert long_hi.max_iterations >= 32
-    assert long_hi.max_parallel_windows == 4
+    assert long_hi.max_parallel_windows == 6
     assert long_hi.l1_contact_sheet_enabled is True
     assert long_hi.l0_max_points >= 1800
     assert long_hi.context_token_budget <= 48000
-    assert long_hi.keep_recent_tool_messages <= 6
+    assert long_hi.keep_recent_tool_messages <= 10
 
+    assert long_max.duration_bucket == "long_30m"
     assert long_max.max_model_calls >= 80
     assert long_max.max_iterations >= 40
+    assert long_max.max_parallel_windows == 6
     assert long_max.allow_subagent_sharding is True
     assert long_max.max_steering_interceptions == 5
 

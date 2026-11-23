@@ -159,7 +159,7 @@ def clamp_window(duration_s: float, start_s: float | None, end_s: float | None,
 def _doubt(tool: str, start_s: float, end_s: float,
            max_frames: int = 0, fps: float = 0.0,
            roi: Any = None,
-           coordinate_space: str = "pixel_xywh",
+           coordinate_space: str | None = None,
            *,
            layout: str = "",
            effort: str = "",
@@ -173,12 +173,16 @@ def _doubt(tool: str, start_s: float, end_s: float,
     kind = {"zoom": "small_object", "dense_frames": "fast", "scan": "scan",
             "posture": "posture", "motion_map": "motion", "pose": "pose"}[tool]
     bbox: tuple[float, float, float, float] | None = None
-    space = "pixel_xywh"
+    space = str(coordinate_space or "").strip() or "pixel_xywh"
+    explicit_space = bool(str(coordinate_space or "").strip())
+    inferred = False
     if tool == "zoom" and roi is not None:
-        bbox, space = eyes.parse_roi_request(roi, coordinate_space)
+        bbox, space, explicit_space, inferred = eyes.parse_roi_request_with_meta(roi, coordinate_space)
     return eyes.Doubt(kind=kind, t_start=start_s, t_end=end_s,
                       bbox=bbox,
                       coordinate_space=space,
+                      coordinate_space_explicit=explicit_space,
+                      coordinate_space_inferred=inferred,
                       note=f"{tool} {start_s:.2f}-{end_s:.2f}s",
                       max_frames=max(0, int(max_frames or 0)),
                       fps=max(0.0, float(fps or 0.0)),
@@ -191,7 +195,7 @@ def _doubt(tool: str, start_s: float, end_s: float,
 def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
              max_frames: int = 0, fps: float = 0.0,
              roi: Any = None,
-             coordinate_space: str = "pixel_xywh",
+             coordinate_space: str | None = None,
              layout: str = "",
              effort: str = "",
              top_k: int = 0,
@@ -256,21 +260,24 @@ def roi_hint(lang: str = "zh") -> str:
         return (
             "ROI (only for zoom): roi={'bbox': [x1, y1, x2, y2]} (top-left + bottom-right) "
             "or roi={'x': x, 'y': y, 'w': w, 'h': h} (top-left + size); add "
-            "'format': 'xyxy'|'xywh' to force the layout. coordinate_space: 'pixel' "
-            "(decoded frame pixels), 'normalized' (0-1) or 'percent' (0-100). "
+            "'format': 'xyxy'|'xywh' to force the layout. Default coordinate_space is 'pixel' "
+            "— if passing 0-1 normalized values you MUST set coordinate_space='normalized' "
+            "(also accepts 'percent' 0-100); do not pass full-frame [0,0,1,1] (>=92% area). "
             "Invalid ROI returns a reason_code (roi_shape_unsupported, "
-            "roi_coordinate_space_invalid, roi_value_invalid, roi_empty, "
-            "roi_out_of_bounds, roi_partially_out_of_bounds) - fix it and retry; "
+            "roi_coordinate_space_invalid, roi_coordinate_space_mismatch, roi_value_invalid, "
+            "roi_empty, roi_too_small, roi_too_large, roi_out_of_bounds, "
+            "roi_partially_out_of_bounds) - fix it and retry; "
             "the frame size is echoed in 'frame_size'."
         )
     return (
         "ROI（仅 zoom 需要）：roi={'bbox': [x1, y1, x2, y2]}（左上+右下）或 "
         "roi={'x': x, 'y': y, 'w': w, 'h': h}（左上+宽高）；要强制布局就加 "
-        "'format': 'xyxy'|'xywh'。coordinate_space 取 'pixel'（解码帧像素）、"
-        "'normalized'（0–1）或 'percent'（0–100）。ROI 非法会回一个可判定的 reason_code"
-        "（roi_shape_unsupported / roi_coordinate_space_invalid / roi_value_invalid / "
-        "roi_empty / roi_out_of_bounds / roi_partially_out_of_bounds），请改对后重试；"
-        "真实帧尺寸在 'frame_size' 里。"
+        "'format': 'xyxy'|'xywh'。注意 coordinate_space 默认是 'pixel'（解码帧像素），"
+        "若传 0–1 比例坐标**必须显式传 coordinate_space='normalized'**（或 'percent' 0–100），"
+        "且不可传 [0,0,1,1] 整帧假放大（>=92% 会被拒）。ROI 非法会回可判定 reason_code"
+        "（roi_shape_unsupported / roi_coordinate_space_invalid / roi_coordinate_space_mismatch / "
+        "roi_value_invalid / roi_empty / roi_too_small / roi_too_large / roi_out_of_bounds / "
+        "roi_partially_out_of_bounds），请改对后重试；真实帧尺寸在 'frame_size' 里。"
     )
 
 
@@ -340,11 +347,14 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         payload["scale"] = meta.get("scale")
         payload["region"] = meta.get("region")
         payload["coordinate_space"] = meta.get("coordinate_space")
+        inferred_cs = bool(meta.get("coordinate_space_inferred"))
+        payload["coordinate_space_inferred"] = inferred_cs
         payload["roi"] = {
             "requested": roi_request,
-            "requested_coordinate_space": coordinate_space,
+            "requested_coordinate_space": coordinate_space or "",
             "layout": meta.get("roi_layout"),
             "resolved_coordinate_space": meta.get("coordinate_space"),
+            "inferred": inferred_cs,
             "frame_size": meta.get("frame_size"),
             "region_xywh": meta.get("region"),
             "crop_region_xywh": meta.get("crop_region"),
@@ -393,7 +403,7 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                    lang: str = "zh", video_id: str = "",
                    max_frames: int = 0, fps: float = 0.0,
                    roi: Any = None,
-                   coordinate_space: str = "pixel_xywh",
+                   coordinate_space: str | None = None,
                    effort: str = "",
                    layout: str = "",
                    top_k: int = 0,

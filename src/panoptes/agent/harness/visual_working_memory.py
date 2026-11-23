@@ -22,6 +22,7 @@ from collections.abc import Callable
 
 import copy
 import json
+import re
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -175,6 +176,8 @@ class VisualWorkingMemoryProcessor:
         trace_emitter: RailTraceEmitter | None = None,
         working_set_provider: Callable[[], Any] | None = None,
         evidence_graph_provider: Callable[[], Any] | None = None,
+        on_compression: Callable[[FoldingDeclaration], None] | None = None,
+        planning_hints_provider: Callable[[], str] | None = None,
     ) -> None:
         self.investigation_id = str(investigation_id or "inv_default")
         self.token_budget_target = max(256, int(token_budget_target))
@@ -183,10 +186,19 @@ class VisualWorkingMemoryProcessor:
         self.trace_emitter = trace_emitter
         self.working_set_provider = working_set_provider
         self.evidence_graph_provider = evidence_graph_provider
+        self.on_compression = on_compression
+        self.planning_hints_provider = planning_hints_provider
         self.memory = VisualWorkingMemory(investigation_id=self.investigation_id)
         self._unfolded_notes: dict[str, dict[str, Any]] = {}
         self._evicted_obs_ids: set[str] = set()
         self._evicted_tokens: set[str] = set()
+        self._last_emitted_fold_key: tuple[int, tuple[str, ...]] | None = None
+        self._last_compression_key: tuple[str, ...] | None = None
+        self._dynamic_planning_hints: str = ""
+
+    def set_dynamic_planning_hints(self, text: str) -> None:
+        """Receive dynamic planning hints from TaskPlanningRail for tail injection."""
+        self._dynamic_planning_hints = str(text or "").strip()
 
     def record_observation(
         self,
@@ -378,13 +390,16 @@ class VisualWorkingMemoryProcessor:
             neg_list = getattr(cube, "negative_assessments", ()) or ()
             records = getattr(cube, "records", ()) or ()
 
-        existing_neg = {span.coverage_id: span for span in self.memory.pinned_negative_spans}
+        # 054 FR-003 (D3): Do NOT pollute [NEG] slots with normal `partition == "inspected"`
+        # fine-inspection records; rebuild explicit negative spans from real negative assessments
+        # or explicitly verified negative coverage controls only.
+        rebuilt_neg: dict[str, NegativeMemorySpan] = {}
         for neg in neg_list:
             d = dict(neg) if isinstance(neg, Mapping) else neg.model_dump(mode="json")
             cov_id = str(d.get("assessment_id") or d.get("claim_id") or "")
             if not cov_id:
                 continue
-            existing_neg[cov_id] = NegativeMemorySpan(
+            rebuilt_neg[cov_id] = NegativeMemorySpan(
                 question_id=str(d.get("question_id") or "q_turn_1"),
                 source_id=str(d.get("source_id") or "unknown"),
                 window=dict(d.get("window") or {}),
@@ -395,10 +410,12 @@ class VisualWorkingMemoryProcessor:
             )
         for rec in records:
             d = dict(rec) if isinstance(rec, Mapping) else rec.model_dump(mode="json")
-            if d.get("partition") == "inspected" and d.get("semantic_status") == "succeeded" and d.get("record_status") == "committed":
+            ctrl = d.get("control") if isinstance(d.get("control"), Mapping) else {}
+            explicit_neg = bool(d.get("negative_checked")) or str(ctrl.get("status") or "") == "verified_negative"
+            if explicit_neg and d.get("semantic_status") == "succeeded" and d.get("record_status") == "committed":
                 cov_id = str(d.get("coverage_id") or "")
-                if cov_id and cov_id not in existing_neg:
-                    existing_neg[cov_id] = NegativeMemorySpan(
+                if cov_id and cov_id not in rebuilt_neg:
+                    rebuilt_neg[cov_id] = NegativeMemorySpan(
                         question_id=str(d.get("question_id") or "q_turn_1"),
                         source_id=str(d.get("source_id") or "unknown"),
                         window=dict(d.get("window") or {}),
@@ -407,7 +424,7 @@ class VisualWorkingMemoryProcessor:
                         max_gap_s=d.get("max_gap_s"),
                         negative_ready=True,
                     )
-        self.memory.pinned_negative_spans = list(existing_neg.values())
+        self.memory.pinned_negative_spans = list(rebuilt_neg.values())
 
         # 4. Sync entity cards from WorkingSet.entity_graph
         eg = getattr(working_set, "entity_graph", None) or {}
@@ -512,19 +529,31 @@ class VisualWorkingMemoryProcessor:
             declared_at=now_iso if folded_ids else None,
         )
         self.memory.folding_declaration = declaration
+        if declaration.applied:
+            comp_key = tuple(sorted(set(declaration.folded_observation_ids)))
+            if comp_key != self._last_compression_key:
+                self._last_compression_key = comp_key
+                if self.on_compression is not None:
+                    self.on_compression(declaration)
         if emit_trace and folded_ids and self.trace_emitter is not None:
-            self.trace_emitter.emit(
-                rail_id="visual_working_memory",
-                hook_event="ON_GET_CONTEXT_WINDOW",
-                working_set_revision=self.memory.working_set_revision,
-                action_taken="fold_observations_preserve_pointers",
-                reason={
-                    "code": "context_budget_folded",
-                    "folded_count": len(folded_ids),
-                    "preserved_pointer_count": len(self.memory.pinned_evidence),
-                    "pinned_negative_count": len(self.memory.pinned_negative_spans),
-                },
+            fold_key = (
+                int(self.memory.working_set_revision),
+                tuple(sorted({str(fid) for fid in folded_ids if str(fid)})),
             )
+            if fold_key != self._last_emitted_fold_key:
+                self._last_emitted_fold_key = fold_key
+                self.trace_emitter.emit(
+                    rail_id="visual_working_memory",
+                    hook_event="ON_GET_CONTEXT_WINDOW",
+                    working_set_revision=self.memory.working_set_revision,
+                    action_taken="fold_observations_preserve_pointers",
+                    reason={
+                        "code": "context_budget_folded",
+                        "folded_count": len(folded_ids),
+                        "preserved_pointer_count": len(self.memory.pinned_evidence),
+                        "pinned_negative_count": len(self.memory.pinned_negative_spans),
+                    },
+                )
         return {
             "rendered_context": rendered,
             "memory": self.memory.to_dict(),
@@ -600,9 +629,10 @@ class VisualWorkingMemoryProcessor:
 
         Performs live budget-constrained folding of stale ToolMessages (preserving
         `tool_call_id` and pointer refs), strips retracted Claim/Hypothesis text,
-        and upserts the pinned `[VisualWorkingMemory]` SystemMessage.
+        and appends ONE bounded `[VisualWorkingMemory]` + `[DynamicPlanningHints]`
+        UserMessage at the tail so `messages[0]` and history prefixes keep KV Cache.
         """
-        from openjiuwen.core.foundation.llm import SystemMessage
+        from openjiuwen.core.foundation.llm import UserMessage
 
         prev_folded_ids = tuple(self.memory.folding_declaration.folded_observation_ids)
         summary = self.on_get_context_window(
@@ -674,8 +704,9 @@ class VisualWorkingMemoryProcessor:
                 else:
                     msg.content = updated_txt
 
-        # Upsert tightly bounded C1/C2 working-memory SystemMessage AFTER static system_messages[0]
-        # so the base System Prompt prefix stays 100% immutable for Prefix KV Cache friendliness.
+        # 054 FR-009 (D6a): Strip any legacy [VisualWorkingMemory] from system_messages so
+        # messages[0] + conversation history keep immutable prefix KV Cache. Inject the
+        # bounded working memory + dynamic planning hints at the trailing context tail.
         rendered_mem = str(summary.get("rendered_context") or "").strip()
         if not rendered_mem and (folded_msg_ids or prev_folded_ids or self.memory.folding_declaration.applied):
             folded_n = len(dict.fromkeys([*prev_folded_ids, *self.memory.folding_declaration.folded_observation_ids, *folded_msg_ids]))
@@ -687,11 +718,14 @@ class VisualWorkingMemoryProcessor:
             m for m in sys_msgs
             if not _message_text(m).startswith("[VisualWorkingMemory")
         ]
-        injected_sys = False
+        new_ctx_msgs = [
+            m for m in new_ctx_msgs
+            if not _is_dynamic_tail_message(m)
+        ]
+        tail_blocks: list[str] = []
         if rendered_mem:
             max_mem_chars = min(18000, max(400, int(self.token_budget_target)))
             mem_body = self._pack_priority_memory(rendered_mem, max_chars=max_mem_chars)
-            # Avoid unnecessary rev= churn when rendered memory body is unchanged across steps
             prev_body = getattr(self, "_last_rendered_mem_body", None)
             prev_block = getattr(self, "_last_rendered_mem_block", None)
             if prev_body == mem_body and prev_block:
@@ -700,8 +734,20 @@ class VisualWorkingMemoryProcessor:
                 mem_block = f"[VisualWorkingMemory rev={self.memory.working_set_revision}]\n{mem_body}"
                 self._last_rendered_mem_body = mem_body
                 self._last_rendered_mem_block = mem_block
-            new_sys_msgs.append(SystemMessage(content=mem_block))
-            injected_sys = True
+            tail_blocks.append(mem_block)
+
+        hints_raw = (
+            self.planning_hints_provider()
+            if self.planning_hints_provider is not None
+            else self._dynamic_planning_hints
+        )
+        hints_txt = str(hints_raw or "").strip()
+        if hints_txt:
+            tail_blocks.append(f"[DynamicPlanningHints]\n{hints_txt[:3200]}")
+
+        injected_sys = bool(tail_blocks)
+        if tail_blocks:
+            new_ctx_msgs.append(UserMessage(content="\n\n".join(tail_blocks)))
 
         context_window.system_messages = new_sys_msgs
         context_window.context_messages = new_ctx_msgs
@@ -721,24 +767,36 @@ class VisualWorkingMemoryProcessor:
             declared_at=now_iso if all_folded else self.memory.folding_declaration.declared_at,
         )
         self.memory.folding_declaration = decl
+        if decl.applied:
+            comp_key = tuple(sorted({str(fid) for fid in all_folded if str(fid)}))
+            if comp_key != self._last_compression_key:
+                self._last_compression_key = comp_key
+                if self.on_compression is not None:
+                    self.on_compression(decl)
 
         if self.trace_emitter is not None:
             if folded_msg_ids or all_folded:
-                self.trace_emitter.emit(
-                    rail_id="visual_working_memory",
-                    hook_event="ON_GET_CONTEXT_WINDOW",
-                    working_set_revision=self.memory.working_set_revision,
-                    action_taken="fold_observations_preserve_pointers",
-                    reason={
-                        "code": "context_budget_folded",
-                        "folded_messages": len(folded_msg_ids),
-                        "folded_observations": len(all_folded),
-                        "tokens_before": tokens_before,
-                        "tokens_after": tokens_after,
-                        "preserved_pointer_count": len(self.memory.pinned_evidence),
-                        "pinned_negative_count": len(self.memory.pinned_negative_spans),
-                    },
+                fold_key = (
+                    int(self.memory.working_set_revision),
+                    tuple(sorted({str(fid) for fid in all_folded if str(fid)})),
                 )
+                if fold_key != self._last_emitted_fold_key:
+                    self._last_emitted_fold_key = fold_key
+                    self.trace_emitter.emit(
+                        rail_id="visual_working_memory",
+                        hook_event="ON_GET_CONTEXT_WINDOW",
+                        working_set_revision=self.memory.working_set_revision,
+                        action_taken="fold_observations_preserve_pointers",
+                        reason={
+                            "code": "context_budget_folded",
+                            "folded_messages": len(folded_msg_ids),
+                            "folded_observations": len(all_folded),
+                            "tokens_before": tokens_before,
+                            "tokens_after": tokens_after,
+                            "preserved_pointer_count": len(self.memory.pinned_evidence),
+                            "pinned_negative_count": len(self.memory.pinned_negative_spans),
+                        },
+                    )
             elif injected_sys:
                 self.trace_emitter.emit(
                     rail_id="visual_working_memory",
@@ -763,6 +821,17 @@ class VisualWorkingMemoryProcessor:
         }
 
 
+def _is_dynamic_tail_message(msg: Any) -> bool:
+    if str(getattr(msg, "role", "")) != "user":
+        return False
+    txt = _message_text(msg).lstrip()
+    return txt.startswith((
+        "[VisualWorkingMemory",
+        "[DynamicPlanningHints]",
+        "[RuntimeDynamicContext]",
+    ))
+
+
 def _message_text(msg: Any) -> str:
     content = getattr(msg, "content", "")
     if isinstance(content, str):
@@ -782,46 +851,148 @@ def _message_tokens(msg: Any) -> int:
     return _estimate_tokens(_message_text(msg))
 
 
+_BOILERPLATE_SECTION_RE = re.compile(
+    r"^\s*(?:[①②③④⑤]|\d+[.、)])\s*"
+    r"(?:视角与时钟|镜头与视角|环境与时钟|机位与时钟|画面视角与时间|场景概览"
+    r"|Camera\s*[&/]\s*Clock|View\s*[&/]\s*Clock|Viewpoint)\b[^。\n]*(?:[。\n]|$)"
+)
+_SALIENT_TIME_RE = re.compile(r"(?:\d+(?:\.\d+)?\s*(?:s|秒)\b|\d{1,2}:\d{2})")
+
+
+def _format_window_val(win: Any) -> str:
+    """Parse list/tuple ``[t0, t1]`` or dict ``{t_start, t_end}`` into ``t0-t1s``."""
+    t0: Any = None
+    t1: Any = None
+    if isinstance(win, Mapping):
+        t0 = win.get("t_start", win.get("start_s"))
+        t1 = win.get("t_end", win.get("end_s"))
+    elif isinstance(win, (list, tuple)) and len(win) >= 2:
+        t0, t1 = win[0], win[1]
+    if t0 is None or t1 is None:
+        return ""
+    try:
+        return f"{float(t0):.1f}-{float(t1):.1f}s"
+    except (TypeError, ValueError):
+        return ""
+
+
+def _extract_salient_observation_snippet(text: str, *, max_chars: int = 360) -> str:
+    """Strip camera/clock boilerplate headers and retain salient timed/entity facts."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    normalized_blocks = re.sub(r"\s*([①②③④⑤])\s*", r"\n\1 ", raw).splitlines()
+    kept_blocks: list[str] = []
+    for block in normalized_blocks:
+        clean = " ".join(block.split())
+        if not clean:
+            continue
+        stripped = _BOILERPLATE_SECTION_RE.sub("", clean).strip()
+        if not stripped:
+            continue
+        kept_blocks.append(stripped)
+    body = " ".join(kept_blocks).strip() or " ".join(raw.split())
+    if len(body) <= max_chars:
+        return body
+
+    clauses = [
+        c.strip()
+        for c in re.split(r"(?<=[。！？.!?;；])\s*", body)
+        if c.strip()
+    ]
+    if len(clauses) <= 1:
+        return body[:max_chars].rstrip()
+
+    timed_indices = {i for i, c in enumerate(clauses) if _SALIENT_TIME_RE.search(c)}
+    selected: dict[int, str] = {}
+    used = 0
+
+    def _try_add(indices: Sequence[int]) -> None:
+        nonlocal used
+        for idx in indices:
+            if idx in selected:
+                continue
+            clause = clauses[idx]
+            sep = 1 if selected else 0
+            if used + sep + len(clause) <= max_chars:
+                selected[idx] = clause
+                used += sep + len(clause)
+            elif not selected:
+                selected[idx] = clause[:max_chars].rstrip()
+                used = len(selected[idx])
+                break
+
+    _try_add(sorted(timed_indices))
+    _try_add([i for i in range(len(clauses)) if i not in timed_indices])
+    if not selected:
+        return body[:max_chars].rstrip()
+    return " ".join(selected[i] for i in sorted(selected))[:max_chars].rstrip()
+
+
 def _fold_tool_message_text(raw: str, *, lang: str = "zh") -> str:
     obs_id = ""
-    summary = ""
+    raw_summary = ""
+    raw_obs = ""
     window = ""
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, Mapping):
-            obs_id = str(parsed.get("observation_id") or "")
-            if not obs_id and isinstance(parsed.get("observations"), list) and parsed["observations"]:
-                ev = (parsed["observations"][0] or {}).get("evidence") or {}
-                obs_id = str(ev.get("id") or "")
-            if not obs_id and isinstance(parsed.get("session_observations"), list) and parsed["session_observations"]:
-                ev = (parsed["session_observations"][0] or {}).get("evidence") or {}
-                obs_id = str(ev.get("id") or "")
-            summary = str(
-                parsed.get("summary")
-                or parsed.get("observation")
+            res = parsed.get("result") if isinstance(parsed.get("result"), Mapping) else {}
+            obs_id = str(parsed.get("observation_id") or res.get("observation_id") or "")
+            for seq_key in ("observations", "session_observations"):
+                seq = parsed.get(seq_key)
+                if not obs_id and isinstance(seq, list) and seq and isinstance(seq[0], Mapping):
+                    first = seq[0]
+                    ev = first.get("evidence") if isinstance(first.get("evidence"), Mapping) else {}
+                    obs_id = str(ev.get("id") or first.get("observation_id") or first.get("id") or "")
+
+            raw_summary = str(parsed.get("summary") or res.get("summary") or "")
+            raw_obs = str(
+                parsed.get("observation")
+                or res.get("observation")
+                or res.get("model_quote")
                 or parsed.get("hint")
                 or ""
             )
-            if not summary and isinstance(parsed.get("result"), Mapping):
-                summary = str(
-                    parsed["result"].get("summary")
-                    or parsed["result"].get("observation")
-                    or parsed["result"].get("model_quote")
-                    or ""
-                )
-            win = parsed.get("window")
-            if not isinstance(win, Mapping) and isinstance(parsed.get("coverage_delta"), list) and parsed["coverage_delta"]:
-                win = (parsed["coverage_delta"][0] or {}).get("window")
-            if isinstance(win, Mapping):
-                window = f"{win.get('t_start')}-{win.get('t_end')}s"
-            elif parsed.get("start_s") is not None:
-                window = f"{parsed.get('start_s')}-{parsed.get('end_s')}s"
+
+            win_candidates: list[Any] = [
+                parsed.get("window"),
+                res.get("window"),
+                res.get("actual_window"),
+            ]
+            if isinstance(parsed.get("observations"), list) and parsed["observations"]:
+                first_obs = parsed["observations"][0]
+                if isinstance(first_obs, Mapping):
+                    win_candidates.append(first_obs.get("window"))
+            if isinstance(parsed.get("coverage_delta"), list) and parsed["coverage_delta"]:
+                first_cov = parsed["coverage_delta"][0]
+                if isinstance(first_cov, Mapping):
+                    win_candidates.append(first_cov.get("window"))
+            for cand in win_candidates:
+                window = _format_window_val(cand)
+                if window:
+                    break
+            if not window:
+                s0 = parsed.get("start_s", res.get("start_s"))
+                s1 = parsed.get("end_s", res.get("end_s"))
+                window = _format_window_val([s0, s1])
     except Exception:
         pass
-    snippet = summary or raw.replace("\n", " ")[:90]
+
+    chosen_text = (
+        raw_obs
+        if raw_obs and (not raw_summary or len(raw_obs) > len(raw_summary))
+        else (raw_summary or raw_obs)
+    )
+    max_snippet = min(360, max(90, len(raw) - 56))
+    snippet = (
+        _extract_salient_observation_snippet(chosen_text, max_chars=max_snippet)
+        if chosen_text
+        else _extract_salient_observation_snippet(raw, max_chars=min(240, max_snippet))
+    )
     prefix = f"[FOLDED_TOOL obs={obs_id or 'none'} win={window or 'na'}]"
-    note = f"已折叠早期工具输出（保留指针）：{snippet}" if lang != "en" else f"Folded earlier tool output (pointer kept): {snippet}"
-    return f"{prefix} {note[:110]}"
+    note_hdr = "已折叠：" if lang != "en" else "Folded: "
+    return f"{prefix} {note_hdr}{snippet}"
 
 
 _PROCESSOR_REGISTRY_LOCK = threading.Lock()

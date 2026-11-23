@@ -405,8 +405,8 @@ def test_bounded_dossier_view_tool_response_and_planning_rail_projection() -> No
     adapter._evidence_graph = None
     adapter._proposed_claims = ()
     tool_resp = adapter._tool_response("inv_call_1", merged=True)
-    assert "dossier_view" in tool_resp
-    jsonschema.validate(tool_resp["dossier_view"], copy.deepcopy(DOSSIER_SCHEMA))
+    assert "dossier_view" not in tool_resp
+    jsonschema.validate(build_dossier_view(ws), copy.deepcopy(DOSSIER_SCHEMA))
 
     rail = TaskPlanningRail(working_set_provider=lambda: ws, lang="zh")
     pkt = rail.build_hint_packet()

@@ -470,12 +470,39 @@ class HarnessRuntime:
                 max_tokens=8192 if "inspect_video_window" in tools else 2000,
             )
             self._configure_tls(config)
+            processors = list(req.context_processors or ())
+            tail_vwm_ref = ""
+            if arm in {"wing_b_rails_only", "wing_ab_full"} and hasattr(config, "configure_context_processors"):
+                has_vwm = any(str(name).startswith("VisualWorkingMemory") for name, _ in processors)
+                planning_rail = next(
+                    (
+                        r for r in (req.rails or ())
+                        if r is not None and hasattr(r, "build_hint_packet") and hasattr(r, "render_prompt_section")
+                    ),
+                    None,
+                )
+                if not has_vwm and planning_rail is not None:
+                    from .visual_working_memory import (
+                        VisualWorkingMemoryProcessor,
+                        build_context_processor_entry,
+                    )
+
+                    tail_proc = VisualWorkingMemoryProcessor(
+                        investigation_id=f"tail_{run_id}",
+                        planning_hints_provider=lambda r=planning_rail: str(
+                            getattr(r, "latest_rendered_hints", "") or ""
+                        ),
+                    )
+                    entry = build_context_processor_entry(tail_proc)
+                    if entry is not None:
+                        processors.append((entry[0], entry[1]))
+                        tail_vwm_ref = entry[2]
             if (
-                req.context_processors
+                processors
                 and arm in {"wing_b_rails_only", "wing_ab_full"}
                 and hasattr(config, "configure_context_processors")
             ):
-                config.configure_context_processors(list(req.context_processors))
+                config.configure_context_processors(processors)
             if config.model_config_obj is not None:
                 config.model_config_obj.temperature = 0.2
                 if self._should_disable_main_loop_thinking(req.model, tools):
@@ -485,6 +512,8 @@ class HarnessRuntime:
                 name=req.agent_name or f"Panoptes {req.role}",
                 description=req.agent_description or f"Panoptes {req.role} agent")
             agent = ReActAgent(card=card)
+            if tail_vwm_ref:
+                agent._panoptes_tail_vwm_ref = tail_vwm_ref
             agent.configure(config)
             for fn in tools.values():
                 result = agent.ability_manager.add(fn.card)
@@ -499,6 +528,10 @@ class HarnessRuntime:
                 self._loop.submit(_register_rails(), timeout=10)
             return agent, tools, registered
         except Exception:
+            if tail_vwm_ref:
+                from .visual_working_memory import unregister_memory_processor
+
+                unregister_memory_processor(tail_vwm_ref)
             for fn in registered:
                 try:
                     Runner.resource_mgr.remove_tool(fn.card.id)
@@ -711,6 +744,10 @@ class HarnessRuntime:
                             self._loop.submit(_unregister(), timeout=5)
                         except Exception:
                             pass
+                    if agent is not None and getattr(agent, "_panoptes_tail_vwm_ref", ""):
+                        from .visual_working_memory import unregister_memory_processor
+
+                        unregister_memory_processor(getattr(agent, "_panoptes_tail_vwm_ref", ""))
                     if tools:
                         from openjiuwen.core.runner import Runner
 

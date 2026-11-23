@@ -11,8 +11,12 @@ decoder, model call or production-runtime adapter.
 
 from __future__ import annotations
 
+import base64
+import copy
+import json
 import math
 import re
+import zlib
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Literal
@@ -388,6 +392,7 @@ class CoverageCube:
         A partition-only/legacy snapshot intentionally restores an empty cube: its
         seconds may remain displayable, but cannot prove a new strong negative.
         """
+        snapshot = hydrate_coverage_snapshot(snapshot)
         cube = cls(
             coverage_cube_id=str(snapshot.get("coverage_cube_id") or "cc_legacy"),
             investigation_id=str(snapshot.get("investigation_id") or ""),
@@ -970,6 +975,324 @@ class CoverageCube:
         return assessment
 
 
+def _encode_digest_compact(hex_digest: Any) -> str | None:
+    text = str(hex_digest or "").strip()
+    if len(text) == 64:
+        try:
+            return base64.b64encode(bytes.fromhex(text)).decode("ascii")
+        except ValueError:
+            return text
+    return text or None
+
+
+def _decode_digest_compact(encoded: Any) -> str | None:
+    text = str(encoded or "").strip()
+    if not text:
+        return None
+    if len(text) == 64:
+        return text.lower()
+    try:
+        raw = base64.b64decode(text.encode("ascii"), validate=True)
+        if len(raw) == 32:
+            return raw.hex()
+    except Exception:  # noqa: BLE001
+        pass
+    return text
+
+
+_LEGACY_UNVERIFIED_REASON = {
+    "code": "legacy_unverified",
+    "text": {
+        "zh": "旧工具只有估计时刻，没有可验证的源帧 PTS",
+        "en": "Legacy tool timestamp without verifiable source-frame PTS",
+    },
+}
+
+
+def _pack_frames_meta(entries: list[list[Any]]) -> str:
+    """Compact binary+zlib+base64 packing for per-frame artifact & PTS metadata."""
+    buf = bytearray()
+    for entry in entries:
+        p_idx = int(entry[0]) if entry[0] is not None else -1
+        art_b = str(entry[1] or "").encode("utf-8")
+        sha_hex = str(entry[2] or "").strip().lower()
+        has_sha = len(sha_hex) == 64
+        try:
+            sha_b = bytes.fromhex(sha_hex) if has_sha else sha_hex.encode("utf-8")
+        except ValueError:
+            has_sha = False
+            sha_b = sha_hex.encode("utf-8")
+        has_pts = len(entry) >= 5 and (entry[3] is not None or entry[4] is not None)
+        fits_i64 = -(1 << 63) <= p_idx < (1 << 63)
+        flags = (1 if has_sha else 0) | (2 if has_pts else 0) | (4 if fits_i64 else 8)
+        buf.extend(flags.to_bytes(1, "big"))
+        if fits_i64:
+            buf.extend(p_idx.to_bytes(8, "big", signed=True))
+        else:
+            p_txt = str(p_idx).encode("ascii")
+            buf.extend(len(p_txt).to_bytes(2, "big"))
+            buf.extend(p_txt)
+        buf.extend(len(art_b).to_bytes(2, "big"))
+        buf.extend(art_b)
+        if has_sha:
+            buf.extend(sha_b)
+        else:
+            buf.extend(len(sha_b).to_bytes(2, "big"))
+            buf.extend(sha_b)
+        if has_pts:
+            pts_json = json.dumps([entry[3], entry[4]], separators=(",", ":")).encode("utf-8")
+            buf.extend(len(pts_json).to_bytes(2, "big"))
+            buf.extend(pts_json)
+    return base64.b64encode(zlib.compress(bytes(buf), level=6)).decode("ascii")
+
+
+def _unpack_frames_meta(blob: str) -> list[list[Any]]:
+    raw = zlib.decompress(base64.b64decode(blob.encode("ascii")))
+    pos = 0
+    out: list[list[Any]] = []
+    n = len(raw)
+    while pos < n:
+        flags = raw[pos]
+        pos += 1
+        if flags & 8:
+            p_len = int.from_bytes(raw[pos:pos + 2], "big")
+            pos += 2
+            p_idx = int(raw[pos:pos + p_len].decode("ascii"))
+            pos += p_len
+        elif flags & 4:
+            p_idx = int.from_bytes(raw[pos:pos + 8], "big", signed=True)
+            pos += 8
+        else:
+            p_idx = int.from_bytes(raw[pos:pos + 4], "big", signed=True)
+            pos += 4
+        art_len = int.from_bytes(raw[pos:pos + 2], "big")
+        pos += 2
+        art_id = raw[pos:pos + art_len].decode("utf-8")
+        pos += art_len
+        if flags & 1:
+            sha_hex: str | None = raw[pos:pos + 32].hex()
+            pos += 32
+        else:
+            s_len = int.from_bytes(raw[pos:pos + 2], "big")
+            pos += 2
+            sha_hex = raw[pos:pos + s_len].decode("utf-8") or None
+            pos += s_len
+        entry: list[Any] = [None if p_idx < 0 else p_idx, art_id or None, sha_hex]
+        if flags & 2:
+            p_len = int.from_bytes(raw[pos:pos + 2], "big")
+            pos += 2
+            pts_pair = json.loads(raw[pos:pos + p_len].decode("utf-8"))
+            pos += p_len
+            entry.extend(pts_pair)
+        out.append(entry)
+    return out
+
+
+def compact_coverage_record_and_source(
+    record: Mapping[str, Any],
+    source: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Strip 3x timestamp and per-frame estimation_reason duplication for snapshot storage (054 FR-005).
+
+    All schema fields remain valid under 043 `WorkingSet` / `CoverageCube` contracts,
+    while ``CoverageCube.from_snapshot`` transparently rehydrates full locators.
+    """
+    rec = dict(record)
+    rec_ts = [dict(pt) for pt in (rec.get("timestamps") or ()) if isinstance(pt, Mapping)]
+    first_sf: dict[str, Any] | None = None
+    for pt in rec_ts:
+        sf = pt.get("source_frame")
+        if isinstance(sf, Mapping):
+            first_sf = dict(sf)
+            break
+
+    compact_ts: list[dict[str, Any]] = []
+    frames_meta: list[list[Any]] = []
+    art_kind = "frame_jpeg"
+    for idx, pt in enumerate(rec_ts):
+        sf = pt.get("source_frame") if isinstance(pt.get("source_frame"), Mapping) else None
+        p_idx = int(sf.get("presentation_index", idx)) if sf is not None else pt.get("frame_no")
+        point_obj: dict[str, Any] = {
+            "t": pt.get("t"),
+            "observation_id": pt.get("observation_id"),
+            "source_frame": None,
+        }
+        if p_idx is not None and p_idx != idx:
+            point_obj["frame_no"] = p_idx
+        compact_ts.append(point_obj)
+        if sf is not None:
+            art_ref = sf.get("frame_artifact_ref") if isinstance(sf.get("frame_artifact_ref"), Mapping) else None
+            if art_ref and art_ref.get("kind"):
+                art_kind = str(art_ref["kind"])
+            art_id = str(art_ref.get("artifact_id") or "") if art_ref else ""
+            sha_hex = str(art_ref.get("sha256") or "") if art_ref else ""
+            entry: list[Any] = [p_idx, art_id, sha_hex]
+            if sf.get("pts_ticks") is not None or sf.get("pts_time_s") is not None:
+                entry.extend([sf.get("pts_ticks"), sf.get("pts_time_s")])
+            frames_meta.append(entry)
+
+    rec["timestamps"] = compact_ts
+    if source is None:
+        return rec, None
+
+    src = dict(source)
+    payload = dict(src.get("payload") or {})
+    fields = dict(payload.get("fields") or {})
+    for dup_key in ("timestamps", "window", "roi", "method", "modality", "tool_invocation_id"):
+        fields.pop(dup_key, None)
+    if first_sf is not None:
+        clock_prof: dict[str, Any] = {}
+        if first_sf.get("decode_status") not in (None, "decoded"):
+            clock_prof["decode_status"] = first_sf["decode_status"]
+        if first_sf.get("clock_source") not in (None, "synthesized_unverified"):
+            clock_prof["clock_source"] = first_sf["clock_source"]
+        if not bool(first_sf.get("estimated", True)):
+            clock_prof["estimated"] = False
+        if bool(first_sf.get("boundary_eligible", False)):
+            clock_prof["boundary_eligible"] = True
+        if art_kind != "frame_jpeg":
+            clock_prof["artifact_kind"] = art_kind
+        if first_sf.get("stream_index"):
+            clock_prof["stream_index"] = int(first_sf["stream_index"])
+        ctb = first_sf.get("codec_time_base")
+        if ctb and ctb != {"numerator": 1, "denominator": 1000}:
+            clock_prof["codec_time_base"] = copy.deepcopy(ctb)
+        if first_sf.get("source_start_pts_ticks") is not None:
+            clock_prof["source_start_pts_ticks"] = first_sf["source_start_pts_ticks"]
+        if first_sf.get("calibration_ref") is not None:
+            clock_prof["calibration_ref"] = first_sf["calibration_ref"]
+        est_reason = first_sf.get("estimation_reason")
+        if est_reason is not None and est_reason != _LEGACY_UNVERIFIED_REASON:
+            clock_prof["estimation_reason"] = copy.deepcopy(est_reason)
+        elif est_reason is None and clock_prof.get("clock_source", "synthesized_unverified") != "synthesized_unverified":
+            clock_prof["no_estimation_reason"] = True
+        if clock_prof:
+            fields["cp"] = clock_prof
+    if frames_meta:
+        fields["fmz"] = _pack_frames_meta(frames_meta)
+    fields["_ccv"] = 1
+    payload["fields"] = fields
+    src["payload"] = payload
+    src["raw_artifact_refs"] = []
+    src["timestamps"] = [dict(compact_ts[0])] if compact_ts else list(src.get("timestamps") or ())
+    return rec, src
+
+
+def hydrate_coverage_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    """Expand compacted 054 snapshots into full Pydantic-valid records/sources; pass legacy snapshots through."""
+    raw_sources = snapshot.get("source_observations", {})
+    raw_records = snapshot.get("records", ()) or ()
+    if not isinstance(raw_sources, Mapping) or not any(
+        isinstance(s, Mapping)
+        and isinstance((s.get("payload") or {}).get("fields"), Mapping)
+        and (
+            (s.get("payload") or {}).get("fields", {}).get("_ccv") == 1
+            or (s.get("payload") or {}).get("fields", {}).get("_compact_cube_v") == 1
+        )
+        for s in raw_sources.values()
+    ):
+        return snapshot if isinstance(snapshot, dict) else dict(snapshot)
+
+    hydrated = dict(snapshot)
+    new_sources = {k: (dict(v) if isinstance(v, Mapping) else v) for k, v in raw_sources.items()}
+    new_records: list[Any] = []
+    for raw_rec in raw_records:
+        if not isinstance(raw_rec, Mapping):
+            new_records.append(raw_rec)
+            continue
+        rec = dict(raw_rec)
+        cov_id = str(rec.get("coverage_id") or "")
+        src = new_sources.get(cov_id)
+        if not isinstance(src, Mapping):
+            new_records.append(rec)
+            continue
+        src = dict(src)
+        payload = dict(src.get("payload") or {})
+        fields = dict(payload.get("fields") or {})
+        if fields.get("_ccv") != 1 and fields.get("_compact_cube_v") != 1:
+            new_records.append(rec)
+            continue
+        clock = fields.get("cp") if isinstance(fields.get("cp"), Mapping) else (
+            fields.get("clock_profile") if isinstance(fields.get("clock_profile"), Mapping) else {}
+        )
+        frames_meta: Any = ()
+        if isinstance(fields.get("fmz"), str):
+            try:
+                frames_meta = _unpack_frames_meta(fields["fmz"])
+            except Exception:  # noqa: BLE001
+                frames_meta = ()
+        elif isinstance(fields.get("frames_meta"), list):
+            frames_meta = fields["frames_meta"]
+        elif isinstance(fields.get("frames_meta_z"), str):
+            try:
+                raw_fm = zlib.decompress(base64.b64decode(fields["frames_meta_z"].encode("ascii")))
+                loaded_fm = json.loads(raw_fm.decode("utf-8"))
+                if isinstance(loaded_fm, list):
+                    frames_meta = loaded_fm
+            except Exception:  # noqa: BLE001
+                frames_meta = ()
+        ts_list = [dict(pt) for pt in (rec.get("timestamps") or ()) if isinstance(pt, Mapping)]
+        if ts_list:
+            art_kind = str(clock.get("artifact_kind") or "frame_jpeg")
+            rec_win = rec.get("window") if isinstance(rec.get("window"), Mapping) else {}
+            tb_ver = str(clock.get("timebase_version") or rec_win.get("timebase_version") or "legacy")
+            clk_src = str(clock.get("clock_source") or "synthesized_unverified")
+            est_reason = (
+                None
+                if clock.get("no_estimation_reason")
+                else copy.deepcopy(clock.get("estimation_reason") or (_LEGACY_UNVERIFIED_REASON if clk_src == "synthesized_unverified" else None))
+            )
+            rebuilt_ts: list[dict[str, Any]] = []
+            for idx, pt in enumerate(ts_list):
+                meta = frames_meta[idx] if idx < len(frames_meta) and isinstance(frames_meta[idx], list) else []
+                p_idx = int(meta[0]) if len(meta) >= 1 and meta[0] is not None else int(pt.get("frame_no") if pt.get("frame_no") is not None else idx)
+                art_id = meta[1] if len(meta) >= 2 else None
+                sha_hex = _decode_digest_compact(meta[2]) if len(meta) >= 3 else None
+                pts_ticks = meta[3] if len(meta) >= 4 else None
+                pts_time_s = meta[4] if len(meta) >= 5 else None
+                art_ref = (
+                    {"artifact_id": str(art_id), "kind": art_kind, "sha256": sha_hex}
+                    if art_id and sha_hex
+                    else None
+                )
+                t_val = pt.get("t")
+                sf = {
+                    "source_id": clock.get("source_id") or rec.get("source_id"),
+                    "stream_index": int(clock.get("stream_index") or 0),
+                    "timebase_id": clock.get("timebase_id") or rec.get("timebase_id"),
+                    "timebase_version": tb_ver,
+                    "presentation_index": p_idx,
+                    "decode_index": None,
+                    "pts_ticks": pts_ticks,
+                    "codec_time_base": copy.deepcopy(clock.get("codec_time_base") or {"numerator": 1, "denominator": 1000}),
+                    "source_start_pts_ticks": clock.get("source_start_pts_ticks"),
+                    "pts_time_s": pts_time_s,
+                    "normalized_t_s": float(t_val) if t_val is not None else None,
+                    "frame_artifact_ref": art_ref,
+                    "decode_status": clock.get("decode_status") or "decoded",
+                    "seek_measurement_id": None,
+                    "clock_source": clk_src,
+                    "calibration_ref": clock.get("calibration_ref"),
+                    "estimated": bool(clock.get("estimated", True)),
+                    "estimation_reason": copy.deepcopy(est_reason),
+                    "boundary_eligible": bool(clock.get("boundary_eligible", False)),
+                }
+                rebuilt_ts.append({
+                    "t": t_val,
+                    "frame_no": pt.get("frame_no"),
+                    "observation_id": pt.get("observation_id"),
+                    "source_frame": sf,
+                })
+            rec["timestamps"] = rebuilt_ts
+        src["timestamps"] = [dict(pt) for pt in rec.get("timestamps") or ()]
+        new_sources[cov_id] = src
+        new_records.append(rec)
+
+    hydrated["records"] = new_records
+    hydrated["source_observations"] = new_sources
+    return hydrated
+
+
 __all__ = [
     "Control",
     "CoverageCube",
@@ -982,5 +1305,7 @@ __all__ = [
     "PRIORITY",
     "WRITABLE_PARTITIONS",
     "actual_max_gap_s",
+    "compact_coverage_record_and_source",
     "coverage_from_observation",
+    "hydrate_coverage_snapshot",
 ]

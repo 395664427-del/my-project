@@ -107,12 +107,16 @@ class LLMClient:
         timeout: float | None = None,
         disable_thinking: bool = True,
         temperature: float = 0.0,
+        detail: str | None = "auto",
     ) -> LLMResult:
         """一次多模态调用（含重试与退避）。"""
         self.check_payload(len(b64_frames))
         body: dict = {
             "model": model,
-            "messages": [{"role": "user", "content": self.build_content(b64_frames, prompt)}],
+            "messages": [{
+                "role": "user",
+                "content": self.build_content(b64_frames, prompt, detail=detail),
+            }],
             "max_tokens": max_tokens,
             "temperature": temperature,
         }

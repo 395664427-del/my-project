@@ -25,12 +25,14 @@ import copy
 import hashlib
 import json
 import math
+import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Mapping
 
 from ..config import DEFAULT_FAST_MODEL
@@ -296,6 +298,158 @@ def _result_tokens(result: Any, name: str) -> int | None:
     return _reported_count(raw, zero_unknown=availability is not True)
 
 
+_HIGH_DETAIL_BATCH_FRAMES = 12
+_MAX_VISION_BATCH_B64_BYTES = 5_200_000
+
+
+def _partition_vision_batches(
+    frames_b64: Sequence[str],
+    timestamps: Sequence[float],
+    *,
+    max_frames: int = _HIGH_DETAIL_BATCH_FRAMES,
+    max_b64_bytes: int = _MAX_VISION_BATCH_B64_BYTES,
+) -> list[tuple[list[str], list[float]]]:
+    """Split frames into chronological batches fitting <=12 frames & <=7MB payload."""
+    frames = list(frames_b64 or ())
+    stamps = list(timestamps or ())
+    batches: list[tuple[list[str], list[float]]] = []
+    cur_f: list[str] = []
+    cur_t: list[float] = []
+    cur_bytes = 0
+    for idx, b64 in enumerate(frames):
+        item_bytes = len(str(b64 or "")) + 128
+        t_val = float(stamps[idx]) if idx < len(stamps) else float(idx)
+        if cur_f and (len(cur_f) >= max_frames or cur_bytes + item_bytes > max_b64_bytes):
+            batches.append((cur_f, cur_t))
+            cur_f, cur_t, cur_bytes = [], [], 0
+        cur_f.append(str(b64))
+        cur_t.append(t_val)
+        cur_bytes += item_bytes
+    if cur_f:
+        batches.append((cur_f, cur_t))
+    return batches
+
+
+def _invoke_vision_frames(
+    client: Any,
+    *,
+    tool_name: str,
+    frames_b64: Sequence[str],
+    timestamps: Sequence[float],
+    prompt: str,
+    model: str,
+    max_tokens: int = 1850,
+    timeout: float = 65.0,
+    lang: str = "zh",
+) -> tuple[Any, int]:
+    """Call vision LLM with explicit ``detail='high'`` for dense/zoom frames (054 FR-006)."""
+    import concurrent.futures
+
+    detail_mode: str | None = "high" if tool_name in {"dense_frames", "zoom"} else "auto"
+    if tool_name != "dense_frames" and len(frames_b64) <= _HIGH_DETAIL_BATCH_FRAMES:
+        return (
+            client.call_vision(
+                frames_b64,
+                prompt,
+                model=model,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                detail=detail_mode,
+            ),
+            1,
+        )
+
+    batches = _partition_vision_batches(frames_b64, timestamps)
+    if len(batches) <= 1:
+        return (
+            client.call_vision(
+                frames_b64,
+                prompt,
+                model=model,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                detail=detail_mode,
+            ),
+            1,
+        )
+
+    total_batches = len(batches)
+
+    def _run_batch(item: tuple[int, tuple[list[str], list[float]]]) -> Any:
+        idx, (b_frames, b_stamps) = item
+        span = f"{b_stamps[0]:.1f}–{b_stamps[-1]:.1f}s" if b_stamps else f"#{idx + 1}"
+        sub_note = (
+            f"\n[HD Sub-batch {idx + 1}/{total_batches}: {span}, {len(b_frames)} frames]"
+            if lang == "en"
+            else f"\n【高清分段 {idx + 1}/{total_batches}：{span}，共 {len(b_frames)} 帧】"
+        )
+        return client.call_vision(
+            b_frames,
+            prompt + sub_note,
+            model=model,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            detail="high",
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, total_batches)) as pool:
+        results = list(pool.map(_run_batch, enumerate(batches)))
+
+    texts: list[str] = []
+    errors: list[str] = []
+    in_sum = 0
+    out_sum = 0
+    all_usage_known = True
+    any_truncated = False
+    attempts_sum = 0
+    for idx, ((_bf, b_stamps), res) in enumerate(zip(batches, results, strict=True)):
+        attempts_sum += int(getattr(res, "attempts", 1) or 1)
+        if getattr(res, "truncated", False):
+            any_truncated = True
+        in_tok = _result_tokens(res, "input_tokens")
+        out_tok = _result_tokens(res, "output_tokens")
+        if in_tok is None or out_tok is None:
+            all_usage_known = False
+        else:
+            in_sum += in_tok
+            out_sum += out_tok
+        txt = str(getattr(res, "text", "") or "").strip()
+        if getattr(res, "ok", False) and txt:
+            span = f"{b_stamps[0]:.1f}–{b_stamps[-1]:.1f}s" if b_stamps else f"batch_{idx + 1}"
+            texts.append(f"[{span}]\n{txt}")
+        else:
+            errors.append(str(getattr(res, "error", "") or "empty_response"))
+
+    if not texts:
+        return (
+            SimpleNamespace(
+                ok=False,
+                text="",
+                error="; ".join(errors)[:160] or "empty_response",
+                input_tokens=in_sum if all_usage_known else None,
+                output_tokens=out_sum if all_usage_known else None,
+                usage_available=all_usage_known,
+                truncated=any_truncated,
+                attempts=attempts_sum or total_batches,
+            ),
+            total_batches,
+        )
+
+    return (
+        SimpleNamespace(
+            ok=True,
+            text="\n\n".join(texts),
+            error="",
+            input_tokens=in_sum if all_usage_known else None,
+            output_tokens=out_sum if all_usage_known else None,
+            usage_available=all_usage_known,
+            truncated=any_truncated,
+            attempts=attempts_sum or total_batches,
+        ),
+        total_batches,
+    )
+
+
 def _record_model_call(
     scope: _Scope,
     *,
@@ -537,7 +691,7 @@ def _session_outcome(
         cost_entries=tuple(unique),
         result=clean,
     )
-    reason = str(payload.get("error") or payload.get("reason") or "")
+    reason = str(payload.get("reason_code") or payload.get("error") or payload.get("reason") or "")
     failed = bool(payload.get("error")) or payload.get("ok") is False
     return outcome, (reason or "tool_execution_failed") if failed else ""
 
@@ -559,7 +713,13 @@ def session_tool_descriptors(
     from .session.invocation import ToolDescriptor, ToolExecutionError
 
     tools = _make_tools(
-        scope, run_id, resolved=resolved, model=model, session_state=True)
+        scope,
+        run_id,
+        resolved=resolved,
+        model=model,
+        session_state=True,
+        apply_scoping=(tool_names is None),
+    )
     selected = set(tool_names) if tool_names is not None else set(tools)
     unknown = selected - set(tools)
     if unknown:
@@ -1661,8 +1821,130 @@ def task_event_payload(cards: list[dict], *, limit: int = 20) -> list[dict]:
     return out
 
 
+_TASK_INTENT_RE = re.compile(
+    r"任务|事件|报告|导出|下载|截图|阶段|进度|状态|耗时|证据|命题|"
+    r"\b(?:task|events?|reports?|export|download|screenshots?|stage|progress|status|evidence|claims?)\b",
+    re.IGNORECASE,
+)
+_SEARCH_INTENT_RE = re.compile(
+    r"搜|检索|找.{0,6}视频|库里|历史视频|相似|以图|同类|语音|说话|音频|台词|字幕|"
+    r"\b(?:search|corpus|similar|find\s+videos?|speech|transcripts?|audio|subtitles?)\b",
+    re.IGNORECASE,
+)
+_WEB_INTENT_RE = re.compile(
+    r"联网|上网|百度|谷歌|百科|交规|法规|规定|条例|条文|网页|news|"
+    r"\b(?:web|internet|online|google|wiki|wikipedia|regulations?|rules?|fetch)\b|https?://",
+    re.IGNORECASE,
+)
+_TRACK_REFER_RE = re.compile(
+    r"追踪|轨迹|同一人|同一车|跨镜|指代|\b(?:reid|re-id|refer|tracklets?|same\s+(?:person|vehicle|rider))\b",
+    re.IGNORECASE,
+)
+_ATTR_INTERACT_RE = re.compile(
+    r"交接|拿走|拿了|手持|拎着|背着|推着|行李|携带|\b(?:handover|holding|carrying|luggage|suitcase|backpack)\b",
+    re.IGNORECASE,
+)
+_MASK_CONTACT_RE = re.compile(
+    r"掩码|分割|轮廓|像素接触|\b(?:mask|segment|segmentation|pixel\s+overlap)\b",
+    re.IGNORECASE,
+)
+
+
+def _select_active_tool_names(
+    scope: Any,
+    tools: Mapping[str, Any] | Sequence[str],
+) -> list[str]:
+    """Select context-relevant tools to avoid dumping all 43 wire specs on single-video turns (054 FR-010)."""
+    all_names = list(tools.keys()) if isinstance(tools, Mapping) else [str(n) for n in tools]
+    policy = getattr(scope, "tool_execution_policy", None) or {}
+    allowed = {str(n) for n in (policy.get("allowed_tool_ids") or ()) if str(n)}
+    if allowed:
+        return [name for name in all_names if name in allowed]
+
+    ctx = getattr(scope, "context", None) or {}
+    if str(ctx.get("tool_scoping") or "").strip().lower() == "full":
+        return all_names
+
+    query = str(getattr(scope, "user_text", "") or "").strip()
+    video_ids = [str(v) for v in (ctx.get("video_ids") or ()) if str(v)]
+    vid = str(ctx.get("video_id") or "")
+    unique_vids = set(video_ids) | ({vid} if vid else set())
+    if not unique_vids or not query or "inspect_video_window" not in set(all_names):
+        return all_names
+
+    keep: set[str] = {
+        "get_conversation_context",
+        "get_current_time",
+        "calculate",
+        "inspect_video_window",
+        "probe_scene",
+        "detect_window",
+        "count_instances",
+        "measure_gap_window",
+        "read_frame_text",
+        "update_question_graph",
+        "update_hypotheses",
+        "propose_claim",
+        "recall_observation",
+    }
+    video_dur_s = float(ctx.get("video_duration_s") or 0.0)
+    if video_dur_s >= 120.0 or re.search(
+        r"分段|分片|各时段|全局摸排|全片(?:扫描|梳理|概览)|长视频|\bscan_video_segments\b|\bsegments?\b",
+        query,
+        re.IGNORECASE,
+    ):
+        keep.add("scan_video_segments")
+    if len(unique_vids) > 1:
+        keep.update({"investigate_source", "reid_compare"})
+    if ctx.get("task_id") or ctx.get("event_id") or _TASK_INTENT_RE.search(query):
+        keep.update({"get_task_status", "get_task_events", "get_task_report", "get_evidence", "get_claims"})
+        if re.search(r"导出|下载|export|download", query, re.IGNORECASE):
+            keep.add("report_export")
+        if re.search(r"截图|screenshot|帧图", query, re.IGNORECASE):
+            keep.add("screenshot_bundle")
+        if ctx.get("frame_id") or re.search(r"证据帧|evidence\s+frame|frame_id", query, re.IGNORECASE):
+            keep.add("inspect_evidence_frame")
+    if ctx.get("query_image") or ctx.get("image_path") or _SEARCH_INTENT_RE.search(query):
+        keep.update({
+            "search_videos_by_text",
+            "search_videos_by_image",
+            "search_videos_by_video",
+            "search_task_artifacts",
+            "search_speech",
+        })
+    if _WEB_INTENT_RE.search(query):
+        keep.update({"web_search", "web_fetch"})
+    if _TRACK_REFER_RE.search(query):
+        keep.update({"refer_window", "reid_compare"})
+    if _ATTR_INTERACT_RE.search(query):
+        keep.add("interact_attribute")
+    if _MASK_CONTACT_RE.search(query):
+        keep.add("segment_mask")
+    if re.search(r"裁剪|剪辑|\bcrop\b", query, re.IGNORECASE):
+        keep.add("crop_window")
+    if re.search(r"快进|倍速|\bskim\b", query, re.IGNORECASE):
+        keep.add("skim_fast")
+    if re.search(r"画框|标注图|\bbbox\b", query, re.IGNORECASE):
+        keep.add("bbox_overlay")
+    if re.search(r"\bhud\b|渲染视频|ar视频", query, re.IGNORECASE):
+        keep.add("render_hud")
+    if re.search(r"建索引|重建索引|\breindex\b|\brun_stage\b", query, re.IGNORECASE):
+        keep.update({"build_index", "run_stage"})
+    if re.search(r"流水线|场景包|\bpipeline\b|\bscenario_pack", query, re.IGNORECASE):
+        keep.update({"run_pipeline", "list_scenario_packs"})
+    if re.search(r"视频列表|有哪些视频|list.*videos?", query, re.IGNORECASE):
+        keep.add("list_my_videos")
+    if re.search(r"任务列表|有哪些任务|list.*tasks?", query, re.IGNORECASE):
+        keep.add("list_my_tasks")
+    if re.search(r"什么能力|支持什么|\bcapabilit", query, re.IGNORECASE):
+        keep.add("list_my_capabilities")
+
+    return [name for name in all_names if name in keep]
+
+
 def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
-                model: str = "", *, session_state: bool = False) -> dict[str, Any]:
+                model: str = "", *, session_state: bool = False,
+                apply_scoping: bool = True) -> dict[str, Any]:
     from openjiuwen.core.foundation.tool.tool import tool
 
     def _tag(fn):
@@ -1759,10 +2041,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     # T-20261110-02：预算改为「视频时长比例 × 用户档位」，下限保证能扫完全片
     # motion_map 再做若干次 scan/dense/zoom；提示词与运行时读同一个数。
     from .effort import (
-        is_sports_scoreboard_context,
         is_traffic_collision_context,
         project_effort_profile,
         resolve_effort,
+        visual_domain_hint,
     )
 
     _dur_for_effort = float((eyes_video or {}).get("duration_s") or (scope.context or {}).get("video_duration_s") or 0.0)
@@ -1782,23 +2064,26 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     )
     _explicit_ev_cap = int(getattr(getattr(scope, "settings", None), "agent_max_evidence_calls", 0) or 0)
     _allow_effort_lift = _explicit_ev_cap <= 0 or _explicit_ev_cap >= 24
+    # Reserve main-loop + synthesis model calls out of EffortProfile.max_model_calls
+    # so eyes + main_loop never silently exceed TaskContract.budget_limits.model_calls.
+    _eyes_call_cap = max(8, int(_eff_prof.max_model_calls) - int(_eff_prof.max_iterations) - 4)
     if (
         _allow_effort_lift
         and hasattr(eyes_budget, "remaining")
         and hasattr(eyes_budget, "extend")
-        and _eff_prof.max_model_calls > int(eyes_budget.remaining("calls"))
+        and _eyes_call_cap > int(eyes_budget.remaining("calls"))
     ):
-        extra_calls = float(_eff_prof.max_model_calls - int(eyes_budget.remaining("calls")))
+        extra_calls = float(_eyes_call_cap - int(eyes_budget.remaining("calls")))
         eyes_budget.extend(
             calls=extra_calls,
             frames=extra_calls * float(_eff_prof.l2_max_frames_per_call),
-            reason_zh=f"按 049 投入度 {_eff_level} 投影放宽长片取证上限",
-            reason_en=f"Align evidence governor cap with 049 effort={_eff_level} projection",
+            reason_zh=f"按 049 投入度 {_eff_level} 投影对齐取证上限（已预留主循环与综合额度）",
+            reason_en=f"Align evidence governor cap with 049 effort={_eff_level} (reserving main-loop headroom)",
             approved_by="effort_projection",
         )
     scope.evidence_budget = dict(getattr(eyes_budget, "evidence_budget", {}) or {})
     if _allow_effort_lift:
-        scope.evidence_budget["calls"] = max(int(scope.evidence_budget.get("calls") or 0), int(_eff_prof.max_model_calls))
+        scope.evidence_budget["calls"] = max(int(scope.evidence_budget.get("calls") or 0), _eyes_call_cap)
     scope.evidence_budget["effort"] = _eff_level
     scope.eyes_budget_governor = eyes_budget
     if eyes_video is not None:
@@ -1899,7 +2184,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         def inspect_video_window(tool: str = "", start_s: float = 0, end_s: float = 0,
                                  question: str = "", max_frames: int = 0,
                                  fps: float = 0, roi: dict = None,
-                                 coordinate_space: str = "pixel_xywh",
+                                 coordinate_space: str = "",
                                  target_handle: str = "") -> str:
             t0 = time.time()
             zh = scope.lang != "en"
@@ -2122,21 +2407,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                           fast_model=vision_model, strong_model=vision_model),
             )
             _ctx_pack = str((scope.context or {}).get("pack") or "")
-            _domain_hint = (
-                "traffic_collision"
-                if is_traffic_collision_context(
-                    query=f"{scope.user_text}\n{question or ''}",
-                    scene_domain=eyes_policy.domain,
-                    pack=_ctx_pack,
-                )
-                else (
-                    "sports"
-                    if is_sports_scoreboard_context(
-                        query=f"{scope.user_text}\n{question or ''}",
-                        scene_domain=eyes_policy.domain,
-                    )
-                    else "generic"
-                )
+            _domain_hint = visual_domain_hint(
+                query=f"{scope.user_text}\n{question or ''}",
+                scene_domain=eyes_policy.domain,
+                pack=_ctx_pack,
             )
             prompt = eyes.describe(evidence, scope.lang, domain_hint=_domain_hint)
             ask = str(question or "").strip()[:300]
@@ -2144,10 +2418,18 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 prompt += ("\n用户想看的是：" + ask if zh else "\nThe user is asking: " + ask)
             model_cpu_started = time.process_time()
             model_wall_started = time.monotonic()
+            vision_calls = 1
             try:
-                result = client.call_vision(
-                    evidence.frames_b64, prompt, model=vision_model,
-                    max_tokens=1850, timeout=65.0,
+                result, vision_calls = _invoke_vision_frames(
+                    client,
+                    tool_name=chosen,
+                    frames_b64=list(getattr(evidence, "frames_b64", []) or ()),
+                    timestamps=list(getattr(evidence, "timestamps", []) or ()),
+                    prompt=prompt,
+                    model=vision_model,
+                    max_tokens=1850,
+                    timeout=65.0,
+                    lang=scope.lang,
                 )
             except Exception:
                 _record_model_call(
@@ -2155,6 +2437,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     cpu_started=model_cpu_started, wall_started=model_wall_started,
                     model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
                     prompt_version="eyes.describe@1",
+                    call_count=vision_calls,
                 )
                 raise
             _record_model_call(
@@ -2162,6 +2445,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 cpu_started=model_cpu_started, wall_started=model_wall_started,
                 model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
                 prompt_version="eyes.describe@1",
+                call_count=vision_calls,
             )
             if not getattr(result, "ok", False) or not str(getattr(result, "text", "") or "").strip():
                 payload["error"] = "vision_failed"
@@ -2185,7 +2469,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "output_tokens": output_tokens,
             }
             payload["direct_visual"] = {
-                "call_count": 1,
+                "call_count": int(vision_calls),
                 "model": vision_model,
                 "frame_count": len(getattr(evidence, "frames_b64", []) or []),
                 "timestamps": list(getattr(evidence, "timestamps", []) or []),
@@ -2212,6 +2496,256 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                                    else "Direct visual output is truncated or lacks real usage; it is not a successful observation.")
                 return _record(scope, "inspect_video_window", t0, payload, ok=False)
             return _record(scope, "inspect_video_window", t0, payload, summary=summary)
+
+        @_tag
+        @tool(name="scan_video_segments", description=TOOL_SPECS["scan_video_segments"])
+        def scan_video_segments(
+            query: str = "",
+            segment_s: float = 0.0,
+            start_s: float = 0.0,
+            end_s: float = 0.0,
+            max_segments: int = 12,
+            use_vision: bool = True,
+            video_id: str = "",
+        ) -> str:
+            """Divide a video into bounded contiguous segments and screen them concurrently in-loop."""
+            import concurrent.futures
+            import cv2
+
+            from .superpod.plan import segment_ranges
+            from ..retrieval.segment_repo import list_segments
+
+            t0 = time.time()
+            zh = scope.lang != "en"
+            target_video = eyes_video
+            if video_id and str(video_id) != str(eyes_video.get("id") or ""):
+                owned = repo.get_video(scope.db, scope.tenant_id, str(video_id), scope.user_id)
+                if owned is None:
+                    return _record(scope, "scan_video_segments", t0, {
+                        "error": "video_not_found",
+                        "hint": ("该视频不存在或无权访问。" if zh else "Video not found or inaccessible."),
+                    }, ok=False)
+                target_video = owned
+
+            rel = str(target_video.get("rel_path") or "")
+            path = (Path(str(getattr(scope.settings, "var_dir", ""))) / rel) if rel else None
+            if path is None or not path.is_file():
+                return _record(scope, "scan_video_segments", t0, {
+                    "error": "media_missing",
+                    "hint": ("视频源文件不可读，无法分段扫描。" if zh else "Source video file unreadable."),
+                }, ok=False)
+
+            dur = float(target_video.get("duration_s") or 0.0)
+            if dur <= 0.0:
+                cap_probe = cv2.VideoCapture(str(path))
+                try:
+                    p_fps = float(cap_probe.get(cv2.CAP_PROP_FPS) or 25.0)
+                    p_tot = float(cap_probe.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)
+                    dur = p_tot / max(1.0, p_fps)
+                finally:
+                    cap_probe.release()
+            win_start = max(0.0, min(float(start_s or 0.0), max(0.0, dur - 0.5)))
+            win_end = float(end_s or 0.0)
+            if win_end <= win_start or (dur > 0.0 and win_end > dur):
+                win_end = dur if dur > win_start else win_start + 10.0
+            span = max(1.0, win_end - win_start)
+
+            req_max_seg = max(3, min(16, int(max_segments or 12)))
+            if float(segment_s or 0.0) > 0.0:
+                seg_len = max(4.0, float(segment_s))
+                if span / seg_len > req_max_seg:
+                    seg_len = span / float(req_max_seg)
+            else:
+                seg_len = max(4.0, span / float(req_max_seg))
+            ranges = segment_ranges(win_end, segment_s=seg_len, overlap_s=0.0, t0=win_start, t1=win_end)
+
+            vid_str = str(target_video.get("id") or "")
+            existing_segs: list[dict[str, Any]] = []
+            try:
+                existing_segs = list_segments(scope.db, scope.tenant_id, scope.user_id, vid_str, limit=200)
+            except Exception:  # noqa: BLE001 - DB segment hints are strictly optional acceleration
+                existing_segs = []
+
+            custom_caller_factory = getattr(eyes, "vision_caller", None)
+            custom_vision_fn = custom_caller_factory(resolved, scope.lang, model) if callable(custom_caller_factory) else None
+            can_afford_budget, _tight = eyes_budget.can_afford(calls=1)
+            can_vision = bool(use_vision and has_vision and can_afford_budget)
+            vision_model = model or getattr(resolved, "fast_model", "") or getattr(resolved, "strong_model", "")
+            shared_client = None
+            if can_vision and custom_vision_fn is None and resolved is not None:
+                from ..llm.client import LLMClient, RunConfig
+                from ..llm.credentials import Gateway
+
+                shared_client = LLMClient(
+                    Gateway(base_url=resolved.base_url, api_key=resolved.api_key, source=getattr(resolved, "source", "") or "agent"),
+                    RunConfig(lang=scope.lang, timeout_s=45.0, max_retries=1, fast_model=vision_model, strong_model=vision_model),
+                )
+
+            decode_cpu_started = time.process_time()
+            decode_wall_started = time.monotonic()
+
+            def _scan_one(seg_idx: int, s0: float, s1: float) -> dict[str, Any]:
+                cap = cv2.VideoCapture(str(path))
+                frames_b64: list[str] = []
+                ts_list: list[float] = []
+                src_frames_raw: list[Any] = []
+                motion_vals: list[float] = []
+                prev_gray = None
+                try:
+                    if cap.isOpened():
+                        n_pick = 3
+                        for k in range(n_pick):
+                            tk = round(s0 + (k + 0.5) * (s1 - s0) / float(n_pick), 2)
+                            cap.set(cv2.CAP_PROP_POS_MSEC, tk * 1000.0)
+                            ok, fr = cap.read()
+                            if not ok or fr is None:
+                                continue
+                            small = cv2.resize(fr, (320, 180), interpolation=cv2.INTER_AREA)
+                            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+                            if prev_gray is not None:
+                                motion_vals.append(float((cv2.absdiff(gray, prev_gray) > 20).mean()))
+                            prev_gray = gray
+                            ok_enc, buf = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                            if ok_enc:
+                                frames_b64.append(base64.b64encode(buf.tobytes()).decode("ascii"))
+                                ts_list.append(tk)
+                                src_frames_raw.append(fr)
+                finally:
+                    cap.release()
+
+                avg_motion = round(sum(motion_vals) / max(1, len(motion_vals)), 4) if motion_vals else 0.0
+                overlapping_hints = [
+                    str(seg.get("summary") or seg.get("caption") or "").strip()
+                    for seg in existing_segs
+                    if float(seg.get("end_s") or 0.0) > s0 and float(seg.get("start_s") or 0.0) < s1
+                ]
+                reused_hint = "; ".join(h for h in overlapping_hints if h)[:220]
+                summary_text = reused_hint
+                vision_ok = False
+                seg_input_tok = 0
+                seg_output_tok = 0
+                if can_vision and frames_b64 and not summary_text:
+                    ask = str(query or "").strip()[:240]
+                    seg_prompt = (
+                        f"请用1句话概括视频 {s0:.1f}-{s1:.1f}s 的主要画面内容及是否出现目标"
+                        + (f"（关注：{ask}）" if ask else "")
+                        if zh else
+                        f"Summarize in 1 sentence what occurs in {s0:.1f}-{s1:.1f}s"
+                        + (f" focusing on: {ask}" if ask else "")
+                    )
+                    try:
+                        if custom_vision_fn is not None:
+                            vres = custom_vision_fn(frames_b64, seg_prompt)
+                        elif shared_client is not None:
+                            vres = shared_client.call_vision(
+                                frames_b64, seg_prompt, model=vision_model,
+                                max_tokens=220, timeout=45.0, temperature=0.0,
+                            )
+                        else:
+                            vres = None
+                        if vres is not None and getattr(vres, "ok", False) and str(getattr(vres, "text", "") or "").strip():
+                            summary_text = str(vres.text).strip()[:320]
+                            vision_ok = True
+                            seg_input_tok = int(getattr(vres, "input_tokens", 0) or 0)
+                            seg_output_tok = int(getattr(vres, "output_tokens", 0) or 0)
+                    except Exception:  # noqa: BLE001 - single segment fallback preserves batch resilience
+                        vision_ok = False
+                if not summary_text:
+                    summary_text = (
+                        f"本地运动活性={avg_motion:.3f}（无视觉/预索引摘要）"
+                        if zh else
+                        f"local_motion={avg_motion:.3f} (no vision/index summary)"
+                    )
+                return {
+                    "index": seg_idx,
+                    "t_start": round(s0, 2),
+                    "t_end": round(s1, 2),
+                    "summary": summary_text,
+                    "motion_score": avg_motion,
+                    "decoded_frames": len(frames_b64),
+                    "reused_temporal_segment": bool(reused_hint),
+                    "vision_used": vision_ok,
+                    "input_tokens": seg_input_tok,
+                    "output_tokens": seg_output_tok,
+                    "_ts": ts_list,
+                }
+
+            workers = min(4, max(1, len(ranges)))
+            raw_results: list[dict[str, Any]] = []
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="seg_scan",
+            ) as pool:
+                futs = [
+                    pool.submit(_scan_one, idx, a, b)
+                    for idx, (a, b) in enumerate(ranges)
+                ]
+                raw_results = [fut.result() for fut in futs]
+            raw_results.sort(key=lambda r: int(r["index"]))
+
+            total_frames = sum(int(r.get("decoded_frames") or 0) for r in raw_results)
+            vision_calls_count = sum(1 for r in raw_results if r.get("vision_used"))
+            _record_local_work(
+                scope,
+                capability_id="scan_video_segments",
+                cpu_started=decode_cpu_started,
+                wall_started=decode_wall_started,
+                decoded_frames=total_frames,
+                storage_bytes=0,
+            )
+            if vision_calls_count > 0:
+                in_tok_tot = sum(int(r.get("input_tokens") or 0) for r in raw_results)
+                out_tok_tot = sum(int(r.get("output_tokens") or 0) for r in raw_results)
+                _record_model_call(
+                    scope,
+                    capability_id="scan_video_segments",
+                    result=SimpleNamespace(ok=True, input_tokens=in_tok_tot, output_tokens=out_tok_tot),
+                    cpu_started=decode_cpu_started,
+                    wall_started=decode_wall_started,
+                    model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
+                    prompt_version="scan_video_segments@1",
+                    call_count=vision_calls_count,
+                )
+            eyes_budget.charge(calls=1, frames=max(0, total_frames))
+
+            segments_clean = [
+                {
+                    "index": r["index"],
+                    "t_start": r["t_start"],
+                    "t_end": r["t_end"],
+                    "summary": r["summary"],
+                    "motion_score": r["motion_score"],
+                    "reused_temporal_segment": r["reused_temporal_segment"],
+                    "vision_used": r["vision_used"],
+                }
+                for r in raw_results
+            ]
+            cov_state = _note_tool_coverage(
+                scope,
+                target_video,
+                tool="scan",
+                start_s=win_start,
+                end_s=win_end,
+                frames=max(0, total_frames),
+                fps=round(total_frames / span, 4),
+            )
+            payload = {
+                "tool": "scan_video_segments",
+                "video_id": vid_str,
+                "duration_s": round(dur, 2),
+                "window": {"t_start": round(win_start, 2), "t_end": round(win_end, 2)},
+                "mode": (
+                    "concurrent_vision_segments"
+                    if vision_calls_count > 0
+                    else ("reused_temporal_segments" if any(s["reused_temporal_segment"] for s in segments_clean) else "local_motion_segments")
+                ),
+                "total_segments": len(segments_clean),
+                "max_workers": workers,
+                "temporal_segments_reused": sum(1 for s in segments_clean if s["reused_temporal_segment"]),
+                "segments": segments_clean,
+                "working_set": cov_state,
+                "budget": eyes_budget.snapshot(),
+            }
+            return _record(scope, "scan_video_segments", t0, payload, summary=f"scan_video_segments {len(segments_clean)} segs")
 
     if eyes_video is not None:
         def _sample_video_frames(start_s: float, end_s: float, count: int = 6,
@@ -4027,9 +4561,25 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             start_s=start_s, end_s=end_s, modality=str(modality or ""),
             limit=max(1, min(int(limit or 40), 100)),
         )
-        return _record(scope, "get_evidence", t0, {
-            "count": len(rows), "observations": rows,
-        }, summary=f"{len(rows)} observations")
+        out_payload: dict[str, Any] = {"count": len(rows), "observations": rows}
+        if not rows and callable(scope.session_context):
+            try:
+                ctx_snap = scope.session_context() or {}
+                obs_ids = [str(oid) for oid in (ctx_snap.get("observation_ids") or ()) if oid]
+                if obs_ids:
+                    out_payload["session_observations_available"] = len(obs_ids)
+                    out_payload["session_observation_ids"] = obs_ids[-16:]
+                    out_payload["hint"] = (
+                        "Legacy task DB has 0 rows; active session observations are stored in "
+                        "VisualWorkingMemory. Call recall_observation(observation_id=...) to read them "
+                        "instead of re-scanning already-covered video windows."
+                        if scope.lang == "en" else
+                        "当前为实时调查会话而非旧任务库（故此处 0 行）；本轮已采集证据保存在会话工作记忆中，"
+                        "请直接调用 recall_observation(observation_id=...) 调回全文，勿重复重扫视频区间。"
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+        return _record(scope, "get_evidence", t0, out_payload, summary=f"{len(rows)} observations")
 
     @_tag
     @tool(name="get_claims", description=TOOL_SPECS["get_claims"])
@@ -4259,6 +4809,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         tools["segment_mask"] = segment_mask
         if has_vision:
             tools["inspect_video_window"] = inspect_video_window
+            tools["scan_video_segments"] = scan_video_segments
             tools["probe_scene"] = probe_scene
     if general_enabled:
         tools["get_current_time"] = get_current_time
@@ -4611,6 +5162,9 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     allowed = set(policy.get("allowed_tool_ids") or [])
     if allowed:
         tools = {name: fn for name, fn in tools.items() if name in allowed}
+    elif apply_scoping:
+        scoped_names = set(_select_active_tool_names(scope, tools))
+        tools = {name: fn for name, fn in tools.items() if name in scoped_names}
     required = policy.get("required_tool_call_counts") or {}
     default_limit = max(0, int(policy.get("max_calls_per_tool", 0) or 0))
     for name, fn in tools.items():
@@ -4664,6 +5218,18 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "let one frame override the measurement."
         if ctx.get("task_id") else ""
     )
+    video_dur_s = float(ctx.get("video_duration_s") or 0.0)
+    is_short_clip = (video_dur_s <= 0.0 or video_dur_s < 120.0)
+    short_counting_rule_zh = (
+        "     • **全片统计/计数题**：将全片划分成 **5–6 个不重叠的连续 `12–16s` 窗口**（例如 82.5s 可切为 0–16.5、16.5–33、33–49.5、49.5–66、66–82.48s），逐段用 `dense_frames`（`max_frames=32..36`，保持 ≥2.0 fps 密度）一次性覆满全片；完成后立即合并全片结果输出。**关键核对纪律**：若片头含赛前热身/握手镜头，务必单独标注热身与正式比赛区间以免口径混淆；每段及全片合计数字必须严格等于各观察窗口真实看到并记录的累计次数，严格直见（可确认传球/投篮/入网）与含跨剪辑/记分变化推断的上限口径并列写进**同一句结论与汇总行**内，绝不夸大或与分窗口记录冲突；若遇复核退回，只核查有争议的 1–2 个局部窗，不要全片重扫。\n"
+        if is_short_clip else
+        "     • **长视频全局摸排与分段细看（≥120s）**：禁止硬切全片密扫；先用 `motion_map`、`scan_video_segments` 或全片接触表 `scan` 摸清各时段活性并锁定跨前中后段的候选波峰，再对候选窗分别调用 `dense_frames`/`zoom` 核实后汇总。\n"
+    )
+    short_counting_rule_en = (
+        "     • **Exhaustive counting**: partition duration into **5–6 non-overlapping contiguous `12–16s` windows** via `dense_frames` (`max_frames=32..36`, ~2.0–2.5 fps) covering 100% cleanly within budget; add a narrow `3–5s` check only across ambiguous cuts, then synthesize immediately. When strict pixel-confirmed vs. play-inferred counts both exist, state both numbers together in the same summary sentence.\n"
+        if is_short_clip else
+        "     • **Long-video adaptive screening (>=120s)**: do not partition the whole timeline into dense 12s windows; first map activity across segments via `motion_map`, `scan_video_segments`, or contact-sheet `scan`, then verify distributed candidate peaks with targeted `dense_frames`/`zoom`.\n"
+    )
     explore_rule_zh = (
         "13. 只要用户在问视频内容（事实问答、定位因果、动作计数、记分/文字线索关联、事件核查），就走同一条取证循环，"
         "**不要向用户要秒数、截图，也不要先把问题归类再换引擎，更不要让用户去发起不存在的 sports_count 场景包**。"
@@ -4672,8 +5238,8 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "   - **通用多步深层推理策略（按题型自适应，严禁重复相同窗口）**：\n"
         "     • 已绑定 `video_ids` 时无需调用 `list_my_videos` / `get_conversation_context`；已查看过或 `[VisualWorkingMemory]` 中已保留的 `[t0–t1s]` 窗口不要以相同工具与粒度重复查看；除非明确需要目标像素坐标或单靠 `dense_frames` 仍看不清文字，否则不要额外调用 `detect_window`、`skim_fast` 或反复调用 `read_frame_text`。\n"
         "     • 建议起始用 1 次 `inspect_video_window(tool='scan', start_s=0, end_s=视频总时长, max_frames=24)` 摸清全片分段、镜头跳切、场景要素与字幕/记分牌位置。\n"
-        "     • **全片统计/计数题**：将全片划分成 **5–6 个不重叠的连续 `12–16s` 窗口**（例如 82.5s 可切为 0–16.5、16.5–33、33–49.5、49.5–66、66–82.48s），逐段用 `dense_frames`（`max_frames=32..36`，保持 ≥2.0 fps 密度）一次性覆满全片；完成后立即合并全片结果输出。**关键核对纪律**：若片头含赛前热身/握手镜头，务必单独标注热身与正式比赛区间以免口径混淆；每段及全片合计数字必须严格等于各观察窗口真实看到并记录的累计次数，严格直见（可确认传球/投篮/入网）与含跨剪辑/记分变化推断的上限口径并列写进**同一句结论与汇总行**内，绝不夸大或与分窗口记录冲突；若遇复核退回，只核查有争议的 1–2 个局部窗，不要全片重扫。\n"
-        "     • **事件定位与因果推理题（如“突破发生在何时、之后发生了什么”）**：根据 `scan` 定位候选时段，对突破前-中-后连续窗口调用 `dense_frames`（`max_frames=24..32`），完整串联起因、动作过程与后续结果。\n"
+        + short_counting_rule_zh
+        + "     • **事件定位与因果推理题（如“突破发生在何时、之后发生了什么”）**：根据 `scan` 定位候选时段，对突破前-中-后连续窗口调用 `dense_frames`（`max_frames=24..32`），完整串联起因、动作过程与后续结果。\n"
         "     • **文字/比分/结果与跨线索关联题（如“最终获胜球队/车牌/规则”）**：融合画面视觉线索（庆祝/球衣/动作）、文本线索（字幕/横幅/LOGO）与数值线索（记分牌时钟/比分变化），对最终比分或文字关键瞬间的 1–2 个局部窗口用高帧 `dense_frames`/`zoom` 核实后立即作答。\n"
         "     • **通用场景拓展（T 型路口事故/车站摔倒/偷包交接/交通流）**：\n"
         "       - **路口/交通事故与因果**：结合 `dense_frames` 看清车道标线、信号灯与转向轨迹；必要时配 `detect_window`/`measure_gap_window` 辅助定位，但禁止只凭 2D 框重叠下撞击定论。\n"
@@ -4696,8 +5262,8 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "   - **Adaptive multi-step reasoning (no duplicate windows or wasted calls)**:\n"
         "     • When `video_ids` is attached, skip `list_my_videos`/`get_conversation_context`. Never re-inspect an already observed `[start_s, end_s]` window (check prior results / `[VisualWorkingMemory]` first). Avoid heavy `detect_window`, `skim_fast`, `calculate`, or redundant `read_frame_text` unless pixel coordinates are strictly required or text is illegible in `dense_frames`.\n"
         "     • Start with 1× `inspect_video_window(tool='scan', start_s=0, end_s=<full video duration>, max_frames=24)` (always pass positive duration for `end_s`, never `0`) to map scenes, cuts, and scoreboards, then:\n"
-        "     • **Exhaustive counting**: partition duration into **5–6 non-overlapping contiguous `12–16s` windows** via `dense_frames` (`max_frames=32..36`, ~2.0–2.5 fps) covering 100% cleanly within budget; add a narrow `3–5s` check only across ambiguous cuts, then synthesize immediately. When strict pixel-confirmed vs. play-inferred counts both exist, state both numbers together in the same summary sentence.\n"
-        "     • **Localization & causality** (e.g., key breakthroughs/incidents and aftermath): inspect candidate intervals covering before/during/after via focused `10–15s` `dense_frames` (`max_frames=24..32`) without duplicate overlapping calls.\n"
+        + short_counting_rule_en
+        + "     • **Localization & causality** (e.g., key breakthroughs/incidents and aftermath): inspect candidate intervals covering before/during/after via focused `10–15s` `dense_frames` (`max_frames=24..32`) without duplicate overlapping calls.\n"
         "     • **Winner/text/numeric fusion**: fuse visual cues, OCR text/banners/jerseys, and numeric score/clock changes with exact timestamps.\n"
         "     • **General anomaly & scene guidance (T-junction accidents / station falls / bag theft / traffic flow)**:\n"
         "       - **Traffic/T-junction incidents**: combine `dense_frames` (signals, lane markings, turning trajectories) with optional `detect_window`/`measure_gap_window`, never equating 2D bbox overlap alone to confirmed impact.\n"
@@ -4919,6 +5485,7 @@ class PanoptesAgentRuntime:
         eyes_expected = bool(self._last_vision and has_video_context)
         tools = _make_tools(scope, run_id, resolved=resolved, model=model)
         from .effort import (
+            compute_video_wall_budget_s,
             is_traffic_collision_context,
             project_effort_profile,
             resolve_effort,
@@ -4937,12 +5504,13 @@ class PanoptesAgentRuntime:
 
         run_timeout = base_timeout
         if eyes_expected:
-            # 049：墙钟预算由 EffortProfile 按 (effort, duration_s) 确定性投影；
-            # 高/最大档位长视频允许超过旧 600s 静态上限，同时保留显式 timeout_s 覆盖。
-            cap = float(getattr(settings, "agent_max_turn_timeout_s", 1500.0) or 1500.0)
-            min_wall = 280.0 if eff_profile.effort != "medium" else float(eff_profile.max_wall_s)
-            target_wall = max(min_wall, float(eff_profile.max_wall_s), 180.0 + 1.2 * video_seconds)
-            run_timeout = max(base_timeout, min(max(cap, float(eff_profile.max_wall_s)), target_wall))
+            # 049/054：与 core._session_contract 共享 compute_video_wall_budget_s 单一口径。
+            run_timeout = compute_video_wall_budget_s(
+                eff_profile,
+                video_duration_s=video_seconds,
+                base_timeout_s=base_timeout,
+                settings=settings,
+            )
         scope.deadline_monotonic = time.monotonic() + run_timeout
         # spec 024：带视频取证工具的对话要留出"看画面 + 再看一次"的时间。
         # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 EffortProfile 墙钟。
@@ -5001,7 +5569,7 @@ class PanoptesAgentRuntime:
                 f"\n\n[Investigation Effort & Sampling Capabilities ({eff_profile.describe('en')})]\n"
                 f"- Effort tier: `{eff_profile.effort}`. Choose the right observation resolution per question:\n"
                 f"  * Free spatial-temporal radar: `inspect_video_window(tool='motion_map')` scans the entire clip "
-                f"on a 4x3 spatial grid at zero vision tokens and returns ranked `candidate_windows` plus `hotspot_roi`.\n"
+                f"on a 4x3 camera-shift-aligned grid with background baseline subtraction + acceleration burst scoring at zero vision tokens, returning ranked `candidate_windows` (`signal_kind`, `hotspot_roi`).\n"
                 f"  * Wide-span localization: `inspect_video_window(tool='scan', layout='contact_sheet')` packs "
                 f"2x2 labeled grids to cover long spans cheaply (localization only — never draw fine-action/count conclusions from contact sheets alone).\n"
                 f"  * High-density verification: `inspect_video_window(tool='dense_frames', adaptive_dedup=True)` "
@@ -5009,17 +5577,17 @@ class PanoptesAgentRuntime:
                 f"max `{eff_profile.l2_max_frames_per_call}` frames; if `truncated=True`, inspect the reported `uncovered_tail`).\n"
                 f"  * Native-pixel ROI verification: `inspect_video_window(tool='zoom', roi=...)` inspects small/ambiguous targets at original pixel resolution.\n"
                 f"  * Concurrency & recall: You may emit up to `{eff_profile.max_parallel_windows}` independent read-only "
-                f"window calls in a single turn, and call `recall_observation(observation_id=...)` to retrieve full text of earlier folded observations.\n"
+                f"window calls in a single turn; retrieve earlier folded session observations via `recall_observation(observation_id=...)` (not `get_evidence`).\n"
                 f"- Evidence Density Precedence: native `zoom` / `measure` > `dense_frames` (>=1fps) > coarse `scan` / `contact_sheet`. "
                 f"Higher-density evidence supersedes coarse negative impressions on the same interval."
                 if scope.lang == "en" else
                 f"\n\n[勘查投入度与分级取证能力（{eff_profile.describe('zh')}）]\n"
                 f"- 当前投入度档位：`{eff_profile.effort}`。请按问题需要自主组合不同分辨力的只读取证工具：\n"
-                f"  * 零成本全片雷达：`inspect_video_window(tool='motion_map')` 以 4×3 空间网格零视觉 token 扫描全片，输出高活动 `candidate_windows` 与局部热区 `hotspot_roi`。\n"
+                f"  * 零成本全片雷达：`inspect_video_window(tool='motion_map')` 以 4×3 网格+运镜对齐+稳态背景扣除+加速突变检测零视觉 token 扫描全片，输出带突变类型与 `hotspot_roi` 的 `candidate_windows`。\n"
                 f"  * 宽区间低成本定位：`inspect_video_window(tool='scan', layout='contact_sheet')` 以 2×2 带时间戳拼图快速浏览长时段（仅作定位，不得凭低清拼图下精细动作或精确计数结论）。\n"
                 f"  * 高密动态细看：`inspect_video_window(tool='dense_frames', adaptive_dedup=True)` 自动去重静止帧并向运动突变加密（单窗上限 `{eff_profile.l2_max_window_s:.0f}s`、上限 `{eff_profile.l2_max_frames_per_call}` 帧；若返回 `truncated=True`，务必补看 `uncovered_tail` 尾段）。\n"
                 f"  * 原生像素局部放大：`inspect_video_window(tool='zoom', roi=...)` 对小目标/文字/动作细节/遮挡疑点按原分辨率核实。\n"
-                f"  * 并发与回溯：单轮可并发发出最多 `{eff_profile.max_parallel_windows}` 个互不依赖的只读窗口调用；早期已折叠证据可用 `recall_observation(observation_id=...)` 随时精确调回全文。\n"
+                f"  * 并发与回溯：单轮可并发发出最多 `{eff_profile.max_parallel_windows}` 个互不依赖的只读窗口调用；早期已折叠会话证据用 `recall_observation(observation_id=...)` 精确调回全文（勿调 `get_evidence` 重复重扫）。\n"
                 f"- 证据分辨率裁决阶梯：原生 `zoom` / 确定性测量 > `dense_frames` 高密细看 > 粗扫 `scan` / 拼图。同一时间区间内，高分辨力实证自动覆盖低分辨力“未见/未发现”的粗扫印象。"
             )
             if 0.0 < _clip_s <= 45.0:
@@ -5128,10 +5696,10 @@ class PanoptesAgentRuntime:
         evidence_limit = max(1, int(
             (scope.evidence_budget or {}).get("calls")
             or getattr(settings, "agent_max_evidence_calls", 12) or 12))
-        # 049：以 EffortProfile 解除旧 min(20, ...) 静态轮次天花板，长视频 high/max 可充分探索。
+        # 049：以 EffortProfile 解除旧 min(20, ...) 静态轮次天花板，并受 reserved headroom 约束，避免工具越界触发 budget_limit_reached。
         tool_calls = int(getattr(settings, "agent_max_tool_calls", 12) or 12)
         if eyes_available:
-            tool_calls = max(tool_calls, int(eff_profile.max_model_calls) + 8, evidence_limit + 6)
+            tool_calls = max(tool_calls, evidence_limit + 10)
         iterations = int(getattr(settings, "agent_max_iterations", 10) or 10)
         if eyes_available:
             iterations = max(iterations, int(eff_profile.max_iterations))

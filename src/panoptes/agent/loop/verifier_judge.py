@@ -3,6 +3,11 @@
 The implementation is owned by :mod:`panoptes.agent.session.verify`; this module
 only exposes that judge contract and never adds a second reviewer or planner.
 """
+from __future__ import annotations
+
+import threading
+from typing import Any
+
 from ..session.verify import (
     ProducerIdentity,
     ReviewerIdentity,
@@ -85,12 +90,15 @@ def build_judge(
             # 没有可读内容就不能声称复核过：让上层把该层记为 not_performed，
             # 而不是把"没看像素"记成 performed。
             raise RuntimeError("reviewer_content_not_readable")
-        judge.usage.append(result)
-        judge.image_counts.append(len(frames))
+        with usage_lock:
+            judge.usage.append(result)
+            judge.image_counts.append(len(frames))
         if not getattr(result, "ok", False):
             raise RuntimeError("reviewer_call_failed")
         return str(getattr(result, "text", "") or "")
 
+    usage_lock = threading.Lock()
+    judge._usage_lock = usage_lock
     judge.usage = []
     judge.image_counts = []
     judge.model = chosen_model
@@ -102,6 +110,36 @@ def build_judge(
 MAX_REVIEW_FRAMES = 24
 
 
+def _read_density_priority(content: Any, group_len: int) -> int:
+    if isinstance(content, dict):
+        tier = str(content.get("density_tier") or "").strip().lower()
+        tool = str(content.get("tool") or "").strip().lower()
+        if tier == "l3_zoom" or tool in {"zoom", "crop"}:
+            return 4
+        if tier == "l2_dense" or tool in {"dense_frames", "inspect_video_window", "detect_window", "track_objects"}:
+            return 3
+        if tier == "l1_coarse" or tool in {"scan", "scan_video_segments"}:
+            return 2
+        if tier == "l0_index" or tool in {"contact_sheet", "index"}:
+            return 1
+        return 2 if group_len >= 4 else 1
+    return 2
+
+
+def _sample_from_groups(groups: list[list[str]], quota: int, *, limit: int) -> list[str]:
+    selected: list[str] = []
+    for group in groups:
+        if len(group) <= quota:
+            selected.extend(group)
+        else:
+            step = (len(group) - 1) / max(1, quota - 1) if quota > 1 else 0.0
+            for idx in range(quota):
+                selected.append(group[min(len(group) - 1, round(idx * step))])
+        if len(selected) >= limit:
+            break
+    return selected[:limit]
+
+
 def _readable_content(reads) -> tuple[list[str], list[str]]:
     """Split the review reads into (frames, texts).
 
@@ -109,9 +147,9 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
     reviewed anything; the caller turns that into an explicit unreviewed
     result instead of a silent pass.
     """
-    frame_groups: list[list[str]] = []
+    ranked_groups: list[tuple[int, int, list[str]]] = []
     texts: list[str] = []
-    for read in reads or ():
+    for read_idx, read in enumerate(reads or ()):
         content = getattr(read, "content", None)
         if content is None and isinstance(read, dict):
             content = read.get("content")
@@ -119,7 +157,7 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
             continue
         if isinstance(content, str):
             if _looks_like_frame(content):
-                frame_groups.append([content])
+                ranked_groups.append((2, read_idx, [content]))
             else:
                 texts.append(content)
             continue
@@ -129,7 +167,7 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
                 if isinstance(value, (list, tuple)):
                     group = [str(item) for item in value if isinstance(item, str)]
                     if group:
-                        frame_groups.append(group)
+                        ranked_groups.append((_read_density_priority(content, len(group)), read_idx, group))
                     break
             tool_tag = str(content.get("tool") or "")
             params = content.get("parameters") if isinstance(content.get("parameters"), dict) else {}
@@ -156,21 +194,28 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
                 else:
                     texts.append(item)
             if group:
-                frame_groups.append(group)
+                ranked_groups.append((2, read_idx, group))
     frames: list[str] = []
-    if len(frame_groups) == 1:
-        frames = frame_groups[0][:MAX_REVIEW_FRAMES]
-    elif frame_groups:
-        quota = max(1, MAX_REVIEW_FRAMES // len(frame_groups))
-        selected: list[str] = []
-        for group in frame_groups:
-            if len(group) <= quota:
-                selected.extend(group)
-            else:
-                step = (len(group) - 1) / max(1, quota - 1) if quota > 1 else 0.0
-                for idx in range(quota):
-                    selected.append(group[min(len(group) - 1, round(idx * step))])
-        frames = selected[:MAX_REVIEW_FRAMES]
+    if len(ranked_groups) == 1:
+        frames = ranked_groups[0][2][:MAX_REVIEW_FRAMES]
+    elif ranked_groups:
+        ordered = sorted(ranked_groups, key=lambda row: (-row[0], -len(row[2]), row[1]))
+        high = [row for row in ordered if row[0] >= 3]
+        low = [row for row in ordered if row[0] < 3]
+        if len(ordered) > 4 and high:
+            # 054 D7b: Prevent 1-frame starvation on zoom/dense evidence when many coarse reads coexist.
+            chosen_high = high[:6]
+            high_budget = MAX_REVIEW_FRAMES if (len(chosen_high) >= 4 or not low) else (MAX_REVIEW_FRAMES * 2) // 3
+            high_quota = max(4, high_budget // len(chosen_high))
+            selected = _sample_from_groups([row[2] for row in chosen_high], high_quota, limit=MAX_REVIEW_FRAMES)
+            rem = MAX_REVIEW_FRAMES - len(selected)
+            if rem > 0 and low:
+                low_quota = max(1, rem // len(low))
+                selected.extend(_sample_from_groups([row[2] for row in low], low_quota, limit=rem))
+            frames = selected[:MAX_REVIEW_FRAMES]
+        else:
+            quota = max(1, MAX_REVIEW_FRAMES // len(ranked_groups))
+            frames = _sample_from_groups([row[2] for row in ranked_groups], quota, limit=MAX_REVIEW_FRAMES)
     return frames, texts
 
 
@@ -185,8 +230,15 @@ def cost_entries(judge) -> list[dict]:
     from . import cost as cost_mod
 
     entries = []
-    counts = list(getattr(judge, "image_counts", None) or [])
-    for index, usage in enumerate(getattr(judge, "usage", None) or []):
+    lock = getattr(judge, "_usage_lock", None)
+    if lock is not None:
+        with lock:
+            counts = list(getattr(judge, "image_counts", None) or [])
+            usages = list(getattr(judge, "usage", None) or [])
+    else:
+        counts = list(getattr(judge, "image_counts", None) or [])
+        usages = list(getattr(judge, "usage", None) or [])
+    for index, usage in enumerate(usages):
         latency = getattr(usage, "latency_s", None)
         image_count = counts[index] if index < len(counts) else 0
         entries.append(cost_mod.new_entry(

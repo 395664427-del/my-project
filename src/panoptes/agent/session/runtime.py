@@ -543,15 +543,24 @@ class ToolObservationHook:
     ) -> dict[str, Any] | None:
         if not new_records:
             return None
-        cube = copy.deepcopy(self.working_set.coverage_cube)
-        cube.setdefault("partitions", {name: [] for name in _PARTITIONS})
-        cube.setdefault("failed_history", [])
-        cube.setdefault("negative_assessments", [])
-        cube.setdefault("observation_ids", [])
+        from ...evidence.coverage import compact_coverage_record_and_source
+
+        raw_cube = self.working_set.coverage_cube or {}
+        cube = dict(raw_cube)
+        raw_parts = raw_cube.get("partitions") if isinstance(raw_cube.get("partitions"), Mapping) else {}
+        cube["partitions"] = {
+            name: list(raw_parts.get(name, ()))
+            for name in _PARTITIONS
+        }
+        cube["failed_history"] = list(raw_cube.get("failed_history") or ())
+        cube["negative_assessments"] = list(raw_cube.get("negative_assessments") or ())
+        cube["observation_ids"] = list(raw_cube.get("observation_ids") or ())
         # T172：会话的权威立方体必须带类型化记录与它们的源观测，
         # 否则 CoverageCube.from_snapshot 还原出来是空的，强否定门永远看不到数据。
-        cube.setdefault("records", [])
-        cube.setdefault("source_observations", {})
+        cube["records"] = list(raw_cube.get("records") or ())
+        cube["source_observations"] = dict(raw_cube.get("source_observations") or {})
+        if isinstance(raw_cube.get("question_texts"), Mapping):
+            cube["question_texts"] = dict(raw_cube["question_texts"])
         cube["coverage_cube_id"] = str(
             cube.get("coverage_cube_id") or f"cc_{self.invocations.investigation_id}")
         cube["investigation_id"] = str(self.invocations.investigation_id)
@@ -580,22 +589,28 @@ class ToolObservationHook:
             cube["observation_ids"].append(coverage_id)
             if item["partition"] == "failed":
                 cube["failed_history"].append(copy.deepcopy(segment))
-            # T172：把类型化记录与它的源观测写进权威立方体。
+            # T172 + 054 FR-005：类型化记录与源观测以去重紧凑快照落盘（CoverageCube.from_snapshot 无损还原）。
+            raw_source = item.get("source_observation")
+            typed_source = (
+                copy.deepcopy(raw_source)
+                if isinstance(raw_source, dict)
+                else self._source_observation(item, observations or [])
+            )
             record = self._typed_coverage_record(
-                item, observations=observations or [], as_of=as_of)
+                item,
+                observations=observations or [],
+                as_of=as_of,
+                source_override=typed_source,
+            )
             if record is not None:
+                compact_rec, compact_src = compact_coverage_record_and_source(record, typed_source)
                 cube["records"] = [
                     existing for existing in cube["records"]
                     if str(existing.get("coverage_id") or "") != coverage_id
                 ]
-                cube["records"].append(record)
-                source = item.get("source_observation")
-                if isinstance(source, dict):
-                    cube["source_observations"][coverage_id] = copy.deepcopy(source)
-                else:
-                    typed_source = self._source_observation(item, observations or [])
-                    if typed_source is not None:
-                        cube["source_observations"][coverage_id] = typed_source
+                cube["records"].append(compact_rec)
+                if compact_src is not None:
+                    cube["source_observations"][coverage_id] = compact_src
         cube["observation_ids"] = list(dict.fromkeys(cube["observation_ids"]))
         cube["revision"] = int(cube["revision"]) + 1
         cube["as_of"] = as_of
@@ -631,6 +646,7 @@ class ToolObservationHook:
         *,
         observations: list[dict[str, Any]],
         as_of: str,
+        source_override: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Bind one 041 coverage delta to the session and type it.
 
@@ -640,7 +656,7 @@ class ToolObservationHook:
         """
         from ...evidence.coverage import CoverageObservation, Control
 
-        source = self._source_observation(item, observations)
+        source = source_override if source_override is not None else self._source_observation(item, observations)
         if source is None:
             return None
         source_frames_by_point = {
@@ -975,6 +991,57 @@ def _short_clip_uninspected_gaps(
     return gaps
 
 
+def _coarse_scan_max_gap_s(working_set: Any, total: float) -> float:
+    """Measure worst-case inter-frame gap across committed coarse/sampled visual coverage."""
+    cube = getattr(working_set, "coverage_cube", None)
+    if not isinstance(cube, Mapping):
+        return total
+    worst_gap = 0.0
+    records = cube.get("records")
+    if isinstance(records, Sequence) and not isinstance(records, (str, bytes)):
+        superseded = {
+            str(old_id)
+            for rec in records
+            if isinstance(rec, Mapping) and str(rec.get("record_status") or "") in {"committed", "withdrawn"}
+            for old_id in (rec.get("supersedes") or ())
+            if str(old_id)
+        }
+        for rec in records:
+            if not isinstance(rec, Mapping):
+                continue
+            if str(rec.get("record_status") or "") != "committed":
+                continue
+            cid = str(rec.get("coverage_id") or "")
+            if cid and cid in superseded:
+                continue
+            if str(rec.get("semantic_status") or "") != "succeeded":
+                continue
+            if str(rec.get("partition") or "") not in {"sampled", "inspected", "measured"}:
+                continue
+            win = rec.get("window") if isinstance(rec.get("window"), Mapping) else {}
+            t0 = max(0.0, float(win.get("t_start") or 0.0))
+            t1 = min(total, float(win.get("t_end") or 0.0))
+            if t1 <= t0:
+                continue
+            pts = sorted(
+                float(pt.get("t") if isinstance(pt, Mapping) else getattr(pt, "t", 0.0))
+                for pt in (rec.get("timestamps") or ())
+                if (isinstance(pt, Mapping) and pt.get("t") is not None) or hasattr(pt, "t")
+            )
+            if not pts:
+                worst_gap = max(worst_gap, t1 - t0)
+                continue
+            edges = [t0, *[p for p in pts if t0 <= p <= t1], t1]
+            rec_gap = max((edges[i + 1] - edges[i] for i in range(len(edges) - 1)), default=(t1 - t0))
+            worst_gap = max(worst_gap, rec_gap)
+    partitions = cube.get("partitions")
+    if isinstance(partitions, Mapping):
+        for seg in partitions.get("sampled") or ():
+            if isinstance(seg, Mapping) and seg.get("max_gap_s") is not None:
+                worst_gap = max(worst_gap, float(seg.get("max_gap_s") or 0.0))
+    return worst_gap
+
+
 def _long_clip_completion_gap(
     working_set: Any,
     duration_s: float,
@@ -1021,12 +1088,23 @@ def _long_clip_completion_gap(
                 uninspected.append(cw)
         inspected_peaks = len(tracked) - len(uninspected)
         inspected_ratio = inspected_peaks / max(1, len(tracked))
-        # Trust coarse full-timeline screening once >=85% of the video was visually sampled
-        # and at least 4 (or all) top candidates were finely verified.
+        # 054 D8d: Never trust ultra-sparse (>10s max_gap) scans or single-cluster local inspection
+        # on >180s videos to waive remaining distributed L0 peaks.
+        coarse_gap_s = _coarse_scan_max_gap_s(working_set, total)
+        max_coarse_gap_ok = True if total <= 180.0 else (0.0 < coarse_gap_s <= 10.0)
+        fine_floor_s = min(90.0, 0.08 * total) if total > 180.0 else min(60.0, 0.05 * total)
+        quarter_hits = {
+            min(3, max(0, int((0.5 * (float(a) + float(b))) / max(1.0, total / 4.0))))
+            for a, b in fine_spans
+            if float(b) > float(a)
+        }
+        distributed_ok = True if (total <= 180.0 or len(tracked) < 4) else (len(quarter_hits) >= 2)
         coarse_filtered_ok = (
-            any_vis_sec >= 0.85 * total
-            and fine_sec >= min(60.0, 0.05 * total)
+            max_coarse_gap_ok
+            and any_vis_sec >= 0.85 * total
+            and fine_sec >= fine_floor_s
             and inspected_peaks >= min(len(tracked), 4)
+            and distributed_ok
         )
         if uninspected and inspected_ratio < min_peak_ratio and not coarse_filtered_ok:
             sample_zh = "、".join(
@@ -1081,12 +1159,23 @@ def _long_clip_completion_gap(
     return None
 
 
+def _dedup_bilingual_pair(zh: str, en: str, ref_id: str, *, lang: str | None = None) -> tuple[str, str]:
+    """Avoid duplicating identical long zh/en text in DossierView while keeping >=1-char schema validity."""
+    if zh.strip() == en.strip() and len(zh.strip()) > 12:
+        marker = f"={ref_id}" if ref_id else "="
+        if str(lang or "").lower().startswith("en"):
+            return marker, en
+        return zh, marker
+    return zh, en
+
+
 def build_dossier_view(
     working_set: Any,
     *,
     reopen_feedback: Sequence[Mapping[str, Any]] = (),
     evidence_graph: Any = None,
     proposed_claim_ids: Sequence[str] = (),
+    lang: str | None = None,
 ) -> dict[str, Any]:
     """Build a compact, bounded DossierView projection from an authoritative WorkingSet."""
     rev = max(1, int(_attr_or_key(working_set, "revision", 1) or 1))
@@ -1115,6 +1204,7 @@ def build_dossier_view(
             continue
         parent_id = _attr_or_key(node, "parent_id", None)
         zh, en = _localized_pair(_attr_or_key(node, "text"), qid)
+        zh, en = _dedup_bilingual_pair(zh, en, qid, lang=lang)
         req_ev = _attr_or_key(node, "required_evidence")
         claim_types = [
             str(ct) for ct in (_attr_or_key(req_ev, "claim_types", ()) or ()) if str(ct)
@@ -1148,6 +1238,7 @@ def build_dossier_view(
         if not qid:
             continue
         zh, en = _localized_pair(_attr_or_key(hyp, "statement"), hid)
+        zh, en = _dedup_bilingual_pair(zh, en, hid, lang=lang)
         actions = _attr_or_key(hyp, "next_actions", ()) or ()
         next_cap = None
         if actions:
@@ -1500,6 +1591,7 @@ class SessionRuntimeAdapter:
         self._progress_assessments: list[ProgressAssessment] = []
         self._progress_by_invocation: dict[str, ProgressAssessment] = {}
         self._review_cost_entries: list[dict[str, Any]] = []
+        self._review_attributions: list[Any] = []
         self._stop_decision: StopDecision | None = None
         self._stop_kwargs: dict[str, Any] = {}
         self._evidence_graph: EvidenceGraph | None = None
@@ -1720,20 +1812,35 @@ class SessionRuntimeAdapter:
         except (TypeError, ValueError):
             t_start, t_end = 0.0, 1e-3
         roi = arguments.get("roi") or arguments.get("bbox")
-        if isinstance(roi, Mapping) and roi.get("bbox") is not None:
-            roi_value = {
-                "kind": "bounding_box",
-                "coordinate_space": str(roi.get("coordinate_space") or "pixel_xyxy"),
-                "bbox": [float(item) for item in roi.get("bbox") or []],
-                "polygon": None, "frame_width": None, "frame_height": None, "srid": None,
-                "target_entity_ids": [], "target_tracklet_ids": [],
-            }
-        else:
-            roi_value = {
-                "kind": "full_frame", "coordinate_space": "not_applicable",
-                "bbox": None, "polygon": None, "frame_width": None, "frame_height": None,
-                "srid": None, "target_entity_ids": [], "target_tracklet_ids": [],
-            }
+        roi_value: dict[str, Any] = {
+            "kind": "full_frame", "coordinate_space": "not_applicable",
+            "bbox": None, "polygon": None, "frame_width": None, "frame_height": None,
+            "srid": None, "target_entity_ids": [], "target_tracklet_ids": [],
+        }
+        if isinstance(roi, Mapping):
+            raw_space = str(roi.get("coordinate_space") or arguments.get("coordinate_space") or "").strip().lower()
+            coord_space = "normalized_xyxy" if raw_space.startswith(("norm", "rel")) else "pixel_xyxy"
+            bbox_xyxy: list[float] | None = None
+            try:
+                if roi.get("bbox") is not None and len(roi.get("bbox") or []) == 4:
+                    vals = [float(item) for item in roi["bbox"]]
+                    if str(roi.get("format") or roi.get("layout") or "").strip().lower() == "xywh" or raw_space.endswith("xywh"):
+                        bbox_xyxy = [vals[0], vals[1], vals[0] + vals[2], vals[1] + vals[3]]
+                    else:
+                        bbox_xyxy = vals
+                elif all(k in roi for k in ("x", "y", "w", "h")):
+                    x0, y0, bw, bh = float(roi["x"]), float(roi["y"]), float(roi["w"]), float(roi["h"])
+                    bbox_xyxy = [x0, y0, x0 + bw, y0 + bh]
+            except (TypeError, ValueError):
+                bbox_xyxy = None
+            if bbox_xyxy is not None and bbox_xyxy[2] > bbox_xyxy[0] and bbox_xyxy[3] > bbox_xyxy[1]:
+                roi_value = {
+                    "kind": "bounding_box",
+                    "coordinate_space": coord_space,
+                    "bbox": bbox_xyxy,
+                    "polygon": None, "frame_width": None, "frame_height": None, "srid": None,
+                    "target_entity_ids": [], "target_tracklet_ids": [],
+                }
         supplied = envelope.get("coverage_intent")
         supplied = supplied if isinstance(supplied, Mapping) else {}
         gap_target = supplied.get("max_gap_target_s")
@@ -1968,6 +2075,7 @@ class SessionRuntimeAdapter:
                 for item in getattr(self, "_proposed_claims", ()) or ()
                 if isinstance(item, Mapping) and str(item.get("claim_id") or "")
             ],
+            lang=getattr(self, "_active_lang", None),
         )
 
     @staticmethod
@@ -2141,17 +2249,26 @@ class SessionRuntimeAdapter:
             "working_set_merged": merged,
             "quarantined": status in _QUARANTINED_EXECUTION,
             "progress": progress.model_dump(mode="json") if progress is not None else None,
-            "dossier_view": self._dossier_view(),
         }
         reason = terminal_payload.get("terminal_reason")
-        if status == "failed" and isinstance(reason, Mapping):
-            text = reason.get("text") or {}
+        if status == "failed":
+            explicit_code = str(result_copy.get("reason_code") or "") if isinstance(result_copy, Mapping) else ""
+            raw_code = str(reason.get("code") or "") if isinstance(reason, Mapping) else ""
+            err_code = explicit_code or raw_code or "tool_failed"
+            text = dict(reason.get("text") or {}) if isinstance(reason, Mapping) else {}
+            if isinstance(result_copy, Mapping):
+                if result_copy.get("reason_zh"):
+                    text["zh"] = str(result_copy["reason_zh"])
+                if result_copy.get("reason_en"):
+                    text["en"] = str(result_copy["reason_en"])
             response["error"] = {
-                "code": reason.get("code"),
+                "code": err_code,
                 "message": copy.deepcopy(text),
                 "detail_zh": text.get("zh"),
                 "detail_en": text.get("en"),
             }
+            if err_code in {"unknown_question_id", "unknown_hypothesis_id"}:
+                response["dossier_view"] = self._dossier_view()
         return response
 
     def _make_harness_tool(self, descriptor: ToolDescriptor) -> Any:
@@ -2261,13 +2378,15 @@ class SessionRuntimeAdapter:
                         **exc.as_dict(),
                     }, ensure_ascii=False)
                 except InvocationError as exc:
-                    return json.dumps({
+                    payload_err: dict[str, Any] = {
                         "error": "invocation_rejected",
                         "code": exc.code,
                         "message": exc.message,
                         "valid_ids": list(getattr(exc, "valid_ids", ()) or ()),
-                        "dossier_view": self._dossier_view(),
-                    }, ensure_ascii=False)
+                    }
+                    if exc.code in {"unknown_question_id", "unknown_hypothesis_id"}:
+                        payload_err["dossier_view"] = self._dossier_view()
+                    return json.dumps(payload_err, ensure_ascii=False)
                 except run_events.TraceEventError as exc:
                     return json.dumps({
                         "error": "trace_rejected",
@@ -2517,12 +2636,41 @@ class SessionRuntimeAdapter:
             tools[RECALL_OBSERVATION_TOOL] = self._make_recall_tool()
         return tools
 
+    def _record_vwm_compression(self, decl: Any) -> None:
+        """Sync active VWM folding declaration into persistent WorkingSet.compression."""
+        if not bool(getattr(decl, "applied", False)):
+            return
+        raw_refs = tuple(
+            str(item) for item in (getattr(decl, "folded_observation_ids", ()) or ()) if str(item)
+        )
+        recovery_refs = raw_refs or ("tool:recall_observation",)
+        dropped_n = max(1, len(raw_refs))
+        with self._state_lock:
+            from .contracts import LocalizedText
+            from .state import Compression, Reason
+
+            self._runtime_updates["compression"] = Compression(
+                applied=True,
+                dropped_counts={"folded_observations": dropped_n},
+                declaration=Reason(
+                    code="context_budget_folded",
+                    text=LocalizedText(
+                        zh=f"工作记忆已折叠 {dropped_n} 条早期观测，可通过 recall_observation 回溯原文。",
+                        en=f"Visual working memory folded {dropped_n} earlier observations; full text remains recallable via recall_observation.",
+                    ),
+                    evidence_ids=recovery_refs,
+                ),
+                recovery_refs=recovery_refs,
+            )
+
     def _on_observation_accepted(
         self,
         _view: dict[str, Any],
         working_set: WorkingSet,
         observations: list[dict[str, Any]],
         coverage: list[dict[str, Any]],
+        *,
+        index_only: bool = False,
     ) -> None:
         proc = self._active_memory_processor
         if proc is None:
@@ -2585,17 +2733,37 @@ class SessionRuntimeAdapter:
                 or ""
             ).strip()
             summary = content.get("summary") or typed.get("summary")
-            if isinstance(summary, Mapping) and (summary.get("zh") or summary.get("en")):
+            tool_lbl = str(typed.get("tool") or env.get("observation_type") or "visual").strip()
+            if index_only:
+                from ..harness.visual_working_memory import _extract_salient_observation_snippet
+
+                raw_for_idx = obs_prose or (
+                    str(summary.get("zh") or summary.get("en") or "")
+                    if isinstance(summary, Mapping)
+                    else str(summary or "")
+                )
+                sn = _extract_salient_observation_snippet(raw_for_idx, max_chars=64) if raw_for_idx else obs_id
+                idx_line = f"[{t0:.1f}-{t1:.1f}s | {tool_lbl} | {obs_id} -> recall_observation] {sn}"
+                sum_zh = idx_line
+                sum_en = idx_line
+                detail_txt = idx_line
+                pin_entry = False
+            elif isinstance(summary, Mapping) and (summary.get("zh") or summary.get("en")):
                 sum_zh = str(summary.get("zh") or summary.get("en"))
                 sum_en = str(summary.get("en") or sum_zh)
+                detail_txt = obs_prose[:1000] if obs_prose else json.dumps(typed or content, ensure_ascii=False, default=str)[:900]
+                pin_entry = True
             elif obs_prose:
                 compact_obs = " ".join(obs_prose.split())[:600]
                 sum_zh = f"[{t0:.1f}–{t1:.1f}s] {compact_obs}"
                 sum_en = sum_zh
+                detail_txt = obs_prose[:1000] if obs_prose else json.dumps(typed or content, ensure_ascii=False, default=str)[:900]
+                pin_entry = True
             else:
                 sum_zh = str(summary or obs_id)
                 sum_en = sum_zh
-            detail_txt = obs_prose[:1000] if obs_prose else json.dumps(typed or content, ensure_ascii=False, default=str)[:900]
+                detail_txt = obs_prose[:1000] if obs_prose else json.dumps(typed or content, ensure_ascii=False, default=str)[:900]
+                pin_entry = True
             roi_val = (
                 dict(typed.get("roi"))
                 if isinstance(typed.get("roi"), Mapping)
@@ -2613,7 +2781,7 @@ class SessionRuntimeAdapter:
                 detail_text=detail_txt,
                 working_set_revision=int(getattr(working_set, "revision", 1) or 1),
                 coverage_id=cov_id,
-                pin=True,
+                pin=pin_entry,
                 linked_hypothesis_ids=tuple(q_ids),
             )
         proc.sync_working_set(working_set, evidence_graph=self._evidence_graph)
@@ -2785,16 +2953,23 @@ class SessionRuntimeAdapter:
             )
             lines.append(
                 "IMPORTANT: All prior accepted segment observations remain valid in [VisualWorkingMemory]. "
-                "Do NOT discard verified earlier windows or shrink your final answer to only the re-checked slice; "
-                "inspect ONLY disputed/unclear sub-windows and merge prior + new observations across the full video."
+                "Do NOT re-scan already-clear windows or shrink your final answer to only the re-checked slice; "
+                "inspect ONLY disputed/unclear sub-windows and merge prior + new observations across the full video. "
+                "CRITICAL OUTPUT RULE: Write standalone, self-contained factual statements citing concrete timestamps (`t=X.X–Y.Ys`). "
+                "NEVER write meta-commentary about earlier passes or verification (do NOT say 'The verification objection was correct', "
+                "'Two rejected items settled', 'Retracted:', or 'the prior pass was wrong') — the verifier checks strictly against video frames "
+                "and will reject meta-commentary as ungrounded."
             )
         else:
             lines.append(
                 "[VERIFICATION_REOPEN] 上一轮独立复核未通过以下结论；请仅针对缺失或存疑处做定向核验，勿全盘重扫："
             )
             lines.append(
-                "重要：[VisualWorkingMemory] 已保留上一轮全部已通过时段的观测结果，切勿丢弃此前看清的区间；"
-                "请只补查存在分歧或缺失的局部时间窗，并在最终回答中合并全片前后全部有效时段，给出完整结论与明确统计口径。"
+                "重要：[VisualWorkingMemory] 已保留上一轮全部已通过时段的观测结果，切勿重新全片重扫或丢弃已看清区间；"
+                "请只补查存在分歧或缺失的局部时间窗，并在最终回答中合并全片全部有效时段。"
+                "关键写作规范：直接写出独立完整、仅基于视频画面的客观事实句并附具体时间戳（`t=X.X–Y.Ys`）；"
+                "严禁出现元叙事措辞（如“复核意见正确”“两项被拒内容已解决”“撤回此前结论”“此前轮次判断错误”等），"
+                "否则复核器核对原始视频帧时会因画面无此元信息而再次判为无证据支撑。"
             )
         for idx, item in enumerate(reopen_feedback, start=1):
             stmt = item.get("statement") or {}
@@ -2813,8 +2988,10 @@ class SessionRuntimeAdapter:
             win_part = f" | windows=[{windows}]" if windows else ""
             lines.append(
                 f"{idx}. claim={cid or '-'} question={qids or '-'} code={code} | "
-                f"statement={stmt_text[:180]} | reason={reason} | missing_evidence=[{missing}]{win_part}"
+                f"statement={stmt_text[:120]} | reason={reason[:140]} | missing_evidence=[{missing}]{win_part}"
             )
+            if idx >= 6:
+                break
         return "\n".join(lines)
 
     def run(
@@ -2855,6 +3032,8 @@ class SessionRuntimeAdapter:
         # 051 T019/L4: synthesis trigger/accounting need the turn's reentry index;
         # the full-synthesis ablation switch is read separately (045 arms untouched).
         self._current_reentry = int(reentry)
+        self._active_lang = lang
+        is_reentry = int(reentry) > 0
         self._reopen_feedback = tuple(dict(item) for item in (reopen_feedback or ()))
         self._prior_evidence_graph = prior_evidence_graph
         self._obs_count_at_reopen = len(self.observations.accepted_invocations)
@@ -2894,8 +3073,8 @@ class SessionRuntimeAdapter:
         effort_ctx_budget = int(getattr(self._effort_profile, "context_token_budget", 40000) or 40000)
         default_mem_budget = int(token_budget_target) if token_budget_target is not None else effort_ctx_budget
         tiny_mem_budget = token_budget_target is not None and int(token_budget_target) < 1000
-        effort_keep = int(getattr(self._effort_profile, "keep_recent_tool_messages", 5) or 5)
-        keep_recent = 2 if tiny_mem_budget else max(2, min(8, effort_keep))
+        effort_keep = int(getattr(self._effort_profile, "keep_recent_tool_messages", 8) or 8)
+        keep_recent = 2 if tiny_mem_budget else max(2, min(12, effort_keep))
         max_unfolded = 4 if tiny_mem_budget else max(8, keep_recent + 4)
         rails: tuple[Any, ...] = ()
         context_processors: tuple[tuple[str, Any], ...] = ()
@@ -2909,6 +3088,7 @@ class SessionRuntimeAdapter:
                 trace_emitter=emitter,
                 working_set_provider=lambda: self.working_set,
                 evidence_graph_provider=lambda: self._evidence_graph,
+                on_compression=self._record_vwm_compression,
             )
             self._active_memory_processor = mem_proc
             # Seed accepted 041 observations first so multi-pass / reopen / follow-up runs carry memory
@@ -2929,13 +3109,19 @@ class SessionRuntimeAdapter:
                         continue
                     if oid:
                         seeded_obs_ids.add(oid)
-                    self._on_observation_accepted({}, self.working_set, [dict(obs_env)], view_cov)
+                    obs_copy = dict(obs_env)
+                    if is_reentry:
+                        self._harvest_turn_signals({}, [obs_copy])
+                    self._on_observation_accepted({}, self.working_set, [obs_copy], view_cov, index_only=is_reentry)
             prior_cube = dict(self.working_set.coverage_cube or {})
             for obs_env in (prior_cube.get("source_observations") or {}).values():
                 if isinstance(obs_env, Mapping) and isinstance(obs_env.get("evidence"), Mapping):
                     oid = str(obs_env["evidence"].get("id") or "")
                     if not oid or oid not in seeded_obs_ids:
-                        self._on_observation_accepted({}, self.working_set, [dict(obs_env)], [])
+                        obs_copy = dict(obs_env)
+                        if is_reentry:
+                            self._harvest_turn_signals({}, [obs_copy])
+                        self._on_observation_accepted({}, self.working_set, [obs_copy], [], index_only=is_reentry)
             proc_entry = build_context_processor_entry(mem_proc, lang=lang)
             if proc_entry is not None:
                 context_processors = ((proc_entry[0], proc_entry[1]),)
@@ -2945,6 +3131,7 @@ class SessionRuntimeAdapter:
                 working_set_provider=lambda: self.working_set,
                 trace_emitter=emitter,
                 lang=lang,
+                hints_sink=mem_proc.set_dynamic_planning_hints,
             )
             skill_rail = SkillUseRail(
                 registered_tools=tuple(tools_dict.keys()),
@@ -2971,6 +3158,7 @@ class SessionRuntimeAdapter:
                 ),
                 trace_emitter=emitter,
                 lang=lang,
+                harness_budget=active_budget,
             )
             rails_list: list[Any] = [planning_rail, skill_rail, completion_rail]
             if self.subagent_rail is not None:
@@ -3238,6 +3426,8 @@ class SessionRuntimeAdapter:
         if any(marker in low_text for marker in deadlock_markers):
             return "budget_deadlock_recovery"
         active_budget = getattr(self, "_active_harness_budget", None)
+        if active_budget is not None and bool(getattr(active_budget, "_force_finished_due_to_budget", False)):
+            return f"budget_exceeded:{getattr(active_budget, '_last_budget_exceeded_code', 'tool_calls')}"
         if active_budget is not None and bool(getattr(active_budget, "_tool_budget_exhausted", False)):
             first_line = low_text.splitlines()[0] if low_text else ""
             if "budget" in first_line or "gate cannot be closed" in first_line or "steering" in first_line:
@@ -3499,13 +3689,7 @@ class SessionRuntimeAdapter:
         from .graph_builder import build_turn_evidence_graph
 
         try:
-            cube = dict(self.working_set.coverage_cube or {})
-            raw = cube.get("source_observations") or {}
             by_id: dict[str, dict[str, Any]] = {}
-            for key, item in raw.items():
-                if isinstance(item, Mapping):
-                    obs_id = str(item.get("observation_id") or key)
-                    by_id[obs_id] = dict(item)
             projection = self.observations.projection()
             for view in (projection.get("invocations") or {}).values():
                 if view.get("execution_status") not in _ACCEPTED_EXECUTION:
@@ -3514,8 +3698,28 @@ class SessionRuntimeAdapter:
                     if not isinstance(obs, Mapping):
                         continue
                     obs_id = str((obs.get("evidence") or {}).get("id") or obs.get("observation_id") or "")
-                    if obs_id and obs_id not in by_id:
+                    if obs_id:
                         by_id[obs_id] = dict(obs)
+            cube = dict(self.working_set.coverage_cube or {})
+            raw = cube.get("source_observations") or {}
+            if isinstance(raw, Mapping) and any(
+                isinstance(item, Mapping)
+                and isinstance((item.get("payload") or {}).get("fields"), Mapping)
+                and (
+                    (item.get("payload") or {}).get("fields", {}).get("_ccv") == 1
+                    or (item.get("payload") or {}).get("fields", {}).get("_compact_cube_v") == 1
+                )
+                for item in raw.values()
+            ):
+                from ...evidence.coverage import hydrate_coverage_snapshot
+
+                cube = hydrate_coverage_snapshot(cube)
+                raw = cube.get("source_observations") or {}
+            for key, item in raw.items():
+                if isinstance(item, Mapping):
+                    obs_id = str(item.get("observation_id") or key)
+                    if obs_id and obs_id not in by_id:
+                        by_id[obs_id] = dict(item)
             envelopes = list(by_id.values())
             return build_turn_evidence_graph(
                 investigation_id=str(self.invocations.investigation_id),
@@ -3642,6 +3846,7 @@ class SessionRuntimeAdapter:
                 basis="different_model" if different_model else "same_model_same_context",
             )
 
+        prior_usage_count = len(getattr(judge, "usage", None) or ())
         reviewed, _results = review_turn_evidence_graph(
             graph,
             tenant_id=str(self.invocations.tenant_id),
@@ -3662,8 +3867,50 @@ class SessionRuntimeAdapter:
             getattr(reviewer, "model_id", None) if not isinstance(reviewer, Mapping) else reviewer.get("model_id"),
             getattr(producer, "model_id", None) if not isinstance(producer, Mapping) else producer.get("model_id"),
         )
-        for entry in verifier_judge.cost_entries(judge):
+        new_cost_entries = verifier_judge.cost_entries(judge)[prior_usage_count:]
+        for entry in new_cost_entries:
             self._review_cost_entries.append(entry)
+        if new_cost_entries:
+            from .verifier_accounting import emit_verifier_cost_events
+
+            reviewer_id_val = (
+                str(reviewer.get("reviewer_id") or "")
+                if isinstance(reviewer, Mapping)
+                else str(getattr(reviewer, "reviewer_id", "") or "")
+            )
+            reviewer_ver_val = (
+                str(reviewer.get("prompt_id") or "")
+                if isinstance(reviewer, Mapping)
+                else str(getattr(reviewer, "prompt_id", "") or "")
+            ) or verifier_role.PROMPT_VERSION
+            parent_call = next(
+                (
+                    str(inv.get("invocation_id") or "")
+                    for inv in reversed(self.observations.accepted_invocations)
+                    if str(inv.get("invocation_id") or "").startswith("call_")
+                ),
+                None,
+            )
+            finished_events, new_attrs = emit_verifier_cost_events(
+                invocations=self.invocations,
+                ledger=self.observations.ledger,
+                working_set_revision=int(self.working_set.revision),
+                question_id=self._main_loop_question_id(),
+                reentry=int(getattr(self, "_current_reentry", 0)),
+                cost_entries=new_cost_entries,
+                claims=(reviewed.claims if reviewed is not None else graph.claims),
+                reviewer_id=reviewer_id_val or "verifier",
+                reviewer_version=reviewer_ver_val,
+                model_profile_id=str(getattr(resolved, "profile_id", "") or "") or None,
+                parent_invocation_id=parent_call,
+                start_seq=len(self._review_attributions),
+            )
+            for finished in finished_events:
+                self.observations.ledger.consume_trace_event(finished)
+            if finished_events:
+                self._runtime_updates["budget_ledger"] = self.observations.ledger.snapshot()
+            if new_attrs:
+                self._review_attributions.extend(new_attrs)
         if self._review_cost_entries:
             self._review_cost_proof_cache = self.review_cost_proof()
         if built_from_turn and _results:
@@ -3677,7 +3924,7 @@ class SessionRuntimeAdapter:
 
         return build_review_cost_proof(
             self.observations.ledger,
-            (),
+            tuple(self._review_attributions),
             trace_events=self.observations._events(),
         )
 

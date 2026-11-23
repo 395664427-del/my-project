@@ -439,7 +439,8 @@ def test_live_react_loop_rail_steering_memory_folding_and_prompt_injection(tmp_p
         first_sys = "\n".join(
             str(m.get("content") or "") for m in http.bodies[0]["messages"] if m.get("role") == "system"
         )
-        assert "dynamic_planning_hints" in first_sys or "q_turn_1" in first_sys
+        first_tail = str(http.bodies[0]["messages"][-1].get("content") or "")
+        assert "q_turn_1" in first_tail
         assert "handover_audit@1.0.0" in first_sys
         assert "unregistered_evil_write" not in first_sys
 
@@ -449,11 +450,13 @@ def test_live_react_loop_rail_steering_memory_folding_and_prompt_injection(tmp_p
             for m in http.bodies[1]["messages"]
         )
 
-        # Final model call MUST carry real [VisualWorkingMemory] system block and folded earlier ToolMessage
+        # Final model call MUST preserve identical system[0] prefix & carry [VisualWorkingMemory] in tail block
         final_msgs = http.bodies[-1]["messages"]
         final_sys = "\n".join(str(m.get("content") or "") for m in final_msgs if m.get("role") == "system")
-        assert "[VisualWorkingMemory" in final_sys
-        assert "cov_neg_50_60" in final_sys
+        assert final_sys == first_sys
+        final_tail = str(final_msgs[-1].get("content") or "")
+        assert "[VisualWorkingMemory" in final_tail
+        assert "cov_neg_50_60" in final_tail
         tool_msgs = [str(m.get("content") or "") for m in final_msgs if m.get("role") == "tool"]
         assert len(tool_msgs) == 3
         assert tool_msgs[0].startswith("[FOLDED_TOOL ")

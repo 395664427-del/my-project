@@ -22,7 +22,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import cv2
 
@@ -165,10 +165,15 @@ def _raw_values(data: dict[str, Any]) -> tuple[list[Any], str | None]:
                    _ROI_SHAPE_EN.replace("{received}", _short(data)))
 
 
-def parse_roi_request(roi: Any, coordinate_space: str = "pixel_xywh") -> tuple[tuple[float, float, float, float], str]:
-    """模型给的 ROI → (四个数值, 规范坐标系 "<space>_<layout>")。
+def parse_roi_request_with_meta(
+    roi: Any,
+    coordinate_space: str | None = None,
+) -> tuple[tuple[float, float, float, float], str, bool, bool]:
+    """Parse ROI into ``((v0,v1,v2,v3), '<space>_<layout>', explicit_space, inferred)``.
 
-    失败抛 `RoiError`：`code` 可判定，`detail_zh`/`detail_en` 给人看。
+    When the caller omits ``coordinate_space`` (``None`` or ``""``) and all four
+    finite values lie in ``[0, 1]`` with positive extents, ``normalized`` is inferred
+    explicitly (``inferred=True``) instead of mis-cropping tiny top-left pixels.
     """
     if roi is None:
         raise RoiError("roi_required", _ROI_REQUIRED_ZH, _ROI_REQUIRED_EN)
@@ -185,14 +190,16 @@ def parse_roi_request(roi: Any, coordinate_space: str = "pixel_xywh") -> tuple[t
                            _ROI_SHAPE_ZH.replace("{received}", _short(roi)),
                            _ROI_SHAPE_EN.replace("{received}", _short(roi))) from exc
 
-    space, space_layout = parse_coordinate_space(coordinate_space)
+    raw_space = str(coordinate_space or "").strip()
+    explicit_space = bool(raw_space)
+    space, space_layout = parse_coordinate_space(raw_space or "pixel_xywh")
     layout = space_layout
     if isinstance(roi, dict):
         data = {str(key).strip().lower(): value for key, value in roi.items()}
-        # dict 自己的 coordinate_space 更具体：空间取它，布局后缀只在不与键名冲突时采纳。
         inner = data.get("coordinate_space")
         inner_layout: str | None = None
         if inner is not None:
+            explicit_space = True
             space, inner_layout = parse_coordinate_space(inner)
         values, key_layout = _raw_values(data)
         explicit = data.get("format") or data.get("layout")
@@ -241,7 +248,28 @@ def parse_roi_request(roi: Any, coordinate_space: str = "pixel_xywh") -> tuple[t
         if not math.isfinite(number):
             raise RoiError("roi_value_invalid", _ROI_VALUE_ZH, _ROI_VALUE_EN)
         numbers.append(number)
-    return (numbers[0], numbers[1], numbers[2], numbers[3]), f"{space}_{layout}"
+    inferred = False
+    if (
+        not explicit_space
+        and space == "pixel"
+        and min(numbers) >= 0.0
+        and max(numbers) <= 1.0
+    ):
+        bw = (numbers[2] - numbers[0]) if layout == "xyxy" else numbers[2]
+        bh = (numbers[3] - numbers[1]) if layout == "xyxy" else numbers[3]
+        if bw > 0 and bh > 0:
+            space = "normalized"
+            inferred = True
+    return (numbers[0], numbers[1], numbers[2], numbers[3]), f"{space}_{layout}", explicit_space, inferred
+
+
+def parse_roi_request(roi: Any, coordinate_space: str | None = "pixel_xywh") -> tuple[tuple[float, float, float, float], str]:
+    """模型给的 ROI → (四个数值, 规范坐标系 "<space>_<layout>")。
+
+    失败抛 `RoiError`：`code` 可判定，`detail_zh`/`detail_en` 给人看。
+    """
+    coords, space_layout, _, _ = parse_roi_request_with_meta(roi, coordinate_space)
+    return coords, space_layout
 
 
 @dataclass
@@ -253,6 +281,8 @@ class Doubt:
     t_end: float = 0.0
     bbox: tuple[int, int, int, int] | None = None
     coordinate_space: str = "pixel_xywh"
+    coordinate_space_explicit: bool = True
+    coordinate_space_inferred: bool = False
     note: str = ""
     #: 032：帧数不再由调用点写死 12。0 = 用工具默认；调用方按"时长 × fps"算。
     max_frames: int = 0
@@ -346,14 +376,40 @@ def _build_contact_sheets(
     try:
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         eff_fps = max(1.0, float(src_fps or 25.0))
+        targets: list[tuple[int, int, float]] = []
         for i in range(n_points):
             frac = i / max(1, n_points - 1)
             t_sec = t0 + span * frac
             f_idx = min(max(0, total - 1), int(round(t_sec * eff_fps))) if total > 0 else int(round(t_sec * eff_fps))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
-            ok, frame = cap.read()
+            targets.append((i, max(0, f_idx), t_sec))
+
+        cur_pos = 0
+        if targets and targets[0][1] > 32:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, targets[0][1])
+            cur_pos = targets[0][1]
+
+        last_decoded: tuple[int, Any] | None = None
+        for i, f_idx, t_sec in targets:
+            ok = False
+            frame = None
+            if last_decoded is not None and last_decoded[0] == f_idx:
+                ok, frame = True, last_decoded[1]
+            elif f_idx < cur_pos or (f_idx - cur_pos) > 32:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
+                ok, frame = cap.read()
+                cur_pos = f_idx + 1
+            else:
+                # Forward sequential grab()+retrieve() avoids random H.264 GOP re-seeks.
+                while cur_pos < f_idx:
+                    if not cap.grab():
+                        break
+                    cur_pos += 1
+                if cur_pos == f_idx and cap.grab():
+                    cur_pos += 1
+                    ok, frame = cap.retrieve()
             if not ok or frame is None:
                 continue
+            last_decoded = (f_idx, frame)
             resized = cv2.resize(frame, (cell_w, cell_h), interpolation=cv2.INTER_AREA)
             img = Image.fromarray(resized[:, :, ::-1])
             frames_mod.stamp_timestamp(img, t_sec, max(0.5, n_points / span))
@@ -479,8 +535,8 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                           "coverage_note": "均匀取样，不代表没有漏掉短事件"})
 
 
-def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, int, str]:
-    """Resolve an explicit ROI; never substitute a central crop for a missing target.
+def _resolve_roi_with_meta(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, int, str, bool]:
+    """Resolve an explicit ROI cleanly, returning ``(x0, y0, w, h, space_layout, inferred)``.
 
     失败抛 `RoiError`：原因码可判定（roi_required / roi_value_invalid /
     roi_coordinate_space_invalid / roi_empty / roi_out_of_bounds /
@@ -500,6 +556,22 @@ def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, 
         raise RoiError("roi_value_invalid", _ROI_VALUE_ZH, _ROI_VALUE_EN)
     space, layout = parse_coordinate_space(doubt.coordinate_space)
     layout = layout or "xywh"
+    raw_values = list(values)
+    inferred = bool(getattr(doubt, "coordinate_space_inferred", False))
+    explicit_space = bool(getattr(doubt, "coordinate_space_explicit", True))
+    if (
+        not explicit_space
+        and space == "pixel"
+        and width >= 32
+        and height >= 32
+        and min(raw_values) >= 0.0
+        and max(raw_values) <= 1.0
+    ):
+        bw_raw = (raw_values[2] - raw_values[0]) if layout == "xyxy" else raw_values[2]
+        bh_raw = (raw_values[3] - raw_values[1]) if layout == "xyxy" else raw_values[3]
+        if bw_raw > 0 and bh_raw > 0:
+            space = "normalized"
+            inferred = True
     if space == "normalized":
         values = [values[0] * width, values[1] * height, values[2] * width, values[3] * height]
     elif space == "percent":
@@ -514,6 +586,22 @@ def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, 
         raise RoiError("roi_empty",
                        "ROI 宽高为零或负数，裁不出区域。",
                        "The ROI has zero or negative width/height; nothing can be cropped.")
+    if (
+        space == "pixel"
+        and width >= 32
+        and height >= 32
+        and min(raw_values) >= 0.0
+        and max(raw_values) <= 1.0
+    ):
+        raise RoiError(
+            "roi_coordinate_space_mismatch",
+            (f"ROI 四个值 {raw_values} 均位于 0–1 之间，但当前坐标系为 pixel"
+             f"（会误裁为 {bw:.1f}×{bh:.1f}px 的左上黑角）；"
+             "若传 0–1 比例请显式设置 coordinate_space='normalized'（全画幅请改用 dense_frames）。"),
+            (f"All four ROI values {raw_values} lie in 0-1 while coordinate_space is 'pixel' "
+             f"(which would crop only {bw:.1f}x{bh:.1f}px at the top-left corner); "
+             "pass coordinate_space='normalized' for 0-1 ratios (or use dense_frames for full frames)."),
+        )
     # 边界：完全在画面外 → 失败；超出容差 → 失败（不静默裁到画面里）。
     tol_x = max(2.0, width * 0.01)
     tol_y = max(2.0, height * 0.01)
@@ -541,7 +629,28 @@ def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, 
         raise RoiError("roi_empty",
                        "ROI 宽高为零或负数，裁不出区域。",
                        "The ROI has zero or negative width/height; nothing can be cropped.")
-    return x0, y0, x1 - x0, y1 - y0, f"{space}_{layout}"
+    crop_w, crop_h = x1 - x0, y1 - y0
+    if width >= 32 and height >= 32:
+        if crop_w < 8 or crop_h < 8:
+            raise RoiError(
+                "roi_too_small",
+                f"zoom ROI 过小（仅 {crop_w}×{crop_h}px < 8px，{where}），无法提供有效细节；请扩大选区或检查 coordinate_space。",
+                f"zoom ROI is too small ({crop_w}x{crop_h}px < 8px, {where}) to resolve detail; enlarge the box or check coordinate_space.",
+            )
+        area_pct = 100.0 * (crop_w * crop_h) / float(max(1, width * height))
+        if area_pct >= 92.0:
+            raise RoiError(
+                "roi_too_large",
+                f"zoom ROI 覆盖了全画面 {area_pct:.0f}%（>=92%），未实现局部放大；请缩小到具体疑问区域或改用 dense_frames。",
+                f"zoom ROI covers {area_pct:.0f}% (>=92%) of the frame and provides no local zoom; tighten the region or use dense_frames.",
+            )
+    return x0, y0, crop_w, crop_h, f"{space}_{layout}", inferred
+
+
+def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, int, str]:
+    """Resolve an explicit ROI; never substitute a central crop for a missing target."""
+    x0, y0, crop_w, crop_h, space_layout, _ = _resolve_roi_with_meta(doubt, width, height)
+    return x0, y0, crop_w, crop_h, space_layout
 
 
 def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
@@ -556,7 +665,7 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                               "reason_en": "The video cannot be decoded, so the ROI cannot be "
                                            "converted against real frame pixels."})
     try:
-        x, y, bw, bh, space = _resolve_roi(doubt, w, h)
+        x, y, bw, bh, space, inferred = _resolve_roi_with_meta(doubt, w, h)
     except RoiError as exc:
         return Evidence(tool="zoom", unavailable=exc.code,
                         meta={"reason_code": exc.code,
@@ -592,6 +701,7 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                     meta={"scale": scale, "region": [x, y, bw, bh],
                           "crop_region": [crop.x, crop.y, crop.w, crop.h],
                           "coordinate_space": space,
+                          "coordinate_space_inferred": inferred,
                           "roi_layout": space.split("_", 1)[-1],
                           "frame_size": [w, h],
                           "t0": stamps[0] if stamps else None,
@@ -727,6 +837,80 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                           "t1": stamps[-1] if stamps else t0})
 
 
+def _compensate_camera_shift(prev_gray: Any, curr_gray: Any) -> tuple[Any, float]:
+    """Estimate sub-pixel camera pan via phase correlation and align ``prev_gray``.
+
+    Returns ``(aligned_prev, shift_px)``. Static/constant/uncertain frames keep
+    ``prev_gray`` untouched with ``0.0`` shift so stationary-camera bursts never blur.
+    """
+    import numpy as np
+
+    if prev_gray is None or curr_gray is None or prev_gray.shape != curr_gray.shape:
+        return prev_gray, 0.0
+    h, w = curr_gray.shape[:2]
+    if h < 12 or w < 12:
+        return prev_gray, 0.0
+    pw, ph = 80, 48
+    p_small = cv2.resize(prev_gray, (pw, ph), interpolation=cv2.INTER_AREA).astype(np.float32)
+    c_small = cv2.resize(curr_gray, (pw, ph), interpolation=cv2.INTER_AREA).astype(np.float32)
+    if float(p_small.std()) < 1.5 or float(c_small.std()) < 1.5:
+        return prev_gray, 0.0
+    p_small -= float(p_small.mean())
+    c_small -= float(c_small.mean())
+    hann = np.outer(np.hanning(ph), np.hanning(pw)).astype(np.float32)
+    (dx_s, dy_s), resp = cv2.phaseCorrelate(p_small * hann, c_small * hann)
+    if not (math.isfinite(dx_s) and math.isfinite(dy_s) and math.isfinite(resp)) or resp < 0.45:
+        return prev_gray, 0.0
+    dx = float(dx_s) * (float(w) / float(pw))
+    dy = float(dy_s) * (float(h) / float(ph))
+    mag = math.hypot(dx, dy)
+    if mag < 1.0 or mag > 0.18 * float(min(w, h)):
+        return prev_gray, 0.0
+    mat = np.float32([[1.0, 0.0, dx], [0.0, 1.0, dy]])
+    aligned = cv2.warpAffine(prev_gray, mat, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return aligned, round(mag, 2)
+
+
+def _refine_l0_anomaly_scores(samples: list[dict[str, Any]], grid_rows: int, grid_cols: int) -> bool:
+    """Suppress chronic steady-flow baselines so crowded scenes surface true kinetic bursts.
+
+    Returns True when the clip exhibits a chronically active background baseline.
+    """
+    import numpy as np
+
+    n = len(samples)
+    if n < 3:
+        return False
+    keys = [(r, c) for r in range(grid_rows) for c in range(grid_cols)]
+    cell_mat = np.array(
+        [[float((s.get("cell_scores") or {}).get(k, 0.0)) for k in keys] for s in samples],
+        dtype=np.float32,
+    )
+    raw_arr = np.array([float(s.get("raw_motion", s.get("score", 0.0))) for s in samples], dtype=np.float32)
+    steady_busy = float(np.median(raw_arr)) >= 0.12
+    half_win = max(5, min(28, n // 4))
+    for i, item in enumerate(samples):
+        lo = max(0, i - half_win)
+        hi = min(n, i + half_win + 1)
+        # 30th-percentile baseline catches genuine multi-second clashes (e.g. 5–8s fights)
+        # without self-canceling the cluster inside its own local window.
+        local_base = np.percentile(cell_mat[lo:hi], 30, axis=0)
+        excess = np.maximum(0.0, cell_mat[i] - 0.70 * local_base)
+        item["burst_scores"] = {keys[idx]: float(excess[idx]) for idx in range(len(keys)) if excess[idx] > 0.0}
+        max_burst = float(excess.max()) if excess.size else 0.0
+        accel = float(item.get("accel", 0.0))
+        cut_jump = float(item.get("cut_jump", 0.0))
+        chroma_surge = float(item.get("chroma_surge", 0.0))
+        raw_m = float(raw_arr[i])
+        burst_mix = max(0.65 * max_burst + 0.30 * accel + 0.18 * cut_jump, 0.85 * chroma_surge)
+        if steady_busy:
+            refined = max(burst_mix, 0.45 * raw_m)
+        else:
+            refined = max(raw_m, burst_mix)
+        item["score"] = round(min(1.0, float(refined)), 4)
+    return steady_busy
+
+
 def _cluster_l0_candidates(
     samples: list[dict[str, Any]],
     *,
@@ -735,23 +919,46 @@ def _cluster_l0_candidates(
     top_k: int = 10,
     grid_rows: int = 3,
     grid_cols: int = 4,
+    steady_busy: bool = False,
 ) -> tuple[list[dict[str, Any]], list[list[float]]]:
     """Deterministically cluster 4x3 spatial grid activity bursts into ranked candidate windows."""
     if not samples:
         return [], []
-    scores = [float(s["score"]) for s in samples]
-    ordered = sorted(scores)
-    med = ordered[len(ordered) // 2]
-    abs_devs = sorted(abs(v - med) for v in scores)
-    mad = abs_devs[len(abs_devs) // 2]
-    # Adaptive threshold: robust to both busy streets and quiet platforms
-    p80 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.80))]
-    threshold = max(0.006, min(p80, med + max(0.004, 2.2 * mad)))
     span = max(0.5, t1 - t0)
-    merge_gap = max(2.0, min(12.0, span * 0.012))
-    pad_s = max(1.0, min(6.0, span * 0.006))
+    merge_gap = min(1.5, max(1.0, span * 0.06)) if span <= 30.0 else max(2.0, min(12.0, span * 0.012))
+    pad_s = min(0.8, max(0.4, span * 0.04)) if span <= 30.0 else max(1.0, min(6.0, span * 0.006))
 
-    active = [s for s in samples if float(s["score"]) >= threshold]
+    def _local_threshold(chunk: Sequence[dict[str, Any]]) -> float:
+        vals = sorted(float(s["score"]) for s in chunk)
+        med = vals[len(vals) // 2]
+        devs = sorted(abs(v - med) for v in vals)
+        mad = devs[len(devs) // 2]
+        p80 = vals[min(len(vals) - 1, int(len(vals) * 0.80))]
+        local_floor = med + max(0.004, 2.2 * mad)
+        # Never let a flat baseline (p80 ~= med) pull threshold down onto stationary frames.
+        thr = max(0.006, local_floor if p80 <= med + 0.002 else min(p80, local_floor))
+        return thr if thr > med else (med + 0.004)
+
+    n_strata = min(6, max(3, int(math.ceil(span / 300.0)))) if span > 300.0 else 1
+    stratum_w = span / float(n_strata)
+    if n_strata > 1:
+        per_stratum: list[list[dict[str, Any]]] = [[] for _ in range(n_strata)]
+        for item in samples:
+            s_idx = min(n_strata - 1, max(0, int((float(item["t"]) - t0) / stratum_w)))
+            per_stratum[s_idx].append(item)
+        thresholds = [
+            (_local_threshold(chunk) if chunk else 1.0)
+            for chunk in per_stratum
+        ]
+        active = [
+            item
+            for item in samples
+            if float(item["score"]) >= thresholds[min(n_strata - 1, max(0, int((float(item["t"]) - t0) / stratum_w)))]
+        ]
+    else:
+        threshold = _local_threshold(samples)
+        active = [s for s in samples if float(s["score"]) >= threshold]
+
     clusters: list[list[dict[str, Any]]] = []
     for item in active:
         if clusters and float(item["t"]) - float(clusters[-1][-1]["t"]) <= merge_gap:
@@ -760,17 +967,20 @@ def _cluster_l0_candidates(
             clusters.append([item])
 
     candidates: list[dict[str, Any]] = []
+    cand_strata: list[int] = []
     for cl in clusters:
         best = max(cl, key=lambda x: float(x["score"]))
         c_start = max(t0, round(float(cl[0]["t"]) - pad_s, 2))
         c_end = min(t1, round(float(cl[-1]["t"]) + pad_s, 2))
         if c_end - c_start < 2.0:
             mid = float(best["t"])
-            c_start = max(t0, round(mid - 2.0, 2))
-            c_end = min(t1, round(mid + 2.0, 2))
+            half_min = 1.0 if span <= 30.0 else 2.0
+            c_start = max(t0, round(mid - half_min, 2))
+            c_end = min(t1, round(mid + half_min, 2))
         cell_totals: dict[tuple[int, int], float] = {}
         for item in cl:
-            for (r, c), val in (item.get("cell_scores") or {}).items():
+            src_cells = item.get("burst_scores") if steady_busy and item.get("burst_scores") else (item.get("cell_scores") or {})
+            for (r, c), val in src_cells.items():
                 cell_totals[(r, c)] = cell_totals.get((r, c), 0.0) + float(val)
         hot = sorted(cell_totals.items(), key=lambda kv: kv[1], reverse=True)[:3]
         hot_labels = [f"r{r}c{c}" for (r, c), _v in hot]
@@ -783,6 +993,23 @@ def _cluster_l0_candidates(
             x2 = min(1.0, round((max(cs) + 1) / float(grid_cols) + 0.05, 3))
             y2 = min(1.0, round((max(rs) + 1) / float(grid_rows) + 0.05, 3))
             hotspot_roi = {"bbox": [x1, y1, x2, y2], "coordinate_space": "normalized_xyxy"}
+        peak_cut = max(float(item.get("cut_jump", 0.0)) for item in cl)
+        peak_acc = max(float(item.get("accel", 0.0)) for item in cl)
+        peak_shift = max(float(item.get("cam_shift_px", 0.0)) for item in cl)
+        peak_chroma = max(float(item.get("chroma_surge", 0.0)) for item in cl)
+        if peak_cut >= 0.45 and float(best.get("cut_jump", 0.0)) >= 0.35:
+            sig_kind = "cut_or_exposure"
+        elif peak_chroma >= 0.25 and peak_chroma >= peak_cut * 0.75:
+            sig_kind = "chroma_surge"
+        elif peak_cut >= 0.28:
+            sig_kind = "cut_or_exposure"
+        elif peak_acc >= 0.10:
+            sig_kind = "kinetic_burst"
+        elif peak_shift >= 2.0:
+            sig_kind = "camera_shift"
+        else:
+            sig_kind = "local_surge"
+        cand_strata.append(min(n_strata - 1, max(0, int((float(best["t"]) - t0) / stratum_w))))
         candidates.append({
             "t_start": c_start,
             "t_end": c_end,
@@ -790,10 +1017,35 @@ def _cluster_l0_candidates(
             "peak_score": round(float(best["score"]), 4),
             "hot_grid_cells": hot_labels,
             "hotspot_roi": hotspot_roi,
+            "signal_kind": sig_kind,
+            "cam_shift_px": round(peak_shift, 2),
         })
 
-    # Rank by peak_score descending, keep top_k, then present in chronological order for clean planning
-    ranked = sorted(candidates, key=lambda item: float(item["peak_score"]), reverse=True)[:max(1, int(top_k))]
+    cap_k = max(1, int(top_k))
+    if n_strata > 1 and len(candidates) > cap_k:
+        # 054 D8b: Guarantee top-1 slot per active time stratum before filling remaining global top-k.
+        selected_idxs: set[int] = set()
+        for s_idx in range(n_strata):
+            in_stratum = [idx for idx, st in enumerate(cand_strata) if st == s_idx]
+            if in_stratum:
+                best_idx = max(in_stratum, key=lambda idx: float(candidates[idx]["peak_score"]))
+                selected_idxs.add(best_idx)
+                if len(selected_idxs) >= cap_k:
+                    break
+        if len(selected_idxs) < cap_k:
+            by_score = sorted(
+                range(len(candidates)),
+                key=lambda idx: float(candidates[idx]["peak_score"]),
+                reverse=True,
+            )
+            for idx in by_score:
+                if idx not in selected_idxs:
+                    selected_idxs.add(idx)
+                    if len(selected_idxs) >= cap_k:
+                        break
+        ranked = [candidates[idx] for idx in sorted(selected_idxs)]
+    else:
+        ranked = sorted(candidates, key=lambda item: float(item["peak_score"]), reverse=True)[:cap_k]
     ranked.sort(key=lambda item: float(item["t_start"]))
 
     # Compute static baseline intervals (gaps between active windows >= 15s)
@@ -837,7 +1089,7 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
             target_points = max(requested_pts, adaptive_floor)
         else:
             target_points = min(prof.l0_max_points, max(24 if span <= 60.0 else prof.l0_min_points, int(round(span * prof.l0_target_fps))))
-        target_points = max(12, min(2400, int(target_points)))
+        target_points = max(12, min(max(2400, int(prof.l0_max_points)), int(target_points)))
 
         grid_rows, grid_cols = 3, 4
         w_small, h_small = 160, 96  # divisible by 4 and 3
@@ -845,6 +1097,10 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
 
         step = max(1, int(round(span * fps / max(2, target_points))))
         prev = None
+        prev_hist = None
+        prev_diff = None
+        prev_bright_red = None
+        prev_red_frac = 0.0
         decoded_count = 0
         samples: list[dict[str, Any]] = []
         idx = int(t0 * fps)
@@ -871,10 +1127,48 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
                 cur_idx = idx
                 idx += step
             decoded_count += 1
-            small = cv2.cvtColor(cv2.resize(frame, (w_small, h_small), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+            small_bgr = cv2.resize(frame, (w_small, h_small), interpolation=cv2.INTER_AREA)
+            small = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2GRAY)
+            b_ch = small_bgr[:, :, 0].astype(np.float32)
+            g_ch = small_bgr[:, :, 1].astype(np.float32)
+            r_ch = small_bgr[:, :, 2].astype(np.float32)
+            bright_red = (r_ch > 135.0) & (r_ch > 1.55 * np.maximum(g_ch, b_ch)) & ((r_ch - 0.5 * (g_ch + b_ch)) > 40.0)
+            cur_red_frac = float(bright_red.mean())
+            lap_var = float(cv2.Laplacian(small, cv2.CV_64F).var())
+            hist = cv2.calcHist([small], [0], None, [16], [0, 256]).ravel().astype(np.float32)
+            hist_sum = float(hist.sum())
+            if hist_sum > 0.0:
+                hist /= hist_sum
             if prev is not None:
-                diff = cv2.absdiff(small, prev)
+                aligned_prev, shift_px = _compensate_camera_shift(prev, small)
+                diff = cv2.absdiff(small, aligned_prev)
+                # Mask outer border strip introduced by camera shift compensation
+                if shift_px >= 1.0:
+                    pad_m = min(8, max(2, int(math.ceil(shift_px))))
+                    diff[:pad_m, :] = 0
+                    diff[-pad_m:, :] = 0
+                    diff[:, :pad_m] = 0
+                    diff[:, -pad_m:] = 0
                 global_ratio = float((diff > 22).mean())
+                accel_score = (
+                    min(1.0, float((cv2.absdiff(diff, prev_diff) > 18).mean()) * 2.5)
+                    if prev_diff is not None and prev_diff.shape == diff.shape
+                    else 0.0
+                )
+                cut_jump = (
+                    min(1.0, float(np.abs(hist - prev_hist).sum()) / 1.5)
+                    if prev_hist is not None
+                    else 0.0
+                )
+                new_red_frac = (
+                    float((bright_red & (~prev_bright_red)).mean())
+                    if prev_bright_red is not None
+                    else 0.0
+                )
+                red_gain = max(0.0, cur_red_frac - prev_red_frac)
+                # Suppress defocused/scene-cut flashes so chroma_surge highlights focused emergence inside a continuous view
+                focus_weight = 1.0 if (lap_var >= 35.0 and cut_jump < 0.35) else 0.0
+                chroma_surge = min(1.0, focus_weight * (red_gain * 4.0 + new_red_frac * 4.5))
                 # 4x3 spatial grid activity so localized events (doors, crosswalks, falls) are never drowned out
                 cell_scores: dict[tuple[int, int], float] = {}
                 max_cell = 0.0
@@ -886,33 +1180,56 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
                         if c_score > max_cell:
                             max_cell = c_score
                 luma_jump = abs(float(np.mean(small)) - float(np.mean(prev))) / 255.0
-                # Combine localized grid peak with global motion + sudden illumination/cut delta
-                combined = round(min(1.0, max(global_ratio, 0.72 * max_cell + 0.28 * global_ratio, luma_jump * 1.5)), 4)
+                raw_motion = round(min(1.0, max(global_ratio, 0.72 * max_cell + 0.28 * global_ratio, luma_jump * 1.5)), 4)
                 samples.append({
                     "t": round(cur_idx / fps, 2),
                     "global": round(global_ratio, 4),
-                    "score": combined,
+                    "raw_motion": raw_motion,
+                    "score": raw_motion,
+                    "accel": round(accel_score, 4),
+                    "cut_jump": round(cut_jump, 4),
+                    "chroma_surge": round(chroma_surge, 4),
+                    "cam_shift_px": shift_px,
                     "cell_scores": cell_scores,
                 })
+                prev_diff = diff
             prev = small
+            prev_hist = hist
+            prev_bright_red = bright_red
+            prev_red_frac = cur_red_frac
         if not samples:
             return Evidence(tool="motion_map", unavailable="没有可用帧", meta={"decoded_frames": decoded_count})
+        steady_busy = _refine_l0_anomaly_scores(samples, grid_rows, grid_cols)
         top_k = int(getattr(doubt, "top_k", 0) or prof.l0_top_k)
         candidates, static_spans = _cluster_l0_candidates(
-            samples, t0=t0, t1=t1, top_k=top_k, grid_rows=grid_rows, grid_cols=grid_cols,
+            samples,
+            t0=t0,
+            t1=t1,
+            top_k=top_k,
+            grid_rows=grid_rows,
+            grid_cols=grid_cols,
+            steady_busy=steady_busy,
         )
         peak = max(samples, key=lambda item: float(item["score"]))
         # Compact curve (<= 80 points) for lightweight LLM context
         stride = max(1, len(samples) // 80)
         compact_curve = [[s["t"], s["score"]] for s in samples[::stride]][:80]
+        kind_labels_zh = {
+            "chroma_surge": "色彩/饱和红域突增",
+            "cut_or_exposure": "切镜/光照突变",
+            "kinetic_burst": "局部加速突变",
+            "camera_shift": "运镜对齐残差",
+            "local_surge": "局部突增",
+        }
         cand_brief = "、".join(
-            f"{cw['t_start']:.0f}–{cw['t_end']:.0f}s(峰@{cw['peak_t']:.0f}s,{cw['peak_score']:.2f})"
+            f"{cw['t_start']:.0f}–{cw['t_end']:.0f}s({kind_labels_zh.get(str(cw.get('signal_kind') or ''), '突变')}·峰@{cw['peak_t']:.0f}s,{cw['peak_score']:.2f})"
             for cw in candidates[:8]
         )
+        baseline_note = "已扣稳态背景" if steady_busy else "稀疏静态基线"
         note = (
-            f"L0 空间网格雷达完成（共 {len(samples)} 点，{grid_rows}×{grid_cols} 网格）："
-            f"最高活性 {peak['score']:.1%} 在 {peak['t']:.2f}s；"
-            f"发现 {len(candidates)} 个高活性候选窗"
+            f"L0 空间网格+运镜对齐雷达完成（共 {len(samples)} 点，{grid_rows}×{grid_cols} 网格，{baseline_note}）："
+            f"最高突变 {peak['score']:.1%} 在 {peak['t']:.2f}s；"
+            f"发现 {len(candidates)} 个重点候选窗"
             + (f"：{cand_brief}" if cand_brief else "（全片呈低动态基线）")
         )
         return Evidence(
@@ -922,6 +1239,7 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
                 "curve": compact_curve,
                 "peak_t": peak["t"],
                 "peak_ratio": peak["score"],
+                "steady_busy_baseline": steady_busy,
                 "decoded_frames": decoded_count,
                 "samples_evaluated": len(samples),
                 "grid_shape": [grid_rows, grid_cols],
@@ -1137,6 +1455,18 @@ def describe(evidence: Evidence, lang: str = "zh", *, domain_hint: str = "generi
                 f"{contact_rule} "
                 "If a question presupposes the wrong colliding pair, explicitly correct the pair and seconds."
             )
+        elif domain == "medical_endoscopy":
+            zoom_note = (
+                "Even in a tight crop, align blood boundaries to mucosal folds/defects—do NOT ascribe new bright-red flooding over previously clean mucosa to scope motion alone."
+                if is_zoom else
+                "When requesting `[needs_zoom: ...]`, include adjacent clean mucosal folds/defects as anatomical reference (avoid cropping solely the red puddle without margin contrast)."
+            )
+            core += (
+                "\n[Medical Endoscopy Verification Card]: Endoscopic scopes constantly advance, tilt, and rotate inside a deformable lumen. "
+                "(1) Separate **active bleeding** vs **static clot/stain** vs **defocused lens blur**: trace contour and area relative to the SAME anatomical mucosal fold/ulcer margin across consecutive sharp frames—if bright red fluid newly emerges over previously pale/clean mucosa, extends into a fresh glossy streak, or swells to flood the lumen over 0.25–1.5s, report exact `before -> onset -> flood` timestamps as **dynamic active bleeding** even when the scope moves slightly. Only call it a static stain when dark red contours stay fixed against the exact same mucosal landmarks across clear frames. Label featureless defocused red/glare/magenta washes as **unidentifiable**. "
+                "(2) Separate **sheath/cap proximity** from actual **incision** (visible cutting tip/wire/injection + progressive tissue separation, groove, smoke, or fresh cautery whitening) and **hemostasis** (direct coagulation tip/clip/injection visibly reducing active flow). "
+                f"{zoom_note}"
+            )
         elif domain == "sports":
             core += "\n[Sports Readout Card]: Read visible scoreboard numbers, game clocks, banners, and jersey colors/numbers with exact timestamps."
         return core
@@ -1181,6 +1511,20 @@ def describe(evidence: Evidence, lang: str = "zh", *, domain_hint: str = "generi
             "明确拆分车辆移动时段与停驻时段；严格区分画面下缘**本车引擎盖**前方是否保有空隙未参撞，与左右/前方全部**第三方车辆**之间是否发生间隙归零、角度突变、刹车灯突发亮起或交汇后在斑马线/路口并排紧贴停驻 ≥1s。"
             f"{zh_contact_rule}"
             "若提问假设的双方与实际不符，必须直接否定错误假设并指明真实碰撞双方、部位、来向与秒数。"
+        )
+    elif domain == "medical_endoscopy":
+        zh_endo_zoom = (
+            "即使当前是局部放大，也请紧扣黏膜皱襞/溃疡边缘判断边界扩展，切勿因内镜伴随轻微晃动就把“原本苍白干净的黏膜突现鲜红积血铺开”轻率归因于镜头移动。"
+            if is_zoom else
+            "如建议`【建议局部zoom：...】`，方框必须保留周围清洁黏膜皱襞/缺损缘作解剖参照（切忌只框纯红血池中心导致丧失对比边界）。"
+        )
+        core_zh += (
+            "\n【消化内镜手术专项核验卡】：内镜镜身在腔道内会持续进退与偏转，禁止套用刚体固定相机逻辑。"
+            "（1）严格区分**活动性出血**、**静止陈旧血迹**与**失焦糊屏**：对照同一解剖标志（黏膜皱襞、溃疡凹陷缘、白色烧灼点）追踪前后连续清晰帧——"
+            "若 `0.25–1.5s` 内出现**原本干净/苍白黏膜被新生鲜亮红色液体覆盖、沿裂隙向下流淌成束、或积血迅速漫淹大半视野**，必须明确标出 `前态干净时刻 -> 起涌时刻 -> 漫淹高峰时刻` 并认定可见动态出血表现（不要因为镜头轻微推进就否认真实扩散）；"
+            "仅当清晰帧中暗红血迹相对同一黏膜皱襞/缺损轮廓与面积全程固定时判为静止陈旧血迹/血痂；对完全失去黏膜纹理的高饱和红/紫失焦反光或NBI切镜帧写“看不清”。"
+            "（2）区分**套管/透明帽伴随贴近**与**真实黏膜切开**（需见刀头/电凝丝/注射针直接作用且产生裂口加深、分层挑起、烟雾或新发凝固白变）及**止血操作**（电凝接触出血点/止血夹/喷洒冲洗并见血流受控）。"
+            f"{zh_endo_zoom}"
         )
     elif domain == "sports":
         core_zh += "\n【体育赛事专项核验卡】：如可见记分牌、比赛时钟、队名/横幅或球衣号码，请按绝对秒数准确读出变化。"

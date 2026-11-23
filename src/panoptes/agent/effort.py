@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal, Mapping
 
 EffortLevel = Literal["medium", "high", "max"]
-DurationBucket = Literal["short", "medium", "long"]
+DurationBucket = Literal["short", "medium", "long", "long_30m"]
 EvidenceDensityTier = Literal["l1_coarse", "l2_dense", "l3_zoom", "l4_measure"]
 
 DEFAULT_EFFORT: EffortLevel = "high"
@@ -118,7 +118,9 @@ def duration_bucket_for(duration_s: float) -> DurationBucket:
         return "short"
     if dur <= 600.0:
         return "medium"
-    return "long"
+    if dur < 1800.0:
+        return "long"
+    return "long_30m"
 
 
 @dataclass(frozen=True)
@@ -173,23 +175,27 @@ class EffortProfile:
         )
 
 
-#: 2026-11-21：model_calls 需覆盖主循环 + 视觉工具 VLM + 复核 + 重入余量（一轮工具常耗 ≥2 model_calls）。
+#: 2026-11-21：model_calls 需覆盖主循环 + 视觉工具 VLM + 复核 + 重入余量；
+#: 墙钟与 max_iterations 针对 5–6 分钟高效率目标收敛，防止高档位低效单窗长拖。
 _BUDGET_TABLE: dict[EffortLevel, dict[DurationBucket, tuple[int, int, float]]] = {
     # (max_model_calls, max_iterations, max_wall_s)
     "medium": {
-        "short": (32, 20, 240.0),
-        "medium": (48, 28, 480.0),
-        "long": (64, 32, 600.0),
+        "short": (36, 16, 240.0),
+        "medium": (56, 22, 360.0),
+        "long": (72, 26, 480.0),
+        "long_30m": (96, 32, 720.0),
     },
     "high": {
-        "short": (48, 28, 480.0),
-        "medium": (96, 48, 960.0),
-        "long": (144, 64, 1440.0),
+        "short": (64, 18, 360.0),
+        "medium": (108, 28, 480.0),
+        "long": (144, 36, 660.0),
+        "long_30m": (192, 48, 1080.0),
     },
     "max": {
-        "short": (76, 40, 840.0),
-        "medium": (144, 72, 1800.0),
-        "long": (220, 96, 3000.0),
+        "short": (84, 24, 480.0),
+        "medium": (144, 40, 720.0),
+        "long": (220, 56, 1200.0),
+        "long_30m": (280, 68, 1680.0),
     },
 }
 
@@ -199,18 +205,42 @@ _L0_FPS_TABLE: dict[EffortLevel, dict[DurationBucket, tuple[float, int, int, int
         "short": (1.0, 48, 180, 4),
         "medium": (0.5, 120, 480, 4),
         "long": (0.5, 180, 960, 4),
+        "long_30m": (0.5, 240, 1200, 6),
     },
     "high": {
         "short": (2.0, 60, 240, 6),
         "medium": (1.0, 180, 900, 8),
         "long": (0.75, 360, 1800, 8),
+        "long_30m": (0.75, 480, 2400, 12),
     },
     "max": {
         "short": (2.0, 90, 300, 8),
         "medium": (1.5, 240, 1200, 10),
         "long": (1.0, 600, 2400, 10),
+        "long_30m": (1.0, 720, 3600, 14),
     },
 }
+
+
+def compute_video_wall_budget_s(
+    effort_profile: EffortProfile,
+    *,
+    video_duration_s: float = 0.0,
+    base_timeout_s: float = 40.0,
+    settings: Any = None,
+    extra_floor_s: float = 0.0,
+) -> float:
+    """Single deterministic wall-clock budget projection shared by runtime & session contract."""
+    dur = max(0.0, float(video_duration_s or 0.0))
+    prof_wall = float(effort_profile.max_wall_s)
+    floor_s = max(float(base_timeout_s or 40.0), prof_wall, float(extra_floor_s or 0.0))
+    if str(effort_profile.effort) == "medium":
+        return floor_s
+    default_cap = max(1800.0, prof_wall)
+    raw_cap = getattr(settings, "agent_max_turn_timeout_s", default_cap) if settings is not None else default_cap
+    cap = max(prof_wall, float(raw_cap or default_cap))
+    target_wall = max(280.0, prof_wall, 180.0 + 1.2 * dur, float(extra_floor_s or 0.0))
+    return max(float(base_timeout_s or 40.0), min(cap, target_wall))
 
 
 def project_effort_profile(
@@ -250,7 +280,7 @@ def project_effort_profile(
             max_model_calls=calls,
             max_iterations=iters,
             max_wall_s=wall_s,
-            max_parallel_windows=2,
+            max_parallel_windows=3 if bucket == "long_30m" else 2,
             l0_target_fps=l0_fps,
             l0_min_points=l0_min,
             l0_max_points=l0_max,
@@ -262,7 +292,7 @@ def project_effort_profile(
             detect_target_fps=1.0,
             detect_max_frames=24,
             context_token_budget=ctx_budget,
-            keep_recent_tool_messages=4,
+            keep_recent_tool_messages=6,
             short_clip_min_coverage_ratio=0.50,
             long_clip_min_peak_ratio=0.50,
             max_steering_interceptions=1,
@@ -279,7 +309,7 @@ def project_effort_profile(
             max_model_calls=calls,
             max_iterations=iters,
             max_wall_s=wall_s,
-            max_parallel_windows=4,
+            max_parallel_windows=6 if bucket == "long_30m" else 4,
             l0_target_fps=l0_fps,
             l0_min_points=l0_min,
             l0_max_points=l0_max,
@@ -291,13 +321,13 @@ def project_effort_profile(
             detect_target_fps=2.0,
             detect_max_frames=60,
             context_token_budget=ctx_budget,
-            keep_recent_tool_messages=6,
+            keep_recent_tool_messages=10,
             short_clip_min_coverage_ratio=0.95,
             long_clip_min_peak_ratio=0.70,
             max_steering_interceptions=5,
             require_zoom_on_ambiguity=True,
             require_independent_review=True,
-            allow_subagent_sharding=bucket == "long",
+            allow_subagent_sharding=bucket in {"long", "long_30m"},
         )
     # Default: "high"
     return EffortProfile(
@@ -308,7 +338,7 @@ def project_effort_profile(
         max_model_calls=calls,
         max_iterations=iters,
         max_wall_s=wall_s,
-        max_parallel_windows=4,
+        max_parallel_windows=6 if bucket == "long_30m" else 4,
         l0_target_fps=l0_fps,
         l0_min_points=l0_min,
         l0_max_points=l0_max,
@@ -320,10 +350,10 @@ def project_effort_profile(
         detect_target_fps=1.5,
         detect_max_frames=40,
         context_token_budget=ctx_budget,
-        keep_recent_tool_messages=5,
+        keep_recent_tool_messages=8,
         short_clip_min_coverage_ratio=0.85,
         long_clip_min_peak_ratio=0.65,
-        max_steering_interceptions=3,
+        max_steering_interceptions=2,
         require_zoom_on_ambiguity=True,
         require_independent_review=True,
         allow_subagent_sharding=False,
@@ -448,6 +478,16 @@ def is_traffic_collision_context(
     return False
 
 
+_MEDICAL_ENDOSCOPY_ZH = (
+    "内镜", "胃镜", "肠镜", "腹腔镜", "宫腔镜", "支气管镜", "黏膜", "息肉", "活检",
+    "电凝", "止血钳", "止血夹", "切开刀", "剥离", "溃疡面", "内窥镜",
+)
+_MEDICAL_ENDOSCOPY_EN = (
+    "endoscop", "esd", "emr", "mucosa", "mucosal", "submucosal", "hemosta",
+    "gastroscop", "colonoscop", "laparoscop", "polypectomy", "biopsy", "electrocautery",
+)
+
+
 def is_sports_scoreboard_context(*, query: str = "", scene_domain: str = "") -> bool:
     """True only when query/scene genuinely asks about sports/scoreboard/game-clock text."""
     dom = str(scene_domain or "").strip().lower()
@@ -456,6 +496,36 @@ def is_sports_scoreboard_context(*, query: str = "", scene_domain: str = "") -> 
     q = str(query or "").strip()
     ql = q.lower()
     return any(tok in q for tok in _SPORTS_ZH) or any(tok in ql for tok in _SPORTS_EN)
+
+
+def is_medical_endoscopy_context(*, query: str = "", scene_domain: str = "") -> bool:
+    """True only when query/scene genuinely concerns endoscopic/mucosal surgery footage."""
+    dom = str(scene_domain or "").strip().lower()
+    if dom in {"medical", "endoscopy", "medical_endoscopy"}:
+        return True
+    q = str(query or "").strip()
+    ql = q.lower()
+    return (
+        any(tok in q for tok in _MEDICAL_ENDOSCOPY_ZH)
+        or any(tok in ql for tok in _MEDICAL_ENDOSCOPY_EN)
+        or "esd" in ql
+    )
+
+
+def visual_domain_hint(
+    *,
+    query: str = "",
+    scene_domain: str = "",
+    pack: str = "",
+) -> str:
+    """Resolve `eyes.describe` verification-card hint without nesting branches in runtime tools."""
+    if is_traffic_collision_context(query=query, scene_domain=scene_domain, pack=pack):
+        return "traffic_collision"
+    if is_medical_endoscopy_context(query=query, scene_domain=scene_domain):
+        return "medical_endoscopy"
+    if is_sports_scoreboard_context(query=query, scene_domain=scene_domain):
+        return "sports"
+    return "generic"
 
 
 __all__ = [
@@ -467,11 +537,14 @@ __all__ = [
     "EffortProfile",
     "EvidenceDensityTier",
     "classify_evidence_tier",
+    "compute_video_wall_budget_s",
     "duration_bucket_for",
+    "is_medical_endoscopy_context",
     "is_sports_scoreboard_context",
     "is_traffic_collision_context",
     "legacy_preset_for_effort",
     "normalize_effort",
+    "visual_domain_hint",
     "project_effort_profile",
     "resolve_effort",
     "supersedes_lower_density",

@@ -515,6 +515,23 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         tier="L2",
         idempotent=False,
     ),
+    "scan_video_segments": ToolSpec(
+        name="scan_video_segments",
+        description=(
+            "Split the attached video into contiguous segments and run bounded concurrent coarse "
+            "screening (reusing existing temporal_segments if present) to produce a structured "
+            "segment summary map. Args: query, segment_s, start_s, end_s, max_segments, use_vision, video_id."
+        ),
+        boundary=(
+            "Read-only and scoped to tenant_id + user_id. Runs inside the single ReAct loop with "
+            "bounded concurrency (<=4 workers) and respects the active EvidenceBudget."
+        ),
+        cost=MODEL,
+        stage="P5",
+        tier="L1",
+        idempotent=True,
+        write=False,
+    ),
     # -- 011 统一 Agent 核心（意图/计划/证据/能力/Recipe）------------------
     "classify_intent": ToolSpec(
         name="classify_intent",
@@ -876,6 +893,7 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "list_my_capabilities",
         "inspect_evidence_frame",
         "inspect_video_window",
+        "scan_video_segments",
         "probe_scene",
         "detect_window",
         "count_instances",

@@ -1778,6 +1778,7 @@ def _session_contract(
     videos: list[dict],
     current=None,
     independent_review_available: bool = True,
+    settings: Any = None,
 ):
     from ..evidence.policies import policy_for
     from .session.contracts import (
@@ -1869,21 +1870,24 @@ def _session_contract(
         for win in scope.get("windows") or ():
             if isinstance(win, Mapping):
                 total_duration = max(total_duration, float(win.get("t_end") or 0.0))
-    from .effort import project_effort_profile, resolve_effort
+    from .effort import compute_video_wall_budget_s, project_effort_profile, resolve_effort
 
     tier = loop_runtime.tier_for_context(context)
     loop_budget = loop_runtime.for_video(total_duration, tier=tier)
     effort_level, effort_src = resolve_effort(context=context)
-    effort_prof = project_effort_profile(effort_level, total_duration, source=effort_src)
+    effort_prof = project_effort_profile(
+        effort_level, total_duration, source=effort_src, settings=settings,
+    )
     turn_model_calls = max(
         float(effort_prof.max_model_calls),
         float(budget["max_calls"]),
         float(loop_budget.calls) + (10.0 if total_duration > 0.0 else 6.0),
     ) if effort_level != "medium" else float(effort_prof.max_model_calls)
-    turn_wall_s = (
-        max(float(effort_prof.max_wall_s), float(budget["wall_s"]))
-        if effort_level != "medium"
-        else float(effort_prof.max_wall_s)
+    turn_wall_s = compute_video_wall_budget_s(
+        effort_prof,
+        video_duration_s=total_duration,
+        settings=settings,
+        extra_floor_s=float(budget["wall_s"]),
     )
     prior_calls = 0.0
     prior_wall_s = 0.0
@@ -1892,10 +1896,12 @@ def _session_contract(
         if isinstance(prev_limits, Mapping):
             mc_info = prev_limits.get("model_calls")
             if isinstance(mc_info, Mapping):
-                prior_calls = max(0.0, float(mc_info.get("consumed") or 0.0))
+                raw_mc = mc_info.get("used") if mc_info.get("used") is not None else mc_info.get("consumed")
+                prior_calls = max(0.0, float(raw_mc or 0.0))
             wall_info = prev_limits.get("wall_s")
             if isinstance(wall_info, Mapping):
-                prior_wall_s = max(0.0, float(wall_info.get("consumed") or 0.0))
+                raw_wall = wall_info.get("used") if wall_info.get("used") is not None else wall_info.get("consumed")
+                prior_wall_s = max(0.0, float(raw_wall or 0.0))
     token = investigation_id.removeprefix("inv_")
     return TaskContract.model_validate({
         "task_contract_id": f"tsc_{token}_r{revision}",
@@ -3085,6 +3091,43 @@ def _apply_independence_disclosure(
     }
 
 
+def _conclusion_line_indexes(lines: list[str]) -> set[int]:
+    """Line indexes that hold the mandatory one-sentence conclusion (never drop them)."""
+    idx: set[int] = set()
+    for i, line in enumerate(lines):
+        low = line.lower()
+        if "一句话结论" in line or "one-sentence conclusion" in low:
+            idx.add(i)
+            j = i + 1
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j < len(lines):
+                idx.add(j)
+    return idx
+
+
+def _scrub_rejected_lines(text: str, unverified_claims: list[dict], lang: str) -> str:
+    """Remove rejected claims line-by-line, but keep the conclusion line (scrub inside it)."""
+    lines = text.splitlines()
+    protected = _conclusion_line_indexes(lines)
+    kept: list[str] = []
+    for i, line in enumerate(lines):
+        hits = []
+        for item in unverified_claims:
+            stmt = str((item.get("statement") or {}).get(lang) or "").strip()
+            if stmt and len(stmt) >= 4 and stmt in line:
+                hits.append(stmt)
+        if not hits:
+            kept.append(line)
+            continue
+        if i not in protected:
+            continue
+        for stmt in hits:
+            line = line.replace(stmt, "")
+        kept.append(line.rstrip())
+    return "\n".join(kept)
+
+
 def reconcile_verified_answer_body(
     answer: dict[str, Any],
     evidence_graph: Any,
@@ -3173,15 +3216,8 @@ def reconcile_verified_answer_body(
         else:
             if verified_claims:
                 if is_rich_md:
-                    filtered_zh = orig_zh
-                    filtered_en = orig_en
-                    for item in unverified_claims:
-                        s_zh = str(item["statement"]["zh"] or "").strip()
-                        s_en = str(item["statement"]["en"] or "").strip()
-                        if s_zh and len(s_zh) >= 4:
-                            filtered_zh = "\n".join(ln for ln in filtered_zh.splitlines() if s_zh not in ln)
-                        if s_en and len(s_en) >= 4:
-                            filtered_en = "\n".join(ln for ln in filtered_en.splitlines() if s_en not in ln)
+                    filtered_zh = _scrub_rejected_lines(orig_zh, unverified_claims, "zh")
+                    filtered_en = _scrub_rejected_lines(orig_en, unverified_claims, "en")
                     zh_verified = filtered_zh.strip() or "\n".join(c["statement"]["zh"] for c in verified_claims if c["statement"]["zh"])
                     en_verified = filtered_en.strip() or "\n".join(c["statement"]["en"] for c in verified_claims if c["statement"]["en"])
                 else:

@@ -19,6 +19,8 @@ deliberately conservative:
 
 from __future__ import annotations
 
+import concurrent.futures
+import logging
 import re
 from datetime import UTC, datetime
 from typing import Any, Mapping, Sequence
@@ -183,7 +185,7 @@ def observation_from_envelope(
                 summary=summary,
                 quotes=quotes,
                 fields={key: value for key, value in fields.items()
-                        if key not in {"summary", "quotes", "acquisition"}},
+                        if key not in {"summary", "quotes", "acquisition", "timestamps"}},
                 acquisition=fields.get("acquisition"),
             ),
             validity=ObservationValidity(state=validity_state),
@@ -235,10 +237,16 @@ def _split_sentences(text: str) -> list[str]:
     raw = str(text or "").replace("\r\n", "\n").strip()
     if not raw:
         return []
+    # Collapse dangling closing '**' wrapped onto the start of the next line.
+    raw = re.sub(r"\n[ \t]*\*\*(?=[ \t]+\S)", "** ", raw)
     clauses: list[str] = []
     table_clauses: list[str] = []
     for line in raw.splitlines():
-        cleaned = re.sub(r"^\s*(?:[-*•]+|\d+[.)、])\s+", "", line.strip()).strip()
+        cleaned = re.sub(
+            r"^\s*(?:[-*•]+|\d+[.)、]|[①②③④⑤⑥⑦⑧⑨⑩]|[（(][一二三四五六七八九十\d]+[）)])\s*",
+            "",
+            line.strip(),
+        ).strip()
         if not cleaned or cleaned.startswith("#") or re.match(r"^[-*_]{3,}$", cleaned):
             continue
         if re.match(r"^\|[\s:|-]+\|?$", cleaned):
@@ -249,7 +257,15 @@ def _split_sentences(text: str) -> list[str]:
             continue
         stripped_label = re.sub(r"[*_`~]", "", cleaned).strip()
         if re.match(
-            r"^(?:推理链|汇总结果|关键说明|分段统计|统计口径|核心结论|最终结论|总结|结论|说明|备注|Reasoning|Summary|Key Notes|Conclusion)[：:]?$",
+            r"^(?:推理链|汇总结果|关键说明|分段统计|统计口径|核心结论|最终结论|按时间顺序的事实叙述|事实叙述|时间线叙述|总结|结论|说明|备注|"
+            r"Reasoning|Summary|Key Notes|Direct Answer|Core Conclusions?|Chronological Narrative|Conclusion)[：:]?$",
+            stripped_label,
+            re.IGNORECASE,
+        ):
+            continue
+        if re.match(
+            r"^(?:整体(?:置信度|把握度)|总体(?:置信度|把握度)|Overall\s+Confidence)\s*[：:]\s*"
+            r"(?:高|中|低|High|Medium|Low)(?:[（(][^）)]*[）)])?\s*[。.]?$",
             stripped_label,
             re.IGNORECASE,
         ):
@@ -271,6 +287,8 @@ def _split_sentences(text: str) -> list[str]:
         masked = re.sub(r"(^|(?<=\s)|(?<=[*_]))(\d{1,2})\.(?=\s)", lambda m: f"{m.group(1)}{m.group(2)}\x00", masked)
         for part in re.split(r"(?<=[。！？])\s*|(?<=[.!?])\s+", masked):
             restored = part.replace("\x00", ".").strip()
+            if restored.count("**") % 2 == 1:
+                restored = re.sub(r"^\*\*[ \t]*|[ \t]*\*\*$", "", restored).strip()
             if restored and restored not in {"**", "*", "__", "_"}:
                 clauses.append(restored)
     return clauses or table_clauses
@@ -317,6 +335,67 @@ def _obs_search_blob(obs: Observation) -> str:
         if val is not None:
             parts.append(str(val))
     return " ".join(parts)
+
+
+_MAX_BOUND_OBS_PER_CLAIM = 4
+
+
+def _obs_density_tier_score(obs: Observation) -> int:
+    """Rank higher-density / zoomed observations above coarse scans and contact sheets."""
+    fields = obs.payload.fields or {}
+    tier = str(fields.get("density_tier") or "").strip().lower()
+    tool = str(fields.get("tool") or "").strip().lower()
+    if tier == "l3_zoom" or tool in {"zoom", "crop"}:
+        return 4
+    if tier == "l2_dense" or tool in {"dense_frames", "inspect_video_window", "detect_window", "track_objects"}:
+        return 3
+    if tier == "l1_coarse" or tool in {"scan", "scan_video_segments"}:
+        return 2
+    if tier == "l0_index" or tool in {"contact_sheet", "index"}:
+        return 1
+    return 2
+
+
+def _rank_and_cap_observations(
+    prop: str,
+    matched_obs: list[Observation],
+    anchors: Sequence[tuple[float, float]],
+    obs_tokens: Mapping[str, set[str]],
+    *,
+    max_obs: int = _MAX_BOUND_OBS_PER_CLAIM,
+) -> list[Observation]:
+    """Keep at most Top-K highest-density/relevant observations to prevent frame starvation."""
+    if len(matched_obs) <= max_obs:
+        return matched_obs
+    p_tokens = _extract_tokens(prop)
+    scored: list[tuple[tuple[float, int, int, float, int, int], int, Observation]] = []
+    for idx, obs in enumerate(matched_obs):
+        t0, t1 = float(obs.window.t_start), float(obs.window.t_end)
+        span = max(0.25, t1 - t0)
+        overlap_s = 0.0
+        anchor_hit = 0
+        if anchors:
+            for lo, hi in anchors:
+                if hi >= t0 - 0.25 and lo <= t1 + 0.25:
+                    anchor_hit = 1
+                ov = max(0.0, min(hi, t1) - max(lo, t0))
+                if ov > overlap_s:
+                    overlap_s = ov
+        tier_score = _obs_density_tier_score(obs)
+        kw_overlap = len(p_tokens & obs_tokens.get(obs.observation_id, set())) if p_tokens else 0
+        frame_cnt = len(obs.timestamps)
+        sort_key = (
+            float(anchor_hit),
+            tier_score,
+            kw_overlap,
+            round(overlap_s + (1.0 / span if anchor_hit else 0.0), 4),
+            frame_cnt,
+            -idx,
+        )
+        scored.append((sort_key, idx, obs))
+    top_k = sorted(scored, key=lambda row: row[0], reverse=True)[:max_obs]
+    top_k.sort(key=lambda row: row[1])
+    return [row[2] for row in top_k]
 
 
 def _decompose_propositions(
@@ -383,6 +462,12 @@ def _decompose_propositions(
                         matched_obs = subset
         if not matched_obs:
             matched_obs = list(supporting)
+        matched_obs = _rank_and_cap_observations(
+            prop,
+            matched_obs,
+            valid_anchors if anchors else (),
+            obs_tokens,
+        )
         obs_id_set = {obs.observation_id for obs in matched_obs}
         matched_meas = [
             mea for mea in measurements
@@ -419,12 +504,51 @@ _TIME_ANCHOR_CUE_RE = re.compile(
 )
 
 
+_CONTRAST_CLAUSE_SPLIT_RE = re.compile(
+    r"(?:[;；，,]\s*(?:但|不过|然而|唯独|仅|虽)|\b(?:but|however|though|although|yet|while)\b)",
+    re.IGNORECASE,
+)
+_HONEST_LIMITATION_RE = re.compile(
+    r"(?:看不清(?:的部分)?|画面(?:较)?模糊|距离(?:较|太)?远|太远|太暗|光线不足|逆光|背光|过曝|"
+    r"严重遮挡|被遮挡|分辨率(?:较)?低|像素不足|无法(?:清晰)?(?:辨认|分辨|看清|读取|识别)|"
+    r"难以(?:辨认|分辨|看清|识别)|仅可辨认轮廓|"
+    r"\b(?:blur(?:ry|red)?|too\s+(?:far|distant|dark)|low\s+resolution|occluded|occlusion|"
+    r"obstructed|underexposed|overexposed|backlit|cannot\s+(?:make\s+out|read|discern)|"
+    r"unable\s+to\s+(?:discern|identify|read)|unclear\s+due\s+to)\b)",
+    re.IGNORECASE,
+)
+_STRONG_WHOLE_CLIP_ABSENCE_RE = re.compile(
+    r"(?:全片|全程|整个视频|自始至终|从头到尾|\b(?:entire\s+video|whole\s+video|throughout\s+the\s+clip|at\s+any\s+point)\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_honest_limitation_statement(prop_text: str) -> bool:
+    """True when statement candidly discloses visual/distance/blur limits without asserting clip-wide absence."""
+    text = str(prop_text or "").strip()
+    if not text:
+        return False
+    if _STRONG_WHOLE_CLIP_ABSENCE_RE.search(text):
+        return False
+    return bool(_HONEST_LIMITATION_RE.search(text))
+
+
 def _is_absence_assertion(prop_text: str) -> bool:
     """True only when a proposition affirmatively claims an event/object is absent."""
     text = str(prop_text or "").strip()
     if not text:
         return True
-    return bool(_ABSENCE_ASSERTION_RE.search(text))
+    if _is_honest_limitation_statement(text):
+        return False
+    if not _ABSENCE_ASSERTION_RE.search(text):
+        return False
+    # Contrastive qualifiers ("active bleeding occurred; but no jet/spurt was seen") must not
+    # downgrade an affirmative primary assertion into a `negative` claim requiring dual-model.
+    parts = _CONTRAST_CLAUSE_SPLIT_RE.split(text, maxsplit=1)
+    primary = parts[0].strip() if parts else text
+    if len(parts) > 1 and len(primary) >= 8 and not _ABSENCE_ASSERTION_RE.search(primary):
+        return False
+    return True
 
 
 def _refine_proposition_claim_type(raw_claim_type: str, prop_text: str) -> str:
@@ -1019,6 +1143,9 @@ def _independent_required_for(
 ) -> bool:
     if override is not None:
         return bool(override)
+    stmt_text = f"{getattr(claim.statement, 'zh', '')} {getattr(claim.statement, 'en', '')}".strip()
+    if str(claim.claim_type) != "negative" and _is_honest_limitation_statement(stmt_text):
+        return False
     if evidence_policy is not None:
         policies = (
             evidence_policy.get("claim_policies")
@@ -1105,8 +1232,9 @@ def review_turn_evidence_graph(
     initial_heads = [
         claim for claim in graph.claims if claim.claim_id in set(graph.head_claim_ids or ())
     ] or list(graph.claims)
+    has_obs = bool(graph.observations)
 
-    for claim in initial_heads:
+    def _adjudicate_one(idx: int, claim: Claim) -> tuple[int, Claim, list[Any], Any]:
         req_independent = _independent_required_for(claim, evidence_policy, independent_required)
         candidate = ReviewCandidate(
             claim=claim,
@@ -1119,7 +1247,7 @@ def review_turn_evidence_graph(
                 semantic_correct=False,
                 evidence_accessible=None,
                 evidence_supports_claim=None,
-                trace_valid=bool(graph.observations),
+                trace_valid=has_obs,
                 reasoning_valid=bool(claim.evidence_ids),
                 required_subgoals_closed=False,
                 delivery_complete=False,
@@ -1131,20 +1259,63 @@ def review_turn_evidence_graph(
             strict_success_candidate=True,
         )
         claim_citations = [citations_by_id[cid] for cid in claim.citation_ids if cid in citations_by_id]
-        adjudication = adjudicate_candidate(
-            candidate,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            evidence_resolver=active_evidence_resolver,
-            citation_resolver=active_citation_resolver,
-            citations=claim_citations,
-            expected_media_hashes=media_hashes,
-            producer=producer,
-            reviewer=reviewer,
-            judge=judge,
-            checked_at=moment,
-            independent_required=req_independent,
-        )
+        try:
+            adjudication = adjudicate_candidate(
+                candidate,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                evidence_resolver=active_evidence_resolver,
+                citation_resolver=active_citation_resolver,
+                citations=claim_citations,
+                expected_media_hashes=media_hashes,
+                producer=producer,
+                reviewer=reviewer,
+                judge=judge,
+                checked_at=moment,
+                independent_required=req_independent,
+            )
+        except Exception as exc:  # noqa: BLE001 - isolate single-claim failure from sibling claims
+            logging.getLogger(__name__).warning(
+                "054 verifier claim adjudication failed for %s: %s: %s",
+                claim.claim_id, type(exc).__name__, exc,
+            )
+            adjudication = adjudicate_candidate(
+                candidate,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                evidence_resolver=active_evidence_resolver,
+                citation_resolver=active_citation_resolver,
+                citations=claim_citations,
+                expected_media_hashes=media_hashes,
+                producer=producer,
+                reviewer=reviewer,
+                judge=None,
+                checked_at=moment,
+                independent_required=req_independent,
+            )
+        return idx, claim, claim_citations, adjudication
+
+    ordered_outputs: list[tuple[int, Claim, list[Any], Any] | None] = [None] * len(initial_heads)
+    if len(initial_heads) > 1 and judge is not None:
+        max_workers = min(4, len(initial_heads))
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=max_workers,
+            thread_name_prefix="verifier_claim",
+        ) as executor:
+            futures = [
+                executor.submit(_adjudicate_one, idx, claim)
+                for idx, claim in enumerate(initial_heads)
+            ]
+            for fut in concurrent.futures.as_completed(futures):
+                idx, claim, claim_citations, adjudication = fut.result()
+                ordered_outputs[idx] = (idx, claim, claim_citations, adjudication)
+    else:
+        for idx, claim in enumerate(initial_heads):
+            ordered_outputs[idx] = _adjudicate_one(idx, claim)
+
+    for entry in ordered_outputs:
+        assert entry is not None
+        _idx, claim, claim_citations, adjudication = entry
         results.append(adjudication)
 
         target_claim_id = (

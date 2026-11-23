@@ -548,7 +548,25 @@ class StopPolicy:
         if stop_reason == "no_progress_stop":
             findings.add("no_progress_stop")
 
-        unknown_balance = not budget or balance_state == "unknown"
+        limits_map = budget.get("limits") if isinstance(budget.get("limits"), Mapping) else None
+        if not budget:
+            unknown_balance = True
+        elif balance_state == "unknown" and isinstance(limits_map, Mapping):
+            bounded_dims = [
+                dim_info
+                for dim_info in limits_map.values()
+                if isinstance(dim_info, Mapping) and dim_info.get("limit") is not None
+            ]
+            has_unbounded_dim = any(
+                isinstance(dim_info, Mapping) and dim_info.get("limit") is None
+                for dim_info in limits_map.values()
+            )
+            if has_unbounded_dim and bounded_dims:
+                unknown_balance = any(dim_info.get("remaining") is None for dim_info in bounded_dims)
+            else:
+                unknown_balance = True
+        else:
+            unknown_balance = balance_state == "unknown"
         if unknown_balance:
             findings.add("budget_balance_unknown")
             unknown = True

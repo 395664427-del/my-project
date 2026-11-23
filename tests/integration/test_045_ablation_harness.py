@@ -386,16 +386,16 @@ def _run_live_ablation_arm(tmp_path: Path, arm: str) -> dict[str, Any]:
             for m in (b.get("messages") or [])
         )
         saw_planning_hints = any(
-            "dynamic_planning_hints" in str(m.get("content") or "") or "q_turn_1" in str(m.get("content") or "")
+            "[DynamicPlanningHints]" in str(m.get("content") or "") or "q_turn_1" in str(m.get("content") or "")
             for b in http.bodies
             for m in (b.get("messages") or [])
-            if m.get("role") == "system"
+            if m.get("role") != "system"
         )
         saw_working_mem = any(
             "[VisualWorkingMemory" in str(m.get("content") or "")
             for b in http.bodies
             for m in (b.get("messages") or [])
-            if m.get("role") == "system"
+            if m.get("role") != "system"
         )
         executed_tools = [t["tool"] for t in res.harness.tool_trace]
         return {
