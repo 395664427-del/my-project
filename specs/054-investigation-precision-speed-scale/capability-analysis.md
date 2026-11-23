@@ -156,6 +156,13 @@
 
 ### 6.4 仍诚实保留的边界
 
-- 单模型 `independent_review_unavailable` 披露**保留**（不伪造）；要消除需用户授权配异构双模型档案。
 - `alternative_hypotheses_unresolved` 是复核驳回的诚实门禁，保留。
-- 全量 `tests/unit tests/contract` 仅 2 项**既有**失败（`test_focus_honours_requested_frame_count` 053 `roi_too_large`、`test_snapshot_report_artifact_feedback_and_release` `evidence_frames/hud_tracks` schema），均非本次引入；`repository_baseline` 因基线已随 `e4e62a9` 提交而转绿。
+- 全量 `tests/unit tests/contract` 仅 2 项**既有**失败（`test_focus_honours_requested_frame_count` 053 `roi_too_large`、`test_snapshot_report_artifact_feedback_and_release` `evidence_frames/hud_tracks` schema），均非本次引入；`repository_baseline` 因基线已随 `e4e62a9` 提交而转绿。权威计数 **5210 passed / 5 skipped / 2 failed**（共 5217）。
+
+### 6.5 异构双模型独立复核（已配置并验证，消除 28 条单模型降级）
+
+经用户授权，把系统档案 `mp_mc_de55532291332706` 配为 **fast=`deepseek-v4.1-flash`、strong=`glm-5.3-flash`**（先探测确认 glm-5.3-flash 视觉可用，glm-5.3 / doubao-seed-2.1-pro 亦可，qwen3.7-max 无视觉），照搬平台"测试"端点逻辑 `probe_profile` 带图复测快/强双模型 → `mark_model_profile_tested` 写入新指纹，`profile_verified=true`、`is_default=true`。
+
+独立复核选模型逻辑 [`runtime.py:3906`](../../src/panoptes/agent/session/runtime.py#L3906)：`strong_model != producer_model` 时裁判用 strong。主循环产出用 fast=deepseek，裁判用 strong=glm → **真正独立**。
+
+**端到端验证**（进程内复跑 ESD 内镜 `v_bf01c69b5bb722aa`）：`reason_code="session_turn"`（**不再 `independent_review_unavailable`**）、`self_reviewed_only=false`（glm 独立复核成立）、`execution_degraded=false`、核心结论 1015 字非空、零网络错误、50.9s。此前 28 条单模型"自审"降级至此升为真正独立背书。模型 Key 全程经 SecretBox 内存解密，未打印。
