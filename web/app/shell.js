@@ -22,8 +22,9 @@ import {
 } from "./api.js?v=20261118d";
 import { icon, esc, notice } from "./ui.js";
 
-const LOGO = "./assets/logo.png";
-const MASCOT = "./assets/mascot.png";
+const LOGO = "./assets/logo.png?v=20261124c";
+const MARK = "./assets/mark-light.png?v=20261124c";
+const ROBOT = "./assets/mascot.png?v=20261124c";
 
 registerDict({
   zh: {
@@ -37,6 +38,8 @@ registerDict({
     "nav.superpod": "并行分析",
     "nav.filmStudio": "电影叙事",
     "nav.investigations": "勘查案卷",
+    "nav.region": "区域登记",
+    "nav.dossier": "区域案卷",
     "nav.group.workspace": "专项工具",
     "nav.group.demo": "演示",
     "nav.demoParis": "巴黎 · 多路视频演示",
@@ -81,7 +84,7 @@ registerDict({
     "shell.model": "模型",
     "shell.tenant": "租户",
     "shell.guest": "未登录",
-    "shell.mascotAlt": "九问百目吉祥物",
+    "shell.mascotAlt": "Video Arts 助手机器人",
   },
   en: {
     "shell.newChat": "New chat",
@@ -95,6 +98,8 @@ registerDict({
     "nav.superpod": "Parallel analysis",
     "nav.filmStudio": "Film narrative",
     "nav.investigations": "Investigations",
+    "nav.region": "Region registration",
+    "nav.dossier": "Region dossier",
     "nav.group.workspace": "Tools",
     "nav.group.demo": "Demos",
     "nav.demoParis": "Paris · Multi-camera demo",
@@ -139,7 +144,7 @@ registerDict({
     "shell.model": "Model",
     "shell.tenant": "Tenant",
     "shell.guest": "Not signed in",
-    "shell.mascotAlt": "Panoptes mascot",
+    "shell.mascotAlt": "Video Arts assistant robot",
   },
 });
 
@@ -157,6 +162,9 @@ const WORKSPACE_NAV = [
   { path: "duty.html", key: "nav.duty", icon: "gauge" },
   { path: "superpod.html", key: "nav.superpod", icon: "layers" },
   { path: "investigations.html", key: "nav.investigations", icon: "folder" },
+  // 055 加法：区域登记（T040）与区域案卷（T048）；既有导航项不变。
+  { path: "region.html", key: "nav.region", icon: "pin" },
+  { path: "dossier.html", key: "nav.dossier", icon: "book" },
   { path: "packs.html", key: "nav.packs", icon: "pack" },
 ];
 
@@ -277,7 +285,7 @@ function topbarHtml({ active = "", title, subtitle, chat = false, back = true, s
   <header class="topbar ${chat ? "chat-topbar" : ""} ${isWelcome ? "welcome-topbar" : ""}">
     ${!chat && back ? `<button class="btn back-btn" id="btnBack" title="${esc(t("shell.back"))}" aria-label="${esc(t("shell.back"))}">${icon("arrowL", { size: 15 })}<span>${esc(t("shell.back"))}</span></button>` : ""}
     <button class="icon-btn" id="btnMenu" title="${esc(toggleTitle)}" aria-label="menu">${icon(toggleIcon, { size: 17 })}</button>
-    <a class="brand-lockup" href="index.html"><img src="${LOGO}" alt="${esc(t("brand.name"))}"></a>
+    <a class="brand-lockup" href="index.html"><img class="brand-mark" src="${MARK}" alt=""><span class="brand-word">${esc(t("brand.name"))}</span></a>
     <div class="divider"></div>
     <div class="topbar-titles">
       <div class="title" id="shellTitle">${title || esc(t("brand.name"))}</div>
@@ -323,7 +331,7 @@ function appShellHtml(opts) {
   </div>
   <div class="nav-backdrop" id="navBackdrop"></div>
   <aside class="nav-drawer" id="navDrawer">
-    <div class="rail-brand"><img src="${LOGO}" alt=""><span class="spacer"></span>
+    <div class="rail-brand"><img class="brand-mark" src="${MARK}" alt=""><span class="brand-word">${esc(t("brand.name"))}</span><span class="spacer"></span>
       <button class="icon-btn" id="btnDrawerClose" style="width:30px;height:30px;">${icon("x", { size: 15 })}</button></div>
     ${drawerHtml(active)}
   </aside>`;
@@ -361,7 +369,7 @@ function chatShellHtml(opts) {
   </div>
   <div class="nav-backdrop" id="navBackdrop"></div>
   <aside class="nav-drawer" id="navDrawer">
-    <div class="rail-brand"><img src="${LOGO}" alt=""><span class="spacer"></span>
+    <div class="rail-brand"><img class="brand-mark" src="${MARK}" alt=""><span class="brand-word">${esc(t("brand.name"))}</span><span class="spacer"></span>
       <button class="icon-btn" id="btnDrawerClose" style="width:30px;height:30px;">${icon("x", { size: 15 })}</button></div>
     ${drawerHtml(opts.navActive || opts.active)}
   </aside>`;
@@ -769,7 +777,7 @@ export async function mount({
       const sEl = document.getElementById("shellSub");
       if (tEl) tEl.textContent = tt || "";
       if (sEl) sEl.textContent = sub || "";
-      document.title = `${tt || t("brand.name")} · ${t("brand.en")}`;
+      document.title = `${tt || t("brand.name")}`;
     },
     notice: (h, tone) => {
       main.insertAdjacentHTML("afterbegin", notice(h, tone));
@@ -782,7 +790,8 @@ export async function mount({
         /* 栏位失败不影响主视图 */
       }
     },
-    mascot: MASCOT,
+    mascot: ROBOT,
+    robot: ROBOT,
   };
 
   // 先渲染会话栏（不等视图），失败也不阻塞

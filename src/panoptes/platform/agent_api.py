@@ -94,6 +94,100 @@ def _session_dossier_summary(result: dict) -> dict | None:
     }
 
 
+def _fused_row_to_schema(row: dict) -> dict:
+    """V35 region_fused_events 行 → region-fusion.schema 事件形状（只读投影）。"""
+    def _loads(key: str, default: str):
+        try:
+            return json.loads(row.get(key) or default)
+        except (TypeError, ValueError):
+            return json.loads(default)
+    return {
+        "fused_event_id": str(row.get("fused_event_id") or ""),
+        "subject_key": str(row.get("subject_key") or ""),
+        "subject_key_kind": str(row.get("subject_key_kind") or "track_local"),
+        "event_type": str(row.get("event_type") or ""),
+        "camera_ids": _loads("camera_ids_json", "[]"),
+        "wall_start": row.get("wall_start"),
+        "wall_end": row.get("wall_end"),
+        "alignment": str(row.get("alignment") or "unknown"),
+        "uncertainty_s": float(row.get("uncertainty_s") or 0.0),
+        "status": str(row.get("status") or "suspected"),
+        "body_eligible": bool(row.get("body_eligible")),
+        "evidence": {
+            "frames": _loads("evidence_frames_json", "[]"),
+            "measurement": _loads("evidence_measurement_json", "{}"),
+            "model_quotes": _loads("evidence_quotes_json", "[]"),
+        },
+        "independent_corroboration_count": int(row.get("independent_corroboration_count") or 0),
+        "reachability_verdict": str(row.get("reachability_verdict") or "unknown"),
+        "name_zh": str(row.get("name_zh") or ""),
+        "name_en": str(row.get("name_en") or ""),
+        "stale": bool(row.get("stale")),
+    }
+
+
+def _region_dossier_summary(db, *, tenant_id: str, user_id: str, video_ids: list,
+                            investigation_id: str, lang: str) -> dict | None:
+    """055 T047：多视频区域案卷只读投影（接线 region_timeline + region_fusion）。
+
+    墙钟时间线 + 已落库融合事件经 ``build_region_dossier`` 投影；确定性零模型调用。
+    无融合产物时如实给时间线 + 0 计数（不伪造）。仅 ≥2 路触发；父上下文只持有界计数。
+    """
+    ids = [str(v) for v in (video_ids or []) if str(v)]
+    if len(ids) < 2:
+        return None
+    from ..agent.session.region_timeline import build_region_timeline
+    from ..agent.session.region_fusion import build_region_dossier
+    videos = [repo.get_video(db, tenant_id, v, user_id) for v in ids]
+    videos = [v for v in videos if v]
+    if len(videos) < 2:
+        return None
+    sources = [{
+        "source_id": str(v["id"]),
+        "camera_id": str(v.get("camera_id") or ""),
+        "capture_time": str(v.get("capture_time") or ""),
+        "timezone": str(v.get("timezone") or "UTC"),
+        "duration_s": float(v.get("duration_s") or 0.0),
+        "content_hash": str(v.get("sha256") or ""),
+    } for v in videos]
+    calibrations: dict[str, dict] = {}
+    for v in videos:
+        cal = repo.latest_clock_calibration(
+            db, tenant_id=tenant_id, user_id=user_id, video_id=str(v["id"]))
+        if cal:
+            calibrations[str(v["id"])] = cal
+    try:
+        timeline = build_region_timeline(sources, calibrations)
+    except ValueError:
+        timeline = {"items": [], "unaligned_sources": [], "count": 0}
+    rows = (repo.list_fused_events(
+        db, tenant_id=tenant_id, user_id=user_id, investigation_id=investigation_id)
+        if investigation_id else [])
+    fused = [_fused_row_to_schema(r) for r in rows]
+    fusion_result = {"fused_events": fused, "independent_events_kept": [], "candidates": [],
+                     "region_coverage_gaps": [], "limitations_zh": [], "limitations_en": []}
+    coverage = {"per_source": [], "region_gaps": [], "unexplained_periods": []}
+    cost = {"parent": {}, "children": []}
+    try:
+        dossier = build_region_dossier(
+            fusion_result, timeline, coverage, cost, lang=lang if lang in ("zh", "en") else "zh")
+    except ValueError:
+        dossier = {}
+    body = [e for e in fused if e.get("body_eligible") and not e.get("stale")]
+    return {
+        "schema_version": "region-dossier-summary@1",
+        "source_count": len(videos),
+        "timeline_items": timeline.get("items") or [],
+        "unaligned_sources": timeline.get("unaligned_sources") or [],
+        "fused_event_count": len(fused),
+        "confirmed_count": sum(1 for e in body if e.get("status") == "confirmed"),
+        "independent_corroboration_total": sum(
+            int(e.get("independent_corroboration_count") or 0) for e in body),
+        "stale_count": sum(1 for e in fused if e.get("stale")),
+        "dossier_status": str(dossier.get("status") or ""),
+    }
+
+
 def _record_flow_run(db, settings, *, tenant_id: str, user_id: str, conversation_id: str,
                      task: dict, mode: str, video: dict, lang: str) -> str:
     """给统计/监测任务写一条 Agent 运行记录（步骤取 Recipe 声明）。
@@ -162,11 +256,15 @@ def _answer_text(answer: dict | None, lang: str) -> str:
     return str(text.get("en" if lang == "en" else "zh") or text.get("zh") or "")
 
 
-def _last_conversation_video_id(db, tenant_id: str, user_id: str,
-                                conversation_id: str) -> str:
-    """会话最近一次附加的视频；用于“这个视频”类追问不重复上传。"""
+def _last_conversation_video_ids(db, tenant_id: str, user_id: str,
+                                 conversation_id: str) -> list[str]:
+    """会话最近一次用户消息附加的**完整视频集合**（有序去重）；055 多视频追问继承。
+
+    取最近一条含视频附件的 user 消息的全部 video_id（而非仅首段），使
+    “这几路画面里…”类追问继承整个区域集合。仍按 tenant/user 收窄。
+    """
     if not conversation_id:
-        return ""
+        return []
     rows = db.query(
         "SELECT payload_json FROM messages WHERE conversation_id = ?"
         " AND tenant_id = ? AND user_id = ? AND role = 'user'"
@@ -178,12 +276,24 @@ def _last_conversation_video_id(db, tenant_id: str, user_id: str,
             payload = json.loads(dict(row).get("payload_json") or "{}")
         except (TypeError, ValueError):
             continue
+        seen: set[str] = set()
+        ordered: list[str] = []
         for item in payload.get("attachments") or []:
             if isinstance(item, dict) and item.get("kind") == "video":
                 video_id = str(item.get("video_id") or "")
-                if video_id:
-                    return video_id
-    return ""
+                if video_id and video_id not in seen:
+                    seen.add(video_id)
+                    ordered.append(video_id)
+        if ordered:
+            return ordered
+    return []
+
+
+def _last_conversation_video_id(db, tenant_id: str, user_id: str,
+                                conversation_id: str) -> str:
+    """兼容单值读取方（platform/app.py:1008）：返回最近集合的首个视频。"""
+    ids = _last_conversation_video_ids(db, tenant_id, user_id, conversation_id)
+    return ids[0] if ids else ""
 
 
 def _cards(result: dict) -> list[dict]:
@@ -440,6 +550,9 @@ def _maybe_defer_chat_investigation(
     """T098：`investigation_only` + 单视频超阈值 → 202 + 后台作业（不阻塞请求）。
 
     阈值 0 表示关闭；只有 `investigation_only` 才走这条，`shadow/legacy` 不受影响。
+    055：本延迟分支的作业跑器是单视频（jobs_runner.create_job video_id），故 len!=1
+    时返回 None——多视频区域异步勘查由 `_accept_async_chat_run` 受理（plan.video_ids
+    存完整集合），不强行塞进单视频作业。多视频不被静默丢弃。
     """
     from ..agent.jobs import runner as jobs_runner
     from . import repo
@@ -1174,16 +1287,19 @@ def mount_agent_api(
             conv = repo.create_conversation(
                 db, tenant_id=p.tenant_id, user_id=p.user_id, title=text[:40] or "Agent")
             conversation_id = conv["id"]
-        inherited_video_id = ""
+        inherited_video_ids: list[str] = []
         if not video_ids and conversation_id:
-            # 同一会话内“这个视频/再仔细看看”不应强制重新上传；沿用最近一次
-            # 用户消息里的视频附件。仍按 tenant/user 校验，删除/越权不回退。
-            prior_video = _last_conversation_video_id(
+            # 同一会话内“这几路画面/再仔细看看”不应强制重新上传；沿用最近一次
+            # 用户消息里的**完整视频集合**（055 多视频继承）。仍按 tenant/user 校验，
+            # 删除/越权的源不回退（逐个过滤），不静默丢弃合法源。
+            prior_ids = _last_conversation_video_ids(
                 db, p.tenant_id, p.user_id, conversation_id)
-            if prior_video and repo.get_video(
-                    db, p.tenant_id, prior_video, p.user_id):
-                video_ids = [prior_video]
-                inherited_video_id = prior_video
+            inherited_video_ids = [
+                v for v in prior_ids
+                if repo.get_video(db, p.tenant_id, v, p.user_id)
+            ]
+            if inherited_video_ids:
+                video_ids = list(inherited_video_ids)
         context = body.get("context") if isinstance(body.get("context"), dict) else {}
         for key in ("tenant_id", "user_id"):
             context.pop(key, None)
@@ -1226,8 +1342,10 @@ def mount_agent_api(
         if body.get("image_base64"):
             attachments.append({"kind": "image", "name": str(body.get("image_name") or "query.jpg")})
         user_payload = {"attachments": attachments, "effort": effort_level}
-        if inherited_video_id:
-            user_payload["context_video_id"] = inherited_video_id
+        if inherited_video_ids:
+            # 055：继承集合记 context_video_ids；保留 context_video_id 单值兼容旧读取方。
+            user_payload["context_video_ids"] = inherited_video_ids
+            user_payload["context_video_id"] = inherited_video_ids[0]
         if mode:
             user_payload["mode"] = mode
         user_msg = repo.add_message(
@@ -1245,6 +1363,18 @@ def mount_agent_api(
             if not settings.superpod_enabled:
                 raise api_error("superpod_disabled", 409, lang,
                                 detail="PANOPTES_SUPERPOD 未启用（默认关闭直到 SP1 出口）")
+            if len(video_ids) > 1:
+                # 055 FR-004：单路确定性管线不得静默截取首段产「假完整」结论；
+                # 多路明确返回 capability_gap（逐路提交或改统一勘查入口）。
+                from ..i18n import strings as _i18n
+                raise api_error(
+                    "capability_gap", 422, lang,
+                    detail_zh=_i18n.t("region.error.multi_video_single_mode", "zh", mode=mode),
+                    detail_en=_i18n.t("region.error.multi_video_single_mode", "en", mode=mode),
+                    details={"capability_gaps": [
+                        {"mode": mode, "reason": "multi_video_single_source_pipeline"}],
+                        "alternatives": ["auto", "analysis", "per-source submission"]},
+                )
             video = repo.get_video(db, p.tenant_id, video_ids[0], p.user_id)
             if not video:
                 raise api_error("not_found", 404, lang)
@@ -1322,6 +1452,18 @@ def mount_agent_api(
             if not video_ids:
                 raise api_error("invalid_input", 422, lang,
                                 detail="video_ids（统计模式需要视频附件）")
+            if len(video_ids) > 1:
+                # 055 FR-004：单路确定性管线不得静默截取首段产「假完整」结论；
+                # 多路明确返回 capability_gap（逐路提交或改统一勘查入口）。
+                from ..i18n import strings as _i18n
+                raise api_error(
+                    "capability_gap", 422, lang,
+                    detail_zh=_i18n.t("region.error.multi_video_single_mode", "zh", mode=mode),
+                    detail_en=_i18n.t("region.error.multi_video_single_mode", "en", mode=mode),
+                    details={"capability_gaps": [
+                        {"mode": mode, "reason": "multi_video_single_source_pipeline"}],
+                        "alternatives": ["auto", "analysis", "per-source submission"]},
+                )
             video = repo.get_video(db, p.tenant_id, video_ids[0], p.user_id)
             if not video:
                 raise api_error("not_found", 404, lang)
@@ -1383,6 +1525,18 @@ def mount_agent_api(
             if not video_ids:
                 raise api_error("invalid_input", 422, lang,
                                 detail="video_ids（监测模式需要视频附件）")
+            if len(video_ids) > 1:
+                # 055 FR-004：单路确定性管线不得静默截取首段产「假完整」结论；
+                # 多路明确返回 capability_gap（逐路提交或改统一勘查入口）。
+                from ..i18n import strings as _i18n
+                raise api_error(
+                    "capability_gap", 422, lang,
+                    detail_zh=_i18n.t("region.error.multi_video_single_mode", "zh", mode=mode),
+                    detail_en=_i18n.t("region.error.multi_video_single_mode", "en", mode=mode),
+                    details={"capability_gaps": [
+                        {"mode": mode, "reason": "multi_video_single_source_pipeline"}],
+                        "alternatives": ["auto", "analysis", "per-source submission"]},
+                )
             video = repo.get_video(db, p.tenant_id, video_ids[0], p.user_id)
             if not video:
                 raise api_error("not_found", 404, lang)
@@ -1624,6 +1778,19 @@ def mount_agent_api(
         routing = result.get("routing") or {}
         investigation_id = str(result.get("investigation_id") or "")
         session_run_id = str(result.get("session_run_id") or "")
+        region_summary = _region_dossier_summary(
+            db, tenant_id=p.tenant_id, user_id=p.user_id,
+            video_ids=video_ids, investigation_id=investigation_id, lang=lang)
+        if region_summary is not None:
+            payload["region_dossier_summary"] = region_summary
+            # 前端从 dossier_summary 读区域计数（键名对齐 chat.js）；只并就绪字段，不伪造。
+            if dossier_summary is not None:
+                dossier_summary["region_source_count"] = region_summary["source_count"]
+                dossier_summary["fused_events_count"] = region_summary["fused_event_count"]
+                dossier_summary["independent_corroboration_count"] = (
+                    region_summary["independent_corroboration_total"])
+                dossier_summary["region_stale_count"] = region_summary["stale_count"]
+                payload["dossier_summary"] = dossier_summary
         stored = repo.add_message(
             db, conversation_id=conversation_id, tenant_id=p.tenant_id, user_id=p.user_id,
             role="assistant", kind="agent", text=_answer_text(answer, lang), payload=payload,

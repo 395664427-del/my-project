@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Panoptes 4A-architecture status deck (Chinese + English) as native PPTX.
+"""Build the Video Arts 4A-architecture status deck (Chinese + English) as native PPTX.
 
 Mirrors the layered diagram in docs/agentic-video-platform/architecture-4a.html,
 with content taken from AGENTS.md "当前真实状态" + a source review (2026-10-30).
@@ -737,8 +737,8 @@ def build(lang: str, path: str):
     cover(prs, lang)
     diagram(prs, lang)
     spec_table(prs, lang)
-    prs.core_properties.title = "Panoptes 4A architecture status"
-    prs.core_properties.author = "Panoptes"
+    prs.core_properties.title = "Video Arts 4A architecture status"
+    prs.core_properties.author = "Video Arts"
     prs.save(path)
     return path
 

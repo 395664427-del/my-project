@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate High-Adrenaline Cinematic Trailer Voiceover for Jiuwen Panoptes.
+Generate High-Adrenaline Cinematic Trailer Voiceover for Video Arts.
 Fast, commanding, sweet female voice designed to wake up a distracted audience in a room.
 """
 
@@ -20,7 +20,7 @@ TRAILER_SCRIPT = [
     },
     {
         "id": 3,
-        "text": "九问百目·Panoptes！拒绝任何猜想！毫米级像素掩码，死磕物理接触。间隙不归零，绝不虚报；一旦归零，毫秒定案！",
+        "text": "Video Arts！拒绝任何猜想！毫米级像素掩码，死磕物理接触。间隙不归零，绝不虚报；一旦归零，毫秒定案！",
         "dur": 10.0
     },
     {
@@ -30,7 +30,7 @@ TRAILER_SCRIPT = [
     },
     {
         "id": 5,
-        "text": "百目所视，纤毫毕现。九问百目，赋予每一路摄像头看懂世界的神明之眼！",
+        "text": "每一眼，都有据可查。Video Arts，赋予每一路摄像头看懂世界的神明之眼！",
         "dur": 7.5
     }
 ]

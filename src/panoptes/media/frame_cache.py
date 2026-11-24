@@ -238,6 +238,91 @@ def make_key(
     return key
 
 
+def child_fingerprint(
+    *,
+    source_id: str,
+    content_hash: str,
+    timebase_version: str,
+    kind: str = "frames.extract",
+    params: Mapping[str, Any] | None = None,
+    model_profile_id: str | None = None,
+    criteria_version: str | None = None,
+    prompt_version: str | None = None,
+    index_version: Any = None,
+    tool_versions: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """055 T028（R9）：子勘查获取产物的**显式七项指纹**构造器。
+
+    子勘查调 ``make_key`` 必须显式携带 ``timebase_version/model_profile_id/
+    criteria_version/prompt_version``，否则 unknown 维度永不命中、N 源=N 倍
+    解码/检测成本。本构造器把七项一次性摆明：
+
+    * ``timebase_version`` 由调用方显式传入（源实测时基；缺省 ``unverified@1``
+      是诚实声明，不是已校准）；
+    * 纯帧家族（frames）的 model/criteria/prompt 默认与 ``make_key`` 的帧-only
+      语义一致（``not-applicable@1``/``pixel-params@1``，纯解码零模型）；
+    * 非帧家族缺省保持 ``unknown`` —— 严格复用关闭，绝不伪造已知；
+    * ``index_version`` 缺省按 ``make_key`` 同式本地派生（content_hash+kind+params），
+      有索引提供方时应显式传入真实代际。
+
+    返回 ``fp.canonical`` 规整后的七项 dict，可直接作 ``make_key(fingerprint=…)``
+    与 ``lookup(fingerprint=…)`` 的入参。跨问题零重算冷建档复用属 047，不在此宣称。
+    """
+    if not str(kind or "").strip():
+        raise ValueError("kind is required")
+    family = artifact_family(kind)
+    frame_only = family == "frames"
+    normalized_params = _json_params(params)
+    generation = (
+        index_version if index_version is not None
+        else _local_generation(str(content_hash or "unknown"), kind, normalized_params)
+    )
+    return fp.canonical({
+        "source_id": str(source_id or ""),
+        "content_hash": str(content_hash or "unknown"),
+        "timebase_version": str(timebase_version or "unverified@1"),
+        "index_version": generation,
+        "criteria_version": criteria_version or ("pixel-params@1" if frame_only else "unknown"),
+        "model_profile_id": model_profile_id or ("not-applicable@1" if frame_only else "unknown"),
+        "tool_versions": dict(tool_versions) if tool_versions else {kind: CACHE_VERSION},
+        "prompt_version": prompt_version or ("not-applicable@1" if frame_only else "unknown"),
+    })
+
+
+def lookup_declaration(key: str, *, fingerprint: Any) -> dict[str, Any]:
+    """055 T028：CacheLookup 命中/未命中的**可审计声明**（落 041 trace/ChildRun）。
+
+    只含判定与指纹元数据，**不含 payload**（帧 base64 不得进轨迹）。
+    复用唯一判据仍是 ``status=match`` + ``reason_code=fingerprint_match`` +
+    ``changed_items=[]``；未知维度单列，不以 0/空冒充已知。
+    """
+    decision = lookup(key, fingerprint=fingerprint)
+    canonical = fp.canonical(fingerprint)
+    unknown = list(fp.unknown_items(canonical))
+    if decision.reusable:
+        zh = "帧缓存复用命中：七项指纹一致（match/fingerprint_match），本轮未重解码。"
+        en = ("Frame cache reuse hit: seven-item fingerprint match (match/fingerprint_match); "
+              "no re-decode this run.")
+    elif decision.status == "miss":
+        zh = "帧缓存未命中：没有既有产物，需重新获取（不伪造复用声明）。"
+        en = "Frame cache miss: no existing artifact; reacquisition required (no fabricated reuse claim)."
+    else:
+        zh = f"帧缓存不可复用（{decision.reason_code}）：指纹/守卫未过，需重新获取。"
+        en = (f"Frame cache not reusable ({decision.reason_code}): fingerprint/guard failed; "
+              "reacquisition required.")
+    return {
+        "key": str(key),
+        "status": decision.status,
+        "reason_code": decision.reason_code,
+        "changed_items": list(decision.changed_items),
+        "reusable": decision.reusable,
+        "unknown_items": unknown,
+        "fingerprint": canonical,
+        "declaration_zh": zh,
+        "declaration_en": en,
+    }
+
+
 def _path_for(key: str) -> Path:
     return cache_root() / CACHE_LAYOUT / key[:2] / f"{key}.json"
 
@@ -505,11 +590,13 @@ __all__ = [
     "artifact_family",
     "cache_root",
     "cached",
+    "child_fingerprint",
     "clear",
     "enabled",
     "file_fingerprint",
     "load",
     "lookup",
+    "lookup_declaration",
     "make_key",
     "read_legacy",
     "stats",

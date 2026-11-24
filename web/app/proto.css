@@ -31,8 +31,9 @@ body.chat-page{height:100vh;}
   position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;
   background:var(--warn);border:2px solid var(--h-bg,#F1F3F5);
 }
-.brand-lockup{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;}
-.brand-lockup img{height:26px;object-fit:contain;}
+.brand-lockup{display:flex;align-items:center;gap:8px;text-decoration:none;color:inherit;}
+.brand-lockup .brand-mark{height:24px;width:auto;object-fit:contain;}
+.brand-lockup .brand-word{font-size:15px;font-weight:700;color:var(--brand-ink);letter-spacing:-.01em;}
 .brand-lockup:hover{text-decoration:none;}
 
 /* ---------- 1. 顶栏 ---------- */
@@ -149,8 +150,9 @@ body.nav-collapsed .side-nav{display:none;}
   padding:14px 0 0;overflow:hidden;
 }
 .conv-rail.collapsed{display:none;}
-.rail-brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px;margin:0 12px;flex-shrink:0;}
-.rail-brand img{height:24px;}
+.rail-brand{display:flex;align-items:center;gap:8px;padding:4px 8px 14px;margin:0 12px;flex-shrink:0;}
+.rail-brand .brand-mark{height:24px;width:auto;object-fit:contain;}
+.rail-brand .brand-word{font-size:15px;font-weight:700;color:var(--brand-ink);letter-spacing:-.01em;}
 .rail-brand .ver{font-size:11.5px;color:var(--faint);}
 .rail-brand .spacer{flex:1;}
 .rail-new{
@@ -295,11 +297,10 @@ body.nav-collapsed .side-nav{display:none;}
 .welcome-hero{
   display:flex;align-items:center;gap:18px;width:100%;margin-bottom:26px;padding:0 4px;
 }
-.welcome-hero .mascot{
-  width:64px;height:64px;border-radius:18px;background:#fff;overflow:hidden;flex-shrink:0;
-  border:0;box-shadow:var(--h-sh-2,var(--sh-2));
+.welcome-hero .hero-robot{
+  height:92px;width:auto;flex-shrink:0;display:flex;align-items:center;justify-content:center;
 }
-.welcome-hero .mascot img{width:100%;height:100%;object-fit:cover;}
+.welcome-hero .hero-robot img{height:92px;width:auto;object-fit:contain;}
 .welcome-hero-copy{min-width:0;flex:1;}
 .welcome-hero h1{font-size:27px;font-weight:700;color:var(--brand-ink);letter-spacing:-.025em;margin:0;line-height:1.25;}
 .welcome-hero p{font-size:13.5px;color:var(--ink-3);margin:6px 0 0;line-height:1.6;}

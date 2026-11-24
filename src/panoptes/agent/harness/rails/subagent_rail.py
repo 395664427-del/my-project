@@ -85,11 +85,23 @@ class SubagentRail(_BaseAgentRail):
         if max_calls <= 0 or max_wall <= 0.0:
             raise SubagentScopeError("subagent_budget_exhausted", status=429)
 
+        # 055 T022/FR-007：token 上限按租约比缩放（此前三维透传不缩放，子可能
+        # 超父剩余 token）。未知维度保持 None——绝不以 0 冒充已知。
+        parent_input = parent_remaining_budget.get("max_input_tokens")
+        parent_output = parent_remaining_budget.get("max_output_tokens")
         allocated = {
             "max_model_calls": max(1, int(max_calls * frac)),
             "max_wall_s": round(max(1.0, max_wall * frac), 3),
-            "max_input_tokens": parent_remaining_budget.get("max_input_tokens"),
-            "max_output_tokens": parent_remaining_budget.get("max_output_tokens"),
+            "max_input_tokens": (
+                max(1, int(int(parent_input) * frac))
+                if isinstance(parent_input, (int, float)) and not isinstance(parent_input, bool)
+                else None
+            ),
+            "max_output_tokens": (
+                max(1, int(int(parent_output) * frac))
+                if isinstance(parent_output, (int, float)) and not isinstance(parent_output, bool)
+                else None
+            ),
         }
         lease = {
             "subagent_invocation_id": f"subinv_{uuid.uuid4().hex[:16]}",
@@ -98,6 +110,7 @@ class SubagentRail(_BaseAgentRail):
             "tenant_id": self.tenant_id,
             "user_id": self.user_id,
             "authorized_source_ids": list(req_sources),
+            "budget_fraction": frac,
             "allocated_budget": allocated,
             "objective_zh": str(objective_zh or "子调查支路"),
             "objective_en": str(objective_en or objective_zh or "Sub-investigation branch"),
@@ -158,6 +171,10 @@ class SubagentRail(_BaseAgentRail):
             "conflict_ids": [],
             "failed_ranges": failed_ranges,
             "cost_entries": cost_entries,
+            # 055 T019/FR-008：子结论出生恒 suspected/body_eligible=False；
+            # 晋升只能经父侧四层复核，冲突双方保留不投票。
+            "claims_status": "suspected",
+            "body_eligible": False,
         }
         if parent_graph is not None and child_graph is not None and hasattr(parent_graph, "merge_source_graph"):
             merged = parent_graph.merge_source_graph(child_graph)

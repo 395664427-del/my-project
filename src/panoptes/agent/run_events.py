@@ -34,6 +34,9 @@ EVENT_TYPES = {
     "investigation_verified", "investigation_coverage_updated",
     "investigation_answer_ready", "investigation_terminated",
     "investigation_rolled_back", "investigation_resumed",
+    # 055 区域多路联合勘查：范围更新 / 跨源子勘查合入 / 确定性融合 / 区域案卷
+    "region_scope_updated", "cross_source_child_merged",
+    "region_fusion_completed", "region_dossier_ready",
 }
 NULL_ROUND_TYPES = {
     "run_accepted", "waiting_index", "confirmation_required", "run_confirmed",
@@ -44,6 +47,8 @@ NULL_ROUND_TYPES = {
     "node.started", "node.finished", "node.degraded", "node.skipped",
     "deviation", "flow.finished", "claim.ceiling_rejected",
     "eval.started", "eval.sample.finished", "eval.finished",
+    "region_scope_updated", "cross_source_child_merged",
+    "region_fusion_completed", "region_dossier_ready",
 }
 REQUIRED_ROUND_TYPES = {"round_started", "locate_completed", "link_completed", "assess_completed"}
 SAFE_PAYLOAD_KEYS = {
@@ -71,6 +76,12 @@ SAFE_PAYLOAD_KEYS = {
     "violated", "retry_index", "snapshot_id", "extension_reason", "ack_estimate",
     "gaps_count", "corrections_count", "findings_count", "degraded_tools",
     "is_projection", "free_signal_passed", "review_verdict", "coverage_partition",
+    # 055 区域多路联合勘查载荷键（融合/子勘查/范围/案卷）。不登记即被静默丢弃。
+    "group_id", "camera_id", "zone", "region_group", "fused_event_id",
+    "subject_key", "subject_key_kind", "event_type", "alignment", "uncertainty_s",
+    "wall_start", "wall_end", "reachability_verdict", "independent_corroboration_count",
+    "merge_state", "child_investigation_id", "source_ids", "unsubmitted_sources",
+    "stale", "region_gap_count",
 }
 
 
@@ -1360,6 +1371,8 @@ _LEGACY_REVISED_TYPES = {
     "cancellation_requested", "investigation_rolled_back", "plan_executed",
     "answer_snapshot_ready", "artifact_ready", "report_ready", "answer_ready",
     "investigation_answer_ready",
+    # 055 区域勘查：范围更新 / 区域案卷就绪（交付类）
+    "region_scope_updated", "region_dossier_ready",
 }
 _LEGACY_EXECUTED_TYPES = {
     "task_started", "node.started", "investigation_started", "investigation_resumed",
@@ -1367,11 +1380,15 @@ _LEGACY_EXECUTED_TYPES = {
 }
 _LEGACY_OBSERVED_TYPES = {
     "observation_recorded", "investigation_coverage_updated", "investigation_verified",
+    # 055 跨源子勘查结论合入（观测类）
+    "cross_source_child_merged",
 }
 _LEGACY_INVOCATION_FINISHED_TYPES = {
     "model_call_completed", "task_completed", "node.finished", "node.degraded",
     "investigation_step_completed", "eval.sample.finished", "locate_completed",
     "link_completed", "assess_completed",
+    # 055 确定性区域融合完成（调用完成类）
+    "region_fusion_completed",
 }
 _LEGACY_PRE_REJECTED_TYPES = {"node.skipped", "claim.ceiling_rejected"}
 _LEGACY_RUN_FINISHED_TYPES = {
@@ -1381,6 +1398,7 @@ _LEGACY_RUN_FINISHED_TYPES = {
 _LEGACY_DELIVERY_TYPES = {
     "answer_snapshot_ready", "artifact_ready", "report_ready", "answer_ready",
     "investigation_answer_ready",
+    "region_dossier_ready",
 }
 _LEGACY_PLAN_REVISION_TYPES = {"plan_updated", "plan_revised", "plan_executed", "deviation"}
 _LEGACY_BUDGET_TYPES = {

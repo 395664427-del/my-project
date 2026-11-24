@@ -94,8 +94,8 @@ def test_fixture_coverage_and_conservative_execution_mapping() -> None:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     migrated = _migrate(data)
     source_types = {record["type"] for record in data["run_events"]["records"]}
-    assert len(source_types) == data["coverage"]["run_event_type_count"] == 52
-    assert len(migrated["run_events"]) == 52
+    assert len(source_types) == data["coverage"]["run_event_type_count"] == 56
+    assert len(migrated["run_events"]) == 56
     assert {step["status"] for step in data["run_record"]["record"]["steps"]} == set(
         data["coverage"]["run_record_step_states"],
     )

@@ -1,5 +1,5 @@
 /* ============================================================================
-   Panoptes 控制台 · 设计 token
+   Video Arts 控制台 · 设计 token
    来源：specs/005-command-center/design/design.md §3（openJiuwen 实测体系）与 §5（v3 质感锁定）
          specs/017-live-video-runtime/design/frontend.md §5（v2 · HarmonyOS 对齐层）
    纪律：页面里不写裸色值，一律走变量；改主题只改本文件。

@@ -31,7 +31,7 @@ from pathlib import Path
 import requests
 
 API = "https://commons.wikimedia.org/w/api.php"
-UA = "PanoptesRetrievalDemo/1.0 (local research demo; no redistribution; contact: local user)"
+UA = "VideoArtsRetrievalDemo/1.0 (local research demo; no redistribution; contact: local user)"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "var" / "demo_corpus" / "bulk"
 QUERIES = ROOT / "var" / "demo_corpus" / "queries"

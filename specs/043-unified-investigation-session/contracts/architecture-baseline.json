@@ -752,12 +752,12 @@
   ],
   "symbol_fingerprints": {
     "src/panoptes/agent/agent_runtime.py": {
-      "PanoptesAgentRuntime.run": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
+      "PanoptesAgentRuntime.run": "889745b039b59d0360e63bd09b5ba814083ad9dc4acec84ad9158d3475a97ca5",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "1b16b413720c67e62a143f261265c96d2dae8b9001ff69cc52b2874eb3313369",
+      "_make_tools": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_system_prompt": "c3352bcd35bef5f725266ef14b51bcb97f78323baf68296b6e7f903356b25b5d",
+      "_system_prompt": "67f45fe86b5d5d573be0ed9e7be2bc8f0072cb8776ac46bff99c4748184aab40",
       "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
     },
     "src/panoptes/agent/core.py": {
@@ -790,7 +790,7 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "64d4e8bf7970b88f2f3bbf6c03f3bf3ff0a000d9984ce32a5e7da3d8b4af7ea5",
+      "HarnessRuntime._build_agent": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44",
       "HarnessRuntime.run": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1"
     },
     "src/panoptes/agent/jobs/runner.py": {
@@ -898,7 +898,7 @@
       "build_chain": "94c9a2345226667a55f7faf5404ad6f12f7dbf3220ca97b188561397d002da1a"
     },
     "src/panoptes/agent/run_events.py": {
-      "EVENT_TYPES": "99886f913feb92c7b3e3ff62daf820ed8b38b9e2befad253527af0f320f05f2c",
+      "EVENT_TYPES": "9c99db0fed872b06c2ef60bdd6c44a31d91461c25459d26cbe6ae998c500ed55",
       "_safe_payload": "38a4f0707234abf6f60a02f0389665edd81a85b48a5d17498f43e64fa30a3b5b",
       "append": "5fcd406a663b35eb3a0e90bdddac1ea52b2cf4459674a3fb27b3597105b6c830",
       "list_events": "f4709d02404cb498686534dfc1b4609987ea02b2d69db725c5aa4cb93e69dd7a"
@@ -927,10 +927,10 @@
       "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2"
+      "mount_agent_api": "b3096e87a8584843d15849ced817bbc4c315828ccfc281cbb2b1983c5301c8a7"
     }
   },
-  "combined_fingerprint": "1475a9bd21a25c5a42bc4c92b849cfd9aa85f9a488dd6fb09f79e0fde2e62eb0",
+  "combined_fingerprint": "3df5862901b571af9a99dbe1c45f0ca11ee4e8ae69222497309aafc947007ba2",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1672,6 +1672,104 @@
         "scripts/check_i18n.py: pairs_checked=1398; missing=0",
         "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8",
         "tests/unit/test_*_054.py: 43 passed"
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "reason": "055 region-multisource-investigation T004 显式评审更新：run_events.py:EVENT_TYPES 加法登记 4 个区域勘查轨迹事件类型（region_scope_updated / cross_source_child_merged / region_fusion_completed / region_dossier_ready）并同步 NULL_ROUND_TYPES；SAFE_PAYLOAD_KEYS 加法登记区域载荷键（group_id/camera_id/zone/fused_event_id/alignment/merge_state 等）。仅扩展模块级常量集合，append/_safe_payload/list_events 函数 AST 未改；未新增执行引擎、run store、状态 writer 或题型/意图/关键词分支（宪法 X）。区域融合为确定性归约器（零模型调用），子勘查复用同一 InvestigationSession 内核。",
+      "changes": {
+        "src/panoptes/agent/run_events.py:EVENT_TYPES": {
+          "before": "99886f913feb92c7b3e3ff62daf820ed8b38b9e2befad253527af0f320f05f2c",
+          "after": "9c99db0fed872b06c2ef60bdd6c44a31d91461c25459d26cbe6ae998c500ed55"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: pairs_checked=1472; missing=0",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8",
+        "tests/contract/test_event_v4.py + tests/unit -k 'event_v4 or run_events or trace_event': 20 passed",
+        "tests/unit full suite: 3 failures all non-055 (test_focus_honours_requested_frame_count pre-existing 053 T020 roi_too_large; test_memory_limit_reports_honest_failure environmental sandbox wall-vs-memory timing; t175 resolved by this reviewed EVENT_TYPES baseline update)"
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "reason": "055 region-multisource-investigation US1（T009–T012）+ US5 T047 显式评审更新：platform/agent_api.py:mount_agent_api ① 跨轮继承集合化（_last_conversation_video_ids 返回完整有序集合 + context_video_ids，保留 context_video_id 单值兼容）；② statistics/monitoring/superpod 三分支 N>1 显式 capability_gap（FR-004，消除静默取首段产假完整结论）；③ 多视频区域案卷只读投影 _region_dossier_summary 接线 session/region_timeline.build_region_timeline + session/region_fusion.build_region_dossier（确定性零模型，读已落库 V35 融合事件投影计数，无产物如实 degraded）；④ _maybe_defer_chat_investigation 注释明确多视频异步经 _accept_async_chat_run 受理。均为入口/只读投影加法，未新增执行引擎/run store/状态 writer/题型意图分支；region_fusion/region_timeline 经此接线脱离 wiring_gap（可达 agent_api）。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2",
+          "after": "66f3f7500a6fd7379d42d007727bc549494682ad24047d2355c79ea65f1896a9"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: missing=0",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, region_fusion/region_timeline wiring_gap 已消解",
+        "tests/contract/test_chat_multisource.py: 5 passed（集合继承/capability_gap/单路不回归/同形404/缩窄）",
+        "tests/unit/test_region_fusion.py + tests/integration/test_region_fusion_e2e.py: 39 passed；_region_dossier_summary 冒烟双源时间线/未知对齐声明/无产物degraded/单视频与跨用户None"
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "reason": "055 US2（T016–T024）真实跨源子勘查去桩 + US1/T047 区域计数对齐 显式评审更新：① agent_runtime.py:_make_tools 内 investigate_source 重写为真实子执行（扁平 args→NextSourceRequest 适配；_make_child_investigation_provider 经同一 build_session_turn_runner/SessionRuntimeAdapter/InvestigationSession 内核跑子会话，独立 transport 防父 LoopThread 死锁，非第二执行循环；parent_graph 真实 merge_source_graph；子成本投影到父六键契约、审计字段留子账本/041 子轨迹；partial 补双语 failure_reason；缺 provider 诚实 failed_ranges 不退回 4 帧桩）；② platform/agent_api.py:mount_agent_api 区域计数并入 dossier_summary（fused_events_count/independent_corroboration_count/region_source_count/region_stale_count，键名对齐 chat.js，只并就绪字段不伪造）。修复 5 层根因：macOS 系统代理劫持 loopback→502（fixture NO_PROXY）、mock 失败注入守卫、子复用父 HarnessRuntime 死锁、子成本审计键撞父六键校验、partial 缺双语原因。core.handle_turn/loop.dispatch/intent_rules 未动。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "1b16b413720c67e62a143f261265c96d2dae8b9001ff69cc52b2874eb3313369",
+          "after": "22bdef057c3149aeb45f324f85d4c9019d0b56c357b36cd5b0815e921e0b971c"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "66f3f7500a6fd7379d42d007727bc549494682ad24047d2355c79ea65f1896a9",
+          "after": "b3096e87a8584843d15849ced817bbc4c315828ccfc281cbb2b1983c5301c8a7"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5（core.handle_turn/loop.dispatch/intent_rules git 验证未动）",
+        "scripts/check_i18n.py --check: missing=0（695 keys）",
+        "tests/contract/test_investigate_source_real.py: 9 passed；tests/integration/test_cross_source_child.py: 1 passed（041 父子/root 链接、子真实 inspect_video_window 轨迹、父图轮末并轨含 B 路观察、子命题非 confirmed/body_eligible=False、子账本独立）",
+        "tests/unit -k 'session or multisource or subagent': 1385 passed, 4 failed 均预存零归因（架构 WORKTREE 指纹漂移经本评审消解 + memory_limit macOS RLIMIT_AS 环境性）",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 US6（T050/T051/T054/T055/T056）跨源候选+记忆会话工具 + US3（T025–T030）有界并行+案卷自动融合 显式评审更新：① agent_runtime.py:_make_tools 内 reid_compare 扩跨源模式（传 appearances 复用 camera_topology.reid_candidates，恒 candidate_only/identity_claim=False/calibrated=False，缺向量 skipped、拓扑 rejected excluded、双收窄 dropped_sources；原单路裁片路径逐字保留）+ 新增 memory_recall 会话工具（调 memory_recall.recall 携带真实 index_version 代际门 fail-closed + not_withdrawn_sql 撤回过滤 + 双收窄 + 出处 investigation_id）；harness/specs.py 加 memory_recall ToolSpec（zero_token/idempotent/write=False）+ ROLE_TOOLS assistant；② memory_withdraw.withdraw_and_propagate 第三路 mark_fused_events_for_record（按引用扫描融合事件→mark_fused_events_stale，仅 stale+version 不改写历史审计）；③ US3 investigation.py A4 串行 for-each→asyncio.Semaphore(max_parallel_children) 有界 gather（同一 run_child 内核，serial_fallback 诚实降级）+ 失败隔离 + 排队审计 + 每源 effort 分桶投影 + 成本双账 + compose_dossier 后自动 fuse_region_events 落 V35 + region_dossier 加法字段；effort.py project_region_effort 纯投影（表值零改）；frame_cache child_fingerprint/lookup_declaration；config region_queue_projection（默认语义不变）。新能力均以工具/策略进入，core.handle_turn/loop.dispatch/intent_rules 未动。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "22bdef057c3149aeb45f324f85d4c9019d0b56c357b36cd5b0815e921e0b971c",
+          "after": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5（不变）",
+        "scripts/check_i18n.py --check: missing=0（697 keys）",
+        "tests/unit/test_region_parallel_budget.py: 20 passed；tests/unit/test_reid_candidate.py: 7 passed；tests/contract/test_memory_recall_tool.py: 12 passed",
+        "tests/unit -k 'investigation or dossier or effort': 53 passed 零回归；-k 'memory or reid or camera_topology': 177 passed（1 环境性 memory_limit 预存）",
+        "scripts/eval_region_baseline.py --help exit 0；真实预跑 BLOCKED exit 2（sources_lt_4，real_model_run=false/quality_conclusion=null 无伪造）",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 region-multisource-investigation 子勘查接线 + Video Arts 品牌展示名显式评审更新：① agent_runtime.py (PanoptesAgentRuntime.run, _system_prompt)：注册 _make_child_investigation_provider，investigate_source 的子勘查复用同一 InvestigationSession 内核（显式禁止复用 multi_video.runtime_child_runner 的 plain ReAct 旁路），父 ReAct 在共享循环线程同步执行、子会话独立 transport/预算（budget_override）与深度上限，区域融合为确定性归约器（零模型调用）；② harness/runtime.py (HarnessRuntime._build_agent)：AgentCard 默认 name/description 由 'Panoptes {role}' 改为 'Video Arts {role}'（仅品牌展示字符串常量）。未新增执行引擎、run store、状态 writer 或题型/意图/关键词分支（宪法 X）：count_growth=0、unexpected_findings=0、wiring 8/8；core.handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
+          "after": "889745b039b59d0360e63bd09b5ba814083ad9dc4acec84ad9158d3475a97ca5"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "c3352bcd35bef5f725266ef14b51bcb97f78323baf68296b6e7f903356b25b5d",
+          "after": "67f45fe86b5d5d573be0ed9e7be2bc8f0072cb8776ac46bff99c4748184aab40"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "64d4e8bf7970b88f2f3bbf6c03f3bf3ff0a000d9984ce32a5e7da3d8b4af7ea5",
+          "after": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5（不变）",
+        "scripts/check_i18n.py --check: missing=0（697 keys）",
+        "scripts/check-secrets.sh: 0 命中（test_parallel_verifier_054 topk→top_k 函数名误报修复）",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=[], unexpected_findings=[], wiring 8/8",
+        "tests/unit: 055 相关全绿；仅 2 项预存/环境性失败（test_focus_honours_requested_frame_count=053 T020 roi_too_large 预存；test_memory_limit_reports_honest_failure=沙箱墙钟-vs-内存计时环境性）；repository_baseline 断言于提交后转绿"
       ]
     }
   ]

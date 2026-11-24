@@ -24,7 +24,7 @@ export class ApiError extends Error {
   }
 }
 
-const _STORE_KEY = "__PANOPTES_API_STORE__";
+const _STORE_KEY = "__VIDEO ARTS_API_STORE__";
 export const Store = (globalThis[_STORE_KEY] ||= {
   mode: "unknown",          // api | dev | demo
   origin: "",               // 数据面地址
@@ -761,3 +761,54 @@ export async function getSuperpodCapabilities() {
 export async function cancelSuperpodRun(runId) {
   return req(`/api/superpod/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: {} });
 }
+
+/* ---------- 055 区域多路（regions）：登记 / 拓扑 / 标定 / 时间线 / 案卷 ----------
+   契约：specs/055-region-multisource-investigation/contracts/regions-api.md。
+   全部双收窄 404、双语错误由服务端给出；本层只封装请求，不重算判定。 */
+export async function listRegionGroups({ limit = 50, offset = 0 } = {}) {
+  const d = await req(`/api/regions/groups?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`);
+  return d.items || [];
+}
+export const createRegionGroup = (payload) =>
+  req("/api/regions/groups", { method: "POST", body: payload });
+export const getRegionGroup = (groupId) =>
+  req(`/api/regions/groups/${encodeURIComponent(groupId)}`);
+export const updateRegionGroup = (groupId, patch) =>
+  req(`/api/regions/groups/${encodeURIComponent(groupId)}`, { method: "PATCH", body: patch });
+export const deleteRegionGroup = (groupId) =>
+  req(`/api/regions/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+export const addRegionCamera = (groupId, payload) =>
+  req(`/api/regions/groups/${encodeURIComponent(groupId)}/cameras`, { method: "POST", body: payload });
+export const removeRegionCamera = (groupId, cameraId) =>
+  req(`/api/regions/groups/${encodeURIComponent(groupId)}/cameras/${encodeURIComponent(cameraId)}`, { method: "DELETE" });
+export async function listRegionEdges(groupId) {
+  const d = await req(`/api/regions/groups/${encodeURIComponent(groupId)}/edges`);
+  return d.items || [];
+}
+export const createRegionEdge = (groupId, payload) =>
+  req(`/api/regions/groups/${encodeURIComponent(groupId)}/edges`, { method: "POST", body: payload });
+export const updateRegionEdge = (edgeId, patch) =>
+  req(`/api/regions/edges/${encodeURIComponent(edgeId)}`, { method: "PATCH", body: patch });
+export const deleteRegionEdge = (edgeId) =>
+  req(`/api/regions/edges/${encodeURIComponent(edgeId)}`, { method: "DELETE" });
+/** 跨源接力门控：possible/rejected/unknown + trace；未登记边 → unknown（非 rejected）。 */
+export const regionReachability = (payload) =>
+  req("/api/regions/reachability", { method: "POST", body: payload });
+export async function listRegionCalibrations(videoId = "") {
+  const qs = videoId ? `?video_id=${encodeURIComponent(videoId)}` : "";
+  const d = await req(`/api/regions/calibrations${qs}`);
+  return d.items || [];
+}
+export const createRegionCalibration = (payload) =>
+  req("/api/regions/calibrations", { method: "POST", body: payload });
+export const updateRegionCalibration = (calibrationId, patch) =>
+  req(`/api/regions/calibrations/${encodeURIComponent(calibrationId)}`, { method: "PATCH", body: patch });
+/** 墙钟时间线（group_id 或 source_ids）：逐源 alignment 三态；缺拍摄时间显式 unknown。 */
+export const regionTimeline = (payload) =>
+  req("/api/regions/timeline", { method: "POST", body: payload, timeout: 30000 });
+/** 区域案卷只读投影（region-dossier@1）。 */
+export const getRegionDossier = (investigationId, groupId = "") =>
+  req(`/api/regions/dossier/${encodeURIComponent(investigationId)}${groupId ? `?group_id=${encodeURIComponent(groupId)}` : ""}`);
+/** 确定性融合归约（零模型调用）→ {fusion, dossier}。 */
+export const fuseRegion = (payload) =>
+  req("/api/regions/fuse", { method: "POST", body: payload, timeout: 60000 });

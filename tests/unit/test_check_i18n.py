@@ -14,7 +14,7 @@ SCRIPT = REPO / "scripts" / "check_i18n.py"
 
 _GOOD = """
 STRINGS = {
-    "brand.name": ("九问百目", "Panoptes"),
+    "brand.name": ("Video Arts", "Video Arts"),
     "report.title": ("报告", "Report"),
 }
 EVENT_TYPE_ZH = {"collision": "碰撞"}

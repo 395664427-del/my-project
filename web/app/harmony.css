@@ -204,7 +204,7 @@ table.tbl tbody tr:last-child td{border-bottom:none;}
 .seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(16,24,40,.12);}
 
 /* ---------- 14. 欢迎页 / 对话 ---------- */
-.welcome-hero .mascot{border:0;border-radius:var(--h-r-lg);box-shadow:var(--h-sh-2);}
+.welcome-hero .hero-robot{background:transparent;border:0;border-radius:0;box-shadow:none;}
 .welcome-hero h1{letter-spacing:-.025em;}
 .welcome-hero p{color:var(--h-ink-2);}
 .big-composer,.composer-box{border:0;border-radius:var(--h-r-xl);box-shadow:var(--h-sh-2);}

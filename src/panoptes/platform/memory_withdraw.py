@@ -155,10 +155,65 @@ def mark_task_reports(db: Any, settings: Any, *, tenant_id: str, user_id: str,
     return marked
 
 
+def mark_fused_events_for_record(db: Any, *, tenant_id: str, user_id: str,
+                                 record_id: str, kind: str = "") -> dict[str, Any]:
+    """055 T055：撤回传播到区域融合结论（FR-019/028）。
+
+    **按引用**扫描区域融合事件（``repo.list_fused_events``，租户+属主双收窄）：
+    融合事件的证据三元组（帧/测量/原话）、名称/局限或佐证 ``source_event_ref``
+    引用了被撤回记录时，经 ``repo.mark_fused_events_stale`` 标 ``stale``——只改
+    stale 标记与 version，**不改写历史审计正文**。标记粒度为 investigation/group
+    （repo API 按此收窄）：同一勘查下的兄弟融合事件一并保守标 stale 待复核，
+    不同勘查/属主不受影响。无 investigation/group 可收窄时如实记未标记，不误标全属主。
+    """
+    from ..i18n.strings import t
+    from ..platform import repo
+
+    needle = str(record_id or "").strip()
+    empty = {"fused_events": [], "fused_events_marked": 0, "investigations_marked": [],
+             "note_zh": t("region.withdraw.fused_stale", "zh"),
+             "note_en": t("region.withdraw.fused_stale", "en")}
+    if not needle:
+        return empty
+    fused = repo.list_fused_events(db, tenant_id=tenant_id, user_id=user_id)
+    scopes: dict[tuple[str, str], list[str]] = {}
+    for event in fused:
+        fid = str(event.get("fused_event_id") or "")
+        haystack = "\n".join(str(event.get(col) or "") for col in (
+            "evidence_frames_json", "evidence_measurement_json", "evidence_quotes_json",
+            "name_zh", "name_en", "limitations_zh", "limitations_en", "subject_key"))
+        refs = [str(c.get("source_event_ref") or "") for c in repo.list_event_corroborations(
+            db, tenant_id=tenant_id, user_id=user_id, fused_event_id=fid)]
+        if needle in haystack or any(needle in ref for ref in refs):
+            inv = str(event.get("investigation_id") or "")
+            grp = str(event.get("group_id") or "")
+            scopes.setdefault((inv, grp), []).append(fid)
+    marked: list[dict[str, Any]] = []
+    total = 0
+    investigations: list[str] = []
+    for (inv, grp), fids in scopes.items():
+        if inv:
+            count = repo.mark_fused_events_stale(
+                db, tenant_id=tenant_id, user_id=user_id, investigation_id=inv)
+            investigations.append(inv)
+        elif grp:
+            count = repo.mark_fused_events_stale(
+                db, tenant_id=tenant_id, user_id=user_id, group_id=grp)
+        else:
+            count = 0  # 无可收窄范围：诚实记未标记，不把整个属主的融合事件误标 stale。
+        total += count
+        marked.append({"investigation_id": inv, "group_id": grp,
+                       "referencing_fused_events": fids, "marked_count": count})
+    return {"fused_events": marked, "fused_events_marked": total,
+            "investigations_marked": investigations,
+            "note_zh": t("region.withdraw.fused_stale", "zh"),
+            "note_en": t("region.withdraw.fused_stale", "en")}
+
+
 def withdraw_and_propagate(db: Any, settings: Any, *, tenant_id: str, user_id: str,
                            kind: str, record_id: str, reason: str = "",
                            clock: Any = None) -> dict[str, Any]:
-    """撤回 + 传播：检索（本来就过滤）+ 结构化报告 + 任务报告标记。"""
+    """撤回 + 传播：检索（本来就过滤）+ 结构化报告 + 任务报告标记 + 区域融合结论。"""
     result = provenance.withdraw(
         db, tenant_id=tenant_id, user_id=user_id, kind=kind,
         record_id=record_id, reason=reason, clock=clock)
@@ -167,16 +222,20 @@ def withdraw_and_propagate(db: Any, settings: Any, *, tenant_id: str, user_id: s
     tasks = mark_task_reports(
         db, settings, tenant_id=tenant_id, user_id=user_id, record_id=record_id,
         withdrawal={**result, "withdrawn_at": (clock or _now)()})
+    fused = mark_fused_events_for_record(
+        db, tenant_id=tenant_id, user_id=user_id, record_id=record_id, kind=kind)
     propagation = dict(result.get("propagation") or {})
     propagation.update({
         "reasoning_reports": reports,
         "task_reports": tasks,
+        "fused_events": fused["fused_events"],
+        "fused_events_marked": fused["fused_events_marked"],
         "reports_marked": len([row for row in reports if not row.get("already_stale")]),
         "task_markers": len([row for row in tasks if row.get("written")]),
-        "rerun_required": bool(reports or tasks),
+        "rerun_required": bool(reports or tasks or fused["fused_events_marked"]),
     })
     return {**result, "propagation": propagation}
 
 
-__all__ = ["MARKER", "MAX_SCAN_BYTES", "REPORT_FILES", "mark_task_reports",
-           "record_exists", "scan_task_report", "withdraw_and_propagate"]
+__all__ = ["MARKER", "MAX_SCAN_BYTES", "REPORT_FILES", "mark_fused_events_for_record",
+           "mark_task_reports", "record_exists", "scan_task_report", "withdraw_and_propagate"]

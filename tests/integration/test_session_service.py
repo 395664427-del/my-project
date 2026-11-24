@@ -446,6 +446,52 @@ def test_turns_keep_session_id_and_duplicate_submission_has_no_second_execution(
     assert len(calls) == 2
 
 
+def test_follow_up_turn_reopens_closed_ledger_before_approved_expansion(tmp_path: Path) -> None:
+    """A second turn reopens the ledger `close()`d by the first turn, then expands it.
+
+    Regression: `_turn_start_snapshot` applied the approved expansion before reopening
+    the restored projection, so any follow-up turn with a larger contract budget raised
+    ``BudgetError: budget_closed`` and the chat surfaced "视频分析未完成（BudgetError）".
+    """
+    db = Database(tmp_path / "followup-budget.db")
+    service = _service(db, lambda _context: SessionTurnResult())
+    created = service.create(**_create_kwargs())
+    first = service.turn(
+        INV,
+        task_contract=_contract(revision=2, goal="follow up"),
+        expected_working_set_revision=created.working_set_revision,
+        idempotency_key="turn-follow-up-budget-0001",
+    )
+    assert first.session["status"] == "answered"
+    closed = service.store.current_working_set(INV)
+    assert closed.budget_ledger["status"] == "closed"
+
+    payload = _contract(revision=3, goal="third question").model_dump(mode="python")
+    payload["budget_limits"] = {**payload["budget_limits"], "model_calls": 60, "wall_s": 600}
+    contract = TaskContract.model_validate(payload)
+    approval = {
+        "ref": "chat_turn_regression",
+        "kind": "user",
+        "config_hash": CONFIG_HASH,
+        "approved_by": OWNER["user_id"],
+        "approved_at": contract.as_of.isoformat(),
+    }
+    second = service.turn(
+        INV,
+        task_contract=contract,
+        expected_working_set_revision=first.working_set_revision,
+        idempotency_key="turn-follow-up-budget-0002",
+        budget_expansion_approval=approval,
+    )
+    assert second.session["status"] == "answered"
+    expanded = service.store.current_working_set(INV)
+    assert expanded.budget_ledger["limits"]["model_calls"]["limit"] == 60
+    assert expanded.budget_ledger["limits"]["wall_s"]["limit"] == 600
+    assert [item["approval_source"] for item in expanded.budget_ledger["expansions"]] == ["user"]
+    # The second turn closes its own projection again; reopening is per turn, not global.
+    assert expanded.budget_ledger["status"] == "closed"
+
+
 def test_rebuild_restores_terminal_head_after_crash_without_new_snapshot(tmp_path: Path) -> None:
     db = Database(tmp_path / "terminal-head.db")
     service = _service(db, lambda _context: SessionTurnResult())

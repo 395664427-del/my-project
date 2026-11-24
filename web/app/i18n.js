@@ -8,9 +8,9 @@
 const CORE = {
   zh: {
     // 品牌与通用
-    "brand.name": "九问百目",
-    "brand.en": "Panoptes",
-    "brand.slogan": "百目所视，纤毫毕现",
+    "brand.name": "Video Arts",
+    "brand.en": "Video Arts",
+    "brand.slogan": "每一眼，都有据可查",
     "common.zh": "中文",
     "common.en": "EN",
     "common.langSwitch": "中 / EN",
@@ -297,9 +297,9 @@ const CORE = {
     "common.platformData": "平台数据",
   },
   en: {
-    "brand.name": "Jiuwen Panoptes",
-    "brand.en": "Panoptes",
-    "brand.slogan": "A hundred eyes; nothing missed",
+    "brand.name": "Video Arts",
+    "brand.en": "Video Arts",
+    "brand.slogan": "Every frame, accounted for.",
     "common.zh": "中文",
     "common.en": "EN",
     "common.langSwitch": "EN / 中文",

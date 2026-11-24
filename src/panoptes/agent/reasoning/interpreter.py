@@ -20,7 +20,7 @@ from .ports import Interpretation, NullInterpreter
 PROMPT_VERSION = "reasoning.interpret@1"
 _JSON_RE = re.compile(r"\{.*\}", re.S)
 
-_SYSTEM = """You answer questions about video evidence inside Panoptes.
+_SYSTEM = """You answer questions about video evidence inside Video Arts.
 Return ONE JSON object and nothing else:
 {
   "answer_zh": "concise Simplified Chinese answer",

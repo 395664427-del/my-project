@@ -10,9 +10,21 @@
     "time_basis": "Fixed synthetic timestamps for deterministic fixtures only."
   },
   "coverage": {
-    "run_event_type_count": 52,
-    "run_record_step_states": ["pending", "running", "succeeded", "failed", "skipped", "degraded"],
-    "runlog_spool_types": ["run_start", "step", "decision", "run_end"]
+    "run_event_type_count": 56,
+    "run_record_step_states": [
+      "pending",
+      "running",
+      "succeeded",
+      "failed",
+      "skipped",
+      "degraded"
+    ],
+    "runlog_spool_types": [
+      "run_start",
+      "step",
+      "decision",
+      "run_end"
+    ]
   },
   "run_events": {
     "source": "agent_run_events",
@@ -21,60 +33,825 @@
       "user_id": "user_fixture",
       "note": "tenant_id/user_id are persisted columns but are absent from run_events.append()/_from_row() public event dictionaries."
     },
-    "ambiguous_execution": ["plan_execution_ambiguous", "actual_arguments_unavailable"],
+    "ambiguous_execution": [
+      "plan_execution_ambiguous",
+      "actual_arguments_unavailable"
+    ],
     "records": [
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy001","run_id":"run_legacy041","seq":1,"type":"run_accepted","round_index":null,"payload":{"status":"queued"},"created_at":"2026-01-01T00:00:01Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy002","run_id":"run_legacy041","seq":2,"type":"waiting_index","round_index":null,"payload":{"status":"waiting","index_version":"fixture-index@1"},"created_at":"2026-01-01T00:00:02Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy003","run_id":"run_legacy041","seq":3,"type":"confirmation_required","round_index":null,"payload":{"status":"awaiting_confirmation","plan_version":1},"created_at":"2026-01-01T00:00:03Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy004","run_id":"run_legacy041","seq":4,"type":"run_confirmed","round_index":null,"payload":{"status":"confirmed","plan_version":1},"created_at":"2026-01-01T00:00:04Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy005","run_id":"run_legacy041","seq":5,"type":"plan_created","round_index":null,"payload":{"plan_version":1},"created_at":"2026-01-01T00:00:05Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy006","run_id":"run_legacy041","seq":6,"type":"plan_updated","round_index":null,"payload":{"plan_version":2,"source_answer_version":1},"created_at":"2026-01-01T00:00:06Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy007","run_id":"run_legacy041","seq":7,"type":"task_started","round_index":null,"payload":{"task_id":"task_fixture041","status":"running"},"created_at":"2026-01-01T00:00:07Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy008","run_id":"run_legacy041","seq":8,"type":"task_completed","round_index":null,"payload":{"task_id":"task_fixture041","status":"succeeded"},"created_at":"2026-01-01T00:00:08Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy009","run_id":"run_legacy041","seq":9,"type":"routing_decided","round_index":null,"payload":{"decision":"observe","reason":"synthetic routing summary"},"created_at":"2026-01-01T00:00:09Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy010","run_id":"run_legacy041","seq":10,"type":"hypothesis_updated","round_index":null,"payload":{"answer_version":1,"reason":"synthetic hypothesis summary"},"created_at":"2026-01-01T00:00:10Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy011","run_id":"run_legacy041","seq":11,"type":"answer_snapshot_ready","round_index":null,"payload":{"answer_version":1,"snapshot_id":"snap_fixture001"},"created_at":"2026-01-01T00:00:11Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy012","run_id":"run_legacy041","seq":12,"type":"artifact_ready","round_index":null,"payload":{"artifact_id":"artifact_fixture001","artifact_version":1,"kind":"evidence"},"created_at":"2026-01-01T00:00:12Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy013","run_id":"run_legacy041","seq":13,"type":"report_ready","round_index":null,"payload":{"report_id":"report_fixture001","report_version":1,"status":"ready"},"created_at":"2026-01-01T00:00:13Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy014","run_id":"run_legacy041","seq":14,"type":"user_correction_recorded","round_index":null,"payload":{"correction_id":"correction_fixture001","source_answer_version":1},"created_at":"2026-01-01T00:00:14Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy015","run_id":"run_legacy041","seq":15,"type":"feedback_recorded","round_index":null,"payload":{"feedback_id":"feedback_fixture001","status":"recorded"},"created_at":"2026-01-01T00:00:15Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy016","run_id":"run_legacy041","seq":16,"type":"round_started","round_index":1,"payload":{"current_round":1},"created_at":"2026-01-01T00:00:16Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy017","run_id":"run_legacy041","seq":17,"type":"locate_completed","round_index":1,"payload":{"candidate_id":"candidate_fixture001","current_round":1},"created_at":"2026-01-01T00:00:17Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy018","run_id":"run_legacy041","seq":18,"type":"observation_recorded","round_index":1,"payload":{"observation_id":"obs_fixture001","frames_observed":2,"new_evidence_groups":1},"created_at":"2026-01-01T00:00:18Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy019","run_id":"run_legacy041","seq":19,"type":"link_completed","round_index":1,"payload":{"observation_id":"obs_fixture001","new_evidence_groups":1},"created_at":"2026-01-01T00:00:19Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy020","run_id":"run_legacy041","seq":20,"type":"assess_completed","round_index":1,"payload":{"slot_filled":1,"slot_total":2,"decision":"continue","reason":"slot_gap"},"created_at":"2026-01-01T00:00:20Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy021","run_id":"run_legacy041","seq":21,"type":"model_call_completed","round_index":1,"payload":{"model_call_id":"call_fixture001","status":"succeeded","cost":{"calls":1,"usage_available":false}},"created_at":"2026-01-01T00:00:21Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy022","run_id":"run_legacy041","seq":22,"type":"cost_updated","round_index":1,"payload":{"cost":{"calls":1,"usage_available":false}},"created_at":"2026-01-01T00:00:22Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy023","run_id":"run_legacy041","seq":23,"type":"cancellation_requested","round_index":null,"payload":{"status":"cancelling"},"created_at":"2026-01-01T00:00:23Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy024","run_id":"run_legacy041","seq":24,"type":"run_cancelled","round_index":null,"payload":{"status":"cancelled"},"created_at":"2026-01-01T00:00:24Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy025","run_id":"run_legacy041","seq":25,"type":"answer_ready","round_index":null,"payload":{"answer_version":1},"created_at":"2026-01-01T00:00:25Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy026","run_id":"run_legacy041","seq":26,"type":"run_completed","round_index":null,"payload":{"status":"completed","answer_version":1},"created_at":"2026-01-01T00:00:26Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy027","run_id":"run_legacy041","seq":27,"type":"run_degraded","round_index":null,"payload":{"status":"degraded","degraded":true,"degradations":[{"code":"fixture_unavailable"}]},"created_at":"2026-01-01T00:00:27Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy028","run_id":"run_legacy041","seq":28,"type":"run_failed","round_index":null,"payload":{"status":"failed","code":"fixture_failure"},"created_at":"2026-01-01T00:00:28Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy029","run_id":"run_legacy041","seq":29,"type":"plan_recorded","round_index":1,"payload":{"scene":"unknown","steps":[{"tool":"scan","t0":0.0,"t1":2.0}],"source":"synthetic"},"created_at":"2026-01-01T00:00:29Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy030","run_id":"run_legacy041","seq":30,"type":"plan_revised","round_index":1,"payload":{"steps":[{"tool":"zoom","t0":0.25,"t1":1.75}],"source":"synthetic"},"created_at":"2026-01-01T00:00:30Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy031","run_id":"run_legacy041","seq":31,"type":"plan_executed","round_index":1,"payload":{"planned":[0.0,2.0],"actual":[0.25,1.75],"tool":"scan"},"created_at":"2026-01-01T00:00:31Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy032","run_id":"run_legacy041","seq":32,"type":"memory_reuse","round_index":null,"payload":{"summaries":1,"negative_windows":0,"index_version":"fixture-index@1"},"created_at":"2026-01-01T00:00:32Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy033","run_id":"run_legacy041","seq":33,"type":"node.started","round_index":null,"payload":{"flow_id":"fixture.flow","flow_version":1,"node_id":"inspect","node_status":"running"},"created_at":"2026-01-01T00:00:33Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy034","run_id":"run_legacy041","seq":34,"type":"node.finished","round_index":null,"payload":{"flow_id":"fixture.flow","flow_version":1,"node_id":"inspect","node_status":"succeeded","latency_ms":1.5},"created_at":"2026-01-01T00:00:34Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy035","run_id":"run_legacy041","seq":35,"type":"node.degraded","round_index":null,"payload":{"flow_id":"fixture.flow","node_id":"inspect","node_status":"degraded","degraded":true,"error_code":"fixture_unavailable"},"created_at":"2026-01-01T00:00:35Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy036","run_id":"run_legacy041","seq":36,"type":"node.skipped","round_index":null,"payload":{"flow_id":"fixture.flow","node_id":"optional_review","node_status":"skipped","reason":"synthetic skip"},"created_at":"2026-01-01T00:00:36Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy037","run_id":"run_legacy041","seq":37,"type":"deviation","round_index":null,"payload":{"flow_id":"fixture.flow","deviation_kind":"parameter","deviations":[{"node_id":"inspect"}]},"created_at":"2026-01-01T00:00:37Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy038","run_id":"run_legacy041","seq":38,"type":"flow.finished","round_index":null,"payload":{"flow_id":"fixture.flow","status":"partial","degraded":true},"created_at":"2026-01-01T00:00:38Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy039","run_id":"run_legacy041","seq":39,"type":"claim.ceiling_rejected","round_index":null,"payload":{"claim_id":"claim_fixture001","requested_ceiling":"confirmed","claim_ceiling":"suspected","code":"claim_ceiling_exceeded","node_id":"claim"},"created_at":"2026-01-01T00:00:39Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy040","run_id":"run_legacy041","seq":40,"type":"eval.started","round_index":null,"payload":{"eval_id":"eval_fixture001","status":"running","total":1},"created_at":"2026-01-01T00:00:40Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy041","run_id":"run_legacy041","seq":41,"type":"eval.sample.finished","round_index":null,"payload":{"eval_id":"eval_fixture001","sample_id":"sample_fixture001","status":"degraded","metrics":{},"unverified":true},"created_at":"2026-01-01T00:00:41Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy042","run_id":"run_legacy041","seq":42,"type":"eval.finished","round_index":null,"payload":{"eval_id":"eval_fixture001","status":"degraded","passed":false,"unverified":true},"created_at":"2026-01-01T00:00:42Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy043","run_id":"run_legacy041","seq":43,"type":"investigation_started","round_index":null,"payload":{"investigation_id":"inv_fixture001","job_id":"job_fixture001","status":"running"},"created_at":"2026-01-01T00:00:43Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy044","run_id":"run_legacy041","seq":44,"type":"investigation_step_completed","round_index":null,"payload":{"investigation_id":"inv_fixture001","step_index":1,"op":"inspect","decision":"completed","coverage_delta":{},"cost":{}},"created_at":"2026-01-01T00:00:44Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy045","run_id":"run_legacy041","seq":45,"type":"investigation_budget_warning","round_index":null,"payload":{"investigation_id":"inv_fixture001","budget_used":1,"budget_total":2,"budget_left":1},"created_at":"2026-01-01T00:00:45Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy046","run_id":"run_legacy041","seq":46,"type":"investigation_budget_extended","round_index":null,"payload":{"investigation_id":"inv_fixture001","budget_total":3,"extension_reason":"synthetic budget extension"},"created_at":"2026-01-01T00:00:46Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy047","run_id":"run_legacy041","seq":47,"type":"investigation_verified","round_index":null,"payload":{"investigation_id":"inv_fixture001","review_verdict":"unverified","invariant":"fixture invariant","violated":false},"created_at":"2026-01-01T00:00:47Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy048","run_id":"run_legacy041","seq":48,"type":"investigation_coverage_updated","round_index":null,"payload":{"investigation_id":"inv_fixture001","coverage_partition":"sampled","coverage_delta":{},"gaps_count":1},"created_at":"2026-01-01T00:00:48Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy049","run_id":"run_legacy041","seq":49,"type":"investigation_answer_ready","round_index":null,"payload":{"investigation_id":"inv_fixture001","answer_version":1,"snapshot_id":"snap_fixture002","is_projection":true},"created_at":"2026-01-01T00:00:49Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy050","run_id":"run_legacy041","seq":50,"type":"investigation_terminated","round_index":null,"payload":{"investigation_id":"inv_fixture001","status":"cancelled","reason":"synthetic termination"},"created_at":"2026-01-01T00:00:50Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy051","run_id":"run_legacy041","seq":51,"type":"investigation_rolled_back","round_index":null,"payload":{"investigation_id":"inv_fixture001","snapshot_id":"snap_fixture001","retry_index":1,"reason":"synthetic rollback"},"created_at":"2026-01-01T00:00:51Z"},
-      {"schema_version":"reasoning.run_event@1","event_id":"evt_legacy052","run_id":"run_legacy041","seq":52,"type":"investigation_resumed","round_index":null,"payload":{"investigation_id":"inv_fixture001","snapshot_id":"snap_fixture001","retry_index":1,"status":"running"},"created_at":"2026-01-01T00:00:52Z"}
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy001",
+        "run_id": "run_legacy041",
+        "seq": 1,
+        "type": "run_accepted",
+        "round_index": null,
+        "payload": {
+          "status": "queued"
+        },
+        "created_at": "2026-01-01T00:00:01Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy002",
+        "run_id": "run_legacy041",
+        "seq": 2,
+        "type": "waiting_index",
+        "round_index": null,
+        "payload": {
+          "status": "waiting",
+          "index_version": "fixture-index@1"
+        },
+        "created_at": "2026-01-01T00:00:02Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy003",
+        "run_id": "run_legacy041",
+        "seq": 3,
+        "type": "confirmation_required",
+        "round_index": null,
+        "payload": {
+          "status": "awaiting_confirmation",
+          "plan_version": 1
+        },
+        "created_at": "2026-01-01T00:00:03Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy004",
+        "run_id": "run_legacy041",
+        "seq": 4,
+        "type": "run_confirmed",
+        "round_index": null,
+        "payload": {
+          "status": "confirmed",
+          "plan_version": 1
+        },
+        "created_at": "2026-01-01T00:00:04Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy005",
+        "run_id": "run_legacy041",
+        "seq": 5,
+        "type": "plan_created",
+        "round_index": null,
+        "payload": {
+          "plan_version": 1
+        },
+        "created_at": "2026-01-01T00:00:05Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy006",
+        "run_id": "run_legacy041",
+        "seq": 6,
+        "type": "plan_updated",
+        "round_index": null,
+        "payload": {
+          "plan_version": 2,
+          "source_answer_version": 1
+        },
+        "created_at": "2026-01-01T00:00:06Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy007",
+        "run_id": "run_legacy041",
+        "seq": 7,
+        "type": "task_started",
+        "round_index": null,
+        "payload": {
+          "task_id": "task_fixture041",
+          "status": "running"
+        },
+        "created_at": "2026-01-01T00:00:07Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy008",
+        "run_id": "run_legacy041",
+        "seq": 8,
+        "type": "task_completed",
+        "round_index": null,
+        "payload": {
+          "task_id": "task_fixture041",
+          "status": "succeeded"
+        },
+        "created_at": "2026-01-01T00:00:08Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy009",
+        "run_id": "run_legacy041",
+        "seq": 9,
+        "type": "routing_decided",
+        "round_index": null,
+        "payload": {
+          "decision": "observe",
+          "reason": "synthetic routing summary"
+        },
+        "created_at": "2026-01-01T00:00:09Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy010",
+        "run_id": "run_legacy041",
+        "seq": 10,
+        "type": "hypothesis_updated",
+        "round_index": null,
+        "payload": {
+          "answer_version": 1,
+          "reason": "synthetic hypothesis summary"
+        },
+        "created_at": "2026-01-01T00:00:10Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy011",
+        "run_id": "run_legacy041",
+        "seq": 11,
+        "type": "answer_snapshot_ready",
+        "round_index": null,
+        "payload": {
+          "answer_version": 1,
+          "snapshot_id": "snap_fixture001"
+        },
+        "created_at": "2026-01-01T00:00:11Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy012",
+        "run_id": "run_legacy041",
+        "seq": 12,
+        "type": "artifact_ready",
+        "round_index": null,
+        "payload": {
+          "artifact_id": "artifact_fixture001",
+          "artifact_version": 1,
+          "kind": "evidence"
+        },
+        "created_at": "2026-01-01T00:00:12Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy013",
+        "run_id": "run_legacy041",
+        "seq": 13,
+        "type": "report_ready",
+        "round_index": null,
+        "payload": {
+          "report_id": "report_fixture001",
+          "report_version": 1,
+          "status": "ready"
+        },
+        "created_at": "2026-01-01T00:00:13Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy014",
+        "run_id": "run_legacy041",
+        "seq": 14,
+        "type": "user_correction_recorded",
+        "round_index": null,
+        "payload": {
+          "correction_id": "correction_fixture001",
+          "source_answer_version": 1
+        },
+        "created_at": "2026-01-01T00:00:14Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy015",
+        "run_id": "run_legacy041",
+        "seq": 15,
+        "type": "feedback_recorded",
+        "round_index": null,
+        "payload": {
+          "feedback_id": "feedback_fixture001",
+          "status": "recorded"
+        },
+        "created_at": "2026-01-01T00:00:15Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy016",
+        "run_id": "run_legacy041",
+        "seq": 16,
+        "type": "round_started",
+        "round_index": 1,
+        "payload": {
+          "current_round": 1
+        },
+        "created_at": "2026-01-01T00:00:16Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy017",
+        "run_id": "run_legacy041",
+        "seq": 17,
+        "type": "locate_completed",
+        "round_index": 1,
+        "payload": {
+          "candidate_id": "candidate_fixture001",
+          "current_round": 1
+        },
+        "created_at": "2026-01-01T00:00:17Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy018",
+        "run_id": "run_legacy041",
+        "seq": 18,
+        "type": "observation_recorded",
+        "round_index": 1,
+        "payload": {
+          "observation_id": "obs_fixture001",
+          "frames_observed": 2,
+          "new_evidence_groups": 1
+        },
+        "created_at": "2026-01-01T00:00:18Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy019",
+        "run_id": "run_legacy041",
+        "seq": 19,
+        "type": "link_completed",
+        "round_index": 1,
+        "payload": {
+          "observation_id": "obs_fixture001",
+          "new_evidence_groups": 1
+        },
+        "created_at": "2026-01-01T00:00:19Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy020",
+        "run_id": "run_legacy041",
+        "seq": 20,
+        "type": "assess_completed",
+        "round_index": 1,
+        "payload": {
+          "slot_filled": 1,
+          "slot_total": 2,
+          "decision": "continue",
+          "reason": "slot_gap"
+        },
+        "created_at": "2026-01-01T00:00:20Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy021",
+        "run_id": "run_legacy041",
+        "seq": 21,
+        "type": "model_call_completed",
+        "round_index": 1,
+        "payload": {
+          "model_call_id": "call_fixture001",
+          "status": "succeeded",
+          "cost": {
+            "calls": 1,
+            "usage_available": false
+          }
+        },
+        "created_at": "2026-01-01T00:00:21Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy022",
+        "run_id": "run_legacy041",
+        "seq": 22,
+        "type": "cost_updated",
+        "round_index": 1,
+        "payload": {
+          "cost": {
+            "calls": 1,
+            "usage_available": false
+          }
+        },
+        "created_at": "2026-01-01T00:00:22Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy023",
+        "run_id": "run_legacy041",
+        "seq": 23,
+        "type": "cancellation_requested",
+        "round_index": null,
+        "payload": {
+          "status": "cancelling"
+        },
+        "created_at": "2026-01-01T00:00:23Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy024",
+        "run_id": "run_legacy041",
+        "seq": 24,
+        "type": "run_cancelled",
+        "round_index": null,
+        "payload": {
+          "status": "cancelled"
+        },
+        "created_at": "2026-01-01T00:00:24Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy025",
+        "run_id": "run_legacy041",
+        "seq": 25,
+        "type": "answer_ready",
+        "round_index": null,
+        "payload": {
+          "answer_version": 1
+        },
+        "created_at": "2026-01-01T00:00:25Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy026",
+        "run_id": "run_legacy041",
+        "seq": 26,
+        "type": "run_completed",
+        "round_index": null,
+        "payload": {
+          "status": "completed",
+          "answer_version": 1
+        },
+        "created_at": "2026-01-01T00:00:26Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy027",
+        "run_id": "run_legacy041",
+        "seq": 27,
+        "type": "run_degraded",
+        "round_index": null,
+        "payload": {
+          "status": "degraded",
+          "degraded": true,
+          "degradations": [
+            {
+              "code": "fixture_unavailable"
+            }
+          ]
+        },
+        "created_at": "2026-01-01T00:00:27Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy028",
+        "run_id": "run_legacy041",
+        "seq": 28,
+        "type": "run_failed",
+        "round_index": null,
+        "payload": {
+          "status": "failed",
+          "code": "fixture_failure"
+        },
+        "created_at": "2026-01-01T00:00:28Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy029",
+        "run_id": "run_legacy041",
+        "seq": 29,
+        "type": "plan_recorded",
+        "round_index": 1,
+        "payload": {
+          "scene": "unknown",
+          "steps": [
+            {
+              "tool": "scan",
+              "t0": 0.0,
+              "t1": 2.0
+            }
+          ],
+          "source": "synthetic"
+        },
+        "created_at": "2026-01-01T00:00:29Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy030",
+        "run_id": "run_legacy041",
+        "seq": 30,
+        "type": "plan_revised",
+        "round_index": 1,
+        "payload": {
+          "steps": [
+            {
+              "tool": "zoom",
+              "t0": 0.25,
+              "t1": 1.75
+            }
+          ],
+          "source": "synthetic"
+        },
+        "created_at": "2026-01-01T00:00:30Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy031",
+        "run_id": "run_legacy041",
+        "seq": 31,
+        "type": "plan_executed",
+        "round_index": 1,
+        "payload": {
+          "planned": [
+            0.0,
+            2.0
+          ],
+          "actual": [
+            0.25,
+            1.75
+          ],
+          "tool": "scan"
+        },
+        "created_at": "2026-01-01T00:00:31Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy032",
+        "run_id": "run_legacy041",
+        "seq": 32,
+        "type": "memory_reuse",
+        "round_index": null,
+        "payload": {
+          "summaries": 1,
+          "negative_windows": 0,
+          "index_version": "fixture-index@1"
+        },
+        "created_at": "2026-01-01T00:00:32Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy033",
+        "run_id": "run_legacy041",
+        "seq": 33,
+        "type": "node.started",
+        "round_index": null,
+        "payload": {
+          "flow_id": "fixture.flow",
+          "flow_version": 1,
+          "node_id": "inspect",
+          "node_status": "running"
+        },
+        "created_at": "2026-01-01T00:00:33Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy034",
+        "run_id": "run_legacy041",
+        "seq": 34,
+        "type": "node.finished",
+        "round_index": null,
+        "payload": {
+          "flow_id": "fixture.flow",
+          "flow_version": 1,
+          "node_id": "inspect",
+          "node_status": "succeeded",
+          "latency_ms": 1.5
+        },
+        "created_at": "2026-01-01T00:00:34Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy035",
+        "run_id": "run_legacy041",
+        "seq": 35,
+        "type": "node.degraded",
+        "round_index": null,
+        "payload": {
+          "flow_id": "fixture.flow",
+          "node_id": "inspect",
+          "node_status": "degraded",
+          "degraded": true,
+          "error_code": "fixture_unavailable"
+        },
+        "created_at": "2026-01-01T00:00:35Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy036",
+        "run_id": "run_legacy041",
+        "seq": 36,
+        "type": "node.skipped",
+        "round_index": null,
+        "payload": {
+          "flow_id": "fixture.flow",
+          "node_id": "optional_review",
+          "node_status": "skipped",
+          "reason": "synthetic skip"
+        },
+        "created_at": "2026-01-01T00:00:36Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy037",
+        "run_id": "run_legacy041",
+        "seq": 37,
+        "type": "deviation",
+        "round_index": null,
+        "payload": {
+          "flow_id": "fixture.flow",
+          "deviation_kind": "parameter",
+          "deviations": [
+            {
+              "node_id": "inspect"
+            }
+          ]
+        },
+        "created_at": "2026-01-01T00:00:37Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy038",
+        "run_id": "run_legacy041",
+        "seq": 38,
+        "type": "flow.finished",
+        "round_index": null,
+        "payload": {
+          "flow_id": "fixture.flow",
+          "status": "partial",
+          "degraded": true
+        },
+        "created_at": "2026-01-01T00:00:38Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy039",
+        "run_id": "run_legacy041",
+        "seq": 39,
+        "type": "claim.ceiling_rejected",
+        "round_index": null,
+        "payload": {
+          "claim_id": "claim_fixture001",
+          "requested_ceiling": "confirmed",
+          "claim_ceiling": "suspected",
+          "code": "claim_ceiling_exceeded",
+          "node_id": "claim"
+        },
+        "created_at": "2026-01-01T00:00:39Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy040",
+        "run_id": "run_legacy041",
+        "seq": 40,
+        "type": "eval.started",
+        "round_index": null,
+        "payload": {
+          "eval_id": "eval_fixture001",
+          "status": "running",
+          "total": 1
+        },
+        "created_at": "2026-01-01T00:00:40Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy041",
+        "run_id": "run_legacy041",
+        "seq": 41,
+        "type": "eval.sample.finished",
+        "round_index": null,
+        "payload": {
+          "eval_id": "eval_fixture001",
+          "sample_id": "sample_fixture001",
+          "status": "degraded",
+          "metrics": {},
+          "unverified": true
+        },
+        "created_at": "2026-01-01T00:00:41Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy042",
+        "run_id": "run_legacy041",
+        "seq": 42,
+        "type": "eval.finished",
+        "round_index": null,
+        "payload": {
+          "eval_id": "eval_fixture001",
+          "status": "degraded",
+          "passed": false,
+          "unverified": true
+        },
+        "created_at": "2026-01-01T00:00:42Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy043",
+        "run_id": "run_legacy041",
+        "seq": 43,
+        "type": "investigation_started",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "job_id": "job_fixture001",
+          "status": "running"
+        },
+        "created_at": "2026-01-01T00:00:43Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy044",
+        "run_id": "run_legacy041",
+        "seq": 44,
+        "type": "investigation_step_completed",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "step_index": 1,
+          "op": "inspect",
+          "decision": "completed",
+          "coverage_delta": {},
+          "cost": {}
+        },
+        "created_at": "2026-01-01T00:00:44Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy045",
+        "run_id": "run_legacy041",
+        "seq": 45,
+        "type": "investigation_budget_warning",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "budget_used": 1,
+          "budget_total": 2,
+          "budget_left": 1
+        },
+        "created_at": "2026-01-01T00:00:45Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy046",
+        "run_id": "run_legacy041",
+        "seq": 46,
+        "type": "investigation_budget_extended",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "budget_total": 3,
+          "extension_reason": "synthetic budget extension"
+        },
+        "created_at": "2026-01-01T00:00:46Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy047",
+        "run_id": "run_legacy041",
+        "seq": 47,
+        "type": "investigation_verified",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "review_verdict": "unverified",
+          "invariant": "fixture invariant",
+          "violated": false
+        },
+        "created_at": "2026-01-01T00:00:47Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy048",
+        "run_id": "run_legacy041",
+        "seq": 48,
+        "type": "investigation_coverage_updated",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "coverage_partition": "sampled",
+          "coverage_delta": {},
+          "gaps_count": 1
+        },
+        "created_at": "2026-01-01T00:00:48Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy049",
+        "run_id": "run_legacy041",
+        "seq": 49,
+        "type": "investigation_answer_ready",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "answer_version": 1,
+          "snapshot_id": "snap_fixture002",
+          "is_projection": true
+        },
+        "created_at": "2026-01-01T00:00:49Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy050",
+        "run_id": "run_legacy041",
+        "seq": 50,
+        "type": "investigation_terminated",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "status": "cancelled",
+          "reason": "synthetic termination"
+        },
+        "created_at": "2026-01-01T00:00:50Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy051",
+        "run_id": "run_legacy041",
+        "seq": 51,
+        "type": "investigation_rolled_back",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "snapshot_id": "snap_fixture001",
+          "retry_index": 1,
+          "reason": "synthetic rollback"
+        },
+        "created_at": "2026-01-01T00:00:51Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy052",
+        "run_id": "run_legacy041",
+        "seq": 52,
+        "type": "investigation_resumed",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "snapshot_id": "snap_fixture001",
+          "retry_index": 1,
+          "status": "running"
+        },
+        "created_at": "2026-01-01T00:00:52Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy053",
+        "run_id": "run_legacy041",
+        "seq": 53,
+        "type": "region_scope_updated",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "source_ids": [
+            "v_fixture001",
+            "v_fixture002"
+          ],
+          "group_id": "rg_fixture001"
+        },
+        "created_at": "2026-01-01T00:00:53Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy054",
+        "run_id": "run_legacy041",
+        "seq": 54,
+        "type": "cross_source_child_merged",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "child_investigation_id": "inv_fixture002",
+          "merge_state": "insufficient_evidence",
+          "source_ids": [
+            "v_fixture002"
+          ]
+        },
+        "created_at": "2026-01-01T00:00:54Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy055",
+        "run_id": "run_legacy041",
+        "seq": 55,
+        "type": "region_fusion_completed",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "group_id": "rg_fixture001",
+          "fused_event_id": "fevt_fixture001",
+          "count": 1
+        },
+        "created_at": "2026-01-01T00:00:55Z"
+      },
+      {
+        "schema_version": "reasoning.run_event@1",
+        "event_id": "evt_legacy056",
+        "run_id": "run_legacy041",
+        "seq": 56,
+        "type": "region_dossier_ready",
+        "round_index": null,
+        "payload": {
+          "investigation_id": "inv_fixture001",
+          "artifact_id": "art_fixture001",
+          "status": "partial"
+        },
+        "created_at": "2026-01-01T00:00:56Z"
+      }
     ]
   },
   "run_record": {
@@ -88,35 +865,122 @@
       "task_id": "task_fixture041",
       "intent": {
         "intent": "observe",
-        "slots": {"video_ids": ["v_fixture001"]}
+        "slots": {
+          "video_ids": [
+            "v_fixture001"
+          ]
+        }
       },
       "plan": {
         "plan_id": "plan_fixture041",
         "level": "A2",
         "status": "running",
         "steps": [
-          {"id":"plan_only","use":"video.inspect","status":"pending"},
-          {"id":"active","use":"video.inspect","status":"running"},
-          {"id":"finished_ok","use":"video.inspect","status":"succeeded"},
-          {"id":"finished_error","use":"video.inspect","status":"failed"},
-          {"id":"not_needed","use":"review.optional","status":"skipped"},
-          {"id":"fallback","use":"video.inspect","status":"degraded"}
+          {
+            "id": "plan_only",
+            "use": "video.inspect",
+            "status": "pending"
+          },
+          {
+            "id": "active",
+            "use": "video.inspect",
+            "status": "running"
+          },
+          {
+            "id": "finished_ok",
+            "use": "video.inspect",
+            "status": "succeeded"
+          },
+          {
+            "id": "finished_error",
+            "use": "video.inspect",
+            "status": "failed"
+          },
+          {
+            "id": "not_needed",
+            "use": "review.optional",
+            "status": "skipped"
+          },
+          {
+            "id": "fallback",
+            "use": "video.inspect",
+            "status": "degraded"
+          }
         ],
         "reasoning": {
           "schema_version": "reasoning.state@1",
           "execution_status": "running",
-          "rounds": [{"round_index":0,"action":"observe"}],
-          "coverage": {"sufficient":false},
-          "budget": {"rounds":3}
+          "rounds": [
+            {
+              "round_index": 0,
+              "action": "observe"
+            }
+          ],
+          "coverage": {
+            "sufficient": false
+          },
+          "budget": {
+            "rounds": 3
+          }
         }
       },
       "steps": [
-        {"step_id":"plan_only","capability_id":"video.inspect","status":"pending","latency_ms":0.0,"observation_ids":[],"error_code":"","attempt":1},
-        {"step_id":"active","capability_id":"video.inspect","status":"running","latency_ms":0.0,"observation_ids":[],"error_code":"","attempt":1},
-        {"step_id":"finished_ok","capability_id":"video.inspect","status":"succeeded","latency_ms":12.5,"observation_ids":["obs_fixture001"],"error_code":"","attempt":1},
-        {"step_id":"finished_error","capability_id":"video.inspect","status":"failed","latency_ms":2.0,"observation_ids":[],"error_code":"synthetic_failure","attempt":1},
-        {"step_id":"not_needed","capability_id":"review.optional","status":"skipped","latency_ms":0.0,"observation_ids":[],"error_code":"","attempt":1},
-        {"step_id":"fallback","capability_id":"video.inspect","status":"degraded","latency_ms":3.0,"observation_ids":[],"error_code":"synthetic_degraded","attempt":2}
+        {
+          "step_id": "plan_only",
+          "capability_id": "video.inspect",
+          "status": "pending",
+          "latency_ms": 0.0,
+          "observation_ids": [],
+          "error_code": "",
+          "attempt": 1
+        },
+        {
+          "step_id": "active",
+          "capability_id": "video.inspect",
+          "status": "running",
+          "latency_ms": 0.0,
+          "observation_ids": [],
+          "error_code": "",
+          "attempt": 1
+        },
+        {
+          "step_id": "finished_ok",
+          "capability_id": "video.inspect",
+          "status": "succeeded",
+          "latency_ms": 12.5,
+          "observation_ids": [
+            "obs_fixture001"
+          ],
+          "error_code": "",
+          "attempt": 1
+        },
+        {
+          "step_id": "finished_error",
+          "capability_id": "video.inspect",
+          "status": "failed",
+          "latency_ms": 2.0,
+          "observation_ids": [],
+          "error_code": "synthetic_failure",
+          "attempt": 1
+        },
+        {
+          "step_id": "not_needed",
+          "capability_id": "review.optional",
+          "status": "skipped",
+          "latency_ms": 0.0,
+          "observation_ids": [],
+          "error_code": "",
+          "attempt": 1
+        },
+        {
+          "step_id": "fallback",
+          "capability_id": "video.inspect",
+          "status": "degraded",
+          "latency_ms": 3.0,
+          "observation_ids": [],
+          "error_code": "synthetic_degraded",
+          "attempt": 2
+        }
       ],
       "versions": {
         "pack": "fixture-pack@1",
@@ -125,8 +989,12 @@
         "prompt": "fixture-prompt@1",
         "capability": "fixture-registry@1"
       },
-      "evidence_ids": ["obs_fixture001"],
-      "claim_ids": ["claim_fixture001"],
+      "evidence_ids": [
+        "obs_fixture001"
+      ],
+      "claim_ids": [
+        "claim_fixture001"
+      ],
       "cost": {
         "input_tokens": 12,
         "output_tokens": 4,
@@ -135,12 +1003,22 @@
         "currency": "USD"
       },
       "degradations": [
-        {"code":"synthetic_degraded","reason":"synthetic fallback summary","step":"fallback","capability":"video.inspect","impact":"coverage remains incomplete"}
+        {
+          "code": "synthetic_degraded",
+          "reason": "synthetic fallback summary",
+          "step": "fallback",
+          "capability": "video.inspect",
+          "impact": "coverage remains incomplete"
+        }
       ],
-      "input_hashes": ["sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+      "input_hashes": [
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
       "replay": {
         "command": "panoptes agent replay",
-        "args": ["run_legacy041"],
+        "args": [
+          "run_legacy041"
+        ],
         "requires_versions": {
           "pack": "fixture-pack@1",
           "recipe": "fixture.recipe@1",
@@ -204,7 +1082,12 @@
         "cost_kind": "zero_token",
         "summary": "synthetic summary only",
         "error": "",
-        "payload": {"summary_only":true,"observation_ids":["obs_fixture001"]},
+        "payload": {
+          "summary_only": true,
+          "observation_ids": [
+            "obs_fixture001"
+          ]
+        },
         "ts": "2026-01-01T00:10:01+00:00"
       },
       {
@@ -214,10 +1097,16 @@
         "subject": "candidate_fixture001",
         "decision": "escalate",
         "reason": "synthetic decision summary",
-        "triggers": ["fixture_trigger"],
+        "triggers": [
+          "fixture_trigger"
+        ],
         "from_tier": "L2",
         "to_tier": "L3c",
-        "evidence": {"observation_ids":["obs_fixture001"]},
+        "evidence": {
+          "observation_ids": [
+            "obs_fixture001"
+          ]
+        },
         "ts": "2026-01-01T00:10:02+00:00"
       },
       {
@@ -225,7 +1114,9 @@
         "run_id": "run_harness041",
         "status": "degraded",
         "failure_reason": "synthetic degraded terminal",
-        "usage": {"usage_available":false},
+        "usage": {
+          "usage_available": false
+        },
         "ts": "2026-01-01T00:10:03+00:00"
       }
     ],
@@ -286,83 +1177,246 @@
     {
       "fixture_path": "$.run_events.owner_from_persisted_row",
       "source": "src/panoptes/platform/migrations.py V14 agent_run_events; src/panoptes/agent/run_events.py append/list_events",
-      "fields": ["event_id", "run_id", "tenant_id", "user_id", "seq", "type", "round_index", "payload_json", "created_at"],
+      "fields": [
+        "event_id",
+        "run_id",
+        "tenant_id",
+        "user_id",
+        "seq",
+        "type",
+        "round_index",
+        "payload_json",
+        "created_at"
+      ],
       "notes": "Ownership comes from persisted row/query scope; the public event dictionary omits tenant_id and user_id."
     },
     {
       "fixture_path": "$.run_events.records[*]",
       "source": "src/panoptes/agent/run_events.py append() and _from_row()",
-      "fields": ["schema_version", "event_id", "run_id", "seq", "type", "round_index", "payload", "created_at"],
+      "fields": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "seq",
+        "type",
+        "round_index",
+        "payload",
+        "created_at"
+      ],
       "notes": "Exact reasoning.run_event@1 public shape. seq is per legacy run and created_at is the only timestamp."
     },
     {
       "fixture_path": "$.run_events.records[*].payload",
       "source": "src/panoptes/agent/run_events.py EVENT_TYPES, NULL_ROUND_TYPES, REQUIRED_ROUND_TYPES, SAFE_PAYLOAD_KEYS and _safe_payload",
-      "fields": ["type", "round_index", "payload"],
+      "fields": [
+        "type",
+        "round_index",
+        "payload"
+      ],
       "notes": "All 52 current event types are present once. Payload keys are registered legacy keys; unregistered keys and values over 12000 encoded characters are already unrecoverable. plan_executed contains only planned/actual/tool summaries and is not proof of an execution start."
     },
     {
       "fixture_path": "$.run_record.record",
       "source": "src/panoptes/agent/run_record.py build_record(); specs/011-agentic-video-platform/contracts/run-record.schema.json",
-      "fields": ["run_id", "tenant_id", "user_id", "conversation_id", "task_id", "intent", "plan", "steps", "versions", "evidence_ids", "claim_ids", "cost", "degradations", "input_hashes", "replay", "created_at"],
+      "fields": [
+        "run_id",
+        "tenant_id",
+        "user_id",
+        "conversation_id",
+        "task_id",
+        "intent",
+        "plan",
+        "steps",
+        "versions",
+        "evidence_ids",
+        "claim_ids",
+        "cost",
+        "degradations",
+        "input_hashes",
+        "replay",
+        "created_at"
+      ],
       "notes": "Current mutable RunRecord snapshot. Historical overwritten snapshots and exact state-transition times are unavailable."
     },
     {
       "fixture_path": "$.run_record.record.steps[*] and $.run_record.record.plan.steps[*]",
       "source": "src/panoptes/agent/run_record.py build_record/_STEP_TERMINAL/sync_task_status; 011 run-record.schema.json $defs.stepRun",
-      "fields": ["step_id", "capability_id", "status", "latency_ms", "observation_ids", "error_code", "attempt"],
+      "fields": [
+        "step_id",
+        "capability_id",
+        "status",
+        "latency_ms",
+        "observation_ids",
+        "error_code",
+        "attempt"
+      ],
       "notes": "All six contract states are covered: pending/running/succeeded/failed/skipped/degraded. plan.steps uses the planner's id/use subset; top-level steps use build_record's normalized fields. Pending is not execution."
     },
     {
       "fixture_path": "$.run_record.storage_context",
       "source": "src/panoptes/platform/migrations.py V6 agent_run_records; src/panoptes/agent/run_record.py write/patch/get/latest_for_task",
-      "fields": ["run_id", "tenant_id", "user_id", "conversation_id", "task_id", "status", "record_json", "created_at"],
+      "fields": [
+        "run_id",
+        "tenant_id",
+        "user_id",
+        "conversation_id",
+        "task_id",
+        "status",
+        "record_json",
+        "created_at"
+      ],
       "notes": "record_json_pointer is fixture metadata resolving to the object serialized as record_json. status is a separate queryable column."
     },
     {
       "fixture_path": "$.runlog.spool_events[0]",
       "source": "src/panoptes/agent/harness/runlog.py RunRecord.as_dict and JsonlRunLog.start/_write",
-      "fields": ["type", "run", "ts", "id", "role", "engine_path", "tenant_id", "user_id", "task_id", "conversation_id", "sdk_version", "model", "model_tier", "prompt_version", "pack", "status", "failure_reason", "usage", "started_at", "ended_at"],
+      "fields": [
+        "type",
+        "run",
+        "ts",
+        "id",
+        "role",
+        "engine_path",
+        "tenant_id",
+        "user_id",
+        "task_id",
+        "conversation_id",
+        "sdk_version",
+        "model",
+        "model_tier",
+        "prompt_version",
+        "pack",
+        "status",
+        "failure_reason",
+        "usage",
+        "started_at",
+        "ended_at"
+      ],
       "notes": "run_start carries the complete dataclass dictionary plus writer ts. File ownership is deliberately different from import_context to exercise the untrusted-spool rule."
     },
     {
       "fixture_path": "$.runlog.spool_events[1:4]",
       "source": "src/panoptes/agent/harness/runlog.py JsonlRunLog.step/decision/finish/_write",
-      "fields": ["type", "run_id", "ts", "kind", "name", "stage", "status", "latency_ms", "cost_tokens", "cost_kind", "summary", "error", "payload", "subject", "decision", "reason", "triggers", "from_tier", "to_tier", "evidence", "failure_reason", "usage"],
+      "fields": [
+        "type",
+        "run_id",
+        "ts",
+        "kind",
+        "name",
+        "stage",
+        "status",
+        "latency_ms",
+        "cost_tokens",
+        "cost_kind",
+        "summary",
+        "error",
+        "payload",
+        "subject",
+        "decision",
+        "reason",
+        "triggers",
+        "from_tier",
+        "to_tier",
+        "evidence",
+        "failure_reason",
+        "usage"
+      ],
       "notes": "Covers step, decision and run_end. JSONL is a child-process spool, not an authority; summaries do not reconstruct dropped raw payload or prompt content."
     },
     {
       "fixture_path": "$.runlog.db_rows",
       "source": "src/panoptes/platform/migrations.py V3 tables; src/panoptes/platform/repo.py import_agent_run",
-      "fields": ["agent_runs.id", "agent_runs.tenant_id", "agent_runs.user_id", "agent_runs.usage_json", "agent_runs.started_at", "agent_runs.ended_at", "agent_steps.seq", "agent_steps.payload_json", "agent_steps.created_at", "agent_decisions.seq", "agent_decisions.triggers_json", "agent_decisions.evidence_json", "agent_decisions.created_at"],
+      "fields": [
+        "agent_runs.id",
+        "agent_runs.tenant_id",
+        "agent_runs.user_id",
+        "agent_runs.usage_json",
+        "agent_runs.started_at",
+        "agent_runs.ended_at",
+        "agent_steps.seq",
+        "agent_steps.payload_json",
+        "agent_steps.created_at",
+        "agent_decisions.seq",
+        "agent_decisions.triggers_json",
+        "agent_decisions.evidence_json",
+        "agent_decisions.created_at"
+      ],
       "notes": "The field list names migration-sensitive columns; the fixture rows retain every column from the three V3 table definitions. Import deletes/reinserts steps and decisions, so only the latest projection is represented."
     },
     {
       "fixture_path": "$.runlog.import_context and $.loss_inventory",
       "source": "src/panoptes/platform/repo.py import_agent_run; src/panoptes/agent/harness/runlog.py _clip/_json_dict/read_agent_run; specs/041-run-trace-single-source/plan.md legacy migration section",
-      "fields": ["tenant_id", "user_id", "task_id", "summary", "payload", "triggers", "evidence", "ts", "started_at", "ended_at"],
+      "fields": [
+        "tenant_id",
+        "user_id",
+        "task_id",
+        "summary",
+        "payload",
+        "triggers",
+        "evidence",
+        "ts",
+        "started_at",
+        "ended_at"
+      ],
       "notes": "Tenant/user come from the authenticated import task, not the spool. Clipping/truncation and completion timestamps are loss sources; missing run_end remains failed/crashed, never synthesized as success."
     }
   ],
   "loss_inventory": [
     {
       "applies_to": "$.run_events",
-      "codes": ["turn_id_unavailable", "working_set_revision_unavailable", "invocation_id_unavailable", "parent_invocation_id_unavailable", "idempotency_key_synthesized", "occurred_at_approximated", "prompt_or_raw_payload_already_dropped"],
+      "codes": [
+        "turn_id_unavailable",
+        "working_set_revision_unavailable",
+        "invocation_id_unavailable",
+        "parent_invocation_id_unavailable",
+        "idempotency_key_synthesized",
+        "occurred_at_approximated",
+        "prompt_or_raw_payload_already_dropped"
+      ],
       "reason": "Legacy envelopes have no turn/invocation/WorkingSet/idempotency facts, only a per-run sequence and created_at; _safe_payload has already dropped unregistered or oversized content."
     },
     {
       "applies_to": "$.run_events.records[?(@.type=='plan_executed')]",
-      "codes": ["plan_execution_ambiguous", "actual_arguments_unavailable", "occurred_at_approximated"],
+      "codes": [
+        "plan_execution_ambiguous",
+        "actual_arguments_unavailable",
+        "occurred_at_approximated"
+      ],
       "reason": "planned/actual window summaries and the event name do not prove an invocation start or complete safe actual arguments."
     },
     {
       "applies_to": "$.run_record",
-      "codes": ["turn_id_unavailable", "working_set_revision_unavailable", "parent_invocation_id_unavailable", "planned_arguments_unavailable", "actual_arguments_unavailable", "actual_cost_unavailable", "cost_attribution_unavailable", "coverage_unavailable", "evidence_links_unavailable", "occurred_at_approximated", "plan_execution_ambiguous"],
+      "codes": [
+        "turn_id_unavailable",
+        "working_set_revision_unavailable",
+        "parent_invocation_id_unavailable",
+        "planned_arguments_unavailable",
+        "actual_arguments_unavailable",
+        "actual_cost_unavailable",
+        "cost_attribution_unavailable",
+        "coverage_unavailable",
+        "evidence_links_unavailable",
+        "occurred_at_approximated",
+        "plan_execution_ambiguous"
+      ],
       "reason": "Only the current normalized snapshot remains. Pending/running cannot become executed, terminal rows cannot reconstruct transitions or exact starts, run-level cost cannot be copied onto every step, and missing dimensions cannot be filled with zero."
     },
     {
       "applies_to": "$.runlog",
-      "codes": ["turn_id_unavailable", "working_set_revision_unavailable", "invocation_id_unavailable", "parent_invocation_id_unavailable", "actual_arguments_unavailable", "cost_attribution_unavailable", "occurred_at_approximated", "prompt_or_raw_payload_already_dropped", "sequence_scope_changed", "tenant_user_from_import_context", "idempotency_key_synthesized", "producer_version_unavailable"],
+      "codes": [
+        "turn_id_unavailable",
+        "working_set_revision_unavailable",
+        "invocation_id_unavailable",
+        "parent_invocation_id_unavailable",
+        "actual_arguments_unavailable",
+        "cost_attribution_unavailable",
+        "occurred_at_approximated",
+        "prompt_or_raw_payload_already_dropped",
+        "sequence_scope_changed",
+        "tenant_user_from_import_context",
+        "idempotency_key_synthesized",
+        "producer_version_unavailable"
+      ],
       "reason": "Spool summaries may be clipped, tenant/user are supplied by import context, timestamps do not prove exact starts, and DELETE-plus-reinsert DB import cannot recover earlier step/decision projections. Empty sdk_version does not prove a producer version."
     }
   ]

@@ -1,4 +1,4 @@
-"""Panoptes harness: platform constraints around the openjiuwen ReAct loop.
+"""Video Arts harness: platform constraints around the openjiuwen ReAct loop.
 
 This package is the single assembly point for roles, tool specs, policy, budgets,
 context and run logs. It deliberately does not import FastAPI or the platform DB

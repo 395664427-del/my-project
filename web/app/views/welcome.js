@@ -11,7 +11,7 @@ import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 
 registerDict({
   zh: {
-    "welcome.hero": "九问百目，看清每一帧",
+    "welcome.hero": "Video Arts，看清每一帧",
     "welcome.sub": "上传视频并描述调查目标，Agent 自主多尺度取证并沉淀可回溯证据链。",
     "welcome.ph": "描述需要排查或统计的目标，可随时拖入视频文件，或直接提问…",
     "welcome.effort.label": "勘查投入度",
@@ -45,7 +45,7 @@ registerDict({
     "welcome.status.redirecting": "已创建分析任务，正在进入实时进度视图…",
   },
   en: {
-    "welcome.hero": "Panoptes, see every frame",
+    "welcome.hero": "Video Arts, see every frame",
     "welcome.sub": "Upload a video and describe your investigation goal — multi-scale evidence, traced to every frame.",
     "welcome.ph": "Describe what to inspect, verify, or quantify — drop a video anywhere or ask directly…",
     "welcome.effort.label": "Investigation effort",
@@ -104,7 +104,7 @@ export async function view(ctx) {
     </div>
     <div class="welcome-wrap">
       <div class="welcome-hero">
-        <div class="mascot"><img src="${esc(ctx.mascot)}" alt="${esc(t("shell.mascotAlt"))}"></div>
+        <div class="hero-robot"><img src="${esc(ctx.robot || ctx.mascot)}" alt="${esc(t("shell.mascotAlt"))}"></div>
         <div class="welcome-hero-copy">
           <h1>${esc(t("welcome.hero"))}</h1>
           <p>${esc(t("welcome.sub"))}</p>

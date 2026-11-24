@@ -1336,7 +1336,7 @@ def render_html(markdown_text: str, *, lang: str = "zh") -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_html.escape(title)} · 九问百目 Panoptes</title>
+<title>{_html.escape(title)} · Video Arts</title>
 <style>
   :root {{ color-scheme: light; }}
   body {{ max-width: 920px; margin: 0 auto; padding: 32px 20px 80px;
@@ -1366,7 +1366,7 @@ def render_html(markdown_text: str, *, lang: str = "zh") -> str:
 </head>
 <body>
 {"".join(body_lines)}
-<div class="footer">九问百目 · Jiuwen Panoptes — A hundred eyes on every frame.</div>
+<div class="footer">Video Arts — Every frame, accounted for.</div>
 </body>
 </html>
 """

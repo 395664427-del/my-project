@@ -26,6 +26,10 @@ class SearchFilters(BaseModel):
 
     video_ids: list[str] = Field(default_factory=list)
     task_ids: list[str] = Field(default_factory=list)
+    #: 055 FR-027（US6）：按相机/区域过滤。加法字段，默认空=不过滤；
+    #: `index_records.camera_id/site_id` 列 V1 基线已存在，无需迁移。
+    camera_ids: list[str] = Field(default_factory=list)
+    site_ids: list[str] = Field(default_factory=list)
     scenario_packs: list[str] = Field(default_factory=list)
     content_types: list[str] = Field(default_factory=list)
     time_range: dict[str, Any] | None = None

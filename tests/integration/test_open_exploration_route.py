@@ -26,7 +26,7 @@ def _platform(tmp_path):
                                 agent_open_exploration=True,
                                 agent_loop_enabled=True)
     db = Database(settings.db_path)
-    repo.bootstrap_admin(db, username="jamespang", password="Nimei1234", tenant_name="九问百目")
+    repo.bootstrap_admin(db, username="jamespang", password="Nimei1234", tenant_name="Video Arts")
     user = repo.get_user_by_username(db, "jamespang")
     tenant = repo.get_tenant(db, user["tenant_id"])
     return settings, db, user, tenant

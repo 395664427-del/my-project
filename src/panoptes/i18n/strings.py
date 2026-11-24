@@ -223,8 +223,8 @@ EVIDENCE_KIND_EN: dict[str, str] = {"observed": "Observed", "inferred": "Inferre
 # ---------------------------------------------------------------------------
 STRINGS: dict[str, tuple[str, str]] = {
     # key: (中文, English)
-    "brand.name": ("九问百目", "Panoptes"),
-    "brand.slogan": ("百目所视，纤毫毕现", "A hundred eyes on every frame"),
+    "brand.name": ("Video Arts", "Video Arts"),
+    "brand.slogan": ("每一眼，都有据可查", "Every frame, accounted for."),
     # 标注视频 HUD（烧进画面的文字）：**并排双语**，一次渲染两种读者都能读，
     # 不做"再渲一遍另一种语言"——解码是这块的主要成本，双份渲染等于双倍开销。
     "annot.measure_target": ("测量目标", "Measure target"),
@@ -1213,8 +1213,8 @@ _STATION_STRINGS: dict[str, tuple[str, str]] = {
         "whole-frame detection and may miss or over-count; it is not an exact headcount.",
     ),
     "station.footer": (
-        "panoptes station_congestion · 耗时 {elapsed:.0f}s · 模型 {model}",
-        "panoptes station_congestion · elapsed {elapsed:.0f}s · model {model}",
+        "Video Arts · station_congestion · 耗时 {elapsed:.0f}s · 模型 {model}",
+        "Video Arts · station_congestion · elapsed {elapsed:.0f}s · model {model}",
     ),
     "station.error.model_missing": (
         "缺少本机 YOLOX 权重，站台占用无法测量（不产出任何占用数字）。",
@@ -1361,12 +1361,92 @@ _SESSION_STRINGS: dict[str, tuple[str, str]] = {
     "session.rail.memory_folded": ("视觉工作记忆已执行预算内折叠，已钉扎关键帧指针与强否定区间并清退已撤回结论。", "Visual working memory folded within budget, preserving pinned frame locators and negative spans while evicting retracted claims."),
 }
 
+# 055 区域多路视频联合勘查：区域/机位/时钟/融合/案卷双语文案（宪法 IV 同批成对）。
+_REGION_STRINGS: dict[str, tuple[str, str]] = {
+    "region.error.group_not_found": ("区域组不存在或无权访问。", "Region group not found or not accessible."),
+    "region.error.edge_not_found": ("拓扑边不存在或无权访问。", "Topology edge not found or not accessible."),
+    "region.error.calibration_not_found": ("时钟标定不存在或无权访问。", "Clock calibration not found or not accessible."),
+    "region.error.source_not_authorized": ("源视频不存在或不属于当前用户。", "Source video not found or not owned by the current user."),
+    "region.error.unknown_offset_must_be_null": ("未知对齐的时钟偏移必须为空，不得伪造为 0。", "Clock offset for unknown alignment must be null; it must not be fabricated as 0."),
+    "region.error.invalid_topology_edge": ("拓扑边非法：禁止自环，且通行时间下界不得大于上界。", "Invalid topology edge: self-loops are forbidden and min pass time must not exceed max."),
+    "region.error.name_bilingual_required": ("名称必须中英双语成对提供。", "Name must be provided in both Chinese and English."),
+    "region.error.camera_not_found": ("机位成员不存在或不属于该区域组。", "Camera member not found in this region group."),
+    "region.error.investigation_not_found": ("勘查不存在或无权访问。", "Investigation not found or not accessible."),
+    "region.error.validation_failed": ("请求参数非法。", "Invalid request parameters."),
+    "region.error.invalid_alignment": ("对齐状态必须是 shared/measured/unknown 三态之一。", "Alignment must be one of shared/measured/unknown."),
+    "region.error.invalid_offset_source": ("偏移来源必须是 manual/anchor/unknown 之一。", "Offset source must be one of manual/anchor/unknown."),
+    "region.error.measured_offset_required": ("实测对齐必须同时提供偏移与不确定度。", "Measured alignment requires both offset and uncertainty."),
+    "region.error.anchor_values_required": ("锚点实测必须提供 anchor_from_ms 与 anchor_to_ms。", "Anchor-based calibration requires anchor_from_ms and anchor_to_ms."),
+    "region.error.shared_offset_must_be_zero": ("共享时基的偏移只能为空或 0。", "A shared-timebase offset must be null or 0."),
+    "region.error.reachability_input": ("接力判定输入非法：需要 elapsed_s 或成对的 t_from_s/t_to_s，偏移须带置信与窗口。", "Invalid reachability input: provide elapsed_s or both t_from_s/t_to_s; offsets need confidence and a window."),
+    "region.error.timeline_sources_required": ("必须提供 source_ids 或 group_id 之一。", "Provide either source_ids or group_id."),
+    "region.error.fuse_not_implemented": ("区域融合归约器由 US5 提供，尚未实现；本端点暂不产出融合事件。", "The region fusion reducer is delivered by US5 and is not implemented yet; this endpoint does not produce fused events."),
+    "region.error.budget_exhausted": ("父剩余预算不足，无法签发子调查租约。", "Parent remaining budget is insufficient to issue a child investigation lease."),
+    "region.error.capability_gap_zones": ("该源缺少区域参数（zones），无法执行监测；请补充本路区域预设。", "This source lacks zone parameters for monitoring; provide its zone preset."),
+    "region.error.multi_video_single_mode": ("{mode} 模式按单路确定性管线执行，暂不支持一次提交多路；请逐路分别提交，或改用统一勘查入口（auto/analysis）做区域联合分析。已拒绝静默截取首段。", "The {mode} mode runs a single-source deterministic pipeline and does not yet accept multiple sources at once; submit each source separately, or use the unified investigation entry (auto/analysis) for joint region analysis. Silent first-source truncation is rejected."),
+    "region.declaration.unaligned": ("未做墙钟对齐（缺拍摄时间/时钟标定），按不确定度扩窗。", "No wall-clock alignment performed (missing capture time/clock calibration); window expanded by uncertainty."),
+    "region.declaration.unsubmitted": ("因并发/预算上限未提交，计入未看覆盖。", "Not submitted due to concurrency/budget cap; counted as unseen coverage."),
+    "region.declaration.non_independent": ("副本或同独立组，仅作非独立佐证。", "Duplicate or same independence group; counted as non-independent corroboration only."),
+    "region.declaration.candidate_only": ("外观相似≠身份确认，仅为候选关联，需人工复核。", "Appearance similarity is not identity confirmation; candidate association only, requires human review."),
+    "region.reid.uncalibrated": ("跨源外观余弦未标定（calibrated=False）：当前 omni_v1 特征空间不是专用 re-ID 空间，相似度仅作候选线索，需人工复核，严禁据此确认身份。", "Cross-source appearance cosine is uncalibrated (calibrated=False): the current omni_v1 feature space is not a dedicated re-ID space; similarity is a candidate lead only, requires human review, and must never be used to confirm identity."),
+    "region.withdraw.fused_stale": ("引用该记忆的区域融合结论已标 stale（仅标记，不改写历史审计）；需重新融合/复核后才可信。", "Region fusion conclusions citing this memory are marked stale (flag only; historical audit is not rewritten); they must be re-fused/re-reviewed before being trusted."),
+    "region.declaration.empty_timeline": ("没有已分析产物；时间线为空不代表没有异常。", "No analyzed artifacts; an empty timeline does not mean there are no anomalies."),
+    "region.declaration.fusion_pending": ("融合归约尚未执行（US5）；本案卷为只读投影，融合事件/覆盖/成本以已落库事实为限。", "Fusion has not run yet (US5); this dossier is a read-only projection limited to persisted facts."),
+    "region.declaration.no_topology": ("未登记拓扑，接力判定为未知（非拒绝）。", "No topology registered; relay verdict is unknown (not rejected)."),
+    "region.declaration.measurement_estimate": ("占用为估计值而非精确人数；分级相对本机位分布，跨机位不可直接比较。", "Occupancy is an estimate, not an exact headcount; levels are relative to each camera's own distribution and not comparable across cameras."),
+    "region.alignment.shared": ("共享时基", "Shared timebase"),
+    "region.alignment.measured": ("实测对齐", "Measured alignment"),
+    "region.alignment.unknown": ("未知对齐", "Unknown alignment"),
+    "region.reachability.possible": ("物理可达", "Physically reachable"),
+    "region.reachability.rejected": ("物理不可达", "Physically unreachable"),
+    "region.reachability.unknown": ("可达性未知", "Reachability unknown"),
+    "region.dossier.title": ("区域案卷", "Region Dossier"),
+    "region.dossier.timeline": ("墙钟时间线", "Wall-clock timeline"),
+    "region.dossier.fused_events": ("融合区域事件", "Fused region events"),
+    "region.dossier.candidates": ("跨源候选关联", "Cross-source candidate associations"),
+    "region.dossier.coverage": ("逐源覆盖", "Per-source coverage"),
+    "region.dossier.gaps": ("区域覆盖缺口", "Region coverage gaps"),
+    "region.dossier.unexplained": ("未解释时段", "Unexplained periods"),
+    "region.dossier.limitations": ("已知局限", "Known limitations"),
+    "region.dossier.cost": ("成本双账", "Dual cost account"),
+    "region.dossier.independent_corroboration": ("独立佐证计数", "Independent corroboration count"),
+    "region.fusion.merged": ("同一事件多机位佐证", "Same event corroborated across cameras"),
+    "region.fusion.independent": ("独立事件（不合并）", "Independent events (not merged)"),
+    "region.scope.updated": ("会话范围已更新", "Session scope updated"),
+    "region.scope.replaced": ("已换片：旧源绑定解除，失效帧覆盖清空", "Sources replaced: old bindings released and stale frame coverage cleared"),
+    "region.child.merged": ("跨源子调查结论已以非确认态合入父案卷", "Cross-source child findings merged into the parent dossier as unconfirmed"),
+    # 055 US2 真实跨源子勘查（T016–T024）新增声明，双语成对（宪法 IV）。
+    "region.child.suspected": ("子调查结论出生为「疑似」且不进正文，须经父侧四层复核方可晋升；冲突双方保留，不投票。", "Child findings are born suspected and body-ineligible; promotion requires the parent's four-layer review. Conflicts keep both sides, no voting."),
+    "region.child.request_invalid": ("跨源子调查请求非法或缺少父问题绑定。", "The cross-source child request is invalid or lacks a parent question binding."),
+    "region.child.executor_unavailable": ("子勘查执行器未接线；该源范围保持未覆盖，不伪造结论。", "Child investigation executor is not wired; this source range remains uncovered, no fabricated conclusion."),
+    "region.child.depth_limit": ("子勘查不再派生孙勘查（有界深度）；该源范围保持未覆盖。", "Child investigations do not spawn grandchildren (bounded depth); this source range remains uncovered."),
+    "region.child.runtime_unavailable": ("子勘查运行时不可用（{reason}）；该源范围保持未覆盖，不伪造结论。", "Child investigation runtime unavailable ({reason}); this source range remains uncovered, no fabricated conclusion."),
+    "region.child.assembly_failed": ("子勘查装配失败（{reason}）；该源范围保持未覆盖。", "Child investigation assembly failed ({reason}); this source range remains uncovered."),
+    "region.child.react_failed": ("该源的子勘查失败（{reason}）；其他来源可继续，失败不得解释为未检出。", "This source's child investigation failed ({reason}); sibling sources may continue, failure is not a negative finding."),
+    "region.child.no_evidence": ("子勘查未产出可核验证据图；该源范围保持未覆盖，不伪造结论。", "The child investigation produced no verifiable evidence graph; this source range remains uncovered, no fabricated conclusion."),
+    "region.child.partial": ("子勘查仅部分完成或降级（{status}）；失败区间保持未覆盖，不得把失败解释为未检出。", "The child investigation only partially completed or degraded ({status}); failed ranges remain uncovered, and failure must not be read as a negative finding."),
+    "region.child.failed_range": ("子调查失败区间计入区域覆盖缺口与局限，不抵消其它源的覆盖与结论。", "Child failed ranges are counted as region coverage gaps and limitations; they do not cancel other sources' coverage or findings."),
+    # 055 US5 融合归约器/区域案卷（T042–T046）新增声明，双语成对（宪法 IV）。
+    "region.fusion.event_name": ("{type} · {subject}", "{type} · {subject}"),
+    "region.fusion.missing_triplet": ("融合事件 {ref} 缺证据三元组（帧区间/测量值/模型原话任一项），只进已知局限，不进正文。", "Fused event {ref} lacks the evidence triplet (any of frame interval / measurement / model quote); it goes to known limitations only, not the body."),
+    "region.fusion.overlap_candidate_only": ("{a} 与 {b} 时钟未对齐，区间重叠仅为候选陈述，未判定为同一事件，禁判已确认。", "Clocks of {a} and {b} are unaligned; interval overlap is a candidate statement only, not judged as the same event, and confirmation is forbidden."),
+    "region.fusion.measurement_only": ("融合事件 {ref} 仅有测量轨证据，未经语义复核，保持未复核态（测量层不输出语义结论）。", "Fused event {ref} has measurement-track evidence only and no semantic review; it remains unreviewed (the measurement layer does not issue semantic conclusions)."),
+    "region.fusion.rejected_independent": ("{a} 与 {b} 拓扑可达性被拒绝（物理不可达），事件保持独立不合并。", "Reachability between {a} and {b} was rejected (physically unreachable); the events remain independent and are not merged."),
+    "region.fusion.no_artifacts": ("源 {source} 没有已分析产物（测量/语义两轨均缺），计入区域覆盖缺口。", "Source {source} has no analyzed artifacts (both measurement and semantic tracks missing); counted as a region coverage gap."),
+    "region.fusion.unsubmitted": ("源 {source} 因并发/预算上限未提交，计入未看覆盖。", "Source {source} was not submitted due to concurrency/budget caps; counted as unseen coverage."),
+    "region.fusion.camera_fallback": ("部分源缺 camera_id，已用 video_id 兜底标识机位（可追溯，非真实机位登记）。", "Some sources lack camera_id; video_id is used as a fallback camera label (traceable, not a registered camera identity)."),
+    "region.fusion.claim_no_evidence": ("子勘查命题 {ref} 无模型原话且无测量值，不构成可核验佐证，未参与融合计数（仅留痕）。", "Child claim {ref} has neither a model quote nor a measurement; it is not verifiable corroboration and was excluded from fusion counting (recorded for audit only)."),
+    "region.dossier.source_failed": ("源 {source} 勘查失败，其区间计入区域覆盖缺口，不抵消其它源的覆盖与结论。", "Investigation of source {source} failed; its interval is counted as a region coverage gap and does not cancel other sources' coverage or findings."),
+    "region.dossier.not_confirmed": ("事件 {ref} 为疑似/未复核态（证据门未满足），未进正文。", "Event {ref} is suspected/unreviewed (evidence gate not met) and is not included in the body."),
+}
+
 STRINGS.update(_SESSION_STRINGS)
 STRINGS.update(_STATS_STRINGS)
 STRINGS.update(_ZONE_STRINGS)
 STRINGS.update(_STATION_STRINGS)
 STRINGS.update(_SUPERPOD_STRINGS)
 STRINGS.update(_VERDICT_STRINGS)
+STRINGS.update(_REGION_STRINGS)
 
 
 def t(key: str, lang: str = "zh", **fmt) -> str:

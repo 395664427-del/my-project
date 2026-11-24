@@ -1,7 +1,7 @@
 [project]
 name = "panoptes"
 version = "0.1.0"
-description = "九问百目 · Jiuwen Panoptes —— 视频异常事件分析平台 · 深析引擎（Opsis P0-P6）"
+description = "Video Arts —— 视频异常事件分析平台 · 深析引擎（Opsis P0-P6）"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }

@@ -1,0 +1,38 @@
+{
+  "version": "region_gt_v1",
+  "slots": [
+    {
+      "slot_id": "lta_concourse_4cam",
+      "source_ids": ["HGN_222_PC_6", "KVN_115_PC_3", "lta_cam_3", "lta_cam_4"],
+      "duration_s": 1800.0,
+      "status": "blocked",
+      "kind": "state",
+      "gt_interval_count": 0,
+      "alignment": "unknown",
+      "notes_zh": "LTA 站厅/站台 4 路 30min；待独立人工双标拥堵/滞留区间，不得用平台 station 输出当 GT。",
+      "notes_en": "LTA concourse/platform 4-cam 30min; pending independent double-annotation of congestion/dwell intervals; platform station output must not serve as GT."
+    },
+    {
+      "slot_id": "road_rail_mixed_t096",
+      "source_ids": ["road_clip", "rail_clip"],
+      "duration_s": 42.58,
+      "status": "blocked",
+      "kind": "event",
+      "gt_event_count": 0,
+      "alignment": "unknown",
+      "notes_zh": "T096 road+rail 混合源验收重跑素材；待真实网关 + 独立事件双标。",
+      "notes_en": "T096 road+rail mixed-source acceptance rerun material; pending real gateway + independent event double-annotation."
+    },
+    {
+      "slot_id": "region_intrusion_4cam",
+      "source_ids": ["cam_a", "cam_b", "cam_c", "cam_d"],
+      "duration_s": 1800.0,
+      "status": "blocked",
+      "kind": "event",
+      "gt_event_count": 0,
+      "alignment": "unknown",
+      "notes_zh": "区域闯入 4 路 30min；待独立双标事件（主体可比键/类型/墙钟窗/独立组）+ 时钟锚点实测。",
+      "notes_en": "Region intrusion 4-cam 30min; pending independent double-annotation (subject comparable key/type/wall window/independence group) + measured clock anchor."
+    }
+  ]
+}

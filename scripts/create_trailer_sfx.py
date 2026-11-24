@@ -47,7 +47,7 @@ def main():
     # 2. Glitch Break at 7.5s (Transition to Mistake)
     add_sound(make_sub_drop(1.2), 7.5)
 
-    # 3. Freeze & Laser Lock at 16.0s (Panoptes Awakes)
+    # 3. Freeze & Laser Lock at 16.0s (Video Arts Awakes)
     add_sound(make_braaam(16.0, 3.0), 16.0)
 
     # 4. Impact Confirmed Boom at 26.0s

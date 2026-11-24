@@ -153,6 +153,9 @@ class EffortProfile:
     require_zoom_on_ambiguity: bool
     require_independent_review: bool
     allow_subagent_sharding: bool
+    #: 055：子勘查有界并发上限（effort 投影维度，非执行分支）。区别于
+    #: max_parallel_windows（单轮只读窗口工具上限）；medium 串行诚实=1。
+    max_parallel_children: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -299,6 +302,7 @@ def project_effort_profile(
             require_zoom_on_ambiguity=False,
             require_independent_review=False,
             allow_subagent_sharding=False,
+            max_parallel_children=1,
         )
     if level == "max":
         return EffortProfile(
@@ -328,6 +332,7 @@ def project_effort_profile(
             require_zoom_on_ambiguity=True,
             require_independent_review=True,
             allow_subagent_sharding=bucket in {"long", "long_30m"},
+            max_parallel_children=4,
         )
     # Default: "high"
     return EffortProfile(
@@ -357,7 +362,114 @@ def project_effort_profile(
         require_zoom_on_ambiguity=True,
         require_independent_review=True,
         allow_subagent_sharding=False,
+        max_parallel_children=2,
     )
+
+
+def project_region_effort(
+    effort: Any,
+    sources: Any,
+    *,
+    source: str = "explicit",
+    settings: Any = None,
+    task_concurrency: int = 1,
+    tenant_concurrency: int = 2,
+    parent_synthesis_wall_s: float = 90.0,
+) -> dict[str, Any]:
+    """055 T027（FR-012/014）：区域多源投入度**纯投影**（零执行、零模型调用）。
+
+    每源按各自时长独立分桶（各调 ``project_effort_profile``），不按源数平均摊派；
+    区域墙钟 = 逐源投影之和（串行上界）与并行折减（LPT 贪心调度到
+    ``max_parallel_children`` 个工位的确定性 makespan）+ 父合成余量。
+    平台任务 fan-out（监测/统计逐源任务）另受 ``task_concurrency``/
+    ``tenant_concurrency`` 排队约束（默认 1/2，见 platform/config.py），
+    其排队折减单独投影，**不**与进程内 A4 子勘查并发混算。
+
+    这是投影不是实测：所有墙钟数字标 ``provisional``，真实基线由
+    ``scripts/eval_region_baseline.py`` 实跑建立（T030/T031）。
+    """
+    level = normalize_effort(effort)
+    rows: list[dict[str, Any]] = []
+    for raw in sources or ():
+        if not isinstance(raw, Mapping):
+            continue
+        source_id = str(raw.get("source_id") or raw.get("video_id") or raw.get("id") or "").strip()
+        if not source_id:
+            continue
+        try:
+            dur = max(0.0, float(raw.get("duration_s") or 0.0))
+        except (TypeError, ValueError):
+            dur = 0.0
+        prof = project_effort_profile(level, dur, source=source, settings=settings)
+        rows.append({
+            "source_id": source_id,
+            "duration_s": prof.duration_s,
+            "duration_bucket": prof.duration_bucket,
+            "max_model_calls": prof.max_model_calls,
+            "max_iterations": prof.max_iterations,
+            "max_wall_s": prof.max_wall_s,
+            "max_parallel_children": prof.max_parallel_children,
+        })
+    anchor = project_effort_profile(level, 0.0, source=source, settings=settings)
+    parallel_cap = max(1, int(anchor.max_parallel_children))
+    serial_wall_s = round(sum(row["max_wall_s"] for row in rows), 3)
+    synthesis_wall_s = max(0.0, float(parent_synthesis_wall_s or 0.0))
+    # LPT 贪心：长源优先放到当前负载最小的工位；确定性（同时长保源序）。
+    loads = [0.0] * parallel_cap
+    order = sorted(range(len(rows)), key=lambda i: (-rows[i]["max_wall_s"], i))
+    for i in order:
+        slot = min(range(parallel_cap), key=lambda k: (loads[k], k))
+        loads[slot] += rows[i]["max_wall_s"]
+    makespan_s = round(max(loads), 3) if loads else 0.0
+    region_wall_s = round(makespan_s + synthesis_wall_s, 3)
+    try:
+        task_q = max(1, int(task_concurrency))
+    except (TypeError, ValueError):
+        task_q = 1
+    try:
+        tenant_q = max(1, int(tenant_concurrency))
+    except (TypeError, ValueError):
+        tenant_q = 2
+    platform_parallel = min(task_q, tenant_q)
+    platform_queue_wall_s = (
+        round(serial_wall_s / platform_parallel + synthesis_wall_s, 3) if rows else round(synthesis_wall_s, 3)
+    )
+    return {
+        "method": "region-effort-projection@1",
+        "effort": level,
+        "provisional": True,
+        "per_source": rows,
+        "totals": {
+            "sources": len(rows),
+            "max_model_calls": sum(row["max_model_calls"] for row in rows),
+            "max_iterations": sum(row["max_iterations"] for row in rows),
+            "serial_wall_s": serial_wall_s,
+        },
+        "parallel_cap": parallel_cap,
+        "parent_synthesis_wall_s": synthesis_wall_s,
+        "region_wall_projection_s": region_wall_s,
+        "scheduling": "lpt_greedy_on_max_parallel_children",
+        "platform_queue": {
+            "task_concurrency": task_q,
+            "tenant_concurrency": tenant_q,
+            "effective_parallel": platform_parallel,
+            "queue_wall_projection_s": platform_queue_wall_s,
+            "applies_to": "platform_task_fanout",
+            "note_zh": ("平台逐源任务（监测/统计 fan-out）默认按 task_concurrency=1、"
+                        "tenant_concurrency=2 串行排队；进程内 A4 子勘查并发不受该队列约束。"
+                        "调参经 PANOPTES_TASK_CONCURRENCY/PANOPTES_TENANT_CONCURRENCY 显式文档化，非静默。"),
+            "note_en": ("Platform per-source tasks (monitoring/statistics fan-out) queue serially by "
+                        "default (task_concurrency=1, tenant_concurrency=2); in-process A4 child "
+                        "concurrency is not bound by that queue. Tuning via "
+                        "PANOPTES_TASK_CONCURRENCY/PANOPTES_TENANT_CONCURRENCY is explicit and "
+                        "documented, never silent."),
+        },
+        "note_zh": ("每源按各自时长独立分桶投影；区域墙钟=并行折减（LPT）+父合成余量，"
+                    "是投影不是实测（provisional）。"),
+        "note_en": ("Each source is bucketed and projected by its own duration; region wall clock = "
+                    "parallel reduction (LPT) + parent synthesis margin. A projection, not a "
+                    "measurement (provisional)."),
+    }
 
 
 def classify_evidence_tier(
@@ -544,6 +656,7 @@ __all__ = [
     "is_traffic_collision_context",
     "legacy_preset_for_effort",
     "normalize_effort",
+    "project_region_effort",
     "visual_domain_hint",
     "project_effort_profile",
     "resolve_effort",

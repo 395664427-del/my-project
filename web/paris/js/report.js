@@ -294,7 +294,7 @@ export function renderReport(state = {}) {
   <div class="sheet">
     <header class="hero">
       <div>
-        <div class="brandline"><img src="../assets/logo.png" alt="九问百目 Panoptes">九问百目 · 巴黎 · 公共安全视频推理</div>
+        <div class="brandline"><img src="../assets/logo.png?v=20261124c" alt="Video Arts">Video Arts · 巴黎 · 公共安全视频推理</div>
         <h1>共和国广场事件复盘<span class="sub">${esc(r.id)}</span></h1>
         <div class="meta">场景：${esc(r.scenario || '集会升级事件模式')}　|　剧情时钟：${esc(r.clockStart)} – ${esc(r.clockEnd)}　|　生成时间：${esc(fmtDate(r.generatedAt))}</div>
       </div>

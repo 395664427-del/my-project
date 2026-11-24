@@ -780,6 +780,9 @@ def search(db: Database, *, settings, tenant_id: str, user_id: str, lang: str,
               embedder=embedder)
 
     started = time.perf_counter()
+    # 过滤透传（055 FR-027）：camera_ids/site_ids 随 model_dump() 进入
+    # repo.list_records 的 key→column 映射；词法（_lexical_search）、视觉
+    # （_visual_scored）与库标签（_library_label_hits）三条召回路径同源收窄。
     filters = request.filters.model_dump()
     if request.targets and not filters.get("content_types"):
         filters["content_types"] = list(request.targets)
@@ -845,6 +848,9 @@ def search(db: Database, *, settings, tenant_id: str, user_id: str, lang: str,
         no_hit_reason = "all_below_threshold"
     elif any(filters.get(key) for key in (
         "task_ids", "video_ids", "scenario_packs", "content_types", "source_types", "attributes",
+        # 055 FR-027：camera/site 过滤排空时同样如实归因 filters_excluded_all，
+        # 不能写成 no_match（未命中≠不存在，宪法 V）。
+        "camera_ids", "site_ids",
     )):
         no_hit_reason = "filters_excluded_all"
     else:

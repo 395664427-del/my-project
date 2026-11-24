@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Fish Audio & Neural Sweet Female TTS Generator for Jiuwen Panoptes 60s Free-Motion Showcase.
+Fish Audio & Neural Sweet Female TTS Generator for Video Arts 60s Free-Motion Showcase.
 
-Synthesizes the 5-act sweet female narration + sci-fi audio master track for the Panoptes project showcase.
+Synthesizes the 5-act sweet female narration + sci-fi audio master track for the Video Arts project showcase.
 Supports:
 1. Fish Audio Official API (api.fish.audio/v1/tts, model s2.1-pro) with natural, sweet female voice.
 2. Local Apple Silicon MLX Neural TTS (Kokoro-82M `zf_xiaoxiao` & Qwen3-TTS `vivian`) with zero robotic feel.
@@ -35,8 +35,8 @@ SHOWCASE_SCRIPT = [
         "title_en": "Intent Routing (A0-A4) & Zero-Token L0 Filtering",
         "start_time": 13.5,
         "end_time": 26.8,
-        "text": "破局之道，从来不是盲目堆算力，而是精准分流！九问百目·Panoptes，独创A0到A4五档意图路由，用零Token的免费运动信号毫秒级滤除九成空镜头，只在刀刃上唤醒视觉中枢！",
-        "text_en": "The breakthrough isn't brute-force compute—it's precision routing! Jiuwen Panoptes routes A0-A4 intents and filters 90% of empty frames with 0-token motion signals in milliseconds.",
+        "text": "破局之道，从来不是盲目堆算力，而是精准分流！Video Arts，独创A0到A4五档意图路由，用零Token的免费运动信号毫秒级滤除九成空镜头，只在刀刃上唤醒视觉中枢！",
+        "text_en": "The breakthrough isn't brute-force compute—it's precision routing! Video Arts routes A0-A4 intents and filters 90% of empty frames with 0-token motion signals in milliseconds.",
         "pacing": "confident, fast-paced, sweet"
     },
     {
@@ -61,12 +61,12 @@ SHOWCASE_SCRIPT = [
     },
     {
         "act": 5,
-        "title": "百目终章 · 赋予每一路摄像头看懂世界的心智",
-        "title_en": "Jiuwen Panoptes: Giving Every Lens a Mind",
+        "title": "终章 · 赋予每一路摄像头看懂世界的心智",
+        "title_en": "Video Arts: Giving Every Lens a Mind",
         "start_time": 53.32,
         "end_time": 61.29,
-        "text": "不烧冤枉算力，不编半句幻觉。九问百目，赋予每一路摄像头看懂世界的心智！",
-        "text_en": "Zero wasted compute. Zero fabricated hallucinations. Jiuwen Panoptes: giving every lens the intelligence to understand our world!",
+        "text": "不烧冤枉算力，不编半句幻觉。Video Arts，赋予每一路摄像头看懂世界的心智！",
+        "text_en": "Zero wasted compute. Zero fabricated hallucinations. Video Arts: giving every lens the intelligence to understand our world!",
         "pacing": "inspiring, sweet, grand finale"
     }
 ]
@@ -164,7 +164,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print("================================================================")
-    print("🎙️ 九问百目 · 60秒电影级项目介绍配音生成器 (Fish TTS / MLX 甜美女声)")
+    print("🎙️ Video Arts · 60秒电影级项目介绍配音生成器 (Fish TTS / MLX 甜美女声)")
     print(f"输出目录: {out_dir.resolve()}")
     if args.api_key:
         print(f"模式: Fish Audio 官方云端 s2.1-pro (甜美自然女声, voice_id={args.voice_id})")

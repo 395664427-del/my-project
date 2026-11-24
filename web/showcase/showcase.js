@@ -1,5 +1,5 @@
 /**
- * 九问百目 · 60s 颠覆级 Free-Motion 全息演示引擎 (v2.0)
+ * Video Arts · 60s 颠覆级 Free-Motion 全息演示引擎 (v2.0)
  * 核心特性：
  * 1. 精确对齐 61.29s 神经网络甜美女声 + 赛博母带混音轨 (master_audio.mp3)
  * 2. 3D 鼠标视差自由运镜舞台 (Camera Rig) + 768维语义星云连线粒子场
@@ -23,8 +23,8 @@ const SHOWCASE_DATA = [
     title_en: "A0–A4 & P0–P6 Engine",
     start: 13.50,
     end: 26.80,
-    zh: "九问百目，彻底终结盲目堆算力！独创A0到A4自适应路由，与P0到P6六阶引擎。平时用零Token免费运动信号全天候巡航，只在毫秒级突变瞬间，精准唤醒高阶视觉审问。",
-    en: "Jiuwen Panoptes ends brute-force waste! A0–A4 routing and P0–P6 pipeline scan 24/7 with zero-token motion signals, waking deep vision only at millisecond anomalies."
+    zh: "Video Arts，彻底终结盲目堆算力！独创A0到A4自适应路由，与P0到P6六阶引擎。平时用零Token免费运动信号全天候巡航，只在毫秒级突变瞬间，精准唤醒高阶视觉审问。",
+    en: "Video Arts ends brute-force waste! A0–A4 routing and P0–P6 pipeline scan 24/7 with zero-token motion signals, waking deep vision only at millisecond anomalies."
   },
   {
     act: 3,
@@ -46,12 +46,12 @@ const SHOWCASE_DATA = [
   },
   {
     act: 5,
-    title: "百目终章",
-    title_en: "A Hundred Eyes on Every Frame",
+    title: "终章",
+    title_en: "Every Frame, Accounted For",
     start: 53.32,
     end: 61.29,
-    zh: "不烧冤枉钱，不编假故事。全链路可寻、可审、可信。九问百目，赋予每一路摄像头看懂世界的心智！",
-    en: "No wasted tokens. No fabricated stories. Fully addressable, auditable, and trustworthy. Jiuwen Panoptes: giving every camera the mind to understand our world!"
+    zh: "不烧冤枉钱，不编假故事。全链路可寻、可审、可信。Video Arts，赋予每一路摄像头看懂世界的心智！",
+    en: "No wasted tokens. No fabricated stories. Fully addressable, auditable, and trustworthy. Video Arts: giving every camera the mind to understand our world!"
   }
 ];
 
@@ -251,7 +251,7 @@ class PanoptesShowcaseEngine {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          text: "你好呀！九问百目，拒绝大模型幻觉，让每一帧画面都开口说话！",
+          text: "你好呀！Video Arts，拒绝大模型幻觉，让每一帧画面都开口说话！",
           format: "mp3",
           model: "s2.1-pro",
           reference_id: selectedBtn ? selectedBtn.getAttribute("data-id") : "7f92f8afb8ec43bf81429cc1c9199cb1"
@@ -496,7 +496,7 @@ class PanoptesShowcaseEngine {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `Jiuwen_Panoptes_Showcase_${Date.now()}.webm`;
+        a.download = `Video_Arts_Showcase_${Date.now()}.webm`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);

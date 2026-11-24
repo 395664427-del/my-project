@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>九问百目 Panoptes · 登录</title>
+<title>Video Arts · 登录</title>
 <!-- 站点图标只用图形标（品牌规范 §5.3），本地资产、不引外链 -->
-<link rel="icon" type="image/png" href="./assets/favicon.png">
+<link rel="icon" type="image/png" href="./assets/favicon.png?v=20261124c">
 <link rel="stylesheet" href="app/tokens.css?v=20261119c">
 <link rel="stylesheet" href="app/app.css?v=20261119c">
 <link rel="stylesheet" href="app/auth.css">
-<link rel="stylesheet" href="app/harmony.css?v=20261119c">
+<link rel="stylesheet" href="app/harmony.css?v=20261124c">
 <link rel="stylesheet" href="app/translate.css?v=20261120b">
 </head>
 <body>
@@ -17,7 +17,7 @@
 <script type="module">
   // 鉴权页不走 shell.mount：无顶栏 / 左导航，全屏两栏（左品牌氛围 + 右表单）
   import { LANG, setLang } from "./app/i18n.js";
-  import { loginView } from "./app/views/auth.js?v=20261028a";
+  import { loginView } from "./app/views/auth.js?v=20261124c";
   // 默认语言沿用 i18n 的策略：用户偏好 → 浏览器语言（FR-048），并同步 <html lang>
   setLang(LANG);
   // 入口是 async：它会先探测数据面（决定「真登录」还是「诚实预览」）再渲染

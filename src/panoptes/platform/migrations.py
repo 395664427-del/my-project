@@ -1391,6 +1391,18 @@ def apply(db: "Database") -> dict:
         _record(db, 34, "runtime translation cache (hash key + translated text, no source)")
         applied.append(34)
 
+    if _needs(db, 35):
+        # 055：区域相机组/拓扑边/时钟标定/融合事件/来源佐证。只做加法；
+        # 相机/时钟元数据复用 V8 videos 列，不回填旧区域数据。
+        for stmt in V35_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V35_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 35, "region multisource investigation: groups/topology/clock/fused events/corroborations")
+        applied.append(35)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -2342,4 +2354,145 @@ V34_TABLES: dict[str, list[str]] = {
 V34_INDEXES: list[str] = [
     "CREATE INDEX IF NOT EXISTS idx_translation_cache_ts"
     " ON translation_cache(created_at)",
+]
+
+
+# ---------------------------------------------------------------------------
+# V35：区域多路视频联合勘查（055 region-multisource-investigation）
+#
+# 只做加法：区域相机组 / 拓扑通行边 / 时钟标定 / 融合区域事件 / 来源佐证。
+# 相机/时钟元数据复用 V8 videos.camera_id/site_id/capture_time/timezone，不重复建列。
+# 内容表一律 tenant_id + user_id 双收窄（跨用户/不存在同形 404）。
+# 未知时钟偏移 offset_s 为 NULL（绝不写 0）；对齐三态 shared/measured/unknown。
+# 融合事件由确定性归约器产出（零模型调用），结论三态 confirmed/suspected/unreviewed。
+# ---------------------------------------------------------------------------
+_V35_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS region_groups (
+  group_id           TEXT NOT NULL PRIMARY KEY,
+  tenant_id          TEXT NOT NULL,
+  user_id            TEXT NOT NULL,
+  name_zh            TEXT NOT NULL,
+  name_en            TEXT NOT NULL,
+  site_id            TEXT NOT NULL DEFAULT '',
+  shared_timebase_id TEXT NOT NULL DEFAULT '',
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  deleted_at         TEXT
+)""",
+    """CREATE TABLE IF NOT EXISTS region_group_cameras (
+  group_id        TEXT NOT NULL,
+  camera_id       TEXT NOT NULL,
+  video_id        TEXT NOT NULL DEFAULT '',
+  display_name_zh TEXT NOT NULL DEFAULT '',
+  display_name_en TEXT NOT NULL DEFAULT '',
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  PRIMARY KEY (group_id, camera_id)
+)""",
+    """CREATE TABLE IF NOT EXISTS region_topology_edges (
+  edge_id     TEXT NOT NULL PRIMARY KEY,
+  group_id    TEXT NOT NULL,
+  from_camera TEXT NOT NULL,
+  to_camera   TEXT NOT NULL,
+  min_pass_s  REAL NOT NULL,
+  max_pass_s  REAL,
+  confidence  REAL NOT NULL DEFAULT 0.8,
+  source      TEXT NOT NULL DEFAULT 'manual',
+  version     INTEGER NOT NULL DEFAULT 1,
+  tenant_id   TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS camera_clock_calibrations (
+  calibration_id TEXT NOT NULL PRIMARY KEY,
+  video_id       TEXT NOT NULL,
+  camera_id      TEXT NOT NULL DEFAULT '',
+  offset_s       REAL,
+  uncertainty_s  REAL NOT NULL DEFAULT 60.0,
+  offset_source  TEXT NOT NULL DEFAULT 'unknown',
+  alignment      TEXT NOT NULL DEFAULT 'unknown',
+  basis_zh       TEXT NOT NULL DEFAULT '',
+  basis_en       TEXT NOT NULL DEFAULT '',
+  anchor_from_ms REAL,
+  anchor_to_ms   REAL,
+  version        INTEGER NOT NULL DEFAULT 1,
+  supersedes     TEXT,
+  tenant_id      TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS region_fused_events (
+  fused_event_id                  TEXT NOT NULL PRIMARY KEY,
+  investigation_id                TEXT NOT NULL,
+  group_id                        TEXT NOT NULL DEFAULT '',
+  subject_key                     TEXT NOT NULL,
+  subject_key_kind                TEXT NOT NULL,
+  event_type                      TEXT NOT NULL,
+  camera_ids_json                 TEXT NOT NULL DEFAULT '[]',
+  wall_start                      TEXT,
+  wall_end                        TEXT,
+  alignment                       TEXT NOT NULL DEFAULT 'unknown',
+  uncertainty_s                   REAL NOT NULL DEFAULT 0,
+  status                          TEXT NOT NULL DEFAULT 'suspected',
+  body_eligible                   INTEGER NOT NULL DEFAULT 0,
+  evidence_frames_json            TEXT NOT NULL DEFAULT '[]',
+  evidence_measurement_json       TEXT NOT NULL DEFAULT '{}',
+  evidence_quotes_json            TEXT NOT NULL DEFAULT '[]',
+  independent_corroboration_count INTEGER NOT NULL DEFAULT 0,
+  reachability_verdict            TEXT NOT NULL DEFAULT 'unknown',
+  name_zh                         TEXT NOT NULL,
+  name_en                         TEXT NOT NULL,
+  limitations_zh                  TEXT NOT NULL DEFAULT '',
+  limitations_en                  TEXT NOT NULL DEFAULT '',
+  version                         INTEGER NOT NULL DEFAULT 1,
+  stale                           INTEGER NOT NULL DEFAULT 0,
+  tenant_id                       TEXT NOT NULL,
+  user_id                         TEXT NOT NULL,
+  created_at                      TEXT NOT NULL,
+  updated_at                      TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS region_event_corroborations (
+  fused_event_id         TEXT NOT NULL,
+  source_video_id        TEXT NOT NULL,
+  source_camera_id       TEXT NOT NULL DEFAULT '',
+  source_event_ref       TEXT NOT NULL,
+  track                  TEXT NOT NULL,
+  independent            INTEGER NOT NULL DEFAULT 1,
+  independence_group_id  TEXT NOT NULL DEFAULT '',
+  content_hash           TEXT NOT NULL DEFAULT '',
+  non_independent_reason TEXT,
+  tenant_id              TEXT NOT NULL,
+  user_id                TEXT NOT NULL,
+  PRIMARY KEY (fused_event_id, source_video_id, source_event_ref)
+)""",
+]
+V35_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V35_SQLITE),
+    "postgresql": list(_V35_SQLITE),
+}
+V35_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_region_groups_owner"
+    " ON region_groups(tenant_id, user_id, deleted_at)",
+    "CREATE INDEX IF NOT EXISTS idx_region_group_cameras_owner"
+    " ON region_group_cameras(tenant_id, user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_region_topology_edges_group"
+    " ON region_topology_edges(group_id)",
+    "CREATE INDEX IF NOT EXISTS idx_region_topology_edges_pair"
+    " ON region_topology_edges(from_camera, to_camera)",
+    "CREATE INDEX IF NOT EXISTS idx_camera_clock_calibrations_video"
+    " ON camera_clock_calibrations(video_id, tenant_id, user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_camera_clock_calibrations_camera"
+    " ON camera_clock_calibrations(camera_id)",
+    "CREATE INDEX IF NOT EXISTS idx_region_fused_events_investigation"
+    " ON region_fused_events(investigation_id, tenant_id, user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_region_fused_events_group"
+    " ON region_fused_events(group_id)",
+    "CREATE INDEX IF NOT EXISTS idx_region_fused_events_status"
+    " ON region_fused_events(status, stale)",
+    "CREATE INDEX IF NOT EXISTS idx_region_event_corroborations_event"
+    " ON region_event_corroborations(fused_event_id)",
+    "CREATE INDEX IF NOT EXISTS idx_region_event_corroborations_video"
+    " ON region_event_corroborations(source_video_id)",
 ]

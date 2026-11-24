@@ -373,6 +373,9 @@ class SessionRuntimeResult:
     evidence_graph: EvidenceGraph | None = None
     progress_assessments: tuple[ProgressAssessment, ...] = ()
     updates: Mapping[str, Any] = field(default_factory=dict)
+    #: 055 T021：跨源子勘查通电后的多源回答（Reply.multi_answer 非空时
+    #: core._reply_from_runtime 直接采用）。无子勘查的轮次保持 None。
+    multi_reply: Any = None
 
 
 class ToolObservationHook:
@@ -1617,6 +1620,7 @@ class SessionRuntimeAdapter:
         video_duration_s: float = 0.0,
         effort: str = "",
         delivery_fulfiller: Any = None,
+        child_investigation_provider: Any = None,
     ) -> None:
         # PanoptesAgentRuntime is accepted without calling its run()/pre-planning path.
         harness = getattr(runtime, "harness", runtime)
@@ -1680,6 +1684,12 @@ class SessionRuntimeAdapter:
         # 051 L2.1/T016: optional inline list/report delivery fulfiller. None keeps
         # the historical behavior (no fulfillment); the platform wires a real one.
         self._delivery_fulfiller = delivery_fulfiller
+        # 055 T018/T019/T021：真实跨源子勘查。provider 由同一 composition root
+        # （build_session_turn_runner）注入；None 时工具诚实声明子执行不可用。
+        # 子图在轮末合入父图（不预占 _evidence_graph，父自身观察仍正常建图）。
+        self._child_investigation_provider = child_investigation_provider
+        self._pending_child_graphs: list[EvidenceGraph] = []
+        self._child_results: list[dict[str, Any]] = []
         self._video_duration_s = max(0.0, float(video_duration_s or 0.0))
         from ..effort import project_effort_profile, resolve_effort
 
@@ -1739,6 +1749,135 @@ class SessionRuntimeAdapter:
 
         return MultiSourceCoordinator
 
+    def attach_child_graph(self, graph: EvidenceGraph) -> None:
+        """055 T019：登记一份已合并子结论的父身份图，轮末合入最终父图。
+
+        工具在轮中用 ``SubagentRail.execute_and_merge`` 真实执行
+        ``merge_source_graph``（子结论出生 suspected/body_eligible=False）；
+        这里只保管合并产物，等父自身观察建图后再并轨，避免预占
+        ``_evidence_graph`` 导致父观察被跳过。
+        """
+
+        if graph is None or not hasattr(graph, "merge_source_graph"):
+            return
+        with self._state_lock:
+            if all(item is not graph for item in self._pending_child_graphs):
+                self._pending_child_graphs.append(graph)
+
+    def record_child_result(self, summary: Mapping[str, Any]) -> None:
+        """055 T021：登记一次真实子勘查的有界摘要（multi_reply 生产者输入）。"""
+
+        if not isinstance(summary, Mapping):
+            return
+        with self._state_lock:
+            self._child_results.append(dict(summary))
+
+    def _merge_pending_child_graphs(self) -> None:
+        """055 T019：把轮中合并的子图并轨到本轮最终父图（条件都在本助手内）。"""
+
+        with self._state_lock:
+            pending = list(self._pending_child_graphs)
+            self._pending_child_graphs.clear()
+        if not pending:
+            return
+        from ...evidence.graph import EvidenceError
+        from .multisource import empty_parent_graph
+
+        graph = self._evidence_graph
+        if graph is None:
+            graph = empty_parent_graph(
+                investigation_id=str(self.invocations.investigation_id),
+                tenant_id=str(self.invocations.tenant_id),
+                user_id=str(self.invocations.user_id),
+                policy_version=str(getattr(self.invocations, "config_hash", "") or "043.claim-policy@1"),
+            )
+        for child in pending:
+            if child is graph:
+                continue
+            try:
+                graph.merge_source_graph(child)
+            except EvidenceError as exc:
+                logging.getLogger(__name__).warning(
+                    "055 child graph merge failed for %s: %s",
+                    getattr(child, "investigation_id", ""), exc,
+                )
+        self._evidence_graph = graph
+
+    def _build_multi_reply(self, harness_result: Any) -> Any:
+        """055 T021：跨源子勘查轮的多源回答生产者（无子勘查返回 None）。
+
+        只消费有界子摘要（宪法 XI）：逐源状态/窗口/命题数/失败区间，
+        不灌入子原始帧或全量 WorkingSet。文本沿用本轮真实综合答案。
+        """
+
+        with self._state_lock:
+            children = list(self._child_results)
+        if not children:
+            return None
+        from ..assistant import Reply
+
+        text = str(getattr(harness_result, "text", "") or "")
+        usage = dict(getattr(harness_result, "usage", {}) or {})
+        steps: list[dict[str, Any]] = []
+        input_tokens = int(usage.get("input_tokens") or 0)
+        output_tokens = int(usage.get("output_tokens") or 0)
+        calls = 0
+        for child in children:
+            child_usage = child.get("usage") if isinstance(child.get("usage"), Mapping) else {}
+            input_tokens += int(child_usage.get("input_tokens") or 0)
+            output_tokens += int(child_usage.get("output_tokens") or 0)
+            calls += int(child_usage.get("model_calls") or 0)
+            steps.append({
+                "step_id": str(child.get("subagent_invocation_id") or child.get("child_investigation_id") or ""),
+                "use": "investigate_source",
+                "status": "succeeded" if str(child.get("child_status")) == "completed" else "failed",
+                "source_id": str(child.get("source_id") or ""),
+                "child_investigation_id": str(child.get("child_investigation_id") or ""),
+                "observation_ids": [str(v) for v in (child.get("observation_ids") or ()) if str(v)],
+                "failed_ranges": list(child.get("failed_ranges") or ()),
+            })
+        sources = [
+            {
+                "source_id": str(child.get("source_id") or ""),
+                "child_investigation_id": str(child.get("child_investigation_id") or ""),
+                "status": str(child.get("child_status") or "failed"),
+                "window": list(child.get("window") or ()),
+                "claims_status": "suspected",
+                "body_eligible": False,
+                "merged_claim_ids": [str(v) for v in (child.get("merged_claim_ids") or ()) if str(v)],
+                "failed_ranges": list(child.get("failed_ranges") or ()),
+            }
+            for child in children
+        ]
+        multi = {
+            "answer": {
+                "text": {"zh": text, "en": text},
+                "tool_trace": list(getattr(harness_result, "tool_trace", []) or []),
+                "sources": sources,
+                "engine": "panoptes.InvestigationSession.multisource",
+            },
+            "cost": {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "calls": calls,
+            },
+            "steps": steps,
+            "sources": sources,
+        }
+        return Reply(
+            ok=bool(getattr(harness_result, "ok", False)),
+            text=text,
+            model=str(getattr(harness_result, "model", "") or ""),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            latency_ms=int(getattr(harness_result, "latency_ms", 0) or 0),
+            reason=str(getattr(harness_result, "reason", "") or ""),
+            error=str(getattr(harness_result, "error", "") or ""),
+            engine="panoptes.InvestigationSession.multisource",
+            tool_trace=list(getattr(harness_result, "tool_trace", []) or []),
+            multi_answer=multi,
+        )
+
     @property
     def working_set(self) -> WorkingSet:
         return self.observations.working_set
@@ -1759,6 +1898,12 @@ class SessionRuntimeAdapter:
             "subagent_rail": self.subagent_rail,
             "multisource_coordinator": self.multisource_coordinator,
             "authorized_source_ids": self._authorized_source_ids,
+            # 055 T018/T019/T021：真实子勘查所需的既有句柄（加法，不改控制流）。
+            "child_investigation": self._child_investigation_provider,
+            "evidence_graph": self._evidence_graph,
+            "evidence_graph_loader": self.evidence_graph_loader,
+            "attach_child_graph": self.attach_child_graph,
+            "record_child_result": self.record_child_result,
         }
 
     @property
@@ -3259,7 +3404,7 @@ class SessionRuntimeAdapter:
             conversation_id=conversation_id or self.invocations.turn_id,
             prompt_version=prompt_version,
             pack=pack,
-            agent_name="Panoptes Investigation Session",
+            agent_name="Video Arts Investigation Session",
             agent_description="One model-led ReAct loop over the Session typed tool catalogue.",
             history=history,
             ablation_arm=arm,
@@ -3305,6 +3450,8 @@ class SessionRuntimeAdapter:
         built_from_turn = self._evidence_graph is None
         if built_from_turn:
             self._evidence_graph = self._build_evidence_graph(result)
+        # 055 T019：轮中真实合并的子图并轨到最终父图（无条件调用，条件在助手内，X）。
+        self._merge_pending_child_graphs()
         already_reviewed = (
             not built_from_turn
             and self._review_judge is None
@@ -3359,6 +3506,8 @@ class SessionRuntimeAdapter:
             evidence_graph=self.evidence_graph,
             progress_assessments=self.progress_assessments,
             updates=copy.deepcopy(self._runtime_updates),
+            # 055 T021：跨源子勘查轮的多源回答（无子勘查为 None，读点 core._reply_from_runtime）。
+            multi_reply=self._build_multi_reply(result),
         )
 
     def _collect_observations_for_wrapup(self) -> list[dict[str, Any]]:

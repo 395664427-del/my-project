@@ -755,7 +755,7 @@ export function createUI({ layout, story, city, getDetections, getCapture, getCa
       g.fillRect(0, H - 44, W, 44);
       g.fillStyle = '#fff';
       g.font = '600 17px -apple-system,"PingFang SC",sans-serif';
-      g.fillText(`九问百目 · 巴黎公共安全 · ${e.camLabel} · ${e.time} · ${e.kind}`, 18, H - 16);
+      g.fillText(`Video Arts · 巴黎公共安全 · ${e.camLabel} · ${e.time} · ${e.kind}`, 18, H - 16);
       g.textAlign = 'right';
       g.fillStyle = 'rgba(255,255,255,.6)';
       g.font = '500 12px ui-monospace,monospace';
@@ -968,7 +968,7 @@ export function createUI({ layout, story, city, getDetections, getCapture, getCa
     const brief = state.activeBrief || (getCameraBrief ? getCameraBrief(camId) : null);
     if (!brief) { toast('本路简报尚未就绪'); return; }
     let logo = '';
-    try { logo = new URL('../assets/logo.png', location.href).href; } catch (e) { /* noop */ }
+    try { logo = new URL('../assets/logo.png?v=20261124c', location.href).href; } catch (e) { /* noop */ }
     const obs = (brief.observations || []).map((o) => `<li><b>${escapeHTML(o.k)}</b>${escapeHTML(o.v)}</li>`).join('');
     const evs = (brief.events || []).map((x) => `<span>${escapeHTML(x)}</span>`).join('');
     const w = window.open('', '_blank', 'width=920,height=1040');
@@ -992,7 +992,7 @@ ul{margin:0;padding-left:0;list-style:none}li{display:flex;gap:10px;padding:7px 
 footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;gap:12px}
 @media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0}.tools{display:none}}
 </style></head><body><div class="page">
-<header><div><img src="${logo}" alt="九问百目"></div><div class="t">PANOPTES · 本路实时简报</div></header>
+<header><div><img src="${logo}" alt="Video Arts"></div><div class="t">VIDEO ARTS · 本路实时简报</div></header>
 <h1>${escapeHTML(brief.label)} · ${escapeHTML(brief.name || '')}<small>${escapeHTML(brief.phaseName || '')}</small></h1>
 <div class="meta">时间 ${escapeHTML(brief.clock || '')}　|　位置 ${escapeHTML(brief.zone || '—')}　|　机型 ${escapeHTML(brief.model || '—')}<br>源：真实画面 · 边缘 YOLOX-S 实时检测 · 素材标注为人工目视</div>
 <section><h2>实时摘要</h2><div class="summary">${escapeHTML(brief.summary || '')}</div></section>
@@ -1000,7 +1000,7 @@ footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-si
 ${evs ? `<section><h2>本路素材标注</h2><div class="tags">${evs}</div></section>` : ''}
 <section><h2>处置建议</h2><div class="advice">${escapeHTML(brief.advice || '')}</div></section>
 <section><h2>口径与限制</h2><p class="note">${escapeHTML(brief.limitations || '')}</p></section>
-<footer><span>九问百目 · 巴黎公共安全演示</span><span>${escapeHTML(brief.camera || '')} · ${escapeHTML(brief.clock || '')}</span></footer>
+<footer><span>Video Arts · 巴黎公共安全演示</span><span>${escapeHTML(brief.camera || '')} · ${escapeHTML(brief.clock || '')}</span></footer>
 </div><div class="tools"><button class="p" id="rptPrint">打印 / 保存 PDF</button><button id="rptClose">关闭</button></div></body></html>`);
     w.document.close();
     try {
@@ -1501,7 +1501,7 @@ ${evs ? `<section><h2>本路素材标注</h2><div class="tags">${evs}</div></sec
  footer{padding:12px 26px 16px;font-size:9px;color:var(--muted);display:flex;justify-content:space-between;gap:10px}
 </style></head><body><div class="page"><div class="sheet">
 <header>
- <div class="brand"><i></i>九问百目 · 巴黎公共安全指挥台 · SIMULATION</div>
+ <div class="brand"><i></i>Video Arts · 巴黎公共安全指挥台 · SIMULATION</div>
  <h1>共和国广场 · 事件复盘报告</h1>
  <div class="sub">${esc(d.id || 'RPT')} · 生成于 ${esc(d.clockEnd || state.clock)} · 场景：${esc(d.scenario || '2026-10-17 集会升级事件模式 · 推演复盘')}</div>
 </header>
@@ -1511,7 +1511,7 @@ ${evs ? `<section><h2>本路素材标注</h2><div class="tags">${evs}</div></sec
 <section><h2>处置评估</h2><table><thead><tr><th style="width:44px">优先级</th><th style="width:150px">动作</th><th>依据</th><th style="width:58px">ETA</th></tr></thead><tbody>${recHTML}</tbody></table></section>
 <section><h2>覆盖与盲区改进</h2><table><thead><tr><th style="width:52px">编号</th><th style="width:120px">位置</th><th>原因</th><th style="width:56px">面积</th><th style="width:60px">状态</th></tr></thead><tbody>${spotHTML}</tbody></table></section>
 <section><h2>局限声明</h2><ul class="limits">${limitations.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></section>
-<footer><span>公开素材演示 · 非真实监控</span><span>九问百目 · 巴黎演示</span></footer>
+<footer><span>公开素材演示 · 非真实监控</span><span>Video Arts · 巴黎演示</span></footer>
 </div></div></body></html>`;
   }
 

@@ -16,6 +16,8 @@ failed range and its impact.
 from __future__ import annotations
 
 import copy
+import hashlib
+import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -469,6 +471,216 @@ def investigate_source_descriptor() -> ToolDescriptor:
         handler=None,
         permission="read",
         engine="openjiuwen.ReActAgent",
+    )
+
+
+def source_specs_from_videos(
+    videos: Iterable[Mapping[str, Any]],
+    *,
+    calibrations: Mapping[str, Mapping[str, Any]] | None = None,
+    topology_ref: str | None = None,
+) -> tuple[SourceSpec, ...]:
+    """055 T006：把 videos 行 + V35 时钟标定映射为真实 SourceSpec。
+
+    - camera_id 读 videos.camera_id，缺则 video_id 兜底（NonEmptyStr，显式可追溯）。
+    - timebase 读视频实测字段，缺则 honest ``legacy-unverified`` 声明（不伪造已校准）。
+    - 时钟偏移读最新标定：unknown⇒offset_s=None（绝不写 0）；measured⇒offset/uncertainty；
+      shared⇒time_semantics=shared。无标定⇒offset/uncertainty=None（to_shared_window 按 ±60s unknown）。
+    - capture_time 存在⇒tz-aware media_start_wall_time（墙钟投影）；缺⇒None（声明未对齐）。
+    纯映射，无模型调用；供 MultiSourceCoordinator 与区域融合消费。
+    """
+    cals = calibrations or {}
+    specs: list[SourceSpec] = []
+    for video in videos:
+        video_id = str(video.get("id") or "")
+        if not video_id:
+            continue
+        raw_hash = str(video.get("sha256") or "")
+        content_hash = raw_hash or f"legacy-unverified:{video_id}"
+        if raw_hash and not raw_hash.startswith("sha256:"):
+            content_hash = f"sha256:{raw_hash}"
+        timezone = str(video.get("timezone") or "UTC")
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError, KeyError):
+            timezone = "UTC"
+        camera_id = str(video.get("camera_id") or "") or video_id
+        cal = cals.get(video_id) or {}
+        alignment = str(cal.get("alignment") or "unknown")
+        time_semantics = "shared" if alignment == "shared" else "camera_relative"
+        offset_s = None if alignment in {"unknown", "shared"} else cal.get("offset_s")
+        uncertainty_s = cal.get("uncertainty_s")
+        if uncertainty_s is not None:
+            uncertainty_s = max(0.0, float(uncertainty_s))
+        wall_time = _parse_capture_time(video.get("capture_time"), timezone)
+        specs.append(SourceSpec(
+            source_id=video_id,
+            content_hash=content_hash,
+            timebase_id=str(video.get("timebase_id") or f"tb_{video_id}"),
+            timebase_version=str(video.get("timebase_version") or "legacy-unverified"),
+            media_kind=str(video.get("media_kind") or "video"),
+            duplicate_of=None,
+            independence_group_id=content_hash,
+            camera_id=camera_id,
+            timezone=timezone,
+            time_semantics=time_semantics,
+            clock_offset_s=None if offset_s is None else float(offset_s),
+            clock_uncertainty_s=uncertainty_s,
+            topology_ref=topology_ref,
+            media_start_wall_time=wall_time,
+        ))
+    return tuple(specs)
+
+
+def _parse_capture_time(value: Any, timezone: str) -> datetime | None:
+    """把 videos.capture_time（TEXT ISO8601）解析为 tz-aware 墙钟；缺/非法⇒None（不伪造）。"""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if parsed.tzinfo is None:
+        try:
+            parsed = parsed.replace(tzinfo=ZoneInfo(timezone))
+        except (ZoneInfoNotFoundError, ValueError, KeyError):
+            parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def next_source_request_from_flat(
+    *,
+    source_id: str,
+    source: SourceSpec,
+    question_id: str,
+    question_zh: str = "",
+    question_en: str = "",
+    start_s: float = 0.0,
+    end_s: float = 0.0,
+    duration_s: float = 0.0,
+    depends_on_evidence_ids: Iterable[str] = (),
+    modality: str = "visual",
+    hypothesis_id: str | None = None,
+    depends_on_invocation_id: str | None = None,
+    why_zh: str = "",
+    why_en: str = "",
+    estimated_usage: Mapping[str, Any] | None = None,
+    idempotency_key: str = "",
+) -> NextSourceRequest:
+    """055 T017：把生产扁平 investigate_source 参数适配为 typed NextSourceRequest。
+
+    模型面扁平 schema 不变（保分发指纹）；本适配在工具入口补全
+    question_id/window/why/estimated_usage/idempotency_key。窗口必须使用该源
+    自己的时基（SourceSpec.timebase_id/version），跨源混用时基由
+    ``to_shared_window`` 结构拒绝。未知时钟不伪造偏移（SourceSpec 已保证）。
+    """
+
+    sid = str(source_id or "").strip()
+    if not sid or sid != source.source_id:
+        raise MultiSourceError(
+            "unknown_source",
+            "下一动作指向未登记来源。",
+            "The proposed source is not registered.",
+        )
+    qid = str(question_id or "").strip()
+    if not qid:
+        raise MultiSourceError(
+            "child_context_required",
+            "跨源子调查必须绑定一个父问题。",
+            "A cross-source child investigation must bind to a parent question.",
+        )
+    if modality not in _MODALITIES:
+        raise MultiSourceError(
+            "invalid_modality",
+            "子调查模态必须是 visual/audio/ocr/asr/metadata 之一。",
+            "Child modality must be one of visual/audio/ocr/asr/metadata.",
+        )
+    try:
+        duration = max(0.0, float(duration_s or 0.0))
+        t0 = max(0.0, float(start_s or 0.0))
+        t1 = float(end_s or 0.0)
+    except (TypeError, ValueError):
+        duration, t0, t1 = 0.0, 0.0, 0.0
+    if duration > 0.0:
+        t0 = min(t0, max(0.0, duration - 0.001))
+        t1 = min(t1, duration) if t1 > 0.0 else 0.0
+        if t1 <= t0:
+            t1 = min(duration, t0 + 2.0)
+        if t1 <= t0:
+            t0 = max(0.0, duration - 2.0)
+            t1 = duration
+    if t1 <= t0:
+        t1 = t0 + max(1.0, 2.0)
+    window = Window(
+        t_start=round(t0, 3),
+        t_end=round(t1, 3),
+        timebase_id=source.timebase_id,
+        timebase_version=source.timebase_version,
+    )
+    deps = tuple(dict.fromkeys(str(v) for v in (depends_on_evidence_ids or ()) if str(v)))
+    question_text_zh = str(question_zh or "").strip()
+    question_text_en = str(question_en or "").strip() or question_text_zh
+    why = _text(
+        str(why_zh or "").strip() or (
+            f"父调查线索驱动的跨源核查：{question_text_zh or sid}"
+        ),
+        str(why_en or "").strip() or (
+            f"Clue-driven cross-source check from the parent investigation: {question_text_en or sid}"
+        ),
+    )
+    key = str(idempotency_key or "").strip()
+    if len(key) < 8:
+        digest = hashlib.sha256(
+            f"{sid}|{qid}|{window.t_start}|{window.t_end}|{question_text_zh}|{question_text_en}".encode("utf-8")
+        ).hexdigest()[:24]
+        key = f"flat.{digest}"
+    usage = dict(estimated_usage or {}) or {"model_calls": 1}
+    return NextSourceRequest(
+        source_id=sid,
+        question_id=qid,
+        hypothesis_id=hypothesis_id or None,
+        window=window,
+        modality=modality,
+        target_entity_ids=(),
+        target_tracklet_ids=(),
+        depends_on_evidence_ids=deps,
+        depends_on_hypothesis_revision=None,
+        depends_on_invocation_id=depends_on_invocation_id or None,
+        why=why,
+        expected_evidence_gain=_text(
+            "取得该源在请求窗口的独立观察证据，供父调查交叉核对。",
+            "Gain independent observation evidence in the requested window for parent cross-checking.",
+        ),
+        gap_kind="space",
+        estimated_usage=usage,
+        idempotency_key=key,
+        source=source,
+    )
+
+
+def empty_parent_graph(
+    *,
+    investigation_id: str,
+    tenant_id: str,
+    user_id: str,
+    policy_version: str = "043.claim-policy@1",
+) -> EvidenceGraph:
+    """055 T019：父图尚不存在时的空壳（同一属主/会话身份）。
+
+    只用于让 ``merge_source_graph`` 真实执行；不预置任何命题/观察，
+    子结论仍出生 suspected/body_eligible=False（SubagentRail 强制）。
+    """
+
+    return EvidenceGraph(
+        evidence_graph_id=f"evg_{uuid.uuid4().hex[:20]}",
+        investigation_id=investigation_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        revision=1,
+        as_of=datetime.now(UTC),
+        status="building",
+        policy_version=policy_version,
     )
 
 
@@ -1191,5 +1403,8 @@ __all__ = [
     "SourceSpec",
     "SourceStepResult",
     "anonymous_associations",
+    "empty_parent_graph",
     "investigate_source_descriptor",
+    "next_source_request_from_flat",
+    "source_specs_from_videos",
 ]

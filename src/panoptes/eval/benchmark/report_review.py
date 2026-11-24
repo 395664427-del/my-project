@@ -54,7 +54,8 @@ _STATIC_SOURCE_RULES = (
     ),
     (
         "model_or_brand",
-        r"(?<![A-Za-z0-9_])(?:panoptes|jiuwen|九问百目|vlx(?:[-_ ](?:vr|flow|seek))?|"
+        r"(?<![A-Za-z0-9_])(?:panoptes|jiuwen|九问百目|video arts|videoarts|"
+        r"vlx(?:[-_ ](?:vr|flow|seek))?|"
         r"deepseek(?:[-_ ][a-z0-9.]+)?|openai|chatgpt|gpt[-_ ]?[a-z0-9.]+|"
         r"claude(?:[-_ ]?[a-z0-9.]+)?|gemini(?:[-_ ]?[a-z0-9.]+)?|qwen(?:[-_ ]?[a-z0-9.]+)?|"
         r"glm(?:[-_ ]?[a-z0-9.]+)?|doubao(?:[-_ ]?[a-z0-9.]+)?|yolox(?:[-_ ]?[a-z0-9.]+)?|"

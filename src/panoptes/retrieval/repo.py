@@ -438,6 +438,8 @@ def list_records(db: Database, *, tenant_id: str, user_id: str, filters: dict | 
         ("task_ids", "task_id"), ("video_ids", "video_id"),
         ("scenario_packs", "scenario_pack"), ("content_types", "content_type"),
         ("source_types", "source_type"),
+        # 055 FR-027：相机/区域过滤（列 V1 基线已存在，migrations.py:317-319）。
+        ("camera_ids", "camera_id"), ("site_ids", "site_id"),
     ):
         values = [str(v) for v in (filters.get(key) or []) if str(v)]
         if values:
@@ -484,6 +486,29 @@ def _attributes_match(row: dict, wanted: dict) -> bool:
         if not any(str(v).lower() in have_norm for v in values):
             return False
     return True
+
+
+def fill_missing_region_meta(db: Database, *, tenant_id: str, user_id: str, video_id: str,
+                             camera_id: str = "", site_id: str = "") -> int:
+    """只补该视频 active 记录里**空**的 camera_id/site_id（055 FR-027 历史回填）。
+
+    不覆盖已有非空值、不动向量与代际；与 videos 行全量同步走
+    `scripts/reindex_library.py`（`upsert_record` 冲突时更新全部列）。
+    返回实际补齐的记录×字段数。
+    """
+    filled = 0
+    for column, value in (("camera_id", str(camera_id or "")), ("site_id", str(site_id or ""))):
+        if not value:
+            continue
+        with db.tx() as cur:
+            cur.execute(
+                f"UPDATE index_records SET {column} = ?, updated_at = ?"
+                " WHERE tenant_id = ? AND user_id = ? AND video_id = ?"
+                f" AND status = 'active' AND {column} = ''",
+                (value, _now(), tenant_id, user_id, video_id),
+            )
+            filled += int(cur.rowcount or 0)
+    return filled
 
 
 def write_search_audit(db: Database, *, query_id: str, tenant_id: str, user_id: str,

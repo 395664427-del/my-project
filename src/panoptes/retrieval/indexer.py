@@ -111,6 +111,41 @@ def _attributes(ev: dict) -> dict:
     return attrs
 
 
+def _videos_region_meta(db: Database, *, tenant_id: str, user_id: str, video_id: str) -> dict:
+    """从 videos 行读相机/区域元数据（租户+用户双收窄，055 FR-027）。
+
+    videos 行是 camera_id/site_id 的唯一权威（FR-015 可编辑）；行不存在或
+    字段为空时返回空值——不伪造，记录侧保留包内传播值。
+    """
+    if not video_id:
+        return {}
+    video = platform_repo.get_video(db, tenant_id, video_id, user_id)
+    if not video:
+        return {}
+    return {
+        "camera_id": str(video.get("camera_id") or ""),
+        "site_id": str(video.get("site_id") or ""),
+    }
+
+
+def _apply_region_meta(records: list[dict], meta: dict) -> None:
+    """videos 行的非空 camera_id/site_id 覆盖记录里的空默认值。
+
+    PackageVideo（extra=forbid）没有 camera_id/site_id 字段，包内传播恒空、
+    报告块曾硬编码空；这里在写库前统一从 videos 行补齐。行里没值时保留
+    记录原值（历史包若自带元数据则不丢）。
+    """
+    camera_id = str(meta.get("camera_id") or "")
+    site_id = str(meta.get("site_id") or "")
+    if not camera_id and not site_id:
+        return
+    for record in records:
+        if camera_id:
+            record["camera_id"] = camera_id
+        if site_id:
+            record["site_id"] = site_id
+
+
 def _event_record(ev: dict, *, task: dict, pkg: dict, index: int) -> dict:
     event_id = str(ev.get("event_id") or f"evt_{index:03d}")
     title_zh = str(ev.get("category_zh") or ev.get("name_zh") or ev.get("type") or "").strip()
@@ -307,6 +342,7 @@ def _report_records(pkg: dict, *, task: dict, reports: dict[str, str]) -> list[d
                     "t_start": None,
                     "t_end": None,
                     "thumb_key": "",
+                    # 空默认值；index_task 写库前统一从 videos 行补齐（055 FR-027）。
                     "camera_id": "",
                     "site_id": "",
                     "geo_json": "{}",
@@ -418,6 +454,16 @@ def index_task(db: Database, task: dict, *, settings, embedder: Embedder | None 
                 f"frame embedding count mismatch: {len(frame_vectors)} != {len(frame_records)}",
             )
     expected["frames"] = len(frame_records)
+
+    # 055 FR-027：事件/报告块/证据帧统一从 videos 行补相机/区域元数据。
+    # 一次双收窄查询覆盖本任务全部记录；videos 行缺失时保留包内值（恒空则如实留空）。
+    region_video_id = str(task.get("video_id") or (pkg.get("video") or {}).get("video_id") or "")
+    region_meta = _videos_region_meta(
+        db, tenant_id=str(task["tenant_id"]), user_id=str(task["user_id"]),
+        video_id=region_video_id,
+    )
+    _apply_region_meta(text_records, region_meta)
+    _apply_region_meta(frame_records, region_meta)
 
     keep: set[str] = set()
     indexed = {"events": 0, "report_chunks": 0, "frames": 0}
@@ -585,8 +631,10 @@ def index_library_video(db: Database, video: dict, *, settings,
                 "t_start": float(t),
                 "t_end": float(t + sample_step),
                 "thumb_key": f"frames/{name}"[:512],
-                "camera_id": "",
-                "site_id": "",
+                # 055 FR-027：video 即 videos 行（get_video/SELECT * 全列），
+                # 与 segment_service._embed_keyframes 同构直读，不再硬编码空。
+                "camera_id": str(video.get("camera_id") or ""),
+                "site_id": str(video.get("site_id") or ""),
                 "geo_json": "{}",
                 "confidence": None,
                 "status": "active",
@@ -733,6 +781,29 @@ def process_video_outbox(db: Database, *, settings, limit: int = 1,
         )
 
 
+def backfill_region_metadata(db: Database, *, tenant_id: str, user_id: str,
+                             limit: int = 200) -> int:
+    """把已索引记录里空的 camera_id/site_id 从 videos 行补齐（055 FR-027）。
+
+    只补缺失、不覆盖非空值、**不重跑 embedding**：已有当前代际向量的任务
+    不会被 backfill_missing 重新入队，若不补这一步，区域过滤对历史数据
+    系统性漏召回（未命中≠不存在）。与 videos 行的全量同步（含改值）走
+    scripts/reindex_library.py 重建。
+    """
+    filled = 0
+    videos = platform_repo.list_videos(db, tenant_id, user_id, media_kind=None)
+    for video in videos[: max(0, int(limit))]:
+        camera_id = str(video.get("camera_id") or "")
+        site_id = str(video.get("site_id") or "")
+        if not camera_id and not site_id:
+            continue
+        filled += repo.fill_missing_region_meta(
+            db, tenant_id=tenant_id, user_id=user_id, video_id=str(video["id"]),
+            camera_id=camera_id, site_id=site_id,
+        )
+    return filled
+
+
 def backfill_missing(db: Database, *, settings, tenant_id: str, user_id: str,
                      limit: int | None = None) -> dict:
     """把本租户/用户已完成但从未入队的任务补进 outbox，再处理待办。
@@ -741,7 +812,13 @@ def backfill_missing(db: Database, *, settings, tenant_id: str, user_id: str,
     由运维/重跑处理，避免每次检索都无限重试。
     """
     if not getattr(settings, "retrieval_enabled", True):
-        return {"queued": 0, "processed": {"claimed": 0, "done": 0, "failed": 0}}
+        return {"queued": 0, "processed": {"claimed": 0, "done": 0, "failed": 0},
+                "region_metadata_filled": 0}
+    # 055 FR-027：历史空元数据先从 videos 行补齐（仅 metadata，不重嵌入）。
+    try:
+        region_filled = backfill_region_metadata(db, tenant_id=tenant_id, user_id=user_id)
+    except Exception:  # noqa: BLE001 - 元数据回填失败不得把检索变成 500
+        region_filled = 0
     cap = int(limit if limit is not None else getattr(settings, "retrieval_backfill_limit", 12))
     tasks = platform_repo.list_tasks(db, tenant_id, limit=200, user_id=user_id)
     embedder = get_embedder(settings)
@@ -776,4 +853,5 @@ def backfill_missing(db: Database, *, settings, tenant_id: str, user_id: str,
         int(getattr(settings, "retrieval_backfill_process_limit", 8)),
     )
     processed = process_outbox(db, settings=settings, limit=sync_limit)
-    return {"queued": queued, "processed": processed}
+    return {"queued": queued, "processed": processed,
+            "region_metadata_filled": region_filled}

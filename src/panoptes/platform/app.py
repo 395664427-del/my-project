@@ -268,7 +268,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     storage = make_storage(settings)
 
     app = FastAPI(
-        title="九问百目 Panoptes · 平台 API",
+        title="Video Arts · 平台 API",
         version=VERSION,
         description="视频异常事件分析平台：多租户、任务队列、受权媒体、模型配置（003）",
         docs_url="/api/docs", openapi_url="/api/openapi.json",
@@ -3452,6 +3452,14 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         app, settings=settings, db=db, principal_of=principal_of,
         lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
         box=box,
+    )
+
+    # 055 US4 区域元数据（相机组 / 拓扑 / 时钟标定 / 墙钟时间线 / 案卷只读）
+    from .regions_api import mount_regions_api
+
+    mount_regions_api(
+        app, settings=settings, db=db, principal_of=principal_of,
+        lang_response=lang_response, lang_of=_lang, audit=audit, api_error=ApiError,
     )
 
     from .capabilities_api import mount_capabilities_api

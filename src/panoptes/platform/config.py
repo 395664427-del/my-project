@@ -88,6 +88,10 @@ class PlatformSettings:
     rate_limit_burst: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_RATE_LIMIT_BURST", 10)))
     #: 多 API 副本共享令牌桶；空 = 进程内内存（单副本）。compose 默认接 Redis。
     redis_url: str = field(default_factory=lambda: os.environ.get("PANOPTES_REDIS_URL", "").strip())
+    #: 租户级任务并发上限（003）。055 T029：区域监测/统计逐源 fan-out 任务同时受
+    #: task_concurrency（全局工位）与本值（租户配额）约束，实际并行=min(两者)。
+    #: 区域墙钟投影必须计入该排队（effort.project_region_effort 的 platform_queue），
+    #: 不得把"并行"说成默认行为。调参只经环境变量显式声明（文档化，非静默）。
     tenant_concurrency: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_TENANT_CONCURRENCY", 2)))
     #: 0 = 不自动清理（保持现有行为）；正数 = 终态任务保留天数
     retention_days: int = field(default_factory=lambda: max(0, _env_int("PANOPTES_RETENTION_DAYS", 0)))
@@ -208,6 +212,11 @@ class PlatformSettings:
 
     # -- 上传与执行 --
     max_upload_mb: int = field(default_factory=lambda: _env_int("PANOPTES_MAX_UPLOAD_MB", 512))
+    #: 全局任务工位并发（003）。默认 1 = 平台任务串行排队（诚实基线）。
+    #: 055 T029：区域 N 路 fan-out（监测/统计逐源任务）默认按本值排队；
+    #: N×30min 基线实跑如需并行，必须显式设置 PANOPTES_TASK_CONCURRENCY 并在
+    #: 报告里声明调参（文档化，非静默改默认语义）。进程内 A4 子勘查并发由
+    #: effort.max_parallel_children 投影，不走本队列（见 effort.project_region_effort）。
     task_concurrency: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_TASK_CONCURRENCY", 1)))
     engine_timeout_s: int = field(default_factory=lambda: _env_int("PANOPTES_ENGINE_TIMEOUT_S", 3600))
 
@@ -453,7 +462,7 @@ class PlatformSettings:
     #: 库中已存在该用户后，这两个值不再有任何作用（不会重置口令）。
     bootstrap_admin: str = field(default_factory=lambda: os.environ.get("PANOPTES_ADMIN_USER", "jamespang"))
     bootstrap_password: str = field(default_factory=lambda: os.environ.get("PANOPTES_ADMIN_PASSWORD", "Nimei1234"))
-    bootstrap_tenant: str = field(default_factory=lambda: os.environ.get("PANOPTES_ADMIN_TENANT", "九问百目"))
+    bootstrap_tenant: str = field(default_factory=lambda: os.environ.get("PANOPTES_ADMIN_TENANT", "Video Arts"))
 
     #: 引擎解释器：默认用当前解释器（平台与引擎同一个 venv）
     engine_python: str = field(default_factory=lambda: os.environ.get("PANOPTES_ENGINE_PYTHON", sys.executable))
@@ -551,6 +560,36 @@ class PlatformSettings:
     def insecure_default_admin(self) -> bool:
         """是否仍在用默认引导口令（用于在界面上如实提示，而不是假装安全）。"""
         return self.bootstrap_password == "Nimei1234" and not os.environ.get("PANOPTES_ADMIN_PASSWORD")
+
+
+def region_queue_projection(settings: PlatformSettings | None = None) -> dict:
+    """055 T029：区域任务 fan-out 排队**投影**（只读，不改任何默认语义）。
+
+    监测/统计逐源 fan-out 的实际平台并行 = min(task_concurrency, tenant_concurrency)；
+    默认 1/2 ⇒ 串行排队。区域墙钟投影必须计入该排队（FR-011/R3），基线实跑调参
+    必须经环境变量显式声明并写进报告（文档化，非静默）。本函数不启动任务、
+    不修改配置，只供投影/审计消费。
+    """
+    task_q = max(1, int(getattr(settings, "task_concurrency", 1) or 1)) if settings is not None else 1
+    tenant_q = max(1, int(getattr(settings, "tenant_concurrency", 2) or 2)) if settings is not None else 2
+    effective = min(task_q, tenant_q)
+    return {
+        "task_concurrency": task_q,
+        "tenant_concurrency": tenant_q,
+        "effective_parallel": effective,
+        "serial_by_default": effective == 1,
+        "tuning_env": ["PANOPTES_TASK_CONCURRENCY", "PANOPTES_TENANT_CONCURRENCY"],
+        "declaration_zh": (
+            f"平台任务 fan-out 排队投影：全局工位={task_q}、租户配额={tenant_q}，"
+            f"实际并行={effective}"
+            + ("（默认串行排队；并行需显式调参并声明）。" if effective == 1
+               else "（已显式调参；须在基线报告中声明）。")),
+        "declaration_en": (
+            f"Platform task fan-out queue projection: workers={task_q}, tenant quota={tenant_q}, "
+            f"effective parallel={effective}"
+            + (" (serial queuing by default; parallelism requires explicit, declared tuning)."
+               if effective == 1 else " (explicitly tuned; must be declared in the baseline report).")),
+    }
 
 
 _settings: PlatformSettings | None = None

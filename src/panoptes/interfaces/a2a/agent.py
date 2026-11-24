@@ -18,7 +18,7 @@ AGENT_VERSION = "1.0.0"
 def agent_card(base_url: str = "", *, settings=None) -> dict:
     base = (base_url or str(getattr(settings, "a2a_base_url", "") or "")).rstrip("/")
     return {
-        "name": "Panoptes Agentic Video Platform",
+        "name": "Video Arts Agentic Video Platform",
         "description": (
             "Unified video-analysis agent: answer questions, retrieve clips, plan deep analysis, "
             "and return evidence-bound claims. No identity or fault determination."

@@ -1827,7 +1827,7 @@ export function createAgent(options = {}) {
         '人流预测为基于当前密度/速度/出口容量的短时外推，不构成精确疏散模型；置信度按状态波动给出。',
         '盲区、遮挡与夜间条件会降低判读可靠性；涉及定性的结论均标注疑似/待复核，不替代人工处置与执法判断。',
       ],
-      generatedBy: 'agent-story · 九问百目·巴黎 演示',
+      generatedBy: 'agent-story · Video Arts·巴黎 演示',
       tts: 'report',
     };
     state.report = data;

@@ -1617,3 +1617,387 @@ def put_translation_cache(db: Database, *, tenant_id: str, user_id: str, cache_k
         )
     return get_translation_cache(db, tenant_id=tenant_id, user_id=user_id,
                                  cache_key=cache_key) or {}
+
+
+# ---------------------------------------------------------------------------
+# 区域多路联合勘查（055）：相机组 / 拓扑边 / 时钟标定 / 融合事件 / 来源佐证
+# 内容表一律 tenant_id + user_id 双收窄；取不到返回 None，接口层统一转同形 404。
+# 未知时钟偏移 offset_s 恒 NULL（绝不写 0）；对齐三态 shared/measured/unknown。
+# ---------------------------------------------------------------------------
+
+def create_region_group(db: Database, *, tenant_id: str, user_id: str,
+                        name_zh: str, name_en: str, site_id: str = "",
+                        shared_timebase_id: str = "") -> dict:
+    group_id = gen_id("rg_")
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO region_groups (group_id, tenant_id, user_id, name_zh, name_en,"
+            " site_id, shared_timebase_id, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (group_id, tenant_id, user_id, name_zh, name_en, site_id or "",
+             shared_timebase_id or "", ts, ts),
+        )
+    return get_region_group(db, tenant_id, group_id, user_id) or {}
+
+
+def get_region_group(db: Database, tenant_id: str, group_id: str, user_id: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM region_groups WHERE group_id = ? AND tenant_id = ?"
+        " AND user_id = ? AND deleted_at IS NULL",
+        (group_id, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else None
+
+
+def list_region_groups(db: Database, *, tenant_id: str, user_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM region_groups WHERE tenant_id = ? AND user_id = ?"
+        " AND deleted_at IS NULL ORDER BY created_at DESC",
+        (tenant_id, user_id),
+    )
+    return [row_to_dict(r) for r in rows]
+
+
+def update_region_group(db: Database, tenant_id: str, user_id: str, group_id: str,
+                        patch: dict) -> dict | None:
+    allowed = ("name_zh", "name_en", "site_id", "shared_timebase_id")
+    fields = {k: str(patch[k]) for k in allowed if k in patch}
+    if not get_region_group(db, tenant_id, group_id, user_id):
+        return None
+    if fields:
+        fields["updated_at"] = now_iso()
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        with db.tx() as cur:
+            cur.execute(
+                f"UPDATE region_groups SET {assignments} WHERE group_id = ?"
+                " AND tenant_id = ? AND user_id = ? AND deleted_at IS NULL",
+                (*fields.values(), group_id, tenant_id, user_id),
+            )
+    return get_region_group(db, tenant_id, group_id, user_id)
+
+
+def delete_region_group(db: Database, tenant_id: str, user_id: str, group_id: str) -> bool:
+    if not get_region_group(db, tenant_id, group_id, user_id):
+        return False
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE region_groups SET deleted_at = ? WHERE group_id = ?"
+            " AND tenant_id = ? AND user_id = ?",
+            (now_iso(), group_id, tenant_id, user_id),
+        )
+    return True
+
+
+def add_region_camera(db: Database, *, tenant_id: str, user_id: str, group_id: str,
+                      camera_id: str, video_id: str = "", display_name_zh: str = "",
+                      display_name_en: str = "") -> dict | None:
+    if not get_region_group(db, tenant_id, group_id, user_id):
+        return None
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO region_group_cameras (group_id, camera_id, video_id,"
+            " display_name_zh, display_name_en, tenant_id, user_id)"
+            " VALUES (?,?,?,?,?,?,?)"
+            " ON CONFLICT (group_id, camera_id) DO UPDATE SET"
+            " video_id = excluded.video_id, display_name_zh = excluded.display_name_zh,"
+            " display_name_en = excluded.display_name_en",
+            (group_id, camera_id, video_id or "", display_name_zh or "",
+             display_name_en or "", tenant_id, user_id),
+        )
+    row = db.one(
+        "SELECT * FROM region_group_cameras WHERE group_id = ? AND camera_id = ?"
+        " AND tenant_id = ? AND user_id = ?",
+        (group_id, camera_id, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else None
+
+
+def remove_region_camera(db: Database, tenant_id: str, user_id: str, group_id: str,
+                         camera_id: str) -> bool:
+    with db.tx() as cur:
+        cur.execute(
+            "DELETE FROM region_group_cameras WHERE group_id = ? AND camera_id = ?"
+            " AND tenant_id = ? AND user_id = ?",
+            (group_id, camera_id, tenant_id, user_id),
+        )
+        return cur.rowcount > 0
+
+
+def list_region_cameras(db: Database, *, tenant_id: str, user_id: str, group_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM region_group_cameras WHERE group_id = ? AND tenant_id = ?"
+        " AND user_id = ? ORDER BY camera_id",
+        (group_id, tenant_id, user_id),
+    )
+    return [row_to_dict(r) for r in rows]
+
+
+def create_topology_edge(db: Database, *, tenant_id: str, user_id: str, group_id: str,
+                         from_camera: str, to_camera: str, min_pass_s: float,
+                         max_pass_s: float | None = None, confidence: float = 0.8,
+                         source: str = "manual") -> dict:
+    if from_camera == to_camera:
+        raise ValueError("invalid_topology_edge:self_loop")
+    if max_pass_s is not None and float(min_pass_s) > float(max_pass_s):
+        raise ValueError("invalid_topology_edge:min_gt_max")
+    edge_id = gen_id("edge_")
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO region_topology_edges (edge_id, group_id, from_camera, to_camera,"
+            " min_pass_s, max_pass_s, confidence, source, version, tenant_id, user_id,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?)",
+            (edge_id, group_id, from_camera, to_camera, float(min_pass_s),
+             None if max_pass_s is None else float(max_pass_s), float(confidence),
+             source, tenant_id, user_id, ts, ts),
+        )
+    return get_topology_edge(db, tenant_id, edge_id, user_id) or {}
+
+
+def get_topology_edge(db: Database, tenant_id: str, edge_id: str, user_id: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM region_topology_edges WHERE edge_id = ? AND tenant_id = ? AND user_id = ?",
+        (edge_id, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else None
+
+
+def list_topology_edges(db: Database, *, tenant_id: str, user_id: str, group_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM region_topology_edges WHERE group_id = ? AND tenant_id = ?"
+        " AND user_id = ? ORDER BY from_camera, to_camera",
+        (group_id, tenant_id, user_id),
+    )
+    return [row_to_dict(r) for r in rows]
+
+
+def update_topology_edge(db: Database, tenant_id: str, user_id: str, edge_id: str,
+                         patch: dict) -> dict | None:
+    if not get_topology_edge(db, tenant_id, edge_id, user_id):
+        return None
+    allowed = ("min_pass_s", "max_pass_s", "confidence", "source")
+    fields = {k: patch[k] for k in allowed if k in patch}
+    if "min_pass_s" in fields and "max_pass_s" in fields and fields["max_pass_s"] is not None:
+        if float(fields["min_pass_s"]) > float(fields["max_pass_s"]):
+            raise ValueError("invalid_topology_edge:min_gt_max")
+    if fields:
+        fields["version"] = int(get_topology_edge(db, tenant_id, edge_id, user_id)["version"]) + 1
+        fields["updated_at"] = now_iso()
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        with db.tx() as cur:
+            cur.execute(
+                f"UPDATE region_topology_edges SET {assignments} WHERE edge_id = ?"
+                " AND tenant_id = ? AND user_id = ?",
+                (*fields.values(), edge_id, tenant_id, user_id),
+            )
+    return get_topology_edge(db, tenant_id, edge_id, user_id)
+
+
+def delete_topology_edge(db: Database, tenant_id: str, user_id: str, edge_id: str) -> bool:
+    with db.tx() as cur:
+        cur.execute(
+            "DELETE FROM region_topology_edges WHERE edge_id = ? AND tenant_id = ? AND user_id = ?",
+            (edge_id, tenant_id, user_id),
+        )
+        return cur.rowcount > 0
+
+
+def create_clock_calibration(db: Database, *, tenant_id: str, user_id: str, video_id: str,
+                             camera_id: str = "", offset_s: float | None = None,
+                             uncertainty_s: float = 60.0, offset_source: str = "unknown",
+                             alignment: str = "unknown", basis_zh: str = "", basis_en: str = "",
+                             anchor_from_ms: float | None = None,
+                             anchor_to_ms: float | None = None) -> dict:
+    # 未知对齐：偏移必须为空，绝不伪造 0（宪法 V / FR-016）。
+    if alignment == "unknown":
+        offset_s = None
+    if alignment == "measured" and offset_s is None:
+        raise ValueError("measured_offset_required")
+    calibration_id = gen_id("cal_")
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO camera_clock_calibrations (calibration_id, video_id, camera_id,"
+            " offset_s, uncertainty_s, offset_source, alignment, basis_zh, basis_en,"
+            " anchor_from_ms, anchor_to_ms, version, tenant_id, user_id, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+            (calibration_id, video_id, camera_id or "", offset_s, float(uncertainty_s),
+             offset_source, alignment, basis_zh or "", basis_en or "",
+             anchor_from_ms, anchor_to_ms, tenant_id, user_id, ts, ts),
+        )
+    return get_clock_calibration(db, tenant_id, calibration_id, user_id) or {}
+
+
+def get_clock_calibration(db: Database, tenant_id: str, calibration_id: str, user_id: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM camera_clock_calibrations WHERE calibration_id = ?"
+        " AND tenant_id = ? AND user_id = ?",
+        (calibration_id, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else None
+
+
+def list_clock_calibrations(db: Database, *, tenant_id: str, user_id: str,
+                            video_id: str | None = None) -> list[dict]:
+    if video_id:
+        rows = db.query(
+            "SELECT * FROM camera_clock_calibrations WHERE video_id = ? AND tenant_id = ?"
+            " AND user_id = ? ORDER BY version DESC",
+            (video_id, tenant_id, user_id),
+        )
+    else:
+        rows = db.query(
+            "SELECT * FROM camera_clock_calibrations WHERE tenant_id = ? AND user_id = ?"
+            " ORDER BY created_at DESC",
+            (tenant_id, user_id),
+        )
+    return [row_to_dict(r) for r in rows]
+
+
+def latest_clock_calibration(db: Database, *, tenant_id: str, user_id: str, video_id: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM camera_clock_calibrations WHERE video_id = ? AND tenant_id = ?"
+        " AND user_id = ? ORDER BY version DESC LIMIT 1",
+        (video_id, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else None
+
+
+def update_clock_calibration(db: Database, tenant_id: str, user_id: str, calibration_id: str,
+                             patch: dict) -> dict | None:
+    current = get_clock_calibration(db, tenant_id, calibration_id, user_id)
+    if not current:
+        return None
+    allowed = ("offset_s", "uncertainty_s", "offset_source", "alignment",
+               "basis_zh", "basis_en", "anchor_from_ms", "anchor_to_ms", "camera_id")
+    fields = {k: patch[k] for k in allowed if k in patch}
+    alignment = fields.get("alignment", current["alignment"])
+    if alignment == "unknown":
+        fields["offset_s"] = None
+    if alignment == "measured" and fields.get("offset_s", current["offset_s"]) is None:
+        raise ValueError("measured_offset_required")
+    fields["version"] = int(current["version"]) + 1
+    fields["supersedes"] = calibration_id
+    fields["updated_at"] = now_iso()
+    assignments = ", ".join(f"{k} = ?" for k in fields)
+    with db.tx() as cur:
+        cur.execute(
+            f"UPDATE camera_clock_calibrations SET {assignments} WHERE calibration_id = ?"
+            " AND tenant_id = ? AND user_id = ?",
+            (*fields.values(), calibration_id, tenant_id, user_id),
+        )
+    return get_clock_calibration(db, tenant_id, calibration_id, user_id)
+
+
+def create_fused_event(db: Database, *, tenant_id: str, user_id: str, investigation_id: str,
+                       subject_key: str, subject_key_kind: str, event_type: str,
+                       camera_ids: list, name_zh: str, name_en: str,
+                       group_id: str = "", wall_start: str | None = None, wall_end: str | None = None,
+                       alignment: str = "unknown", uncertainty_s: float = 0.0,
+                       status: str = "suspected", body_eligible: bool = False,
+                       evidence_frames: list | None = None, evidence_measurement: dict | None = None,
+                       evidence_quotes: list | None = None, independent_corroboration_count: int = 0,
+                       reachability_verdict: str = "unknown",
+                       limitations_zh: str = "", limitations_en: str = "") -> dict:
+    fused_event_id = gen_id("fevt_")
+    ts = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO region_fused_events (fused_event_id, investigation_id, group_id,"
+            " subject_key, subject_key_kind, event_type, camera_ids_json, wall_start, wall_end,"
+            " alignment, uncertainty_s, status, body_eligible, evidence_frames_json,"
+            " evidence_measurement_json, evidence_quotes_json, independent_corroboration_count,"
+            " reachability_verdict, name_zh, name_en, limitations_zh, limitations_en,"
+            " version, stale, tenant_id, user_id, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,?,?,?,?)",
+            (fused_event_id, investigation_id, group_id or "", subject_key, subject_key_kind,
+             event_type, json.dumps(camera_ids or [], ensure_ascii=False), wall_start, wall_end,
+             alignment, float(uncertainty_s), status, 1 if body_eligible else 0,
+             json.dumps(evidence_frames or [], ensure_ascii=False),
+             json.dumps(evidence_measurement or {}, ensure_ascii=False),
+             json.dumps(evidence_quotes or [], ensure_ascii=False),
+             int(independent_corroboration_count), reachability_verdict, name_zh, name_en,
+             limitations_zh or "", limitations_en or "", tenant_id, user_id, ts, ts),
+        )
+    return get_fused_event(db, tenant_id, fused_event_id, user_id) or {}
+
+
+def get_fused_event(db: Database, tenant_id: str, fused_event_id: str, user_id: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM region_fused_events WHERE fused_event_id = ? AND tenant_id = ? AND user_id = ?",
+        (fused_event_id, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else None
+
+
+def list_fused_events(db: Database, *, tenant_id: str, user_id: str,
+                      investigation_id: str | None = None, group_id: str | None = None) -> list[dict]:
+    clauses = ["tenant_id = ?", "user_id = ?"]
+    params: list = [tenant_id, user_id]
+    if investigation_id:
+        clauses.append("investigation_id = ?")
+        params.append(investigation_id)
+    if group_id:
+        clauses.append("group_id = ?")
+        params.append(group_id)
+    rows = db.query(
+        f"SELECT * FROM region_fused_events WHERE {' AND '.join(clauses)} ORDER BY created_at",
+        tuple(params),
+    )
+    return [row_to_dict(r) for r in rows]
+
+
+def mark_fused_events_stale(db: Database, *, tenant_id: str, user_id: str,
+                            investigation_id: str | None = None, group_id: str | None = None) -> int:
+    clauses = ["tenant_id = ?", "user_id = ?", "stale = 0"]
+    params: list = [tenant_id, user_id]
+    if investigation_id:
+        clauses.append("investigation_id = ?")
+        params.append(investigation_id)
+    if group_id:
+        clauses.append("group_id = ?")
+        params.append(group_id)
+    with db.tx() as cur:
+        cur.execute(
+            f"UPDATE region_fused_events SET stale = 1, version = version + 1, updated_at = ?"
+            f" WHERE {' AND '.join(clauses)}",
+            (now_iso(), *params),
+        )
+        return cur.rowcount
+
+
+def add_event_corroboration(db: Database, *, tenant_id: str, user_id: str, fused_event_id: str,
+                            source_video_id: str, source_event_ref: str, track: str,
+                            source_camera_id: str = "", independent: bool = True,
+                            independence_group_id: str = "", content_hash: str = "",
+                            non_independent_reason: str | None = None) -> dict:
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO region_event_corroborations (fused_event_id, source_video_id,"
+            " source_camera_id, source_event_ref, track, independent, independence_group_id,"
+            " content_hash, non_independent_reason, tenant_id, user_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT (fused_event_id, source_video_id, source_event_ref) DO UPDATE SET"
+            " independent = excluded.independent, track = excluded.track,"
+            " non_independent_reason = excluded.non_independent_reason",
+            (fused_event_id, source_video_id, source_camera_id or "", source_event_ref, track,
+             1 if independent else 0, independence_group_id or "", content_hash or "",
+             non_independent_reason, tenant_id, user_id),
+        )
+    row = db.one(
+        "SELECT * FROM region_event_corroborations WHERE fused_event_id = ?"
+        " AND source_video_id = ? AND source_event_ref = ? AND tenant_id = ? AND user_id = ?",
+        (fused_event_id, source_video_id, source_event_ref, tenant_id, user_id),
+    )
+    return row_to_dict(row) if row else {}
+
+
+def list_event_corroborations(db: Database, *, tenant_id: str, user_id: str,
+                              fused_event_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM region_event_corroborations WHERE fused_event_id = ?"
+        " AND tenant_id = ? AND user_id = ?",
+        (fused_event_id, tenant_id, user_id),
+    )
+    return [row_to_dict(r) for r in rows]

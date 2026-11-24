@@ -1,6 +1,6 @@
 # 界面视觉规范 · 对标 openJiuwen（门户浅色基调）
 
-> 依据 openjiuwen.com 官网实测计算样式提取，用于 Panoptes 产品界面落地。
+> 依据 openjiuwen.com 官网实测计算样式提取，用于 Video Arts 产品界面落地。
 > 原型：`docs/design/portal-prototype.html`（1440×2567 固定画布，默认中文可切英文）；画布 Workspace `cws_59037522014492418`，HTML Item `xSfRR3Fj-4MOHay7FhK-0201`。
 
 ## 1. 色彩 token（实测自 openJiuwen）
@@ -10,7 +10,7 @@
 | 品牌蓝 | `#0A59F7` | 主色、链接、次按钮字 |
 | 品牌紫 | `#7326FF` | 渐变终点、强调 |
 | 主按钮渐变 | `linear-gradient(145deg,#0A59F7,#7326FF)` | 主 CTA 实底 |
-| 字标渐变 | `linear-gradient(63.7deg,#7F2AFF 0%,#3339FF 77%,#B30190 100%)` + `background-clip:text` | 英文 Panoptes 大标题 |
+| 字标渐变 | `linear-gradient(63.7deg,#7F2AFF 0%,#3339FF 77%,#B30190 100%)` + `background-clip:text` | 英文 Video Arts 大标题 |
 | 次按钮描边 | `#5A6BFF`，底 `linear-gradient(135deg,rgba(10,89,247,.08),rgba(115,38,255,.08))` | 次级 CTA |
 | 正文 | `#1C1E21` | 段落 |
 | 标题 | `#191919` | H1/H2 |
@@ -44,7 +44,7 @@
 ## 5. Logo 适配结论
 
 - 定稿浅版「盾中之眼」主蓝 `#2C88F7` 与品牌蓝 `#0A59F7` 同族，**不冲突，不改绘图形**。
-- 门户浅色界面只用浅版 Logo；仅在 Hero 英文 Panoptes 大标题处用蓝紫渐变呼应，Logo 图片本身保持定稿。
+- 门户浅色界面只用浅版 Logo；仅在 Hero 英文 Video Arts 大标题处用蓝紫渐变呼应，Logo 图片本身保持定稿。
 - 深版青 Logo 留给指挥中心深色大屏，不进入本浅色基调。
 
 ## 6. 中英切换

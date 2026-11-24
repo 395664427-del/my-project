@@ -21,7 +21,7 @@ from .config import get_settings
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m panoptes.platform",
-                                description="九问百目 Panoptes 平台后端（003）")
+                                description="Video Arts 平台后端（003）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("serve", help="启动平台服务")
@@ -308,7 +308,7 @@ def _doctor(settings, db, box) -> int:
     from .messages import audit as messages_audit
 
     ok = True
-    print("▶ Panoptes 平台自检")
+    print("▶ Video Arts 平台自检")
 
     print(f"  · 数据目录 {settings.var_dir}")
     print(f"  · 数据库   {settings.db_path}（{'存在' if settings.db_path.exists() else '新建'}）")

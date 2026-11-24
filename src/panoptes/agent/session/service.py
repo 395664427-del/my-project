@@ -1177,16 +1177,25 @@ class InvestigationSession:
         # A new turn gets a fresh active projection while preserving every prior
         # cost entry.  Cumulative caps only grow via explicit approved expansion.
         ledger = self._restore_ledger(current.budget_ledger)
+        # `close()` only terminates the turn that closed it: a new turn reopens the
+        # same projection *before* accepting approved expansion.  Otherwise a follow-up
+        # turn expands a closed ledger and raises `budget_closed`, which surfaces to the
+        # user as "视频分析未完成（BudgetError）".
+        ledger.status = "exhausted" if ledger.stopped_by_budget else "active"
+        if ledger.stopped_by_budget:
+            ledger.balance_state = "exhausted"
         self._apply_turn_budget_expansion(
             ledger,
             contract,
             budget_expansion_approval,
             config_hash=self.config_hash,
         )
-        ledger.status = "exhausted" if ledger.stopped_by_budget else "active"
+        # An approved expansion can lift exhausted -> active; project the state again.
         if ledger.stopped_by_budget:
+            ledger.status = "exhausted"
             ledger.balance_state = "exhausted"
         else:
+            ledger.status = "active"
             ledger._recompute()
         ledger.revision += 1
         ledger.as_of = str(event["occurred_at"])
@@ -1615,6 +1624,8 @@ class InvestigationSession:
                 evidence_graph=getattr(raw, "evidence_graph", None),
                 stop_kwargs=getattr(raw, "stop_kwargs", {}) or {},
                 harness=getattr(raw, "harness", None),
+                # 055 T021：multi_reply 透传（此前被丢弃，core 读点永不可达）。
+                multi_reply=getattr(raw, "multi_reply", None),
             )
         raise TypeError("turn_runner must return SessionTurnResult, a mapping, or SessionRuntimeResult")
 

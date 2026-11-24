@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes://057/contracts/mcp-tool.schema.json",
+  "title": "McpTool",
+  "description": "MCP 工具声明（057 FR-005–009）。治理延续 011：version+sha256、allowlist、可选 expected_hash 防 rug-pull、jsonschema 入参校验、写操作确认令牌。工具=REST 能力薄包装（单一事实源，宪法 XII），service_seam 必填指向既有服务函数。描述双语（宪法 IV）。",
+  "type": "object",
+  "required": ["name", "version", "sha256", "inputSchema", "write", "scope", "description", "service_seam"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "如 agent_chat/search_videos/start_analysis" },
+    "version": { "type": "string", "description": "工具语义版本（治理哈希输入）" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "声明哈希；tools/call 可选 expected_hash 比对防 rug-pull（-32004）" },
+    "inputSchema": { "type": "object", "description": "jsonschema 入参契约（tools/call 前校验）" },
+    "write": { "type": "boolean", "description": "true→有外部副作用，MUST 返回 confirmation_required + 一次性令牌（actions.propose），不得直接执行" },
+    "scope": { "enum": ["read", "write", "admin"], "description": "per-tool scope（SHOULD，settings mcp_tool_scopes）" },
+    "description": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": { "zh": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 } },
+      "description": "双语描述（宪法 IV，check_i18n missing=0）"
+    },
+    "service_seam": { "type": "string", "description": "映射的既有服务函数（core.handle_turn/search_tools.search/_submit_task_core/actions.propose/investigation.investigate 等）；禁复制业务逻辑" },
+    "allowlisted": { "type": "boolean", "description": "settings mcp_tool_allowlist 治理" }
+  }
+}

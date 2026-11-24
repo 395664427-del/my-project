@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/branding/assets/light-logo.png" alt="九问百目 · Jiuwen Panoptes" width="380" />
+  <img src="docs/branding/video-arts/light-logo.png" alt="Video Arts" width="380" />
 </p>
 
-<h1 align="center">九问百目 · Jiuwen Panoptes</h1>
+<h1 align="center">Video Arts</h1>
 
 <p align="center">
   <strong>Agentic 视频理解 · 自主取证调查 · 可审计异常分析通用平台</strong><br/>
-  <em>A hundred eyes on every frame. 百目所视，纤毫毕现。</em>
+  <em>Every frame, accounted for. 每一眼，都有据可查。</em>
 </p>
 
 <p align="center">
@@ -23,10 +23,10 @@
 
 ## 一、项目定位与核心价值
 
-**九问百目（Jiuwen Panoptes）** 是一套面向真实复杂视频场景的 **BS 架构多用户 Agentic 视频理解与异常取证平台**——旨在打造**「视频领域的 Claude Code」**。
+**Video Arts** 是一套面向真实复杂视频场景的 **BS 架构多用户 Agentic 视频理解与异常取证平台**——旨在打造**「视频领域的 Claude Code」**。
 
-* 中文名 **「九问百目」**：「九问」承自 OpenJiuwen 多轮探究范式；「百目」取希腊神话全视巨人 Panoptes 之意——多路机位、多层信号与多工具协同，每一眼都有据可查。
-* 英文名 **Panoptes**：与 Jiuwen 家族保持一致的工程语义定位。
+* 产品品牌名 **Video Arts**：多路机位、多层信号与多工具协同，每一眼都有据可查。
+* 运行时内核复用上游 `OpenJiuwen ReActAgent` 多轮探究范式；工程标识符（Python 包名、CLI 命令）保留历史命名，与展示品牌名互不影响。
 
 ### 为什么不做“把整段视频塞进一个 VLM 碰运气”？
 
@@ -37,9 +37,9 @@
 3. **只有文字总结、没有可审计证据链**：业务复核、交通理赔或安全巡检需要的不是一句“可能有异常”，而是**精确时间区间 + 局部放大帧 + 确定性测量/轨迹依据 + 模型原话 + 未查看区间声明**。
 4. **单靠大模型写不稳“全片台账”**：车辆/客流精确计数、停留时长、越线判断必须依靠确定性感知与状态机，而非语言模型“估算”。
 
-为此，九问百目提出并落地了一套 **「自主勘查 Harness × 判别式定量测量 × 通用大模型语义 × 跨模态检索与并行切片」** 的工程体系：
+为此，Video Arts 提出并落地了一套 **「自主勘查 Harness × 判别式定量测量 × 通用大模型语义 × 跨模态检索与并行切片」** 的工程体系：
 
-| 核心价值 | 传统方案痛点 | 九问百目的解决路径 |
+| 核心价值 | 传统方案痛点 | Video Arts 的解决路径 |
 |---|---|---|
 | **像调查员一样自主看片** | 固定抽帧脚本，问什么都扫一遍固定流程 | 基于 `OpenJiuwen ReActAgent` + 统一调查会话（WorkingSet / CoverageCube），围绕假设自主决定`粗扫 → 重叠滑窗细看 → 小模型定位 → 接缝高清放大 → 校验复核` |
 | **模型做语义，测量做裁决** | VLM 数数不准、把透视重叠当碰撞 | **宪法 Principle III 分层**：YOLOX / 跟踪器 / 掩码 / 几何规则做定位、框距收敛与计数台账；通用多模态大模型只做语义理解与推理；任何结论不得缺三元组证据 |

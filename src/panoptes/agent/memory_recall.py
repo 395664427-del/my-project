@@ -45,6 +45,8 @@ def _record(kind: str, row: dict[str, Any], text: str, *, score: float,
         "kind": kind,
         "record_id": str(row.get("id") or ""),
         "video_id": str(row.get("video_id") or ""),
+        # 记忆出处（宪法 XI）：哪次勘查（investigation_id，缺则空）/证据指针/版本。
+        "investigation_id": str(row.get("investigation_id") or ""),
         "t_start": float(row.get("t_start") or 0.0),
         "t_end": float(row.get("t_end") or 0.0),
         "text": text,
@@ -217,7 +219,8 @@ def recall(db: Any, *, tenant_id: str, user_id: str, query: str,
             table_alias="e", record_id_column="event_id", record_kind="event"
         )
         rows, query_ok = _query(db,
-            "SELECT e.event_id AS id, e.video_id, e.t_start, e.t_end, e.action AS text,"
+            "SELECT e.event_id AS id, e.video_id, e.investigation_id, e.t_start, e.t_end,"
+            " e.action AS text,"
             " e.confidence, e.index_version, e.evidence_json FROM investigation_events e"
             " WHERE e.tenant_id = ? AND e.user_id = ? AND (? = '' OR e.video_id = ?)"
             " AND e.action LIKE ? AND e.retracted_at IS NULL"

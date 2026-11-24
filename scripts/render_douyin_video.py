@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Render 9:16 Vertical Douyin-style Viral Showcase Video (1080x1920) for Jiuwen Panoptes.
+Render 9:16 Vertical Douyin-style Viral Showcase Video (1080x1920) for Video Arts.
 Uses Playwright Chromium to render ultra-crisp 9:16 vertical kinetic typography cards
 and FFmpeg to composite LIVE dynamic AR-annotated video streams + Neural Sweet Female Master Audio!
 """
@@ -128,7 +128,7 @@ VERTICAL_HTML = """<!DOCTYPE html>
 <body>
   <div class="top-bar">
     <div class="topic-pill" id="el-topic">#AI大模型档位悖论</div>
-    <div class="brand-pill">👁️ 九问百目 · Panoptes</div>
+    <div class="brand-pill">Video Arts</div>
   </div>
 
   <div class="headline-box">
@@ -144,12 +144,12 @@ VERTICAL_HTML = """<!DOCTYPE html>
 
   <div class="telemetry-card">
     <div class="t-header">
-      <span id="el-th">⚡ 思考档位悖论 vs 九问百目实测</span>
+      <span id="el-th">⚡ 思考档位悖论 vs Video Arts实测</span>
       <span class="t-tag" id="el-ttag">BENCHMARK 2026</span>
     </div>
     <div class="t-rows">
       <div class="t-row bad"><span id="el-r1-k">传统大模型全量硬扫 (xhigh)</span><span class="t-val" id="el-r1-v">成本 2.5x · 影子重叠误报</span></div>
-      <div class="t-row"><span id="el-r2-k">九问百目 A0–A4 & P0–P6</span><span class="t-val" id="el-r2-v">L0 免费信号 0 Token 巡航</span></div>
+      <div class="t-row"><span id="el-r2-k">Video Arts A0–A4 & P0–P6</span><span class="t-val" id="el-r2-v">L0 免费信号 0 Token 巡航</span></div>
       <div class="t-row good"><span id="el-r3-k">GrabCut 像素掩码接触确权</span><span class="t-val" id="el-r3-v">Gap = 0.0 px 零幻觉铁证</span></div>
     </div>
   </div>
@@ -160,7 +160,7 @@ VERTICAL_HTML = """<!DOCTYPE html>
   </div>
 
   <div class="footer-bar">
-    <span>@九问百目 · Jiuwen Panoptes 研发团队</span>
+    <span>@Video Arts 研发团队</span>
     <span class="cta">❤️ 点赞 · ⭐ 收藏 · ↗️ 转发硬核科技</span>
   </div>
 </body>
@@ -179,7 +179,7 @@ SLIDES_CONFIG = [
         "ttag": "OVERTHINKING TRAP",
         "r1": ("纯大模型全量硬看 (xhigh)", "成本 2.5x · 收益仅 +1.4pt"),
         "r2": ("传统 2D 框 IoU 碰撞判定", "两车并排跟车频频误报"),
-        "r3": ("九问百目 Panoptes 破局", "0 Token 巡航 + 0.0px 物理确权"),
+        "r3": ("Video Arts 破局", "0 Token 巡航 + 0.0px 物理确权"),
         "zh": "给AI开最高思考档位，就能看懂突发事故吗？<span>恰恰相反！两车影子一叠就虚构惨烈车祸，多花两倍半的钱换来满屏幻觉！</span>",
         "en": "Cranking AI thinking to xhigh costs 2.5x more only to hallucinate crashes from shadow overlaps!"
     },
@@ -190,12 +190,12 @@ SLIDES_CONFIG = [
         "hsub": "平时用免费运动信号全天候巡航，突变瞬间才唤醒高阶视觉",
         "img": "assets/real/ui_l0_radar.png",
         "badge": "⚡ L0 免费信号全片 100% 扫描 (0 Token)",
-        "th": "⚙️ 九问百目六阶认知流水线实测",
+        "th": "⚙️ Video Arts六阶认知流水线实测",
         "ttag": "SPEC 011 & 001",
         "r1": ("P0 体检 & L0 免费运动信号", "全片 100% 覆盖 · 0 Token"),
         "r2": ("P1 滑窗初筛 & P2 Opsis 审问", "仅对 3% 突变窗口唤醒大模型"),
         "r3": ("012 有界深度推理控制器", "Locate/Observe/Link 3轮上限"),
-        "zh": "九问百目彻底终结盲目堆算力！<span>独创A0到A4路由与P0到P6引擎，零Token全天候巡航，毫秒级突变精准唤醒！</span>",
+        "zh": "Video Arts彻底终结盲目堆算力！<span>独创A0到A4路由与P0到P6引擎，零Token全天候巡航，毫秒级突变精准唤醒！</span>",
         "en": "A0–A4 routing and P0–P6 pipeline scan 24/7 with zero-token motion signals, waking deep vision on demand."
     },
     {
@@ -229,19 +229,19 @@ SLIDES_CONFIG = [
         "en": "7s debris lock, 20s wrong-way, 371 trajectories & 132 stops ledgered, plus 768-D omnimodal search in seconds!"
     },
     {
-        "topic": "#九问百目 #AI视频分析平台",
-        "h1": "百目所视·纤毫毕现",
+        "topic": "#VideoArts #AI视频分析平台",
+        "h1": "每一眼，都有据可查",
         "h2": "赋予镜头看懂世界的心智",
         "hsub": "不烧冤枉钱 · 不编假故事 · 全链路可寻、可审、可信",
         "img": "assets/real/ui_analysis.png",
-        "badge": "🌟 九问百目 · Jiuwen Panoptes",
+        "badge": "🌟 Video Arts",
         "th": "🛡️ 工业级可信 AI 视频通用底座",
         "ttag": "PANOPTES V1.0",
         "r1": ("诚实降级原则 (Constitution)", "失败绝不冒充未检出 · 证据闭环"),
         "r2": ("多租户安全隔离 & 离线包交付", "SSRF防护 / 加密凭证 / 边缘协同"),
         "r3": ("全场景包即插即用 (Scenario Packs)", "高速 / 交管 / 园区 / 水位 / 统计"),
-        "zh": "不烧冤枉钱，不编假故事。<span>全链路可寻、可审、可信。九问百目，赋予每一路摄像头看懂世界的心智！</span>",
-        "en": "No wasted tokens. No fabricated stories. Jiuwen Panoptes: giving every lens the mind to understand our world!"
+        "zh": "不烧冤枉钱，不编假故事。<span>全链路可寻、可审、可信。Video Arts，赋予每一路摄像头看懂世界的心智！</span>",
+        "en": "No wasted tokens. No fabricated stories. Video Arts: giving every lens the mind to understand our world!"
     }
 ]
 

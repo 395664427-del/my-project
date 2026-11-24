@@ -71,7 +71,7 @@ registerDict({
     "chat.upload": "上传视频",
     "chat.uploadShort": "添加视频",
     "chat.dropTitle": "松开以附加视频",
-    "chat.dropSub": "支持 MP4 / MOV / MKV / AVI / WebM",
+    "chat.dropSub": "支持 MP4 / MOV / MKV / AVI / WebM · 可一次拖入多路（最多 8 路）",
     "chat.execDetails": "执行与取证详情",
     "chat.pack": "场景包",
     "chat.model": "模型档案",
@@ -148,6 +148,28 @@ registerDict({
     "chat.thinking.uploadingStage": "正在上传视频（{pct}%）",
     "chat.thinking.dispatchStage": "正在调度 Agent 与视觉工具…",
     "chat.thinking.doneStatus": "已完成",
+    // 055 US1（T013/T014）：多视频附件（≤8 路）与逐源覆盖/未提交声明
+    "chat.attachLimit": "最多附加 {max} 路视频，其余 {n} 个已忽略",
+    "chat.attachRemove": "移除附件",
+    "chat.attachCount": "{n} 路视频",
+    "chat.uploadingMulti": "上传中 {i}/{n} · {pct}%",
+    "chat.thinking.uploadingStageMulti": "正在上传视频 {i}/{n}（{pct}%）",
+    "chat.uploadFailedFile": "「{name}」上传失败：{reason}",
+    "chat.unsubmittedTitle": "以下视频未提交勘查（计入未看覆盖）：",
+    "chat.unsubmittedDecl": "因并发/预算上限未提交，计入未看覆盖",
+    "chat.sourceCoverageTitle": "逐源覆盖",
+    "chat.region.fused": "融合事件 {n}",
+    "chat.region.corroboration": "独立佐证 {n}",
+    "chat.region.gaps": "区域缺口 {n}",
+    "chat.cov.measured": "测量",
+    "chat.cov.sampled": "抽样",
+    "chat.cov.failed": "取证失败",
+    "chat.srcStatus.pending": "待执行",
+    "chat.srcStatus.running": "勘查中",
+    "chat.srcStatus.completed": "已完成",
+    "chat.srcStatus.partial": "部分完成",
+    "chat.srcStatus.failed": "失败",
+    "chat.srcStatus.cancelled": "已取消",
   },
   en: {
     "chat.newTitle": "New conversation",
@@ -181,7 +203,7 @@ registerDict({
     "chat.upload": "Upload video",
     "chat.uploadShort": "Attach video",
     "chat.dropTitle": "Drop video to attach",
-    "chat.dropSub": "Supports MP4 / MOV / MKV / AVI / WebM",
+    "chat.dropSub": "Supports MP4 / MOV / MKV / AVI / WebM · drop multiple videos at once (up to 8)",
     "chat.execDetails": "Execution details",
     "chat.pack": "Pack",
     "chat.model": "Model profile",
@@ -260,10 +282,36 @@ registerDict({
     "chat.thinking.uploadingStage": "Uploading video ({pct}%)",
     "chat.thinking.dispatchStage": "Dispatching agent & vision tools…",
     "chat.thinking.doneStatus": "Completed",
+    // 055 US1 (T013/T014): multi-video attachments (≤8) and per-source coverage / unsubmitted declaration
+    "chat.attachLimit": "At most {max} videos can be attached; {n} extra file(s) ignored",
+    "chat.attachRemove": "Remove attachment",
+    "chat.attachCount": "{n} videos",
+    "chat.uploadingMulti": "Uploading {i}/{n} · {pct}%",
+    "chat.thinking.uploadingStageMulti": "Uploading video {i}/{n} ({pct}%)",
+    "chat.uploadFailedFile": "Upload failed for \"{name}\": {reason}",
+    "chat.unsubmittedTitle": "These videos were not submitted (counted as unseen coverage):",
+    "chat.unsubmittedDecl": "Not submitted due to concurrency/budget caps; counted as unseen coverage",
+    "chat.sourceCoverageTitle": "Per-source coverage",
+    "chat.region.fused": "{n} fused event(s)",
+    "chat.region.corroboration": "{n} independent corroboration(s)",
+    "chat.region.gaps": "{n} region gap(s)",
+    "chat.cov.measured": "Measured",
+    "chat.cov.sampled": "Sampled",
+    "chat.cov.failed": "Failed",
+    "chat.srcStatus.pending": "Pending",
+    "chat.srcStatus.running": "Investigating",
+    "chat.srcStatus.completed": "Completed",
+    "chat.srcStatus.partial": "Partial",
+    "chat.srcStatus.failed": "Failed",
+    "chat.srcStatus.cancelled": "Cancelled",
   },
 });
 
 const DISPO = ["review", "false_positive", "reviewed"];
+
+// 055 US1（FR-001/003）：单轮附加视频上限，与后端 MAX_CHILDREN=8 同口径；
+// 超出部分在界面显式声明忽略，不静默丢弃。
+const MAX_ATTACH_VIDEOS = 8;
 
 function fmtBytes(n) {
   if (!n) return "";
@@ -311,7 +359,11 @@ export async function view(ctx) {
 
   let conv = null;
   let messages = [];
-  let attach = null;
+  // 055 T013：附件由单 File 改为数组（≤MAX_ATTACH_VIDEOS 路）；N=1 时与旧单附件流程同构。
+  let attachFiles = [];
+  // 已上传但尚未随消息成功发送的 File→video id 缓存：发送失败重试时不重复上传；
+  // 用户移除对应 chip 即放弃该 id（与旧单附件"移除即丢弃"语义一致）。
+  const uploadedFileIds = new Map();
   // 049：纯 Agent Harness 单入口——移除旧 6 模式与场景包按钮，仅保留三档勘查投入度（默认 High）。
   const EFFORTS = ["medium", "high", "max"];
   const urlParams = new URLSearchParams(location.search);
@@ -385,7 +437,7 @@ export async function view(ctx) {
             <button type="button" class="attach-btn" id="pickVideo" title="${esc(t("chat.upload"))}">
               ${icon("upload", { size: 15 })}<span>${esc(t("chat.uploadShort"))}</span>
             </button>
-            <input type="file" id="fileInput" accept="video/*" class="sr-only">
+            <input type="file" id="fileInput" accept="video/*" multiple class="sr-only">
             <div class="seg" id="effortSeg" role="group" aria-label="${esc(t("chat.effort.label"))}">
               <button type="button" data-effort="medium" title="${esc(t("chat.effort.mediumHint"))}">${esc(t("chat.effort.medium"))}</button>
               <button type="button" data-effort="high" class="on" title="${esc(t("chat.effort.highHint"))}">${esc(t("chat.effort.high"))}</button>
@@ -618,35 +670,76 @@ export async function view(ctx) {
   input.addEventListener("input", autosize);
 
   function renderAttach() {
-    const meta = attach ? [fmtDur(attach.duration_s), fmtBytes(attach.size)].filter(Boolean).join(" · ") : "";
-    mountComposerVideoChip(chips, attach, {
-      metaText: meta,
-      playTitle: t("chat.video.play"),
-      removeTitle: t("common.delete") || "Remove",
-      closeLabel: t("chat.video.close"),
-      videoIconHtml: icon("video", { size: 18 }),
-      playIconHtml: icon("play", { size: 11 }),
-      closeIconHtml: icon("x", { size: 16 }),
-      esc,
-      onRemove: () => {
-        attach = null;
-        if (fileInput) fileInput.value = "";
-        renderAttach();
-      },
+    chips.innerHTML = "";
+    if (!attachFiles.length) {
+      chips.style.display = "none";
+      return;
+    }
+    chips.style.display = "flex";
+    if (attachFiles.length > 1) {
+      const count = document.createElement("span");
+      count.className = "hint";
+      count.style.alignSelf = "center";
+      count.textContent = t("chat.attachCount", { n: attachFiles.length });
+      chips.appendChild(count);
+    }
+    attachFiles.forEach((file) => {
+      // 每路一个独立宿主：mountComposerVideoChip 会整体重写宿主 innerHTML，
+      // 多附件不能共用一个宿主（会互相覆盖）。
+      const wrap = document.createElement("div");
+      chips.appendChild(wrap);
+      const meta = [fmtDur(file.duration_s), fmtBytes(file.size)].filter(Boolean).join(" · ");
+      mountComposerVideoChip(wrap, file, {
+        metaText: meta,
+        playTitle: t("chat.video.play"),
+        removeTitle: t("chat.attachRemove"),
+        closeLabel: t("chat.video.close"),
+        videoIconHtml: icon("video", { size: 18 }),
+        playIconHtml: icon("play", { size: 11 }),
+        closeIconHtml: icon("x", { size: 16 }),
+        esc,
+        onRemove: () => {
+          attachFiles = attachFiles.filter((f) => f !== file);
+          uploadedFileIds.delete(file);
+          if (fileInput) fileInput.value = "";
+          renderAttach();
+        },
+      });
+      // chip 模板自带固定 id=dropAttach；多附件时避免重复 id（事件已绑定，摘掉 id 不影响行为）。
+      wrap.querySelector("#dropAttach")?.removeAttribute("id");
     });
   }
 
-  function pickFile(file) {
-    if (!file) return;
-    if (!/^video\//.test(file.type) && !/\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name)) {
-      ctx.notice(esc(t("chat.onlyVideo")), "warn");
-      return;
+  function pickFiles(files) {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    let rejected = 0;
+    let overflow = 0;
+    for (const file of list) {
+      if (!/^video\//.test(file.type) && !/\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name)) {
+        rejected += 1;
+        continue;
+      }
+      // 去重按 name+size（同一文件重复选择/拖入不叠加）。
+      if (attachFiles.some((f) => f.name === file.name && f.size === file.size)) continue;
+      if (attachFiles.length >= MAX_ATTACH_VIDEOS) {
+        overflow += 1;
+        continue;
+      }
+      attachFiles.push(file);
     }
-    attach = file;
+    if (rejected) ctx.notice(esc(t("chat.onlyVideo")), "warn");
+    if (overflow) {
+      ctx.notice(esc(t("chat.attachLimit", { max: MAX_ATTACH_VIDEOS, n: overflow })), "warn");
+    }
     renderAttach();
   }
   ctx.main.querySelector("#pickVideo").onclick = () => fileInput.click();
-  fileInput.onchange = () => pickFile(fileInput.files?.[0]);
+  fileInput.onchange = () => {
+    pickFiles(fileInput.files);
+    // 重置 value：移除后重新选择同一文件也能触发 change。
+    fileInput.value = "";
+  };
   let chatDragDepth = 0;
   ctx.main.addEventListener("dragenter", (e) => {
     e.preventDefault();
@@ -665,7 +758,7 @@ export async function view(ctx) {
     e.preventDefault();
     chatDragDepth = 0;
     ctx.main.classList.remove("is-dragging");
-    pickFile(e.dataTransfer?.files?.[0]);
+    pickFiles(e.dataTransfer?.files);
   });
 
   function renderModelOptions() {
@@ -967,6 +1060,177 @@ export async function view(ctx) {
     </details>`;
   }
 
+  /* ------------------------------------------------------------ 055 T014
+     逐源覆盖 / N>8 未提交声明 / 案卷区域计数。
+     纪律：只渲染后端真实下发的字段；字段未就绪时返回空串，不伪造覆盖与计数。
+     兼容路径（加法扩展，见 contracts/chat-multisource-api.md §1 与
+     region-dossier.schema.json 的 coverage.per_source 形状）：
+     - 未提交源：payload / dossier_summary / answer / scope 的 unsubmitted_sources，
+       以及 region_gaps 里 kind=unsubmitted 的条目；
+     - 逐源覆盖：answer.coverage_v2.per_source / answer.source_coverages /
+       dossier_summary.per_source_coverage / region_dossier.coverage.per_source；
+     - 区域计数：dossier_summary 加法的 fused_events / independent_corroboration /
+       region_gaps（数值或数组，数组取长度）。 */
+  const SOURCE_STATUS_KEYS = {
+    pending: "chat.srcStatus.pending",
+    running: "chat.srcStatus.running",
+    completed: "chat.srcStatus.completed",
+    partial: "chat.srcStatus.partial",
+    failed: "chat.srcStatus.failed",
+    cancelled: "chat.srcStatus.cancelled",
+  };
+  // 六分区规范名（agent/loop/coverage.py PARTITIONS）；unknown 的旧别名 unseen 兼容。
+  const SOURCE_PARTITIONS = [
+    ["inspected", "reason.coverage.fine"],
+    ["measured", "chat.cov.measured"],
+    ["sampled", "chat.cov.sampled"],
+    ["indexed", "reason.coverage.index"],
+    ["failed", "chat.cov.failed"],
+    ["unknown", "reason.coverage.unscanned"],
+  ];
+
+  /** 后端双语声明字段（如 reason_zh/reason_en）按当前界面语言取值，缺侧回退另一侧。 */
+  function biDecl(obj, base) {
+    if (!obj || typeof obj !== "object") return "";
+    const want = LANG === "en" ? "en" : "zh";
+    const other = want === "en" ? "zh" : "en";
+    return String(obj[`${base}_${want}`] || obj[`${base}_${other}`] || "");
+  }
+
+  function spanSeconds(r) {
+    const a = Number(r?.start_s ?? r?.t_start);
+    const b = Number(r?.end_s ?? r?.t_end);
+    return Number.isFinite(a) && Number.isFinite(b) && b > a ? b - a : 0;
+  }
+
+  /** 分区值兼容三种形态：秒数 / 区间数组 / {seconds_s|duration_s|spans|ranges}。 */
+  function partitionSeconds(v) {
+    if (v == null) return 0;
+    if (typeof v === "number") return Number.isFinite(v) ? Math.max(0, v) : 0;
+    if (Array.isArray(v)) return v.reduce((sum, r) => sum + spanSeconds(r), 0);
+    if (typeof v === "object") {
+      if (typeof v.seconds_s === "number") return Math.max(0, v.seconds_s);
+      if (typeof v.duration_s === "number") return Math.max(0, v.duration_s);
+      if (Array.isArray(v.spans)) return partitionSeconds(v.spans);
+      if (Array.isArray(v.ranges)) return partitionSeconds(v.ranges);
+      return spanSeconds(v);
+    }
+    return 0;
+  }
+
+  function unsubmittedSources(payload) {
+    const out = [];
+    const seen = new Set();
+    const push = (id, reason) => {
+      const sid = String(id || "");
+      if (!sid || seen.has(sid)) return;
+      seen.add(sid);
+      out.push({ id: sid, reason });
+    };
+    const lists = [
+      payload?.unsubmitted_sources,
+      payload?.dossier_summary?.unsubmitted_sources,
+      payload?.answer?.unsubmitted_sources,
+      payload?.scope?.unsubmitted_sources,
+    ];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (typeof item === "string") push(item, "");
+        else if (item && typeof item === "object") {
+          push(item.source_id || item.video_id, biDecl(item, "reason"));
+        }
+      }
+    }
+    // 区域融合投影的缺口条目里 kind=unsubmitted 同样是未提交声明。
+    const gapLists = [
+      payload?.region_gaps,
+      payload?.dossier_summary?.region_gaps,
+      payload?.answer?.region_gaps,
+    ];
+    for (const gaps of gapLists) {
+      if (!Array.isArray(gaps)) continue;
+      for (const g of gaps) {
+        if (g && g.kind === "unsubmitted") push(g.source_id || g.video_id, biDecl(g, "reason"));
+      }
+    }
+    return out;
+  }
+
+  /** N>8 未提交声明：显式可见（不藏在折叠详情里），双语。 */
+  function unsubmittedHtml(payload) {
+    const list = unsubmittedSources(payload);
+    if (!list.length) return "";
+    const rows = list
+      .map(
+        ({ id, reason }) =>
+          `<li>${esc(videoLabel(id))} — ${esc(reason || t("chat.unsubmittedDecl"))}</li>`,
+      )
+      .join("");
+    return `<div class="chat-gen fallback">${esc(t("chat.unsubmittedTitle"))}<ul>${rows}</ul></div>`;
+  }
+
+  function perSourceCoverage(payload) {
+    const ans = payload?.answer || {};
+    const ds = payload?.dossier_summary || {};
+    const candidates = [
+      ans.coverage_v2?.per_source,
+      ans.source_coverages,
+      ds.per_source_coverage,
+      payload?.region_dossier?.coverage?.per_source,
+      ans.region_dossier?.coverage?.per_source,
+    ];
+    for (const list of candidates) {
+      if (Array.isArray(list) && list.length) return list;
+    }
+    return [];
+  }
+
+  /** 逐源六分区覆盖：与既有 coverage 渲染同构（读后端事实，前端不计算结论）。 */
+  function sourceCoverageHtml(payload) {
+    const rows = perSourceCoverage(payload);
+    if (!rows.length) return "";
+    const items = rows
+      .map((row) => {
+        const sid = String(row?.source_id || row?.video_id || "");
+        if (!sid) return "";
+        const parts = row?.partitions || {};
+        const bits = [];
+        for (const [name, key] of SOURCE_PARTITIONS) {
+          const raw = parts[name] ?? (name === "unknown" ? parts.unseen : undefined);
+          const secs = partitionSeconds(raw);
+          if (secs > 0) bits.push(`${t(key)} ${secs.toFixed(1)}s`);
+        }
+        const statusKey = SOURCE_STATUS_KEYS[String(row?.status || "")];
+        const statusTxt = statusKey ? t(statusKey) : "";
+        const decl = biDecl(row, "failure_declaration");
+        return `<div class="chat-gen">${icon("video", { size: 12 })} <b>${esc(videoLabel(sid))}</b>${
+          statusTxt ? ` · ${esc(statusTxt)}` : ""
+        }${bits.length ? ` · ${esc(bits.join(" · "))}` : ""}${
+          decl ? `<div>${esc(decl)}</div>` : ""
+        }</div>`;
+      })
+      .filter(Boolean)
+      .join("");
+    if (!items) return "";
+    return `<div class="agent-trace"><div class="hint">${esc(t("chat.sourceCoverageTitle"))}</div>${items}</div>`;
+  }
+
+  /** dossier_summary 加法区域计数：字段缺失的项不显示，不以 0 冒充。 */
+  function regionCountsText(ds) {
+    if (!ds || typeof ds !== "object") return "";
+    const count = (v) =>
+      Array.isArray(v) ? v.length : typeof v === "number" && Number.isFinite(v) ? v : null;
+    const bits = [];
+    const fused = count(ds.fused_events_count ?? ds.fused_events);
+    if (fused != null) bits.push(t("chat.region.fused", { n: fused }));
+    const corroboration = count(ds.independent_corroboration_count ?? ds.independent_corroboration);
+    if (corroboration != null) bits.push(t("chat.region.corroboration", { n: corroboration }));
+    const gaps = count(ds.region_gaps_count ?? ds.region_gaps);
+    if (gaps != null) bits.push(t("chat.region.gaps", { n: gaps }));
+    return bits.join(" · ");
+  }
+
   function messageHtml(m) {
     if (m.role === "user") {
       const atts = m.payload?.attachments || [];
@@ -981,6 +1245,7 @@ export async function view(ctx) {
               : t(`chat.mode.${mode}`)
             : "";
       return `<div class="msg-user"><div class="bubble ${atts.length ? "" : "plain"}">
+        ${atts.length > 1 ? `<div class="user-effort-tag">${esc(t("chat.attachCount", { n: atts.length }))}</div>` : ""}
         ${atts.map(attachmentHtml).join("")}
         ${badge ? `<div class="user-effort-tag">${esc(badge)}</div>` : ""}
         ${m.text ? `<div class="text">${esc(m.text)}</div>${autoSlot(m.text)}` : ""}
@@ -997,6 +1262,8 @@ export async function view(ctx) {
     const answerTr = picked.needsTranslation ? autoSlot(text, 'data-role="answer-tr"') : "";
     const chatMeta = m.payload?.chat;
     let warnHtml = "";
+    // 055 T014：N>8 未提交源声明必须显式可见（FR-003 禁静默丢弃）；后端未下发时为空。
+    warnHtml += unsubmittedHtml(m.payload);
     let summaryText = "";
     const detailBlocks = [];
     if (chatMeta && chatMeta.model) {
@@ -1062,6 +1329,11 @@ export async function view(ctx) {
         )}</div>`,
       );
     }
+    // 055 T014：案卷区域计数与逐源覆盖（后端字段就绪才渲染，未就绪不伪造）。
+    const regionCounts = regionCountsText(ds);
+    if (regionCounts) detailBlocks.push(`<div class="chat-gen">${esc(regionCounts)}</div>`);
+    const sourceCovHtml = sourceCoverageHtml(m.payload);
+    if (sourceCovHtml) detailBlocks.push(sourceCovHtml);
     const requestedMode = m.payload?.requested_mode;
     const executedMode = m.payload?.executed_mode;
     if (requestedMode === "deep" && executedMode && executedMode !== "deep") {
@@ -1507,7 +1779,7 @@ export async function view(ctx) {
   /* ------------------------------------------------------------ 发送 */
   async function doSend() {
     const text = input.value.trim();
-    if (!text && !attach) {
+    if (!text && !attachFiles.length) {
       input.focus();
       ctx.notice(esc(t("chat.needText")), "warn");
       return;
@@ -1533,39 +1805,75 @@ export async function view(ctx) {
     thinking = true;
     stick = true;
     const sendStart = Date.now();
+    // 快照本轮要发送的附件：上传期间用户新拖入的文件留到下一轮，不被本轮清空误伤。
+    const batch = [...attachFiles];
     optimisticStage = {
-      label: attach ? t("chat.thinking.uploadingStage", { pct: 0 }) : t("chat.thinking.liveTitle"),
+      label: batch.length ? t("chat.thinking.uploadingStage", { pct: 0 }) : t("chat.thinking.liveTitle"),
       detail: t("chat.thinking.dispatchStage"),
       startedAtMs: sendStart,
     };
     sendBtn.disabled = true;
     renderFlow();
 
-    // 附件先上传（进度可见），再发消息；两者都不成功就不清空输入
+    // 附件逐个上传（进度可见），再发消息；任一步失败都不清空输入与附件。
+    // turnNewIds = 本轮新上传（含上次失败重试复用）的全部 video id，发送时显式携带。
+    const turnNewIds = [];
     try {
-      let videoId = "";
-      if (attach) {
+      if (batch.length) {
         up.style.display = "block";
-        const v = await uploadVideo(attach, {
-          onProgress: (pct) => {
-            upBar.style.width = pct + "%";
-            up.title = t("chat.uploading", { pct });
-            optimisticStage = {
-              label: t("chat.thinking.uploadingStage", { pct }),
-              detail: attach?.name || "",
-              startedAtMs: sendStart,
-            };
-            const titleEl = flow.querySelector(".think-panel .think-title");
-            if (titleEl) titleEl.textContent = optimisticStage.label;
-          },
-        });
-        videoId = v.id;
-        videoMeta.set(v.id, v);
+        const total = batch.length;
+        for (let i = 0; i < total; i += 1) {
+          const file = batch[i];
+          let id = uploadedFileIds.get(file);
+          if (!id) {
+            let v;
+            try {
+              v = await uploadVideo(file, {
+                onProgress: (pct) => {
+                  // 总进度 = 已完成文件 + 当前文件百分比；N=1 时与旧单文件口径一致。
+                  const overall = Math.round(((i + pct / 100) / total) * 100);
+                  upBar.style.width = overall + "%";
+                  up.title =
+                    total === 1
+                      ? t("chat.uploading", { pct })
+                      : t("chat.uploadingMulti", { i: i + 1, n: total, pct });
+                  optimisticStage = {
+                    label:
+                      total === 1
+                        ? t("chat.thinking.uploadingStage", { pct })
+                        : t("chat.thinking.uploadingStageMulti", { i: i + 1, n: total, pct }),
+                    detail: file.name || "",
+                    startedAtMs: sendStart,
+                  };
+                  const titleEl = flow.querySelector(".think-panel .think-title");
+                  if (titleEl) titleEl.textContent = optimisticStage.label;
+                },
+              });
+            } catch (err) {
+              // 部分失败：失败文件与后续文件留在附件列表；已成功的记入 uploadedFileIds，
+              // 重试不重复上传。错误信息带上文件名，便于定位是哪一路失败。
+              if (err && typeof err === "object") {
+                err.message = t("chat.uploadFailedFile", {
+                  name: file.name || "",
+                  reason: err.message || String(err),
+                });
+              }
+              throw err;
+            }
+            id = v.id;
+            uploadedFileIds.set(file, id);
+            videoMeta.set(v.id, v);
+          }
+          turnNewIds.push(id);
+        }
+        // 全部上传完成（或重试全部命中缓存）：进度条补满。
+        upBar.style.width = "100%";
+        // 下拉按选择顺序登记全部新视频；首路作为当前视频（N=1 与旧行为一致）。
         conversationVideos = [
-          { id: v.id, name: v.name || "" },
-          ...conversationVideos.filter((item) => item.id !== v.id),
+          ...turnNewIds.map((id) => ({ id, name: videoMeta.get(id)?.name || "" })),
+          ...conversationVideos.filter((item) => !turnNewIds.includes(item.id)),
         ];
-        activeVideoId = v.id;
+        activeVideoId = turnNewIds[0];
         renderVideoContext();
       }
       optimisticStage = {
@@ -1574,17 +1882,18 @@ export async function view(ctx) {
         startedAtMs: sendStart,
       };
       renderFlow();
-      const targetVideoIds = videoId
-        ? [videoId]
+      // 055 FR-001：本轮新上传的全部 id 显式发送（多路进同一会话范围）。
+      // 无新上传时沿用旧逻辑：用户切到较旧视频才显式指定，否则交给服务端按会话
+      // 继承上一轮完整集合（context_video_ids），避免每条追问重复挂附件卡。
+      const targetVideoIds = turnNewIds.length
+        ? [...new Set(turnNewIds)]
         : activeVideoId && conversationVideos[0]?.id !== activeVideoId
           ? [activeVideoId]
           : [];
-      const hasVideoForTurn = Boolean(videoId || activeVideoId || conversationVideos.length > 0);
+      const hasVideoForTurn = Boolean(turnNewIds.length || activeVideoId || conversationVideos.length > 0);
       const res = await agentChat(
         {
           text,
-          // 新上传一定显式发送；沿用最新视频时交给服务端按会话回退，避免每条
-          // 追问都重复挂一张附件卡；只有用户切到较旧视频时才显式指定。
           video_ids: targetVideoIds,
           conversation_id: convId,
           mode: "auto",
@@ -1599,7 +1908,10 @@ export async function view(ctx) {
       messages = [...messages, ...(res.messages || [])];
       input.value = "";
       autosize();
-      attach = null;
+      // 发送成功才清空本轮附件与上传缓存；上传期间新加的文件保留。
+      attachFiles = attachFiles.filter((f) => !batch.includes(f));
+      batch.forEach((f) => uploadedFileIds.delete(f));
+      if (fileInput) fileInput.value = "";
       renderAttach();
       stick = true;
       thinking = false;

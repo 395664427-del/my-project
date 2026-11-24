@@ -38,7 +38,7 @@ _ALLOWED_CONTENT_TYPES = {
     "application/xml", "text/xml", "application/ld+json",
 }
 _BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa")
-_USER_AGENT = "Panoptes/0.1 (read-only web fetch; +https://github.com/)"
+_USER_AGENT = "VideoArts/0.1 (read-only web fetch; +https://github.com/)"
 
 
 # ---------------------------------------------------------------------------

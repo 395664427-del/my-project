@@ -1,0 +1,65 @@
+{
+  "name": "medical_endoscopy",
+  "version": "1.0.0",
+  "title": {
+    "zh": "消化内镜手术（ESD/EMR）取证标注",
+    "en": "Endoscopic mucosal surgery (ESD/EMR) annotation"
+  },
+  "when_to_use": {
+    "zh": [
+      "内镜",
+      "胃镜",
+      "肠镜",
+      "ESD",
+      "黏膜切开",
+      "活动性出血",
+      "止血操作",
+      "电凝"
+    ],
+    "en": [
+      "endoscopic",
+      "endoscopy",
+      "ESD",
+      "EMR",
+      "mucosal incision",
+      "active bleeding",
+      "hemostasis"
+    ]
+  },
+  "tools": [
+    "inspect_video_window",
+    "scan",
+    "focus",
+    "crop_window"
+  ],
+  "steps": [
+    {
+      "id": "locate_surges",
+      "zh": "先调 motion_map 定位鲜红突增与模糊红屏候选窗，再对短片用 3-4s 窄窗 dense_frames（max_frames=12，>=3fps）高密重叠细看，避免 0.5s 跨帧错过起涌对照。",
+      "en": "Run motion_map first to separate chromatic surges from blur redouts, then inspect overlapping 3-4s dense_frames windows (max_frames=12, >=3fps) so 0.5s steps do not skip bleeding onset.",
+      "tool": "inspect_video_window",
+      "acceptance_zh": "保留干净前态→起涌→漫淹的连续时间锚点。",
+      "acceptance_en": "Capture continuous before-onset-peak timestamps."
+    },
+    {
+      "id": "margin_preserving_zoom",
+      "zh": "若需 zoom 核对渗血或刀头：必须显式传 coordinate_space='normalized' 且避开黑边 OSD，保留邻近苍白黏膜/皱襞作解剖对照（勿只框红血池中心），提问保持中性。",
+      "en": "For zoom: pass coordinate_space='normalized', exclude black OSD margins, retain clean mucosal folds as reference landmarks (never crop only red pool center), and ask neutral chronological questions.",
+      "tool": "inspect_video_window",
+      "acceptance_zh": "放大图具备黏膜解剖对照缘且 ROI 有效。",
+      "acceptance_en": "Zoom retains anatomical margin contrast with valid ROI."
+    },
+    {
+      "id": "synthesize_phases",
+      "zh": "综合全片高密证据给出结论；单次窄窗未下定论不得直接抹除先前多帧已观察到的新鲜流淌/铺开证据。",
+      "en": "Synthesize all fine windows cleanly; never let a narrow/glare zoom override clear prior multi-frame evidence of fresh blood spreading over clean mucosa.",
+      "tool": "",
+      "acceptance_zh": "区分活动性渗出、静止血迹与糊屏无法判断。",
+      "acceptance_en": "Separate active oozing, static stain, and unidentifiable blur."
+    }
+  ],
+  "deliverables": [
+    "answer",
+    "timeline"
+  ]
+}

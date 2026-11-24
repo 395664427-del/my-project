@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes://056/contracts/user-quota.schema.json",
+  "title": "UserQuota",
+  "description": "每用户配额（056 FR-024，data-model §2.1）。0=不限（沿 call_quota 惯例）；用量实时 SUM(storage_objects.size_bytes WHERE user_id, deleted_at IS NULL)，不落计数器（无第二事实源）。并发上传软执行：可越过 SUM 预检，quota_reject 审计留痕；严格事务预留=v2。管理面 PATCH 非负整数校验。",
+  "type": "object",
+  "required": ["user_id", "storage_quota_bytes", "storage_used_bytes", "max_running_tasks"],
+  "additionalProperties": false,
+  "properties": {
+    "user_id": { "type": "string", "minLength": 1 },
+    "storage_quota_bytes": { "type": "integer", "minimum": 0, "description": "0=不限；运营建议默认 20GB 由管理员设置，代码默认 0 保持既有行为" },
+    "storage_used_bytes": { "type": "integer", "minimum": 0, "description": "实时 SUM；含原件+归一化/分析副本+产物（storage_objects 全 kind，未软删）" },
+    "max_running_tasks": { "type": "integer", "minimum": 0, "description": "0=不限；claim 查询每用户 running-count 谓词（双方言）" },
+    "running_tasks": { "type": "integer", "minimum": 0, "description": "当前 running 计数（展示用）" },
+    "enforcement": { "enum": ["soft"], "description": "v1 软执行声明；超额拒绝 413 storage_quota_exceeded + quota_reject 审计" }
+  }
+}

@@ -25,10 +25,10 @@ registerDict({
     "auth.value.free.d": "零 token 的信号层先扫全片，模型预算只花在可疑片段上",
     "auth.value.boundary.t": "疑似不定型，不越界",
     "auth.value.boundary.d": "未完成定量测量的候选一律标「疑似」，界面不替你做定性结论",
-    "auth.copyright": "© 2026 Panoptes · 九问百目视频异常事件分析平台",
+    "auth.copyright": "© 2026 Video Arts · 视频异常事件分析平台",
 
     "auth.login.title": "欢迎登录",
-    "auth.login.sub": "登录你的 Panoptes 账号，进入分析指挥中心",
+    "auth.login.sub": "登录你的 Video Arts 账号，进入分析指挥中心",
     "auth.f.account": "账号",
     "auth.ph.account": "用户名",
     "auth.f.password": "密码",
@@ -99,10 +99,10 @@ registerDict({
     "auth.value.free.d": "The zero-token signal layer sweeps the whole clip; model budget is spent only on suspicious windows",
     "auth.value.boundary.t": "Suspected stays suspected",
     "auth.value.boundary.d": "Candidates without quantitative measurement are always labelled \u201csuspected\u201d — the interface never states a conclusion for you",
-    "auth.copyright": "© 2026 Panoptes · Video anomaly event analysis platform",
+    "auth.copyright": "© 2026 Video Arts · Anomaly Event Analysis Platform",
 
     "auth.login.title": "Welcome back",
-    "auth.login.sub": "Sign in to your Panoptes account to enter the analysis command center",
+    "auth.login.sub": "Sign in to your Video Arts account to enter the analysis command center",
     "auth.f.account": "Account",
     "auth.ph.account": "Username",
     "auth.f.password": "Password",
@@ -169,7 +169,7 @@ registerDict({
 /* ---------- 常量 ---------- */
 /* 深色渐变底用深色版组合标（品牌规范 §5：浅色版只放亮底、深色版只放深底，绝不错配）。
    放在 web/assets 内随静态站点发布；容器镜像只拷 web/，不能再引用仓库里的 docs/。 */
-const LOGO = "./assets/logo-dark.png";
+const LOGO = "./assets/logo-dark.png?v=20261124c";
 const CONSOLE = "index.html";           // 预览入口（真实登录态由 003 后端决定）
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
@@ -183,7 +183,7 @@ const VALUES = [
 function brandPanel() {
   return `
   <section class="brand-panel">
-    <img class="lockup" src="${LOGO}" alt="${esc(t("brand.name"))} · ${esc(t("brand.en"))}">
+    <img class="lockup" src="${LOGO}" alt="${esc(t("brand.name"))}">
     <h2 class="headline">${esc(t("brand.slogan"))}</h2>
     <div class="slogan">${esc(t("auth.brand.sub"))}</div>
     <div class="values">
@@ -566,10 +566,8 @@ function authPage(root, kind, spec) {
   }
 
   function render() {
-    // 标签页标题也要双语（FR-046）：中文语境「九问百目 Panoptes · 标题」，英文语境「Panoptes · Title」
-    document.title = LANG === "zh"
-      ? `${t("brand.name")} ${t("brand.en")} · ${t(titleKey)}`
-      : `${t("brand.en")} · ${t(titleKey)}`;
+    // 标签页标题双语（FR-046）：「Video Arts · 标题」
+    document.title = `${t("brand.name")} · ${t(titleKey)}`;
     root.innerHTML = `
     <div class="auth">
       ${brandPanel()}

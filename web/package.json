@@ -2,7 +2,7 @@
   "name": "panoptes-web",
   "private": true,
   "version": "0.1.0",
-  "description": "Panoptes zero-build frontend lint/format tooling (not a bundler)",
+  "description": "Video Arts zero-build frontend lint/format tooling (not a bundler)",
   "scripts": {
     "lint": "eslint app *.js",
     "format:check": "prettier --check 'app/**/*.js' '*.html' '*.css'"

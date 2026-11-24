@@ -1,6 +1,6 @@
 /* ============================================================================
    S5 分析报告 · 原型 prototypes/report.html
-   - 左章节目录 + 右侧报告纸（双 lockup：九问百目 Panoptes）
+   - 左章节目录 + 右侧报告纸（双 lockup：Video Arts）
    - 六章节：执行摘要 / 事件时间线 / 逐事件证据链 / 已知局限 / 参数与成本 / 人工复核建议
    - 双语版本：**一次运行只产出一版报告语言**（--lang 决定）。界面可以切，
      但产物原文不翻译——页面把这件事说清楚，不假装有另一版。
@@ -438,7 +438,7 @@ export async function view(ctx) {
     <section class="report-paper" id="paper">
       <div class="doc-head">
         <div>
-          <div class="name">九问百目 <span>Panoptes</span></div>
+          <div class="name">Video Arts</div>
           <div class="sub">${esc(t("report.docSub"))}</div>
           <div class="sub">${esc(videoName)} · ${esc(ctx.taskId)}</div>
         </div>

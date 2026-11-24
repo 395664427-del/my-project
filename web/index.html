@@ -3,18 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>九问百目 · 欢迎</title>
+<title>Video Arts · 欢迎</title>
 <link rel="stylesheet" href="app/tokens.css?v=20261119c">
 <link rel="stylesheet" href="app/app.css?v=20261119c">
-<link rel="stylesheet" href="app/proto.css?v=20261119c">
-<link rel="stylesheet" href="app/harmony.css?v=20261119c">
+<link rel="stylesheet" href="app/proto.css?v=20261124c">
+<link rel="stylesheet" href="app/harmony.css?v=20261124c">
 <link rel="stylesheet" href="app/translate.css?v=20261120b">
 </head>
 <body>
 <div id="app"></div>
 <script type="module">
   /* 原型 S2：首屏即对话入口。发送后进入 chat.html，由 agent 在对话里推进。 */
-  import { mount } from "./app/shell.js?v=20261121c";
+  import { mount } from "./app/shell.js?v=20261124c";
   import { view } from "./app/views/welcome.js?v=20261119c";
   mount({ view, active: "index.html", layout: "chat", rail: "full" });
 </script>

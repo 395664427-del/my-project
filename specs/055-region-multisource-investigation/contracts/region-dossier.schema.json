@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes:055:region-dossier",
+  "title": "RegionDossier",
+  "description": "055 区域案卷契约（父会话只读投影，不建第二事实源）。墙钟时间线+融合事件+跨源候选+逐源六分区覆盖+区域缺口/未解释时段+局限+成本双账，双语。持久化：融合事件落 V35 表，案卷整体落 artifact JSON + investigation_working_sets(V30) 投影。缺三元组事件只进局限不进正文（FR-024/SC-006）。",
+  "type": "object",
+  "required": ["investigation_id", "lang", "timeline", "fused_events", "coverage", "cost", "limitations"],
+  "additionalProperties": false,
+  "properties": {
+    "investigation_id": {"type": "string"},
+    "group_id": {"type": ["string", "null"]},
+    "lang": {"type": "string", "enum": ["zh", "en"]},
+    "schema_version": {"type": "string", "const": "region-dossier@1"},
+    "timeline": {
+      "type": "array",
+      "description": "墙钟对齐区域时间线；每条带源相机/本路时刻/墙钟时刻；缺 capture_time 显式 unknown",
+      "items": {
+        "type": "object",
+        "required": ["source_camera_id", "alignment"],
+        "properties": {
+          "source_camera_id": {"type": "string"},
+          "source_video_id": {"type": "string"},
+          "local_t_start": {"type": ["number", "null"]},
+          "local_t_end": {"type": ["number", "null"]},
+          "wall_start": {"type": ["string", "null"]},
+          "wall_end": {"type": ["string", "null"]},
+          "alignment": {"type": "string", "enum": ["shared", "measured", "unknown"]},
+          "uncertainty_s": {"type": "number"},
+          "declaration_zh": {"type": "string", "description": "unknown 时显式「未做墙钟对齐」"},
+          "declaration_en": {"type": "string"}
+        }
+      }
+    },
+    "fused_events": {"type": "array", "items": {"$ref": "region-fusion.schema.json#/definitions/FusedRegionEvent"}, "description": "仅 body_eligible=true 进正文；缺三元组者移入 limitations"},
+    "cross_source_candidates": {"type": "array", "items": {"$ref": "region-fusion.schema.json#/definitions/CrossSourceCandidate"}},
+    "coverage": {
+      "type": "object",
+      "required": ["per_source", "region_gaps", "unexplained_periods"],
+      "properties": {
+        "per_source": {
+          "type": "array",
+          "description": "逐源六分区覆盖（inspected/sampled/indexed/unseen/failed/not_applicable）",
+          "items": {
+            "type": "object",
+            "required": ["source_id", "partitions"],
+            "properties": {
+              "source_id": {"type": "string"},
+              "partitions": {"type": "object", "description": "六分区秒数/占比"},
+              "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+              "failure_declaration_zh": {"type": ["string", "null"]},
+              "failure_declaration_en": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "region_gaps": {"type": "array", "items": {"type": "object"}, "description": "区域覆盖缺口（含 N>8 未提交源、子失败区间）"},
+        "unexplained_periods": {"type": "array", "items": {"type": "object"}, "description": "未解释时段"}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "description": "成本双账（模型调用+本地计算），父+每子；未知维度 null 不以 0 冒充（FR-014）",
+      "required": ["parent", "children"],
+      "properties": {
+        "parent": {"$ref": "#/definitions/CostAccount"},
+        "children": {"type": "array", "items": {"type": "object", "required": ["source_id", "account"], "properties": {"source_id": {"type": "string"}, "account": {"$ref": "#/definitions/CostAccount"}}}},
+        "queue_wall_s": {"type": ["number", "null"], "description": "平台任务排队时延（task_concurrency=1 默认）"}
+      }
+    },
+    "limitations": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "array", "items": {"type": "string"}},
+        "en": {"type": "array", "items": {"type": "string"}},
+        "events_missing_triplet": {"type": "array", "items": {"type": "string"}, "description": "缺三元组事件引用（不进正文）"}
+      }
+    },
+    "status": {"type": "string", "enum": ["answered", "partial", "degraded"], "description": "全子失败→degraded + 时间线为空不代表没有异常"},
+    "trace_id": {"type": "string", "description": "041 append-only 唯一事实源引用"},
+    "working_set_revision": {"type": "integer"}
+  },
+  "definitions": {
+    "CostAccount": {
+      "type": "object",
+      "properties": {
+        "model_calls": {"type": ["integer", "null"], "minimum": 0},
+        "input_tokens": {"type": ["integer", "null"], "minimum": 0},
+        "output_tokens": {"type": ["integer", "null"], "minimum": 0},
+        "cpu_s": {"type": ["number", "null"], "minimum": 0},
+        "wall_s": {"type": ["number", "null"], "minimum": 0},
+        "decoded_frames": {"type": ["integer", "null"], "minimum": 0},
+        "storage_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "balance_state": {"type": "string", "enum": ["within_limit", "near_limit", "exhausted", "unknown"]}
+      }
+    }
+  }
+}

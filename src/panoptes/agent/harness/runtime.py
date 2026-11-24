@@ -509,8 +509,8 @@ class HarnessRuntime:
                     config.model_config_obj.extra_body = {"thinking": {"type": "disabled"}}
             card = AgentCard(
                 id=f"panoptes-{req.role}-{run_id}",
-                name=req.agent_name or f"Panoptes {req.role}",
-                description=req.agent_description or f"Panoptes {req.role} agent")
+                name=req.agent_name or f"Video Arts {req.role}",
+                description=req.agent_description or f"Video Arts {req.role} agent")
             agent = ReActAgent(card=card)
             if tail_vwm_ref:
                 agent._panoptes_tail_vwm_ref = tail_vwm_ref

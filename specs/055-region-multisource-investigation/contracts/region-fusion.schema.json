@@ -1,0 +1,136 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes:055:region-fusion",
+  "title": "RegionFusionReducer",
+  "description": "055 确定性区域融合归约器契约（零模型调用，与 WorkingSetReducer 同范式）。消费两轨输入（测量轨 artifact + 语义轨有界子案卷），按去重键 (camera_id,subject_key,event_type)+墙钟重叠+拓扑可达判定合并/独立，按独立性计佐证。confirmed 需（测量 OR ≥2独立证据）+原话+三元组。禁身份结论、禁跨机位 occupancy 求和、禁跨机位 level 比较。",
+  "type": "object",
+  "required": ["inputs", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "inputs": {
+      "type": "object",
+      "required": ["sources", "measurement_track", "semantic_track"],
+      "properties": {
+        "sources": {"type": "array", "items": {"$ref": "region-source-set.schema.json#/definitions/SourceSpec"}, "description": "逐源元数据（时钟/拓扑/独立组）"},
+        "measurement_track": {
+          "type": "array",
+          "description": "逐源确定性测量 artifact（零 token 全程覆盖）",
+          "items": {
+            "type": "object",
+            "required": ["source_id", "kind", "payload"],
+            "properties": {
+              "source_id": {"type": "string"},
+              "kind": {"type": "string", "enum": ["zone_ledger", "station_scan", "run_log_summary"]},
+              "payload": {"type": "object", "description": "ledger.json(tracks/events/train_intervals/signal_curve) 或 station.json(bins/windows/percentiles/level_share)；event_id 无源前缀须归约器补 camera_id"},
+              "tile_grid": {"type": "integer", "description": "station=1 vs zone/rail=6，口径不可直接相加"},
+              "level_basis": {"type": "string", "description": "本机位分位数 p40/p85/p97，跨机位绝对阈值无效"}
+            }
+          }
+        },
+        "semantic_track": {
+          "type": "array",
+          "description": "子勘查有界 claim 视图（build_dossier_view 投影，非原始 ToolMessage）",
+          "items": {
+            "type": "object",
+            "required": ["source_id", "claims"],
+            "properties": {
+              "source_id": {"type": "string"},
+              "child_investigation_id": {"type": "string"},
+              "claims": {"type": "array", "items": {"type": "object", "required": ["claim_id", "status", "event_type"], "properties": {"claim_id": {"type": "string"}, "status": {"type": "string", "enum": ["confirmed", "suspected", "unreviewed"]}, "event_type": {"type": "string"}, "subject_key": {"type": "string"}, "body_eligible": {"type": "boolean"}}}}
+            }
+          }
+        },
+        "topology": {"type": "object", "description": "CameraTopology（edges + offsets），reachability 门控输入"},
+        "model_calls": {"type": "integer", "const": 0, "description": "归约器零模型调用（FR-020）"}
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["fused_events", "independent_events_kept", "candidates"],
+      "properties": {
+        "fused_events": {"type": "array", "items": {"$ref": "#/definitions/FusedRegionEvent"}},
+        "independent_events_kept": {"type": "array", "items": {"type": "string"}, "description": "不合并的独立事件引用（reachability=rejected 或键不匹配）"},
+        "candidates": {"type": "array", "items": {"$ref": "#/definitions/CrossSourceCandidate"}, "description": "跨源外观候选，恒 candidate_only"},
+        "region_coverage_gaps": {"type": "array", "items": {"type": "object"}, "description": "区域缺口/未解释时段"},
+        "limitations_zh": {"type": "array", "items": {"type": "string"}},
+        "limitations_en": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  },
+  "definitions": {
+    "FusedRegionEvent": {
+      "type": "object",
+      "required": ["fused_event_id", "subject_key", "subject_key_kind", "event_type", "camera_ids", "alignment", "status", "body_eligible", "independent_corroboration_count", "name_zh", "name_en"],
+      "additionalProperties": false,
+      "properties": {
+        "fused_event_id": {"type": "string", "pattern": "^fevt_"},
+        "investigation_id": {"type": "string"},
+        "group_id": {"type": ["string", "null"]},
+        "subject_key": {"type": "string"},
+        "subject_key_kind": {"type": "string", "enum": ["track_local", "zone_region", "appearance_candidate"]},
+        "event_type": {"type": "string"},
+        "camera_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "wall_start": {"type": ["string", "null"], "description": "alignment=unknown 时 null"},
+        "wall_end": {"type": ["string", "null"]},
+        "alignment": {"type": "string", "enum": ["shared", "measured", "unknown"]},
+        "uncertainty_s": {"type": "number", "minimum": 0},
+        "status": {"type": "string", "enum": ["confirmed", "suspected", "unreviewed"]},
+        "body_eligible": {"type": "boolean"},
+        "evidence": {
+          "type": "object",
+          "description": "证据三元组（宪法 I）；任一为空则 body_eligible=false 只进局限",
+          "required": ["frames", "measurement", "model_quotes"],
+          "properties": {
+            "frames": {"type": "array", "items": {"type": "object"}},
+            "measurement": {"type": ["object", "null"]},
+            "model_quotes": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "independent_corroboration_count": {"type": "integer", "minimum": 0, "description": "独立组去重计数，非佐证行数"},
+        "corroborations": {"type": "array", "items": {"$ref": "#/definitions/Corroboration"}},
+        "reachability_verdict": {"type": "string", "enum": ["possible", "rejected", "unknown"]},
+        "name_zh": {"type": "string"},
+        "name_en": {"type": "string"},
+        "version": {"type": "integer", "minimum": 1},
+        "stale": {"type": "boolean", "default": false}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "confirmed"}}}, "then": {"properties": {"body_eligible": {"const": true}}, "description": "confirmed 须三元组齐备 +（测量 OR ≥2独立佐证）+ 原话"}},
+        {"if": {"properties": {"alignment": {"const": "unknown"}}}, "then": {"properties": {"status": {"enum": ["suspected", "unreviewed"]}, "wall_start": {"type": "null"}, "wall_end": {"type": "null"}}, "description": "未知对齐禁判同一事件 confirmed"}},
+        {"if": {"properties": {"subject_key_kind": {"const": "appearance_candidate"}}}, "then": {"description": "恒 candidate_only=True/identity_claim=False，禁身份结论"}}
+      ]
+    },
+    "Corroboration": {
+      "type": "object",
+      "required": ["source_video_id", "source_event_ref", "track", "independent"],
+      "properties": {
+        "source_video_id": {"type": "string"},
+        "source_camera_id": {"type": "string"},
+        "source_event_ref": {"type": "string"},
+        "track": {"type": "string", "enum": ["measurement", "semantic"]},
+        "independent": {"type": "boolean"},
+        "independence_group_id": {"type": "string"},
+        "content_hash": {"type": "string"},
+        "non_independent_reason": {"type": ["string", "null"], "description": "duplicate_of/same_group"}
+      }
+    },
+    "CrossSourceCandidate": {
+      "type": "object",
+      "required": ["candidate_only", "identity_claim", "score_kind"],
+      "properties": {
+        "from_camera": {"type": "string"},
+        "to_camera": {"type": "string"},
+        "from_track_id": {"type": "string"},
+        "to_track_id": {"type": "string"},
+        "similarity": {"type": "number", "minimum": 0, "maximum": 1},
+        "score_kind": {"type": "string", "const": "cosine_similarity"},
+        "candidate_only": {"type": "boolean", "const": true},
+        "identity_claim": {"type": "boolean", "const": false},
+        "requires_human_review": {"type": "boolean", "const": true},
+        "reachability_verdict": {"type": "string", "enum": ["possible", "rejected", "unknown"]},
+        "calibrated": {"type": "boolean", "const": false, "description": "SigLIP2/omni_v1 未标定，非 re-ID 空间"},
+        "skipped_reason": {"type": ["string", "null"], "enum": [null, "embedding_unusable", "below_similarity_floor", "no_appearance_embeddings"], "description": "缺向量进 skipped，不当不像"}
+      }
+    }
+  }
+}

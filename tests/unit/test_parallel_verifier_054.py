@@ -320,7 +320,7 @@ def test_review_turn_evidence_graph_runs_concurrently_with_deterministic_order()
     ]
 
 
-def test_claim_binding_caps_topk_observations_to_prevent_frame_starvation() -> None:
+def test_claim_binding_caps_top_k_observations_to_prevent_frame_starvation() -> None:
     """FR-015 (D7b): Bind <=4 highest-density overlapping observations; _readable_content avoids 1-frame starvation."""
     envs: list[dict[str, Any]] = []
     for i in range(10):

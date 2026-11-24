@@ -1,11 +1,11 @@
-# 九问百目 · Jiuwen Panoptes — 视频异常事件分析平台 · 整体思路与方案
+# Video Arts — 视频异常事件分析平台 · 整体思路与方案
 
 > 版本 v1.2（2026-10-19）。v1.0 交通事故单场景 CLI 版 → v1.1 方法论泛化 → **v1.2 产品定位修正：BS 架构通用视频分析平台**（多用户 + 对外 API + 四类检索 + 行业场景包 + Docker 部署），前台为视觉分析指挥中心（风格对标 MetroGuard 并超越）。
 > 来源：AIVIDEOTEST 5 段真实事故视频分析实战 + CityGuard/MetroGuard 工程积累 + 行业场景调研（§2.4）。
 > 技术路线：**通用多模态大模型（deepseek-v4.1-flash / GLM-5.3-flash 等，OpenAI 兼容）+ Agent 方式解决，不用视频专有模型**；后台 openjiuwen，全栈 Docker 部署。
 > 实现载体：openjiuwen 后台（CityGuard center 已验证的 ReActAgent 模式）+ 新建 BS 前台与 API 网关；方法论与 CityGuard/MetroGuard 复用关系见附录 A。
 
-**命名**：中文名「九问百目」——「九问」承 openJiuwen 品牌，「百目」取百眼巨人之意（多路相机、多个 agent，每一眼都在看）；英文名 **Panoptes**（帕诺普提斯），希腊语「百眼者」，即「百目」的本尊。Agent 以「百目的四种看法」命名（替代旧名 DeepAnalyzer）：**Opsis**（ὄψις·视，深度分析）、**Skopos**（σκοπός·望，四类检索）、**Aletheia**（ἀλήθεια·真，第二意见复核）、**Noesis**（νόησις·识，报告洞察）。Slogan：A hundred eyes on every frame.（百目所视，纤毫毕现）。同名备注：Zooniverse 开源项目亦名 Panoptes（科普众包平台，行业不同），商标注册前需核查。
+**命名**：产品品牌名 **Video Arts**（展示名，中英文同形）；运行时内核复用上游 openjiuwen ReActAgent 范式，工程标识符（Python 包名、CLI 命令、契约 `$id`、HTTP 头）保留历史命名，与展示品牌名互不影响。内部阶段代号沿用希腊语词根（替代旧名 DeepAnalyzer）：**Opsis**（ὄψις·视，深度分析）、**Skopos**（σκοπός·望，四类检索）、**Aletheia**（ἀλήθεια·真，第二意见复核）、**Noesis**（νόησις·识，报告洞察）。Slogan：Every frame, accounted for.（每一眼，都有据可查）。
 
 ---
 
@@ -244,7 +244,7 @@
 
 - 继承 MetroGuard 的优点：暗色指挥中心基调、双速模型可观测面板（快/慢通道调用数与时延实测展示）、P1/P2/P3 优先级事件卡、AR 证据卡（帧+判定+一键处置流）、中英双语切换、`Motion: ON/OFF`、单文件无构建 UI 理念（多页化后仍保持零构建）
 - 超越点：①**检索即首屏**（四类搜索框置顶，搜到即可一键"对此片段发起分析任务"）；②**任务时间线视图**（P0-P6 各阶段实时进度+成本消耗，管线可视化）；③**场景包工作台**（行业参数可见可调，管理员可启用/禁用事件类型）；④**跨模态结果地图/时间轴双视图**（CityGuard 已有地图轨迹，补时间轴聚合）
-- **双语硬规则**（升级为平台级约束，不是"翻译功能"）：①UI 每一个可见字符串（含事件类型名、严重度、处置指引、按钮、错误提示）必须中英双份，页内开关即时切换，无缺翻；②默认语言跟随用户/租户设置（登录可选）；③**agent 产物同样双语**：场景包 schema 强制 en/zh 双字段（事件名、处置指引——CityGuard `scenarios.py` 的 `en/zh/guidance_en/guidance_zh` 结构照搬），事件 JSON 双语字段，报告按请求参数出中文版/英文版；④API 响应语言协商（`Accept-Language` 或 `?lang=`）；⑤品牌双语并排：中文语境「九问百目」，英文语境 **Panoptes**，登录页与报告页眉双 lockup
+- **双语硬规则**（升级为平台级约束，不是"翻译功能"）：①UI 每一个可见字符串（含事件类型名、严重度、处置指引、按钮、错误提示）必须中英双份，页内开关即时切换，无缺翻；②默认语言跟随用户/租户设置（登录可选）；③**agent 产物同样双语**：场景包 schema 强制 en/zh 双字段（事件名、处置指引——CityGuard `scenarios.py` 的 `en/zh/guidance_en/guidance_zh` 结构照搬），事件 JSON 双语字段，报告按请求参数出中文版/英文版；④API 响应语言协商（`Accept-Language` 或 `?lang=`）；⑤品牌展示：统一使用 **Video Arts**，登录页与报告页眉出品牌 lockup
 
 **设计原则**（与 agent-design-lab 课程同源）：
 
@@ -451,7 +451,7 @@
 
 ## 9. 里程碑
 
-> 实现载体（v1.2）：**BS 平台 = 新建前台/API 网关 + openjiuwen 后台**；方法论管线以 Opsis agent（百目之眼）落地；CityGuard/MetroGuard 为组件与 UI 参考（复用关系见附录 A）。
+> 实现载体（v1.2）：**BS 平台 = 新建前台/API 网关 + openjiuwen 后台**；方法论管线以 Opsis agent（视之眼）落地；CityGuard/MetroGuard 为组件与 UI 参考（复用关系见附录 A）。
 
 | 阶段 | 内容 | 验收 |
 |------|------|------|

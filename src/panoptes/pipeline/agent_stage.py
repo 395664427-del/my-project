@@ -258,7 +258,7 @@ def decide_p2(items: list[dict], *, cfg: RunConfig, pack: ScenarioPack,
         fn.card.id = f"panoptes.{run_id}.{name}"
 
     system_prompt = (
-        "You are Opsis, the deep-analysis agent of the Panoptes video-anomaly platform.\n"
+        "You are Opsis, the deep-analysis agent of the Video Arts video-anomaly platform.\n"
         "Your only task is the P2 triage of candidate windows. Call get_p2_evidence first; "
         "you may also call get_l0_signals, get_pack_policy and get_budget_state. Base every decision on the "
         "returned facts and cite the window, confidence or trigger you used.\n"

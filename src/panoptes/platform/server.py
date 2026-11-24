@@ -14,7 +14,7 @@ def serve(host: str | None = None, port: int | None = None, *, reload: bool = Fa
     boot = app.state.bootstrap
     pol_workers = app.state.runner.pool._max_workers  # 运行参数已在 TaskRunner 里生效
 
-    print(f"▶ 九问百目 Panoptes 平台 v{VERSION}")
+    print(f"▶ Video Arts 平台 v{VERSION}")
     print(f"  控制台: http://{host or settings.host}:{port or settings.port}/web/index.html")
     print(f"  API 文档: http://{host or settings.host}:{port or settings.port}/api/docs")
     print(f"  数据目录: {settings.var_dir}")

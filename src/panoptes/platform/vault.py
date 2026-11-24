@@ -58,7 +58,7 @@ def decrypt_key_file(path: Path, passphrase: str) -> bytes:
 
     lines = Path(path).read_text(encoding="ascii").splitlines()
     if len(lines) != 3 or lines[0] != "PANOPTES-BACKUP-V1":
-        raise ValueError("not a Panoptes encrypted key backup")
+        raise ValueError("not a Video Arts encrypted key backup")
     salt = base64.b64decode(lines[1])
     kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=390000)
     key = base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))

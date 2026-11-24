@@ -30,11 +30,11 @@ def _project(records: list[dict] | None = None) -> list[dict]:
 def test_all_52_legacy_types_are_deterministic_schema_valid_and_loss_explicit() -> None:
     records = FIXTURE["run_events"]["records"]
     assert {item["type"] for item in records} == run_events.EVENT_TYPES
-    assert len(records) == FIXTURE["coverage"]["run_event_type_count"] == 52
+    assert len(records) == FIXTURE["coverage"]["run_event_type_count"] == 56
     first = _project()
     assert first == _project(), "同一旧快照重复投影必须逐字段一致"
-    assert [item["seq"] for item in first] == list(range(1, 53))
-    assert len({item["event_id"] for item in first}) == 52
+    assert [item["seq"] for item in first] == list(range(1, 57))
+    assert len({item["event_id"] for item in first}) == 56
     validator = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
     for source, projected in zip(records, first, strict=True):
         errors = list(validator.iter_errors(projected))
@@ -143,9 +143,9 @@ def test_db_legacy_reader_scopes_owner_pages_after_seq_and_never_rewrites_rows(t
             )
     before = [dict(row) for row in db.query("SELECT * FROM agent_run_events ORDER BY seq")]
     events = run_events.read_legacy_trace(db, **OWNER, run_id="run_legacy041")
-    assert len(events) == 52
+    assert len(events) == 56
     paged = run_events.read_legacy_trace(db, **OWNER, run_id="run_legacy041", after_seq=30)
-    assert [item["seq"] for item in paged] == list(range(31, 53))
+    assert [item["seq"] for item in paged] == list(range(31, 57))
     assert [dict(row) for row in db.query("SELECT * FROM agent_run_events ORDER BY seq")] == before
     for tenant_id, user_id in (("tenant_other", "user_fixture"), ("tenant_fixture", "user_other")):
         with pytest.raises(run_events.TraceNotFound):

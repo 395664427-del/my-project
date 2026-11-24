@@ -215,10 +215,10 @@ def test_legacy_run_event_fixture_covers_the_current_registry_exactly(
     records = legacy_fixture["run_events"]["records"]
     event_types = [record["type"] for record in records]
 
-    assert len(records) == 52
+    assert len(records) == 56
     assert len(event_types) == len(set(event_types))
     assert set(event_types) == run_events.EVENT_TYPES
-    assert [record["seq"] for record in records] == list(range(1, 53))
+    assert [record["seq"] for record in records] == list(range(1, 57))
     assert len({record["event_id"] for record in records}) == len(records)
 
     public_fields = {

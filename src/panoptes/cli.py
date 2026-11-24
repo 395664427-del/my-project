@@ -39,7 +39,7 @@ def _localized(text: str, lang: str) -> str:
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="panoptes",
-        description="九问百目 · Jiuwen Panoptes —— 视频异常事件深析引擎（Opsis P0-P6）",
+        description="Video Arts —— 视频异常事件深析引擎（Opsis P0-P6）",
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 

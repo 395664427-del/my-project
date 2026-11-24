@@ -1,6 +1,6 @@
 # 巴黎 · 共和国广场 — 多路摄像头 Agentic 视频分析 + 数字孪生
 
-演示入口：主界面 `http://127.0.0.1:8899/index.html` 左侧「演示」→「巴黎 · 多路视频演示（DEMO）」，或直接 `http://127.0.0.1:8899/paris/`（静态站，无需后端）。页面顶栏常驻 `DEMO 演示 · SIMULATION 推演`，并可「← 返回百目」。
+演示入口：主界面 `http://127.0.0.1:8899/index.html` 左侧「演示」→「巴黎 · 多路视频演示（DEMO）」，或直接 `http://127.0.0.1:8899/paris/`（静态站，无需后端）。页面顶栏常驻 `DEMO 演示 · SIMULATION 推演`，并可「← 返回 Video Arts」。
 启动：
 
 ```bash
@@ -9,12 +9,12 @@ python3 -m http.server 8899 --directory web
 # 打开 http://127.0.0.1:8899/paris/
 ```
 
-## 与九问百目主视觉一致
+## 与 Video Arts 主视觉一致
 
 - **Logo**：直接复用 `web/assets/logo.png` / `favicon.png`，不再手绘图标；顶栏与报告都加载同一份当前 logo。
 - **颜色**：主色 `--brand #0A59F7`、背景 `--h-bg #F1F3F5`、卡片/文字/状态色全部读 `app/tokens.css` 与 `app/harmony.css`，没有另起一套。
-- **按钮**：主按钮品牌蓝 / 10px 圆角 / 600 字重；ghost 为淡蓝底无边框；chip 8px；顶栏为 `--h-bg-blur` 毛玻璃，与当前 jiuwen 一致。
-- **两个入口都可用**：`http://127.0.0.1:8899/paris/`，以及当前 jiuwen 的 `http://127.0.0.1:18898/web/paris/`。18898 已放行 `.glb/.mp3` 静态资源，并允许 `connect-src blob:` 让 GLTF 纹理解码；模型桥 8901 也已加入 CSP 白名单。
+- **按钮**：主按钮品牌蓝 / 10px 圆角 / 600 字重；ghost 为淡蓝底无边框；chip 8px；顶栏为 `--h-bg-blur` 毛玻璃，与当前控制台一致。
+- **两个入口都可用**：`http://127.0.0.1:8899/paris/`，以及当前控制台的 `http://127.0.0.1:18898/web/paris/`。18898 已放行 `.glb/.mp3` 静态资源，并允许 `connect-src blob:` 让 GLTF 纹理解码；模型桥 8901 也已加入 CSP 白名单。
 
 
 - **模型对齐**：中心 Agent 统一标注为项目配置 fast 模型 `deepseek-v4.1-flash`（显示 `DeepSeek V4.1 Flash（fast）`），不再出现 Qwen。
@@ -45,7 +45,7 @@ web/paris/tools/serve_demo.sh
 - **Agent 研判**：边缘真实 `YOLOX-S` 检测 + 人群估算报异常，中心 Agent（演示规则）做跨镜关联、风险分级、人流预测（去向/比例/ETA/瓶颈密度）、系统性处置建议（即时/短期/中期，带副作用）。
 - **证据与报告**：高危自动截取同源证据帧、放大 + 裁切 + 检测框；复盘报告含时间线/证据/处置评估/补盲建议。
 - **交互**：值班员可用快捷指令或自然语言下指令（调取/预测/调度/封控/补盲/回放/报告），系统有执行反馈；中文 TTS 播报 + WebAudio 声呐告警。
-- **风格**：九问百目 / HarmonyOS 浅色体系，不是深色大屏。
+- **风格**：Video Arts / HarmonyOS 浅色体系，不是深色大屏。
 
 ## 关键文件
 

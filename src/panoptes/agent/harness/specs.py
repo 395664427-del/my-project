@@ -405,18 +405,46 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     "reid_compare": ToolSpec(
         name="reid_compare",
         description=(
-            "Compare appearance embeddings of two tracklets across time windows or cameras and "
-            "return cosine similarity plus spatio-temporal compatibility. Args: subject_track_id, "
-            "object_track_id, start_s, end_s, video_id (optional)."
+            "Compare appearance across tracklets; ALWAYS a candidate, never an identity. Two modes: "
+            "(1) single-video crop mode — Args subject_track_id, object_track_id, start_s, end_s, "
+            "video_id (optional): extract crops and compare embeddings. (2) cross-source candidate "
+            "mode — Args appearances (list of {video_id/source_id, camera_id, track_id, t_start, "
+            "t_end, embedding, evidence}), min_similarity (default 0.6), top_k (default 5): reuse "
+            "camera_topology.reid_candidates to produce cross-camera appearance + spatio-temporal "
+            "candidates. Output is always candidate_only=True / identity_claim=False / "
+            "requires_human_review=True / calibrated=False."
         ),
         boundary=(
             "Appearance similarity candidate only (relation_type='appearance_candidate', "
             "identity_claim_prohibited=True). Visual similarity NEVER confirms that two tracklets "
-            "are the same person/vehicle; never present it as a confirmed identity."
+            "are the same person/vehicle; never present it as a confirmed identity. Cross-source "
+            "scores are uncalibrated cosine in a non-re-ID feature space (omni_v1); missing or "
+            "dimension-mismatched embeddings go to skipped/embedding_unusable (NOT 'dissimilar'), "
+            "topology-rejected pairs go to excluded, and same-camera pairs are left to single-source "
+            "tracking. Read-only; appearance sources are narrowed to tenant_id + user_id owned videos."
         ),
         cost=ZERO_TOKEN,
         stage="P3",
         tier="L1",
+        idempotent=True,
+    ),
+    "memory_recall": ToolSpec(
+        name="memory_recall",
+        description=(
+            "Recall cross-video memory by a text query: events, entities, timeline summaries, "
+            "negative findings and evidence units. Args: query, kinds (optional list subset of "
+            "event/entity/timeline/negative/evidence_unit), limit (default 5, max 50), video_id "
+            "(optional). Returns candidate leads carrying provenance (which investigation / evidence "
+            "pointer / index version); use them to decide where to look next, never as proof."
+        ),
+        boundary=(
+            "Read-only; tenant_id + user_id double-narrowed; withdrawn records are filtered "
+            "(not_withdrawn_sql); the index-generation gate is fail-closed (stale or readiness-only "
+            "generations are excluded, never promoted). Without a usable embedder it is lexical-only "
+            "and says so (degraded). A miss is NOT evidence of absence. Candidates only — not "
+            "evidence, not claims, not identity confirmation."
+        ),
+        cost=ZERO_TOKEN,
         idempotent=True,
     ),
     "interact_attribute": ToolSpec(
@@ -908,6 +936,7 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "search_videos_by_video",
         "search_task_artifacts",
         "search_speech",
+        "memory_recall",
         "get_evidence",
         "get_claims",
         "update_question_graph",

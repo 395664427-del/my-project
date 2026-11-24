@@ -1076,7 +1076,7 @@ def test_chat_reply_uses_model_and_keeps_actions_deterministic(client: TestClien
     def fake_answer(db, settings, box, **kw):
         calls.append(kw)
         return assistant.Reply(
-            ok=True, text="你好，我是九问百目助手，可以聊平台用法，也可以帮你分析视频。",
+            ok=True, text="你好，我是Video Arts 助手，可以聊平台用法，也可以帮你分析视频。",
             model="fake-vision", source="user",
             input_tokens=21, output_tokens=18, latency_ms=240,
         )
@@ -1099,7 +1099,7 @@ def test_chat_reply_uses_model_and_keeps_actions_deterministic(client: TestClien
     assert r.status_code == 201, r.text
     history = calls[-1]["history"]
     assert any(h["role"] == "user" and "你能做什么" in h["content"] for h in history)
-    assert any(h["role"] == "assistant" and "九问百目助手" in h["content"] for h in history)
+    assert any(h["role"] == "assistant" and "Video Arts 助手" in h["content"] for h in history)
 
     # 明确的视频分析指令：即使模型回答成功，也要附上传/资料库快捷入口
     r = client.post(f"/api/conversations/{cid}/messages", headers=H,

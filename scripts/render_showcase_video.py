@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Render 60s 1080p Cinematic Free-Motion MP4 Showcase Video for Jiuwen Panoptes.
+Render 60s 1080p Cinematic Free-Motion MP4 Showcase Video for Video Arts.
 Uses Playwright Chromium to render the high-precision HTML5/CSS3/Canvas Free-Motion Stage
 and FFmpeg to composite real dynamic AR-annotated video streams + Neural Sweet Female Master Audio!
 """
@@ -47,7 +47,7 @@ def main():
     out_video = Path("web/showcase/panoptes_showcase_60s.mp4")
 
     print("================================================================")
-    print("🎬 九问百目 · 60s 电影级 Free-Motion 1080p MP4 合成管线 (v2.0)")
+    print("🎬 Video Arts · 60s 电影级 Free-Motion 1080p MP4 合成管线 (v2.0)")
     print("================================================================")
 
     # 1. Capture ultra-sharp 1080p stage base plates from the live Free-Motion web engine
@@ -131,7 +131,7 @@ def main():
 
     # Act 5: Grand Finale Cinematic Slow Zoom (7.97s)
     c5 = slides_dir / "clip_act5.mp4"
-    print("-> 渲染第 5 幕《百目终章》星海汇聚片段 (7.97s)...")
+    print("-> 渲染第 5 幕《终章》星海汇聚片段 (7.97s)...")
     subprocess.run([
         FFMPEG, "-y", "-loop", "1", "-i", str(s5),
         "-t", str(durations[4]),

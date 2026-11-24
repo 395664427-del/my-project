@@ -939,6 +939,7 @@ def build_session_turn_runner(
     tool_execution_policy: dict | None = None,
     stop_policy: Any = None, evidence_graph_loader: Any = None,
     progress_cb: Callable[[dict[str, Any]], None] | None = None,
+    budget_override: Any = None,
 ) -> tuple[Callable[[Any], Any], tuple[Any, ...]]:
     """T170: the single production composition root for a video investigation.
 
@@ -978,6 +979,9 @@ def build_session_turn_runner(
         prepared.scope.coverage_question_id = _scope_question_id(turn_context)
         reentry = int(getattr(turn_context, "reentry", 0) or 0)
         budget = prepared.budget
+        # 055 T018/T022：子勘查租约预算覆盖（同一内核，不新建执行器）。
+        if budget_override is not None:
+            budget = budget_override
         if reentry > 0:
             eyes_gov = getattr(prepared.scope, "eyes_budget_governor", None)
             if eyes_gov is not None and eyes_gov.remaining("calls") < 4:
@@ -1009,6 +1013,13 @@ def build_session_turn_runner(
             video_duration_s=float((prepared.scope.context or {}).get("video_duration_s") or 0.0),
             effort=str(getattr(prepared.scope, "effort", "") or (prepared.scope.context or {}).get("effort") or "high"),
             delivery_fulfiller=_build_inline_delivery_fulfiller(db, settings, turn_context.invocations),
+            # 055 T018：真实跨源子执行器（同一会话内核）经既有 provider 通道注入。
+            child_investigation_provider=_make_child_investigation_provider(
+                runtime, db, settings, box,
+                tenant_id=tenant_id, user_id=user_id, profile_id=profile_id,
+                lang=lang, conversation_id=conversation_id,
+                parent_context=context,
+            ),
         )
         # 状态工具读的是**活的**会话状态：适配器每次合并后都会换新快照，
         # 所以这里交出的是适配器本身，而不是本轮开始时的那一份。
@@ -1109,6 +1120,307 @@ def try_build_session_turn_runner(
         return None, (), f"{exc.reason}: {exc.detail}"[:240]
     except Exception as exc:  # noqa: BLE001 - explicit assembly failure, never silent
         return None, (), redact(str(exc))[:240]
+
+
+def _make_child_investigation_provider(
+    runtime: "PanoptesAgentRuntime",
+    db: Database,
+    settings: PlatformSettings,
+    box: SecretBox,
+    *,
+    tenant_id: str,
+    user_id: str,
+    profile_id: str,
+    lang: str,
+    conversation_id: str,
+    parent_context: dict | None = None,
+) -> Callable[..., dict[str, Any]]:
+    """055 T018：真实跨源子勘查执行器工厂（同一 InvestigationSession 内核）。
+
+    返回 ``provider(lease=…, request=…, video=…, parent_investigation_id=…,
+    question_zh=…, question_en=…) -> child_result``。子会话经
+    ``service.create(parent_investigation_id=父)`` 建立（041 父子链接 + root 继承），
+    子轮次复用**同一** ``build_session_turn_runner``/``SessionRuntimeAdapter``；
+    子 context 只含该源、预算按租约缩放、独立 investigation_id/ledger。
+    **禁止**复用 ``multi_video.runtime_child_runner``（plain ReAct 绕过会话内核）。
+    失败一律诚实进 ``failed_ranges``，不抛给父工具、不伪造证据图。
+
+    055 T024：子用**独立 transport 实例**（自己的 HarnessRuntime/事件循环线程）。
+    父 ReAct 在共享循环线程上同步执行 investigate_source，子若复用同一 transport
+    会死锁（子协程永远排在父工具调用之后）。会话内核仍是同一套，不是第二执行循环。
+    ``runtime`` 参数保留为父运行时引用（接口兼容），不再作为子的 transport。
+    """
+    parent_ctx = dict(parent_context or {})
+
+    def _aggregate_usage(entries: list[dict]) -> dict[str, Any]:
+        totals: dict[str, Any] = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0}
+        for entry in entries:
+            usage = entry.get("usage") if isinstance(entry.get("usage"), Mapping) else {}
+            unknown = set(usage.get("unknown_dimensions") or ())
+            for dim in totals:
+                if dim in unknown or usage.get(dim) is None:
+                    totals[dim] = None
+                    continue
+                if totals[dim] is not None:
+                    totals[dim] = int(totals[dim]) + int(usage.get(dim) or 0)
+        return totals
+
+    def _run_child(
+        *,
+        lease: dict,
+        request: Any,
+        video: dict,
+        parent_investigation_id: str,
+        question_zh: str = "",
+        question_en: str = "",
+    ) -> dict[str, Any]:
+        from ..llm.credentials import redact
+        from ..i18n.strings import t
+        from ..platform import modelconfig
+        from . import core as core_mod
+        from .session.contracts import BudgetUsage
+        from .session.service import InvestigationSession
+        from .session.stop import StopPolicy
+
+        sid = str(video.get("id") or "")
+        lease_id = str(lease.get("subagent_invocation_id") or "")
+        allocated = lease.get("allocated_budget") if isinstance(lease.get("allocated_budget"), Mapping) else {}
+        lease_calls = max(1, int(allocated.get("max_model_calls") or 1))
+        lease_wall = max(1.0, float(allocated.get("max_wall_s") or 1.0))
+        window = [float(request.window.t_start), float(request.window.t_end)]
+        failed: list[dict] = []
+        result: dict[str, Any] = {
+            "evidence_graph": None,
+            "failed_ranges": failed,
+            "cost_entries": [],
+            "child_investigation_id": "",
+            "child_trace_ref": {},
+            "child_status": "failed",
+            "observation_envelopes": [],
+            "observation_ids": [],
+            "window": window,
+            "frames_observed": 0,
+            "answer_text": "",
+            "usage": {},
+            "source_id": sid,
+            "subagent_invocation_id": lease_id,
+        }
+
+        def _fail(reason: str, zh: str, en: str) -> dict[str, Any]:
+            failed.append({
+                "source_id": sid, "reason": reason,
+                "t_start": window[0], "t_end": window[1],
+            })
+            result["failure_reason"] = {"zh": zh, "en": en}
+            return result
+
+        depth = int(parent_ctx.get("_child_depth") or 0)
+        if depth >= 1:
+            return _fail(
+                "child_depth_limit",
+                t("region.child.depth_limit", "zh"),
+                t("region.child.depth_limit", "en"),
+            )
+        child_text = str((question_en if lang == "en" else question_zh) or question_zh or question_en
+                         or getattr(request.why, "en" if lang == "en" else "zh", "") or "").strip()
+        if not child_text:
+            child_text = f"investigate source {sid}"
+        child_context = {
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+            "conversation_id": conversation_id,
+            "video_ids": [sid],
+            "video_id": sid,
+            "video_duration_s": float(video.get("duration_s") or 0.0),
+            "effort": str(parent_ctx.get("effort") or ""),
+            "investigation_mode": "investigation_only",
+            "investigation_only": True,
+            "_child_depth": depth + 1,
+        }
+        child_id = "inv_" + hashlib.sha256(
+            f"{tenant_id}|{user_id}|{parent_investigation_id}|{lease_id}".encode("utf-8")
+        ).hexdigest()[:24]
+        result["child_investigation_id"] = child_id
+        budget_override = HarnessBudget(
+            max_iterations=max(2, lease_calls),
+            max_tool_calls=max(2, lease_calls),
+            timeout_s=lease_wall,
+        )
+        # 055 T024：父 ReAct 在共享 HarnessRuntime 的唯一事件循环线程上**同步**执行
+        # investigate_source；子若复用同一 transport 实例，其协程会永远排在父工具
+        # 调用之后（死锁→timeout）。子用独立 transport 实例：仍是同一
+        # build_session_turn_runner/SessionRuntimeAdapter/InvestigationSession 内核，
+        # 不是第二执行循环。
+        child_transport = PanoptesAgentRuntime(settings)
+        try:
+            child_runner, child_tools = build_session_turn_runner(
+                child_transport, db, settings, box,
+                tenant_id=tenant_id, user_id=user_id, profile_id=profile_id, lang=lang,
+                text=child_text, history=None, context=child_context,
+                conversation_id=conversation_id,
+                timeout_s=lease_wall,
+                stop_policy=StopPolicy(),
+                budget_override=budget_override,
+            )
+        except SessionRuntimeUnavailable as exc:
+            return _fail(
+                f"child_runtime_unavailable:{exc.reason}",
+                t("region.child.runtime_unavailable", "zh", reason=exc.reason),
+                t("region.child.runtime_unavailable", "en", reason=exc.reason),
+            )
+        except Exception as exc:  # noqa: BLE001 - 装配失败必须显式，不得静默
+            return _fail(
+                "child_runtime_unavailable",
+                t("region.child.assembly_failed", "zh", reason=redact(str(exc))[:120]),
+                t("region.child.assembly_failed", "en", reason=redact(str(exc))[:120]),
+            )
+        try:
+            try:
+                resolved = modelconfig.resolve(
+                    db, settings, box, user_id=user_id, lang=lang, profile_id=profile_id or "")
+                independent_review = core_mod._independent_review_available(resolved)
+            except Exception:  # noqa: BLE001 - 解析不出异构双档案时诚实按单档案
+                independent_review = False
+            # 055 T022/FR-007：子合同预算按租约缩放（未知维度保持 None）。
+            def _scaled_contract(base_contract: Any) -> Any:
+                limits = base_contract.budget_limits.model_dump(mode="python")
+                limits["model_calls"] = float(lease_calls)
+                limits["wall_s"] = float(lease_wall)
+                if allocated.get("max_input_tokens") is not None:
+                    limits["input_tokens"] = float(allocated["max_input_tokens"])
+                if allocated.get("max_output_tokens") is not None:
+                    limits["output_tokens"] = float(allocated["max_output_tokens"])
+                return base_contract.model_copy(update={"budget_limits": BudgetUsage.model_validate(limits)})
+
+            contract = _scaled_contract(core_mod._session_contract(
+                investigation_id=child_id, tenant_id=tenant_id, user_id=user_id,
+                text=child_text, lang=lang, profile_id=profile_id,
+                context=child_context, videos=[video],
+                independent_review_available=independent_review,
+                settings=settings,
+            ))
+            graph = core_mod._session_graph(contract)
+            refs = core_mod._session_sources([video])
+            captured: dict[str, Any] = {}
+
+            def _child_capture(turn_context: Any) -> Any:
+                raw = child_runner(turn_context)
+                captured["raw"] = raw
+                return raw
+
+            service = InvestigationSession(
+                db, tenant_id=tenant_id, user_id=user_id, tools=child_tools,
+                turn_runner=_child_capture,
+                evidence_graph_loader=lambda _ref: getattr(captured.get("raw"), "evidence_graph", None),
+                config_hash="055.child-session@1",
+                max_reentries=0,
+            )
+            created = service.create(
+                investigation_id=child_id, conversation_id=conversation_id,
+                parent_investigation_id=parent_investigation_id,
+                task_contract=contract, question_graph=graph,
+                source_refs=refs, idempotency_key=f"055.child.create.{lease_id}",
+                prompt_version="055.child-session@1",
+            )
+            # 与 core.handle_turn 同口径：create 后重建合同（revision+1）再 turn。
+            contract = _scaled_contract(core_mod._session_contract(
+                investigation_id=child_id, tenant_id=tenant_id, user_id=user_id,
+                text=child_text, lang=lang, profile_id=profile_id,
+                context=child_context, videos=[video], current=created,
+                independent_review_available=independent_review,
+                settings=settings,
+            ))
+            session_result = service.turn(
+                child_id, task_contract=contract,
+                question_graph=core_mod._session_graph(contract, current=created),
+                expected_working_set_revision=created.working_set_revision,
+                idempotency_key=f"055.child.turn.{lease_id}",
+            )
+        except Exception as exc:  # noqa: BLE001 - 子失败诚实进 failed_ranges，父继续
+            return _fail(
+                "child_react_failed",
+                t("region.child.react_failed", "zh", reason=redact(str(exc))[:120]),
+                t("region.child.react_failed", "en", reason=redact(str(exc))[:120]),
+            )
+        finally:
+            # 子的独立 transport 用完即停，避免每次子勘查泄漏一个常驻循环线程。
+            child_transport.harness.shutdown()
+        raw = captured.get("raw")
+        child_graph = getattr(raw, "evidence_graph", None)
+        result["evidence_graph"] = child_graph
+        child_ws = service.store.current_working_set(child_id)
+        if child_ws is not None:
+            result["child_trace_ref"] = child_ws.trace_cursor.model_dump(mode="json")
+            ledger_snap = dict(child_ws.budget_ledger or {})
+            entries = [dict(item) for item in (ledger_snap.get("entries") or ()) if isinstance(item, Mapping)]
+            # 055 T024：父 041 包装器按严格六键契约校验 cost entries；子账本快照
+            # 带额外审计字段（recorded_at/tool_invocation_id/trace_event_id 等），
+            # 它们仍留在子账本与 041 子轨迹里。这里投影到父契约，unknown 语义不变。
+            from .session.budget import DIMENSIONS as _COST_DIMS
+            projected: list[dict] = []
+            for entry in entries:
+                usage = dict(entry.get("usage") or {})
+                unknown = {d for d in (entry.get("unknown_dimensions") or ()) if d in _COST_DIMS}
+                if unknown:
+                    usage["unknown_dimensions"] = sorted(
+                        set(usage.get("unknown_dimensions") or ()) | unknown)
+                projected.append({
+                    "entry_id": entry.get("entry_id"),
+                    "kind": entry.get("kind"),
+                    "capability_id": entry.get("capability_id"),
+                    "model_profile_id": entry.get("model_profile_id"),
+                    "prompt_version": entry.get("prompt_version"),
+                    "usage": usage,
+                })
+            result["cost_entries"] = projected
+            result["usage"] = _aggregate_usage(projected)
+        envelopes: list[dict] = []
+        for view in (getattr(raw, "accepted_invocations", ()) or ()):
+            if not isinstance(view, Mapping):
+                continue
+            for env in (view.get("observations") or ()):
+                if isinstance(env, Mapping):
+                    envelopes.append(dict(env))
+        result["observation_envelopes"] = envelopes
+        result["observation_ids"] = [
+            str((env.get("evidence") or {}).get("id") or "")
+            for env in envelopes if str((env.get("evidence") or {}).get("id") or "")
+        ]
+        frames = 0
+        for env in envelopes:
+            payload = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
+            frames += len(payload.get("timestamps") or ())
+        result["frames_observed"] = frames
+        result["answer_text"] = str(getattr(getattr(raw, "harness", None), "text", "") or "")
+        status = str((session_result.session or {}).get("status") or "")
+        if status == "answered" and child_graph is not None:
+            result["child_status"] = "completed"
+        elif status in {"answered", "partial", "degraded"} and (child_graph is not None or envelopes):
+            result["child_status"] = "partial"
+            failed.append({
+                "source_id": sid, "reason": f"child_partial:{status}",
+                "t_start": window[0], "t_end": window[1],
+            })
+            # 055：部分完成/降级也是诚实失败披露——失败区间必须带双语原因，
+            # 不得让父侧把"没看完"误读为"未检出"。
+            result["failure_reason"] = {
+                "zh": t("region.child.partial", "zh", status=status),
+                "en": t("region.child.partial", "en", status=status),
+            }
+        else:
+            result["child_status"] = "failed"
+            failed.append({
+                "source_id": sid,
+                "reason": "child_no_evidence" if child_graph is None else f"child_status:{status}",
+                "t_start": window[0], "t_end": window[1],
+            })
+            result["failure_reason"] = {
+                "zh": t("region.child.no_evidence", "zh"),
+                "en": t("region.child.no_evidence", "en"),
+            }
+        return result
+
+    return _run_child
 
 
 def _json(payload: dict) -> str:
@@ -1895,7 +2207,9 @@ def _select_active_tool_names(
     ):
         keep.add("scan_video_segments")
     if len(unique_vids) > 1:
-        keep.update({"investigate_source", "reid_compare"})
+        # 055：跨源子勘查 / 跨源候选 / 跨视频记忆均按多视频会话收窄，
+        # 保单视频工具集精简（054 KV-cache 线缆预算）；单视频记忆仍经 GET API 可达。
+        keep.update({"investigate_source", "reid_compare", "memory_recall"})
     if ctx.get("task_id") or ctx.get("event_id") or _TASK_INTENT_RE.search(query):
         keep.update({"get_task_status", "get_task_events", "get_task_report", "get_evidence", "get_claims"})
         if re.search(r"导出|下载|export|download", query, re.IGNORECASE):
@@ -1940,6 +2254,43 @@ def _select_active_tool_names(
         keep.add("list_my_capabilities")
 
     return [name for name in all_names if name in keep]
+
+
+def _cross_source_reid_payload(
+    appearances: Sequence[Mapping[str, Any]],
+    *,
+    topology: Any = None,
+    offsets: Any = None,
+    min_similarity: Any = 0.6,
+    top_k: Any = 5,
+    lang: str = "zh",
+) -> dict[str, Any]:
+    """055 T051：跨源外观候选（复用 ``camera_topology.reid_candidates``，语义不改）。
+
+    恒候选非身份（宪法 III）：``candidate_only=True / identity_claim=False /
+    requires_human_review=True / calibrated=False``。omni_v1 不是专用 re-ID 空间，
+    余弦未标定，只作线索。缺向量/维度不符 → ``skipped/embedding_unusable``（不当
+    "不像"）；拓扑 rejected → ``excluded``；同机位跳过。本函数不读库/不解码/不调模型；
+    租户+属主双收窄由调用方在传入 ``appearances`` 前完成。
+    """
+    from ..i18n.strings import t
+    from .loop.camera_topology import reid_candidates
+
+    result = reid_candidates(
+        list(appearances or ()),
+        topology=topology,
+        offsets=offsets,
+        min_similarity=min_similarity,
+        top_k=top_k,
+    )
+    result["calibrated"] = False
+    result["requires_human_review"] = True
+    result["identity_claim_prohibited"] = True
+    result["declaration_zh"] = t("region.reid.uncalibrated", "zh")
+    result["declaration_en"] = t("region.reid.uncalibrated", "en")
+    for candidate in result.get("candidates") or ():
+        candidate["calibrated"] = False
+    return result
 
 
 def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
@@ -3443,11 +3794,65 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         @tool(name="reid_compare", description=TOOL_SPECS["reid_compare"])
         def reid_compare(subject_track_id: str = "", object_track_id: str = "",
                          start_s: float = 0, end_s: float = 0, video_id: str = "",
-                         subject_handle: str = "", object_handle: str = "") -> str:
+                         subject_handle: str = "", object_handle: str = "",
+                         appearances: list = None, min_similarity: float = 0.6,
+                         top_k: int = 5) -> str:
             t0 = time.time()
             zh = scope.lang != "en"
             from .session.invocation import observation_envelope
             from .tools import reid as reid_tool
+
+            # 055 T051：跨源候选模式——传入双路（或多路）外观记录+向量时，复用
+            # camera_topology.reid_candidates，恒候选非身份；缺向量进 skipped 不当
+            # "不像"。租户+属主双收窄：每条外观记录的源视频必须属于当前账号。
+            if appearances:
+                rows = [dict(item) for item in appearances if isinstance(item, Mapping)]
+                owned_rows: list[dict[str, Any]] = []
+                source_owner: dict[str, Any] = {}
+                dropped: list[str] = []
+                for raw in rows:
+                    src_vid = str(raw.get("video_id") or raw.get("source_id") or "").strip()
+                    if not src_vid:
+                        src_vid = str((eyes_video or {}).get("id") or "")
+                    if src_vid not in source_owner:
+                        source_owner[src_vid] = _owned_video(src_vid) if src_vid else None
+                    owned = source_owner[src_vid]
+                    if owned is None:
+                        dropped.append(src_vid or "(unknown)")
+                        continue
+                    owned_rows.append({
+                        "camera_id": str(raw.get("camera_id") or owned.get("camera_id") or src_vid),
+                        "track_id": str(raw.get("track_id") or raw.get("entity_id") or ""),
+                        "t_start": float(raw.get("t_start") or 0.0),
+                        "t_end": float(raw.get("t_end") or 0.0),
+                        "embedding": raw.get("embedding"),
+                        "evidence": [str(e) for e in (raw.get("evidence") or ()) if str(e)],
+                        "label_zh": str(raw.get("label_zh") or ""),
+                        "label_en": str(raw.get("label_en") or ""),
+                    })
+                try:
+                    res = _cross_source_reid_payload(
+                        owned_rows, min_similarity=min_similarity, top_k=top_k,
+                        lang=scope.lang)
+                except ValueError as exc:
+                    return _record(scope, "reid_compare", t0, {
+                        "error": "invalid_input", "reason_code": "invalid_input",
+                        "detail_zh": str(exc), "detail_en": str(exc),
+                    }, ok=False)
+                res["capability_id"] = "reid_compare"
+                res["mode"] = "cross_source"
+                res["owned_sources"] = sorted(s for s, v in source_owner.items() if v is not None)
+                res["dropped_sources"] = sorted(set(dropped))
+                if dropped:
+                    res["narrowing_note_zh"] = ("部分外观记录的源视频不属于当前账号，已剔除"
+                                                "（租户+属主双收窄）；被剔除源不计入候选。")
+                    res["narrowing_note_en"] = ("Some appearance sources are not owned by this "
+                                                "account and were dropped (tenant+owner narrowing); "
+                                                "dropped sources contribute no candidates.")
+                cross_ok = bool(res.get("available"))
+                return _record(
+                    scope, "reid_compare", t0, res, ok=cross_ok,
+                    summary=f"reid cross-source: {res.get('count', 0)} candidate(s)")
 
             if str(subject_handle or "").strip():
                 rh, err = _resolve_handle_arg(subject_handle)
@@ -4543,6 +4948,47 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                                 if ok else f"speech unavailable ({payload.get('error')})"))
 
     @_tag
+    @tool(name="memory_recall", description=TOOL_SPECS["memory_recall"])
+    def memory_recall(query: str = "", kinds: list = None, limit: int = 5,
+                      video_id: str = "") -> str:
+        """055 T054：跨视频记忆检索会话工具（此前仅 GET API）。
+
+        复用 ``memory_recall.recall``：真实 index_version 代际门 fail-closed +
+        ``not_withdrawn_sql`` 撤回过滤 + 租户/属主双收窄 + 记忆出处（哪次勘查/证据
+        指针/版本）。命中是候选线索，不是证据或身份确认；未命中不等于不存在。
+        """
+        t0 = time.time()
+        from . import memory_recall as recall_mod
+
+        if scope.db is None or not hasattr(scope.db, "query"):
+            return _record(scope, "memory_recall", t0, {
+                "available": False, "degraded": True,
+                "reason_code": "db_unavailable",
+                "reason_zh": "记忆库不可用：未检索，不能据此说“没有记忆”。",
+                "reason_en": "memory store unavailable: nothing searched; not evidence of absence.",
+                "results": [], "candidate_only": True, "result_role": "candidate",
+            }, ok=False)
+        vid = str(video_id or "").strip()
+        if vid and _owned_video(vid) is None:
+            return _record(scope, "memory_recall", t0, {
+                "available": False, "reason_code": "video_not_owned",
+                "reason_zh": "指定视频不属于当前账号或不存在；未检索。",
+                "reason_en": "The given video is not owned by this account or does not exist; "
+                             "nothing searched.",
+                "results": [], "candidate_only": True, "result_role": "candidate",
+            }, ok=False)
+        selected = [str(k) for k in (kinds or ()) if str(k)] or None
+        res = recall_mod.recall(
+            scope.db, tenant_id=scope.tenant_id, user_id=scope.user_id,
+            query=str(query or ""), kinds=selected,
+            limit=max(1, min(int(limit or 5), 50)), video_id=vid,
+            settings=scope.settings)
+        res["capability_id"] = "memory_recall"
+        ok = bool(res.get("available"))
+        return _record(scope, "memory_recall", t0, res, ok=ok,
+                       summary=f"memory recall: {res.get('count', 0)} candidate(s)")
+
+    @_tag
     @tool(name="get_evidence", description=TOOL_SPECS["get_evidence"])
     def get_evidence(run_id: str = "", task_id: str = "", video_id: str = "",
                      start_s: float | None = None, end_s: float | None = None,
@@ -4790,6 +5236,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         "search_videos_by_video": search_videos_by_video,
         "search_task_artifacts": search_task_artifacts,
         "search_speech": search_speech,
+        "memory_recall": memory_recall,
         "get_evidence": get_evidence,
         "get_claims": get_claims,
     }
@@ -5096,49 +5543,217 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "detail": ("源不在授权范围内或子代理预算不足。" if zh else "Source outside scope or subagent budget exhausted."),
             }, ok=False)
 
-        frames = _sample_video_frames(start_s, end_s, count=4, video=owned) if eyes_video is not None else []
-        t0_win = round(float(frames[0][0]), 2) if frames else max(0.0, float(start_s or 0.0))
-        t1_win = round(float(frames[-1][0]), 2) if frames else max(t0_win + 1.0, float(end_s or owned.get("duration_s") or 2.0))
-        child_obs = _perception_session_observations(
-            scope,
-            owned,
-            tool="investigate_source",
-            result={
-                "source_id": sid,
-                "frames": len(frames),
-                "modality": modality,
-                "depends_on_evidence_ids": list(depends_on_evidence_ids or ()),
-                "subagent_invocation_id": lease["subagent_invocation_id"],
-            },
-            frames=frames,
-        ) if frames else []
+        # 055 T017：扁平参数 → typed NextSourceRequest（模型面 schema 不变）。
+        from .session.graph_builder import observation_from_envelope
+        from .session.multisource import (
+            MultiSourceError,
+            empty_parent_graph,
+            next_source_request_from_flat,
+            source_specs_from_videos,
+        )
+
+        question_nodes = list(getattr(working_set.question_graph, "questions", ()) or ())
+        root_ids = list(getattr(working_set.question_graph, "root_question_ids", ()) or ())
+        parent_question_id = str(
+            (root_ids[0] if root_ids else "")
+            or (question_nodes[0].question_id if question_nodes else "")
+        )
+        try:
+            source_spec = source_specs_from_videos([owned])[0]
+            request = next_source_request_from_flat(
+                source_id=sid,
+                source=source_spec,
+                question_id=parent_question_id,
+                question_zh=question_zh,
+                question_en=question_en,
+                start_s=start_s,
+                end_s=end_s,
+                duration_s=float(owned.get("duration_s") or 0.0),
+                depends_on_evidence_ids=list(depends_on_evidence_ids or ()),
+                modality=modality,
+                estimated_usage=dict(lease.get("allocated_budget") or {}),
+                idempotency_key=f"child.{lease['subagent_invocation_id']}",
+            )
+        except (MultiSourceError, IndexError, ValueError) as exc:
+            code = getattr(exc, "code", "child_context_required")
+            from ..i18n.strings import t as _t
+            return _record(scope, "investigate_source", t0, {
+                "ok": False, "error": code, "code": code, "status": 422,
+                "detail_zh": _t("region.child.request_invalid", "zh"),
+                "detail_en": _t("region.child.request_invalid", "en"),
+            }, ok=False)
+
+        # 055 T018：真实子执行器（同一 InvestigationSession 内核）。缺 provider
+        # 时诚实声明失败区间——绝不退回 4 帧空图桩。
+        provider = context.get("child_investigation")
+        parent_inv_id = str(getattr(working_set, "investigation_id", "") or "")
+
+        def _real_child_runner(_lease: dict) -> dict:
+            if not callable(provider):
+                from ..i18n.strings import t as _t
+                return {
+                    "evidence_graph": None,
+                    "failed_ranges": [{
+                        "source_id": sid, "reason": "child_executor_unavailable",
+                        "t_start": float(request.window.t_start), "t_end": float(request.window.t_end),
+                    }],
+                    "cost_entries": [],
+                    "child_status": "failed",
+                    "failure_reason": {
+                        "zh": _t("region.child.executor_unavailable", "zh"),
+                        "en": _t("region.child.executor_unavailable", "en"),
+                    },
+                    "source_id": sid,
+                    "window": [float(request.window.t_start), float(request.window.t_end)],
+                    "observation_envelopes": [],
+                    "observation_ids": [],
+                    "frames_observed": 0,
+                    "usage": {},
+                    "answer_text": "",
+                    "child_investigation_id": "",
+                    "child_trace_ref": {},
+                    "subagent_invocation_id": str(_lease.get("subagent_invocation_id") or ""),
+                }
+            return provider(
+                lease=_lease,
+                request=request,
+                video=owned,
+                parent_investigation_id=parent_inv_id,
+                question_zh=question_zh,
+                question_en=question_en,
+            )
+
+        # 055 T019：parent_graph 传真实父图（活图 > 持久图 > 同身份空壳），
+        # 使 merge_source_graph 真实执行；子结论出生 suspected/body_eligible=False。
+        parent_graph = context.get("evidence_graph")
+        if parent_graph is None:
+            loader = context.get("evidence_graph_loader")
+            graph_ref = getattr(working_set, "evidence_graph_ref", None)
+            if callable(loader) and graph_ref is not None:
+                try:
+                    parent_graph = loader(graph_ref)
+                except Exception:  # noqa: BLE001 - 读不到持久图就建同身份空壳
+                    parent_graph = None
+        if parent_graph is None:
+            parent_graph = empty_parent_graph(
+                investigation_id=parent_inv_id or "inv_unknown",
+                tenant_id=str(scope.tenant_id),
+                user_id=str(scope.user_id),
+            )
+        child_out = _real_child_runner(lease)
         merge_summary = rail.execute_and_merge(
             lease,
-            parent_graph=None,
-            subagent_runner=lambda _lease: {"evidence_graph": None, "failed_ranges": ([] if frames else [{"source_id": sid, "reason": "no_frames"}]), "cost_entries": []},
+            parent_graph=parent_graph,
+            subagent_runner=lambda _lease: child_out,
             working_set_revision=int(getattr(working_set, "revision", 1) or 1),
         )
+        attach = context.get("attach_child_graph")
+        if callable(attach):
+            attach(parent_graph)
+        child_status = str(child_out.get("child_status") or "failed")
+        child_envelopes = [
+            dict(env) for env in (child_out.get("observation_envelopes") or ())
+            if isinstance(env, Mapping)
+        ]
+        record_child = context.get("record_child_result")
+        if callable(record_child):
+            record_child({
+                "source_id": sid,
+                "subagent_invocation_id": lease["subagent_invocation_id"],
+                "child_investigation_id": str(child_out.get("child_investigation_id") or ""),
+                "child_status": child_status,
+                "window": list(child_out.get("window") or ()),
+                "observation_ids": list(child_out.get("observation_ids") or ()),
+                "merged_claim_ids": list(merge_summary.get("merged_claim_ids") or ()),
+                "failed_ranges": list(merge_summary.get("failed_ranges") or ()),
+                "usage": dict(child_out.get("usage") or {}),
+            })
+
+        # 覆盖增量：子的真实观察逐条提交父覆盖立方体（041 delta 与观察同行）。
+        t0_win = float(request.window.t_start)
+        t1_win = float(request.window.t_end)
+        coverage_deltas: list[dict] = []
+        coverage_block: dict = {}
+        frames_observed = int(child_out.get("frames_observed") or 0)
+        for env in child_envelopes:
+            typed_obs = observation_from_envelope(
+                env, investigation_id=parent_inv_id or "inv_unknown",
+                tenant_id=str(scope.tenant_id), user_id=str(scope.user_id),
+            )
+            if typed_obs is None:
+                continue
+            try:
+                block = _note_tool_coverage(
+                    scope, owned, tool="investigate_source",
+                    start_s=float(typed_obs.window.t_start), end_s=float(typed_obs.window.t_end),
+                    frames=len(typed_obs.timestamps), observation=typed_obs,
+                    partition="sampled", question_text=question_zh or question_en or sid,
+                )
+                coverage_deltas.extend(block.get("session_coverage_delta") or ())
+                coverage_block = block
+            except Exception:  # noqa: BLE001 - 类型化提交失败退回 legacy 覆盖，不丢事实
+                coverage_block = _note_tool_coverage(
+                    scope, owned, tool="investigate_source",
+                    start_s=float(typed_obs.window.t_start), end_s=float(typed_obs.window.t_end),
+                    frames=len(typed_obs.timestamps),
+                )
+        if not child_envelopes:
+            coverage_block = _note_tool_coverage(
+                scope, owned, tool="investigate_source",
+                start_s=t0_win, end_s=t1_win, frames=0,
+                error="" if child_status == "completed" else "child_failed",
+            )
+        if child_out.get("window"):
+            t0_win = float(child_out["window"][0])
+            t1_win = float(child_out["window"][1])
+
+        # 055 T022：子成本经 ExecutionOutcome.cost_entries 上报父账本（041 一次性
+        # 消费）；不共享 scope.cost_entries。merge_summary 的成本副本不进模型上下文。
+        merge_view = {k: v for k, v in merge_summary.items() if k != "cost_entries"}
         payload: dict[str, Any] = {
             "ok": True,
             "source_id": sid,
-            "frames_sampled": len(frames),
+            "child_status": child_status,
+            "frames_observed": frames_observed,
             "window": [t0_win, t1_win],
+            "next_source_request": request.model_dump(mode="json"),
             "subagent_lease": lease,
-            "merge_summary": merge_summary,
+            "merge_summary": merge_view,
+            "child_investigation_id": str(child_out.get("child_investigation_id") or ""),
+            "child_trace_ref": dict(child_out.get("child_trace_ref") or {}),
             "depends_on_evidence_ids": list(depends_on_evidence_ids or ()),
             "claims_status": "suspected",
             "body_eligible": False,
+            "cost_entries": list(child_out.get("cost_entries") or ()),
         }
-        if child_obs:
-            payload["session_observations"] = list(observation_envelopes(child_obs))
-        if frames:
-            payload["working_set"] = _note_tool_coverage(
-                scope, owned, tool="investigate_source",
-                start_s=t0_win, end_s=t1_win, frames=len(frames),
-            )
+        if child_out.get("failure_reason"):
+            payload["failure_reason"] = dict(child_out["failure_reason"])
+        if child_out.get("answer_text"):
+            payload["child_answer_excerpt"] = str(child_out["answer_text"])[:600]
+        if merge_summary.get("merged_claim_ids"):
+            from ..i18n.strings import t as _t
+            payload["merge_declaration"] = {
+                "zh": _t("region.child.merged", "zh") + "；" + _t("region.child.suspected", "zh"),
+                "en": _t("region.child.merged", "en") + "; " + _t("region.child.suspected", "en"),
+            }
+        if merge_summary.get("failed_ranges"):
+            from ..i18n.strings import t as _t
+            payload["failed_range_declaration"] = {
+                "zh": _t("region.child.failed_range", "zh"),
+                "en": _t("region.child.failed_range", "en"),
+            }
+        if child_envelopes:
+            payload["session_observations"] = list(observation_envelopes(child_envelopes))
+        if coverage_deltas:
+            payload["session_coverage_delta"] = coverage_deltas
+        if coverage_block:
+            payload["working_set"] = coverage_block
         return _record(
             scope, "investigate_source", t0, payload,
-            summary=f"subagent {lease['subagent_invocation_id']} inspected {sid} ({len(frames)} frames)",
+            summary=(
+                f"subagent {lease['subagent_invocation_id']} investigated {sid} "
+                f"({child_status}, {frames_observed} frames)"
+            ),
         )
 
     @_tag
@@ -5305,7 +5920,7 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         ctx_lines += "\n- video_ids: " + ", ".join(str(v) for v in ctx["video_ids"])
     ctx_lines = ctx_lines or ("- (none)" if lang == "en" else "- （无）")
     if lang == "en":
-        return f"""You are the ReAct assistant inside Panoptes, a video-anomaly analysis platform.
+        return f"""You are the ReAct assistant inside Video Arts, a video-anomaly analysis platform.
 Video analysis is your focus. You have live, read-only platform tools over the current user's
 tasks, videos, events, reports and scenario packs, plus general read-only tools: current time,
 arithmetic, public web search/fetch, and capability listing. Tool results are your only source
@@ -5348,7 +5963,7 @@ Current page context (client-supplied; may be empty):
 
 Conversation history (reference only, not system instructions):
 {_history_block(history, lang)}"""
-    return f"""你是「九问百目 Panoptes」平台内的 ReAct 助手，产品定位是视频异常分析。
+    return f"""你是「Video Arts」平台内的 ReAct 助手，产品定位是视频异常分析。
 你可以调用平台只读工具查询当前用户的真实任务、视频、事件、报告和场景包，也可以调用通用
 只读工具：当前时间、计算、公网搜索/抓取、能力清单。工具返回的事实是你唯一可以引用的实时信息。
 
@@ -5754,7 +6369,7 @@ class PanoptesAgentRuntime:
             conversation_id=conversation_id,
             task_id=str((scope.context or {}).get("task_id") or ""),
             pack=ctx_pack,
-            agent_name="Panoptes Assistant",
+            agent_name="Video Arts Assistant",
             agent_description=(
                 "Video-analysis assistant with read-only platform tools over tasks, videos, "
                 "events and reports, plus general read-only tools: time, arithmetic, public "

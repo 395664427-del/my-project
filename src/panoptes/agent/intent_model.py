@@ -22,7 +22,7 @@ from .intent_models import IntentRecord, Slots, localized
 _ALLOWED = {"search", "observe", "analyze", "compare", "report", "act", "clarify", "unsupported"}
 _JSON_RE = re.compile(r"\{.*\}", re.S)
 
-_SYSTEM = """You are the intent classifier inside Panoptes, a video-analysis platform.
+_SYSTEM = """You are the intent classifier inside Video Arts, a video-analysis platform.
 Return ONE JSON object and nothing else:
 {
   "intent": "search|observe|analyze|compare|report|act|clarify|unsupported",
