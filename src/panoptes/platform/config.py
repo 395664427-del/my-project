@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import secrets
 import sys
@@ -34,6 +35,30 @@ def _env_float(name: str, default: float) -> float:
         return float(os.environ.get(name, "") or default)
     except ValueError:
         return default
+
+
+_LOG = logging.getLogger(__name__)
+
+
+def key_source(path: Path, env_name: str, key_file_env: str) -> str | None:
+    """056 R8：报告一把密钥的**来源**而绝不生成它。
+
+    优先级 `env > *_KEY_FILE > 预存文件`；返回 ``"env" / "key_file" / "file"``，
+    若三者皆无（需要自动生成）返回 ``None``。生产多副本 fail-fast 用它判断
+    "会不会被迫自动生成"——副本间无法互相发现密钥，自动生成会让各副本各持一把。
+    只读来源，不读/不记密钥值本身（宪法 VIII）。
+    """
+    if os.environ.get(env_name, "").strip():
+        return "env"
+    kf = os.environ.get(key_file_env, "").strip()
+    if kf and Path(kf).exists():
+        return "key_file"
+    try:
+        if path.exists() and path.read_bytes().strip():
+            return "file"
+    except OSError:
+        return None
+    return None
 
 
 #: 聊天层三态（033 P0-5 / T093）。顺序固定：legacy → shadow → investigation_only。
@@ -209,6 +234,14 @@ class PlatformSettings:
     #: 是否公开 `/docs` 内部文档；默认关闭，生产只保留 OpenAPI（`/api/docs`）。
     expose_internal_docs: bool = field(default_factory=lambda: _env_bool(
         "PANOPTES_EXPOSE_INTERNAL_DOCS", False))
+
+    # -- 056 多副本部署提示（R8/R9）--
+    #: 显式副本数提示（默认 1）。生产 AND >1 ⇒ 三钥必须 env/预存注入，禁自动生成（fail-fast）。
+    #: 不做 scale 自动探测：副本间无法互相发现，诚实要求显式声明。
+    replicas: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_REPLICAS", 1)))
+    #: 启动恢复 leader 提示（R9）：多副本时仅 leader 重放 pending run，避免重复恢复。
+    #: 默认 True（单副本即 leader）；US5 接线恢复门控时消费本提示。
+    resume_leader: bool = field(default_factory=lambda: _env_bool("PANOPTES_RESUME_LEADER", True))
 
     # -- 上传与执行 --
     max_upload_mb: int = field(default_factory=lambda: _env_int("PANOPTES_MAX_UPLOAD_MB", 512))
@@ -539,23 +572,57 @@ class PlatformSettings:
             if raw:
                 return base64.b64decode(raw)
         raw = secrets.token_bytes(32)
+        self._materialize_b64_key(path, raw)
+        return raw
+
+    @staticmethod
+    def _materialize_b64_key(path: Path, raw: bytes) -> None:
+        """把 32 字节密钥以 base64 文本落盘（0600）。env 注入也物化到此，
+        保持 vault 备份/成对还原快照三钥文件的口径不变（R8）。"""
+        path.parent.mkdir(parents=True, exist_ok=True)
         # 先建成 0600 再写内容，避免"写完了才改权限"的窗口
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(base64.b64encode(raw).decode("ascii"))
+
+    @staticmethod
+    def _decode_b64_32(value: str, source: str) -> bytes:
+        try:
+            raw = base64.b64decode(value.strip())
+        except Exception as exc:
+            raise ValueError(f"{source} 不是合法 base64") from exc
+        if len(raw) != 32:
+            raise ValueError(f"{source} 必须解码为 32 字节（实际 {len(raw)}）")
         return raw
+
+    def _load_key_injected(self, path: Path, env_name: str, key_file_env: str) -> bytes:
+        """056 R8：env > *_KEY_FILE > 预存文件/自动生成。env/key_file 命中即物化到
+        path（0600）并跳过自动生成；日志只记来源不记值。非法注入值诚实报错，不静默生成。"""
+        env_val = os.environ.get(env_name, "").strip()
+        if env_val:
+            raw = self._decode_b64_32(env_val, env_name)
+            self._materialize_b64_key(path, raw)
+            _LOG.info("key loaded name=%s source=env", env_name)
+            return raw
+        kf = os.environ.get(key_file_env, "").strip()
+        if kf:
+            raw = self._decode_b64_32(Path(kf).read_text(encoding="ascii"), key_file_env)
+            self._materialize_b64_key(path, raw)
+            _LOG.info("key loaded name=%s source=key_file", key_file_env)
+            return raw
+        return self._load_or_create_key(path)
 
     # -- 密钥 --
     def jwt_secret(self) -> bytes:
-        """JWT 签名密钥：由 `var/jwt.key` 派生，不存在则生成（0600）。
+        """JWT 签名密钥：env/KEY_FILE 注入优先，否则 `var/jwt.key` 派生/生成（0600）。
 
         不硬编码、不进仓库：签名密钥一旦泄露，任何人都能伪造任意租户的令牌。
         """
-        return self._load_or_create_key(self.jwt_key_path)
+        return self._load_key_injected(self.jwt_key_path, "PANOPTES_JWT_KEY", "PANOPTES_JWT_KEY_FILE")
 
     def media_secret(self) -> bytes:
-        """媒体签名密钥（`var/media.key`）。独立于 jwt/secret 两把密钥。"""
-        return self._load_or_create_key(self.media_key_path)
+        """媒体签名密钥（`var/media.key`）。独立于 jwt/secret 两把密钥；注入同 R8。"""
+        return self._load_key_injected(self.media_key_path, "PANOPTES_MEDIA_KEY", "PANOPTES_MEDIA_KEY_FILE")
 
     def insecure_default_admin(self) -> bool:
         """是否仍在用默认引导口令（用于在界面上如实提示，而不是假装安全）。"""

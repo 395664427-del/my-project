@@ -16,14 +16,33 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+_LOG = logging.getLogger(__name__)
+
 
 class SecretBoxError(RuntimeError):
     """密钥箱不可用——必须明确失败，禁止退化成"以明文存储"。"""
+
+
+def secret_key_source(key_path: Path) -> str | None:
+    """056 R8：报告 secret.key 来源（env > *_KEY_FILE > 预存文件），绝不生成。
+    三者皆无返回 None（需自动生成）；供生产多副本 fail-fast 判定。只读来源不记值。"""
+    if os.environ.get("PANOPTES_SECRET_KEY", "").strip():
+        return "env"
+    kf = os.environ.get("PANOPTES_SECRET_KEY_FILE", "").strip()
+    if kf and Path(kf).exists():
+        return "key_file"
+    try:
+        if Path(key_path).exists() and Path(key_path).read_bytes().strip():
+            return "file"
+    except OSError:
+        return None
+    return None
 
 
 class SecretBox:
@@ -35,14 +54,40 @@ class SecretBox:
     def _load_or_create_key(self) -> bytes:
         p = self.key_path
         p.parent.mkdir(parents=True, exist_ok=True)
+        env_val = os.environ.get("PANOPTES_SECRET_KEY", "").strip()
+        if env_val:
+            key = self._validate_fernet(env_val, "PANOPTES_SECRET_KEY")
+            self._materialize(p, key)
+            _LOG.info("key loaded name=PANOPTES_SECRET_KEY source=env")
+            return key
+        kf = os.environ.get("PANOPTES_SECRET_KEY_FILE", "").strip()
+        if kf:
+            key = self._validate_fernet(Path(kf).read_bytes().strip().decode("ascii"), "PANOPTES_SECRET_KEY_FILE")
+            self._materialize(p, key)
+            _LOG.info("key loaded name=PANOPTES_SECRET_KEY_FILE source=key_file")
+            return key
         if p.exists():
             raw = p.read_bytes().strip()
             if raw:
                 return raw
         key = Fernet.generate_key()
+        self._materialize(p, key)
+        return key
+
+    @staticmethod
+    def _materialize(p: Path, key: bytes) -> None:
+        # secret.key 是 raw Fernet 字节（与 jwt/media 的 base64 文本编码不同，R8）；0600。
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(key)
+
+    @staticmethod
+    def _validate_fernet(value: str, source: str) -> bytes:
+        key = value.strip().encode("ascii")
+        try:
+            Fernet(key)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"{source} 不是合法 Fernet key") from exc
         return key
 
     def ensure_key(self) -> bool:

@@ -245,6 +245,21 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             problems.append("PANOPTES_ALLOW_INSECURE_MODEL_URLS=1")
         if settings.allow_local_model_urls:
             problems.append("PANOPTES_ALLOW_LOCAL_MODEL_URLS=1")
+        # 056 R8：生产多副本禁止三钥自动生成——副本间无法互相发现，必须 env/KEY_FILE/预存注入。
+        if settings.replicas > 1:
+            from .config import key_source
+            from .secrets import secret_key_source
+            missing = [
+                name for name, src in (
+                    ("jwt", key_source(settings.jwt_key_path, "PANOPTES_JWT_KEY", "PANOPTES_JWT_KEY_FILE")),
+                    ("media", key_source(settings.media_key_path, "PANOPTES_MEDIA_KEY", "PANOPTES_MEDIA_KEY_FILE")),
+                    ("secret", secret_key_source(settings.secret_key_path)),
+                ) if src is None
+            ]
+            if missing:
+                problems.append(
+                    "PANOPTES_REPLICAS>1 requires injected/pre-existing keys (auto-generation forbidden): "
+                    + ",".join(missing))
         if problems:
             raise RuntimeError("refusing to start in production with unsafe settings: "
                                + "; ".join(problems))

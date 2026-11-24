@@ -38,9 +38,9 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 **⚠️ CRITICAL**: US2/US5 须待本阶段完成；US1/US3/US4 可在 Setup 后独立开始。
 
-- [ ] T005 [P] 密钥注入契约/单元测试：env>*_KEY_FILE>file 优先、jwt/media base64(32B) vs secret Fernet 编码差异、env 钥物化 var/*.key 0600（vault 成对还原不变）、PANOPTES_REPLICAS>1 生产禁自动生成 fail-fast、日志只记来源不记值、单副本开发自动生成保留 in tests/unit/test_key_injection_env.py
-- [ ] T006 三钥 env/*_KEY_FILE 注入 + PANOPTES_REPLICAS/RESUME_LEADER 配置 + 生产 fail-fast 扩展（jwt_secret/media_secret/SecretBox 加载；env 存在跳过自动生成；物化 0600；新检查进既有 problems 块） in src/panoptes/platform/config.py + src/panoptes/platform/secrets.py + src/panoptes/platform/app.py:236-250（依赖 T005）
-- [ ] T007 [P] 架构守卫单测：断言 056 新增模块（normalize/quota/invite 助手）不声明第二权威 Writer/RunStore/Planner、不触碰分发冻结符号、命名纪律（无 *Writer/*Planner）；platform/media/llm 在扫描权威外仍守约 in tests/unit/test_056_architecture_guard.py
+- [X] T005 [P] 密钥注入契约/单元测试：env>*_KEY_FILE>file 优先、jwt/media base64(32B) vs secret Fernet 编码差异、env 钥物化 var/*.key 0600（vault 成对还原不变）、PANOPTES_REPLICAS>1 生产禁自动生成 fail-fast、日志只记来源不记值、单副本开发自动生成保留 in tests/unit/test_key_injection_env.py
+- [X] T006 三钥 env/*_KEY_FILE 注入 + PANOPTES_REPLICAS/RESUME_LEADER 配置 + 生产 fail-fast 扩展（jwt_secret/media_secret/SecretBox 加载；env 存在跳过自动生成；物化 0600；新检查进既有 problems 块） in src/panoptes/platform/config.py + src/panoptes/platform/secrets.py + src/panoptes/platform/app.py:236-250（依赖 T005）
+- [X] T007 [P] 架构守卫单测：断言 056 新增模块（normalize/quota/invite 助手）不声明第二权威 Writer/RunStore/Planner、不触碰分发冻结符号、命名纪律（无 *Writer/*Planner）；platform/media/llm 在扫描权威外仍守约 in tests/unit/test_056_architecture_guard.py
 
 **Checkpoint**: 基础就绪——US1/US3/US4 可独立交付；US2/US5 可开始。
 
