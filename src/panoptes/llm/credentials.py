@@ -8,7 +8,13 @@
 
 读取顺序：
 1. 环境变量 `PANOPTES_GATEWAY_BASE_URL` / `PANOPTES_GATEWAY_API_KEY`（容器化部署用）；
-2. 本机 Kimi Code 配置中 base_url 指向火山网关的 provider 段。
+2. 本机 CLI 配置中**任何**含 https base_url + api_key 的 provider 段（056 T033：
+   网关无关，不再只认火山特征——华为 MaaS / 任意 OpenAI 兼容网关同样可识别）。
+
+**多候选必须显式选择**（056 FR-018）：本机配置里出现多个可用 provider 时，
+`get_gateway()` 不再静默取第一个（那会把任务打到错误的网关上），而是抛出
+`CredentialError` 列出候选来源；调用方用 `list_gateways()` 展示候选、经
+`get_gateway(source=...)` 显式取用。环境变量优先级与不回显纪律不变。
 
 读取方式沿用 M1 重构来源（`legacy/aivideotest/validate_balanced.py` 头部范式）的语义，
 但改为 **tomllib 结构化解析**并收拢为单点——原脚本的正则"取到第一个 api_key"在
@@ -22,9 +28,8 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
-# 火山网关 base_url 的特征片段（与原范式一致）
-_GATEWAY_HINTS = ("volceapi", "ark.cn-", "volces.com")
 _CONFIG_CANDIDATES = (
     "~/.kimi-code/config.toml",
     "~/.kimi/config.toml",
@@ -62,61 +67,142 @@ def _from_env() -> Gateway | None:
     return None
 
 
-def _from_config_file(path: Path) -> Gateway | None:
+def _acceptable_base_url(base: str) -> bool:
+    """网关无关的受理判据：https + 有主机名 + 无内嵌口令（与 SSRF 纪律同口径）。
+
+    不认厂商特征片段——任何 OpenAI 兼容网关（华为 MaaS、火山、自建代理…）
+    只要给出 https 端点与 Key 就是合法候选；http 端点不受理（生产 https-only）。
+    """
+    try:
+        parsed = urlparse(base)
+    except ValueError:
+        return False
+    return bool(parsed.scheme == "https" and parsed.hostname
+                and not parsed.username and not parsed.password)
+
+
+def _from_config_file(path: Path) -> list[Gateway]:
+    """结构化解析：返回**所有**含 https base_url + api_key 的 provider 段。"""
     if not path.exists():
-        return None
+        return []
     try:
         with path.open("rb") as f:
             data = tomllib.load(f)
     except Exception:
-        return None
+        return []
 
+    out: list[Gateway] = []
     for section, value in data.items():
         if not isinstance(value, dict):
             continue
         base = str(value.get("base_url") or "").strip()
         key = str(value.get("api_key") or "").strip()
-        if not base or not key:
-            continue
-        if any(hint in base for hint in _GATEWAY_HINTS):
-            return Gateway(
+        if base and key and _acceptable_base_url(base):
+            out.append(Gateway(
                 base_url=base.rstrip("/"),
                 api_key=key,
                 source=f"{path}:{section}",
-            )
-    return None
+            ))
+            continue
+        # 兼容 [providers.xxx] 一层嵌套：子段同样是 provider 声明（网关无关）。
+        for sub, subval in value.items():
+            if not isinstance(subval, dict):
+                continue
+            base = str(subval.get("base_url") or "").strip()
+            key = str(subval.get("api_key") or "").strip()
+            if base and key and _acceptable_base_url(base):
+                out.append(Gateway(
+                    base_url=base.rstrip("/"),
+                    api_key=key,
+                    source=f"{path}:{section}.{sub}",
+                ))
+    return out
 
 
-def _from_config_regex(path: Path) -> Gateway | None:
-    """退路：原范式的正则方式（配置结构异常时仍可工作）。"""
+def _from_config_regex(path: Path) -> list[Gateway]:
+    """退路：原范式的正则方式（配置结构异常时仍可工作），同样网关无关。"""
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError:
-        return None
-    m = re.search(r'base_url\s*=\s*"([^"]*(?:volceapi|volces\.com|ark\.cn-)[^"]*)"', raw)
-    if not m:
-        return None
-    window = raw[m.start() : m.start() + 1200]
-    k = re.search(r'api_key\s*=\s*"([^"]+)"', window)
-    if not k:
-        return None
-    return Gateway(base_url=m.group(1).rstrip("/"), api_key=k.group(1), source=f"{path}:regex")
+        return []
+    out: list[Gateway] = []
+    seen: set[str] = set()
+    for m in re.finditer(r'base_url\s*=\s*"(https://[^"]+)"', raw):
+        base = m.group(1).rstrip("/")
+        if base in seen or not _acceptable_base_url(base):
+            continue
+        window = raw[m.start(): m.start() + 1200]
+        k = re.search(r'api_key\s*=\s*"([^"]+)"', window)
+        if not k:
+            continue
+        seen.add(base)
+        out.append(Gateway(base_url=base, api_key=k.group(1), source=f"{path}:regex"))
+    return out
 
 
-def get_gateway() -> Gateway:
-    """取得模型网关（唯一的凭证访问入口）。"""
+def _file_gateways() -> list[Gateway]:
+    out: list[Gateway] = []
+    seen: set[tuple[str, str]] = set()
+    for cand in _CONFIG_CANDIDATES:
+        path = Path(os.path.expanduser(cand))
+        for gw in _from_config_file(path) or _from_config_regex(path):
+            ident = (gw.base_url, gw.api_key)
+            if ident in seen:
+                continue
+            seen.add(ident)
+            out.append(gw)
+    return out
+
+
+def list_gateways() -> list[Gateway]:
+    """列出全部可用网关候选（env 优先排首），供导入界面**显式选择**。
+
+    返回对象里的 `api_key` 只在内存；`repr` 已掩码。候选按
+    「env → 配置文件顺序 → provider 段顺序」稳定排列，同端点同 Key 去重。
+    """
+    out: list[Gateway] = []
+    env = _from_env()
+    if env:
+        out.append(env)
+    out.extend(_file_gateways())
+    return out
+
+
+def get_gateway(source: str = "") -> Gateway:
+    """取得模型网关（唯一的凭证访问入口）。
+
+    - 环境变量始终优先（容器/子进程注入口径不变），即使给了 `source`；
+    - `source` 非空：按 `list_gateways()` 候选的 `source` 精确匹配（显式选择）；
+    - 无 `source` 且只有一个文件候选：直接返回；
+    - 多个候选：**不再首匹配**，抛错列出候选来源（不含任何密钥字符），
+      要求调用方显式选择——静默取第一个可能把任务打到错误网关。
+    """
     gw = _from_env()
     if gw:
         return gw
-    for cand in _CONFIG_CANDIDATES:
-        path = Path(os.path.expanduser(cand))
-        gw = _from_config_file(path) or _from_config_regex(path)
-        if gw:
-            return gw
+    candidates = _file_gateways()
+    if source:
+        for cand in candidates:
+            if cand.source == source:
+                return cand
+        listed = "; ".join(c.source for c in candidates) or "（无）"
+        raise CredentialError(
+            f"指定的网关来源不存在：{source}。可用候选 / Requested gateway source not found: {source}. "
+            f"Available candidates: {listed}（本提示不包含任何凭证内容 / no credential content）"
+        )
+    if len(candidates) == 1:
+        return candidates[0]
+    if not candidates:
+        raise CredentialError(
+            "未找到可用的模型网关凭证。请设置 PANOPTES_GATEWAY_BASE_URL 与 "
+            "PANOPTES_GATEWAY_API_KEY，或确认本机配置中存在含 https base_url 与 api_key 的 provider。"
+            "（本提示不包含任何凭证内容）"
+        )
+    listed = "; ".join(f"{c.source} ({c.base_url})" for c in candidates)
     raise CredentialError(
-        "未找到可用的模型网关凭证。请设置 PANOPTES_GATEWAY_BASE_URL 与 "
-        "PANOPTES_GATEWAY_API_KEY，或确认本机配置中存在 base_url 指向网关的 provider。"
-        "（本提示不包含任何凭证内容）"
+        f"发现 {len(candidates)} 个本机网关候选，请显式选择（get_gateway(source=…)）：{listed}。"
+        f" / Found {len(candidates)} local gateway candidates; select one explicitly "
+        f"(get_gateway(source=…)): {listed}.（本提示不包含任何凭证内容 / no credential content）"
     )
 
 

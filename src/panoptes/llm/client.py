@@ -57,15 +57,37 @@ class LLMResult:
 
 
 class LLMClient:
-    """OpenAI 兼容 `/chat/completions` 客户端。"""
+    """OpenAI 兼容 `/chat/completions` 客户端。
 
-    def __init__(self, gateway: Gateway, cfg: RunConfig):
+    `capabilities`（056 T034，来自档案 `capabilities_json`，可选）是**发送策略先验**：
+    - `supports_thinking="no"`  → 永不发 `thinking` 字段（不做探测）；
+    - `supports_thinking="yes"` → 恒发 `thinking`（显式声明支持；若仍被 400 拒绝，
+      不静默降级、不盲重试，诚实归因让运维看见声明与现实的冲突）；
+    - `supports_thinking="auto"`（默认）→ 现状探测：首发带字段，被拒后去掉字段重发并记住。
+    学习/声明降级时**只丢 thinking，不追加 `reasoning_effort`**——除非
+    `supports_reasoning_effort=True` 显式声明支持（那是另一个厂商可选参数，
+    双探测会在拒绝两者的网关上制造第二个 400 并被误归因）。
+    能力映射**不入 profile_fingerprint**：能力学习不使视觉测试失效（R4）。
+    """
+
+    def __init__(self, gateway: Gateway, cfg: RunConfig, capabilities: dict | None = None):
         self._gw = gateway
         self._cfg = cfg
         self._session = requests.Session()
+        caps = dict(capabilities or {})
+        thinking = str(caps.get("supports_thinking") or "auto").strip().lower()
+        self._supports_thinking = thinking if thinking in ("auto", "yes", "no") else "auto"
+        self._supports_reasoning_effort = bool(caps.get("supports_reasoning_effort", False))
         #: 明确拒绝 `thinking` 字段的模型（实测：glm-5.3-flash 返回 1210「始终思考，不支持关闭思考」）。
         #: 记下来是为了让后续调用不再白试一次——探测一次、之后照常用，而不是每次调用都吃一个 400。
+        #: 仅 auto 分支会写入；no/yes 是显式策略，不做实例级学习。
         self._thinking_unsupported: set[str] = set()
+
+    @property
+    def capabilities(self) -> dict:
+        """归一化后的能力映射（只读投影，供审计/测试；不含任何凭证）。"""
+        return {"supports_thinking": self._supports_thinking,
+                "supports_reasoning_effort": self._supports_reasoning_effort}
 
     @property
     def gateway_id(self) -> str:
@@ -154,16 +176,28 @@ class LLMClient:
     ) -> LLMResult:
         """构造一次 `/chat/completions` 请求并处理重试。
 
-        **关闭思考字段不是普遍可用的**（实测 glm-5.3-flash 会 400）。这里只在
-        "该模型还没被标记为不支持"时带字段；被拒后去掉字段**不消耗重试次数**重发，
-        因为这不是一次失败的调用，而是兼容性探测。
+        **关闭思考字段不是普遍可用的**（实测 glm-5.3-flash 会 400）。发送策略按
+        capabilities 三分支（056 T034）：no→永不发；yes→恒发；auto→首发探测，
+        被拒后去掉字段**不消耗重试次数**重发——因为这不是一次失败的调用，
+        而是兼容性探测。学习降级只丢 thinking，不追加 reasoning_effort（除非声明支持）。
         """
         if disable_thinking:
-            if model not in self._thinking_unsupported:
+            if self._supports_thinking == "no":
+                # 显式声明不支持：永不发 thinking，也不探测。
+                body.pop("thinking", None)
+                if self._supports_reasoning_effort:
+                    body["reasoning_effort"] = "low"
+            elif self._supports_thinking == "yes":
+                # 显式声明支持：恒发；若仍被拒，下面 400 分支诚实归因，不静默降级。
+                body["thinking"] = {"type": "disabled"}
+            elif model not in self._thinking_unsupported:
                 body["thinking"] = {"type": "disabled"}
             else:
+                # auto 且已学到该模型拒绝：只丢 thinking；
+                # reasoning_effort 是另一个厂商可选参数，未声明支持就不追加。
                 body.pop("thinking", None)
-                body["reasoning_effort"] = "low"
+                if self._supports_reasoning_effort:
+                    body["reasoning_effort"] = "low"
 
         url = f"{self._gw.base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self._gw.api_key}"}
@@ -182,11 +216,23 @@ class LLMClient:
                 resp = self._session.post(url, json=body, headers=headers, timeout=tmo)
                 if (resp.status_code == 400 and "thinking" in body
                         and _mentions_thinking(resp.text or "")):
+                    # 能力拒绝分类仅当「实际发送了 thinking 且错误文案匹配」才成立；
+                    # 其余 4xx 走下面的不重试 + 脱敏归因（诚实，不盲重试）。
+                    if self._supports_thinking == "yes":
+                        # 声明支持却仍被拒：不静默降级、不盲重试，把网关原话脱敏带回，
+                        # 让运维看见「档案声明」与「网关现实」的冲突（重新测试可修正声明）。
+                        return LLMResult(
+                            text="", latency_s=time.time() - t0, input_tokens=0, output_tokens=0,
+                            model=model, attempts=attempt,
+                            error=f"HTTP {resp.status_code}：{redact(resp.text or '')[:200]}",
+                        )
                     # 该模型要求"始终思考"：去掉字段立即重试一次，并记住这个模型。
                     # 这是兼容性探测，不计入失败重试次数——否则 max_retries=1 的
-                    # 对话调用会在这里直接放弃。
+                    # 对话调用会在这里直接放弃。降级只丢 thinking，不追加
+                    # reasoning_effort（除非能力声明支持，056 T034）。
                     body.pop("thinking", None)
-                    body["reasoning_effort"] = "low"
+                    if self._supports_reasoning_effort:
+                        body["reasoning_effort"] = "low"
                     self._thinking_unsupported.add(model)
                     attempt -= 1
                     continue

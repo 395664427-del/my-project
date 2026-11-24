@@ -19,6 +19,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import re
 import socket
 import time
 from dataclasses import dataclass, field
@@ -48,7 +49,12 @@ def _blocked_ip(raw: str) -> bool:
     )
 
 
-def validate_endpoint(base_url: str, settings: PlatformSettings | None = None) -> str:
+#: SSRF 域名白名单的设置键（settings KV 单一事实源，056 FR-017）。
+ALLOWED_HOSTS_SETTING = "model_url_allowed_hosts"
+
+
+def validate_endpoint(base_url: str, settings: PlatformSettings | None = None,
+                      db: Database | None = None) -> str:
     """校验用户/管理员填写的模型端点，返回错误码（空串 = 通过）。
 
     这是 **SSRF 的第一道闸**：模型 URL 是用户可控输入，云上直连内网/元数据服务会把
@@ -57,7 +63,11 @@ def validate_endpoint(base_url: str, settings: PlatformSettings | None = None) -
     - 禁止 URL 内嵌账号口令；
     - 解析后的**所有**地址都不得是私网/环回/链路本地/保留地址
       （生产用 `PANOPTES_ALLOW_LOCAL_MODEL_URLS=0` 强制）；
-    - 可选域名后缀白名单（`PANOPTES_MODEL_URL_ALLOWED_HOSTS`）；
+    - 可选域名后缀白名单：传 `db` 时**每次调用**读 settings 表的
+      `model_url_allowed_hosts` 覆盖值（056 T031/R3）——API 进程、独立 worker、
+      ReAct 运行时免重启一致生效；DB 键缺失（或库暂不可读）回退 env 引导值
+      `PANOPTES_MODEL_URL_ALLOWED_HOSTS`；不传 db 保持 env 行为。
+      DB 显式空值 = 任意公网域名放行（私网/环回拒绝纪律不放宽）；
     - 调用方禁用重定向，避免 302 绕过本检查。
     """
     try:
@@ -75,10 +85,22 @@ def validate_endpoint(base_url: str, settings: PlatformSettings | None = None) -
     host = parsed.hostname.strip().lower().rstrip(".")
     if not host:
         return "model_url_blocked"
+    hosts_raw = None
+    if db is not None:
+        try:
+            db_map = repo.get_settings_map(db)
+        except Exception:
+            # 库暂不可读时回退 env 引导默认（与「DB 键缺失」同口径），
+            # 不把安全闸变成裸异常；DB 恢复后下一次调用即读到覆盖值。
+            db_map = {}
+        if ALLOWED_HOSTS_SETTING in db_map:
+            hosts_raw = db_map.get(ALLOWED_HOSTS_SETTING)
+    if hosts_raw is None and settings is not None:
+        hosts_raw = settings.model_url_allowed_hosts
     allowed = []
-    if settings is not None:
+    if hosts_raw is not None:
         allowed = [h.strip().lower().lstrip(".") for h in
-                   str(settings.model_url_allowed_hosts or "").split(",") if h.strip()]
+                   str(hosts_raw or "").split(",") if h.strip()]
     allowlisted = bool(allowed) and any(host == h or host.endswith("." + h) for h in allowed)
     if allowed and not allowlisted:
         return "model_url_blocked"
@@ -116,6 +138,47 @@ def validate_endpoint(base_url: str, settings: PlatformSettings | None = None) -
             if not (is_loop and allow_local):
                 return "model_url_blocked"
     return ""
+
+
+# ---------------------------------------------------------------------------
+# 白名单文本校验（管理台 PATCH 的单一事实源，056 T031 → T032 接线）
+# ---------------------------------------------------------------------------
+_HOSTNAME_RE = re.compile(r"[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)*")
+
+
+def normalize_allowed_hosts(raw: object) -> str:
+    """校验并归一化管理台填写的白名单文本（契约 model-access-api §1）。
+
+    输入逗号分隔主机名列表，输出小写主机名逗号串（去重、保序）。规则：
+    - 每项必须是纯主机名：禁 scheme/path/端口/通配符/空白/口令字符；
+    - **拒绝 IP 字面量与 localhost**：白名单命中会跳过私网 IP 检查，
+      放行 IP 字面量等于给元数据/私网地址开 UI 后门（安全纪律不放宽）；
+    - 空输入返回 ""（语义 = 任意公网域名放行；私网/环回拒绝仍生效，
+      UI 修改为空值时必须给双语安全提示）。
+    非法输入抛 `ValueError`（消息带非法项，供处理器映射 422 `invalid_allowed_hosts`）。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    out: list[str] = []
+    for token in text.split(","):
+        h = token.strip().lower().rstrip(".")
+        if not h:
+            continue
+        if (any(c in h for c in ":/*?#@[] \t") or "://" in h
+                or h == "localhost" or h.endswith(".localhost")):
+            raise ValueError(f"invalid host entry: {token.strip()!r}")
+        try:
+            ipaddress.ip_address(h.split("%", 1)[0])
+        except ValueError:
+            pass
+        else:
+            raise ValueError(f"IP literal not allowed in allowlist: {token.strip()!r}")
+        if not _HOSTNAME_RE.fullmatch(h):
+            raise ValueError(f"invalid host entry: {token.strip()!r}")
+        if h not in out:
+            out.append(h)
+    return ",".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +285,24 @@ PRESETS: list[dict] = [
         "notes_en": "Same as above: defaults only, confirm against your account.",
     },
     {
+        # 056 T031：华为云 MaaS（OpenAI 兼容）。base_url 与模型 ID **待华为官方文档核实**
+        # （research U1）——不猜：留空由管理员保存后填写端点、用「拉取可用模型」取模型名
+        # 并带图测试。预设是默认值，不是可用性承诺（与 custom 同口径，零处理器改动）。
+        "id": "huawei-maas",
+        "label_zh": "华为云 MaaS（OpenAI 兼容）",
+        "label_en": "Huawei Cloud MaaS (OpenAI-compatible)",
+        "kind": "openai",
+        "base_url": "",
+        "needs_api_key": True,
+        "models": [],
+        "notes_zh": "base_url 与模型 ID 待华为云官方文档核实（不猜默认值）：保存后请填写 OpenAI 兼容端点，"
+                    "用「拉取可用模型」获取模型名并带图测试。预设是默认值，不是可用性承诺。",
+        "notes_en": "base_url and model IDs are pending verification against Huawei Cloud's official docs "
+                    "(no guessed defaults): after saving, fill in the OpenAI-compatible endpoint, use "
+                    "“Fetch available models” to obtain model names, and run the vision test. "
+                    "Defaults, not availability promises.",
+    },
+    {
         "id": "custom",
         "label_zh": "自定义（OpenAI 兼容）",
         "label_en": "Custom (OpenAI-compatible)",
@@ -235,6 +316,33 @@ PRESETS: list[dict] = [
 ]
 
 PRESET_BY_ID = {p["id"]: p for p in PRESETS}
+
+
+def match_preset_by_host(base_url: str) -> str:
+    """import-local 的预设匹配（056 T031/T032，网关无关，FR-018）。
+
+    按本机网关的**主机名**匹配预设 base_url 的主机（精确或子域）；只看主机、
+    忽略路径，专属网关路径与预设不同也能命中。无匹配 → `"custom"`：
+    处理器应配**空 fast/strong**，要求管理员拉取/测试，不为未知网关猜厂商模型名
+    （诚实降级）。匹配不依赖任何厂商特征片段。
+    """
+    try:
+        host = (urlparse(str(base_url or "").strip()).hostname or "").strip().lower().rstrip(".")
+    except ValueError:
+        return "custom"
+    if not host:
+        return "custom"
+    for p in PRESETS:
+        purl = str(p.get("base_url") or "")
+        if not purl:
+            continue
+        try:
+            phost = (urlparse(purl).hostname or "").strip().lower().rstrip(".")
+        except ValueError:
+            continue
+        if phost and (host == phost or host.endswith("." + phost)):
+            return p["id"]
+    return "custom"
 
 
 def preset_payload(db: Database, settings: PlatformSettings) -> dict:
@@ -429,6 +537,8 @@ def profile_fingerprint(row: dict) -> str:
     """验证指纹：端点 + 快/强模型 + 模型清单 + 密钥密文。
 
     只哈希、不回显；任何一项变了，旧测试结果自动失效。
+    **capabilities_json 刻意不入指纹**（056 R4）：thinking 能力学习不是配置变更，
+    不得使已通过的视觉测试失效。
     """
     raw = "\n".join([
         str(row.get("base_url") or ""),
@@ -438,6 +548,54 @@ def profile_fingerprint(row: dict) -> str:
         str(row.get("api_key_enc") or ""),
     ])
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def profile_capabilities(row: dict | None) -> dict:
+    """读档案能力映射（056 T031，V36 `capabilities_json`）。
+
+    缺省 `{"supports_thinking":"auto","supports_reasoning_effort":False}`；
+    非法/损坏 JSON 与非法枚举一律回退缺省（能力声明宁缺毋假）。
+    """
+    raw = (row or {}).get("capabilities_json") or "{}"
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else dict(raw)
+    except (ValueError, TypeError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    thinking = str(data.get("supports_thinking") or "auto").strip().lower()
+    return {
+        "supports_thinking": thinking if thinking in ("auto", "yes", "no") else "auto",
+        "supports_reasoning_effort": bool(data.get("supports_reasoning_effort", False)),
+    }
+
+
+def persist_profile_capabilities(db: Database, profile_id: str, capabilities: dict) -> dict:
+    """把 thinking 能力学习结果持久化到 `model_profiles.capabilities_json`（056 T031）。
+
+    合并语义：
+    - `supports_thinking` 仅当新值是确定学习结果（yes/no）时覆盖；
+      "auto"（未知）保留既有值——无关失败不得抹掉既有学习；
+    - `supports_reasoning_effort` 保留既有声明，除非显式给出；
+    - **不触碰** vision_ok / tested_at / tested_fingerprint / updated_at：
+      能力不入指纹，学习不使视觉测试失效（R4），也不是一次配置编辑。
+    repo.py 暂无该列写入口（056 分工冻结），此处经 db.tx() 直写该列。
+    返回合并后的能力映射；档案不存在返回 {}（诚实 no-op）。
+    """
+    row = repo.get_model_profile(db, profile_id)
+    if not row:
+        return {}
+    merged = profile_capabilities(row)
+    caps = capabilities or {}
+    new_thinking = str(caps.get("supports_thinking") or "").strip().lower()
+    if new_thinking in ("yes", "no"):
+        merged["supports_thinking"] = new_thinking
+    if "supports_reasoning_effort" in caps:
+        merged["supports_reasoning_effort"] = bool(caps["supports_reasoning_effort"])
+    with db.tx() as cur:
+        cur.execute("UPDATE model_profiles SET capabilities_json=? WHERE id=?",
+                    (json.dumps(merged, ensure_ascii=False), profile_id))
+    return merged
 
 
 def profile_verified(row: dict) -> bool:
@@ -456,6 +614,7 @@ def public_profile(row: dict | None) -> dict | None:
         "strong_model": row.get("strong_model", ""), "vision": bool(row.get("vision", 1)),
         "vision_ok": profile_verified(row), "tested_at": row.get("tested_at", "") or "",
         "tested_models": list(row.get("tested_models") or []),
+        "capabilities": profile_capabilities(row),
         "is_default": bool(row.get("is_default", 0)), "enabled": bool(row.get("enabled", 1)),
         "created_at": row.get("created_at", ""), "updated_at": row.get("updated_at", ""),
     }
@@ -475,13 +634,23 @@ def public_view(r: Resolved) -> dict:
 # ---------------------------------------------------------------------------
 # 连通性自测
 # ---------------------------------------------------------------------------
-#: 已知不接受 `thinking` 字段的模型名（进程内记忆，避免每次自测都白试一次）
-_REJECTS_THINKING_RE = set()
+#: 已知不接受 `thinking` 字段的端点+模型（进程内记忆，避免每次自测都白试一次）。
+#: 键含 base_url：同名模型在不同网关可能异构，跨网关误记会把学习结果持久化错。
+_REJECTS_THINKING_RE: set[tuple[str, str]] = set()
 
 
 def _mentions_thinking(text: str) -> bool:
     low = text.lower()
     return any(h in text or h in low for h in ("思考", "thinking", "reasoning_effort"))
+
+
+def _merge_thinking_states(*states: str) -> str:
+    """合并多次探测的学习结果：拒绝是实证（发生过匹配 400），优先于接受；都无证据 → auto。"""
+    if any(s == "no" for s in states):
+        return "no"
+    if any(s == "yes" for s in states):
+        return "yes"
+    return "auto"
 def _probe_jpeg() -> str:
     """一张合成测试图（96×96、白底红圆），base64。
 
@@ -499,19 +668,25 @@ def _probe_jpeg() -> str:
 
 def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
                timeout: float = 60.0, max_tokens: int = 512,
-               settings: PlatformSettings | None = None) -> tuple[bool, str, str, float, bool]:
-    """返回 `(ok, detail, error, latency_s, thinking_only)`。
+               settings: PlatformSettings | None = None,
+               db: Database | None = None) -> tuple[bool, str, str, float, bool, str]:
+    """返回 `(ok, detail, error, latency_s, thinking_only, thinking_state)`。
 
     三处都是实测校准出来的：
     - **输出预算 512 而不是 16**：`glm-5.3-flash` 这类"始终思考"的模型会把小预算全花在
       reasoning 上、正文为空——那是预算问题，不是故障；报成故障会把可用模型说成不可用；
     - **`thinking` 字段按模型决定要不要带**：该模型对 `{"type":"disabled"}` 直接 400（错误码 1210）；
     - **正文为空但 reasoning 非空 → 仍算连通**，但把"仅思考"如实标出来，不假装拿到了回答。
+
+    `thinking_state` 是 thinking 能力学习结果（056 T031/R4）：
+    - "yes"：实际发送了 thinking 且网关接受（2xx）；
+    - "no"：实际发送了 thinking 且收到文案匹配的 400（或该端点+模型此前已实测拒绝）；
+    - ""：无证据（鉴权/网络/其它错误）——不得从无关失败猜测能力。
     """
     url = base_url.rstrip("/") + "/chat/completions"
-    blocked = validate_endpoint(base_url, settings)
+    blocked = validate_endpoint(base_url, settings, db)
     if blocked:
-        return False, blocked, "endpoint rejected by SSRF policy", 0.0, False
+        return False, blocked, "endpoint rejected by SSRF policy", 0.0, False, ""
     content: list[dict] = []
     if with_image:
         content.append({"type": "image_url",
@@ -519,7 +694,9 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
     content.append({"type": "text", "text": "这张图里主要是什么颜色？只回答颜色。" if with_image else "回答 OK"})
     body = {"model": model, "messages": [{"role": "user", "content": content}],
             "max_tokens": max_tokens, "temperature": 0.0}
-    if model not in _REJECTS_THINKING_RE:
+    mem_key = (base_url.rstrip("/"), model)
+    sent_thinking = mem_key not in _REJECTS_THINKING_RE
+    if sent_thinking:
         body["thinking"] = {"type": "disabled"}
     t0 = time.time()
     try:
@@ -527,81 +704,99 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
                              headers={"Authorization": f"Bearer {api_key}"},
                              allow_redirects=False)
     except requests.exceptions.RequestException as exc:
-        return False, "model_unreachable", redact(str(exc))[:200], time.time() - t0, False
+        return False, "model_unreachable", redact(str(exc))[:200], time.time() - t0, False, ""
     latency = time.time() - t0
     if resp.is_redirect:
-        return False, "model_url_blocked", "endpoint returned a redirect", latency, False
+        return False, "model_url_blocked", "endpoint returned a redirect", latency, False, ""
     if resp.status_code in (401, 403):
-        return False, "model_auth_failed", f"HTTP {resp.status_code}", latency, False
-    if resp.status_code == 400 and "thinking" in body and _mentions_thinking(resp.text or ""):
-        # 该模型"始终思考"、不接受关闭开关：去掉字段立即重试，并记住这个模型
-        _REJECTS_THINKING_RE.add(model)
-        return _post_chat(base_url, api_key, model, with_image=with_image, timeout=timeout,
-                          max_tokens=max_tokens, settings=settings)
+        return False, "model_auth_failed", f"HTTP {resp.status_code}", latency, False, ""
+    if resp.status_code == 400 and sent_thinking and _mentions_thinking(resp.text or ""):
+        # 该模型"始终思考"、不接受关闭开关：去掉字段立即重试，并记住这个端点+模型。
+        # 拒绝真实发生过 → 学习结果就是 "no"（与重试是否成功无关）。
+        _REJECTS_THINKING_RE.add(mem_key)
+        ok, detail, err, lat, thinking_only, _state = _post_chat(
+            base_url, api_key, model, with_image=with_image, timeout=timeout,
+            max_tokens=max_tokens, settings=settings, db=db)
+        return ok, detail, err, lat, thinking_only, "no"
     if resp.status_code >= 400:
         return (False, "http_error", f"HTTP {resp.status_code}: {redact(resp.text or '')[:300]}",
-                latency, False)
+                latency, False, "")
+    # 2xx：发过 thinking 即被网关接受 → "yes"；没发（已学到拒绝）→ 维持 "no"。
+    state = "yes" if sent_thinking else "no"
     try:
         choice = (resp.json().get("choices") or [{}])[0]
         msg = choice.get("message") or {}
         text = (msg.get("content") or "").strip()
         reasoning = (msg.get("reasoning_content") or "").strip()
     except ValueError:
-        return False, "http_error", "响应体不是 JSON", latency, False
+        return False, "http_error", "响应体不是 JSON", latency, False, state
     if text:
-        return True, text[:120], "", latency, False
+        return True, text[:120], "", latency, False, state
     if reasoning:
-        return True, f"（仅思考无正文）{reasoning[-120:]}", "", latency, True
-    return False, "http_error", "返回内容为空", latency, False
+        return True, f"（仅思考无正文）{reasoning[-120:]}", "", latency, True, state
+    return False, "http_error", "返回内容为空", latency, False, state
 
 
 def probe(base_url: str, api_key: str, model: str,
-          settings: PlatformSettings | None = None) -> dict:
+          settings: PlatformSettings | None = None,
+          db: Database | None = None) -> dict:
     """对给定端点做一次真实极小调用，并给出**可据以行动**的结论。
 
     先按多模态发；若失败再退回纯文本，用来区分"凭证/网络问题"与"该模型不支持图像"——
     这两种失败的处置完全不同，混成一个"测试失败"等于把诊断责任推给用户。
+
+    响应加法 `capabilities`（056 T031）：本次测试的 thinking 能力学习结果
+    （`supports_thinking ∈ auto/yes/no`）；档案级聚合与持久化在 `probe_profile`。
     """
     if not base_url or not model:
-        return {"ok": False, "error_code": "model_config_invalid", "error": "base_url 与模型名必填"}
+        return {"ok": False, "error_code": "model_config_invalid", "error": "base_url 与模型名必填",
+                "capabilities": {"supports_thinking": "auto"}}
     if not api_key:
-        return {"ok": False, "error_code": "model_auth_failed", "error": "缺少 API Key"}
-    blocked = validate_endpoint(base_url, settings)
+        return {"ok": False, "error_code": "model_auth_failed", "error": "缺少 API Key",
+                "capabilities": {"supports_thinking": "auto"}}
+    blocked = validate_endpoint(base_url, settings, db)
     if blocked:
         return {"ok": False, "error_code": blocked,
-                "error": "该端点指向本机/私网/非 HTTPS 地址，已被平台安全策略拒绝。"}
+                "error": "该端点指向本机/私网/非 HTTPS 地址，已被平台安全策略拒绝。",
+                "capabilities": {"supports_thinking": "auto"}}
 
-    ok, detail, err, latency, thinking_only = _post_chat(
-        base_url, api_key, model, with_image=True, settings=settings)
+    ok, detail, err, latency, thinking_only, state1 = _post_chat(
+        base_url, api_key, model, with_image=True, settings=settings, db=db)
     if ok:
         note = ("已发送一张合成测试图并收到回复：该端点接受图像输入。"
                 "此测试不评估模型在真实素材上的判定质量。")
         if thinking_only:
             note += "（该模型始终思考，本次正文在 reasoning 字段里——连通与视觉通过，但请留意单次输出预算。）"
         return {"ok": True, "latency_ms": int(latency * 1000), "model": model, "reply": detail,
-                "probe": "vision", "thinking_only": thinking_only, "note": note}
+                "probe": "vision", "thinking_only": thinking_only, "note": note,
+                "capabilities": {"supports_thinking": state1 or "auto"}}
     if detail in ("model_auth_failed", "model_unreachable"):
-        return {"ok": False, "error_code": detail, "error": err, "latency_ms": int(latency * 1000)}
+        return {"ok": False, "error_code": detail, "error": err, "latency_ms": int(latency * 1000),
+                "capabilities": {"supports_thinking": state1 or "auto"}}
 
     # 多模态失败：再试一次纯文本，以分离"缺视觉"与"别的错"
-    ok2, detail2, err2, latency2, _ = _post_chat(
-        base_url, api_key, model, with_image=False, settings=settings)
+    ok2, detail2, err2, latency2, _, state2 = _post_chat(
+        base_url, api_key, model, with_image=False, settings=settings, db=db)
+    state = _merge_thinking_states(state1, state2)
     if ok2:
         return {
             "ok": False, "error_code": "model_vision_missing", "latency_ms": int(latency2 * 1000),
             "error": f"纯文本调用成功，带图调用失败（{detail}）",
             "note": "该端点可用，但这个模型不接受图像输入；本平台的分析依赖多模态，请换一个视觉模型。",
+            "capabilities": {"supports_thinking": state},
         }
     return {"ok": False, "error_code": "model_test_failed", "latency_ms": int(latency2 * 1000),
-            "error": f"带图：{detail}；纯文本：{detail2}（{err2}）"}
+            "error": f"带图：{detail}；纯文本：{detail2}（{err2}）",
+            "capabilities": {"supports_thinking": state}}
 
 
 def list_models(base_url: str, api_key: str,
-                settings: PlatformSettings | None = None) -> dict:
+                settings: PlatformSettings | None = None,
+                db: Database | None = None) -> dict:
     """尽力拉取网关的模型清单（`GET {base_url}/models`）。不支持就明说，不假装。"""
     if not base_url:
         return {"ok": False, "supported": False, "models": [], "note": "缺少 base_url"}
-    blocked = validate_endpoint(base_url, settings)
+    blocked = validate_endpoint(base_url, settings, db)
     if blocked:
         return {"ok": False, "supported": False, "models": [], "error_code": blocked,
                 "note": "该端点指向本机/私网/非 HTTPS 地址，已被平台安全策略拒绝。"}
@@ -639,11 +834,17 @@ def list_models(base_url: str, api_key: str,
 
 
 def probe_profile(base_url: str, api_key: str, models: list[str],
-                  settings: PlatformSettings | None = None) -> dict:
+                  settings: PlatformSettings | None = None,
+                  db: Database | None = None, profile_id: str = "") -> dict:
     """档案测试：对快/强模型分别发起带图调用（同模型去重）。
 
     为什么不是只测一个：快/强可能来自不同模型，只测快的会让 P3 的强模型带着
     "没验证过"进入真实分析。全部通过才返回 `vision_ok=true`。
+
+    056 T031：聚合各模型的 thinking 学习结果为档案级能力映射
+    （全部拒绝→no；全部接受→yes；混合/未知→auto，交给运行时逐模型探测），
+    响应加法 `capabilities` 字段；传 `db`+`profile_id` 时持久化到
+    `model_profiles.capabilities_json`（V36）。能力学习不触碰验证指纹（R4）。
     """
     ordered: list[str] = []
     for m in models:
@@ -652,17 +853,30 @@ def probe_profile(base_url: str, api_key: str, models: list[str],
             ordered.append(name)
     if not ordered:
         return {"ok": False, "vision_ok": False, "models": [],
-                "error_code": "model_config_invalid", "error": "档案没有可测试的模型名"}
+                "error_code": "model_config_invalid", "error": "档案没有可测试的模型名",
+                "capabilities": {"supports_thinking": "auto", "supports_reasoning_effort": False}}
     results = []
     for name in ordered:
-        r = probe(base_url, api_key, name, settings=settings)
+        r = probe(base_url, api_key, name, settings=settings, db=db)
         results.append({"model": name, **r})
     ok = all(r.get("ok") and r.get("probe") == "vision" for r in results)
     failed = [r for r in results if not (r.get("ok") and r.get("probe") == "vision")]
+    states = [(r.get("capabilities") or {}).get("supports_thinking", "auto") for r in results]
+    known = [s for s in states if s in ("yes", "no")]
+    if known and all(s == "no" for s in known):
+        agg = "no"
+    elif known and all(s == "yes" for s in known):
+        agg = "yes"
+    else:
+        agg = "auto"
+    caps: dict = {"supports_thinking": agg}
+    if db is not None and profile_id:
+        caps = persist_profile_capabilities(db, profile_id, caps)
     note = ("全部模型通过带图测试。" if ok else "至少一个模型未通过带图测试；该档案不能用于全流程分析。")
     return {
         "ok": ok, "vision_ok": ok, "tested_at": _now(),
         "models": results,
+        "capabilities": caps,
         "error_code": "" if ok else (failed[0].get("error_code") or "model_vision_missing"),
         "note": note,
     }
