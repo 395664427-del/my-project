@@ -69,7 +69,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 - [X] T017 [P] [US1] 格式矩阵跑者：合成夹具（eval/videos 种子 × ≥20 容器/编码，ffmpeg 确定性生成）+ 真实语料模式 + 逐格式 cv2 经验门实测 + 台账 JSONL 合 format-matrix.schema.json + provisional 标记（媒体不入 Git） in scripts/format_matrix.py（新文件）
 - [X] T018 [US1] 时基持久化（047 T009 承接）：V25 加法列写入 timebase_source/stream_duration_s/container_duration_s、vfr_json PTS 表、timebase_version 口径不变（帧缓存七项指纹自然失效） in src/panoptes/catalog/timebase_stage.py（依赖 T010）
 - [X] T019 [US1] 管线时基消费（047 T010/T011 承接）：移除 cv2.CAP_PROP_FPS/FRAME_COUNT 时长计算，消费统一 VideoProfile/TimeBase in src/panoptes/pipeline/stats_pipeline.py:247-254 + src/panoptes/pipeline/zone_pipeline.py:315（依赖 T010/T018）
-- [ ] T020 [US1] 入库归一化集成测试（047 T006 承接）：MPEG-PS 伪装 .mp4 + 损坏 mp2 + VFR 合成夹具端到端（remux provenance/Range 可播代理断言/三口径 <0.1s/cv2 不兼容→分析副本或 capability_gap/原件哈希不变） in tests/integration/test_ingest_normalization.py（依赖 T014）
+- [X] T020 [US1] 入库归一化集成测试（047 T006 承接）：MPEG-PS 伪装 .mp4 + 损坏 mp2 + VFR 合成夹具端到端（remux provenance/Range 可播代理断言/三口径 <0.1s/cv2 不兼容→分析副本或 capability_gap/原件哈希不变） in tests/integration/test_ingest_normalization.py（依赖 T014）
 - [ ] T021 [US1] 真实语料验收实跑：videoTest 22 段 MPEG-PS + 15min 4K VFR（本机已有）经 format_matrix --real → 逐格式台账 + 浏览器可播率 22/22 + 三口径误差证据落 validation（SC-001；本地素材可用非 BLOCKED） in specs/056-huawei-cloud-readiness/validation.md（依赖 T017/T020）
 
 **Checkpoint**: US1 独立可用——任意格式上传 + 归一化交付（MVP，宪法 CRITICAL 债偿还）。
