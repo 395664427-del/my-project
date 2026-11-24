@@ -54,7 +54,7 @@ def test_agent_card_is_discoverable(a2a_client) -> None:
     r = a2a_client.get("/api/a2a/agent-card")
     assert r.status_code == 200
     card = r.json()
-    assert card["name"].startswith("Panoptes")
+    assert card["name"].startswith("Video Arts")
     assert card["capabilities"]["streaming"] is False
     assert card["skills"][0]["id"] == "video_question"
     assert a2a_client.get("/.well-known/agent.json").status_code == 200

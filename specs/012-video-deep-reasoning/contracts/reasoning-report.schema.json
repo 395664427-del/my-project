@@ -51,6 +51,15 @@
       "minItems": 1,
       "items": {"$ref": "#/$defs/reportStatement"}
     },
+    "evidence_frames": {
+      "type": "array",
+      "description": "可选：报告附带的证据帧引用（加法字段，b81b33f HUD/关键帧叠加引入）。",
+      "items": {"type": "object"}
+    },
+    "hud_tracks": {
+      "type": ["array", "null"],
+      "description": "可选：HUD 轨迹缓存（加法字段，无则 null）。"
+    },
     "coverage_notes": {"$ref": "#/$defs/localizedText"},
     "limitations": {
       "type": "array",
