@@ -8,6 +8,7 @@ import { t, registerDict } from "../i18n.js?v=20261028a";
 import { Store, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261119b";
 import { icon, esc } from "../ui.js";
 import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
+import { createPetLoop, petGreetingKey, petAffinity, petTitleKey } from "../shell.js?v=20261124h";
 
 registerDict({
   zh: {
@@ -118,7 +119,7 @@ export async function view(ctx) {
     </div>
     <div class="welcome-wrap">
       <div class="welcome-hero">
-        <div class="hero-robot"><img src="${esc(ctx.robot || ctx.mascot)}" alt="${esc(t("shell.mascotAlt"))}"><span class="pet-state" id="petState" data-state="idle"></span></div>
+        <div class="hero-robot"><img src="${esc(ctx.robot || ctx.mascot)}" alt="${esc(t("pet.name"))}"><span class="pet-name">${esc(t("pet.name"))}</span><span class="pet-title" id="petTitle"></span><span class="pet-state" id="petState" data-state="idle"></span></div>
         <div class="welcome-hero-copy">
           <h1>${esc(t("welcome.hero"))}</h1>
           <p>${esc(t("welcome.sub"))}</p>
@@ -194,10 +195,13 @@ export async function view(ctx) {
     };
     let current = "idle";
     let macroTimer = null;
-    let blinkTimer = null;
+    const petLoop = createPetLoop(heroImg, petFrames);
+    const titleEl = ctx.main.querySelector("#petTitle");
+    if (titleEl) titleEl.textContent = t(petTitleKey(petAffinity()));
 
     const render = (name) => {
-      heroImg.src = petFrames[name];
+      current = name;
+      petLoop.start(name);
       if (statePill) {
         const key = STATES[name] ? STATES[name].labelKey : "pet.state.wave";
         statePill.textContent = t(key);
@@ -212,18 +216,6 @@ export async function view(ctx) {
       return "idle";
     };
 
-    const scheduleBlink = () => {
-      if (reducedMotion) return;
-      blinkTimer = setTimeout(() => {
-        const prev = current;
-        heroImg.src = petFrames.blink;
-        blinkTimer = setTimeout(() => {
-          heroImg.src = petFrames[prev];
-          scheduleBlink();
-        }, 150);
-      }, 2600 + Math.random() * 2200);
-    };
-
     const runMacro = () => {
       current = pickMacro();
       render(current);
@@ -233,22 +225,21 @@ export async function view(ctx) {
     // 预留：真实任务/会话状态可通过此入口强制切换（如运行中 → work/watch）。
     ctx.setPetState = (name) => {
       if (!petFrames[name]) return;
-      current = name;
       render(name);
     };
 
     if (reducedMotion) {
       render("idle");
     } else {
-      heroImg.src = petFrames.wave;
-      if (statePill) { statePill.textContent = t("pet.state.wave"); statePill.dataset.state = "wave"; }
-      setTimeout(() => { runMacro(); scheduleBlink(); }, 1200);
+      render("wave");
+      if (statePill) { statePill.textContent = t(petGreetingKey()); statePill.dataset.state = "wave"; }
+      setTimeout(() => { runMacro(); }, 2500);
     }
 
     const robotCol = ctx.main.querySelector(".hero-robot");
     robotCol?.addEventListener("mouseenter", () => {
       if (reducedMotion) return;
-      heroImg.src = petFrames.wave;
+      petLoop.start("wave");
       if (statePill) { statePill.textContent = t("pet.state.wave"); statePill.dataset.state = "wave"; }
     });
     robotCol?.addEventListener("mouseleave", () => {

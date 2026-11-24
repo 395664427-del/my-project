@@ -22,9 +22,33 @@ import {
 } from "./api.js?v=20261118d";
 import { icon, esc, notice } from "./ui.js";
 
-const LOGO = "./assets/logo.png?v=20261124c";
-const MARK = "./assets/mark-light.png?v=20261124c";
-const ROBOT = "./assets/mascot.png?v=20261124c";
+const LOGO = "./assets/logo.png?v=20261124f";
+const MARK = "./assets/mark-light.png?v=20261124f";
+const PET = {
+  idle: "./assets/pet/idle.webp?v=20261124h",
+  blink: "./assets/pet/blink.webp?v=20261124h",
+  wave: "./assets/pet/wave.webp?v=20261124h",
+  tilt: "./assets/pet/tilt.webp?v=20261124h",
+  watch: "./assets/pet/watch.webp?v=20261124h",
+  work: "./assets/pet/work.webp?v=20261124h",
+  slack: "./assets/pet/slack.webp?v=20261124h",
+  cheer: "./assets/pet/cheer.webp?v=20261124h",
+  dance: "./assets/pet/dance.webp?v=20261124h",
+  sing: "./assets/pet/sing.webp?v=20261124h",
+  joke: "./assets/pet/joke.webp?v=20261124h",
+};
+
+// 每个状态的 2 帧小循环：[帧名, 停留 ms]。复用现有姿态，不补中间帧；
+// 眨眼帧停留很短（150ms），抬手/回正成对出现。
+const PET_LOOPS = {
+  idle:  [["idle", 1800], ["blink", 150]],
+  watch: [["watch", 1500], ["blink", 150]],
+  work:  [["work", 1300], ["watch", 700]],
+  slack: [["slack", 1600], ["idle", 800]],
+  tilt:  [["tilt", 1200], ["idle", 800]],
+  cheer: [["cheer", 900], ["wave", 700]],
+  wave:  [["wave", 800], ["idle", 700]],
+};
 
 registerDict({
   zh: {
@@ -84,7 +108,16 @@ registerDict({
     "shell.model": "模型",
     "shell.tenant": "租户",
     "shell.guest": "未登录",
-    "shell.mascotAlt": "Video Arts 助手机器人",
+    "shell.mascotAlt": "百目机器人 · Video Arts 助手机器人",
+    "pet.name": "百目机器人",
+    "pet.title.junior": "见习探员",
+    "pet.title.field": "正式探员",
+    "pet.title.senior": "资深探员",
+    "pet.title.chief": "百目长官",
+    "pet.greeting.morning": "早上好，今天也帮你盯着帧",
+    "pet.greeting.afternoon": "下午好，有什么要查的？",
+    "pet.greeting.evening": "晚上好，开工",
+    "pet.greeting.night": "夜深了，我先替你看着",
   },
   en: {
     "shell.newChat": "New chat",
@@ -144,7 +177,16 @@ registerDict({
     "shell.model": "Model",
     "shell.tenant": "Tenant",
     "shell.guest": "Not signed in",
-    "shell.mascotAlt": "Video Arts assistant robot",
+    "shell.mascotAlt": "Panoptes · Video Arts assistant robot",
+    "pet.name": "Panoptes",
+    "pet.title.junior": "Junior Scout",
+    "pet.title.field": "Field Scout",
+    "pet.title.senior": "Senior Scout",
+    "pet.title.chief": "Chief Panoptes",
+    "pet.greeting.morning": "Morning — watching the frames for you",
+    "pet.greeting.afternoon": "Good afternoon — what should we check?",
+    "pet.greeting.evening": "Good evening, let's get to work",
+    "pet.greeting.night": "Late night — I'll keep watch",
   },
 });
 
@@ -524,6 +566,70 @@ export function setMotionPref(v) {
 export function applyMotionPref() {
   document.documentElement.setAttribute("data-motion", motionPref());
 }
+
+/** 按时段返回问候语 i18n 键（morning/afternoon/evening/night）。 */
+export function petGreetingKey() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 11) return "pet.greeting.morning";
+  if (h >= 11 && h < 18) return "pet.greeting.afternoon";
+  if (h >= 18 && h < 23) return "pet.greeting.evening";
+  return "pet.greeting.night";
+}
+
+/**
+ * 桌宠帧循环驱动：start(state) 按 PET_LOOPS 两帧轮换；动效关闭时只停在首帧。
+ * 返回 start/stop/state，欢迎页与任务页共用。
+ */
+export function createPetLoop(img, frames) {
+  let timer = null;
+  let idx = 0;
+  let state = null;
+  const stop = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  const start = (name) => {
+    stop();
+    state = name;
+    idx = 0;
+    const seq = PET_LOOPS[name] || [[name, 1200]];
+    if (!frames[name]) return;
+    if (motionPref() === "off") { img.src = frames[name]; return; }
+    const tick = () => {
+      const pair = seq[idx % seq.length];
+      const f = pair[0];
+      const hold = pair[1];
+      if (frames[f]) img.src = frames[f];
+      idx += 1;
+      timer = setTimeout(tick, hold);
+    };
+    tick();
+  };
+  return { start, stop, get state() { return state; } };
+}
+// 任务页桌宠开关：默认开启，独立于动效偏好。
+export function petTaskPref() {
+  return localStorage.getItem("panoptes.petTask") === "off" ? "off" : "on";
+}
+export function setPetTaskPref(v) {
+  localStorage.setItem("panoptes.petTask", v === "off" ? "off" : "on");
+}
+// 亲密度：仅本机记录，不上传、不跨用户；按完成任务数累计。
+export function petAffinity() {
+  return Math.max(0, Number(localStorage.getItem("panoptes.petAffinity")) || 0);
+}
+export function addPetAffinity(n = 1) {
+  localStorage.setItem("panoptes.petAffinity", String(petAffinity() + n));
+}
+export function petAffinityTask() {
+  return localStorage.getItem("panoptes.petAffinityTask") || "";
+}
+export function setPetAffinityTask(k) {
+  localStorage.setItem("panoptes.petAffinityTask", k);
+}
+export function petTitleKey(affinity) {
+  if (affinity >= 30) return "pet.title.chief";
+  if (affinity >= 15) return "pet.title.senior";
+  if (affinity >= 5) return "pet.title.field";
+  return "pet.title.junior";
+}
 export function clear(el) {
   el.innerHTML = "";
   return el;
@@ -790,8 +896,9 @@ export async function mount({
         /* 栏位失败不影响主视图 */
       }
     },
-    mascot: ROBOT,
-    robot: ROBOT,
+    mascot: PET.idle,
+    robot: PET.idle,
+    pet: PET,
   };
 
   // 先渲染会话栏（不等视图），失败也不阻塞

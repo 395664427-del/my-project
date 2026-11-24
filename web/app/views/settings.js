@@ -9,7 +9,7 @@
 import { t, LANG, setLang, registerDict } from "../i18n.js?v=20261028a";
 import { Store, logout, updatePrefs } from "../api.js?v=20261118d";
 import { esc } from "../ui.js";
-import { motionPref, setMotionPref } from "../shell.js?v=20261028a";
+import { motionPref, setMotionPref, petTaskPref, setPetTaskPref } from "../shell.js?v=20261124h";
 
 registerDict({
   zh: {
@@ -30,6 +30,8 @@ registerDict({
     "settings.display": "显示与动效",
     "settings.motion": "界面动效",
     "settings.motionSub": "卡片浮起、切换过渡等微动效；关闭后保持静态",
+    "settings.petTask": "百目机器人 · 任务页桌宠",
+    "settings.petTaskSub": "分析进行时在对话页右下角显示机器人与进展播报；关闭后不再出现",
     "settings.theme": "界面主题",
     "settings.themeSub": "当前为浅色；暗色主题版本规划中，暂不提供",
     "settings.lightOnly": "浅色",
@@ -85,6 +87,8 @@ registerDict({
     "settings.display": "Display & motion",
     "settings.motion": "Motion",
     "settings.motionSub": "Subtle card lift and transitions; off keeps everything static",
+    "settings.petTask": "Panoptes · Task-page pet",
+    "settings.petTaskSub": "Show the robot and progress updates at the chat corner while analyzing; off hides it",
     "settings.theme": "Theme",
     "settings.themeSub": "Light only; a dark theme is planned and not available yet",
     "settings.lightOnly": "Light",
@@ -132,6 +136,7 @@ export async function view(ctx) {
   const role = user.role || "";
   const mode = Store.mode;
   let motion = motionPref();
+  let petTask = petTaskPref();
   const who = user.display_name || user.username || "—";
   const initial = (who || "?").charAt(0).toUpperCase();
   const quota = Number(tenant.call_quota || 0);
@@ -170,6 +175,10 @@ export async function view(ctx) {
         <div class="setting-row">
           <div><div class="t">${esc(t("settings.motion"))}</div><div class="s">${esc(t("settings.motionSub"))}</div></div>
           <button class="switch" id="motion" role="switch" aria-checked="${motion === "on"}"></button>
+        </div>
+        <div class="setting-row">
+          <div><div class="t">${esc(t("settings.petTask"))}</div><div class="s">${esc(t("settings.petTaskSub"))}</div></div>
+          <button class="switch" id="petTask" role="switch" aria-checked="${petTask === "on"}"></button>
         </div>
         <div class="setting-row">
           <div><div class="t">${esc(t("settings.theme"))}</div><div class="s">${esc(t("settings.themeSub"))}</div></div>
@@ -236,6 +245,13 @@ export async function view(ctx) {
     motion = motion === "on" ? "off" : "on";
     setMotionPref(motion);
     m.setAttribute("aria-checked", String(motion === "on"));
+  };
+
+  const pet = ctx.main.querySelector("#petTask");
+  pet.onclick = () => {
+    petTask = petTask === "on" ? "off" : "on";
+    setPetTaskPref(petTask);
+    pet.setAttribute("aria-checked", String(petTask === "on"));
   };
 
   ctx.main.querySelector("#editProfile").onclick = () => ctx.notice(esc(t("settings.editNote")), "warn");

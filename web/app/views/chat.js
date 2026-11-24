@@ -40,7 +40,7 @@ import { reasoningTraceHtml, normalizeCoverage, mergedSeconds } from "../reasoni
 import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261119a";
 import { createSessionWorkbench } from "../session.js?v=20261118a";
-import { petTaskPref } from "../shell.js?v=20261124g";
+import { petTaskPref, createPetLoop, petGreetingKey, petAffinity, addPetAffinity, petTitleKey, petAffinityTask, setPetAffinityTask } from "../shell.js?v=20261124h";
 
 registerDict({
   zh: {
@@ -112,8 +112,32 @@ registerDict({
     "pet.task.doneSteps": "分析完成 · {n} 步取证 · {s}s",
     "pet.task.partial": "有步骤未复核，请看结论局限",
     "pet.task.failed": "这轮没跑成，可以重试",
+    "pet.task.queued2": "踮脚等轮到我～",
+    "pet.task.running2": "正在逐帧核对，别走开",
+    "pet.quip.many": "翻了 {n} 个窗口，眼睛都看花啦",
+    "pet.quip.fast": "速战速决，收工！",
+    "pet.quip.done1": "这轮帧帧都过了一遍～",
+    "pet.quip.done2": "证据都留在记录里，随时可查",
+    "pet.quip.done3": "百目出品，帧帧有据",
+    "pet.hint.followup": "要细看哪一段，直接说秒数或丢张截图",
+    "pet.hint.review": "未复核步骤请看结论局限",
+    "pet.hint.retry": "调整后可以再跑一轮",
+    "pet.sleep": "打盹中…点我一下就醒",
     "pet.task.avatarTitle": "查看推理工作台",
     "pet.task.close": "收起播报",
+    "pet.pat": "摸头～",
+    "pet.cheer": "真棒！",
+    "pet.tickle": "哈哈，肚子痒～",
+    "pet.outfit.road": "道路勘查",
+    "pet.outfit.rail": "铁路值守",
+    "pet.outfit.indoor": "室内巡查",
+    "pet.outfit.stats": "流量统计",
+    "pet.outfit.watch": "区域监测",
+    "pet.party.dance": "跳一段！",
+    "pet.party.sing": "哼一段小曲～",
+    "pet.party.joke": "说段相声逗逗你",
+    "pet.party.cheer": "干得漂亮！",
+    "pet.party.wave": "你好呀！",
     "chat.trace": "Agent 轨迹 · {n} 步",
     "chat.chain.route": "路由判定",
     "chat.chain.plan": "本轮取证计划",
@@ -255,8 +279,32 @@ registerDict({
     "pet.task.doneSteps": "Done · {n} evidence steps · {s}s",
     "pet.task.partial": "Some steps unreviewed; check the limitations",
     "pet.task.failed": "This run failed; you can retry",
+    "pet.task.queued2": "Waiting my turn on tiptoe~",
+    "pet.task.running2": "Checking frame by frame — hang tight",
+    "pet.quip.many": "Checked {n} windows — eyes wide open",
+    "pet.quip.fast": "Quick and clean, case closed!",
+    "pet.quip.done1": "Every frame got a look this round~",
+    "pet.quip.done2": "Evidence stays in the record, ready to check",
+    "pet.quip.done3": "Panoptes checked every frame",
+    "pet.hint.followup": "Want a closer look? Tell me the timestamp or drop a frame",
+    "pet.hint.review": "Check the limitations for unreviewed steps",
+    "pet.hint.retry": "Adjust and run another round",
+    "pet.sleep": "Napping… tap me to wake up",
     "pet.task.avatarTitle": "Open reasoning workbench",
     "pet.task.close": "Hide update",
+    "pet.pat": "Pat pat~",
+    "pet.cheer": "Well done!",
+    "pet.tickle": "Hehe, that tickles!",
+    "pet.outfit.road": "Road duty",
+    "pet.outfit.rail": "Rail watch",
+    "pet.outfit.indoor": "Indoor patrol",
+    "pet.outfit.stats": "Flow counting",
+    "pet.outfit.watch": "Zone watch",
+    "pet.party.dance": "Let's dance!",
+    "pet.party.sing": "Humming a tune~",
+    "pet.party.joke": "A standup joke for you",
+    "pet.party.cheer": "Looking great!",
+    "pet.party.wave": "Hi there!",
     "chat.trace": "Agent trace · {n} steps",
     "chat.chain.route": "Routing",
     "chat.chain.plan": "Evidence plan",
@@ -421,6 +469,15 @@ export async function view(ctx) {
   let activeReasoningRunId = "";
   let reasoningRestoreClosed = false;
   let petCollapsed = false;
+  let petCombo = 0;
+  let petComboTimer = null;
+  let petParty = false;
+  let petPartyTimers = [];
+  let petLoop = null;
+  let petLastActive = Date.now();
+  let petSleeping = false;
+  let lastQuipKey = "";
+  let petSleepTimer = null;
 
   ctx.main.classList.add("chat-main");
   ctx.main.innerHTML = `
@@ -441,12 +498,17 @@ export async function view(ctx) {
     </div>
     <div class="chat-pet" id="chatPet" hidden>
       <div class="chat-pet-bubble" id="petBubble" role="status">
-        <span class="chat-pet-text" id="petText"></span>
+        <div class="chat-pet-lines">
+          <span class="chat-pet-text" id="petText"></span>
+          <span class="chat-pet-hint" id="petHint" hidden></span>
+          <span class="chat-pet-follow" id="petFollow" hidden></span>
+        </div>
         <button type="button" class="chat-pet-close" id="petBubbleClose" title="${esc(t("pet.task.close"))}" aria-label="${esc(t("pet.task.close"))}">×</button>
       </div>
       <button type="button" class="chat-pet-avatar" id="petAvatar" title="${esc(t("pet.task.avatarTitle"))}" aria-label="${esc(t("pet.task.avatarTitle"))}">
         <img id="petImg" alt="">
         <span class="chat-pet-dot" id="petDot"></span>
+        <span class="pet-outfit" id="petOutfit" hidden></span>
       </button>
     </div>
     <div class="chat-foot">
@@ -1479,6 +1541,7 @@ export async function view(ctx) {
       inner.innerHTML = `<div class="empty-state"><div class="big-ic">${icon("chat", { size: 24 })}</div>
         <h3>${esc(t("chat.noMessages"))}</h3></div>`;
       renderTaskbar();
+      renderTaskPet();
       return;
     }
     const pending = thinking
@@ -1518,6 +1581,7 @@ export async function view(ctx) {
       }
     });
     renderTaskbar();
+    renderTaskPet();
     syncElapsedTicker();
     if (stick)
       requestAnimationFrame(() => {
@@ -1585,10 +1649,120 @@ export async function view(ctx) {
     return entry ? { task_id: entry.taskId } : {};
   }
 
+  /** 连点彩蛋：短连点先挥手/鼓劲，达到阈值进入跳舞·唱歌·说相声 party 循环。 */
+  const PARTY_TRACKS = ["dance", "sing", "joke", "cheer", "wave"];
+  const PARTY_LINE_KEY = {
+    dance: "pet.party.dance",
+    sing: "pet.party.sing",
+    joke: "pet.party.joke",
+    cheer: "pet.party.cheer",
+    wave: "pet.party.wave",
+  };
+  function petShowFrame(frame, text) {
+    const host = ctx.main.querySelector("#chatPet");
+    if (!host) return;
+    const frames = ctx.pet || {};
+    if (frames[frame]) host.querySelector("#petImg").src = frames[frame];
+    if (text) host.querySelector("#petText").textContent = text;
+    const hintEl = host.querySelector("#petHint");
+    if (hintEl) { hintEl.hidden = true; hintEl.textContent = ""; }
+    const followEl = host.querySelector("#petFollow");
+    if (followEl) { followEl.hidden = true; followEl.textContent = ""; }
+    host.classList.remove("is-collapsed");
+  }
+  function endPetParty() {
+    petParty = false;
+    petPartyTimers.forEach(clearTimeout);
+    petPartyTimers = [];
+    ctx.main.querySelector("#chatPet")?.classList.remove("is-party");
+    renderTaskPet();
+  }
+  function startPetParty() {
+    petParty = true;
+    petCombo = 0;
+    petLoop?.stop();
+    ctx.main.querySelector("#chatPet")?.classList.add("is-party");
+    let idx = 0;
+    const step = () => {
+      if (!petParty) return;
+      const track = PARTY_TRACKS[idx % PARTY_TRACKS.length];
+      petShowFrame(track, t(PARTY_LINE_KEY[track]));
+      idx += 1;
+      petPartyTimers.push(setTimeout(step, 780));
+    };
+    step();
+    petPartyTimers.push(setTimeout(endPetParty, 6500));
+  }
+  function petZoneOf(e) {
+    const avatar = ctx.main.querySelector("#petAvatar");
+    if (!avatar) return "head";
+    const r = avatar.getBoundingClientRect();
+    const y = r.height ? (e.clientY - r.top) / r.height : 0.5;
+    if (y < 0.35) return "head";
+    if (y < 0.68) return "face";
+    return "belly";
+  }
+  function onPetTap(e) {
+    if (petTaskPref() === "off" || petParty) return;
+    petSleeping = false;
+    petLastActive = Date.now();
+    petCombo += 1;
+    if (petComboTimer) clearTimeout(petComboTimer);
+    petComboTimer = setTimeout(() => { petCombo = 0; }, 2200);
+    if (petCombo >= 6) { startPetParty(); return; }
+    petLoop?.stop();
+    let frame = "wave";
+    let line = t("pet.pat");
+    if (petCombo === 3) {
+      frame = "cheer";
+      line = t("pet.cheer");
+    } else if (petZoneOf(e) === "face") {
+      frame = "cheer";
+      line = t("pet.cheer");
+    } else if (petZoneOf(e) === "belly") {
+      frame = "slack";
+      line = t("pet.tickle");
+    }
+    petShowFrame(frame, line);
+    petPartyTimers.push(setTimeout(() => { if (!petParty) renderTaskPet(); }, 1200));
+  }
+
+  /** 完成态打趣：步数多 / 速度快 / 普通三档；相邻两次不重复同一句。 */
+  function doneQuip(steps, secs) {
+    if (steps >= 5) return t("pet.quip.many", { n: steps });
+    if (secs && parseFloat(secs) <= 10) return t("pet.quip.fast");
+    const pool = ["pet.quip.done1", "pet.quip.done2", "pet.quip.done3"];
+    let idx = Math.floor(Math.random() * pool.length);
+    if (pool[idx] === lastQuipKey) idx = (idx + 1) % pool.length;
+    lastQuipKey = pool[idx];
+    return t(lastQuipKey);
+  }
+
+  /** 装扮只挂在真实场景/模式上：场景探测域优先，其次本轮模式；取不到不装扮。 */
+  const PET_OUTFITS = {
+    road: '<path d="M4 14a8 8 0 0 1 16 0Z"/><path d="M3 14h18M12 6V4"/>',
+    rail: '<path d="M6 21V4"/><path d="M6 5h11l-3 4 3 4H6"/>',
+    indoor: '<path d="M13 4l7 7-3 3-7-7Z"/><path d="M10 7 4 13l3 3 6-6"/>',
+    stats: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h5"/>',
+    watch: '<path d="M4 15 15 4l3 3L7 18Z"/><path d="M7 18l-3 3M12 15l3 3"/>',
+  };
+  function petOutfitKind(entry) {
+    const meta = activeVideoId ? videoMeta.get(activeVideoId) : null;
+    const domain = meta?.media_meta?.scene_probe?.domain || "";
+    if (domain === "road_traffic") return "road";
+    if (domain === "rail_transit") return "rail";
+    if (domain && domain.startsWith("indoor")) return "indoor";
+    const mode = entry?.requestedMode || "";
+    if (mode === "statistics") return "stats";
+    if (mode === "monitoring") return "watch";
+    return "";
+  }
+
   /** 任务页桌宠：姿态与播报只取真实任务状态/步数/耗时；无任务或开关关闭时不渲染。 */
   function renderTaskPet() {
     const host = ctx.main.querySelector("#chatPet");
     if (!host) return;
+    if (petParty) return;
     if (petTaskPref() === "off") { host.hidden = true; return; }
     const entry = latestTaskEntry();
     if (!entry && !thinking) { host.hidden = true; return; }
@@ -1612,6 +1786,15 @@ export async function view(ctx) {
       }
     }
 
+    // 每完成一个任务记一次亲密度（仅本机），同一任务不重复计。
+    if (statusKey === "done" && entry) {
+      const affKey = entry.taskId || entry.runId || "";
+      if (affKey && affKey !== petAffinityTask()) {
+        setPetAffinityTask(affKey);
+        addPetAffinity(1);
+      }
+    }
+
     let steps = 0;
     let secs = "";
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -1626,22 +1809,75 @@ export async function view(ctx) {
       }
     }
 
+    // 活跃状态刷新计时；完成/失败后从此刻起开始计静置。
+    if (thinking || statusKey === "running" || statusKey === "queued") {
+      petLastActive = Date.now();
+      petSleeping = false;
+    }
+
     let text;
-    if (statusKey === "queued") text = t("pet.task.queued");
-    else if (statusKey === "running") text = steps > 0 ? t("pet.task.runningSteps", { n: steps }) : t("pet.task.running");
-    else if (statusKey === "partial") text = t("pet.task.partial");
-    else if (statusKey === "failed") text = t("pet.task.failed");
-    else text = steps > 0 && secs ? t("pet.task.doneSteps", { n: steps, s: secs }) : t("pet.task.done");
+    let hint = "";
+    let follow = "";
+    if (statusKey === "queued") {
+      text = Math.random() < 0.5 ? t("pet.task.queued") : t("pet.task.queued2");
+    } else if (statusKey === "running") {
+      text = steps > 0
+        ? t("pet.task.runningSteps", { n: steps })
+        : (Math.random() < 0.5 ? t("pet.task.running") : t("pet.task.running2"));
+    } else if (statusKey === "partial") {
+      text = t("pet.task.partial");
+      hint = t("pet.hint.review");
+    } else if (statusKey === "failed") {
+      text = t("pet.task.failed");
+      hint = t("pet.hint.retry");
+    } else {
+      text = steps > 0 && secs ? t("pet.task.doneSteps", { n: steps, s: secs }) : t("pet.task.done");
+      hint = doneQuip(steps, secs);
+      follow = t("pet.hint.followup");
+    }
+
+    // 静置休眠：非活跃、无 party 时切到 slack 帧，点一下唤醒。
+    if (petSleeping && !thinking && statusKey !== "running" && statusKey !== "queued") {
+      state = "slack";
+      hint = t("pet.sleep");
+      follow = "";
+    }
 
     const frames = ctx.pet || {};
     const img = host.querySelector("#petImg");
-    if (frames[state]) img.src = frames[state];
-    img.alt = t(`pet.state.${state}`) || state;
+    if (!petLoop) petLoop = createPetLoop(img, frames);
+    if (petSleeping) {
+      petLoop.stop();
+      if (frames.slack) img.src = frames.slack;
+    } else {
+      petLoop.start(state);
+    }
+    img.alt = t("pet.name");
+    const avatar = host.querySelector("#petAvatar");
+    const titleText = `${t("pet.name")} · ${t(petTitleKey(petAffinity()))}`;
+    avatar.title = titleText;
+    avatar.setAttribute("aria-label", titleText);
     const dot = host.querySelector("#petDot");
     dot.className =
       "chat-pet-dot " +
       (statusKey === "running" || statusKey === "queued" ? "warn" : statusKey === "failed" ? "bad" : "ok");
+    const outfitEl = host.querySelector("#petOutfit");
+    const outfit = petOutfitKind(entry);
+    if (outfit && PET_OUTFITS[outfit]) {
+      outfitEl.hidden = false;
+      outfitEl.title = t(`pet.outfit.${outfit}`);
+      outfitEl.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PET_OUTFITS[outfit]}</svg>`;
+    } else {
+      outfitEl.hidden = true;
+      outfitEl.innerHTML = "";
+    }
     host.querySelector("#petText").textContent = text;
+    const hintEl = host.querySelector("#petHint");
+    hintEl.hidden = !hint;
+    hintEl.textContent = hint || "";
+    const followEl = host.querySelector("#petFollow");
+    followEl.hidden = !follow;
+    followEl.textContent = follow || "";
 
     // 新一轮运行自动展开播报；完成/失败后允许用户收起。
     if (statusKey === "running" || statusKey === "queued") petCollapsed = false;
@@ -2080,6 +2316,25 @@ export async function view(ctx) {
     const runBtn = e.target.closest("[data-open-run]");
     if (runBtn) openReasoning(runBtn.dataset.openRun);
   });
+
+  // 任务页桌宠：气泡收起只隐藏播报；点头像进入对应推理工作台/任务页。
+  ctx.main.querySelector("#petBubbleClose")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    petCollapsed = true;
+    ctx.main.querySelector("#chatPet")?.classList.add("is-collapsed");
+  });
+  ctx.main.querySelector("#petAvatar")?.addEventListener("click", onPetTap);
+
+  // 静置 4 分钟进入休眠；新一轮运行或点击会唤醒。
+  petSleepTimer = setInterval(() => {
+    if (petParty || petTaskPref() === "off" || thinking) return;
+    const host = ctx.main.querySelector("#chatPet");
+    if (!host || host.hidden) return;
+    if (Date.now() - petLastActive > 240_000 && !petSleeping) {
+      petSleeping = true;
+      renderTaskPet();
+    }
+  }, 30_000);
 
   flow.addEventListener(
     "load",

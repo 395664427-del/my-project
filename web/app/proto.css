@@ -298,9 +298,44 @@ body.nav-collapsed .side-nav{display:none;}
   display:flex;align-items:center;gap:18px;width:100%;margin-bottom:26px;padding:0 4px;
 }
 .welcome-hero .hero-robot{
-  height:92px;width:auto;flex-shrink:0;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:7px;min-width:96px;
 }
-.welcome-hero .hero-robot img{height:92px;width:auto;object-fit:contain;}
+.welcome-hero .hero-robot img{height:84px;width:auto;object-fit:contain;}
+.pet-name{font-size:11.5px;font-weight:600;line-height:1;color:var(--brand-ink,#1D2433);letter-spacing:.01em;}
+.pet-title{font-size:10.5px;line-height:1;color:var(--ink-3);}
+.pet-state{font-size:11px;line-height:1;color:var(--ink-2);background:var(--h-bg,#F1F3F5);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap;}
+.pet-state[data-state="watch"],.pet-state[data-state="work"]{color:#0A59F7;background:#EAF1FE;border-color:#D6E4FC;}
+.pet-state[data-state="slack"]{color:#9a7b3f;background:#FBF3E6;border-color:#EBD9B8;}
+.pet-state[data-state="cheer"]{color:#7326FF;background:#F2EAFE;border-color:#E0CEFC;}
+
+/* 任务页桌宠：右下角常驻，气泡播报真实任务状态；点头像进工作台 */
+.chat-pet{position:absolute;right:28px;bottom:118px;z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:8px;}
+.chat-pet[hidden]{display:none;}
+.chat-pet-bubble{position:relative;max-width:240px;background:var(--h-card,#fff);border:1px solid var(--line);border-radius:14px 14px 4px 14px;box-shadow:0 6px 20px rgba(16,24,40,.12);padding:9px 12px;display:flex;align-items:center;gap:8px;}
+.chat-pet-bubble::after{content:"";position:absolute;right:16px;bottom:-6px;border:6px solid transparent;border-top-color:var(--h-card,#fff);border-bottom:0;}
+.chat-pet-lines{display:flex;flex-direction:column;gap:2px;}
+.chat-pet-text{font-size:12.5px;line-height:1.5;color:var(--ink);}
+.chat-pet-hint{display:block;font-size:11px;line-height:1.45;color:var(--ink-3);margin-top:2px;}
+.chat-pet-follow{display:block;font-size:11px;line-height:1.45;color:#0A59F7;margin-top:2px;}
+.chat-pet-close{flex-shrink:0;border:none;background:transparent;color:var(--ink-3);font-size:15px;line-height:1;cursor:pointer;padding:2px 4px;border-radius:6px;}
+.chat-pet-close:hover{background:rgba(0,0,0,.05);color:var(--ink);}
+.chat-pet-avatar{position:relative;width:64px;height:64px;border:none;background:transparent;cursor:pointer;padding:0;}
+.chat-pet-avatar img{width:100%;height:100%;object-fit:contain;}
+.chat-pet-dot{position:absolute;right:6px;top:4px;width:11px;height:11px;border-radius:50%;border:2px solid var(--h-card,#fff);}
+.chat-pet-dot.ok{background:#64BB5C;}
+.chat-pet-dot.warn{background:#ED6F21;}
+.chat-pet-dot.bad{background:#E84026;}
+.pet-outfit{position:absolute;right:2px;bottom:8px;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--h-card,#fff);border:1.5px solid var(--h-primary,#0A59F7);color:var(--h-primary,#0A59F7);box-shadow:0 1px 4px rgba(13,42,89,.18);pointer-events:none;}
+.pet-outfit[hidden]{display:none;}
+.chat-pet.is-collapsed .chat-pet-bubble{display:none;}
+.chat-pet.is-party .chat-pet-avatar img{animation:pet-party-bounce .78s ease-in-out infinite;}
+.chat-pet.is-party .chat-pet-bubble{border-color:#E0CEFC;background:#F7F2FF;}
+@keyframes pet-party-bounce{0%,100%{transform:translateY(0) rotate(0)}30%{transform:translateY(-7px) rotate(-4deg)}60%{transform:translateY(-2px) rotate(4deg)}}
+@media (prefers-reduced-motion: reduce){.chat-pet.is-party .chat-pet-avatar img{animation:none;}}
+[data-motion="on"] .chat-pet-avatar img,
+[data-motion="on"] .welcome-hero .hero-robot img{animation:pet-breathe 3.4s ease-in-out infinite;}
+@keyframes pet-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.015)}}
+@media (max-width:720px){.chat-pet{right:14px;bottom:128px;}.chat-pet-avatar{width:52px;height:52px;}}
 .welcome-hero-copy{min-width:0;flex:1;}
 .welcome-hero h1{font-size:27px;font-weight:700;color:var(--brand-ink);letter-spacing:-.025em;margin:0;line-height:1.25;}
 .welcome-hero p{font-size:13.5px;color:var(--ink-3);margin:6px 0 0;line-height:1.6;}
