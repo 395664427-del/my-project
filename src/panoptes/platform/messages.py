@@ -187,6 +187,20 @@ ERRORS: dict[str, dict[str, str]] = {
     "settings_invalid": {"zh": "设置项不合法：{detail}", "en": "Invalid setting: {detail}"},
     "tenant_missing": {"zh": "租户不存在。", "en": "Tenant not found."},
     "admin_only": {"zh": "该功能仅平台管理员可用。", "en": "This feature is available to platform administrators only."},
+    # ---- 056 华为云就绪：配额 / 注册限流 / 邀请 / 探测依赖 / 白名单 ----
+    "storage_quota_exceeded": {"zh": "您的存储空间配额已用尽，本次上传被拒绝。请清理不用的视频，或联系管理员上调配额。",
+                               "en": "Your storage quota is exhausted; this upload was rejected. Delete unused videos or ask the administrator to raise the quota."},
+    "probe_dependency_missing": {"zh": "服务器缺少媒体探测依赖（ffprobe/ffmpeg），暂时无法受理上传。这不是文件的问题——请联系管理员安装后重试。",
+                                 "en": "The server is missing media-probe dependencies (ffprobe/ffmpeg) and cannot accept uploads right now. This is not a problem with your file; ask the administrator to install them and retry."},
+    "register_rate_limited": {"zh": "注册尝试过于频繁，请在 {retry_after} 秒后重试。",
+                              "en": "Too many registration attempts. Please retry in {retry_after} seconds."},
+    "register_locked": {"zh": "注册暂时被锁定，请稍后重试或联系管理员。",
+                        "en": "Registration is temporarily locked. Please retry later or contact the administrator."},
+    "invalid_allowed_hosts": {"zh": "模型地址白名单不合法：{detail}。每项须为小写主机名（不含协议、路径、端口或通配符）。",
+                              "en": "Invalid model-URL allowlist: {detail}. Each entry must be a lowercase hostname (no scheme, path, port, or wildcard)."},
+    "video_reason_undecodable": {"zh": "文件损坏或编码无法解码", "en": "the file is corrupt or its codec cannot be decoded"},
+    "video_reason_no_video_stream": {"zh": "文件中没有视频流", "en": "the file contains no video stream"},
+    "video_reason_probe_timeout": {"zh": "媒体探测超时", "en": "media probing timed out"},
 }
 
 #: 非错误类、也需要双语的固定文案（响应里会直接展示）
@@ -205,6 +219,14 @@ NOTICES: dict[str, dict[str, str]] = {
                               "en": "Test passed: both fast and strong models accept image input. This only proves endpoint capability, not judgement quality on real footage."},
     "model_profile_unverified": {"zh": "档案已保存，但尚未通过多模态测试；在测试通过前不能用于全流程分析。",
                                   "en": "Profile saved but not yet verified by the multimodal test; it cannot be used for full analysis until it passes."},
+    # ---- 056 华为云就绪 ----
+    "password_changed": {"zh": "口令已更新。", "en": "Your password has been updated."},
+    "other_devices_signed_out": {"zh": "为安全起见，其他设备上的登录已全部退出，需重新登录。",
+                                 "en": "For security, sessions on all other devices have been signed out and must sign in again."},
+    "allowlist_empty_warning": {"zh": "白名单为空 = 允许任意公网模型地址。这放宽了 SSRF 防护，请仅在可信部署中留空；生产建议填写具体主机名。",
+                                "en": "An empty allowlist permits any public model URL. This relaxes SSRF protection; leave it empty only in trusted deployments, and set explicit hostnames in production."},
+    "invite_issued_once": {"zh": "完整邀请令牌仅此一次展示，平台只保存其哈希。请把令牌发给受邀人；它只能成功兑换一次。",
+                           "en": "The full invite token is shown once; the platform keeps only its hash. Send it to the invitee; it can be redeemed successfully only once."},
 }
 
 

@@ -1440,6 +1440,56 @@ _REGION_STRINGS: dict[str, tuple[str, str]] = {
     "region.dossier.not_confirmed": ("事件 {ref} 为疑似/未复核态（证据门未满足），未进正文。", "Event {ref} is suspected/unreviewed (evidence gate not met) and is not included in the body."),
 }
 
+# ---------------------------------------------------------------------------
+# 056 华为云就绪：入库状态枚举 / 上传与账号文案 / 白名单提示 / 华为 MaaS 预设
+# ---------------------------------------------------------------------------
+_CLOUD_STRINGS: dict[str, tuple[str, str]] = {
+    "cloud.ingest.probing": ("探测中", "Probing"),
+    "cloud.ingest.normalizing": ("归一化中", "Normalizing"),
+    "cloud.ingest.counting": ("精确计数中", "Counting frames"),
+    "cloud.ingest.ready": ("就绪", "Ready"),
+    "cloud.ingest.capability_gap": ("可播放·分析受限", "Playable · analysis limited"),
+    "cloud.ingest.failed": ("入库失败", "Ingest failed"),
+    "cloud.ingest.unknown": ("未探测", "Not probed"),
+    "cloud.ingest.processing": ("入库处理中，请稍候…", "Processing ingest, please wait…"),
+    "cloud.preset.huawei_maas.label": ("华为云 MaaS", "Huawei Cloud MaaS"),
+    "cloud.preset.huawei_maas.note": (
+        "base_url 与模型 ID 以华为官方文档核实后填写；保存后请拉取模型并测试。",
+        "Verify base_url and model IDs against Huawei's official docs; after saving, fetch models and test.",
+    ),
+    "cloud.allowlist.hint": (
+        "逗号分隔主机名（小写，不含协议/路径/端口/通配符）。",
+        "Comma-separated hostnames (lowercase, no scheme/path/port/wildcard).",
+    ),
+    "cloud.allowlist.empty_warning": (
+        "白名单为空 = 允许任意公网模型地址。这放宽了 SSRF 防护，请仅在可信部署中留空；生产建议填写具体主机名。",
+        "An empty allowlist permits any public model URL. This relaxes SSRF protection; leave it empty only in trusted deployments, and set explicit hostnames in production.",
+    ),
+    "cloud.upload.reason.undecodable": ("文件损坏或编码无法解码", "the file is corrupt or its codec cannot be decoded"),
+    "cloud.upload.reason.no_video_stream": ("文件中没有视频流", "the file contains no video stream"),
+    "cloud.upload.reason.probe_timeout": ("媒体探测超时", "media probing timed out"),
+    "cloud.upload.probe_dependency_missing": (
+        "服务器缺少媒体探测依赖（ffprobe/ffmpeg），暂时无法受理上传。这不是文件的问题——请联系管理员安装后重试。",
+        "The server is missing media-probe dependencies (ffprobe/ffmpeg) and cannot accept uploads right now. This is not a problem with your file; ask the administrator to install them and retry.",
+    ),
+    "cloud.upload.storage_quota_exceeded": (
+        "您的存储空间配额已用尽，本次上传被拒绝。请清理不用的视频，或联系管理员上调配额。",
+        "Your storage quota is exhausted; this upload was rejected. Delete unused videos or ask the administrator to raise the quota.",
+    ),
+    "cloud.upload.accept_hint": (
+        "支持常见视频容器；也可选择「全部文件」，是否受理由服务端解码验证决定。",
+        "Common video containers are supported; you may also choose “All files” — acceptance is decided by server-side decoding.",
+    ),
+    "cloud.register.rate_limited": ("注册尝试过于频繁，请在 {retry_after} 秒后重试。", "Too many registration attempts. Please retry in {retry_after} seconds."),
+    "cloud.register.locked": ("注册暂时被锁定，请稍后重试或联系管理员。", "Registration is temporarily locked. Please retry later or contact the administrator."),
+    "cloud.invite.invalid": ("邀请码无效或已停用。", "The invite code is invalid or disabled."),
+    "cloud.password.changed": ("口令已更新。", "Your password has been updated."),
+    "cloud.password.other_devices_out": (
+        "为安全起见，其他设备上的登录已全部退出，需重新登录。",
+        "For security, sessions on all other devices have been signed out and must sign in again.",
+    ),
+}
+
 STRINGS.update(_SESSION_STRINGS)
 STRINGS.update(_STATS_STRINGS)
 STRINGS.update(_ZONE_STRINGS)
@@ -1447,6 +1497,7 @@ STRINGS.update(_STATION_STRINGS)
 STRINGS.update(_SUPERPOD_STRINGS)
 STRINGS.update(_VERDICT_STRINGS)
 STRINGS.update(_REGION_STRINGS)
+STRINGS.update(_CLOUD_STRINGS)
 
 
 def t(key: str, lang: str = "zh", **fmt) -> str:
