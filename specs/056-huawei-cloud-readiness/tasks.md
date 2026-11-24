@@ -92,7 +92,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 - [X] T024 [P] [US2] compose 加固：postgres/redis/caddy/MINIO_IMAGE/MC_IMAGE digest 固定、api/worker/migrate/gc deploy.resources.limits、worker healthcheck 从 pgrep 升级 DB 心跳新鲜度（health.py 机制已在）、gc profile 定时说明 in deploy/compose.yaml
 - [X] T025 [P] [US2] 权重受控获取：`URL="${PANOPTES_SMALLMODEL_URL:-<github>}"` 覆盖 + 同一 sha256 门 + 原子 mv + /data/models 共享卷；许可审查记录（YOLOX 许可未载明→部署前审，关联债 D-5/D-7） in scripts/fetch_smallmodel.sh
 - [X] T026 [US2] 华为部署资产：compose.huawei.yaml override（去 db/minio/minio-init、SFS backed panoptes_data、limits、redis/DCS）+ .env.huawei.example（占位符无真实值，deployment-contract §2 全变量）+ 双语 README 指引（SECURITY.md 生产清单映射、ELB XFF/空闲超时、桶预创建） in deploy/huawei/（新目录；依赖 T006/T023/T024/T025）
-- [ ] T027 [US2] 能力降级声明审计（SC-006）：容器降级项（无嵌入/检测权重）100% 经能力目录 + 界面声明含原因、不伪造"未检出"；缺口修复 in src/panoptes/capabilities/catalog.py + web/app/views/（相关视图）
+- [X] T027 [US2] 能力降级声明审计（SC-006）：容器降级项（无嵌入/检测权重）100% 经能力目录 + 界面声明含原因、不伪造"未检出"；缺口修复 in src/panoptes/capabilities/catalog.py + web/app/views/（相关视图）
 - [ ] T028 [US2] 本地 compose 重验实跑：smoke_compose.sh ×3 轮 + worker 重启租约恢复 + 整栈 down/up 产物 SHA-256 一致（当前 HEAD，偿还 2026-10-20 后验证债）→ 证据落 validation in scripts/smoke_compose.sh（运行）+ specs/056-huawei-cloud-readiness/validation.md（依赖 T001/T023/T024）
 - [ ] T029 [US2] 华为真实环境演练 **【BLOCKED：需用户提供 RDS/OBS/SWR/ELB 环境】**：SWR 构建/推送 + 镜像体积测量、compose.huawei up、smoke 对 ELB HTTPS BASE_URL、OBS/RDS 真实读写证据、权重 OBS 下载 sha256、ELB XFF 保真/空闲超时记录 → validation（缺环境 real_run=false 诚实，不以本地冒充） in specs/056-huawei-cloud-readiness/validation.md（依赖 T026/T028）
 
@@ -140,7 +140,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 - [X] T040 [US4] repo 账号助手：invite CRUD + 原子兑换（条件 UPDATE+rowcount==1，照抄 guest_tokens 模式）、count_recent_register_failures（克隆登录 audit 窗口计数，不建新表）、配额 SUM 助手、update_user 白名单加 storage_quota_bytes/max_running_tasks（非负校验）、claim 查询每用户 running-count 谓词（双方言，JOIN users） in src/panoptes/platform/repo.py（依赖 T002/T038/T039）
 - [X] T041 [US4] app.py 账号端点：register:ip:{ip} 桶 + 窗口锁定 + audit；注册邀请兑换（有效→member 加入租户，无效统一 401）；POST /api/account/password（verify→password_problem→update_user epoch→audit→调用者重发会话 + password:user:{id} 桶）；admin invites 签发/列表/吊销（镜像游客令牌）；user PATCH 配额键；会话/settings 载荷 quota 字段 in src/panoptes/platform/app.py（依赖 T040）
 - [ ] T042 [P] [US4] 账号前端：settings.js gAccount 改密表单（替换"自助修改未接入"注记 + "其他设备已退出"双语文案）+ 配额展示（镜像租户 calls）；admin.js 邀请管理 UI + 用户配额字段；auth.js 邀请字段语义（凭证令牌非裸 tenant id） in web/app/views/settings.js + web/app/views/admin.js + web/app/views/auth.js
-- [ ] T043 [P] [US4] 档案隔离口径文档化（FR-026）：model_profiles scope=user/system、无 tenant_id 显式设计声明 + 系统默认跨租户由 platform_admin 治理 in docs/agentic-video-platform/deployment.md + web/app/views/models.js（说明注记）
+- [X] T043 [P] [US4] 档案隔离口径文档化（FR-026）：model_profiles scope=user/system、无 tenant_id 显式设计声明 + 系统默认跨租户由 platform_admin 治理 in docs/agentic-video-platform/deployment.md + web/app/views/models.js（说明注记）
 
 **Checkpoint**: US4 交付——公网多用户运营级加固可用。
 
@@ -173,7 +173,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 **Independent Test**: 中断恢复不重传（若实现）/限制声明检查；评估报告含口径对照+成本；GC 清理过期产物审计可查未到期不受影响（quickstart §6）。
 
-- [ ] T049 [P] [US6] 断点续传：分片上传端点 + 客户端 resume（已完成分片不重传）；若推迟则界面如实声明单请求限制 + 代理超时配置（spec SHOULD，二选一诚实） in src/panoptes/platform/app.py + web/app/api.js
+- [X] T049 [P] [US6] 断点续传：分片上传端点 + 客户端 resume（已完成分片不重传）；若推迟则界面如实声明单请求限制 + 代理超时配置（spec SHOULD，二选一诚实） in src/panoptes/platform/app.py + web/app/api.js
 - [X] T050 [P] [US6] 向量索引扩展评估报告：pgvector vs TEXT vector_json 余弦扫描基准 + 迁移成本 + 检索口径对照（不静默替换索引代际，FR-031） in docs/research/06-vector-index-scale.md（新文件）
 - [X] T051 [US6] GC 定时化：宿主 cron/systemd timer 单元示例（docker compose run --rm gc … gc --apply，RETENTION_DAYS>0）+ dry-run 默认保留 + 清理审计验证 in deploy/huawei/（gc 定时资产）+ docs/agentic-video-platform/deployment.md
 
