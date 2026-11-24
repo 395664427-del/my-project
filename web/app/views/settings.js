@@ -41,6 +41,16 @@ registerDict({
     "settings.quotaUnlimited": "不限额（已用 {used} 次）",
     "settings.edit": "编辑资料",
     "settings.editNote": "本版本未提供自助修改资料；请联系租户管理员。",
+    "settings.pw": "修改口令",
+    "settings.pw.old": "当前口令",
+    "settings.pw.new": "新口令（至少 8 位）",
+    "settings.pw.submit": "确认修改",
+    "settings.pw.cancel": "取消",
+    "settings.pw.ok": "口令已更新，其他设备已退出登录。",
+    "settings.pw.fail": "修改失败",
+    "settings.storageQuota": "存储配额",
+    "settings.maxTasks": "并发任务上限",
+    "settings.unlimited": "不限",
     "settings.logout": "退出登录",
     "settings.data": "当前数据源模式",
     "settings.dataNote": "api = 已连接平台后端，数据来自你的租户；dev = 只读预览数据面；demo = 静态样例。模式由部署环境决定，普通成员不可切换。",
@@ -86,6 +96,16 @@ registerDict({
     "settings.quotaUnlimited": "Unlimited (used {used})",
     "settings.edit": "Edit profile",
     "settings.editNote": "Self-service profile editing is not available in this version; contact your tenant admin.",
+    "settings.pw": "Change password",
+    "settings.pw.old": "Current password",
+    "settings.pw.new": "New password (min 8 chars)",
+    "settings.pw.submit": "Change",
+    "settings.pw.cancel": "Cancel",
+    "settings.pw.ok": "Password updated; other devices have been signed out.",
+    "settings.pw.fail": "Change failed",
+    "settings.storageQuota": "Storage quota",
+    "settings.maxTasks": "Max concurrent tasks",
+    "settings.unlimited": "Unlimited",
     "settings.logout": "Sign out",
     "settings.data": "Current data source",
     "settings.dataNote": "api = connected backend, data from your tenant; dev = read-only preview; demo = static sample. Mode is set by the deployment; members cannot switch it.",
@@ -172,7 +192,14 @@ export async function view(ctx) {
         </div>
         <div style="margin-top:18px;display:flex;gap:9px;flex-wrap:wrap;">
           <button class="btn" id="editProfile" title="${esc(t("settings.editNote"))}">${esc(t("settings.edit"))}</button>
+          <button class="btn" id="pwToggle">${esc(t("settings.pw"))}</button>
           <button class="btn" id="logout" style="border-color:rgba(255,110,118,.3);color:var(--danger-ink);font-weight:600;">${esc(t("settings.logout"))}</button>
+        </div>
+        <div id="pwForm" style="display:none;margin-top:14px;display:none;flex-direction:column;gap:9px;max-width:340px;">
+          <input id="pwOld" type="password" autocomplete="current-password" placeholder="${esc(t("settings.pw.old"))}" style="padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);">
+          <input id="pwNew" type="password" autocomplete="new-password" placeholder="${esc(t("settings.pw.new"))}" style="padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);">
+          <div style="display:flex;gap:9px;"><button class="btn" id="pwSubmit">${esc(t("settings.pw.submit"))}</button>
+          <button class="btn" id="pwCancel">${esc(t("settings.pw.cancel"))}</button></div>
         </div>
       </div>
 
@@ -212,6 +239,32 @@ export async function view(ctx) {
   };
 
   ctx.main.querySelector("#editProfile").onclick = () => ctx.notice(esc(t("settings.editNote")), "warn");
+  const pwForm = ctx.main.querySelector("#pwForm");
+  ctx.main.querySelector("#pwToggle").onclick = () => {
+    pwForm.style.display = pwForm.style.display === "none" ? "flex" : "none";
+  };
+  ctx.main.querySelector("#pwCancel").onclick = () => { pwForm.style.display = "none"; };
+  ctx.main.querySelector("#pwSubmit").onclick = async () => {
+    const old_password = ctx.main.querySelector("#pwOld").value;
+    const new_password = ctx.main.querySelector("#pwNew").value;
+    try {
+      const r = await fetch("/api/account/password", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Panoptes-Client": "web" },
+        body: JSON.stringify({ old_password, new_password }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const msg = body && body.error ? (body.error.message || body.error.code) : r.status;
+        ctx.notice(`${esc(t("settings.pw.fail"))}：${esc(msg)}`, "warn");
+        return;
+      }
+      ctx.notice(esc(t("settings.pw.ok")), "ok");
+      setTimeout(() => location.reload(), 900);
+    } catch (err) {
+      ctx.notice(`${esc(t("settings.pw.fail"))}：${esc(String(err))}`, "warn");
+    }
+  };
   ctx.main.querySelector("#logout").onclick = async (e) => {
     e.target.disabled = true;
     await logout();

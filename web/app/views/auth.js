@@ -58,7 +58,7 @@ registerDict({
     "auth.ph.org": "组织名称",
     "auth.f.invite": "邀请码（选填）",
     "auth.ph.invite": "组织邀请码",
-    "auth.invite.note": "邀请码 = 目标租户的 id。填了就加入既有租户，<b>留空则新建一个属于你自己的租户</b>，你将成为该租户管理员。",
+    "auth.invite.note": "邀请码 = 管理员签发的一次性<b>邀请凭证</b>（inv_…）。填了就加入对应租户；<b>留空则新建一个属于你自己的租户</b>，你将成为该租户管理员。",
     "auth.workspace.note": "平台<b>暂不发送邮件</b>，所以注册不要求邮箱。你的视频、任务和模型配置<b>只有你自己能看到</b>；同一租户的成员也不会看到彼此的内容。",
     "auth.f.pwd": "设置密码",
     "auth.ph.pwd": "至少 8 位，含字母与数字",
@@ -132,7 +132,7 @@ registerDict({
     "auth.ph.org": "Organization name",
     "auth.f.invite": "Invite code (optional)",
     "auth.ph.invite": "Organization invite code",
-    "auth.invite.note": "The invite code is the target <b>tenant id</b>. With one you join that tenant; <b>leave it empty to create your own tenant</b> and become its administrator.",
+    "auth.invite.note": "The invite code is a one-time <b>invite credential</b> (inv_…) issued by an admin. With one you join that tenant; <b>leave it empty to create your own tenant</b> and become its administrator.",
     "auth.workspace.note": "The platform <b>does not send email yet</b>, so registration does not require an email address. Your videos, tasks and model profiles are <b>visible only to you</b>; members of the same tenant cannot see each other's content.",
     "auth.f.pwd": "Set password",
     "auth.ph.pwd": "At least 8 characters, letters and digits",
@@ -169,7 +169,7 @@ registerDict({
 /* ---------- 常量 ---------- */
 /* 深色渐变底用深色版组合标（品牌规范 §5：浅色版只放亮底、深色版只放深底，绝不错配）。
    放在 web/assets 内随静态站点发布；容器镜像只拷 web/，不能再引用仓库里的 docs/。 */
-const LOGO = "./assets/logo-dark.png?v=20261124c";
+const LOGO = "./assets/logo-dark.png?v=20261124f";
 const CONSOLE = "index.html";           // 预览入口（真实登录态由 003 后端决定）
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 

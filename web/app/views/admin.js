@@ -332,6 +332,9 @@ registerDict({
     "admin.settings.immediate": "开关点一下即生效（立即 PATCH 单字段）；数值项填好后点「保存」。",
     "admin.settings.unitMb": "MB",
     "admin.settings.rangeBad": "请填一个 ≥ 0 的整数。",
+    "admin.set.allowHosts": "模型地址白名单",
+    "admin.set.allowHosts.d": "逗号分隔主机名（小写，不含协议/路径/端口）。免重启生效，API 与 worker 一致。",
+    "admin.set.allowHosts.empty": "留空 = 允许任意公网模型地址（私网/环回仍被拒绝）。这会放宽 SSRF 防护，生产建议填写具体主机名。",
   },
   en: {
     "admin.title": "System administration",
@@ -628,6 +631,9 @@ registerDict({
     "admin.settings.immediate": "Switches apply on click (an immediate single-field PATCH); number fields save with the Save button.",
     "admin.settings.unitMb": "MB",
     "admin.settings.rangeBad": "Enter an integer ≥ 0.",
+    "admin.set.allowHosts": "Model URL allowlist",
+    "admin.set.allowHosts.d": "Comma-separated hostnames (lowercase, no scheme/path/port). Takes effect without restart, consistent across API and worker.",
+    "admin.set.allowHosts.empty": "Empty = allow any public model URL (private/loopback still rejected). This relaxes SSRF protection; set explicit hostnames in production.",
   },
 });
 
@@ -1444,6 +1450,11 @@ function settingsTab() {
         ${row(t("admin.set.taskConcurrency"), t("admin.set.taskConcurrency.d"),
           `<div class="row row-gap"><input id="sConc" class="adm-num" type="number" min="0" step="1" value="${esc(nOr(s.task_concurrency))}">
            <button class="btn sm" data-act="set-number" data-field="task_concurrency" data-label="${esc(t("admin.set.taskConcurrency"))}" data-input="sConc">${esc(t("admin.settings.saveBtn"))}</button></div>`)}
+        ${row(t("admin.set.allowHosts"), t("admin.set.allowHosts.d"),
+          `<div style="display:flex;flex-direction:column;gap:7px;width:100%;">
+            <textarea id="sHosts" rows="2" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:12px;">${esc(s.model_url_allowed_hosts || "")}</textarea>
+            <div class="hint">${esc(t("admin.set.allowHosts.empty"))}</div>
+            <button class="btn sm" data-act="set-hosts" data-label="${esc(t("admin.set.allowHosts"))}">${esc(t("admin.settings.saveBtn"))}</button></div>`)}
       </div>`,
       { hero: true, right: pill(esc(t("admin.settings.sub")), "grey") })}
   </div>`;
@@ -1735,6 +1746,19 @@ async function onSettings(act, btn) {
     busy(btn, true);
     try {
       await adminSaveSettings({ [field]: v });
+      S.settings = unwrapSettings(await adminGetSettings());
+      renderBody();
+      setMsg("ok", esc(t("admin.settings.savedOk", LANG, { field: label })));
+    } catch (e) { setMsg("bad", errNote(e)); } finally { busy(btn, false); }
+    return true;
+  }
+  if (act === "set-hosts") {
+    const label = btn.getAttribute("data-label") || "model_url_allowed_hosts";
+    const input = CTX.main.querySelector("#sHosts");
+    const value = input ? String(input.value || "").trim() : "";
+    busy(btn, true);
+    try {
+      await adminSaveSettings({ model_url_allowed_hosts: value });
       S.settings = unwrapSettings(await adminGetSettings());
       renderBody();
       setMsg("ok", esc(t("admin.settings.savedOk", LANG, { field: label })));
