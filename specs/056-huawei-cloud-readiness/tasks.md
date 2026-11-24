@@ -113,11 +113,11 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 ### Implementation for User Story 3
 
 - [X] T031 [US3] modelconfig 升级：validate_endpoint 可选 db 参数（repo.get_settings_map 覆盖 env 引导默认，每调用读 DB）、PRESETS huawei-maas 条目（双语 label/note + base_url/模型 ID 待核实附"拉取验证"提示）、probe _post_chat 学习结果持久化 capabilities_json in src/panoptes/platform/modelconfig.py（依赖 T002/T030）
-- [ ] T032 [US3] app.py 模型接入接线：PATCH /api/admin/settings 加 model_url_allowed_hosts 键（主机名校验：小写无 scheme/path/端口/通配，非法 422）+ 既有审计；import-local host→预设匹配否则 custom+空 fast/strong（移除写死火山模型名 3197-3204）；validate_endpoint 调用点穿 db（tasks.py:334/340 经 self.db） in src/panoptes/platform/app.py + src/panoptes/platform/tasks.py（依赖 T031）
+- [X] T032 [US3] app.py 模型接入接线：PATCH /api/admin/settings 加 model_url_allowed_hosts 键（主机名校验：小写无 scheme/path/端口/通配，非法 422）+ 既有审计；import-local host→预设匹配否则 custom+空 fast/strong（移除写死火山模型名 3197-3204）；validate_endpoint 调用点穿 db（tasks.py:334/340 经 self.db） in src/panoptes/platform/app.py + src/panoptes/platform/tasks.py（依赖 T031）
 - [X] T033 [P] [US3] 网关无关凭证识别：接受任何含 https base_url+api_key 的 provider section、多匹配返回候选列表供显式选择（不再首匹配）、env 优先与不回显纪律不变 in src/panoptes/llm/credentials.py
 - [X] T034 [P] [US3] 客户端能力协商：capabilities 映射 no→永不发 thinking/yes→恒发/auto→现状探测；学习降级只丢 thinking 不追加 reasoning_effort（除非声明支持）；仅实际发送 thinking 且文案匹配才分类能力拒绝，其余 4xx 保持不重试+脱敏归因 in src/panoptes/llm/client.py（契约 schema 已定，可与 T031 并行）
 - [ ] T035 [P] [US3] 模型管理 UI：admin.js 白名单文本域 + 双语安全提示（空值=任意公网放行警告）、models.js 预设展示/capabilities 状态/import-local 候选选择 in web/app/views/admin.js + web/app/views/models.js
-- [ ] T036 [US3] 兜底模型名单一事实源：config.py:41-42 唯一常量源，app.py/tasks.py/__main__.py 散布约 10 处改导入（纯重构零行为变更） in src/panoptes/config.py + src/panoptes/platform/app.py + src/panoptes/platform/tasks.py + src/panoptes/platform/__main__.py（app.py 串行于 T032 后）
+- [X] T036 [US3] 兜底模型名单一事实源：config.py:41-42 唯一常量源，app.py/tasks.py/__main__.py 散布约 10 处改导入（纯重构零行为变更） in src/panoptes/config.py + src/panoptes/platform/app.py + src/panoptes/platform/tasks.py + src/panoptes/platform/__main__.py（app.py 串行于 T032 后）
 - [ ] T037 [US3] gt_v2 网关切换回归实跑 **【BLOCKED：需真实 MaaS 网关+Key】**：scripts/eval_033_gt.py + eval/seed/gt_v2.yaml 切换前后对比表（5 段 × 事件产出/确认态/调用/token/墙钟，提示词版本落盘）→ validation；缺网关 real_model_run=false exit 诚实，质量指标 provisional（宪法 VI/FR-020） in specs/056-huawei-cloud-readiness/validation.md（依赖 T031-T034）
 
 **Checkpoint**: US3 交付——白名单 UI 化 + 预设 + 协商离线可用；MaaS 实证待网关（BLOCKED 诚实）。

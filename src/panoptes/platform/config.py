@@ -39,6 +39,10 @@ def _env_float(name: str, default: float) -> float:
 
 _LOG = logging.getLogger(__name__)
 
+# 056 T036：平台兜底模型名单一事实源（纯重构零行为变更；散落字面量统一导入此处）。
+DEFAULT_FAST_MODEL = "deepseek-v4.1-flash"
+DEFAULT_STRONG_MODEL = "glm-5.3-flash"
+
 
 def key_source(path: Path, env_name: str, key_file_env: str) -> str | None:
     """056 R8：报告一把密钥的**来源**而绝不生成它。

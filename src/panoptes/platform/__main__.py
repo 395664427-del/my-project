@@ -16,7 +16,7 @@ import argparse
 import os
 import sys
 
-from .config import get_settings
+from .config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL, get_settings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,8 +45,8 @@ def main(argv: list[str] | None = None) -> int:
 
     im = sub.add_parser("import-local-model",
                         help="把本机 Kimi Code CLI / 环境变量里的网关写为系统默认模型（加密入库）")
-    im.add_argument("--fast-model", default="deepseek-v4.1-flash")
-    im.add_argument("--strong-model", default="glm-5.3-flash")
+    im.add_argument("--fast-model", default=DEFAULT_FAST_MODEL)
+    im.add_argument("--strong-model", default=DEFAULT_STRONG_MODEL)
 
     bk = sub.add_parser("backup", help="备份关系库 + 三把密钥 + 对象清单（必须成对还原）")
     bk.add_argument("--note", default="命令行手动备份")

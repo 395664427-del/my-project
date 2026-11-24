@@ -26,7 +26,7 @@ from ..agent.harness.runlog import read_agent_run
 from ..llm.calllog import read_calls
 from . import artifacts, health, modelconfig, repo
 from . import superpod as superpod_index
-from .config import PlatformSettings
+from .config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL, PlatformSettings
 from .db import Database, now_iso
 from .messages import t_error
 from .secrets import SecretBox
@@ -198,8 +198,8 @@ class TaskRunner:
                 "--progress-file", str(progress_path),
                 "--call-log", str(call_log_path),
                 "--agent-log", str(run_root / "agent_run.jsonl"),
-                "--fast-model", task["model_fast"] or "deepseek-v4.1-flash",
-                "--strong-model", task["model_strong"] or "glm-5.3-flash",
+                "--fast-model", task["model_fast"] or DEFAULT_FAST_MODEL,
+                "--strong-model", task["model_strong"] or DEFAULT_STRONG_MODEL,
                 "--cache-dir", str(self.settings.var_dir / "engine-cache" / task["tenant_id"]),
                 *pack_args,
             ]
@@ -331,13 +331,13 @@ class TaskRunner:
                     self._finish(task, "failed",
                                  f"{resolved.note or ''}（{t_error('model_not_configured', task['lang'])}）")
                     return
-                blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings)
+                blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings, db=self.db)
                 if blocked:
                     self._finish(task, "failed",
                                  f"（{t_error(blocked, task['lang'])}）")
                     return
             if resolved.configured and need_model:
-                blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings)
+                blocked = modelconfig.validate_endpoint(resolved.base_url, self.settings, db=self.db)
                 if task["mode"] == "analyze" or not blocked:
                     env.update(resolved.child_env())
             env["PYTHONIOENCODING"] = "utf-8"
@@ -608,7 +608,7 @@ class TaskRunner:
         from .modelconfig import resolve
 
         return resolve(self.db, self.settings, self.box, user_id=task["user_id"],
-                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash",
+                       fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL,
                        lang=str(task.get("lang") or "zh"),
                        profile_id=str(task.get("model_profile_id") or ""))
 

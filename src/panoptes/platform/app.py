@@ -47,7 +47,7 @@ from .film_api import mount_film_api
 from .evaluation_api import mount_evaluation_api
 from .investigations_api import mount_investigations_api
 from .playbooks_api import mount_playbooks_api
-from .config import PlatformSettings, get_settings
+from .config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL, PlatformSettings, get_settings
 from .db import Database, now_iso
 from .events import RunEventBus
 from .media import range_response, storage_range_response
@@ -801,7 +801,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         p = authenticate(request)
         caps = modelconfig.policy(db, settings)
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=_lang(request, p),
-                                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash")
+                                       fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL)
         return lang_response(request, {
             "user": _public_user(p.user), "tenant": _public_tenant(p.tenant), "role": p.user["role"],
             "lang": _lang(request, p),
@@ -1529,7 +1529,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
 
         profile_id = str(body.get("model_profile_id") or "").strip()
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang,
-                                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash",
+                                       fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL,
                                        profile_id=profile_id)
         # 不指定 mode 时默认走**真正的全流程分析**；只有模型没配置/没过多模态测试
         # 才回落 scan（零 token），避免默认提交必然 422。
@@ -1927,8 +1927,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 )
         if media_kind == "image" and vision:
             resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang,
-                                           fast_default="deepseek-v4.1-flash",
-                                           strong_default="glm-5.3-flash",
+                                           fast_default=DEFAULT_FAST_MODEL,
+                                           strong_default=DEFAULT_STRONG_MODEL,
                                            profile_id=str(body.get("model_profile_id") or ""))
             if not resolved.configured or not resolved.vision_ok:
                 raise ApiError(
@@ -2141,8 +2141,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         registry = default_registry()
         model = modelconfig.resolve(db, settings, box, user_id=p.user_id,
                                     lang=_lang(request, p),
-                                    fast_default="deepseek-v4.1-flash",
-                                    strong_default="glm-5.3-flash")
+                                    fast_default=DEFAULT_FAST_MODEL,
+                                    strong_default=DEFAULT_STRONG_MODEL)
         return lang_response(request, superpod_index.capabilities_payload(
             workers=registry.describe(vision_available=bool(model.configured and model.vision_ok)),
             batching_supported=False,
@@ -3096,7 +3096,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         selected = str(request.query_params.get("profile_id") or "").strip()
         resolved = modelconfig.resolve(
             db, settings, box, user_id=p.user_id, lang=lang,
-            fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash",
+            fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL,
             profile_id=selected)
         return lang_response(request, {
             "scope": scope,
@@ -3203,7 +3203,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         p = principal_of(request)
         lang0 = _lang(request, p)
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=lang0,
-                                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash")
+                                       fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL)
         user_row = repo.get_model_config(db, "user", p.user_id)
         sys_row = repo.get_model_config(db, "system")
         hints = []
@@ -3287,7 +3287,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         repo.delete_model_config(db, "user", p.user_id)
         audit(request, "model_config_user_clear", p=p)
         resolved = modelconfig.resolve(db, settings, box, user_id=p.user_id, lang=_lang(request, p),
-                                       fast_default="deepseek-v4.1-flash", strong_default="glm-5.3-flash")
+                                       fast_default=DEFAULT_FAST_MODEL, strong_default=DEFAULT_STRONG_MODEL)
         return lang_response(request, {"ok": True, "source": resolved.source}, p)
 
     @app.post("/api/model/test")
@@ -3375,20 +3375,30 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         local = modelconfig._from_local(settings)
         if not local:
             raise ApiError("model_unreachable", 422, lang, detail="本机未发现可用的 CLI 网关配置")
-        # 预设里的火山模型名与本机网关配套（deepseek-v4.1-flash 快 / glm-5.3-flash 强）
-        preset = modelconfig.PRESET_BY_ID.get("huoshan", {})
-        models = [m["id"] for m in preset.get("models", [])]
+        # 056 US3：网关无关——按 host 匹配预设；未知网关 → custom + 空 fast/strong（不猜模型名）。
+        preset_id = modelconfig.match_preset_by_host(local.base_url)
+        preset = modelconfig.PRESET_BY_ID.get(preset_id, {})
+        pm = preset.get("models", [])
+        models = [m["id"] for m in pm]
+        fast = next((m["id"] for m in pm if m.get("tier") == "fast"), "")
+        strong = next((m["id"] for m in pm if m.get("tier") == "strong"), "")
         row = repo.upsert_model_config(
-            db, scope="system", owner_id="", preset="huoshan", label=preset.get("label_zh", "火山方舟"),
+            db, scope="system", owner_id="", preset=preset_id,
+            label=preset.get("label_zh", "自定义网关"),
             kind="openai", base_url=local.base_url, api_key_enc=box.encrypt(local.api_key),
             api_key_hint=mask(local.api_key), models=models,
-            fast_model="deepseek-v4.1-flash", strong_model="glm-5.3-flash",
+            fast_model=fast, strong_model=strong,
             updated_by=p.user_id,
         )
         audit(request, "model_config_import_local", p=p, target=row["id"],
-              detail=f"source={local.preset} base_url={local.base_url}")
+              detail=f"source={local.preset} preset={preset_id} base_url={local.base_url}")
+        note = t_notice("local_gateway_imported", lang)
+        if preset_id == "custom":
+            note += ("（未知网关：已建自定义档案，模型名留空，请在「模型与接入」拉取并测试。）"
+                     if lang != "en" else
+                     " (Unknown gateway: created a custom profile with empty model names; fetch and test in Models & Access.)")
         return lang_response(request, {
-            "ok": True, "config": _masked_config(row), "note": t_notice("local_gateway_imported", lang),
+            "ok": True, "config": _masked_config(row), "note": note,
         }, p)
 
     @app.post("/api/admin/model/test")
@@ -3682,10 +3692,17 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         allowed = {"allow_user_config", "allow_system_models", "allow_local_gateway",
                    "default_lang", "max_upload_mb", "task_concurrency",
                    "rate_limit_per_min", "rate_limit_burst", "tenant_concurrency",
-                   "retention_days", "video_retention_days"}
+                   "retention_days", "video_retention_days", "model_url_allowed_hosts"}
         patch = {k: v for k, v in (body or {}).items() if k in allowed}
         if not patch:
             raise ApiError("settings_invalid", 400, lang, detail="没有可识别的设置项")
+        if "model_url_allowed_hosts" in patch:
+            # 056 US3：白名单 UI 可配，免重启生效（validate_endpoint 每调用读 DB）。
+            try:
+                patch["model_url_allowed_hosts"] = modelconfig.normalize_allowed_hosts(
+                    patch["model_url_allowed_hosts"])
+            except ValueError as exc:
+                raise ApiError("invalid_allowed_hosts", 422, lang, detail=str(exc))
         if "default_lang" in patch and patch["default_lang"] not in ("zh", "en"):
             raise ApiError("settings_invalid", 400, lang, detail="default_lang 只支持 zh / en")
         for numeric, low in (("max_upload_mb", 1), ("task_concurrency", 1),
