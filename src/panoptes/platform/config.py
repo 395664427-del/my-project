@@ -213,6 +213,17 @@ class PlatformSettings:
     login_window_s: int = field(default_factory=lambda: max(60, _env_int(
         "PANOPTES_LOGIN_WINDOW_S", 900)))
 
+    # -- 056 US4：注册滥用防护（克隆登录限流范式）--
+    #: 同一 IP 每分钟注册尝试上限（令牌桶）；窗口失败锁定走 DB 审计计数（跨进程有效）。
+    register_rate_per_min: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_REGISTER_RATE_PER_MIN", 10)))
+    register_rate_burst: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_REGISTER_RATE_BURST", 5)))
+    register_max_failures: int = field(default_factory=lambda: max(1, _env_int(
+        "PANOPTES_REGISTER_MAX_FAILURES", 8)))
+    register_window_s: int = field(default_factory=lambda: max(60, _env_int(
+        "PANOPTES_REGISTER_WINDOW_S", 900)))
+
     # -- 模型端点安全 --
     #: 生产必须为 0：只允许 HTTPS 模型端点（自签名内网网关可显式打开）。
     allow_insecure_model_urls: bool = field(default_factory=lambda: _env_bool(

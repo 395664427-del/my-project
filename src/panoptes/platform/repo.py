@@ -142,6 +142,14 @@ def update_user(db: Database, user_id: str, patch: dict, *, bump_epoch: bool = F
         if key in patch and patch[key] is not None:
             fields.append(f"{key} = ?")
             params.append(int(patch[key]) if key == "enabled" else patch[key])
+    # 056 US4：每用户存储/并发配额（0=不限；非负校验，镜像租户 PATCH）
+    for key in ("storage_quota_bytes", "max_running_tasks"):
+        if key in patch and patch[key] is not None:
+            val = int(patch[key])
+            if val < 0:
+                raise ValueError(f"{key} 不能为负")
+            fields.append(f"{key} = ?")
+            params.append(val)
     if patch.get("password"):
         fields.append("password_hash = ?")
         params.append(hash_password(str(patch["password"])))
@@ -937,20 +945,28 @@ def claim_next_task(db: Database, *, worker_id: str, lease_seconds: int,
                 if db.dialect == "postgresql":
                     cur.execute(
                         "SELECT t.* FROM tasks t JOIN tenants n ON n.id = t.tenant_id"
+                        " JOIN users u ON u.id = t.user_id"
                         " WHERE t.status = 'queued' AND t.deleted_at IS NULL"
                         " AND (COALESCE(n.max_running_tasks, ?) = 0 OR"
                         "      (SELECT COUNT(*) FROM tasks r WHERE r.tenant_id = t.tenant_id"
                         "       AND r.status = 'running') < COALESCE(n.max_running_tasks, ?))"
+                        " AND (u.max_running_tasks = 0 OR"
+                        "      (SELECT COUNT(*) FROM tasks ru WHERE ru.user_id = t.user_id"
+                        "       AND ru.status = 'running') < u.max_running_tasks)"
                         " ORDER BY t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED",
                         (default_concurrency, default_concurrency),
                     )
                 else:
                     cur.execute(
                         "SELECT t.* FROM tasks t JOIN tenants n ON n.id = t.tenant_id"
+                        " JOIN users u ON u.id = t.user_id"
                         " WHERE t.status = 'queued' AND t.deleted_at IS NULL"
                         " AND (COALESCE(n.max_running_tasks, ?) = 0 OR"
                         "      (SELECT COUNT(*) FROM tasks r WHERE r.tenant_id = t.tenant_id"
                         "       AND r.status = 'running') < COALESCE(n.max_running_tasks, ?))"
+                        " AND (u.max_running_tasks = 0 OR"
+                        "      (SELECT COUNT(*) FROM tasks ru WHERE ru.user_id = t.user_id"
+                        "       AND ru.status = 'running') < u.max_running_tasks)"
                         " ORDER BY t.created_at LIMIT 1",
                         (default_concurrency, default_concurrency),
                     )
@@ -1500,6 +1516,90 @@ def redeem_guest_token(db: Database, token_hash: str) -> tuple[dict | None, str]
         if cur.rowcount != 1:
             return None, "race"
     return get_guest_token(db, row["id"]), ""
+
+
+# ---------------------------------------------------------------------------
+# 邀请凭证（056 US4 / FR-023）：哈希入库、一次性、可过期可吊销
+# ---------------------------------------------------------------------------
+def create_invite(db: Database, *, token_hash: str, tenant_id: str, role: str = "member",
+                  label: str = "", created_by: str, expires_at: str | None = None) -> dict:
+    invite_id = gen_id("inv_")
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO invite_credentials (id, token_hash, tenant_id, role, label, created_by,"
+            " created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+            (invite_id, token_hash, tenant_id, role, label, created_by, now_iso(), expires_at),
+        )
+    return get_invite(db, invite_id) or {}
+
+
+def get_invite(db: Database, invite_id: str) -> dict | None:
+    return row_to_dict(db.one("SELECT * FROM invite_credentials WHERE id = ?", (invite_id,))) or None
+
+
+def find_invite_by_hash(db: Database, token_hash: str) -> dict | None:
+    return row_to_dict(db.one(
+        "SELECT * FROM invite_credentials WHERE token_hash = ?", (token_hash,))) or None
+
+
+def list_invites(db: Database, *, limit: int = 100) -> list[dict]:
+    return [dict(r) for r in db.query(
+        "SELECT * FROM invite_credentials ORDER BY created_at DESC LIMIT ?", (limit,))]
+
+
+def revoke_invite(db: Database, invite_id: str) -> dict | None:
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE invite_credentials SET revoked_at = ?"
+            " WHERE id = ? AND revoked_at IS NULL AND used_at IS NULL",
+            (now_iso(), invite_id))
+    return get_invite(db, invite_id)
+
+
+def redeem_invite(db: Database, token_hash: str, *, redeemed_user_id: str) -> tuple[dict | None, str]:
+    """原子兑换（照抄 guest_tokens 模式）：条件 UPDATE + rowcount==1，并发仅一次成功。
+    失败原因只用于服务端日志，接口统一 invite_invalid（防探测）。"""
+    from datetime import datetime
+
+    row = find_invite_by_hash(db, token_hash)
+    if not row:
+        return None, "not_found"
+    if row.get("revoked_at"):
+        return None, "revoked"
+    if row.get("used_at"):
+        return None, "used"
+    exp = row.get("expires_at")
+    if exp:
+        try:
+            if datetime.fromisoformat(str(exp)) <= datetime.now().astimezone():
+                return None, "expired"
+        except ValueError:
+            return None, "expired"
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE invite_credentials SET used_at = ?, redeemed_user_id = ?"
+            " WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL",
+            (now_iso(), redeemed_user_id, row["id"]),
+        )
+        if cur.rowcount != 1:
+            return None, "race"
+    return get_invite(db, row["id"]), ""
+
+
+def count_recent_register_failures(db: Database, *, ip: str, since_iso: str) -> int:
+    """窗口内同 IP 注册失败数（复用追加式 audit，不建新表；克隆登录锁定模式）。"""
+    row = db.one(
+        "SELECT COUNT(*) AS n FROM audit WHERE action = 'register' AND result = 'rejected'"
+        " AND ip = ? AND ts >= ?", (ip, since_iso))
+    return int(dict(row).get("n") or 0) if row else 0
+
+
+def storage_usage_bytes(db: Database, *, user_id: str) -> int:
+    """用户当前存储用量（全 kind、未软删）；无计数器=无漂移/无对账（R6）。"""
+    row = db.one(
+        "SELECT COALESCE(SUM(size_bytes), 0) AS n FROM storage_objects"
+        " WHERE user_id = ? AND deleted_at IS NULL", (user_id,))
+    return int(dict(row).get("n") or 0) if row else 0
 
 
 # ---------------------------------------------------------------------------

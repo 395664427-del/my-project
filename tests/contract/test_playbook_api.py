@@ -83,9 +83,14 @@ def _admin(client: TestClient) -> tuple[dict, str, str]:
 
 
 def _member_token(client: TestClient, admin_tenant_id: str) -> str:
+    # 056：邀请改为一次性凭证，由平台管理员签发后兑换
+    login_admin(client)
+    inv = client.post("/api/admin/invites", headers=H,
+                      json={"tenant_id": admin_tenant_id, "role": "member"})
+    assert inv.status_code == 201, inv.text
     r = client.post("/api/auth/register", headers=H, json={
         "username": "pb_member", "password": "Passw0rd-123", "org": "member org",
-        "invite_code": admin_tenant_id,
+        "invite_code": inv.json()["token"],
     })
     assert r.status_code == 201, r.text
     assert r.json()["user"]["role"] == "member"

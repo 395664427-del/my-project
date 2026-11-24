@@ -132,13 +132,13 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 ### Tests for User Story 4
 
-- [ ] T038 [P] [US4] 账号加固契约测试：注册突发 429+Retry-After+audit register/rejected、邀请二次兑换统一 invite_invalid 401 + 并发原子（rowcount 守卫）、裸 tenant id 作邀请码被拒、配额超额 413 storage_quota_exceeded + quota_reject 审计 + 既有数据不删、改密旧 JWT 立即失效 + 调用者重发会话 + 审计无口令物质、弱口令 422 in tests/contract/test_account_hardening.py
-- [ ] T039 [P] [US4] 配额/邀请单测：SUM 用量（含全 kind 未软删）、0=不限、软执行并发竞态如实声明、邀请生命周期 active→used/revoked/expired 终态、哈希入库明文仅一次 in tests/unit/test_user_quota.py + tests/unit/test_invites.py
+- [X] T038 [P] [US4] 账号加固契约测试：注册突发 429+Retry-After+audit register/rejected、邀请二次兑换统一 invite_invalid 401 + 并发原子（rowcount 守卫）、裸 tenant id 作邀请码被拒、配额超额 413 storage_quota_exceeded + quota_reject 审计 + 既有数据不删、改密旧 JWT 立即失效 + 调用者重发会话 + 审计无口令物质、弱口令 422 in tests/contract/test_account_hardening.py
+- [X] T039 [P] [US4] 配额/邀请单测：SUM 用量（含全 kind 未软删）、0=不限、软执行并发竞态如实声明、邀请生命周期 active→used/revoked/expired 终态、哈希入库明文仅一次 in tests/unit/test_user_quota.py + tests/unit/test_invites.py
 
 ### Implementation for User Story 4
 
-- [ ] T040 [US4] repo 账号助手：invite CRUD + 原子兑换（条件 UPDATE+rowcount==1，照抄 guest_tokens 模式）、count_recent_register_failures（克隆登录 audit 窗口计数，不建新表）、配额 SUM 助手、update_user 白名单加 storage_quota_bytes/max_running_tasks（非负校验）、claim 查询每用户 running-count 谓词（双方言，JOIN users） in src/panoptes/platform/repo.py（依赖 T002/T038/T039）
-- [ ] T041 [US4] app.py 账号端点：register:ip:{ip} 桶 + 窗口锁定 + audit；注册邀请兑换（有效→member 加入租户，无效统一 401）；POST /api/account/password（verify→password_problem→update_user epoch→audit→调用者重发会话 + password:user:{id} 桶）；admin invites 签发/列表/吊销（镜像游客令牌）；user PATCH 配额键；会话/settings 载荷 quota 字段 in src/panoptes/platform/app.py（依赖 T040）
+- [X] T040 [US4] repo 账号助手：invite CRUD + 原子兑换（条件 UPDATE+rowcount==1，照抄 guest_tokens 模式）、count_recent_register_failures（克隆登录 audit 窗口计数，不建新表）、配额 SUM 助手、update_user 白名单加 storage_quota_bytes/max_running_tasks（非负校验）、claim 查询每用户 running-count 谓词（双方言，JOIN users） in src/panoptes/platform/repo.py（依赖 T002/T038/T039）
+- [X] T041 [US4] app.py 账号端点：register:ip:{ip} 桶 + 窗口锁定 + audit；注册邀请兑换（有效→member 加入租户，无效统一 401）；POST /api/account/password（verify→password_problem→update_user epoch→audit→调用者重发会话 + password:user:{id} 桶）；admin invites 签发/列表/吊销（镜像游客令牌）；user PATCH 配额键；会话/settings 载荷 quota 字段 in src/panoptes/platform/app.py（依赖 T040）
 - [ ] T042 [P] [US4] 账号前端：settings.js gAccount 改密表单（替换"自助修改未接入"注记 + "其他设备已退出"双语文案）+ 配额展示（镜像租户 calls）；admin.js 邀请管理 UI + 用户配额字段；auth.js 邀请字段语义（凭证令牌非裸 tenant id） in web/app/views/settings.js + web/app/views/admin.js + web/app/views/auth.js
 - [ ] T043 [P] [US4] 档案隔离口径文档化（FR-026）：model_profiles scope=user/system、无 tenant_id 显式设计声明 + 系统默认跨租户由 platform_admin 治理 in docs/agentic-video-platform/deployment.md + web/app/views/models.js（说明注记）
 

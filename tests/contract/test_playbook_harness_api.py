@@ -440,9 +440,12 @@ class TestBuiltinReadonly:
 
     def test_creating_requires_author_role(self, client: TestClient):
         _, admin_auth, tenant_id = _admin(client)
+        inv = client.post("/api/admin/invites", headers=admin_auth,
+                          json={"tenant_id": tenant_id, "role": "member"})
+        assert inv.status_code == 201, inv.text
         r = client.post("/api/auth/register", headers=H, json={
             "username": "harness_member", "password": "Passw0rd-123",
-            "org": "member org", "invite_code": tenant_id,
+            "org": "member org", "invite_code": inv.json()["token"],
         })
         assert r.status_code == 201, r.text
         assert r.json()["user"]["role"] == "member"

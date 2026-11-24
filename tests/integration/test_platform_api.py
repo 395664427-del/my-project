@@ -630,15 +630,20 @@ def test_registration_creates_isolated_tenant(client: TestClient):
     b = register(client, f"u{uuid.uuid4().hex[:8]}", "乙单位")
     assert a["tenant"]["id"] != b["tenant"]["id"]
     assert a["user"]["role"] == "tenant_admin"
-    # 邀请码 = 租户 id：带码注册加入既有租户
+    # 056：邀请凭证由管理员签发，带凭证注册加入既有租户
     c = register_with_invite(client, f"u{uuid.uuid4().hex[:8]}", a["tenant"]["id"])
     assert c["tenant"]["id"] == a["tenant"]["id"]
     assert c["user"]["role"] == "member"
 
 
 def register_with_invite(client: TestClient, username: str, invite: str):
+    # 056：邀请改为一次性凭证（裸 tenant id 不再合法）——由平台管理员签发后兑换
+    login(client, *ADMIN)
+    inv = client.post("/api/admin/invites", headers=H,
+                      json={"tenant_id": invite, "role": "member"})
+    assert inv.status_code == 201, inv.text
     r = client.post("/api/auth/register", headers=H, json={
-        "username": username, "password": "Passw0rd-123", "invite_code": invite,
+        "username": username, "password": "Passw0rd-123", "invite_code": inv.json()["token"],
     })
     assert r.status_code == 201, r.text
     return r.json()
@@ -648,7 +653,7 @@ def test_bad_invite_rejected(client: TestClient):
     r = client.post("/api/auth/register", headers=H, json={
         "username": f"u{uuid.uuid4().hex[:8]}", "password": "Passw0rd-123", "invite_code": "t_nope",
     })
-    assert r.status_code == 400
+    assert r.status_code == 401
     assert r.json()["error"]["code"] == "invite_invalid"
 
 

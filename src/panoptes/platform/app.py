@@ -605,28 +605,71 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     async def register(request: Request):
         body = await _json_body(request)
         lang = _lang(request)
+        ip = _client_ip(request, settings)
         username = str(body.get("username", "")).strip()
         password = str(body.get("password", ""))
+
+        # 056 US4：注册限流（IP 令牌桶）+ 窗口锁定（DB 审计计数，跨进程有效），克隆登录范式。
+        allowed, retry = app.state.limiter.check(
+            f"register:ip:{ip}", per_minute=settings.register_rate_per_min,
+            burst=settings.register_rate_burst)
+        if not allowed:
+            audit(request, "register", actor=username, target=username,
+                  result="rejected", detail="注册尝试过于频繁（IP 令牌桶）")
+            raise ApiError("register_rate_limited", 429, lang, retry_after=retry)
+        since = (datetime.now(timezone.utc).astimezone()
+                 - timedelta(seconds=settings.register_window_s)).isoformat(timespec="seconds")
+        if repo.count_recent_register_failures(db, ip=ip, since_iso=since) >= settings.register_max_failures:
+            audit(request, "register", actor=username, target=username,
+                  result="rejected", detail="注册失败次数过多，窗口内暂时锁定")
+            raise ApiError("register_locked", 429, lang,
+                           retry_after=min(settings.register_window_s, 900))
+
         problem = _username_problem(username) or security.password_problem(password)
         if problem:
+            audit(request, "register", actor=username, target=username,
+                  result="rejected", detail=problem)
             raise ApiError(problem, 400, lang)
         if repo.get_user_by_username(db, username):
+            audit(request, "register", actor=username, target=username,
+                  result="rejected", detail="username_taken")
             raise ApiError("username_taken", 409, lang)
+
         invite = str(body.get("invite_code", "")).strip()
         if invite:
-            tenant = repo.get_tenant(db, invite)
+            # 056：邀请凭证令牌（inv_…）原子兑换 → 以凭证 role 加入目标租户。
+            # 裸 tenant id 不再是合法邀请码（防越权加入任意租户）。
+            cred = repo.find_invite_by_hash(db, security.hash_api_key(invite)) if invite.startswith("inv_") else None
+            if not cred or cred.get("used_at") or cred.get("revoked_at"):
+                audit(request, "invite_redeem", result="rejected", detail="invalid")
+                raise ApiError("invite_invalid", 401, lang)
+            tenant = repo.get_tenant(db, cred["tenant_id"])
             if not tenant or not tenant.get("enabled"):
-                raise ApiError("invite_invalid", 400, lang)
-            role = "member"
+                audit(request, "invite_redeem", result="rejected", detail="tenant_disabled")
+                raise ApiError("invite_invalid", 401, lang)
+            role = cred.get("role") or "member"
+            user = repo.create_user(db, tenant_id=tenant["id"], username=username, password=password,
+                                    display_name=str(body.get("display_name") or username),
+                                    role=role, lang=str(body.get("lang") or lang))
+            redeemed, reason = repo.redeem_invite(db, security.hash_api_key(invite),
+                                                  redeemed_user_id=user["id"])
+            if not redeemed:
+                # 并发竞态：凭证已被他人兑换——中和刚建的孤儿账号，统一 401（不泄露细节）。
+                repo.update_user(db, user["id"], {"enabled": 0})
+                audit(request, "invite_redeem", result="rejected", detail=reason)
+                raise ApiError("invite_invalid", 401, lang)
+            audit(request, "invite_redeem", tenant_id=tenant["id"], user_id=user["id"],
+                  target=cred["id"], detail=f"role={role}")
         else:
             tenant = repo.create_tenant(db, str(body.get("org") or f"{username} 的工作区"),
                                         default_lang=lang)
             role = "tenant_admin"
-        user = repo.create_user(db, tenant_id=tenant["id"], username=username, password=password,
-                                display_name=str(body.get("display_name") or username),
-                                role=role, lang=str(body.get("lang") or lang))
+            user = repo.create_user(db, tenant_id=tenant["id"], username=username, password=password,
+                                    display_name=str(body.get("display_name") or username),
+                                    role=role, lang=str(body.get("lang") or lang))
         audit(request, "register", tenant_id=tenant["id"], user_id=user["id"],
-              actor=username, target=username, detail=f"tenant={tenant['name']} role={role}")
+              actor=username, target=username,
+              detail=f"tenant={tenant['name']} role={role}")
         # 注册即登录：省掉"刚注册完还要再登一次"的往返（与 login 用同一套 Cookie 语义）
         payload = _session_payload(settings, user, tenant)
         resp = lang_response(request, payload, status=201)
@@ -715,6 +758,42 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         resp = lang_response(request, {"ok": True})
         resp.delete_cookie(settings.cookie_name, path="/",
                            secure=_cookie_secure(request, settings))
+        return resp
+
+    @app.post("/api/account/password")
+    async def account_password(request: Request):
+        """056 US4：自助改密。旧口令校验→弱口令拦截→token_epoch+1（旧 JWT 全失效）→
+        为调用者重发会话；审计永不记口令物质。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        old = str(body.get("old_password", ""))
+        new = str(body.get("new_password", ""))
+        # 防旧口令在线爆破：password:user:{id} 桶（复用登录限流口径）
+        allowed, retry = app.state.limiter.check(
+            f"password:user:{p.user['id']}", per_minute=settings.login_rate_per_min,
+            burst=settings.login_rate_burst)
+        if not allowed:
+            raise ApiError("rate_limited", 429, lang, retry_after=retry)
+        user = repo.get_user(db, p.user["id"])
+        if not user or not security.verify_password(old, user["password_hash"]):
+            audit(request, "password_change", tenant_id=user["tenant_id"] if user else "",
+                  user_id=p.user["id"], result="rejected", detail="旧口令错误")
+            raise ApiError("bad_credentials", 401, lang)
+        problem = security.password_problem(new)
+        if problem:
+            raise ApiError(problem, 422, lang)
+        repo.update_user(db, p.user["id"], {"password": new})  # 改密自动 bump_epoch
+        audit(request, "password_change", tenant_id=user["tenant_id"], user_id=p.user["id"],
+              result="ok", detail="自助改密")
+        fresh = repo.get_user(db, p.user["id"])
+        tenant = repo.get_tenant(db, user["tenant_id"])
+        payload = _session_payload(settings, fresh, tenant)
+        payload["notice"] = t_notice("password_changed", lang)
+        payload["other_devices_signed_out"] = t_notice("other_devices_signed_out", lang)
+        resp = lang_response(request, payload)
+        _set_session_cookie(resp, settings, payload["token"],
+                            secure=_cookie_secure(request, settings))
         return resp
 
     @app.get("/api/auth/session")
@@ -3281,6 +3360,16 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         for key in ("display_name", "role", "lang", "enabled", "password"):
             if key in body and body[key] is not None and body[key] != "":
                 patch[key] = body[key]
+        # 056 US4：每用户配额键（非负整数，0=不限）
+        for key in ("storage_quota_bytes", "max_running_tasks"):
+            if key in body and body[key] is not None and body[key] != "":
+                try:
+                    val = int(body[key])
+                except (TypeError, ValueError):
+                    raise ApiError("validation_failed", 400, lang, detail=f"{key} 须为整数")
+                if val < 0:
+                    raise ApiError("validation_failed", 400, lang, detail=f"{key} 不能为负")
+                patch[key] = val
         if "role" in patch and patch["role"] not in ("platform_admin", "tenant_admin", "member"):
             raise ApiError("validation_failed", 400, lang, detail="role 取值非法")
         demoting = patch.get("role") not in (None, "platform_admin") or patch.get("enabled") == 0
@@ -3370,6 +3459,81 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         audit(request, "guest_token_revoke", p=p, target=token_id,
               detail=row.get("label") or "")
         return lang_response(request, {"ok": True, "guest": _public_guest(row)}, p)
+
+    # ---- 邀请凭证（056 US4 / FR-023）----------------------------------------
+    def _invite_status(row: dict) -> str:
+        if row.get("revoked_at"):
+            return "revoked"
+        if row.get("used_at"):
+            return "used"
+        exp = row.get("expires_at")
+        if exp:
+            try:
+                if datetime.fromisoformat(str(exp)) <= datetime.now().astimezone():
+                    return "expired"
+            except ValueError:
+                return "expired"
+        return "active"
+
+    def _public_invite(row: dict) -> dict:
+        return {
+            "id": row.get("id", ""), "label": row.get("label", ""),
+            "tenant_id": row.get("tenant_id", ""), "role": row.get("role", "member"),
+            "created_by": row.get("created_by", ""), "created_at": row.get("created_at", ""),
+            "expires_at": row.get("expires_at"), "used_at": row.get("used_at"),
+            "revoked_at": row.get("revoked_at"), "redeemed_user_id": row.get("redeemed_user_id"),
+            "status": _invite_status(row),
+        }
+
+    @app.get("/api/admin/invites")
+    async def admin_invites(request: Request):
+        p = admin_of(request)
+        return lang_response(request, {
+            "invites": [_public_invite(r) for r in repo.list_invites(db)],
+            "note": "邀请凭证只存哈希，完整令牌仅签发时出现一次；只能成功兑换一次。",
+        }, p)
+
+    @app.post("/api/admin/invites")
+    async def admin_invite_create(request: Request):
+        p = admin_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        tenant_id = str(body.get("tenant_id") or p.tenant_id)
+        tenant = repo.get_tenant(db, tenant_id)
+        if not tenant:
+            raise ApiError("tenant_missing", 404, lang)
+        role = str(body.get("role") or "member")
+        if role not in ("member", "tenant_admin"):
+            raise ApiError("validation_failed", 400, lang,
+                           detail="role 取值非法（邀请不可授予 platform_admin）")
+        label = str(body.get("label") or "").strip()[:80]
+        try:
+            ttl_hours = int(body.get("expires_hours") or 24)
+        except (TypeError, ValueError):
+            raise ApiError("guest_token_ttl_invalid", 400, lang)
+        if ttl_hours < 1 or ttl_hours > 168:
+            raise ApiError("guest_token_ttl_invalid", 400, lang)
+        full = f"inv_{secrets.token_urlsafe(32)}"
+        expires = (datetime.now().astimezone() + timedelta(hours=ttl_hours)).isoformat(timespec="seconds")
+        row = repo.create_invite(db, token_hash=security.hash_api_key(full), tenant_id=tenant_id,
+                                 role=role, label=label, created_by=p.user["username"],
+                                 expires_at=expires)
+        audit(request, "invite_issue", p=p, target=row["id"],
+              detail=f"role={role} ttl={ttl_hours}h tenant={tenant_id}")
+        return lang_response(request, {
+            "ok": True, "token": full, "invite": _public_invite(row),
+            "notice": t_notice("invite_issued_once", lang),
+        }, p, status=201)
+
+    @app.post("/api/admin/invites/{invite_id}/revoke")
+    async def admin_invite_revoke(request: Request, invite_id: str):
+        p = admin_of(request)
+        lang = _lang(request, p)
+        row = repo.revoke_invite(db, invite_id)
+        if not row:
+            raise ApiError("not_found", 404, lang)
+        audit(request, "invite_revoke", p=p, target=invite_id, detail=row.get("label") or "")
+        return lang_response(request, {"ok": True, "invite": _public_invite(row)}, p)
 
     @app.get("/api/admin/tenants")
     async def admin_tenants(request: Request):
@@ -3668,7 +3832,7 @@ def _session_payload(settings: PlatformSettings, user: dict, tenant: dict) -> di
 def _public_user(user: dict) -> dict:
     out = {k: user.get(k) for k in
            ("id", "tenant_id", "username", "display_name", "role", "lang", "enabled",
-            "created_at", "last_login_at")}
+            "created_at", "last_login_at", "storage_quota_bytes", "max_running_tasks")}
     out["tenant_name"] = user.get("tenant_name", "")
     if "task_count" in user:
         out["task_count"] = user["task_count"]
