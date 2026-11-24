@@ -40,6 +40,7 @@ import { reasoningTraceHtml, normalizeCoverage, mergedSeconds } from "../reasoni
 import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 import { createReasoningWorkbench } from "../reasoning-workbench.js?v=20261119a";
 import { createSessionWorkbench } from "../session.js?v=20261118a";
+import { petTaskPref } from "../shell.js?v=20261124g";
 
 registerDict({
   zh: {
@@ -71,7 +72,7 @@ registerDict({
     "chat.upload": "上传视频",
     "chat.uploadShort": "添加视频",
     "chat.dropTitle": "松开以附加视频",
-    "chat.dropSub": "支持 MP4 / MOV / MKV / AVI / WebM · 可一次拖入多路（最多 8 路）",
+    "chat.dropSub": "任意常见视频格式 · 可一次拖入多路（最多 8 路）",
     "chat.execDetails": "执行与取证详情",
     "chat.pack": "场景包",
     "chat.model": "模型档案",
@@ -104,6 +105,15 @@ registerDict({
     "chat.thinking": "正在思考…",
     "chat.generatedBy": "耗时 {s}s",
     "chat.reactMeta": "已完成 {n} 步工具取证 · 耗时 {s}s",
+    "pet.task.queued": "已受理，排队等待调度",
+    "pet.task.running": "正在全片勘查…",
+    "pet.task.runningSteps": "正在局部核实 · 第 {n} 步",
+    "pet.task.done": "分析完成",
+    "pet.task.doneSteps": "分析完成 · {n} 步取证 · {s}s",
+    "pet.task.partial": "有步骤未复核，请看结论局限",
+    "pet.task.failed": "这轮没跑成，可以重试",
+    "pet.task.avatarTitle": "查看推理工作台",
+    "pet.task.close": "收起播报",
     "chat.trace": "Agent 轨迹 · {n} 步",
     "chat.chain.route": "路由判定",
     "chat.chain.plan": "本轮取证计划",
@@ -203,7 +213,7 @@ registerDict({
     "chat.upload": "Upload video",
     "chat.uploadShort": "Attach video",
     "chat.dropTitle": "Drop video to attach",
-    "chat.dropSub": "Supports MP4 / MOV / MKV / AVI / WebM · drop multiple videos at once (up to 8)",
+    "chat.dropSub": "Any common video format · drop multiple videos at once (up to 8)",
     "chat.execDetails": "Execution details",
     "chat.pack": "Pack",
     "chat.model": "Model profile",
@@ -238,6 +248,15 @@ registerDict({
     "chat.thinking": "Thinking…",
     "chat.generatedBy": "{s}s",
     "chat.reactMeta": "{n} evidence step(s) · {s}s",
+    "pet.task.queued": "Accepted, waiting in queue",
+    "pet.task.running": "Scanning the video…",
+    "pet.task.runningSteps": "Verifying details · step {n}",
+    "pet.task.done": "Analysis complete",
+    "pet.task.doneSteps": "Done · {n} evidence steps · {s}s",
+    "pet.task.partial": "Some steps unreviewed; check the limitations",
+    "pet.task.failed": "This run failed; you can retry",
+    "pet.task.avatarTitle": "Open reasoning workbench",
+    "pet.task.close": "Hide update",
     "chat.trace": "Agent trace · {n} steps",
     "chat.chain.route": "Routing",
     "chat.chain.plan": "Evidence plan",
@@ -401,6 +420,7 @@ export async function view(ctx) {
   let sessionWorkbench = null;
   let activeReasoningRunId = "";
   let reasoningRestoreClosed = false;
+  let petCollapsed = false;
 
   ctx.main.classList.add("chat-main");
   ctx.main.innerHTML = `
@@ -418,6 +438,16 @@ export async function view(ctx) {
         <div class="empty-state"><div class="big-ic">${icon("chat", { size: 24 })}</div>
           <h3>${esc(t("common.loading"))}</h3></div>
       </div>
+    </div>
+    <div class="chat-pet" id="chatPet" hidden>
+      <div class="chat-pet-bubble" id="petBubble" role="status">
+        <span class="chat-pet-text" id="petText"></span>
+        <button type="button" class="chat-pet-close" id="petBubbleClose" title="${esc(t("pet.task.close"))}" aria-label="${esc(t("pet.task.close"))}">×</button>
+      </div>
+      <button type="button" class="chat-pet-avatar" id="petAvatar" title="${esc(t("pet.task.avatarTitle"))}" aria-label="${esc(t("pet.task.avatarTitle"))}">
+        <img id="petImg" alt="">
+        <span class="chat-pet-dot" id="petDot"></span>
+      </button>
     </div>
     <div class="chat-foot">
       <div class="chat-foot-inner">
@@ -437,7 +467,7 @@ export async function view(ctx) {
             <button type="button" class="attach-btn" id="pickVideo" title="${esc(t("chat.upload"))}">
               ${icon("upload", { size: 15 })}<span>${esc(t("chat.uploadShort"))}</span>
             </button>
-            <input type="file" id="fileInput" accept="video/*" multiple class="sr-only">
+            <input type="file" id="fileInput" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.flv,.wmv,.asf,.mpg,.mpeg,.m2v,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.rm,.rmvb,.vob,.f4v,.divx" multiple class="sr-only">
             <div class="seg" id="effortSeg" role="group" aria-label="${esc(t("chat.effort.label"))}">
               <button type="button" data-effort="medium" title="${esc(t("chat.effort.mediumHint"))}">${esc(t("chat.effort.medium"))}</button>
               <button type="button" data-effort="high" class="on" title="${esc(t("chat.effort.highHint"))}">${esc(t("chat.effort.high"))}</button>
@@ -716,7 +746,8 @@ export async function view(ctx) {
     let rejected = 0;
     let overflow = 0;
     for (const file of list) {
-      if (!/^video\//.test(file.type) && !/\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name)) {
+      // 056 US1：任意视频容器受理——能否解码由服务端验证，不再前端扩展名白名单。
+      if (/^image\//.test(file.type)) {
         rejected += 1;
         continue;
       }
@@ -1552,6 +1583,70 @@ export async function view(ctx) {
     // 多事件时追问卡会明确要求去工作台选择（而不是静默处置第一个）。
     const entry = latestTaskEntry({ onlyTask: true });
     return entry ? { task_id: entry.taskId } : {};
+  }
+
+  /** 任务页桌宠：姿态与播报只取真实任务状态/步数/耗时；无任务或开关关闭时不渲染。 */
+  function renderTaskPet() {
+    const host = ctx.main.querySelector("#chatPet");
+    if (!host) return;
+    if (petTaskPref() === "off") { host.hidden = true; return; }
+    const entry = latestTaskEntry();
+    if (!entry && !thinking) { host.hidden = true; return; }
+
+    let state = "idle";
+    let statusKey = "done";
+    if (thinking) { state = "work"; statusKey = "running"; }
+    if (entry) {
+      if (entry.kind === "reasoning") {
+        const st = entry.status || "completed";
+        if (["queued", "waiting_index"].includes(st)) { state = "tilt"; statusKey = "queued"; }
+        else if (["running", "awaiting_confirmation", "cancelling"].includes(st)) { state = "work"; statusKey = "running"; }
+        else if (["degraded", "partial"].includes(st)) { state = "tilt"; statusKey = "partial"; }
+        else if (["failed", "cancelled"].includes(st)) { state = "tilt"; statusKey = "failed"; }
+        else { state = "cheer"; statusKey = "done"; }
+      } else {
+        const ps = entry.pipeline?.status || "";
+        if (ps === "running" || ps === "queued") { state = "work"; statusKey = ps; }
+        else if (ps === "failed") { state = "tilt"; statusKey = "failed"; }
+        else { state = "cheer"; statusKey = "done"; }
+      }
+    }
+
+    let steps = 0;
+    let secs = "";
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const cm = messages[i].payload?.chat;
+      if (cm) {
+        const tools = cm.tool_trace || [];
+        steps = Number.isFinite(Number(cm.tool_trace_total))
+          ? Math.max(tools.length, Number(cm.tool_trace_total))
+          : tools.length;
+        secs = cm.latency_ms ? Math.max(0.1, cm.latency_ms / 1000).toFixed(1) : "";
+        break;
+      }
+    }
+
+    let text;
+    if (statusKey === "queued") text = t("pet.task.queued");
+    else if (statusKey === "running") text = steps > 0 ? t("pet.task.runningSteps", { n: steps }) : t("pet.task.running");
+    else if (statusKey === "partial") text = t("pet.task.partial");
+    else if (statusKey === "failed") text = t("pet.task.failed");
+    else text = steps > 0 && secs ? t("pet.task.doneSteps", { n: steps, s: secs }) : t("pet.task.done");
+
+    const frames = ctx.pet || {};
+    const img = host.querySelector("#petImg");
+    if (frames[state]) img.src = frames[state];
+    img.alt = t(`pet.state.${state}`) || state;
+    const dot = host.querySelector("#petDot");
+    dot.className =
+      "chat-pet-dot " +
+      (statusKey === "running" || statusKey === "queued" ? "warn" : statusKey === "failed" ? "bad" : "ok");
+    host.querySelector("#petText").textContent = text;
+
+    // 新一轮运行自动展开播报；完成/失败后允许用户收起。
+    if (statusKey === "running" || statusKey === "queued") petCollapsed = false;
+    host.classList.toggle("is-collapsed", petCollapsed);
+    host.hidden = false;
   }
 
   /** 对话顶部的任务条：长对话里始终能看到这次分析的工作台/报告入口。 */

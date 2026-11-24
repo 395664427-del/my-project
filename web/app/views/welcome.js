@@ -29,9 +29,16 @@ registerDict({
     "welcome.upload": "上传视频",
     "welcome.uploadShort": "添加视频",
     "welcome.dropTitle": "松开以附加视频",
-    "welcome.dropSub": "支持 MP4 / MOV / MKV / AVI / WebM",
+    "welcome.dropSub": "支持任意常见视频格式（MP4/MKV/WebM/AVI/MPEG-PS 等），能否解析由服务端判定",
     "welcome.shortcutHint": "支持拖入视频 · Enter 发送 · Shift+Enter 换行",
     "welcome.disclaimer": "内容由 AI 生成，关键事件请结合证据帧人工复核",
+    "pet.state.idle": "待机中",
+    "pet.state.watch": "专注看视频",
+    "pet.state.work": "工作中",
+    "pet.state.slack": "摸鱼中",
+    "pet.state.tilt": "好奇中",
+    "pet.state.cheer": "为你鼓劲",
+    "pet.state.wave": "打招呼",
     "welcome.offline": "当前未连接平台后端（{mode}），可以浏览界面，但发送不会创建任务。",
     "welcome.onlyVideo": "当前引擎只处理视频文件；图片输入尚未接入。",
     "welcome.needText": "请先写一句要检查什么，再发送。",
@@ -63,9 +70,16 @@ registerDict({
     "welcome.upload": "Upload video",
     "welcome.uploadShort": "Attach video",
     "welcome.dropTitle": "Drop video to attach",
-    "welcome.dropSub": "Supports MP4 / MOV / MKV / AVI / WebM",
+    "welcome.dropSub": "Any common video format (MP4/MKV/WebM/AVI/MPEG-PS…); the server decides decodability",
     "welcome.shortcutHint": "Drop a video anywhere · Enter to send · Shift+Enter for new line",
     "welcome.disclaimer": "AI-generated; verify critical findings against frame evidence",
+    "pet.state.idle": "Standby",
+    "pet.state.watch": "Watching video",
+    "pet.state.work": "Working",
+    "pet.state.slack": "Slacking off",
+    "pet.state.tilt": "Curious",
+    "pet.state.cheer": "Cheering you on",
+    "pet.state.wave": "Saying hi",
     "welcome.offline": "The platform backend is not connected ({mode}). You can browse, but sending will not create a task.",
     "welcome.onlyVideo": "The current engine only accepts video; image input is not integrated yet.",
     "welcome.needText": "Describe what to check before sending.",
@@ -104,7 +118,7 @@ export async function view(ctx) {
     </div>
     <div class="welcome-wrap">
       <div class="welcome-hero">
-        <div class="hero-robot"><img src="${esc(ctx.robot || ctx.mascot)}" alt="${esc(t("shell.mascotAlt"))}"></div>
+        <div class="hero-robot"><img src="${esc(ctx.robot || ctx.mascot)}" alt="${esc(t("shell.mascotAlt"))}"><span class="pet-state" id="petState" data-state="idle"></span></div>
         <div class="welcome-hero-copy">
           <h1>${esc(t("welcome.hero"))}</h1>
           <p>${esc(t("welcome.sub"))}</p>
@@ -118,7 +132,7 @@ export async function view(ctx) {
           <button type="button" class="attach-btn" id="pickVideo" title="${esc(t("welcome.upload"))}">
             ${icon("upload", { size: 15 })}<span>${esc(t("welcome.uploadShort"))}</span>
           </button>
-          <input type="file" id="fileInput" accept="video/*" class="sr-only">
+          <input type="file" id="fileInput" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.flv,.wmv,.asf,.mpg,.mpeg,.m2v,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.rm,.rmvb,.vob,.f4v,.divx" class="sr-only">
           <div class="seg" id="effortSeg" role="group" aria-label="${esc(t("welcome.effort.label"))}">
             <button type="button" data-effort="medium" title="${esc(t("welcome.effort.mediumTitle"))}">${esc(t("welcome.effort.medium"))}</button>
             <button type="button" data-effort="high" class="on" title="${esc(t("welcome.effort.highTitle"))}">${esc(t("welcome.effort.high"))}</button>
@@ -161,6 +175,88 @@ export async function view(ctx) {
   const effortSeg = ctx.main.querySelector("#effortSeg");
   const effortNote = ctx.main.querySelector("#welcomeEffortNote");
 
+  // 主视觉机器人：多状态机（待机 / 看视频 / 工作 / 摸鱼 / 好奇 / 鼓劲 + 眨眼微动作），
+  // 状态标签实时显示在机器人下方；减弱动态时只停在待机帧。
+  const heroImg = ctx.main.querySelector(".hero-robot img");
+  const statePill = ctx.main.querySelector("#petState");
+  const petFrames = ctx.pet;
+  if (heroImg && petFrames) {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    Object.values(petFrames).forEach((src) => { const pre = new Image(); pre.src = src; });
+
+    const STATES = {
+      idle:  { labelKey: "pet.state.idle",  weight: 24 },
+      watch: { labelKey: "pet.state.watch", weight: 24 },
+      work:  { labelKey: "pet.state.work",  weight: 22 },
+      slack: { labelKey: "pet.state.slack", weight: 14 },
+      tilt:  { labelKey: "pet.state.tilt", weight: 8 },
+      cheer: { labelKey: "pet.state.cheer", weight: 8 },
+    };
+    let current = "idle";
+    let macroTimer = null;
+    let blinkTimer = null;
+
+    const render = (name) => {
+      heroImg.src = petFrames[name];
+      if (statePill) {
+        const key = STATES[name] ? STATES[name].labelKey : "pet.state.wave";
+        statePill.textContent = t(key);
+        statePill.dataset.state = name;
+      }
+    };
+    const pickMacro = () => {
+      const entries = Object.entries(STATES);
+      const total = entries.reduce((sum, [, v]) => sum + v.weight, 0);
+      let r = Math.random() * total;
+      for (const [name, v] of entries) { r -= v.weight; if (r <= 0) return name; }
+      return "idle";
+    };
+
+    const scheduleBlink = () => {
+      if (reducedMotion) return;
+      blinkTimer = setTimeout(() => {
+        const prev = current;
+        heroImg.src = petFrames.blink;
+        blinkTimer = setTimeout(() => {
+          heroImg.src = petFrames[prev];
+          scheduleBlink();
+        }, 150);
+      }, 2600 + Math.random() * 2200);
+    };
+
+    const runMacro = () => {
+      current = pickMacro();
+      render(current);
+      macroTimer = setTimeout(runMacro, 3000 + Math.random() * 3000);
+    };
+
+    // 预留：真实任务/会话状态可通过此入口强制切换（如运行中 → work/watch）。
+    ctx.setPetState = (name) => {
+      if (!petFrames[name]) return;
+      current = name;
+      render(name);
+    };
+
+    if (reducedMotion) {
+      render("idle");
+    } else {
+      heroImg.src = petFrames.wave;
+      if (statePill) { statePill.textContent = t("pet.state.wave"); statePill.dataset.state = "wave"; }
+      setTimeout(() => { runMacro(); scheduleBlink(); }, 1200);
+    }
+
+    const robotCol = ctx.main.querySelector(".hero-robot");
+    robotCol?.addEventListener("mouseenter", () => {
+      if (reducedMotion) return;
+      heroImg.src = petFrames.wave;
+      if (statePill) { statePill.textContent = t("pet.state.wave"); statePill.dataset.state = "wave"; }
+    });
+    robotCol?.addEventListener("mouseleave", () => {
+      if (reducedMotion) return;
+      render(current);
+    });
+  }
+
   function setEffort(next, { persist = false } = {}) {
     const lvl = EFFORTS.includes(next) ? next : "high";
     effortLevel = lvl;
@@ -184,7 +280,10 @@ export async function view(ctx) {
     ta.style.height = "auto";
     ta.style.height = Math.min(220, Math.max(54, ta.scrollHeight)) + "px";
   }
-  ta.addEventListener("input", autosize);
+  ta.addEventListener("input", () => {
+    autosize();
+    ctx.setPetState?.(ta.value.trim() ? "work" : "idle");
+  });
 
   function renderAttach() {
     const size = attach && attach.size ? `${(attach.size / 1024 / 1024).toFixed(1)} MB` : "";
@@ -201,18 +300,21 @@ export async function view(ctx) {
         attach = null;
         if (fileInput) fileInput.value = "";
         renderAttach();
+        ctx.setPetState?.(ta.value.trim() ? "work" : "idle");
       },
     });
   }
 
   function pickFile(file) {
     if (!file) return;
-    if (!/^video\//.test(file.type) && !/\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(file.name)) {
+    // 056 US1：任意视频容器受理——能否解码由服务端验证，不再前端扩展名白名单。
+    if (/^image\//.test(file.type)) {
       ctx.notice(esc(t("welcome.onlyVideo")), "warn");
       return;
     }
     attach = file;
     renderAttach();
+    ctx.setPetState?.("watch");
     ta.focus();
   }
   ctx.main.querySelector("#pickVideo").onclick = () => fileInput.click();

@@ -659,7 +659,7 @@ export async function view(ctx) {
         <span class="sub-drop-ico">${icon("upload", { size: 20 })}</span>
         <div class="sub-drop-t">${esc(t("submit.upload.drop"))}</div>
         <div class="hint">${esc(t("submit.upload.accept"))}</div>
-        <input type="file" id="sub-file" accept="video/*" hidden>
+        <input type="file" id="sub-file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.flv,.wmv,.asf,.mpg,.mpeg,.m2v,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.rm,.rmvb,.vob,.f4v,.divx" hidden>
       </div>
       ${state.dropHint ? `<div class="hint" style="margin-top:8px;">${esc(t("submit.upload.dropHint"))}</div>` : ""}
       <div id="sub-up-progress">${busy ? progressHtml(state.upPct) : ""}</div>
