@@ -213,7 +213,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 - [X] T064 [P] 全门禁跑：ruff check src tests / pytest tests/unit tests/contract -q / dispatch_fingerprint.py --check（dbc4c5f9 不变）/ check_session_architecture.py --check --tree WORKTREE（count_growth=0）/ check_i18n.py --check（missing=0）/ check-secrets.sh（0 新增，topk_ 预存误报除外）/ web/tools/smoke.py / test_migrations_version_ledger.py in scripts/
 - [X] T065 [P] 文档更新：AGENTS.md 056 真实状态节（不夸大、BLOCKED/provisional 纪律）+ docs/architecture.md 上传归一化数据流 + SECURITY.md 密钥注入节（env 编码/物化/REPLICAS fail-fast）+ 安装器形态红线（封装 compose/原生排除）+ 分发红线（重包不入 git/token 不落日志） in AGENTS.md + docs/architecture.md + SECURITY.md
 - [X] T066 注册表状态更新：056 实现状态 + V36 已应用 + 变更日志（047 US1 承接对账：047 tasks T005–T012 由 056 实施记录） in specs/_registry/README.md
-- [ ] T067 quickstart 全场景验证跑（§0–§8）+ validation.md 收口（逐 US 证据、U1–U8 BLOCKED 槽位诚实、provisional 纪律、华为/网关/测试机/发布账号缺失不冒充） in specs/056-huawei-cloud-readiness/quickstart.md + specs/056-huawei-cloud-readiness/validation.md
+- [X] T067 quickstart 全场景验证跑（§0–§8）+ validation.md 收口（逐 US 证据、U1–U8 BLOCKED 槽位诚实、provisional 纪律、华为/网关/测试机/发布账号缺失不冒充） in specs/056-huawei-cloud-readiness/quickstart.md + specs/056-huawei-cloud-readiness/validation.md
 
 ---
 

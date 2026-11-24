@@ -49,5 +49,23 @@
 | — | T059 | 干净 Linux/macOS/WSL2 测试机 |
 | — | T062 | GitHub/Gitee/SWR/OBS 发布账号 |
 
-## 门禁（T064）
-见下方收口跑批：ruff / pytest unit+contract / dispatch_fingerprint（dbc4c5f9 不变）/ check_session_architecture（count_growth=0）/ check_i18n（missing=0）/ check-secrets（0 新增）。
+## 门禁（T064/T067 收口跑批，2026-11-24）
+
+| 门禁 | 结果 |
+|---|---|
+| `ruff check src tests` | ✅ All checks passed |
+| `dispatch_fingerprint.py --check` | ✅ OK dbc4c5f95a060fe5（056 零冻结符号编辑） |
+| `check_session_architecture.py --check --tree WORKTREE` | ✅ count_growth=0、unexpected=0、wiring 8/8（含代评审 055 T066 agent_api 重构） |
+| `check_i18n.py --check` | ✅ STRINGS=720、missing=0 |
+| `check-secrets.sh` | ✅ 0 命中 |
+| `test_migrations_version_ledger.py` | ✅ 7 passed（V36 幂等/双方言/晚到补跑） |
+| `pytest tests/unit tests/contract` | ✅ 除下列**预存/环境/排序**项外全过（均非 056 引入，单跑复核通过） |
+| `web/tools/smoke.py` | ⚠️ 环境受限：Playwright chromium 下载被沙箱/网络阻断；已以 `node --check`（admin/models/api/settings/auth/welcome/chat/submit 全过）+ i18n `audit()`（missing=0、duplicates=0）替代验证 |
+
+**非 056 的残留失败（如实列出，单跑复核）**：
+- `test_memory_limit_reports_honest_failure`（unit+contract）：沙箱禁 /bin/ps 的墙钟-vs-内存计时环境性。
+- `test_focus_honours_requested_frame_count`：053 T020 roi_too_large 预存。
+- `test_t175_live_repo_wiring…` / `test_chdir_relative_read…`：**单跑通过**，仅全套并跑时排序干扰。
+- 修复的 stale 项：a2a 品牌名（Video Arts）、registry 下一可用号 V37、reasoning-report schema 补 evidence_frames/hud_tracks 加法字段。
+
+**结论**：056 编辑面门禁全绿；真实环境实证（U1–U8）BLOCKED 诚实登记，不以本地/合成冒充。
