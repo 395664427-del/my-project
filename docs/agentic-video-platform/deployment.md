@@ -79,7 +79,50 @@ python scripts/build_offline_bundle.py verify /tmp/panoptes-offline.tar.gz \
 
 ## 6. 已知限制
 
-- MCP/A2A 适配器是最小实现；没有官方 SDK 互通回归，也没有多副本 SSE。
+- MCP/A2A 适配器是最小实现；没有官方 SDK 互通回归（057 跟进）。
 - 边缘 profile 的 LLM/VLM/embedding 标记为 `requires_central_for`；离线时相关能力
   应显示不可用，而不是用弱模型替代。
 - 气隙部署没有真实离线升级演练记录。
+- 多副本为**有界就绪**（056 US5）：持久 run 的 SSE 已 DB 流式跨副本安全；legacy 进程内总线
+  无 sticky 时跨副本重连可能丢事件（如实声明，见 §7）。真实 ELB/SFS 语义待验证（provisional）。
+
+## 7. 多副本部署（056 US5）
+
+**必须共享（一个 SFS/NFS 挂载到 `PANOPTES_VAR_DIR=/data` 即可）**：
+- 三钥（`jwt.key`/`media.key`/`secret.key`）——或经 env/`*_KEY_FILE` 统一注入（推荐）；
+- `progress/`、`tasks/` run 目录、`recipe_overrides/`、上传 staging。
+- DB（RDS PostgreSQL）与对象存储（OBS）本就是共享真相。
+
+**可逐副本（不必共享）**：帧缓存（纯 sha256 键控，miss=重算），经 `PANOPTES_FRAME_CACHE_DIR`
+指向本地盘即可。
+
+**硬性要求**：
+- `PANOPTES_REPLICAS>1` 且生产 ⇒ 三钥必须 env/预存注入，**禁止自动生成**（启动 fail-fast）；
+- **Redis 必须**（限流/登录锁定跨进程一致）；
+- **ELB sticky session 必须**（legacy SSE 总线无 sticky 会跨副本丢事件）；ELB 空闲超时 **> 心跳**
+  （建议 ≥60s > 心跳 15s/5s）；
+- `PANOPTES_RESUME_LEADER`：仅 leader 副本恢复 pending run（防双副本重复恢复），非 leader 诚实跳过。
+
+**口径**：2 副本本地基线为 provisional；真实 ELB sticky/SFS 语义未验证前**不宣称"支持多副本生产"**。
+华为模板见 `deploy/huawei/README.md`。
+
+## 8. GC 定时化（056 US6 / T051）
+
+产物清理默认 **dry-run 保留**，`RETENTION_DAYS>0` 才真清。宿主定时（二选一）：
+
+```bash
+# cron（每日 03:30，真清需显式 --apply）
+30 3 * * * cd /opt/panoptes && docker compose -f deploy/compose.yaml run --rm gc \
+  python -m panoptes.platform gc --apply >> /var/log/panoptes-gc.log 2>&1
+```
+
+```ini
+# systemd timer（panoptes-gc.service + .timer，OnCalendar=daily）
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/panoptes
+ExecStart=/usr/bin/docker compose -f deploy/compose.yaml run --rm gc python -m panoptes.platform gc --apply
+```
+
+- 清理只针对**超过保留期**的产物；未到期不受影响；清理写审计（可查）。
+- 卸载默认保留数据卷，`install.sh --purge` 才显式删卷（二次确认）。
