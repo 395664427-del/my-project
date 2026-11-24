@@ -871,35 +871,83 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             if size == 0:
                 raise ApiError("upload_missing", 400, lang)
 
-            # 素材体检：**解码实测**时长/帧率/分辨率，不可解析的一律不登记为资产（FR-013/014）
-            from ..media.probe import VideoProbeError, probe
+            # 056 US4：存储配额预检（0=不限；软执行，超额拒绝且不删既有数据）。
+            quota = int(p.user.get("storage_quota_bytes") or 0)
+            if quota > 0:
+                used = repo.storage_usage_bytes(db, user_id=p.user_id)
+                if used + size > quota:
+                    audit(request, "quota_reject", p=p, result="rejected",
+                          detail=f"used={used} incoming={size} quota={quota}")
+                    raise ApiError("storage_quota_exceeded", 413, lang)
 
+            # 056 US1：任意容器受理——真实 MIME 由 ffprobe 容器派生（禁写死 video/mp4）。
+            from ..media.probe import VideoProbeError, container_mime, probe
+            from ..media.normalize import file_sha256, normalize_video
+
+            origin_sha = await run_in_threadpool(file_sha256, tmp)
             try:
-                profile = await run_in_threadpool(probe, tmp, count_frames=True)
+                quick = await run_in_threadpool(probe, tmp, count_frames=False)
+            except FileNotFoundError as exc:
+                raise ApiError("probe_dependency_missing", 503, lang, detail=redact(str(exc))[:200])
             except VideoProbeError as exc:
                 raise ApiError("video_unreadable", 422, lang, detail=redact(str(exc))[:200])
+            real_mime = container_mime(quick.container, filename=name)
 
             video_id = security.gen_id("v_")
             key = video_key(p.tenant_id, p.user_id, video_id, name)
             try:
-                info = await run_in_threadpool(
-                    storage.put, key, tmp, content_type="video/mp4",
+                await run_in_threadpool(
+                    storage.put, key, tmp, content_type=real_mime,
                     scope=(p.tenant_id, p.user_id))
             except StorageError as exc:
                 raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
 
+            # 归一化（cv2 经验门 + remux/转码分析副本）；原件从不被修改。
+            work_dir = settings.var_dir / "normalized" / p.tenant_id / p.user_id / video_id
+            norm = await run_in_threadpool(
+                normalize_video, tmp, work_dir=work_dir, origin_sha256=origin_sha)
+            if norm.ingest_status == "failed" or norm.output_path is None:
+                try:
+                    storage.delete(key, scope=(p.tenant_id, p.user_id))
+                except Exception:  # noqa: BLE001
+                    pass
+                raise ApiError("video_unreadable", 422, lang,
+                               detail=redact(norm.reject_reason or "undecodable")[:200])
+
+            analysis_path = norm.output_path
+            out_profile = norm.profile or quick
+            analysis_key = key
+            normalized_key = ""
+            if analysis_path != tmp and norm.disposition in ("remuxed", "transcoded_analysis_copy"):
+                nkey = video_key(p.tenant_id, p.user_id, video_id, f"analysis_{video_id}.mp4")
+                try:
+                    ninfo = await run_in_threadpool(
+                        storage.put, nkey, analysis_path, content_type="video/mp4",
+                        scope=(p.tenant_id, p.user_id))
+                except StorageError as exc:
+                    raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
+                analysis_key = nkey
+                normalized_key = nkey
+                repo.upsert_storage_object(
+                    db, tenant_id=p.tenant_id, user_id=p.user_id,
+                    kind="analysis_video" if norm.disposition == "transcoded_analysis_copy" else "normalized_video",
+                    object_key=nkey, size_bytes=analysis_path.stat().st_size,
+                    sha256=str(ninfo.get("sha256") or ""), content_type="video/mp4",
+                    video_id=video_id)
+
             try:
                 video = repo.create_video(
                     db, tenant_id=p.tenant_id, user_id=p.user_id, name=name,
-                    rel_path="", video_id=video_id, storage_key=key,
-                    sha256=str(info.get("sha256") or ""),
+                    rel_path="", video_id=video_id, storage_key=analysis_key,
+                    sha256=origin_sha,  # 原件哈希恒原件（不可变）
                     size_bytes=size,
-                    probe={"duration_s": profile.duration_s, "fps": profile.fps, "width": profile.width,
-                           "height": profile.height, "n_frames": profile.n_frames},
-                    notes=list(profile.notes or []),
+                    probe={"duration_s": out_profile.duration_s, "fps": out_profile.fps,
+                           "width": out_profile.width, "height": out_profile.height,
+                           "n_frames": out_profile.n_frames},
+                    notes=list(out_profile.notes or []),
+                    media_meta={"provenance": norm.provenance},
                 )
             except Exception:
-                # DB 失败时尽力删掉刚上传的对象，避免留下无主对象。
                 try:
                     storage.delete(key, scope=(p.tenant_id, p.user_id))
                 except Exception:  # noqa: BLE001
@@ -907,26 +955,65 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 raise
             repo.upsert_storage_object(
                 db, tenant_id=p.tenant_id, user_id=p.user_id, kind="original_video",
-                object_key=key, size_bytes=size, sha256=str(info.get("sha256") or ""),
-                content_type="video/mp4", video_id=video_id,
-            )
-            # 本地 staging：引擎以子进程读文件（compose 的 api/worker 共享 /data）。
-            # 对象存储是耐久真值；本地副本丢了也能从对象重新落盘。
+                object_key=key, size_bytes=size, sha256=origin_sha,
+                content_type=real_mime, video_id=video_id)
+            repo.update_video_ingest(db, p.tenant_id, p.user_id, video_id, {
+                "source_container": quick.container, "content_type": real_mime,
+                "ingest_status": norm.ingest_status, "normalized_key": normalized_key,
+                "analysis_key": analysis_key if analysis_key != key else "",
+                "audio_status": str(norm.provenance.get("audio_status") or ""),
+            })
+            # 本地 staging：分析就绪文件落盘（引擎子进程读；compose api/worker 共享 /data）。
             rel = Path("uploads") / p.tenant_id / p.user_id / video_id / safe_name(name)
             dest = settings.var_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(tmp), str(dest))
+            if analysis_path == tmp:
+                shutil.move(str(tmp), str(dest))
+            else:
+                shutil.copy2(str(analysis_path), str(dest))
             repo.set_video_path(db, video_id, str(rel))
             video = repo.get_video(db, p.tenant_id, video_id, p.user_id) or video
             audit(request, "video_upload", p=p, target=video_id,
-                  detail=f"{name} {size} bytes {profile.duration_s:.2f}s key={key}")
-            return lang_response(request, {"video": _public_video(video), "notes": [
-                "时长/帧率/分辨率取自 ffprobe 解码实测（不采信容器 duration）。",
-                "原始文件已写入对象存储并登记 sha256；本地副本仅用于执行引擎。",
-            ]}, p, status=201)
+                  detail=f"{name} {size}B container={quick.container} disp={norm.disposition} key={key}")
+            notes = ([
+                "已识别真实容器并归一化为分析就绪媒体；原始文件不可变地存入对象存储（sha256=原件）。",
+                "时长/帧率/分辨率取自 ffprobe 实测；精确帧数后台校准。",
+            ] if lang != "en" else [
+                "Real container detected and normalized to analysis-ready media; the original is stored immutably (sha256=original).",
+                "Duration/fps/resolution come from ffprobe; exact frame count is calibrated in the background.",
+            ])
+            return lang_response(request, {"video": _public_video(video), "notes": notes},
+                                 p, status=201)
         finally:
             if tmp.exists():
                 tmp.unlink(missing_ok=True)
+
+    @app.get("/api/videos/{video_id}/ingest")
+    async def video_ingest(request: Request, video_id: str):
+        """056 US1：入库状态/溯源/时基/错误读取面（双收窄同形 404）。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id)
+        if not video:
+            raise ApiError("not_found", 404, lang)
+        meta = video.get("media_meta") or video.get("media_meta_json") or {}
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except ValueError:
+                meta = {}
+        prov = meta.get("provenance") if isinstance(meta, dict) else {}
+        prov = prov if isinstance(prov, dict) else {}
+        return lang_response(request, {
+            "video_id": video_id,
+            "ingest_status": video.get("ingest_status", ""),
+            "content_type": video.get("content_type", ""),
+            "source_container": video.get("source_container", ""),
+            "audio_status": video.get("audio_status", ""),
+            "timebase_id": video.get("timebase_id", ""),
+            "provenance": prov,
+            "error": prov.get("ingest_error"),
+        }, p)
 
     @app.delete("/api/videos/{video_id}")
     async def delete_video(request: Request, video_id: str):
@@ -3904,6 +3991,10 @@ def _public_video(video: dict) -> dict:
         "capture_time": video.get("capture_time", ""), "timezone": video.get("timezone", ""),
         "media_kind": video.get("media_kind") or "video",
         "media_meta": media_meta if isinstance(media_meta, dict) else {},
+        "content_type": video.get("content_type", ""),
+        "source_container": video.get("source_container", ""),
+        "ingest_status": video.get("ingest_status", ""),
+        "audio_status": video.get("audio_status", ""),
         "deleted": bool(video.get("deleted_at")),
     }
 

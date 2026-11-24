@@ -588,6 +588,39 @@ def update_video_metadata(db: Database, tenant_id: str, user_id: str, video_id: 
     return get_video(db, tenant_id, video_id, user_id)
 
 
+def update_video_ingest(db: Database, tenant_id: str, user_id: str, video_id: str,
+                        patch: dict) -> dict | None:
+    """056 US1：写入媒体溯源/入库状态列（V36 加法列，白名单；双收窄同形 None）。
+
+    与 update_video_metadata（仅相机字段）分离：入库归一化口径独立演进。
+    原件不可变——这里只改溯源/状态列，绝不改 sha256（恒原件哈希）。
+    """
+    allowed = ("source_container", "content_type", "ingest_status", "normalized_key",
+               "analysis_key", "audio_status", "timebase_id")
+    fields = {k: str(v or "")[:200] for k, v in patch.items() if k in allowed}
+    if fields:
+        assignments = ", ".join(f"{key} = ?" for key in fields)
+        with db.tx() as cur:
+            cur.execute(
+                f"UPDATE videos SET {assignments} WHERE id = ? AND tenant_id = ?"
+                " AND user_id = ? AND deleted_at IS NULL",
+                (*fields.values(), video_id, tenant_id, user_id),
+            )
+    return get_video(db, tenant_id, video_id, user_id)
+
+
+def update_video_count(db: Database, tenant_id: str, user_id: str, video_id: str, *,
+                       n_frames: int, duration_s: float, fps: float) -> dict | None:
+    """056 US1：后台精确计数完成后更新帧数/时长/帧率（快探值→精确值）。"""
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE videos SET n_frames = ?, duration_s = ?, fps = ?"
+            " WHERE id = ? AND tenant_id = ? AND user_id = ? AND deleted_at IS NULL",
+            (int(n_frames), float(duration_s), float(fps), video_id, tenant_id, user_id),
+        )
+    return get_video(db, tenant_id, video_id, user_id)
+
+
 def list_videos_all(db: Database) -> list[dict]:
     """跨租户列出视频（**仅供迁移/GC 命令**；接口层不得调用）。"""
     return [dict(r) for r in db.query("SELECT * FROM videos WHERE deleted_at IS NULL")]
