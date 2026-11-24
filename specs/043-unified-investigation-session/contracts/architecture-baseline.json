@@ -927,10 +927,10 @@
       "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "b3096e87a8584843d15849ced817bbc4c315828ccfc281cbb2b1983c5301c8a7"
+      "mount_agent_api": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625"
     }
   },
-  "combined_fingerprint": "3df5862901b571af9a99dbe1c45f0ca11ee4e8ae69222497309aafc947007ba2",
+  "combined_fingerprint": "d02b5a579c29541ccf9f49dd2322a41b1f2c80e0033ee72194b9dfa12685e28a",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1770,6 +1770,21 @@
         "scripts/check-secrets.sh: 0 命中（test_parallel_verifier_054 topk→top_k 函数名误报修复）",
         "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=[], unexpected_findings=[], wiring 8/8",
         "tests/unit: 055 相关全绿；仅 2 项预存/环境性失败（test_focus_honours_requested_frame_count=053 T020 roi_too_large 预存；test_memory_limit_reports_honest_failure=沙箱墙钟-vs-内存计时环境性）；repository_baseline 断言于提交后转绿"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 T066 区域案卷投影接线统一（并发会话工作，lead 代为显式评审收口）：把 mount_agent_api 内联的 region_dossier_summary 合并抽成模块级 _apply_region_summary 辅助，并在 _finish_async_video_turn 异步路径同样调用（修复异步缺区域投影接线）。纯重构+加法接线，只并就绪字段不伪造；未新增执行引擎/run store/状态 writer/题型分支。count_growth=0、unexpected_findings=0、wiring 8/8；core.handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "b3096e87a8584843d15849ced817bbc4c315828ccfc281cbb2b1983c5301c8a7",
+          "after": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE --json: count_growth=[], unexpected_findings=[]",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "重构为同步/异步同口径区域投影，_region_dossier_summary 只读投影不变"
       ]
     }
   ]

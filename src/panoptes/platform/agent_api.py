@@ -188,6 +188,29 @@ def _region_dossier_summary(db, *, tenant_id: str, user_id: str, video_ids: list
     }
 
 
+def _apply_region_summary(db, payload: dict, *, tenant_id: str, user_id: str,
+                          video_ids: list, investigation_id: str, lang: str) -> None:
+    """055 T066：把区域案卷投影并入聊天 payload（同步/异步同口径，修复异步缺接线）。
+
+    只并就绪字段，不伪造；dossier_summary 的区域计数键名对齐 chat.js。
+    ``_build_chat_payload`` 已把 dossier_summary 放进 payload，这里原地合并。
+    """
+    region_summary = _region_dossier_summary(
+        db, tenant_id=tenant_id, user_id=user_id,
+        video_ids=video_ids, investigation_id=investigation_id, lang=lang)
+    if region_summary is None:
+        return
+    payload["region_dossier_summary"] = region_summary
+    dossier_summary = payload.get("dossier_summary")
+    if dossier_summary is not None:
+        dossier_summary["region_source_count"] = region_summary["source_count"]
+        dossier_summary["fused_events_count"] = region_summary["fused_event_count"]
+        dossier_summary["independent_corroboration_count"] = (
+            region_summary["independent_corroboration_total"])
+        dossier_summary["region_stale_count"] = region_summary["stale_count"]
+        payload["dossier_summary"] = dossier_summary
+
+
 def _record_flow_run(db, settings, *, tenant_id: str, user_id: str, conversation_id: str,
                      task: dict, mode: str, video: dict, lang: str) -> str:
     """给统计/监测任务写一条 Agent 运行记录（步骤取 Recipe 声明）。
@@ -1045,6 +1068,12 @@ def _finish_async_video_turn(
             live_steps=live_steps,
             started_at=recorder.started_at,
         )
+        _apply_region_summary(
+            db, payload, tenant_id=p.tenant_id, user_id=p.user_id,
+            video_ids=video_ids,
+            investigation_id=str(result.get("investigation_id")
+                                 or payload.get("investigation_id") or ""),
+            lang=lang)
         answer = result.get("answer") or {}
         final_run_id = str(payload.get("run_id") or run_id)
         repo.update_message(
@@ -1778,19 +1807,9 @@ def mount_agent_api(
         routing = result.get("routing") or {}
         investigation_id = str(result.get("investigation_id") or "")
         session_run_id = str(result.get("session_run_id") or "")
-        region_summary = _region_dossier_summary(
-            db, tenant_id=p.tenant_id, user_id=p.user_id,
+        _apply_region_summary(
+            db, payload, tenant_id=p.tenant_id, user_id=p.user_id,
             video_ids=video_ids, investigation_id=investigation_id, lang=lang)
-        if region_summary is not None:
-            payload["region_dossier_summary"] = region_summary
-            # 前端从 dossier_summary 读区域计数（键名对齐 chat.js）；只并就绪字段，不伪造。
-            if dossier_summary is not None:
-                dossier_summary["region_source_count"] = region_summary["source_count"]
-                dossier_summary["fused_events_count"] = region_summary["fused_event_count"]
-                dossier_summary["independent_corroboration_count"] = (
-                    region_summary["independent_corroboration_total"])
-                dossier_summary["region_stale_count"] = region_summary["stale_count"]
-                payload["dossier_summary"] = dossier_summary
         stored = repo.add_message(
             db, conversation_id=conversation_id, tenant_id=p.tenant_id, user_id=p.user_id,
             role="assistant", kind="agent", text=_answer_text(answer, lang), payload=payload,
