@@ -84,14 +84,14 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 ### Tests for User Story 2
 
-- [ ] T022 [P] [US2] OBS/RDS 集成测试（integration_s3/integration_pg marker + skip-if-unset env 守卫，镜像 test_pg_storage.py 范式）：OBS endpoint/path-style=0/CRC32 校验和行为记录（AWS_REQUEST_CHECKSUM_CALCULATION 备选）、桶预创建检查、multipart/Range；RDS sslmode=require URL 连接/迁移/队列租约 in tests/integration/test_obs_rds.py
+- [X] T022 [P] [US2] OBS/RDS 集成测试（integration_s3/integration_pg marker + skip-if-unset env 守卫，镜像 test_pg_storage.py 范式）：OBS endpoint/path-style=0/CRC32 校验和行为记录（AWS_REQUEST_CHECKSUM_CALCULATION 备选）、桶预创建检查、multipart/Range；RDS sslmode=require URL 连接/迁移/队列租约 in tests/integration/test_obs_rds.py
 
 ### Implementation for User Story 2
 
-- [ ] T023 [P] [US2] Dockerfile 升级：extras `.[storage,agent,redis,perception,retrieval]`（排除 embeddinggemma/torch）、PIP_INDEX_URL build arg（国内 pip）、基础镜像 digest 固定、APT_MIRROR 华为源 in deploy/Dockerfile
-- [ ] T024 [P] [US2] compose 加固：postgres/redis/caddy/MINIO_IMAGE/MC_IMAGE digest 固定、api/worker/migrate/gc deploy.resources.limits、worker healthcheck 从 pgrep 升级 DB 心跳新鲜度（health.py 机制已在）、gc profile 定时说明 in deploy/compose.yaml
-- [ ] T025 [P] [US2] 权重受控获取：`URL="${PANOPTES_SMALLMODEL_URL:-<github>}"` 覆盖 + 同一 sha256 门 + 原子 mv + /data/models 共享卷；许可审查记录（YOLOX 许可未载明→部署前审，关联债 D-5/D-7） in scripts/fetch_smallmodel.sh
-- [ ] T026 [US2] 华为部署资产：compose.huawei.yaml override（去 db/minio/minio-init、SFS backed panoptes_data、limits、redis/DCS）+ .env.huawei.example（占位符无真实值，deployment-contract §2 全变量）+ 双语 README 指引（SECURITY.md 生产清单映射、ELB XFF/空闲超时、桶预创建） in deploy/huawei/（新目录；依赖 T006/T023/T024/T025）
+- [X] T023 [P] [US2] Dockerfile 升级：extras `.[storage,agent,redis,perception,retrieval]`（排除 embeddinggemma/torch）、PIP_INDEX_URL build arg（国内 pip）、基础镜像 digest 固定、APT_MIRROR 华为源 in deploy/Dockerfile
+- [X] T024 [P] [US2] compose 加固：postgres/redis/caddy/MINIO_IMAGE/MC_IMAGE digest 固定、api/worker/migrate/gc deploy.resources.limits、worker healthcheck 从 pgrep 升级 DB 心跳新鲜度（health.py 机制已在）、gc profile 定时说明 in deploy/compose.yaml
+- [X] T025 [P] [US2] 权重受控获取：`URL="${PANOPTES_SMALLMODEL_URL:-<github>}"` 覆盖 + 同一 sha256 门 + 原子 mv + /data/models 共享卷；许可审查记录（YOLOX 许可未载明→部署前审，关联债 D-5/D-7） in scripts/fetch_smallmodel.sh
+- [X] T026 [US2] 华为部署资产：compose.huawei.yaml override（去 db/minio/minio-init、SFS backed panoptes_data、limits、redis/DCS）+ .env.huawei.example（占位符无真实值，deployment-contract §2 全变量）+ 双语 README 指引（SECURITY.md 生产清单映射、ELB XFF/空闲超时、桶预创建） in deploy/huawei/（新目录；依赖 T006/T023/T024/T025）
 - [ ] T027 [US2] 能力降级声明审计（SC-006）：容器降级项（无嵌入/检测权重）100% 经能力目录 + 界面声明含原因、不伪造"未检出"；缺口修复 in src/panoptes/capabilities/catalog.py + web/app/views/（相关视图）
 - [ ] T028 [US2] 本地 compose 重验实跑：smoke_compose.sh ×3 轮 + worker 重启租约恢复 + 整栈 down/up 产物 SHA-256 一致（当前 HEAD，偿还 2026-10-20 后验证债）→ 证据落 validation in scripts/smoke_compose.sh（运行）+ specs/056-huawei-cloud-readiness/validation.md（依赖 T001/T023/T024）
 - [ ] T029 [US2] 华为真实环境演练 **【BLOCKED：需用户提供 RDS/OBS/SWR/ELB 环境】**：SWR 构建/推送 + 镜像体积测量、compose.huawei up、smoke 对 ELB HTTPS BASE_URL、OBS/RDS 真实读写证据、权重 OBS 下载 sha256、ELB XFF 保真/空闲超时记录 → validation（缺环境 real_run=false 诚实，不以本地冒充） in specs/056-huawei-cloud-readiness/validation.md（依赖 T026/T028）

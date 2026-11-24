@@ -1,6 +1,14 @@
-# 平台镜像（003 收口）。构建上下文是仓库根：
+# 平台镜像（003 收口；056 T023 升级）。构建上下文是仓库根：
+# Platform image (003 baseline; 056 T023 upgrade). Build context = repo root:
 #   docker build -f deploy/Dockerfile -t panoptes .
-FROM python:3.12-slim
+#
+# 基础镜像按 digest 固定（多架构 OCI index，含 linux/amd64 与 linux/arm64）。
+# Base image pinned by digest (multi-arch OCI index incl. linux/amd64 + linux/arm64).
+# digest 于 2026-11-24 经 pull-through 镜像站读取（本机直连 Docker Hub 被重置）；
+# 部署前可用 `docker buildx imagetools inspect python:3.12-slim` 复核。
+# Digest fetched 2026-11-24 via a pull-through mirror (direct Docker Hub was reset here);
+# re-verify with `docker buildx imagetools inspect python:3.12-slim` before deployment.
+FROM python:3.12-slim@sha256:37fc60d303cb9294d3718b5b48998a0210bb1c73611c1399ef5eb7964c0536e5
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -9,12 +17,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src \
     PANOPTES_VAR_DIR=/data
 
-# 构建期 apt 源；默认官方源，国内可设 mirrors.aliyun.com 等。
+# 构建期 apt 源；默认官方源，华为云可设 APT_MIRROR=mirrors.huaweicloud.com。
+# Build-time apt mirror; default official, on Huawei Cloud set APT_MIRROR=mirrors.huaweicloud.com.
 ARG APT_MIRROR=deb.debian.org
+# 构建期 pip 索引（056 T023 新增）；国内可设华为/清华/阿里镜像，例如
+# Build-time pip index (new in 056 T023); in China use e.g.
+#   PIP_INDEX_URL=https://mirrors.huaweicloud.com/repository/pypi/simple
+ARG PIP_INDEX_URL=https://pypi.org/simple
 
 # ffmpeg/ffprobe 是引擎与上传体检的硬依赖；libgl1 供 OpenCV；
 # postgresql-client 提供 pg_dump/psql；procps 提供 pgrep；curl 用于 compose 健康检查。
-RUN sed -i "s|http://deb.debian.org|http://${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
+# ffmpeg/ffprobe are hard deps of the engine and upload probe; libgl1 for OpenCV;
+# postgresql-client provides pg_dump/psql; procps provides pgrep; curl for healthchecks.
+RUN sed -i "s|http://deb.debian.org|http://${APT_MIRROR}|g; s|https://deb.debian.org|https://${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg libgl1 libglib2.0-0 postgresql-client procps curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -22,8 +37,15 @@ RUN sed -i "s|http://deb.debian.org|http://${APT_MIRROR}|g" /etc/apt/sources.lis
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
-# agent = openjiuwen ReAct 运行时；redis = 多副本共享限流。
-RUN pip install --no-cache-dir ".[storage,agent,redis]"
+# extras（056 T023）：storage=S3/OBS；agent=openjiuwen ReAct 运行时；redis=多副本共享限流；
+# perception=onnxruntime（YOLOX 快路径可用）；retrieval=词法检索 + legacy ONNX 视觉路径。
+# **刻意排除 embeddinggemma/torch**（GB 级重依赖）：语义检索经能力目录诚实降级（FR-013），
+# 需要时走 services/embed sidecar 或独立镜像层，不进 API 基础镜像。
+# Extras (056 T023): storage=S3/OBS; agent=openjiuwen ReAct runtime; redis=shared rate limiting;
+# perception=onnxruntime (YOLOX fast path); retrieval=lexical search + legacy ONNX vision.
+# embeddinggemma/torch are EXCLUDED on purpose (GB-scale); semantic retrieval degrades honestly
+# via the capability catalog (FR-013); use an embed sidecar / separate image layer when needed.
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" ".[storage,agent,redis,perception,retrieval]"
 
 COPY web ./web
 COPY scripts ./scripts
@@ -35,4 +57,5 @@ USER panoptes
 
 EXPOSE 8080
 # compose 会用 command 覆盖成 migrate / worker；默认起 API。
+# compose overrides command for migrate / worker; default runs the API.
 CMD ["python", "-m", "panoptes.platform", "serve", "--host", "0.0.0.0", "--port", "8080"]

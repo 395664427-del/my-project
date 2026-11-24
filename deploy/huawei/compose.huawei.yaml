@@ -1,0 +1,192 @@
+# 华为云 override（056 T026 / FR-009–015）。与基础 compose 叠加使用：
+# Huawei Cloud override (056 T026 / FR-009-015). Layer on top of the base compose:
+#
+#   docker compose --env-file deploy/huawei/.env.huawei \
+#     -f deploy/compose.yaml -f deploy/huawei/compose.huawei.yaml \
+#     --profile local-redis up -d        # 自建 redis 时加 --profile local-redis / add it for self-hosted redis
+#
+# 形态 / Topology: ECS + docker compose（宪法合规；CCE/K8s 不在 v1）。
+# 托管服务替换自建 / Managed services replace self-hosted:
+#   db → RDS PostgreSQL（sslmode=require）; minio/minio-init → OBS（桶预创建）;
+#   redis → 保留自建（profile local-redis）或 DCS（PANOPTES_REDIS_URL 指向 DCS）;
+#   TLS → ELB L7 终结（Caddy 不启用）; panoptes_data → SFS/SFS Turbo 共享卷（NFS, RWX）。
+#
+# 要求 / Requirements: Docker Compose >= 2.24.4（!reset / !override 标签）。
+# 镜像 / Images: api/worker/migrate/gc 使用 SWR digest 固定镜像（PANOPTES_IMAGE，必填）；
+# 构建/推送流程见 deploy/huawei/README.md。ECS 上不再本地构建。
+# api/worker/migrate/gc run the digest-pinned SWR image (PANOPTES_IMAGE, required);
+# build/push flow in deploy/huawei/README.md. No local build on ECS.
+#
+# 诚实边界 / Honest boundary: 本模板未经真实华为环境演练（T029 BLOCKED；U2/U3/U4/U5/U7 未实测）。
+# This template has NOT been rehearsed on real Huawei Cloud (T029 BLOCKED; U2/U3/U4/U5/U7 unverified).
+
+# 应用环境覆盖：与基础 x-app-env 按键合并（基础文件中的 :? 必填项仍需在 .env.huawei 提供，
+# 即使对应自建服务不启动——compose 逐文件插值）。
+# App env override: merged key-wise over the base x-app-env. The base file's :? required vars
+# must still be present in .env.huawei even when the self-hosted services are disabled
+# (compose interpolates each file at load time).
+x-huawei-env: &huawei-env
+  # RDS PostgreSQL：URL 原样传 libpq，sslmode=require 今天即可用（verify-full+CA 未测，U3）。
+  # RDS PostgreSQL: URL passed to libpq as-is; sslmode=require works today (verify-full+CA untested, U3).
+  PANOPTES_DB_URL: ${PANOPTES_DB_URL:?set PANOPTES_DB_URL (RDS postgresql://...?sslmode=require)}
+  # OBS：virtual-hosted（path-style=0）+ HTTPS；桶必须预创建（ensure_bucket 无 LocationConstraint）。
+  # OBS: virtual-hosted (path-style=0) + HTTPS; bucket MUST be pre-created (no LocationConstraint).
+  PANOPTES_S3_ENDPOINT: ${PANOPTES_S3_ENDPOINT:?set PANOPTES_S3_ENDPOINT (https://obs.region.myhuaweicloud.com)}
+  PANOPTES_S3_SECURE: "1"
+  PANOPTES_S3_PATH_STYLE: "0"
+  PANOPTES_S3_REGION: ${PANOPTES_S3_REGION:?set PANOPTES_S3_REGION}
+  PANOPTES_S3_BUCKET: ${PANOPTES_S3_BUCKET:?set PANOPTES_S3_BUCKET (pre-created OBS bucket)}
+  # Redis：自建（--profile local-redis）默认 redis://redis:6379/0；DCS 时显式覆盖。
+  # Redis: self-hosted default; override explicitly for DCS.
+  PANOPTES_REDIS_URL: ${PANOPTES_REDIS_URL:-redis://redis:6379/0}
+  # boto3>=1.34 默认 CRC32 校验和可能被 OBS 拒绝；when_required 为兼容备选（U2 真实环境实测后可调整）。
+  # boto3>=1.34 CRC32 checksums may be rejected by OBS; when_required is the compatibility
+  # fallback (adjust after real-environment testing, U2).
+  AWS_REQUEST_CHECKSUM_CALCULATION: ${AWS_REQUEST_CHECKSUM_CALCULATION:-when_required}
+  # ELB L7 终结 TLS：仅当确实经可信 ELB 才信任代理头；ELB 不得剥 XFF/X-Forwarded-Proto。
+  # ELB terminates TLS: trust proxy headers only behind the trusted ELB; ELB must preserve XFF/proto.
+  PANOPTES_TRUST_PROXY_HEADERS: ${PANOPTES_TRUST_PROXY_HEADERS:-1}
+  # 多副本（US5）：REPLICAS>1 生产启动要求三钥统一注入（fail-fast）；RESUME_LEADER 仅一个副本置 1。
+  # Multi-replica (US5): production REPLICAS>1 requires injected keys (fail-fast);
+  # exactly one replica sets RESUME_LEADER=1.
+  PANOPTES_REPLICAS: ${PANOPTES_REPLICAS:-1}
+  PANOPTES_RESUME_LEADER: ${PANOPTES_RESUME_LEADER:-1}
+  # 帧缓存 sha256 键控，可逐副本（miss=重算）；默认仍放共享卷。
+  # Frame cache is sha256-keyed, may be per-replica (miss = recompute); default stays on the share.
+  PANOPTES_FRAME_CACHE_DIR: ${PANOPTES_FRAME_CACHE_DIR:-/data/cache/frames}
+  # 三钥 env 注入（056 R8：env > *_KEY_FILE > 文件；空值=回退文件路径，单副本安全）。
+  # 编码注意：JWT/MEDIA=base64(32 bytes)；SECRET=Fernet key 字符串（编码不同！）。
+  # 多副本 MUST 注入同一组值（或 *_KEY_FILE 挂载同一 secret）；日志只记来源不记值。
+  # Three-key env injection (056 R8: env > *_KEY_FILE > file; empty = file fallback, safe for
+  # single replica). Encoding: JWT/MEDIA = base64(32 bytes); SECRET = Fernet key string (different!).
+  # Multi-replica MUST inject the same values (or mount the same secret via *_KEY_FILE);
+  # logs record source only, never values.
+  PANOPTES_JWT_KEY: ${PANOPTES_JWT_KEY:-}
+  PANOPTES_MEDIA_KEY: ${PANOPTES_MEDIA_KEY:-}
+  PANOPTES_SECRET_KEY: ${PANOPTES_SECRET_KEY:-}
+  PANOPTES_JWT_KEY_FILE: ${PANOPTES_JWT_KEY_FILE:-}
+  PANOPTES_MEDIA_KEY_FILE: ${PANOPTES_MEDIA_KEY_FILE:-}
+  PANOPTES_SECRET_KEY_FILE: ${PANOPTES_SECRET_KEY_FILE:-}
+
+# SWR digest 固定镜像（必填）：swr.<region>.myhuaweicloud.com/<org>/panoptes@sha256:...
+# Digest-pinned SWR image (required).
+x-app-image: &app-image ${PANOPTES_IMAGE:?set PANOPTES_IMAGE (swr.region.myhuaweicloud.com/org/panoptes@sha256:...)}
+
+services:
+  # 自建数据面在华为形态下不启动（RDS/OBS 替换）。profile 关闭而非删除：
+  # 本地回退调试可显式 --profile local-only（不推荐用于生产）。
+  # Self-hosted data plane stays off under the Huawei profile (RDS/OBS replace it).
+  # Profiled off, not deleted: --profile local-only remains available for local debugging.
+  db:
+    profiles: ["local-only"]
+  minio:
+    profiles: ["local-only"]
+  minio-init:
+    profiles: ["local-only"]
+
+  # 自建 redis 改为可选 profile：用 DCS 时不启用，PANOPTES_REDIS_URL 指向 DCS 实例。
+  # 注意：api/worker 不再 depends_on redis（DCS 形态无该服务）；Redis 缺失时限流退化
+  # 进程内会跨副本漂移——多副本 MUST 有 Redis/DCS（SECURITY.md 已知残余风险）。
+  # Self-hosted redis becomes an opt-in profile: with DCS, leave it off and point
+  # PANOPTES_REDIS_URL at the DCS instance. api/worker no longer depends_on redis;
+  # without Redis, rate limiting degrades to in-process and drifts across replicas —
+  # multi-replica MUST have Redis/DCS (SECURITY.md residual risk).
+  redis:
+    profiles: ["local-redis"]
+
+  migrate:
+    image: *app-image
+    build: !reset null
+    environment: *huawei-env
+    # RDS 可达性等待（替换 depends_on db healthy）：最多 300s，每 5s 探一次 SELECT 1，
+    # 可达后 exec 迁移。迁移幂等（加法），失败如实退出非零。
+    # RDS reachability wait (replaces depends_on db healthy): up to 300s, SELECT 1 every 5s,
+    # then exec the migration. Migrations are idempotent (additive); failures exit non-zero.
+    command:
+      - "python"
+      - "-c"
+      - |
+        import os, sys, time
+        import psycopg
+        url = os.environ["PANOPTES_DB_URL"]
+        deadline = time.time() + 300
+        while True:
+            try:
+                conn = psycopg.connect(url, connect_timeout=5)
+                conn.execute("SELECT 1")
+                conn.close()
+                break
+            except Exception:
+                if time.time() >= deadline:
+                    raise
+                time.sleep(5)
+        os.execvp(sys.executable, [sys.executable, "-m", "panoptes.platform", "migrate"])
+    depends_on: !override {}
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_MIGRATE_CPUS:-1.0}"
+          memory: ${PANOPTES_MIGRATE_MEMORY:-512m}
+
+  api:
+    image: *app-image
+    build: !reset null
+    environment: *huawei-env
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    ports: !override
+      # ELB 后端需要可达：必须显式绑 ECS 私有接口 IP（安全组只放行 ELB 网段）。
+      # The ELB backend must reach the API: bind the ECS private-interface IP explicitly
+      # (security group allows only the ELB subnet).
+      - "${PANOPTES_BIND_ADDR:?set PANOPTES_BIND_ADDR (ECS private IP)}:${PANOPTES_PORT:-8080}:8080"
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_API_CPUS:-2.0}"
+          memory: ${PANOPTES_API_MEMORY:-2g}
+
+  worker:
+    image: *app-image
+    build: !reset null
+    environment: *huawei-env
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    # healthcheck 继承基础文件（056 T024 DB 心跳新鲜度）；聚合心跳边界见 README。
+    # healthcheck inherited from the base file (056 T024 DB-heartbeat freshness); see README
+    # for the aggregate-heartbeat boundary.
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_WORKER_CPUS:-4.0}"
+          memory: ${PANOPTES_WORKER_MEMORY:-4g}
+
+  gc:
+    image: *app-image
+    build: !reset null
+    environment: *huawei-env
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_GC_CPUS:-1.0}"
+          memory: ${PANOPTES_GC_MEMORY:-512m}
+
+# panoptes_data → 华为 SFS/SFS Turbo 共享卷（NFSv3, RWX）：多副本必须共享
+# 三钥文件/progress/tasks run 目录/recipe_overrides/上传 staging（契约 §3）。
+# SFS 并发写语义未实测（U5）；挂载地址/路径由 .env.huawei 提供。
+# panoptes_data -> Huawei SFS/SFS Turbo shared volume (NFSv3, RWX): replicas MUST share
+# key files / progress / task run dirs / recipe_overrides / upload staging (contract §3).
+# SFS concurrent-write semantics are unverified (U5); mount address/path come from .env.huawei.
+volumes:
+  panoptes_data:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${SFS_ADDR:?set SFS_ADDR (SFS/SFS Turbo mount address)},nfsvers=3,nolock,hard,timeo=600,retrans=2,noresvport"
+      device: ":${SFS_SHARE_PATH:-/}"
+  # pgdata/miniodata/caddydata/caddyconfig 继承自基础文件但在华为形态下无服务引用（不创建）。
+  # Inherited from the base file but unreferenced under the Huawei profile (never created).
