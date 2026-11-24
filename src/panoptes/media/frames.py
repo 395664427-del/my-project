@@ -131,8 +131,13 @@ def decode_frames(
     fps: float,
     width: int,
     gray: bool = False,
+    timeout: float = 120.0,
 ) -> list[np.ndarray]:
-    """解码指定片段并按 fps 抽帧，返回 BGR（或灰度）帧数组列表。"""
+    """解码指定片段并按 fps 抽帧，返回 BGR（或灰度）帧数组列表。
+
+    056 T012：子进程必须有超时守卫；超时/依赖缺失/解码失败分别诚实归因，
+    不得挂死请求或逃逸成裸 500。
+    """
     import cv2
 
     vf = f"fps={fps},scale={int(width)}:-2"
@@ -143,7 +148,18 @@ def decode_frames(
             "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.0, duration):.3f}",
             "-i", str(video), "-vf", vf, "-q:v", "2", out_pat,
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"ffmpeg 抽帧超时（{timeout:.0f}s）：start={start:.1f}s "
+                f"duration={duration:.1f}s video={video}——解码未在限时内完成，"
+                f"不是'无画面'，请缩短片段或提高超时"
+            ) from exc
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                f"ffmpeg 缺失或不可执行，无法抽帧：video={video}（媒体依赖未安装）"
+            ) from exc
         if proc.returncode != 0:
             raise RuntimeError(f"ffmpeg 抽帧失败：{proc.stderr.strip()[:400]}")
         files = sorted(Path(td).glob("f_*.jpg"))

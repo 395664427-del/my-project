@@ -54,21 +54,21 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 ### Tests for User Story 1
 
-- [ ] T008 [P] [US1] 归一化单测（确定性 fixture 门）：决策树 asis/remux/transcode/capability_gap/rejected 五分支、provenance 合 media-provenance.schema.json、损坏音轨 -an + dropped_reason、原件哈希不变、remux 后重探、cv2 经验门 mock、本地 CPU 成本记录 in tests/unit/test_media_normalize.py
+- [X] T008 [P] [US1] 归一化单测（确定性 fixture 门）：决策树 asis/remux/transcode/capability_gap/rejected 五分支、provenance 合 media-provenance.schema.json、损坏音轨 -an + dropped_reason、原件哈希不变、remux 后重探、cv2 经验门 mock、本地 CPU 成本记录 in tests/unit/test_media_normalize.py
 - [ ] T009 [P] [US1] 上传格式契约测试：accept-any（无扩展名白名单）、真实 MIME 登记/播放（禁 video/mp4 写死）、422 原因类别/503 依赖缺失/413 超限、ingest_status 状态机、后台 count 进度、Range 206 真实 MIME、跨用户/不存在同形 404 不变 in tests/contract/test_upload_format.py
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] probe 升级（047 T008 承接）：format_name/codec_name 表面化（现有 ffprobe 输出零额外子进程）、`_run` TimeoutExpired→VideoProbeError（修 C2 裸 500）、快探 count_frames=False 回退链/后台精确 count 拆分、三源 PTS 交叉校准 + TimeBase.from_pts_us（VFR>2% 禁线性估算）；VideoProfile 加法 container/codec 字段 in src/panoptes/media/probe.py + src/panoptes/models/profile.py（依赖 T008/T009 先 FAIL）
-- [ ] T011 [US1] 归一化器新增（047 T007 承接）：真实容器识别、cv2 实测 1 帧经验门（非静态白名单）、`-c:v copy -movflags +faststart` remux、损坏音轨 `-an`、不兼容→H.264 yuv420p 分析副本或 capability_gap、provenance blob（047 ingest_provenance 扩展）、原件保留 in src/panoptes/media/normalize.py（新文件；依赖 T010）
-- [ ] T012 [P] [US1] 解码超时守卫（预存缺陷）：decode_frames subprocess.run 加 timeout + 诚实错误归因 in src/panoptes/media/frames.py:141-148
+- [X] T010 [US1] probe 升级（047 T008 承接）：format_name/codec_name 表面化（现有 ffprobe 输出零额外子进程）、`_run` TimeoutExpired→VideoProbeError（修 C2 裸 500）、快探 count_frames=False 回退链/后台精确 count 拆分、三源 PTS 交叉校准 + TimeBase.from_pts_us（VFR>2% 禁线性估算）；VideoProfile 加法 container/codec 字段 in src/panoptes/media/probe.py + src/panoptes/models/profile.py（依赖 T008/T009 先 FAIL）
+- [X] T011 [US1] 归一化器新增（047 T007 承接）：真实容器识别、cv2 实测 1 帧经验门（非静态白名单）、`-c:v copy -movflags +faststart` remux、损坏音轨 `-an`、不兼容→H.264 yuv420p 分析副本或 capability_gap、provenance blob（047 ingest_provenance 扩展）、原件保留 in src/panoptes/media/normalize.py（新文件；依赖 T010）
+- [X] T012 [P] [US1] 解码超时守卫（预存缺陷）：decode_frames subprocess.run 加 timeout + 诚实错误归因 in src/panoptes/media/frames.py:141-148
 - [ ] T013 [US1] repo 入库助手：update_video_ingest（溯源列写入）、后台 count n_frames/duration_s 更新助手、create_video provenance 透传、storage_objects kind=normalized_video/analysis_video 登记助手 in src/panoptes/platform/repo.py（依赖 T002）
 - [ ] T014 [US1] 上传处理器接线：归一化插入 probe 后/storage.put 前（786→791）、真实 MIME 替换 792/817/2644 三处写死 + media.py guess_type 回退修正、快探限时 + 后台 count 作业、ingest_status 落 media_meta_json、rel_path/storage_key swap 指向分析就绪文件（原件对象不可变 sha256 恒原件）、503 probe_dependency_missing in src/panoptes/platform/app.py:753-835 + src/panoptes/platform/media.py（依赖 T011/T013）
 - [ ] T015 [US1] 入库读取面：GET /api/videos/{id}/ingest（status/provenance/timebase/error，双收窄同形 404）+ 列表加法字段 content_type/source_container/ingest_status/audio_status（空值如实"未探测"不回填） in src/panoptes/platform/app.py（同 T014 文件串行）
 - [ ] T016 [P] [US1] 前端门禁移除 + accept 显式列表：welcome.js:210-213 / chat.js:719-722 删除 MIME+6 扩展名门禁（拖拽同口径）、全部入口 accept ≥20 扩展名 + 全部文件提示、服务端错误双语展示、ingest_status 轮询"入库处理中"UI in web/app/views/welcome.js + web/app/views/chat.js + web/app/views/submit.js
-- [ ] T017 [P] [US1] 格式矩阵跑者：合成夹具（eval/videos 种子 × ≥20 容器/编码，ffmpeg 确定性生成）+ 真实语料模式 + 逐格式 cv2 经验门实测 + 台账 JSONL 合 format-matrix.schema.json + provisional 标记（媒体不入 Git） in scripts/format_matrix.py（新文件）
-- [ ] T018 [US1] 时基持久化（047 T009 承接）：V25 加法列写入 timebase_source/stream_duration_s/container_duration_s、vfr_json PTS 表、timebase_version 口径不变（帧缓存七项指纹自然失效） in src/panoptes/catalog/timebase_stage.py（依赖 T010）
-- [ ] T019 [US1] 管线时基消费（047 T010/T011 承接）：移除 cv2.CAP_PROP_FPS/FRAME_COUNT 时长计算，消费统一 VideoProfile/TimeBase in src/panoptes/pipeline/stats_pipeline.py:247-254 + src/panoptes/pipeline/zone_pipeline.py:315（依赖 T010/T018）
+- [X] T017 [P] [US1] 格式矩阵跑者：合成夹具（eval/videos 种子 × ≥20 容器/编码，ffmpeg 确定性生成）+ 真实语料模式 + 逐格式 cv2 经验门实测 + 台账 JSONL 合 format-matrix.schema.json + provisional 标记（媒体不入 Git） in scripts/format_matrix.py（新文件）
+- [X] T018 [US1] 时基持久化（047 T009 承接）：V25 加法列写入 timebase_source/stream_duration_s/container_duration_s、vfr_json PTS 表、timebase_version 口径不变（帧缓存七项指纹自然失效） in src/panoptes/catalog/timebase_stage.py（依赖 T010）
+- [X] T019 [US1] 管线时基消费（047 T010/T011 承接）：移除 cv2.CAP_PROP_FPS/FRAME_COUNT 时长计算，消费统一 VideoProfile/TimeBase in src/panoptes/pipeline/stats_pipeline.py:247-254 + src/panoptes/pipeline/zone_pipeline.py:315（依赖 T010/T018）
 - [ ] T020 [US1] 入库归一化集成测试（047 T006 承接）：MPEG-PS 伪装 .mp4 + 损坏 mp2 + VFR 合成夹具端到端（remux provenance/Range 可播代理断言/三口径 <0.1s/cv2 不兼容→分析副本或 capability_gap/原件哈希不变） in tests/integration/test_ingest_normalization.py（依赖 T014）
 - [ ] T021 [US1] 真实语料验收实跑：videoTest 22 段 MPEG-PS + 15min 4K VFR（本机已有）经 format_matrix --real → 逐格式台账 + 浏览器可播率 22/22 + 三口径误差证据落 validation（SC-001；本地素材可用非 BLOCKED） in specs/056-huawei-cloud-readiness/validation.md（依赖 T017/T020）
 

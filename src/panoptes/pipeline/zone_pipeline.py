@@ -21,9 +21,12 @@ import cv2
 import numpy as np
 
 from ..i18n import strings as i18n
+from ..media.probe import VideoProbeError, probe
+from ..models.profile import VideoProfile
 from ..perception.zone import event_train_state, events_from_track, point_in_zone
 from ..scenario.schema import ScenarioPack
 from ..signals.train_presence import TrainSignalParams, propose_intervals
+from ..timebase import TimeBase
 
 VIDEO_W, VIDEO_H = 1280, 720
 """区域多边形的标准坐标系；与源分辨率不同时等比换算（data-model.md）。"""
@@ -292,6 +295,8 @@ def run_zone_monitoring(
     render_hud: bool = True,
     adjudicator=None,
     preset_intervals: list[dict] | None = None,
+    profile: VideoProfile | None = None,
+    timebase: TimeBase | None = None,
 ) -> ZoneResult:
     """端到端区域闯入监测。
 
@@ -300,6 +305,8 @@ def run_zone_monitoring(
     `detector` 可注入（测试用）；`adjudicator`（US4）可注入：签名
     `(intervals, frame_loader, lang) -> None`，直接修改 intervals 的 confirmed 态。
     `preset_intervals`：预置候选区间（测试用，跳过免费信号）。
+    `profile`/`timebase`（056 T019）可注入统一素材档案/时基；缺省时快探
+    （ffprobe，count_frames=False）。**时长/帧数不再取自 cv2 容器声明**。
     """
     t0 = time.time()
     spec = pack.zone
@@ -312,14 +319,20 @@ def run_zone_monitoring(
     progress = Path(progress_path) if progress_path else None
     notes: list[str] = []
 
+    if profile is None:
+        try:
+            profile = probe(video_path, count_frames=False)
+        except VideoProbeError as exc:
+            raise ZoneError("video_unreadable", str(exc)) from exc
+    tb = timebase if timebase is not None else TimeBase.constant_fps(
+        profile.fps, profile.n_frames)
+    fps = tb.fps
+    total = tb.n_frames
+    width, height = profile.width, profile.height
+    duration_s = tb.duration_s
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise ZoneError("video_unreadable", str(video_path))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    duration_s = total / fps if fps else 0.0
     if duration_s > spec.max_duration_min * 60.0:
         cap.release()
         raise ZoneError(
@@ -354,7 +367,7 @@ def run_zone_monitoring(
                 ok, frame = cap.retrieve()
                 if not ok:
                     break
-                t_s = frame_idx / fps
+                t_s = tb.frame_to_seconds(frame_idx)
                 cv2.imwrite(str(tmp_dir / f"f{frame_idx:05d}.jpg"), frame,
                             [cv2.IMWRITE_JPEG_QUALITY, 90])
                 # 免费信号：前景占比 + 最大连通块宽比（640×360 上计算，宪法 II）

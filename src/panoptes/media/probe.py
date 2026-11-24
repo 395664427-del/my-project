@@ -2,6 +2,14 @@
 
 **时间基准纪律（宪法「技术栈与部署」）**：一切时间换算以 `n_frames / fps` 为准；
 容器 duration 只作为对照记录，差异进 notes。
+
+056 T010（承接 047 US1）：
+- 真实容器/编码表面化（`container`/`codec`/`audio_codec`/`stream_duration_s`），
+  数据来自既有 `-show_streams -show_format` 输出，**零额外子进程**；
+- `_run` 捕获 `TimeoutExpired`/依赖缺失 → `VideoProbeError`（修裸 500）；
+- `container_mime`：format_name → 真实 MIME（禁写死 video/mp4）；
+- `measure_packet_pts` + `classify_timebase_source`：三源时基交叉校准，
+  VFR/偏差>2% 必须 measured_packet_pts，禁线性估算（宪法媒体条款）。
 """
 
 from __future__ import annotations
@@ -14,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from ..models.profile import VideoProfile
+from ..timebase import TimeBase
 
 
 class VideoProbeError(RuntimeError):
@@ -21,12 +30,69 @@ class VideoProbeError(RuntimeError):
 
 
 def _run(cmd: list[str], timeout: float = 120.0) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        # 056 C2：超时必须归因为结构化探测错误，不得逃逸成裸 500。
+        raise VideoProbeError(
+            f"ffprobe 超时（{timeout:.0f}s）：{' '.join(cmd[:3])}…（{cmd[-1]}）"
+        ) from exc
+    except FileNotFoundError as exc:
+        raise VideoProbeError(
+            f"ffprobe 缺失或不可执行：{cmd[0]}（媒体探测依赖未安装）"
+        ) from exc
     if proc.returncode != 0:
         raise VideoProbeError(
             f"ffprobe 失败（{proc.returncode}）：{proc.stderr.strip()[:400]}"
         )
     return proc.stdout
+
+
+#: format_name token → 真实 MIME（056 data-model §2.3）。未知容器诚实回退
+#: application/octet-stream，播放端按实测决定，不得写死 video/mp4。
+_CONTAINER_MIME: dict[str, str] = {
+    "mov": "video/mp4",
+    "mp4": "video/mp4",
+    "m4a": "video/mp4",
+    "m4v": "video/mp4",
+    "3gp": "video/mp4",
+    "3g2": "video/mp4",
+    "mj2": "video/mp4",
+    "matroska": "video/x-matroska",
+    "webm": "video/webm",
+    "mpeg": "video/mpeg",
+    "mpegvideo": "video/mpeg",
+    "mpegts": "video/mp2t",
+    "avi": "video/x-msvideo",
+    "flv": "video/x-flv",
+    "asf": "video/x-ms-asf",
+    "wmv": "video/x-ms-asf",
+    "ogg": "video/ogg",
+    "ogv": "video/ogg",
+    "rm": "application/vnd.rn-realmedia",
+    "rmvb": "application/vnd.rn-realmedia",
+}
+
+
+def container_mime(format_name: str, *, filename: str | None = None) -> str:
+    """真实容器（ffprobe format_name 原值）→ MIME。
+
+    format_name 可能是逗号分隔的家族列表（如 "mov,mp4,m4a,3gp,3g2,mj2"、
+    "matroska,webm"）。matroska 与 webm 共享同一 ffprobe 家族名，仅凭探测无法
+    区分二者——此时用可选的 `filename` 后缀消歧（**.webm → video/webm**）；
+    这不是"按扩展名识别容器"：容器家族已由 ffprobe 实测确认，扩展名只在
+    同家族两个 MIME 之间做选择。未知 → application/octet-stream（诚实）。
+    """
+    tokens = [t.strip().lower() for t in (format_name or "").split(",") if t.strip()]
+    if not tokens:
+        return "application/octet-stream"
+    if "webm" in tokens and "matroska" in tokens and filename:
+        if filename.lower().endswith(".webm"):
+            return "video/webm"
+    for token in tokens:
+        if token in _CONTAINER_MIME:
+            return _CONTAINER_MIME[token]
+    return "application/octet-stream"
 
 
 def video_hash(path: str | Path, chunk_mb: int = 4) -> str:
@@ -102,6 +168,8 @@ def probe(path: str | Path, *, count_frames: bool = True, sample_black: int = 0)
         raise VideoProbeError(f"无法确定帧数（无视频内容？）：{p}")
 
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    astreams = [s for s in streams if s.get("codec_type") == "audio"]
+    audio_codec = str(astreams[0].get("codec_name") or "") if astreams else ""
     black_ratio = _sample_black_ratio(p, sample_black) if sample_black > 0 else 0.0
 
     tags: dict[str, str] = {}
@@ -134,6 +202,12 @@ def probe(path: str | Path, *, count_frames: bool = True, sample_black: int = 0)
         container_duration_s=container_duration,
         capture_time=capture_time[:120] if capture_time else None,
         location_text=location_text[:200] if location_text else None,
+        # 056 T010：真实容器/编码表面化——全部来自上面已有的 ffprobe 输出，
+        # 零额外子进程。format_name 原值保留（如 "mov,mp4,m4a,3gp,3g2,mj2"）。
+        container=str(meta.get("format", {}).get("format_name") or ""),
+        codec=str(vs.get("codec_name") or ""),
+        audio_codec=audio_codec,
+        stream_duration_s=_parse_float(vs.get("duration")),
     )
     mismatch = profile.container_mismatch_s
     if mismatch is not None and abs(mismatch) > 0.05:
@@ -222,3 +296,78 @@ def _sample_black_ratio(path: Path, n: int) -> float:
             black += 1
     cap.release()
     return (black / checked) if checked else 0.0
+
+
+# ---------------------------------------------------------------------------
+# 056 T010：三源时基交叉校准（实测包 PTS + 视频流时长 + 解码帧数）
+# ---------------------------------------------------------------------------
+def measure_packet_pts(path: str | Path, *, timeout: float = 180.0) -> list[int]:
+    """实测视频包 PTS 表（整数微秒，呈现顺序）。
+
+    这是**独立的一次 ffprobe 调用**（只在需要精确时基时调用，快探路径不走这里）。
+    包按解封装顺序输出，B 帧场景下 PTS 可能乱序 → 排序去重后得到呈现顺序表。
+    读取失败/无 PTS 返回空列表（调用方必须如实降级，不得伪造 PTS）。
+    """
+    out = _run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time",
+            "-of", "csv=p=0", str(path),
+        ],
+        timeout=timeout,
+    )
+    pts: list[int] = []
+    for line in out.splitlines():
+        token = line.strip().rstrip(",").strip()
+        if not token or token in ("N/A", "nan"):
+            continue
+        try:
+            pts.append(int(round(float(token) * 1_000_000)))
+        except ValueError:
+            continue
+    return sorted(set(pts))
+
+
+def is_vfr_pts(pts_us: list[int] | tuple[int, ...]) -> bool:
+    """PTS 间隔是否显著非均匀（VFR 判据之一：中位间隔偏差 >2% 或 >1ms）。"""
+    pts = list(pts_us)
+    if len(pts) < 3:
+        return False
+    deltas = [b - a for a, b in zip(pts, pts[1:], strict=False)]
+    median = sorted(deltas)[len(deltas) // 2]
+    if median <= 0:
+        return True
+    tol = max(1000, int(median * 0.02))
+    return any(abs(d - median) > tol for d in deltas)
+
+
+def classify_timebase_source(header_fps: float, pts_us: list[int] | tuple[int, ...]) -> str:
+    """时基来源判定（047 口径 / 056 data-model §2.4）。
+
+    - 无实测 PTS → synthesized_fallback（只能按恒定帧率建模，不得自称 VFR）；
+    - VFR（PTS 间隔非均匀）或实测等效帧率与流声明偏差 >2% → measured_packet_pts
+      （宪法媒体条款：禁"帧号/声明 fps"线性估算）；
+    - 其余（PTS 证实恒定帧率）→ verified_cfr。
+    """
+    pts = list(pts_us)
+    if len(pts) < 2:
+        return "synthesized_fallback"
+    span_us = pts[-1] - pts[0]
+    if span_us <= 0:
+        return "measured_packet_pts"
+    eff_fps = (len(pts) - 1) * 1_000_000 / span_us
+    deviation = abs(eff_fps - float(header_fps)) / eff_fps if eff_fps > 0 else 1.0
+    if is_vfr_pts(pts) or deviation > 0.02:
+        return "measured_packet_pts"
+    return "verified_cfr"
+
+
+def calibrate_timebase(
+    profile: VideoProfile, pts_us: list[int] | None = None
+) -> tuple[TimeBase, str]:
+    """三源校准入口：有实测 PTS 用 `TimeBase.from_pts_us`（VFR 安全），
+    否则按恒定帧率建模并如实标 synthesized_fallback。返回 (时基, 来源)。"""
+    if pts_us:
+        tb = TimeBase.from_pts_us(pts_us)
+        return tb, classify_timebase_source(profile.fps, pts_us)
+    return TimeBase.constant_fps(profile.fps, profile.n_frames), "synthesized_fallback"

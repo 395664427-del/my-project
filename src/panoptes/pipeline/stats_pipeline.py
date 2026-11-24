@@ -23,8 +23,11 @@ from pathlib import Path
 import cv2
 
 from ..i18n import strings as i18n
+from ..media.probe import VideoProbeError, probe
+from ..models.profile import VideoProfile
 from ..perception.stats import LedgerRow, TrackInput, build_ledger, summary_of
 from ..scenario.schema import ScenarioPack
+from ..timebase import TimeBase
 
 
 class StatsError(RuntimeError):
@@ -229,12 +232,17 @@ def run_statistics(
     detector=None,
     render_hud: bool = True,
     adjudicator=None,
+    profile: VideoProfile | None = None,
+    timebase: TimeBase | None = None,
 ) -> StatsResult:
     """端到端统计：扫描 → 台账 → 裁图 → 报告（→ HUD 视频，US2）。
 
     `detector` 可注入（测试用）；默认按包 smallmodel 声明构建 YOLOX。
     `adjudicator`（US4）可注入：签名 `(rows, tracks, crop_dir, lang) -> AdjudicationResult`；
     为 None 时台账不做模型复核（如实标注）。
+    `profile`/`timebase`（056 T019）可注入统一素材档案/时基；缺省时快探
+    （ffprobe，count_frames=False）并按恒定帧率建时基。**时长/帧数不再取自
+    cv2.CAP_PROP_FPS/FRAME_COUNT**（容器声明可能失真，宪法媒体条款）。
     """
     t0 = time.time()
     spec = pack.stats
@@ -244,14 +252,20 @@ def run_statistics(
     (out / "frames").mkdir(parents=True, exist_ok=True)
     progress = Path(progress_path) if progress_path else None
 
+    if profile is None:
+        try:
+            profile = probe(video_path, count_frames=False)
+        except VideoProbeError as exc:
+            raise StatsError("video_unreadable", str(exc)) from exc
+    tb = timebase if timebase is not None else TimeBase.constant_fps(
+        profile.fps, profile.n_frames)
+    fps = tb.fps
+    total = tb.n_frames
+    width, height = profile.width, profile.height
+    duration_s = tb.duration_s
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise StatsError("video_unreadable", str(video_path))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    duration_s = total / fps if fps else 0.0
     if duration_s > spec.max_duration_min * 60.0:
         cap.release()
         raise StatsError(
@@ -284,7 +298,7 @@ def run_statistics(
                 ok, frame = cap.retrieve()
                 if not ok:
                     break
-                t_s = frame_idx / fps
+                t_s = tb.frame_to_seconds(frame_idx)
                 cv2.imwrite(str(tmp_dir / f"f{frame_idx:05d}.jpg"), frame,
                             [cv2.IMWRITE_JPEG_QUALITY, 90])
                 dets = detector.detect_tiled(frame, t_s=t_s, frame_index=frame_idx,
