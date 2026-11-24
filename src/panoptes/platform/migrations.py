@@ -1403,6 +1403,22 @@ def apply(db: "Database") -> dict:
         _record(db, 35, "region multisource investigation: groups/topology/clock/fused events/corroborations")
         applied.append(35)
 
+    if _needs(db, 36):
+        # 056：华为云就绪——用户配额、邀请凭证、媒体溯源、时基口径、网关能力。
+        # 只做加法不回填：旧 videos 行 ingest_status=ready、配额默认 0=不限（零回归）。
+        for stmt in V36_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for table, column, ddl in V36_COLUMNS:
+            if _table_exists(db, table) and column not in _columns(db, table):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        for stmt in V36_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        _record(db, 36, "huawei cloud readiness: user quotas/invite credentials/media provenance/timebase source/gateway capabilities")
+        applied.append(36)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -2495,4 +2511,46 @@ V35_INDEXES: list[str] = [
     " ON region_event_corroborations(fused_event_id)",
     "CREATE INDEX IF NOT EXISTS idx_region_event_corroborations_video"
     " ON region_event_corroborations(source_video_id)",
+]
+
+# ---------------------------------------------------------------------------
+# V36（056）：华为云就绪——配额/邀请凭证/媒体溯源/时基口径/网关能力（只增不改不回填）
+# ---------------------------------------------------------------------------
+_V36_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS invite_credentials (
+  id               TEXT PRIMARY KEY,
+  token_hash       TEXT NOT NULL UNIQUE,
+  tenant_id        TEXT NOT NULL REFERENCES tenants(id),
+  role             TEXT NOT NULL DEFAULT 'member',
+  label            TEXT NOT NULL DEFAULT '',
+  created_by       TEXT NOT NULL,
+  created_at       TEXT NOT NULL,
+  expires_at       TEXT,
+  used_at          TEXT,
+  revoked_at       TEXT,
+  redeemed_user_id TEXT
+)""",
+]
+V36_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V36_SQLITE),
+    "postgresql": list(_V36_SQLITE),
+}
+V36_COLUMNS: list[tuple[str, str, str]] = [
+    ("users", "storage_quota_bytes", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "max_running_tasks", "INTEGER NOT NULL DEFAULT 0"),
+    ("videos", "source_container", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "content_type", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "ingest_status", "TEXT NOT NULL DEFAULT 'ready'"),
+    ("videos", "normalized_key", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "analysis_key", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "audio_status", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "timebase_id", "TEXT NOT NULL DEFAULT ''"),
+    ("timebases", "timebase_source", "TEXT NOT NULL DEFAULT 'synthesized_fallback'"),
+    ("timebases", "stream_duration_s", "REAL"),
+    ("timebases", "container_duration_s", "REAL"),
+    ("model_profiles", "capabilities_json", "TEXT NOT NULL DEFAULT '{}'"),
+]
+V36_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_invite_tenant ON invite_credentials(tenant_id)",
+    "CREATE INDEX IF NOT EXISTS idx_storage_user ON storage_objects(user_id)",
 ]
