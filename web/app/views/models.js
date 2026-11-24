@@ -61,6 +61,17 @@ registerDict({
     "models.pf.needTest": "未验证：先测试通过，才能设为默认或用于全流程分析。",
     "models.pf.system": "系统默认",
     "models.pf.systemNote": "系统默认由平台管理员在「系统管理」里维护；这里只显示它是否已验证。",
+    "models.caps.lead": "能力学习状态来自档案的 capabilities（测试时学习并由服务端持久化）；只展示服务端结果，不推断。",
+    "models.caps.none": "能力未学习（测试后由服务端给出）",
+    "models.caps.thinking": "thinking 字段",
+    "models.caps.thinking.auto": "自动探测",
+    "models.caps.thinking.yes": "支持",
+    "models.caps.thinking.no": "不支持",
+    "models.caps.effort": "reasoning_effort 字段",
+    "models.caps.effortY": "支持",
+    "models.caps.effortN": "未声明",
+    "models.preset.pending": "待核实",
+    "models.preset.pendingNote": "base_url 与模型 ID 留空：预设不提供猜测值。请填写端点、拉取可用模型并带图测试后再用于全流程分析。",
     "models.secB": "B · API Key（对外集成）",
     "models.secB.lead": "供外部系统调用平台接口的长期凭证：列表、签发、吊销（契约 §5）",
     "models.gate.preview": "本地预览模式不可用：当前数据源（{mode}）是只读预览，没有租户上下文，也没有可写入的凭证存储。为避免伪造成功，本区不渲染表单、不发起任何请求。",
@@ -303,6 +314,17 @@ registerDict({
     "models.pf.needTest": "Unverified: test it before making it default or using it for full analysis.",
     "models.pf.system": "System default",
     "models.pf.systemNote": "The system default is maintained by the platform administrator in Administration; this page only shows whether it is verified.",
+    "models.caps.lead": "Capability learning comes from the profile's capabilities (learned during tests and persisted by the server); the server's result is displayed, never inferred.",
+    "models.caps.none": "Capabilities not learned yet (reported by the server after a test)",
+    "models.caps.thinking": "thinking field",
+    "models.caps.thinking.auto": "Auto-probe",
+    "models.caps.thinking.yes": "Supported",
+    "models.caps.thinking.no": "Not supported",
+    "models.caps.effort": "reasoning_effort field",
+    "models.caps.effortY": "Supported",
+    "models.caps.effortN": "Not declared",
+    "models.preset.pending": "Pending verification",
+    "models.preset.pendingNote": "base_url and model IDs are empty: the preset supplies no guessed values. Fill in the endpoint, fetch available models and run the vision test before using it for full analysis.",
     "models.secB": "B · API keys (integration)",
     "models.secB.lead": "Long-lived credentials for external systems: list, issue, revoke (contract §5)",
     "models.gate.preview": "Not available in local preview mode: the current data source ({mode}) is a read-only preview with no tenant context and no credential store to write to. To avoid faking success, this section renders no form and issues no request.",
@@ -530,6 +552,29 @@ const presetLabel = (p) => (LANG === "zh" ? p.label_zh || p.label_en || p.id : p
 const escOr = (v, fallback) => (v === undefined || v === null || v === "" ? fallback : esc(String(v)));
 const faint = () => `<span class="faint">${esc(t("models.eff.notSet"))}</span>`;
 
+/** 能力学习状态（056 T031/T035）：只展示服务端持久化的 capabilities
+    （supports_thinking: auto|yes|no；supports_reasoning_effort: bool），不推断、不本地探测。 */
+function capsChips(c) {
+  const caps = c && typeof c === "object" ? c : null;
+  if (!caps || !Object.keys(caps).length) return `<span class="faint">${esc(t("models.caps.none"))}</span>`;
+  const th = String(caps.supports_thinking || "auto");
+  const thKey = { auto: "models.caps.thinking.auto", yes: "models.caps.thinking.yes", no: "models.caps.thinking.no" }[th] || "models.caps.thinking.auto";
+  const thTone = th === "yes" ? "green" : th === "no" ? "grey" : "blue";
+  const out = [pill(`${esc(t("models.caps.thinking"))}: ${esc(t(thKey))}`, thTone)];
+  if (caps.supports_reasoning_effort === true) out.push(pill(`${esc(t("models.caps.effort"))}: ${esc(t("models.caps.effortY"))}`, "green"));
+  else if (caps.supports_reasoning_effort === false) out.push(pill(`${esc(t("models.caps.effort"))}: ${esc(t("models.caps.effortN"))}`, "grey"));
+  return out.join(" ");
+}
+
+/** huawei-maas 预设（056）：base_url/模型 ID 留空待核实——按语言展示服务端 notes 原文，
+    不猜默认值；服务端没给 notes 时才用本页兜底文案。 */
+function presetPendingHtml(pr) {
+  const notes = LANG === "zh" ? (pr.notes_zh || pr.notes_en || "") : (pr.notes_en || pr.notes_zh || "");
+  return `<div style="margin-top:10px;">${notice(`
+    <div class="row row-gap wrap">${pill(esc(t("models.preset.pending")), "amber")}
+      <span class="hint-ink">${esc(notes || t("models.preset.pendingNote"))}</span></div>`, "warn")}</div>`;
+}
+
 /** 统一错误反馈：401 先展示服务端原因（它按语言本地化，且会话过期时更精确），
     再补一行"登录已过期"与登录入口——两件事都要说，不能拿其中一条盖掉另一条 */
 function errHtml(e) {
@@ -674,8 +719,10 @@ function pfFormBody() {
       ${rows.map((p) => `<tr>
         <td><b>${esc(p.name || p.label || p.preset)}</b>
           ${p.is_default ? `<span class="pill ok" style="margin-left:6px;">${esc(t("models.pf.default"))}</span>` : ""}
+          ${p.preset === "huawei-maas" ? `<span class="pill warn" style="margin-left:6px;">${esc(t("models.preset.pending"))}</span>` : ""}
           <div class="hint mono">${esc(p.base_url)}</div></td>
-        <td class="mono">${esc(p.fast_model)}${p.strong_model && p.strong_model !== p.fast_model ? ` / ${esc(p.strong_model)}` : ""}</td>
+        <td class="mono">${esc(p.fast_model)}${p.strong_model && p.strong_model !== p.fast_model ? ` / ${esc(p.strong_model)}` : ""}
+          <div class="hint" style="margin-top:4px;">${capsChips(p.capabilities)}</div></td>
         <td>${p.vision_ok
           ? `<span class="pill ok">${esc(t("models.pf.verified"))}</span>`
           : `<span class="pill warn">${esc(t("models.pf.unverified"))}</span>`}</td>
@@ -692,20 +739,23 @@ function pfFormBody() {
         </td></tr>`).join("")}
       </tbody></table></div>`
     : `<div class="hint-ink">${esc(t("models.pf.empty"))}</div>`;
+  const capsLead = `<div class="hint" style="margin-top:8px;">${esc(t("models.caps.lead"))}</div>`;
 
   const sys = S.profiles && S.profiles.system_profile;
   const sysLine = sys ? `<div class="hint" style="margin-top:8px;">${esc(t("models.pf.system"))}：
       <b>${esc(sys.name || sys.label || sys.preset)}</b> · ${esc(sys.fast_model)} ·
       ${sys.vision_ok ? `<span class="pill ok">${esc(t("models.pf.verified"))}</span>` : `<span class="pill warn">${esc(t("models.pf.unverified"))}</span>`}
+      <div class="hint" style="margin-top:4px;">${capsChips(sys.capabilities)}</div>
       <div class="hint">${esc(t("models.pf.systemNote"))}</div></div>` : "";
 
   if (!f) {
-    return `${msg}${list}${testBox}${sysLine}
+    return `${msg}${list}${capsLead}${testBox}${sysLine}
       <div class="mdl-actions"><button class="btn primary" data-act="pf-new">${icon("plus", { size: 14 })}${esc(t("models.pf.add"))}</button></div>`;
   }
 
   const ids = parseModels(f.models);
-  return `${msg}
+  const pfPending = f.preset === "huawei-maas" ? presetPendingHtml(presetById(f.preset) || { id: "huawei-maas" }) : "";
+  return `${msg}${pfPending}
     <div class="mdl-grid">
       <label class="field"><span>${esc(t("models.pf.name"))}</span>
         <input id="pfName" type="text" value="${esc(f.name)}" autocomplete="off" spellcheck="false"></label>
@@ -954,6 +1004,7 @@ function formBody() {
     ${allowed ? "" : `<div style="margin-top:10px;">${notice(esc(t("models.form.off")), "warn")}</div>`}
     ${unreadable ? `<div style="margin-top:10px;">${notice(esc(vaultWarn()), "warn")}</div>` : ""}
     ${S.msg && S.msg.inline ? `<div style="margin-top:10px;">${notice(S.msg.html, S.msg.tone)}</div>` : ""}
+    ${cur === "huawei-maas" ? presetPendingHtml(presetById(cur) || { id: "huawei-maas" }) : ""}
     <div class="mdl-grid">
       <label class="field" for="mfPreset"><span data-i18n="models.form.preset">${esc(t("models.form.preset"))}</span>
         <select id="mfPreset" ${dis}>${opts}</select></label>

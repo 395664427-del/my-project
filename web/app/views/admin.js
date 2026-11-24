@@ -21,9 +21,10 @@ import {
   adminListUsers, adminCreateUser, adminUpdateUser,
   listModelProfiles, testModelProfile, activateModelProfile,
   adminListGuestTokens, adminCreateGuestToken, adminRevokeGuestToken,
+  adminListInvites, adminIssueInvite, adminRevokeInvite,
   adminListTenants, adminUpdateTenant,
   adminAudit, adminGetSettings, adminSaveSettings,
-} from "../api.js?v=20261118d";
+} from "../api.js?v=20261124h";
 
 registerDict({
   zh: {
@@ -84,6 +85,7 @@ registerDict({
     "admin.tab.model": "系统模型",
     "admin.tab.users": "用户",
     "admin.tab.guests": "游客令牌",
+    "admin.tab.invites": "邀请",
     "admin.tab.tenants": "租户",
     "admin.tab.audit": "审计",
     "admin.tab.settings": "系统设置",
@@ -113,6 +115,41 @@ registerDict({
     "admin.guest.revoke": "吊销",
     "admin.guest.revokeConfirm": "确认吊销这枚未使用的令牌？",
     "admin.guest.issuedOk": "令牌已签发。",
+
+    // 邀请凭证（056 US4 / FR-023）
+    "admin.invite.title": "邀请凭证",
+    "admin.invite.lead": "每枚邀请只能成功兑换一次：兑换者按凭证上的角色加入目标租户（在注册页「邀请码」一栏填入）。可设 1–168 小时有效期；服务端只存哈希，完整令牌仅签发时展示一次。",
+    "admin.invite.tenant": "目标租户",
+    "admin.invite.tenantPh": "租户 ID（留空 = 管理员自己的租户）",
+    "admin.invite.tenantHint": "留空 = 落到管理员自己的租户。邀请只能授予 member / tenant_admin，不可授予 platform_admin。",
+    "admin.invite.role": "兑换后角色",
+    "admin.invite.label": "标签",
+    "admin.invite.labelPh": "例如：客户演示",
+    "admin.invite.ttl": "有效期",
+    "admin.invite.hours": "{n} 小时",
+    "admin.invite.issue": "签发邀请",
+    "admin.invite.issued": "已签发：完整令牌只显示这一次，请立即发给受邀人。",
+    "admin.invite.copy": "复制令牌",
+    "admin.invite.copied": "已复制",
+    "admin.invite.list": "已签发邀请",
+    "admin.invite.empty": "还没有签发过邀请。",
+    "admin.invite.col.label": "标签",
+    "admin.invite.col.tenant": "租户",
+    "admin.invite.col.role": "角色",
+    "admin.invite.col.created": "签发时间",
+    "admin.invite.col.expires": "有效期至",
+    "admin.invite.col.status": "状态",
+    "admin.invite.col.user": "兑换账号",
+    "admin.invite.status.active": "可用",
+    "admin.invite.status.used": "已使用",
+    "admin.invite.status.expired": "已过期",
+    "admin.invite.status.revoked": "已吊销",
+    "admin.invite.revoke": "吊销",
+    "admin.invite.revokeConfirm": "确认吊销这枚未使用的邀请？",
+    "admin.invite.issuedOk": "邀请已签发。",
+    "admin.invite.count": "{n} 枚邀请",
+    "admin.invite.serverNote": "服务端说明（原文，未翻译）",
+    "admin.invite.createdBy": "签发人",
 
     // A. 系统模型配置
     "admin.model.profilesTitle": "系统模型档案与多模态验证",
@@ -147,6 +184,7 @@ registerDict({
     "admin.model.importBtn": "读取本机 Kimi Code CLI 配置",
     "admin.model.importDesc": "经引擎的<b>凭证单点</b>（<span class=\"mono\">llm/credentials.py</span>）读取本机 CLI 网关配置，并<b>加密入库</b>：一次性搬进系统默认，之后跑任务不再依赖本机 CLI。读取过程不回显明文，也不进日志。",
     "admin.model.importOk": "已读取并加密入库；下面是刷新后的系统默认（仍只回掩码）。",
+    "admin.model.importCustom": "未知网关：已按自定义（custom）建档，快/强模型名为空。请在上方表单填写模型名，或到「模型与接入」拉取可用模型并带图测试——平台不猜厂商模型名。",
     "admin.model.importing": "读取中…",
     "admin.model.formTitle": "写入系统默认",
     "admin.model.f.preset": "服务商预设",
@@ -262,6 +300,10 @@ registerDict({
     "admin.users.self": "当前登录账号",
     "admin.users.rolesNote": "角色口径：platform_admin（跨租户运维）/ tenant_admin（租户管理员）/ member（成员）。",
     "admin.users.editHint": "只有改动过的字段会被提交（显示名清空即提交空值；密码留空则不动）。",
+    "admin.users.f.storageQuota": "存储配额（字节，0 = 不限）",
+    "admin.users.f.maxTasks": "并发任务上限（0 = 不限）",
+    "admin.users.quotaHint": "存储配额与并发任务上限都是非负整数，0 = 不限；只提交改动过的字段。",
+    "admin.users.quotaBad": "存储配额与并发任务上限必须是非负整数（0 = 不限）。",
     "admin.users.empty": "没有任何用户。",
     "admin.users.langLabel": "默认语言",
     "admin.col.username": "用户名",
@@ -390,6 +432,7 @@ registerDict({
     "admin.tab.model": "System model",
     "admin.tab.users": "Users",
     "admin.tab.guests": "Guest tokens",
+    "admin.tab.invites": "Invites",
     "admin.tab.tenants": "Tenants",
     "admin.tab.audit": "Audit",
     "admin.tab.settings": "System settings",
@@ -418,6 +461,40 @@ registerDict({
     "admin.guest.revoke": "Revoke",
     "admin.guest.revokeConfirm": "Revoke this unused token?",
     "admin.guest.issuedOk": "Token issued.",
+
+    "admin.invite.title": "Invite credentials",
+    "admin.invite.lead": "Each invite can be redeemed successfully once: the redeemer joins the target tenant with the credential's role (entered in the “Invite code” field on the sign-up page). Valid for 1–168 hours; the server stores only a hash and the full token is shown once at issuance.",
+    "admin.invite.tenant": "Target tenant",
+    "admin.invite.tenantPh": "Tenant ID (empty = the administrator's own tenant)",
+    "admin.invite.tenantHint": "Empty = the administrator's own tenant. Invites can only grant member / tenant_admin, never platform_admin.",
+    "admin.invite.role": "Role on redemption",
+    "admin.invite.label": "Label",
+    "admin.invite.labelPh": "e.g. customer demo",
+    "admin.invite.ttl": "Lifetime",
+    "admin.invite.hours": "{n} hours",
+    "admin.invite.issue": "Issue invite",
+    "admin.invite.issued": "Issued: the full token is shown once — send it to the invitee now.",
+    "admin.invite.copy": "Copy token",
+    "admin.invite.copied": "Copied",
+    "admin.invite.list": "Issued invites",
+    "admin.invite.empty": "No invite has been issued yet.",
+    "admin.invite.col.label": "Label",
+    "admin.invite.col.tenant": "Tenant",
+    "admin.invite.col.role": "Role",
+    "admin.invite.col.created": "Issued at",
+    "admin.invite.col.expires": "Expires at",
+    "admin.invite.col.status": "Status",
+    "admin.invite.col.user": "Redeemed by",
+    "admin.invite.status.active": "Active",
+    "admin.invite.status.used": "Used",
+    "admin.invite.status.expired": "Expired",
+    "admin.invite.status.revoked": "Revoked",
+    "admin.invite.revoke": "Revoke",
+    "admin.invite.revokeConfirm": "Revoke this unused invite?",
+    "admin.invite.issuedOk": "Invite issued.",
+    "admin.invite.count": "{n} invites",
+    "admin.invite.serverNote": "Server note (verbatim, untranslated)",
+    "admin.invite.createdBy": "Issued by",
 
     "admin.model.profilesTitle": "System profiles & multimodal verification",
     "admin.model.profilesLead": "The system default must also pass the image test; otherwise ordinary users' full-analysis submissions are refused (422 model_not_verified).",
@@ -451,6 +528,7 @@ registerDict({
     "admin.model.importBtn": "Read the local Kimi Code CLI config",
     "admin.model.importDesc": "Reads the local CLI gateway config through the engine's <b>single credential entry point</b> (<span class=\"mono\">llm/credentials.py</span>) and <b>stores it encrypted</b>: a one-off migration into the system default, after which runs no longer depend on the local CLI. The plaintext is never echoed and never logged.",
     "admin.model.importOk": "Imported and stored encrypted; the refreshed system default is below (still masked).",
+    "admin.model.importCustom": "Unknown gateway: a custom profile was created with empty fast/strong model names. Fill in model names in the form above, or fetch available models and run the vision test under Models & Access — the platform does not guess vendor model names.",
     "admin.model.importing": "Reading…",
     "admin.model.formTitle": "Write the system default",
     "admin.model.f.preset": "Provider preset",
@@ -564,6 +642,10 @@ registerDict({
     "admin.users.self": "current session",
     "admin.users.rolesNote": "Role model: platform_admin (cross-tenant operations) / tenant_admin (tenant administrator) / member.",
     "admin.users.editHint": "Only changed fields are submitted (clearing the display name submits an empty value; an empty password leaves it untouched).",
+    "admin.users.f.storageQuota": "Storage quota (bytes, 0 = unlimited)",
+    "admin.users.f.maxTasks": "Max running tasks (0 = unlimited)",
+    "admin.users.quotaHint": "Storage quota and max running tasks are non-negative integers; 0 = unlimited. Only changed fields are submitted.",
+    "admin.users.quotaBad": "Storage quota and max running tasks must be non-negative integers (0 = unlimited).",
     "admin.users.empty": "No users.",
     "admin.users.langLabel": "Default language",
     "admin.col.username": "Username",
@@ -649,6 +731,7 @@ const TABS = [
   { id: "model", icon: "cpu", key: "admin.tab.model" },
   { id: "users", icon: "user", key: "admin.tab.users" },
   { id: "guests", icon: "lock", key: "admin.tab.guests" },
+  { id: "invites", icon: "mail", key: "admin.tab.invites" },
   { id: "tenants", icon: "layers", key: "admin.tab.tenants" },
   { id: "audit", icon: "history", key: "admin.tab.audit" },
   { id: "settings", icon: "settings", key: "admin.tab.settings" },
@@ -661,7 +744,7 @@ let S = null;
 const freshState = () => ({
   tab: "model",
   msg: null,            // 顶部提示 {tone, html}
-  err: {},              // 分区错误：{model, users, tenants, audit, settings}
+  err: {},              // 分区错误：{model, users, guests, invites, tenants, audit, settings}
   model: null,          // GET /api/admin/model
   modelMsg: null,       // 模型分区的行内提示 {tone, html}
   testMsg: null,        // 连通性测试结果
@@ -674,6 +757,11 @@ const freshState = () => ({
   guestIssued: null,    // 刚签发的令牌（只在本次页面生命周期内保留）
   guestMsg: null,
   guestRevoke: "",
+  invites: null,
+  inviteIssued: null,   // 刚签发的邀请（完整 token 只在本次页面生命周期内保留）
+  inviteMsg: null,
+  inviteRevoke: "",
+  inviteNote: "",       // 服务端列表说明（原文）
   tenants: null,
   audit: { entries: [], loaded: false, limit: 100, action: "", actions: [], note: "" },
   settings: null,
@@ -901,6 +989,7 @@ function bodyHtml() {
   if (S.tab === "model") return S.model ? modelTab() : (S.err.model ? failCard(S.err.model, "model") : loadingCard());
   if (S.tab === "users") return S.users ? usersTab() : (S.err.users ? failCard(S.err.users, "users") : loadingCard());
   if (S.tab === "guests") return S.guests ? guestsTab() : (S.err.guests ? failCard(S.err.guests, "guests") : loadingCard());
+  if (S.tab === "invites") return S.invites ? invitesTab() : (S.err.invites ? failCard(S.err.invites, "invites") : loadingCard());
   if (S.tab === "tenants") return S.tenants ? tenantsTab() : (S.err.tenants ? failCard(S.err.tenants, "tenants") : loadingCard());
   if (S.tab === "audit") return S.audit.loaded ? auditTab() : (S.err.audit ? failCard(S.err.audit, "audit") : loadingCard());
   if (S.tab === "settings") return S.settings ? settingsTab() : (S.err.settings ? failCard(S.err.settings, "settings") : loadingCard());
@@ -912,6 +1001,11 @@ async function loadTab(id) {
     if (id === "model") S.model = await adminGetModel();
     else if (id === "users") S.users = await adminListUsers();
     else if (id === "guests") S.guests = await adminListGuestTokens();
+    else if (id === "invites") {
+      await reloadInvites();
+      // 租户下拉需要清单：没加载过就顺带取一次；取不到也不阻塞签发（表单回退手填 ID）
+      if (!S.tenants) S.tenants = await adminListTenants().catch(() => null);
+    }
     else if (id === "tenants") S.tenants = await adminListTenants();
     else if (id === "audit") await loadAudit();
     else if (id === "settings") S.settings = unwrapSettings(await adminGetSettings());
@@ -924,7 +1018,7 @@ async function selectTab(id) {
   S.msg = null;
   renderShell();
   renderBody();                                  // 先出 loading / 错误态
-  const loaded = { model: !!S.model, users: !!S.users, guests: !!S.guests, tenants: !!S.tenants, audit: S.audit.loaded, settings: !!S.settings }[id];
+  const loaded = { model: !!S.model, users: !!S.users, guests: !!S.guests, invites: !!S.invites, tenants: !!S.tenants, audit: S.audit.loaded, settings: !!S.settings }[id];
   if (!loaded && !S.err[id]) await loadTab(id);
   if (S.tab === id) renderBody();
 }
@@ -1279,12 +1373,17 @@ function userRow(u) {
       <label class="field"><span>${esc(t("admin.users.langLabel"))}</span><select id="uLang">${langOptions(u.lang)}</select></label>
       <label class="field"><span>${esc(t("admin.users.f.newPassword"))}</span>
         <input id="uPass" type="password" autocomplete="new-password"></label>
+      <label class="field"><span>${esc(t("admin.users.f.storageQuota"))}</span>
+        <input id="uStorage" class="adm-num" type="number" min="0" step="1" value="${esc(u.storage_quota_bytes ?? 0)}"></label>
+      <label class="field"><span>${esc(t("admin.users.f.maxTasks"))}</span>
+        <input id="uMaxTasks" class="adm-num" type="number" min="0" step="1" value="${esc(u.max_running_tasks ?? 0)}"></label>
       <div class="adm-edit-act">
         <button class="btn primary sm" data-act="user-save" data-id="${esc(u.id)}">${esc(t("admin.users.save"))}</button>
         <button class="btn sm" data-act="user-edit" data-id="${esc(u.id)}">${esc(t("common.cancel"))}</button>
       </div>
     </div>
     <div class="hint" style="margin-top:8px;">${esc(t("admin.users.editHint"))}</div>
+    <div class="hint">${esc(t("admin.users.quotaHint"))}</div>
     <div id="admUserMsg" class="adm-slot"></div>
   </td></tr>`;
 }
@@ -1342,6 +1441,98 @@ function guestsTab() {
     </div>
     ${issued}
     <div class="section-title" style="margin-top:16px;">${esc(t("admin.guest.list"))}</div>
+    ${rows}`, { hero: true });
+}
+
+/* ------------------------------------------------------------------ C2. 邀请凭证（056 US4） */
+// 镜像游客令牌的签发/列表/吊销交互；差异：邀请带目标租户与角色，兑换入口是注册页「邀请码」。
+function inviteStatusPill(status) {
+  const tone = { active: "green", used: "blue", expired: "grey", revoked: "red" }[status] || "grey";
+  return pill(esc(t(`admin.invite.status.${status}`)), tone);
+}
+
+/** 租户选择：优先用已加载的租户清单（loadTab 顺带取）；取不到就回退手填租户 ID，不阻塞签发 */
+function inviteTenantControl() {
+  const tenants = Array.isArray(S.tenants) ? S.tenants : [];
+  if (!tenants.length) {
+    return `<input id="inviteTenant" type="text" spellcheck="false" autocomplete="off" placeholder="${esc(t("admin.invite.tenantPh"))}">`;
+  }
+  const mine = Store.session && Store.session.tenant ? String(Store.session.tenant.id || "") : "";
+  const sel = tenants.some((x) => sameId(x.id, mine)) ? mine : String(tenants[0].id || "");
+  return `<select id="inviteTenant">${tenants.map((x) =>
+    `<option value="${esc(x.id)}" ${sameId(x.id, sel) ? "selected" : ""}>${esc(x.name || x.id)}</option>`).join("")}</select>`;
+}
+
+/** 列表里的租户一栏：清单里有名字就给名字 + ID，没有就只给 ID（不猜名字） */
+function inviteTenantCell(tid) {
+  const hit = (Array.isArray(S.tenants) ? S.tenants : []).find((x) => sameId(x.id, tid));
+  return hit && hit.name
+    ? `${esc(hit.name)}<div class="hint mono">${esc(tid)}</div>`
+    : `<span class="mono">${esc(nOr(tid))}</span>`;
+}
+
+function invitesTab() {
+  const list = S.invites || [];
+  const issued = S.inviteIssued ? notice(`
+    <div class="title">${esc(t("admin.invite.issued"))}</div>
+    <div class="mono" style="margin-top:8px;word-break:break-all;">${esc(S.inviteIssued.token || "")}</div>
+    <div style="margin-top:8px;"><button class="btn sm" data-act="invite-copy">${icon("clip", { size: 14 })}${esc(t("admin.invite.copy"))}</button></div>
+    ${S.inviteIssued.notice ? `<div class="hint" style="margin-top:6px;">${esc(t("admin.invite.serverNote"))}<br>
+      <span class="hint-ink">${esc(S.inviteIssued.notice)}</span></div>` : ""}`,
+  "warn") : "";
+  const rows = list.length ? `<div class="cfg-tblwrap" style="margin-top:12px;"><table class="tbl">
+      <thead><tr>
+        <th>${esc(t("admin.invite.col.label"))}</th>
+        <th>${esc(t("admin.invite.col.tenant"))}</th>
+        <th>${esc(t("admin.invite.col.role"))}</th>
+        <th>${esc(t("admin.invite.col.created"))}</th>
+        <th>${esc(t("admin.invite.col.expires"))}</th>
+        <th>${esc(t("admin.invite.col.status"))}</th>
+        <th class="r"></th>
+      </tr></thead><tbody>
+      ${list.map((v) => `<tr>
+        <td>${esc(v.label || t("common.none"))}
+          ${v.created_by ? `<div class="hint">${esc(t("admin.invite.createdBy"))}: ${esc(v.created_by)}</div>` : ""}</td>
+        <td>${inviteTenantCell(v.tenant_id)}</td>
+        <td>${pill(esc(roleLabel(v.role)), roleTone(v.role))}</td>
+        <td class="mono">${esc(fmtAt(v.created_at))}</td>
+        <td class="mono">${esc(fmtAt(v.expires_at))}</td>
+        <td>${inviteStatusPill(v.status)}
+          ${v.status === "used" && v.redeemed_user_id
+            ? `<div class="hint mono">${esc(t("admin.invite.col.user"))}: ${esc(v.redeemed_user_id)}</div>` : ""}</td>
+        <td class="r">${v.status === "active"
+          ? (sameId(S.inviteRevoke, v.id)
+            ? `<button class="btn sm" data-act="invite-revoke-ok" data-id="${esc(v.id)}">${esc(t("admin.invite.revokeConfirm"))}</button>
+               <button class="btn sm" data-act="invite-revoke-cancel">${esc(t("common.cancel"))}</button>`
+            : `<button class="btn sm" data-act="invite-revoke" data-id="${esc(v.id)}">${esc(t("admin.invite.revoke"))}</button>`)
+          : ""}</td>
+      </tr>`).join("")}
+      </tbody></table></div>`
+    : `<div class="hint-ink" style="margin-top:12px;">${esc(t("admin.invite.empty"))}</div>`;
+  return card(esc(t("admin.invite.title")), `
+    <div class="hint-ink">${esc(t("admin.invite.lead"))}</div>
+    ${msgHtml(S.inviteMsg)}
+    <div class="mdl-grid" style="margin-top:12px;">
+      <label class="field"><span>${esc(t("admin.invite.tenant"))}</span>${inviteTenantControl()}</label>
+      <label class="field"><span>${esc(t("admin.invite.role"))}</span>
+        <select id="inviteRole">${["member", "tenant_admin"].map((r) =>
+          `<option value="${esc(r)}">${esc(roleLabel(r))}</option>`).join("")}</select></label>
+      <label class="field"><span>${esc(t("admin.invite.label"))}</span>
+        <input id="inviteLabel" type="text" placeholder="${esc(t("admin.invite.labelPh"))}" autocomplete="off"></label>
+      <label class="field"><span>${esc(t("admin.invite.ttl"))}</span>
+        <select id="inviteTtl">${[1, 6, 24, 72, 168].map((h) =>
+          `<option value="${h}" ${h === 24 ? "selected" : ""}>${esc(t("admin.invite.hours", LANG, { n: h }))}</option>`).join("")}</select></label>
+    </div>
+    <div class="hint" style="margin-top:8px;">${esc(t("admin.invite.tenantHint"))}</div>
+    <div class="mdl-actions">
+      <button class="btn primary" data-act="invite-issue">${icon("plus", { size: 14 })}${esc(t("admin.invite.issue"))}</button>
+    </div>
+    ${issued}
+    ${S.inviteNote ? `<div class="adm-notes" style="margin-top:10px;">
+      <div class="hint">${esc(t("admin.invite.serverNote"))}</div>
+      <div class="hint-ink">${esc(S.inviteNote)}</div></div>` : ""}
+    <div class="section-title" style="margin-top:16px;">${esc(t("admin.invite.list"))}
+      <span class="hint" style="margin-left:8px;">${esc(t("admin.invite.count", LANG, { n: list.length }))}</span></div>
     ${rows}`, { hero: true });
 }
 
@@ -1485,6 +1676,7 @@ async function onTabOrReload(act, btn) {
     if (id === "model") S.model = null;
     if (id === "users") S.users = null;
     if (id === "guests") S.guests = null;
+    if (id === "invites") S.invites = null;
     if (id === "tenants") S.tenants = null;
     if (id === "audit") { S.audit.loaded = false; S.audit.entries = []; }
     if (id === "settings") S.settings = null;
@@ -1502,10 +1694,20 @@ async function onModel(act, btn) {
     busy(btn, true);
     setSlot("admModelMsg", null);
     try {
-      await adminImportLocal();
+      const r = await adminImportLocal();
       S.model = await adminGetModel();
       renderBody();
-      setSlot("admModelMsg", { tone: "ok", html: esc(t("admin.model.importOk")) });
+      // 056：未知网关 → preset=custom + 空 fast/strong。不猜模型名，明确提示管理员拉取/测试；
+      // 服务端 note（含未知网关附注）原文展示，不吞。
+      const cfg = (r && r.config) || {};
+      const customEmpty = cfg.preset === "custom" && !cfg.fast_model && !cfg.strong_model;
+      setSlot("admModelMsg", {
+        tone: customEmpty ? "warn" : "ok",
+        html: `${esc(t("admin.model.importOk"))}
+          ${customEmpty ? `<div style="margin-top:8px;">${notice(esc(t("admin.model.importCustom")), "warn")}</div>` : ""}
+          ${r && r.note ? `<div class="hint" style="margin-top:6px;">${esc(t("admin.model.local.note"))}<br>
+            <span class="hint-ink">${esc(r.note)}</span></div>` : ""}`,
+      });
     } catch (e) {
       // 服务端 message 已本地化（且经 redact()），原样展示，不自己改写
       setSlot("admModelMsg", { tone: "bad", html: `${esc(t("admin.err", LANG, { v: errText(e) }))}
@@ -1669,6 +1871,19 @@ async function onUsers(act, btn) {
     if (lang && lang !== cur.lang) patch.lang = lang;
     if (disp !== (cur.display_name || "")) patch.display_name = disp;
     if (pass) patch.password = pass;
+    // 056 US4：每用户配额（非负整数，0=不限）。与租户配额同口径：先本地拦非法值，只提交改动过的字段
+    const storageRaw = formValue("#uStorage");
+    if (storageRaw !== "") {
+      const storage = Number(storageRaw);
+      if (!Number.isInteger(storage) || storage < 0) { setSlot("admUserMsg", { tone: "bad", html: esc(t("admin.users.quotaBad")) }); return true; }
+      if (storage !== Number(cur.storage_quota_bytes || 0)) patch.storage_quota_bytes = storage;
+    }
+    const maxTasksRaw = formValue("#uMaxTasks");
+    if (maxTasksRaw !== "") {
+      const maxTasks = Number(maxTasksRaw);
+      if (!Number.isInteger(maxTasks) || maxTasks < 0) { setSlot("admUserMsg", { tone: "bad", html: esc(t("admin.users.quotaBad")) }); return true; }
+      if (maxTasks !== Number(cur.max_running_tasks || 0)) patch.max_running_tasks = maxTasks;
+    }
     if (!Object.keys(patch).length) { setSlot("admUserMsg", { tone: "", html: esc(t("admin.noChange")) }); return true; }
     busy(btn, true);
     try {
@@ -1818,6 +2033,66 @@ async function onGuests(act, btn) {
   return false;
 }
 
+/** 邀请列表取数：api.js 整包返回 {invites, note}；两种形状都认（数组也接受） */
+async function reloadInvites() {
+  const d = await adminListInvites();
+  S.invites = Array.isArray(d) ? d : (d.invites || []);
+  S.inviteNote = (d && typeof d.note === "string") ? d.note : "";
+}
+
+async function onInvites(act, btn) {
+  if (act === "invite-issue") {
+    const label = formValue("#inviteLabel");
+    const tenant = formValue("#inviteTenant");
+    const role = formValue("#inviteRole") || "member";
+    const hours = Number(formValue("#inviteTtl")) || 24;
+    const payload = { role, expires_hours: hours };
+    if (label) payload.label = label;
+    if (tenant) payload.tenant_id = tenant;   // 留空 = 服务端落到管理员自己的租户
+    busy(btn, true);
+    S.inviteMsg = null;
+    try {
+      const res = await adminIssueInvite(payload);
+      S.inviteIssued = res;                   // 完整 token 只留在本次页面生命周期
+      await reloadInvites();
+      renderBody();
+      setMsg("ok", esc(t("admin.invite.issuedOk")));
+    } catch (e) {
+      S.inviteMsg = { tone: "bad", html: errNote(e) };
+      renderBody();
+    } finally { busy(btn, false); }
+    return true;
+  }
+  if (act === "invite-copy") {
+    const token = (S.inviteIssued && S.inviteIssued.token) || "";
+    try {
+      await navigator.clipboard.writeText(token);
+      setMsg("ok", esc(t("admin.invite.copied")));
+    } catch {
+      setMsg("warn", `<span class="mono">${esc(token)}</span>`);
+    }
+    return true;
+  }
+  if (act === "invite-revoke") { S.inviteRevoke = btn.getAttribute("data-id") || ""; renderBody(); return true; }
+  if (act === "invite-revoke-cancel") { S.inviteRevoke = ""; renderBody(); return true; }
+  if (act === "invite-revoke-ok") {
+    const id = btn.getAttribute("data-id") || "";
+    busy(btn, true);
+    try {
+      await adminRevokeInvite(id);
+      S.inviteRevoke = "";
+      await reloadInvites();
+      renderBody();
+      setMsg("ok", esc(t("admin.invite.revoke")));
+    } catch (e) {
+      S.inviteMsg = { tone: "bad", html: errNote(e) };
+      renderBody();
+    } finally { busy(btn, false); }
+    return true;
+  }
+  return false;
+}
+
 function bind() {
   CTX.main.onclick = async (ev) => {
     const btn = ev.target.closest("[data-act]");
@@ -1828,6 +2103,7 @@ function bind() {
     if (await onModel(act, btn)) return;
     if (await onUsers(act, btn)) return;
     if (await onGuests(act, btn)) return;
+    if (await onInvites(act, btn)) return;
     if (await onTenants(act, btn)) return;
     if (await onSettings(act, btn)) return;
   };

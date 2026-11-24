@@ -404,6 +404,20 @@ export const adminCreateGuestToken = (label = "", ttlHours = 24) =>
 export const adminRevokeGuestToken = (id) =>
   req(`/api/admin/guest-tokens/${encodeURIComponent(id)}/revoke`, { method: "POST" });
 
+// -- 邀请凭证（056 US4 / FR-023，platform_admin）------------------------------
+/** 邀请列表：整包返回 `{invites, note}`（与 adminAudit 同一口径：note 是服务端
+ *  「只存哈希、完整令牌仅签发时出现一次」的声明，不能丢）。status ∈ active/used/revoked/expired。 */
+export async function adminListInvites() {
+  const d = await req("/api/admin/invites");
+  return { invites: (d && d.invites) || [], note: (d && d.note) || "" };
+}
+/** 签发邀请：body {tenant_id?, role?(member|tenant_admin，默认 member), label?, expires_hours?(1–168，默认 24)}。
+ *  完整 token **仅此次响应返回**（服务端只存哈希），页面必须一次性展示、不落任何持久存储。 */
+export const adminIssueInvite = (payload) =>
+  req("/api/admin/invites", { method: "POST", body: payload });
+export const adminRevokeInvite = (id) =>
+  req(`/api/admin/invites/${encodeURIComponent(id)}/revoke`, { method: "POST" });
+
 export async function adminListUsers() {
   const d = await req("/api/admin/users");
   return d.users || [];
