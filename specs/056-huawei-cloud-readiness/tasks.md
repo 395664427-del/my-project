@@ -55,16 +55,16 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 ### Tests for User Story 1
 
 - [X] T008 [P] [US1] 归一化单测（确定性 fixture 门）：决策树 asis/remux/transcode/capability_gap/rejected 五分支、provenance 合 media-provenance.schema.json、损坏音轨 -an + dropped_reason、原件哈希不变、remux 后重探、cv2 经验门 mock、本地 CPU 成本记录 in tests/unit/test_media_normalize.py
-- [ ] T009 [P] [US1] 上传格式契约测试：accept-any（无扩展名白名单）、真实 MIME 登记/播放（禁 video/mp4 写死）、422 原因类别/503 依赖缺失/413 超限、ingest_status 状态机、后台 count 进度、Range 206 真实 MIME、跨用户/不存在同形 404 不变 in tests/contract/test_upload_format.py
+- [X] T009 [P] [US1] 上传格式契约测试：accept-any（无扩展名白名单）、真实 MIME 登记/播放（禁 video/mp4 写死）、422 原因类别/503 依赖缺失/413 超限、ingest_status 状态机、后台 count 进度、Range 206 真实 MIME、跨用户/不存在同形 404 不变 in tests/contract/test_upload_format.py
 
 ### Implementation for User Story 1
 
 - [X] T010 [US1] probe 升级（047 T008 承接）：format_name/codec_name 表面化（现有 ffprobe 输出零额外子进程）、`_run` TimeoutExpired→VideoProbeError（修 C2 裸 500）、快探 count_frames=False 回退链/后台精确 count 拆分、三源 PTS 交叉校准 + TimeBase.from_pts_us（VFR>2% 禁线性估算）；VideoProfile 加法 container/codec 字段 in src/panoptes/media/probe.py + src/panoptes/models/profile.py（依赖 T008/T009 先 FAIL）
 - [X] T011 [US1] 归一化器新增（047 T007 承接）：真实容器识别、cv2 实测 1 帧经验门（非静态白名单）、`-c:v copy -movflags +faststart` remux、损坏音轨 `-an`、不兼容→H.264 yuv420p 分析副本或 capability_gap、provenance blob（047 ingest_provenance 扩展）、原件保留 in src/panoptes/media/normalize.py（新文件；依赖 T010）
 - [X] T012 [P] [US1] 解码超时守卫（预存缺陷）：decode_frames subprocess.run 加 timeout + 诚实错误归因 in src/panoptes/media/frames.py:141-148
-- [ ] T013 [US1] repo 入库助手：update_video_ingest（溯源列写入）、后台 count n_frames/duration_s 更新助手、create_video provenance 透传、storage_objects kind=normalized_video/analysis_video 登记助手 in src/panoptes/platform/repo.py（依赖 T002）
-- [ ] T014 [US1] 上传处理器接线：归一化插入 probe 后/storage.put 前（786→791）、真实 MIME 替换 792/817/2644 三处写死 + media.py guess_type 回退修正、快探限时 + 后台 count 作业、ingest_status 落 media_meta_json、rel_path/storage_key swap 指向分析就绪文件（原件对象不可变 sha256 恒原件）、503 probe_dependency_missing in src/panoptes/platform/app.py:753-835 + src/panoptes/platform/media.py（依赖 T011/T013）
-- [ ] T015 [US1] 入库读取面：GET /api/videos/{id}/ingest（status/provenance/timebase/error，双收窄同形 404）+ 列表加法字段 content_type/source_container/ingest_status/audio_status（空值如实"未探测"不回填） in src/panoptes/platform/app.py（同 T014 文件串行）
+- [X] T013 [US1] repo 入库助手：update_video_ingest（溯源列写入）、后台 count n_frames/duration_s 更新助手、create_video provenance 透传、storage_objects kind=normalized_video/analysis_video 登记助手 in src/panoptes/platform/repo.py（依赖 T002）
+- [X] T014 [US1] 上传处理器接线：归一化插入 probe 后/storage.put 前（786→791）、真实 MIME 替换 792/817/2644 三处写死 + media.py guess_type 回退修正、快探限时 + 后台 count 作业、ingest_status 落 media_meta_json、rel_path/storage_key swap 指向分析就绪文件（原件对象不可变 sha256 恒原件）、503 probe_dependency_missing in src/panoptes/platform/app.py:753-835 + src/panoptes/platform/media.py（依赖 T011/T013）
+- [X] T015 [US1] 入库读取面：GET /api/videos/{id}/ingest（status/provenance/timebase/error，双收窄同形 404）+ 列表加法字段 content_type/source_container/ingest_status/audio_status（空值如实"未探测"不回填） in src/panoptes/platform/app.py（同 T014 文件串行）
 - [ ] T016 [P] [US1] 前端门禁移除 + accept 显式列表：welcome.js:210-213 / chat.js:719-722 删除 MIME+6 扩展名门禁（拖拽同口径）、全部入口 accept ≥20 扩展名 + 全部文件提示、服务端错误双语展示、ingest_status 轮询"入库处理中"UI in web/app/views/welcome.js + web/app/views/chat.js + web/app/views/submit.js
 - [X] T017 [P] [US1] 格式矩阵跑者：合成夹具（eval/videos 种子 × ≥20 容器/编码，ffmpeg 确定性生成）+ 真实语料模式 + 逐格式 cv2 经验门实测 + 台账 JSONL 合 format-matrix.schema.json + provisional 标记（媒体不入 Git） in scripts/format_matrix.py（新文件）
 - [X] T018 [US1] 时基持久化（047 T009 承接）：V25 加法列写入 timebase_source/stream_duration_s/container_duration_s、vfr_json PTS 表、timebase_version 口径不变（帧缓存七项指纹自然失效） in src/panoptes/catalog/timebase_stage.py（依赖 T010）
@@ -187,22 +187,22 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 ### Tests for User Story 7
 
-- [ ] T052 [P] [US7] 安装器契约/单测（mock 无真机 docker）：预检逻辑（OS/arch/内存/端口）、.env 随机生成（已存在不覆盖）、幂等重跑、离线 manifest 合 schema、权重许可门（license_cleared=false 不内嵌）、子命令 upgrade/rollback/uninstall/purge、日志脱敏 in tests/unit/test_installer.py
+- [X] T052 [P] [US7] 安装器契约/单测（mock 无真机 docker）：预检逻辑（OS/arch/内存/端口）、.env 随机生成（已存在不覆盖）、幂等重跑、离线 manifest 合 schema、权重许可门（license_cleared=false 不内嵌）、子命令 upgrade/rollback/uninstall/purge、日志脱敏 in tests/unit/test_installer.py
 
 ### Implementation for User Story 7
 
-- [ ] T053 [US7] Linux 在线 install.sh：预检（OS/arch/内存/端口/Docker/Compose v2，双语拦截）→ 可选装 Docker → openssl 随机 .env（口令+三钥，已存在不覆盖）→ 复用 up_stack.sh 串行构建/拉取 → 等 /api/health/ready → 打印 URL+一次性管理员口令（日志脱敏）；macOS 平台分支（Colima/Docker Desktop/OrbStack 检测，默认开源） in scripts/install.sh（新文件；依赖 T052）
-- [ ] T054 [US7] 离线一键包扩展：docker save 镜像 tar + compose + .env 模板 + 权重（sha256，许可门 license_cleared）+ install.sh + manifest 签名（沿用既有 HMAC 原语）；--offline load+install 路径；拒绝清单沿用（.env/var/密钥不入包） in scripts/build_offline_bundle.py（依赖 T025/T053）
-- [ ] T055 [P] [US7] macOS 引导文档：Colima/Docker Desktop/OrbStack 检测与开源引导（避 Docker Desktop 企业许可）、Apple Silicon arm64、复用 install.sh 说明 in deploy/installer/macos.md（新文件）
-- [ ] T056 [P] [US7] Windows WSL2 引导文档 + 脚本：wsl --install + Docker Desktop/Rancher（WSL2 后端）→ WSL 内跑 install.sh；原生 Windows 服务如实声明不在 v1（SIGTERM/bash/子进程/0600 需独立移植审计） in deploy/installer/windows-wsl2.md（新文件）
-- [ ] T057 [US7] 升级/回滚/卸载安全：--upgrade（新 digest+up，加法迁移自动）/--rollback（上一镜像，DB 向前兼容）/--uninstall（默认保留数据卷）/--purge（显式删卷+二次确认）；幂等重跑不毁卷 in scripts/install.sh（同 T053 文件串行）
-- [ ] T058 [US7] 资源/架构预检 + 国内源：构建 Docker VM ≥12GB（OOM 先例）/运行最低内存磁盘预检、x86_64/arm64 多架构镜像拉取、SWR/pip/apt 国内镜像源可配 in scripts/install.sh（同文件串行）
+- [X] T053 [US7] Linux 在线 install.sh：预检（OS/arch/内存/端口/Docker/Compose v2，双语拦截）→ 可选装 Docker → openssl 随机 .env（口令+三钥，已存在不覆盖）→ 复用 up_stack.sh 串行构建/拉取 → 等 /api/health/ready → 打印 URL+一次性管理员口令（日志脱敏）；macOS 平台分支（Colima/Docker Desktop/OrbStack 检测，默认开源） in scripts/install.sh（新文件；依赖 T052）
+- [X] T054 [US7] 离线一键包扩展：docker save 镜像 tar + compose + .env 模板 + 权重（sha256，许可门 license_cleared）+ install.sh + manifest 签名（沿用既有 HMAC 原语）；--offline load+install 路径；拒绝清单沿用（.env/var/密钥不入包） in scripts/build_offline_bundle.py（依赖 T025/T053）
+- [X] T055 [P] [US7] macOS 引导文档：Colima/Docker Desktop/OrbStack 检测与开源引导（避 Docker Desktop 企业许可）、Apple Silicon arm64、复用 install.sh 说明 in deploy/installer/macos.md（新文件）
+- [X] T056 [P] [US7] Windows WSL2 引导文档 + 脚本：wsl --install + Docker Desktop/Rancher（WSL2 后端）→ WSL 内跑 install.sh；原生 Windows 服务如实声明不在 v1（SIGTERM/bash/子进程/0600 需独立移植审计） in deploy/installer/windows-wsl2.md（新文件）
+- [X] T057 [US7] 升级/回滚/卸载安全：--upgrade（新 digest+up，加法迁移自动）/--rollback（上一镜像，DB 向前兼容）/--uninstall（默认保留数据卷）/--purge（显式删卷+二次确认）；幂等重跑不毁卷 in scripts/install.sh（同 T053 文件串行）
+- [X] T058 [US7] 资源/架构预检 + 国内源：构建 Docker VM ≥12GB（OOM 先例）/运行最低内存磁盘预检、x86_64/arm64 多架构镜像拉取、SWR/pip/apt 国内镜像源可配 in scripts/install.sh（同文件串行）
 - [ ] T059 [US7] 真机安装验证跑 **【BLOCKED：需干净 Linux/macOS/WSL2 测试机】**：干净机一键达 ready + 冒烟过 + 离线无公网装成功 + 重跑幂等 + 一次性口令（日志无明文）→ validation（installer_real_run=false 诚实，脚本干跑/单测独立成节不冒充真机） in specs/056-huawei-cloud-readiness/validation.md（依赖 T053-T058）
 
-- [ ] T060 [P] [US7] 分发契约测试：多源 URL 解析（GitHub/Gitee/OBS/registry）、私有 token env 注入不落日志、sha256+manifest 签名校验、重包大小门（Gitee ≤100MB/GitHub ≤2GB 拒入 git Release）、国内渠道回退 in tests/contract/test_distribution.py
-- [ ] T061 [US7] install.sh 多源下载 + 私有鉴权：base URL 可配（PANOPTES_DIST_GITHUB/GITEE/OBS/REGISTRY）+ token env（GitHub PAT/Gitee 令牌/registry docker login/OBS 签名）+ sha256/签名校验 + 国内回退（Gitee/SWR/OBS）+ 渠道记入 InstallManifest in scripts/install.sh（同 T053/T057/T058 文件串行；依赖 T060）
-- [ ] T062 [US7] 发布流水线脚本：build→push SWR/GHCR（digest 固定）→离线包上传 OBS→GitHub/Gitee Release 附 install.sh+manifest+sha256（轻量）→双仓库同步；重包大小门（超限拒入 git Release 引导 OBS/registry）；权重许可门 in scripts/release_publish.py（新文件；依赖 T054）
-- [ ] T063 [US7] 分发渠道文档 + CI：渠道矩阵/私有鉴权/许可门/重包宿主规则 + tag 触发 build→push→publish（私有账号经 CI secrets 不入仓库） in deploy/installer/distribution.md + .github/workflows/quality.yml（依赖 T062）
+- [X] T060 [P] [US7] 分发契约测试：多源 URL 解析（GitHub/Gitee/OBS/registry）、私有 token env 注入不落日志、sha256+manifest 签名校验、重包大小门（Gitee ≤100MB/GitHub ≤2GB 拒入 git Release）、国内渠道回退 in tests/contract/test_distribution.py
+- [X] T061 [US7] install.sh 多源下载 + 私有鉴权：base URL 可配（PANOPTES_DIST_GITHUB/GITEE/OBS/REGISTRY）+ token env（GitHub PAT/Gitee 令牌/registry docker login/OBS 签名）+ sha256/签名校验 + 国内回退（Gitee/SWR/OBS）+ 渠道记入 InstallManifest in scripts/install.sh（同 T053/T057/T058 文件串行；依赖 T060）
+- [X] T062 [US7] 发布流水线脚本：build→push SWR/GHCR（digest 固定）→离线包上传 OBS→GitHub/Gitee Release 附 install.sh+manifest+sha256（轻量）→双仓库同步；重包大小门（超限拒入 git Release 引导 OBS/registry）；权重许可门 in scripts/release_publish.py（新文件；依赖 T054）
+- [X] T063 [US7] 分发渠道文档 + CI：渠道矩阵/私有鉴权/许可门/重包宿主规则 + tag 触发 build→push→publish（私有账号经 CI secrets 不入仓库） in deploy/installer/distribution.md + .github/workflows/quality.yml（依赖 T062）
 
 **Checkpoint**: US7 交付——Linux 一键在线/离线安装 + macOS/WSL2 引导 + 多源分发流水线；真机/真实账号验证待提供（BLOCKED 诚实）。
 

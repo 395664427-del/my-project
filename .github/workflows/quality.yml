@@ -3,6 +3,7 @@ name: quality
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -116,3 +117,87 @@ jobs:
           exit-code: "0"
           ignore-unfixed: true
           severity: HIGH,CRITICAL
+
+  # 056 US7 T063：tag 触发 build→push→publish。
+  # 私有账号一律经 CI secrets / repository vars，不入仓库、不落日志（宪法 VIII）。
+  # secrets 缺失 → 只产出干跑计划 + warning，不冒充真实发布（SC-010 诚实）。
+  release:
+    name: release (tag → build/push/publish)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [tests, container]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 安装锁定依赖（含 storage extra，OBS 上传需要）
+        run: uv sync --frozen --all-extras
+      - name: 构建应用镜像（串行，防 OOM）与基础设施镜像拉取
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          docker build -f deploy/Dockerfile -t "panoptes-api:${VERSION}" .
+          docker tag "panoptes-api:${VERSION}" panoptes-api:latest
+          docker pull postgres:16-alpine
+          docker pull redis:7-alpine
+          docker pull pgsty/silo:latest
+          docker pull minio/mc:latest
+      - name: 构建签名离线安装包（权重许可门；签名密钥经 secrets 物化临时文件，用后即删）
+        env:
+          SIGNING_KEY: ${{ secrets.PANOPTES_BUNDLE_SIGNING_KEY }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          KEYFILE="$(mktemp)"
+          trap 'rm -f "$KEYFILE"' EXIT
+          if [ -n "$SIGNING_KEY" ]; then printf '%s' "$SIGNING_KEY" > "$KEYFILE"; fi
+          uv run --frozen python scripts/build_offline_bundle.py build-installer \
+            --out "dist/panoptes-${VERSION}-offline.tar.gz" \
+            --version "$VERSION" --arch x86_64 \
+            --images "panoptes-api:${VERSION}" postgres:16-alpine redis:7-alpine pgsty/silo:latest minio/mc:latest \
+            --signing-key-file "$KEYFILE"
+      - name: registry 登录（口令经 stdin，不进 argv/日志）
+        env:
+          REGISTRY_USER: ${{ secrets.PANOPTES_REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.PANOPTES_REGISTRY_PASSWORD }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SWR_REGISTRY: ${{ vars.PANOPTES_SWR_REGISTRY }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if [ -n "$REGISTRY_USER" ] && [ -n "$REGISTRY_PASSWORD" ] && [ -n "$SWR_REGISTRY" ]; then
+            printf '%s' "$REGISTRY_PASSWORD" | docker login "$SWR_REGISTRY" -u "$REGISTRY_USER" --password-stdin
+          fi
+      - name: 发布（有凭证真实执行；缺凭证干跑计划 + warning，不冒充）
+        env:
+          PANOPTES_GITHUB_TOKEN: ${{ secrets.PANOPTES_GITHUB_TOKEN }}
+          PANOPTES_GITEE_TOKEN: ${{ secrets.PANOPTES_GITEE_TOKEN }}
+          PANOPTES_REGISTRY_USER: ${{ secrets.PANOPTES_REGISTRY_USER }}
+          PANOPTES_REGISTRY_PASSWORD: ${{ secrets.PANOPTES_REGISTRY_PASSWORD }}
+          PANOPTES_S3_ENDPOINT: ${{ secrets.PANOPTES_S3_ENDPOINT }}
+          PANOPTES_S3_ACCESS_KEY: ${{ secrets.PANOPTES_S3_ACCESS_KEY }}
+          PANOPTES_S3_SECRET_KEY: ${{ secrets.PANOPTES_S3_SECRET_KEY }}
+          PANOPTES_S3_REGION: ${{ vars.PANOPTES_S3_REGION }}
+          PANOPTES_S3_BUCKET: ${{ vars.PANOPTES_S3_BUCKET }}
+          PANOPTES_DIST_OBS: ${{ vars.PANOPTES_DIST_OBS }}
+          PANOPTES_DIST_GITEE: ${{ vars.PANOPTES_DIST_GITEE }}
+          PANOPTES_SWR_REGISTRY: ${{ vars.PANOPTES_SWR_REGISTRY }}
+          PANOPTES_RELEASE_REPO: ${{ github.repository }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -n "$PANOPTES_GITHUB_TOKEN" ] || [ -n "$PANOPTES_REGISTRY_PASSWORD" ]; then
+            uv run --frozen python scripts/release_publish.py \
+              --version "$VERSION" --bundle "dist/panoptes-${VERSION}-offline.tar.gz" \
+              --execute --report dist/release-report.json
+          else
+            echo "::warning::Release credentials missing — dry-run plan only, no real publish (configure CI secrets to enable)."
+            uv run --frozen python scripts/release_publish.py \
+              --version "$VERSION" --bundle "dist/panoptes-${VERSION}-offline.tar.gz" \
+              --report dist/release-report.json
+          fi
+      - name: 上传发布报告（轻量；重包走 OBS/registry，不入 git Release）
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-report
+          path: dist/release-report.json
