@@ -154,12 +154,12 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 
 ### Tests for User Story 5
 
-- [ ] T044 [P] [US5] 双副本集成测试（共享 bind mount + scale api=2，env 守卫 skip-if-unset）：跨副本登录/媒体 token/队列领取/限流/登录锁定一致性、SSE sticky 重连（持久 run DB 流式跨副本安全 + legacy 总线无 sticky 边界断言）、RESUME_LEADER 单副本恢复不重复 in tests/integration/test_two_replica.py
+- [X] T044 [P] [US5] 双副本集成测试（共享 bind mount + scale api=2，env 守卫 skip-if-unset）：跨副本登录/媒体 token/队列领取/限流/登录锁定一致性、SSE sticky 重连（持久 run DB 流式跨副本安全 + legacy 总线无 sticky 边界断言）、RESUME_LEADER 单副本恢复不重复 in tests/integration/test_two_replica.py
 
 ### Implementation for User Story 5
 
-- [ ] T045 [US5] 启动恢复门控：PANOPTES_RESUME_LEADER 门控 reasoning pending run 启动恢复（仅 leader 副本执行，非 leader 诚实跳过；防双副本重复恢复 app.py:3520-3531） in src/panoptes/platform/app.py（依赖 T006）
-- [ ] T046 [P] [US5] 逐副本帧缓存：PANOPTES_FRAME_CACHE_DIR 覆盖（sha256 键控 miss=重算，可逐副本不共享） in src/panoptes/media/frame_cache.py + src/panoptes/platform/config.py
+- [X] T045 [US5] 启动恢复门控：PANOPTES_RESUME_LEADER 门控 reasoning pending run 启动恢复（仅 leader 副本执行，非 leader 诚实跳过；防双副本重复恢复 app.py:3520-3531） in src/panoptes/platform/app.py（依赖 T006）
+- [X] T046 [P] [US5] 逐副本帧缓存：PANOPTES_FRAME_CACHE_DIR 覆盖（sha256 键控 miss=重算，可逐副本不共享） in src/panoptes/media/frame_cache.py + src/panoptes/platform/config.py
 - [ ] T047 [US5] 多副本部署文档：必须共享清单（三钥/progress/run 目录/recipe_overrides/staging → SFS /data）、可逐副本（帧缓存）、ELB sticky 必须 + 空闲超时>心跳（15s/5s）、legacy SSE 无 sticky 边界如实声明、Redis 必须、deployment.md:82 已知限制更新 in deploy/huawei/README.md + docs/agentic-video-platform/deployment.md（依赖 T026；同文件串行）
 - [ ] T048 [US5] 2 副本本地基线实跑：compose scale api=2 + T044 套件 + 跨副本一致性/SSE 重连证据 → validation（provisional；ELB/SFS 真实语义 U4/U5 BLOCKED 诚实，不宣称"支持多副本生产"） in specs/056-huawei-cloud-readiness/validation.md（依赖 T044-T047）
 

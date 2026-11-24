@@ -276,7 +276,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
     boot = repo.bootstrap_admin(db, username=settings.bootstrap_admin,
                                 password=settings.bootstrap_password,
                                 tenant_name=settings.bootstrap_tenant)
-    interrupted = recover_on_start(db, settings=settings) if (boot and settings.embedded_worker) else 0
+    interrupted = recover_on_start(db, settings=settings) if (
+        boot and settings.embedded_worker and settings.resume_leader) else 0
 
     pol = modelconfig.policy(db, settings)
     runner = TaskRunner(db, settings, box, workers=int(pol.get("task_concurrency", 1)))
@@ -3806,6 +3807,9 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         from ..agent.reasoning import execution
 
         app.state.reasoning_jobs = set()
+        # 056 US5：多副本仅 leader 副本恢复 pending run，非 leader 诚实跳过（防重复恢复）。
+        if not settings.resume_leader:
+            return
         for item in execution.pending_runs(db):
             job = asyncio.create_task(asyncio.to_thread(
                 execution.execute, db, settings, box, tenant_id=item["tenant_id"],
