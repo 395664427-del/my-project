@@ -43,6 +43,18 @@
 9. 备份目录加密并离线保管；恢复时数据库与 `secret.key.enc` 必须成对还原。
 10. 设置监控：`/api/health/live`、`/api/health/ready`、队列积压、模型调用失败率。
 
+## 密钥注入与多副本（056 US5）
+
+- **三钥来源优先级**：`env > *_KEY_FILE > 预存文件`。`PANOPTES_JWT_KEY`/`PANOPTES_MEDIA_KEY` 为
+  base64(32 字节)（与文件内容同编码）；`PANOPTES_SECRET_KEY` 为 Fernet key 字符串（`secret.key` 是 raw
+  Fernet 字节，编码不同，勿混用）。可选 `*_KEY_FILE` 供 KMS/secret 挂载。
+- **物化**：env/KEY_FILE 注入的钥启动时物化到 `var/*.key`（0600），保持 vault 备份/成对还原口径不变。
+- **日志纪律**：只记密钥**来源**（env/key_file/file），绝不记密钥值。
+- **多副本 fail-fast**：生产 AND `PANOPTES_REPLICAS>1` ⇒ 三钥必须 env/预存注入，**禁止自动生成**
+  （副本间无法互相发现，启动即拒绝）。单副本开发保留自动生成（不破坏升级路径）。
+- **恢复门控**：`PANOPTES_RESUME_LEADER` 仅 leader 副本恢复 pending run，防双副本重复恢复。
+- 非法注入值（错误 base64/非 32 字节/非法 Fernet）诚实报错，不静默生成。
+
 ## 已知残余风险（如实列出）
 
 - **DNS rebinding**：请求前会解析并拒绝私网地址，但解析与连接之间仍有极短窗口；

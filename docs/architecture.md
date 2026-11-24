@@ -57,6 +57,23 @@ POST /api/v1/tasks
 **诚实降级**：任何异常、超时、租约过期、解析失败都落到明确终态并带可读原因；
 任务页的“执行过程”来自引擎进度文件与台账，不是前端估算。
 
+### 3.1 媒体入库归一化（056 US1）
+
+```
+POST /api/videos（任意扩展名/MIME，服务端解码为唯一受理权威）
+  → 配额预检（users.storage_quota_bytes，0=不限）
+  → ffprobe 快探真实容器/编码（container_mime 派生真实 MIME，禁写死 video/mp4）
+  → 原件入对象存储（不可变，sha256 恒原件）
+  → normalize 决策树：cv2 实测 1 帧经验门
+      asis（faststart mp4）/ remux（-c:v copy +faststart，损坏音轨 -an）
+      / 不兼容→H.264 yuv420p 分析副本 / capability_gap / rejected
+  → 分析副本登记 storage_objects(kind=normalized_video|analysis_video)
+  → videos 溯源列（source_container/content_type/ingest_status/…）+ provenance blob
+  → rel_path 指向分析就绪文件；GET /api/videos/{id}/ingest 读取状态/溯源
+```
+
+原件从不被修改；归一化是确定性 ffmpeg/cv2，零模型调用；时基以实测 PTS 为准（VFR>2% 禁线性估算）。
+
 ## 4. Agent 运行时（当前真实状态）
 
 已实现：
