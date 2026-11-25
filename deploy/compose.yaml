@@ -266,7 +266,10 @@ services:
       redis:
         condition: service_healthy
     read_only: true
-    tmpfs: ["/tmp"]
+    # 056 实跑修复（2026-11-25）：openjiuwen SDK 默认 log_path=./logs/（cwd=/app），
+    # read_only 根文件系统下 makedirs EROFS → sdk_unavailable。tmpfs 可写且逐副本隔离
+    # （共享卷上多副本同写旋转日志有损坏风险）；权威轨迹在 DB，SDK 日志本就可丢。
+    tmpfs: ["/tmp", "/app/logs:size=64m"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     init: true
@@ -307,7 +310,7 @@ services:
       redis:
         condition: service_healthy
     read_only: true
-    tmpfs: ["/tmp"]
+    tmpfs: ["/tmp", "/app/logs:size=64m"]  # 同 api：SDK ./logs/ 可写（见 api 注释）
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     init: true

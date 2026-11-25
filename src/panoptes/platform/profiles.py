@@ -63,7 +63,13 @@ def active(settings, *, fallback: str = "on_prem") -> dict:
         return load(name, repo_root=getattr(settings, "repo_root", None))
     except ProfileError:
         # 配置写错时退回 on_prem 并如实标注，不让平台启动失败。
-        payload = load(fallback, repo_root=getattr(settings, "repo_root", None))
+        try:
+            payload = load(fallback, repo_root=getattr(settings, "repo_root", None))
+        except ProfileError:
+            # 056 实跑修复（2026-11-25）：容器镜像曾漏 deploy/profiles，回退文件也缺
+            # → 未捕获 ProfileError 使 /api/agent/deployment 500。诚实降级不抛错。
+            return {"profile_id": fallback, "degraded": True,
+                    "degraded_reason": f"profile_not_found:{name}+{fallback}"}
         payload["degraded"] = True
         payload["degraded_reason"] = f"profile_not_found:{name}"
         return payload

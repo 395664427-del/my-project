@@ -71,6 +71,10 @@ COPY scripts ./scripts
 # the image previously omitted specs/ -> FileNotFoundError 500 on chat/trace paths.
 # specs/ is committed non-secret documentation (~34MB); ship it whole.
 COPY specs ./specs
+# 056 实跑修复（2026-11-25）：/api/agent/deployment 运行时要读 deploy/profiles/*.yml；
+# 镜像此前未 COPY deploy → profiles.active 回退加载也缺文件 → 未捕获 ProfileError 500。
+# Runtime reads deploy/profiles/*.yml (/api/agent/deployment); ship them (small, non-secret).
+COPY deploy/profiles ./deploy/profiles
 
 RUN useradd --create-home --uid 10001 panoptes \
     && mkdir -p /data \

@@ -49,3 +49,28 @@ def test_image_ships_runtime_contract_schemas():
 def test_trace_schema_path_resolves_from_source_tree():
     from panoptes.agent import run_events
     assert run_events._TRACE_SCHEMA_PATH.is_file()
+
+
+def test_image_ships_deployment_profiles():
+    dockerfile = (ROOT / "deploy" / "Dockerfile").read_text()
+    assert "COPY deploy/profiles ./deploy/profiles" in dockerfile
+    assert (ROOT / "deploy" / "profiles" / "on_prem.yml").is_file()
+
+
+def test_profiles_active_degrades_when_dir_missing(tmp_path):
+    from panoptes.platform import profiles
+
+    class _S:
+        repo_root = tmp_path
+        deployment_profile = "cloud"
+
+    out = profiles.active(_S())
+    assert out["degraded"] is True
+    assert "profile_not_found" in out["degraded_reason"]
+
+
+def test_compose_sdk_log_tmpfs_on_api_and_worker():
+    compose = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())
+    for svc in ("api", "worker"):
+        tmpfs = compose["services"][svc].get("tmpfs") or []
+        assert any(str(t).startswith("/app/logs") for t in tmpfs), svc

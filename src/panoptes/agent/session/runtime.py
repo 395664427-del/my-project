@@ -85,6 +85,7 @@ _PARALLEL_READ_TOOLS = frozenset({
     "inspect_video_window",
     "detect_window",
     "measure_gap_window",
+    "measure_geometry_window",
     "read_frame_text",
 })
 _LOG = logging.getLogger(__name__)
@@ -271,6 +272,90 @@ def _ensure_lead_conclusion_text(text: str, lang: str, claims: Sequence[Any]) ->
         heading = "## Direct Answer" if is_en else "## 核心结论"
         new_lines = [heading, ""] + bullets + [""] + lines
     return "\n".join(new_lines)
+
+
+def _failed_turn_answer_text(
+    *,
+    query: str,
+    reason: str,
+    error_detail: str,
+    lang: str,
+    historical_digest: str = "",
+    historical_count: int = 0,
+    per_item_cap: int = 0,
+) -> str:
+    """060：失败轮的诚实 lead（宪法 V）。
+
+    模型调用失败且本轮没有新证据时，lead 必须明示「本轮未完成 + 原因 + 当前问题
+    未被回答」；附带的会话历史观察必须声明来自先前轮次、不构成本轮答案。绝不伪造
+    结论。lead 非空（>=10 字符）使 ``_ensure_lead_conclusion_text`` 不再用旧命题
+    填充核心结论（该函数零改动）。
+    """
+    is_en = str(lang or "").lower().startswith("en")
+    q = str(query or "").strip().replace("\n", " ")
+    if len(q) > 120:
+        q = q[:120] + "…"
+    err = str(error_detail or "").strip().replace("\n", " ")
+    if len(err) > 200:
+        err = err[:200] + "…"
+    reason_code = str(reason or "failed").strip() or "failed"
+    if is_en:
+        lead = (
+            "## Direct Answer\n\n"
+            f"- This turn's investigation did NOT complete: the model call failed (`{reason_code}`), "
+            f"no new evidence was collected, so the current question is **not answered**: \"{q}\".\n"
+            + (f"- Gateway/engine verbatim: {err}\n" if err else "")
+            + "- Retry this turn; if it keeps failing, switch the model profile or check the "
+              "gateway's parameter compatibility for this model.\n"
+        )
+        if historical_digest:
+            lead += (
+                f"\n## Evidence-based Investigation Findings (HISTORICAL observations from PRIOR "
+                f"turns of this session, NOT collected this turn; synthesis trigger: `{reason_code}`, "
+                f"{historical_count} records)\n\n"
+                f"The excerpts below were collected in earlier turns for earlier questions; they are "
+                f"listed for traceability only and do NOT answer the current question (each bounded "
+                f"to {per_item_cap} chars, full text remains in the evidence record).\n\n"
+                + historical_digest
+            )
+        return lead
+    lead = (
+        "## 核心结论\n\n"
+        f"- 本轮取证未完成：模型调用失败（`{reason_code}`），没有产生任何新证据，"
+        f"因此**没有回答当前问题**：「{q}」。\n"
+        + (f"- 网关/引擎原话：{err}\n" if err else "")
+        + "- 建议重试本轮；若持续失败，请更换模型档案或检查网关对该模型的参数兼容性。\n"
+    )
+    if historical_digest:
+        lead += (
+            f"\n## 证据驱动取证结果（历史观察：来自本会话先前轮次，非本轮采集；"
+            f"综合触发原因：`{reason_code}`，共 {historical_count} 条）\n\n"
+            f"以下摘录是先前轮次针对先前问题采集的，仅供追溯，**不构成本轮问题的答案**"
+            f"（每条限 {per_item_cap} 字符，完整文本仍在证据记录中）。\n\n"
+            + historical_digest
+        )
+    return lead
+
+
+def _apply_failed_turn_notice(result: Any, *, query: str, lang: str, synthesis_reason: str) -> Any:
+    """060：失败轮且综合未触发（会话无观察）时，用诚实失败通知替代空正文。
+
+    条件全在本助手内（宪法 X）：仅当 result.ok=False 且 synthesis_reason 为空时
+    替换 text；成功轮与已触发综合的轮次原样返回，绝不覆盖真实答案。
+    """
+    if synthesis_reason or bool(getattr(result, "ok", True)):
+        return result
+    notice = _failed_turn_answer_text(
+        query=query,
+        reason=str(getattr(result, "reason", "") or "failed"),
+        error_detail=str(getattr(result, "error", "") or ""),
+        lang=lang,
+    )
+    if not notice:
+        return result
+    from dataclasses import replace as _dc_replace
+
+    return _dc_replace(result, text=notice)
 
 
 _PRECOMPUTED_OUTCOME_TLS = threading.local()
@@ -665,6 +750,46 @@ class ToolObservationHook:
                 updates["hypothesis_set"] = HypothesisSet.model_validate(
                     proposal["hypothesis_set"],
                 )
+            if "bookmarks" in proposal and isinstance(proposal["bookmarks"], (list, tuple)):
+                from .state import VisualBookmark
+
+                updates["bookmarks"] = tuple(
+                    item if isinstance(item, VisualBookmark) else VisualBookmark.model_validate(item)
+                    for item in proposal["bookmarks"]
+                )
+            if "bookmark_ops" in proposal and isinstance(proposal["bookmark_ops"], (list, tuple)):
+                from .state import VisualBookmark
+
+                current_list = list(updates.get("bookmarks", self.working_set.bookmarks))
+                next_rev = int(self.working_set.revision) + 1
+                for op in proposal["bookmark_ops"]:
+                    if not isinstance(op, Mapping):
+                        continue
+                    action = str(op.get("op") or "").strip().lower()
+                    if action == "add" and isinstance(op.get("bookmark"), Mapping):
+                        bm_data = dict(op["bookmark"])
+                        bm_data.setdefault("created_revision", next_rev)
+                        bm = VisualBookmark.model_validate(bm_data)
+                        current_list = [b for b in current_list if b.bookmark_id != bm.bookmark_id]
+                        current_list.append(bm)
+                    elif action in {"resolve", "dismiss"}:
+                        bid = str(op.get("bookmark_id") or "").strip()
+                        new_obs = str(op.get("observation_id") or "").strip()
+                        updated_bms: list[VisualBookmark] = []
+                        for b in current_list:
+                            if b.bookmark_id == bid:
+                                res_ids = tuple(dict.fromkeys(
+                                    [*b.resolved_observation_ids, *([new_obs] if new_obs else [])]
+                                ))
+                                updated_bms.append(b.model_copy(update={
+                                    "status": "resolved" if action == "resolve" else "dismissed",
+                                    "resolved_observation_ids": res_ids,
+                                    "resolved_revision": next_rev,
+                                }))
+                            else:
+                                updated_bms.append(b)
+                        current_list = updated_bms
+                updates["bookmarks"] = tuple(current_list)
             if updates:
                 return updates
         return {}
@@ -1780,6 +1905,7 @@ class SessionRuntimeAdapter:
         self._state_lock = threading.RLock()
         self._l0_candidate_windows: list[dict[str, Any]] = []
         self._c0_observations: dict[str, dict[str, Any]] = {}
+        self._recall_seen: dict[str, int] = {}
         self._ambiguity_hints: list[str] = []
         self._zoom_call_count: int = 0
         self._active_harness_budget: HarnessBudget | None = None
@@ -1969,6 +2095,7 @@ class SessionRuntimeAdapter:
 
         return {
             "working_set": self.working_set,
+            "bookmarks": self.working_set.bookmarks,
             "observation_ids": self.observations.observation_ids,
             "investigation_id": self.working_set.investigation_id,
             "subagent_rail": self.subagent_rail,
@@ -2450,6 +2577,18 @@ class SessionRuntimeAdapter:
             oid = str(ev.get("id") or obs.get("observation_id") or "")
             typed = obs.get("typed_payload") if isinstance(obs.get("typed_payload"), Mapping) else {}
             text = str(typed.get("observation") or typed.get("summary") or typed.get("text") or "").strip()
+            if not text and typed:
+                # 058 P0-C：detect_window/measure 等结构化观察无 prose，旧代码跳过缓存，
+                # 但 VWM 仍广告 obs_id->recall_observation → recall 恒 not_found → 豁免下空转×138。
+                # 构造可回读的结构化摘要，保证被广告的观察都能 recall 到。
+                _counts = typed.get("counts")
+                if isinstance(_counts, Mapping) and _counts:
+                    text = "counts: " + ", ".join(f"{k}={v}" for k, v in list(_counts.items())[:12])
+                else:
+                    _light = {k: v for k, v in typed.items()
+                              if k not in {"detections", "tracks", "source_frames",
+                                           "artifact_refs", "frames", "quotes"}}
+                    text = json.dumps(_light, ensure_ascii=False, default=str)[:400]
             if oid and text:
                 self._c0_observations[oid] = {
                     "observation_id": oid,
@@ -2774,6 +2913,153 @@ class SessionRuntimeAdapter:
 
         return _wrap_parallel_local_function(local_fn, _dispatch_parallel, input_normalizer=normalizer)
 
+    def _lookup_db_observation(self, oid: str) -> dict[str, Any] | None:
+        """059 T021: Cross-turn observation recall narrowed by (tenant_id, user_id, investigation_id)."""
+        db = getattr(self.invocations, "db", None)
+        if db is None:
+            return None
+        tenant_id = str(getattr(self.invocations, "tenant_id", "") or "")
+        user_id = str(getattr(self.invocations, "user_id", "") or "")
+        inv_id = str(getattr(self.invocations, "investigation_id", "") or "")
+        if not tenant_id or not user_id or not inv_id:
+            return None
+
+        def _extract_prose_from_payload(payload: Mapping[str, Any], *, row_data: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+            inner = payload.get("payload") if isinstance(payload.get("payload"), Mapping) else {}
+            fields = inner.get("fields") if isinstance(inner.get("fields"), Mapping) else {}
+            content = payload.get("content") if isinstance(payload.get("content"), Mapping) else {}
+            text = str(
+                fields.get("observation")
+                or payload.get("observation")
+                or content.get("observation")
+                or content.get("text")
+                or ""
+            ).strip()
+            if not text:
+                summary = inner.get("summary") or payload.get("summary") or content.get("summary")
+                if isinstance(summary, Mapping):
+                    text = str(summary.get("zh") or summary.get("en") or "").strip()
+                elif summary:
+                    text = str(summary).strip()
+            if not text:
+                quotes = inner.get("quotes") or payload.get("quotes")
+                if isinstance(quotes, Sequence) and not isinstance(quotes, (str, bytes)):
+                    parts = [
+                        str(q.get("text") if isinstance(q, Mapping) else q or "").strip()
+                        for q in quotes
+                    ]
+                    text = " ".join(p for p in parts if p).strip()
+            if not text and fields:
+                text = json.dumps(
+                    {k: v for k, v in fields.items() if k not in {"detections", "tracks", "source_frames", "frames"}},
+                    ensure_ascii=False,
+                    default=str,
+                )[:400]
+            if not text and isinstance(content, Mapping) and content:
+                text = json.dumps(
+                    {k: v for k, v in content.items() if k not in {"detections", "tracks", "source_frames", "frames"}},
+                    ensure_ascii=False,
+                    default=str,
+                )[:400]
+            if not text:
+                return None
+            src_id = str(
+                payload.get("source_id")
+                or (row_data.get("source_id") if row_data else "")
+                or ""
+            )
+            win = payload.get("window") if isinstance(payload.get("window"), Mapping) else {
+                "t_start": float(row_data.get("t_start") or 0.0) if row_data else 0.0,
+                "t_end": float(row_data.get("t_end") or 0.0) if row_data else 0.0,
+            }
+            tool_name = str(
+                fields.get("tool")
+                or (payload.get("method") or {}).get("capability_id")
+                or payload.get("observation_type")
+                or ""
+            )
+            return {
+                "observation_id": oid,
+                "source_id": src_id,
+                "tool": tool_name,
+                "window": copy.deepcopy(dict(win)),
+                "observation": text,
+                "recalled_from": "db",
+            }
+
+        try:
+            row = db.one(
+                "SELECT o.* FROM observations o"
+                " JOIN investigation_evidence_edges e"
+                "   ON e.to_id = o.observation_id"
+                "  AND e.tenant_id = o.tenant_id"
+                "  AND e.user_id = o.user_id"
+                " WHERE o.observation_id = ? AND o.tenant_id = ? AND o.user_id = ?"
+                "   AND e.investigation_id = ? AND e.edge_kind = 'observation'"
+                " ORDER BY e.revision DESC LIMIT 1",
+                (oid, tenant_id, user_id, inv_id),
+            )
+            if row is not None:
+                data = dict(row)
+                parsed = json.loads(data.get("content_json") or "{}")
+                if isinstance(parsed, Mapping):
+                    extracted = _extract_prose_from_payload(parsed, row_data=data)
+                    if extracted is not None:
+                        return extracted
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            direct = db.one(
+                "SELECT * FROM observations WHERE observation_id = ? AND tenant_id = ? AND user_id = ? LIMIT 1",
+                (oid, tenant_id, user_id),
+            )
+            if direct is not None:
+                data = dict(direct)
+                parsed = json.loads(data.get("content_json") or "{}")
+                if isinstance(parsed, Mapping):
+                    row_inv = str(parsed.get("investigation_id") or "")
+                    if row_inv == inv_id:
+                        extracted = _extract_prose_from_payload(parsed, row_data=data)
+                        if extracted is not None:
+                            return extracted
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            trace_rows = db.query(
+                "SELECT payload_json FROM agent_run_events"
+                " WHERE tenant_id = ? AND user_id = ? AND trace_id IS NOT NULL"
+                "   AND event_type = 'observed'"
+                " ORDER BY seq DESC LIMIT 200",
+                (tenant_id, user_id),
+            )
+            for tr in trace_rows:
+                raw_json = dict(tr).get("payload_json") or "{}"
+                payload = json.loads(raw_json)
+                if not isinstance(payload, Mapping) or str(payload.get("investigation_id") or "") != inv_id:
+                    continue
+                for env in payload.get("observations") or ():
+                    if not isinstance(env, Mapping):
+                        continue
+                    ev = env.get("evidence") if isinstance(env.get("evidence"), Mapping) else {}
+                    if str(ev.get("id") or "") != oid:
+                        continue
+                    typed = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
+                    text = str(typed.get("observation") or typed.get("summary") or typed.get("text") or "").strip()
+                    if text:
+                        return {
+                            "observation_id": oid,
+                            "source_id": str(env.get("source_id") or ""),
+                            "tool": str(typed.get("tool") or ""),
+                            "window": copy.deepcopy(typed.get("window") or typed.get("parameters") or {}),
+                            "observation": text,
+                            "recalled_from": "trace_db",
+                        }
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
     def _make_recall_tool(self) -> Any:
         from openjiuwen.core.foundation.tool.tool import tool
 
@@ -2789,6 +3075,17 @@ class SessionRuntimeAdapter:
                 }, ensure_ascii=False)
             with self._state_lock:
                 item = self._c0_observations.get(oid)
+                if item is None:
+                    db_item = self._lookup_db_observation(oid)
+                    if db_item is not None:
+                        self._c0_observations[oid] = db_item
+                        item = db_item
+                # 058 P0-C：同 obs_id 重复回读计数（预算豁免下防空转）；仍返回 found 避免错误重试环。
+                seen = getattr(self, "_recall_seen", None)
+                if seen is None:
+                    seen = self._recall_seen = {}
+                seen[oid] = seen.get(oid, 0) + 1
+                repeated = seen[oid] > 2
             if item is None:
                 avail = list(self._c0_observations.keys())[-24:]
                 return json.dumps({
@@ -2798,7 +3095,14 @@ class SessionRuntimeAdapter:
                     "available_ids": avail,
                     "available_observation_ids": avail,
                 }, ensure_ascii=False)
-            return json.dumps({"found": True, **item}, ensure_ascii=False)
+            payload = {"found": True, **item}
+            if repeated:
+                payload["deduplicated"] = True
+                payload["hint"] = (
+                    "该观察已多次回读；沿用此前结果继续推理，不要重复回读。"
+                    if getattr(self, "lang", "zh") != "en" else
+                    "Already recalled multiple times; reuse the prior result instead of recalling again.")
+            return json.dumps(payload, ensure_ascii=False)
 
         return tool(
             recall_observation,
@@ -3525,11 +3829,17 @@ class SessionRuntimeAdapter:
                 model=model,
                 resolved=resolved if resolved is not None else self._resolved,
                 lang=lang,
+                turn_failed=not bool(getattr(result, "ok", True)),
+                error_detail=str(getattr(result, "error", "") or ""),
             )
             if wrapup:
                 from dataclasses import replace as _dc_replace
 
                 result = _dc_replace(result, text=wrapup)
+        # 060：失败轮且会话无观察（综合未触发）→ 诚实失败通知替代空正文，
+        # 不得只剩覆盖声明（条件全在助手内，宪法 X）。
+        result = _apply_failed_turn_notice(
+            result, query=query, lang=lang, synthesis_reason=synthesis_reason)
         # 只有在本轮没有更权威的图时才自建：模型显式 propose_stop 时加载的图
         # 优先，不能被自建的候选图覆盖。之后对未复核草稿图统一执行 T172 四层内容复核。
         built_from_turn = self._evidence_graph is None
@@ -3881,6 +4191,8 @@ class SessionRuntimeAdapter:
         model: str,
         resolved: Any,
         lang: str,
+        turn_failed: bool = False,
+        error_detail: str = "",
     ) -> str:
         """Synthesize the final answer from collected evidence (051 T019/L4 generalization).
 
@@ -3994,6 +4306,17 @@ class SessionRuntimeAdapter:
                 )
 
         # Deterministic zero-model fallback: never drop collected observations into an empty card
+        # 060：本轮失败且无新观察时，清单只能来自会话先前轮次——必须明示「本轮未回答 +
+        # 历史证据来源」，不得把旧观察冒充本轮答案（宪法 V）。本轮有新观察的失败轮
+        # （如预算触顶但已取证）仍走既有清单兜底，那是本轮真实证据的部分交付。
+        turn_has_new_obs = bool(_harness_result_observation_envelopes(
+            getattr(self, "_last_harness_result", None)))
+        if turn_failed and not turn_has_new_obs:
+            return _failed_turn_answer_text(
+                query=query, reason=reason, error_detail=error_detail, lang=lang,
+                historical_digest=digest, historical_count=len(items),
+                per_item_cap=per_item_cap,
+            )
         header = (
             f"## Evidence-based Investigation Findings (synthesis trigger: `{reason}`, {len(items)} real observations collected)\n\n"
             f"Direct synthesis was unavailable; below are the verified observation excerpts in time order "

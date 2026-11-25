@@ -58,6 +58,13 @@ def _mentions_thinking(text: str) -> bool:
     return any(h in text or h in low for h in ("思考", "thinking", "reasoning_effort"))
 
 
+# 060：恒思考模型（拒绝关闭 thinking，如 glm-5.3-flash / MiniMax-M3.1-Flash）的输出
+# 预算地板——推理与正文共享 max_tokens，预算过小会被推理吃光导致正文为空
+# （2026-11-25 实测 MiniMax 视觉 1850 / 综合 8192 全被推理占满）。只对已学会
+# 「拒绝关思考」的模型生效，普通模型预算不变。
+_THINKING_MIN_OUTPUT_TOKENS = 4096
+
+
 class LLMUnavailableError(RuntimeError):
     """重试用尽仍失败——调用方应记录"解析失败/调用失败"而不是"无事故"。"""
 
@@ -242,6 +249,10 @@ class LLMClient:
         max_attempts = max(1, int(self._cfg.max_retries or 0))
         while attempt < max_attempts:
             attempt += 1
+            # 060：已学会恒思考的模型给「推理+正文」预算地板（探测重试当次即生效）。
+            if model in self._thinking_unsupported:
+                body["max_tokens"] = max(
+                    int(body.get("max_tokens") or 0), _THINKING_MIN_OUTPUT_TOKENS)
             try:
                 # allow_redirects=False 由 _NoRedirectSession 在会话层强制（SSRF：
                 # 公网端点可 302 转内网，跟随即绕过 validate_endpoint）。
@@ -278,6 +289,14 @@ class LLMClient:
                     if self._supports_reasoning_effort:
                         body["reasoning_effort"] = "low"
                     self._thinking_unsupported.add(model)
+                    attempt -= 1
+                    continue
+                if (resp.status_code == 400 and "temperature" in body
+                        and "temperature" in (resp.text or "").lower()):
+                    # 058：某些模型（如 kimi-k3）拒绝 temperature 参数（网关路由抖动时实测）。
+                    # 兼容性探测：去掉 temperature 立即重发，不计失败重试次数（与 thinking 同口径，
+                    # 056 T034）。pop 后 body 无 temperature，自然只触发一次，不会无限循环。
+                    body.pop("temperature", None)
                     attempt -= 1
                     continue
                 if resp.status_code >= 500 or resp.status_code == 429:
@@ -322,9 +341,11 @@ class LLMClient:
 
         # 只有思考无正文：把思考尾部带回来供人工诊断，但标记为截断语义
         truncated = finish == "length"
+        thinking_only = False
         if not text and reasoning:
             text = f"[仅思考无正文] {reasoning[-200:]}"
             truncated = True
+            thinking_only = True
         if finish == "length" and text:
             truncated = True
 
@@ -341,6 +362,13 @@ class LLMClient:
             model=model,
             attempts=attempts,
             truncated=truncated,
+            # 060：推理残尾不是正文——判失败（宪法 V/XII），不得收为观察或终答。
+            # 诊断文本保留 "[仅思考无正文]" 前缀（translate_api 按前缀拒绝，兼容）。
+            error=(
+                f"thinking_only_no_content: {model} 只返回推理、无正文"
+                f"（输出预算可能被推理耗尽）；本次调用不可用作证据或答案。"
+                if thinking_only else ""
+            ),
         )
 
 
