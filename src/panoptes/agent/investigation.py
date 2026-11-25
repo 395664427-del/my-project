@@ -607,7 +607,29 @@ _MEASUREMENT_ARTIFACTS: tuple[tuple[str, str], ...] = (
 _ARTIFACT_MAX_BYTES = 16 * 1024 * 1024
 
 
-def _semantic_track_from_views(child_views: Sequence[Mapping[str, Any]]) -> list[dict]:
+_NEGATIVE_MARKERS = ("未发现", "没有发现", "无异常", "未见异常", "没有异常",
+                     "未检测到", "不存在异常", "no anomaly", "no abnormality", "none found",
+                     "nothing unusual", "no suspicious")
+
+
+def _is_negative_observation(claim: Mapping[str, Any]) -> bool:
+    """058 P0-E：保守识别纯阴性观察（查过但明确未发现异常，且无判别式测量）。
+
+    阴性发现进覆盖声明，不落融合事件（不拿「未发现」冒充事件，审计坐实旧 bug）。
+    含测量或 confirmed 态一律不排除（有正证据）；文本匹配保守，误判风险已在 validation 声明。
+    """
+    if str(claim.get("state") or "") == "confirmed":
+        return False
+    measurement = claim.get("measurement")
+    if isinstance(measurement, Mapping) and measurement:
+        return False
+    quote = (str(claim.get("quote_zh") or "") + " " + str(claim.get("quote_en") or "")).lower()
+    if not quote.strip():
+        return False
+    return any(marker in quote for marker in _NEGATIVE_MARKERS)
+
+
+def _semantic_track_from_views(child_views: Sequence[Mapping[str, Any]], group_id: str = "") -> list[dict]:
     """子勘查 claim → 有界语义轨视图（FR-026：每源 ≤12 claim、每 claim ≤12 帧引用）。
 
     只搬 claim 的结论/原话/窗口引用，不搬原始 ToolMessage/帧载荷。
@@ -615,6 +637,9 @@ def _semantic_track_from_views(child_views: Sequence[Mapping[str, Any]]) -> list
     观察 claim 用 A4 既有词汇 ``observation``（未定性取证观察，不是事件定性）。
     """
     track: list[dict] = []
+    # 058 P0-E：区域调查各源 claim 共享区域 subject_key（同区域观察聚类为候选，
+    # 非身份确认；confirmed 仍需三元组+独立证据）。无 group_id 时退回逐源 claim_id，不假聚类。
+    shared_subject = f"region:{group_id}" if str(group_id or "").strip() else ""
     for view in child_views:
         source_id = str(view.get("video_id") or "")
         if not source_id:
@@ -626,6 +651,8 @@ def _semantic_track_from_views(child_views: Sequence[Mapping[str, Any]]) -> list
             claim_id = str(claim.get("claim_id") or "")
             if not claim_id:
                 continue
+            if _is_negative_observation(claim):
+                continue  # 058 P0-E：纯阴性观察进覆盖声明，不落融合事件
             state = str(claim.get("state") or "")
             status = state if state in ("confirmed", "suspected", "unreviewed") else "unreviewed"
             quotes = [str(claim.get("quote_zh") or "").strip(),
@@ -645,8 +672,9 @@ def _semantic_track_from_views(child_views: Sequence[Mapping[str, Any]]) -> list
                 "claim_id": claim_id,
                 "event_type": str(claim.get("event_type") or "observation"),
                 "status": status,
-                "subject_key": str(claim.get("subject_key") or claim_id),
-                "subject_key_kind": str(claim.get("subject_key_kind") or "track_local"),
+                "subject_key": str(claim.get("subject_key") or shared_subject or claim_id),
+                "subject_key_kind": str(claim.get("subject_key_kind")
+                                        or ("zone_region" if shared_subject else "track_local")),
                 "t_start": claim.get("t_start"),
                 "t_end": claim.get("t_end"),
                 "model_quotes": [q for q in quotes if q],
@@ -662,6 +690,23 @@ def _semantic_track_from_views(child_views: Sequence[Mapping[str, Any]]) -> list
             "claims": claims,
         })
     return track
+
+
+def _negative_findings_from_views(child_views: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """058 P0-E：纯阴性观察（查过未发现异常）收集为覆盖声明，不冒充融合事件。"""
+    findings: list[dict] = []
+    for view in child_views:
+        source_id = str(view.get("video_id") or "")
+        for claim in (view.get("claims") or ()):
+            if isinstance(claim, Mapping) and _is_negative_observation(claim):
+                findings.append({
+                    "source_id": source_id,
+                    "quote_zh": str(claim.get("quote_zh") or ""),
+                    "quote_en": str(claim.get("quote_en") or ""),
+                    "t_start": claim.get("t_start"),
+                    "t_end": claim.get("t_end"),
+                })
+    return findings
 
 
 def _measurement_track_from_tasks(tasks: Sequence[Mapping[str, Any]],
@@ -800,7 +845,7 @@ def _region_fusion_block(db: Database | None, *, tenant_id: str, user_id: str,
                 db, tenant_id=tenant_id, user_id=user_id, investigation_id=inv_id)
         except Exception:  # noqa: BLE001 - 标记失败不阻断融合；落库仍双收窄
             pass
-    semantic_track = _semantic_track_from_views(child_views)
+    semantic_track = _semantic_track_from_views(child_views, group_id=group_id)
     submitted_ids = {str(v.get("id") or "") for v in submitted}
     measurement_track, artifact_notes = _measurement_track_from_tasks(tasks, submitted_ids)
     inputs = {
@@ -839,7 +884,8 @@ def _region_fusion_block(db: Database | None, *, tenant_id: str, user_id: str,
             row["failure_declaration_zh"] = child.error_zh
             row["failure_declaration_en"] = child.error_en
         per_source.append(row)
-    coverage = {"per_source": per_source, "region_gaps": [], "unexplained_periods": []}
+    coverage = {"per_source": per_source, "region_gaps": [], "unexplained_periods": [],
+                "negative_findings": _negative_findings_from_views(child_views)}
     region_dossier = build_region_dossier(
         fusion, region_timeline.get("items") or [], coverage, cost_account,
         lang=lang if lang in ("zh", "en") else "zh")

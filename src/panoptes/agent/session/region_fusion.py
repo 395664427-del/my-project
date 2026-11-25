@@ -1295,7 +1295,9 @@ def build_region_dossier(fusion_result: Mapping[str, Any], timeline: Any, covera
         "fused_events": body,
         "cross_source_candidates": list(fusion_result.get("candidates") or ()),
         "coverage": {"per_source": per_source, "region_gaps": region_gaps,
-                     "unexplained_periods": unexplained},
+                     "unexplained_periods": unexplained,
+                     # 058 P0-E：纯阴性观察（查过未发现异常）显式声明，不冒充融合事件也不静默丢弃。
+                     "negative_findings": list(cov.get("negative_findings") or ())},
         "cost": cost_out,
         "limitations": {"zh": limitations_zh, "en": limitations_en,
                         "events_missing_triplet": missing_triplet},

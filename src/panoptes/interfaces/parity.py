@@ -57,7 +57,7 @@ def parity_matrix(*, settings=None, surface: str = "rest") -> dict:
              ["REST covers the same Agent Core; /api/v1 is an alias."],
              "write/expensive actions require a plan confirmation token"),
         _row("web", web_ops,
-             ["Chat renders answer/plan/confirmation cards; evidence drawer links to citations."],
+             ["Chat renders answer/plan/confirmation cards; reasoning workbench renders bookmarks, [REV] badges & RAW vs ENHANCED tags."],
              "plan confirmation card"),
         _row("cli", cli_ops,
              ["CLI agent commands call the same Agent Core; confirm records approval but does not submit a task."],
@@ -66,7 +66,7 @@ def parity_matrix(*, settings=None, surface: str = "rest") -> dict:
              (["MCP is disabled (PANOPTES_MCP_ENABLED=0)."] if not mcp_on else
               ["Tools are allowlisted, version/hash-pinned and schema-validated; "
                "start_analysis returns confirmation_required and is not executed until confirm_analysis.",
-               "MCP does not expose plan-token confirmation or the full A0–A4 plan preview."]),
+               "059 neural darkroom stays GT-gated (unknown/not_evaluated) and MCP does not expose interactive bookmark/plan-token confirmation."]),
              "MCP write tools return confirmation_required"),
         _row("a2a", a2a_ops,
              (["A2A is disabled (PANOPTES_A2A_ENABLED=0)."] if not a2a_on else

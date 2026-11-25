@@ -450,7 +450,33 @@ def run_stage(
     return StageRun(record=ready, value=value)
 
 
+AUDIO_AVAILABILITY_STATES: tuple[str, str, str] = (
+    "audio_present",
+    "audio_absent",
+    "asr_unavailable",
+)
+
+
+def annotate_audio_availability(
+    meta: Mapping[str, Any] | None,
+    *,
+    has_audio: bool,
+    asr_available: bool = True,
+) -> dict[str, Any]:
+    """059 T023: Enforce explicit three-state audio declaration on L0/L2 catalog stage metadata."""
+    out = dict(meta or {})
+    if not has_audio:
+        state = "audio_absent"
+    elif asr_available:
+        state = "audio_present"
+    else:
+        state = "asr_unavailable"
+    out["audio_state"] = state
+    return out
+
+
 __all__ = [
+    "AUDIO_AVAILABILITY_STATES",
     "Clock",
     "GateFn",
     "STAGE_KEY_DOMAIN",
@@ -459,6 +485,7 @@ __all__ = [
     "StageRun",
     "StageStatus",
     "SourceStageResult",
+    "annotate_audio_availability",
     "coerce_status",
     "run_stage",
     "should_run",

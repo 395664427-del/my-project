@@ -865,6 +865,20 @@ def _validate_frame_and_window_bindings(
                         "A direct source frame lies outside the Claim interval.",
                         [evidence_id],
                     ))
+    for evidence_id, read in reads.items():
+        content = read.content
+        if not isinstance(content, Mapping):
+            continue
+        role = str(content.get("evidence_role") or "").strip().lower()
+        if (role in {"physical_visual_aid", "neural_visual_aid"} or content.get("enhanced_frames")) and not content.get("raw_frames"):
+            issues.append(_issue(
+                "missing_raw_native_anchor",
+                "occurrence",
+                "formal",
+                "暗房增强观察缺少必需的原生原始帧锚点（raw_frames），禁止跳过原生对照直接复核。",
+                "Darkroom-enhanced observation lacks mandatory native raw_frames anchor for independent verification.",
+                [evidence_id],
+            ))
     return issues
 
 
@@ -1279,6 +1293,15 @@ def _judge_context(
     reads: list[EvidenceRead],
     reviewer: ReviewerIdentity,
 ) -> dict[str, Any]:
+    sanitized_reads: list[EvidenceRead] = []
+    for read in reads:
+        if isinstance(read.content, Mapping) and read.content.get("raw_frames"):
+            c_copy = deepcopy(dict(read.content))
+            c_copy["frames"] = list(c_copy["raw_frames"])
+            c_copy.pop("enhanced_frames", None)
+            sanitized_reads.append(read.model_copy(update={"content": c_copy}))
+        else:
+            sanitized_reads.append(read)
     return {
         "claim": deepcopy(dict(claim)),
         "action": deepcopy(subject.action_data),
@@ -1286,7 +1309,7 @@ def _judge_context(
         "segmentation": deepcopy(subject.segmentation_data),
         "aspects": [item.model_dump(mode="python") for item in aspects],
         "citation_results": citations,
-        "reads": reads,
+        "reads": sanitized_reads,
         "reviewer": reviewer.model_dump(mode="python"),
         "constraints": {
             "history": False,

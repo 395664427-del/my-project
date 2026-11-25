@@ -41,7 +41,9 @@ from ...evidence.graph import (
     ObservationPayload,
     ObservationValidity,
     ROI,
+    Relation,
     Scope,
+    TimeOrder,
     Window,
 )
 from ...evidence.policies import policy_for
@@ -688,6 +690,36 @@ def build_turn_evidence_graph(
             observations.append(observation)
     for observation in observations:
         graph.add_observation(observation)
+    obs_by_id_all = {item.observation_id: item for item in observations}
+    for observation in observations:
+        fields = observation.payload.fields if observation.payload else {}
+        src_ref = str(fields.get("refines_observation_id") or "").strip()
+        if src_ref and src_ref in obs_by_id_all and src_ref != observation.observation_id:
+            src_obs = obs_by_id_all[src_ref]
+            graph.add_relation(
+                Relation(
+                    relation_id=f"rel_ref_{observation.observation_id.removeprefix('obs_')[:24]}",
+                    relation_type="temporal",
+                    predicate="refines",
+                    subject=None,
+                    object=None,
+                    window=observation.window,
+                    time_order=TimeOrder(
+                        subject_window=src_obs.window,
+                        object_window=observation.window,
+                        order="overlap",
+                        tolerance_s=None,
+                        evidence_ids=[],
+                    ),
+                    evidence_ids=[src_ref, observation.observation_id],
+                    alternative_search=None,
+                    validity="valid",
+                    method=observation.method,
+                    revision=1,
+                    as_of=observation.created_at,
+                    supersedes=[],
+                )
+            )
     parsed_measurements: list[Measurement] = []
     for item in measurements or ():
         try:
@@ -1047,6 +1079,14 @@ class _TurnScopedEvidenceResolver:
             [str(item) for item in raw_frames if str(item)]
             if isinstance(raw_frames, (list, tuple)) else []
         )
+        raw_anchor_frames = (
+            [str(item) for item in (extra.get("raw_frames") or ()) if str(item)]
+            if isinstance(extra.get("raw_frames"), (list, tuple)) else []
+        )
+        enhanced_aid_frames = (
+            [str(item) for item in (extra.get("enhanced_frames") or ()) if str(item)]
+            if isinstance(extra.get("enhanced_frames"), (list, tuple)) else []
+        )
         source_frames = [
             point.source_frame.model_dump(mode="json")
             for point in obs.timestamps
@@ -1060,6 +1100,13 @@ class _TurnScopedEvidenceResolver:
         content: dict[str, Any] = {}
         if frames:
             content["frames"] = frames
+        if raw_anchor_frames:
+            content["raw_frames"] = raw_anchor_frames
+        if enhanced_aid_frames:
+            content["enhanced_frames"] = enhanced_aid_frames
+        for meta_key in ("frame_order", "canonical_order", "evidence_role", "darkroom_method"):
+            if extra.get(meta_key) is not None:
+                content[meta_key] = extra[meta_key]
         if source_frames:
             content["source_frames"] = source_frames
         elif isinstance(extra.get("source_frames"), (list, tuple)):

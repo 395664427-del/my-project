@@ -67,7 +67,11 @@ class SubagentRail(_BaseAgentRail):
         objective_en: str,
         requested_tenant_id: str | None = None,
         requested_user_id: str | None = None,
-        budget_fraction: float = 0.5,
+        budget_fraction: float | None = None,
+        shard_count: int | None = None,
+        shard_index: int | None = None,
+        shard_weight: float | None = None,
+        total_weight: float | None = None,
         working_set_revision: int = 1,
     ) -> dict[str, Any]:
         if requested_tenant_id is not None and str(requested_tenant_id) != self.tenant_id:
@@ -79,7 +83,20 @@ class SubagentRail(_BaseAgentRail):
         if not req_sources or not set(req_sources).issubset(set(self.authorized_source_ids)):
             raise SubagentScopeError("scope_denied", status=404)
 
-        frac = max(0.1, min(1.0, float(budget_fraction)))
+        # 059 T024: Support non-geometric explicit shard / weight quotas without breaking legacy 055 single-call 0.5 default
+        quota_mode = "default_half"
+        if budget_fraction is not None:
+            raw_frac = float(budget_fraction)
+            quota_mode = "explicit_fraction"
+        elif shard_weight is not None and total_weight is not None and float(total_weight) > 0.0:
+            raw_frac = float(shard_weight) / float(total_weight)
+            quota_mode = "weighted_shard"
+        elif shard_count is not None and int(shard_count) >= 1:
+            raw_frac = 1.0 / float(max(1, int(shard_count)))
+            quota_mode = "equal_shards"
+        else:
+            raw_frac = 0.5
+        frac = max(0.05, min(1.0, raw_frac))
         max_calls = int(parent_remaining_budget.get("max_model_calls") or parent_remaining_budget.get("model_calls") or 0)
         max_wall = float(parent_remaining_budget.get("max_wall_s") or parent_remaining_budget.get("wall_s") or 0.0)
         if max_calls <= 0 or max_wall <= 0.0:
@@ -90,32 +107,41 @@ class SubagentRail(_BaseAgentRail):
         parent_input = parent_remaining_budget.get("max_input_tokens")
         parent_output = parent_remaining_budget.get("max_output_tokens")
         allocated = {
-            "max_model_calls": max(1, int(max_calls * frac)),
+            "max_model_calls": max(1, int(round(max_calls * frac))),
             "max_wall_s": round(max(1.0, max_wall * frac), 3),
             "max_input_tokens": (
-                max(1, int(int(parent_input) * frac))
+                max(1, int(round(int(parent_input) * frac)))
                 if isinstance(parent_input, (int, float)) and not isinstance(parent_input, bool)
                 else None
             ),
             "max_output_tokens": (
-                max(1, int(int(parent_output) * frac))
+                max(1, int(round(int(parent_output) * frac)))
                 if isinstance(parent_output, (int, float)) and not isinstance(parent_output, bool)
                 else None
             ),
         }
+        lease_id = f"subinv_{uuid.uuid4().hex[:16]}"
         lease = {
-            "subagent_invocation_id": f"subinv_{uuid.uuid4().hex[:16]}",
+            "subagent_invocation_id": lease_id,
             "parent_investigation_id": self.parent_investigation_id,
             "parent_run_id": self.parent_run_id,
             "tenant_id": self.tenant_id,
             "user_id": self.user_id,
             "authorized_source_ids": list(req_sources),
-            "budget_fraction": frac,
             "allocated_budget": allocated,
             "objective_zh": str(objective_zh or "子调查支路"),
             "objective_en": str(objective_en or objective_zh or "Sub-investigation branch"),
             "merge_result": None,
         }
+        quota_meta = {
+            "budget_fraction": round(frac, 6),
+            "quota_mode": quota_mode,
+            "shard_index": int(shard_index) if shard_index is not None else None,
+            "shard_count": int(shard_count) if shard_count is not None else None,
+        }
+        if not hasattr(self, "lease_quotas"):
+            self.lease_quotas: dict[str, dict[str, Any]] = {}
+        self.lease_quotas[lease_id] = quota_meta
         self.leases.append(lease)
         if self.trace_emitter is not None:
             self.trace_emitter.emit(
@@ -127,9 +153,44 @@ class SubagentRail(_BaseAgentRail):
                     "code": "subagent_lease_issued",
                     "subagent_invocation_id": lease["subagent_invocation_id"],
                     "authorized_source_ids": list(req_sources),
+                    "quota_mode": quota_mode,
                 },
             )
         return lease
+
+    def allocate_shard_leases(
+        self,
+        *,
+        source_shards: Sequence[Sequence[str]],
+        parent_remaining_budget: Mapping[str, Any],
+        shard_weights: Sequence[float] | None = None,
+        objective_zh: str = "并行分片勘查",
+        objective_en: str = "Parallel sharded investigation",
+        working_set_revision: int = 1,
+    ) -> list[dict[str, Any]]:
+        """Allocate non-decaying proportional/equal budget leases across N shards."""
+        total = len(source_shards)
+        if total <= 0:
+            return []
+        weights = list(shard_weights) if shard_weights is not None and len(shard_weights) == total else None
+        total_w = sum(max(0.01, float(w)) for w in weights) if weights else float(total)
+        leases: list[dict[str, Any]] = []
+        for idx, srcs in enumerate(source_shards):
+            w = max(0.01, float(weights[idx])) if weights else 1.0
+            lease = self.create_lease(
+                requested_source_ids=srcs,
+                parent_remaining_budget=parent_remaining_budget,
+                objective_zh=f"{objective_zh} [{idx + 1}/{total}]",
+                objective_en=f"{objective_en} [{idx + 1}/{total}]",
+                shard_count=total,
+                shard_index=idx,
+                shard_weight=w,
+                total_weight=total_w,
+                working_set_revision=working_set_revision,
+            )
+            quota = self.lease_quotas.get(lease["subagent_invocation_id"], {})
+            leases.append({**lease, **quota})
+        return leases
 
     def execute_and_merge(
         self,

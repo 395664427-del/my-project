@@ -1241,7 +1241,9 @@ def mount_agent_api(
             return None
         from ..agent import multi_video
 
-        return multi_video.runtime_child_runner(
+        # 058 P0-D：切到合规子执行器（同一 InvestigationSession 内核 + VWM 折叠 + 成本隔离），
+        # 不再走 legacy runtime_child_runner 的 plain ReAct（绕过 VWM→1M token 400 崩溃）。
+        return multi_video.session_child_runner(
             runtime, db, settings, box,
             tenant_id=p.tenant_id, user_id=p.user_id,
             conversation_id=conversation_id, profile_id=profile_id,
@@ -1257,6 +1259,13 @@ def mount_agent_api(
         p = principal_of(request)
         lang = lang_of(request, p)
         body = await _body(request)
+        # DSH 式具体模型选择：本轮对话/取证/ReAct（含异步后台轮次，同一请求上下文）
+        # 统一使用用户选中的模型；留空 = 沿用档案快/强。非法 ID 显式 422，不静默换模型。
+        from . import modelconfig
+        raw_model = str(body.get("model") or "").strip()
+        if raw_model and not modelconfig.normalize_model_id(raw_model):
+            raise api_error("invalid_input", 422, lang, detail="model")
+        modelconfig.set_model_override(raw_model)
         text = str(body.get("text") or "").strip()
         if len(text) > 4000:
             raise api_error("invalid_input", 422, lang, detail="text too long (4000 chars)")

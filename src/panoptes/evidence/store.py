@@ -842,6 +842,19 @@ class EvidenceGraphStore:
                 as_of=item.as_of,
                 supersedes=item.supersedes,
             )
+            if item.predicate == "refines" and len(item.evidence_ids) >= 2:
+                self._persist_edge(
+                    cur,
+                    investigation_id=investigation_id,
+                    revision=revision,
+                    edge_kind="refines",
+                    from_kind=self._evidence_kind(graph, item.evidence_ids[0]),
+                    from_id=item.evidence_ids[0],
+                    to_kind=self._evidence_kind(graph, item.evidence_ids[1]),
+                    to_id=item.evidence_ids[1],
+                    payload={"kind": "refines", "src": item.evidence_ids[0], "dst": item.evidence_ids[1], "purpose": "verify"},
+                    as_of=item.as_of,
+                )
             for evidence_id in item.mechanism_evidence_ids:
                 self._persist_edge(
                     cur,

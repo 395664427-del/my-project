@@ -368,19 +368,33 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     "measure_gap_window": ToolSpec(
         name="measure_gap_window",
         description=(
-            "Compute the minimum pixel bounding-box gap between detected objects in ONE time "
-            "window (up to 8 frames). Returns min gap in pixels, time, pair labels and method. "
-            "Use for 'how close are they' questions; it is a geometry heuristic, not a calibrated "
-            "L4 measurement."
+            "Compute minimum pixel bounding-box gap between two explicit targets in ONE window "
+            "(>=2fps, 8-24 frames) for ONE video (video_id). Args: start_s, end_s, track_pair, "
+            "entity_pair, video_id. Heuristic geometry signal, not calibrated L4 metric distance."
         ),
         boundary=(
-            "Pixel gap only; no calibration, no identity, no fault. Occlusion/overlapping boxes "
-            "can produce a zero gap without physical contact. Never present it as a confirmed "
-            "collision. Read-only, current user's video only."
+            "Pixel gap only; no calibration, no identity, no fault. Overlapping boxes can show "
+            "zero gap without physical contact. Rejects enhanced visual-aid images. Read-only."
         ),
         cost=ZERO_TOKEN,
         stage="P2",
         tier="L1",
+        idempotent=True,
+    ),
+    "measure_geometry_window": ToolSpec(
+        name="measure_geometry_window",
+        description=(
+            "Measure ground-plane depth consistency (`ground_plane`), relative `ttc`, `velocity`, "
+            "or Jacobian-bounded homography `distance` for targets in ONE video (video_id). Args: "
+            "start_s, end_s, track_pair, entity_pair, target_handle, metric, reference_scale, video_id."
+        ),
+        boundary=(
+            "Canonical geometry only; refuses fake meters when uncalibrated (`metric_uncalibrated`) "
+            "or when far perspective error 2sigma/d>0.35. Never accepts enhanced visual-aid inputs. Read-only."
+        ),
+        cost=ZERO_TOKEN,
+        stage="P4",
+        tier="L4",
         idempotent=True,
     ),
     "refer_window": ToolSpec(
@@ -406,13 +420,11 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         name="reid_compare",
         description=(
             "Compare appearance across tracklets; ALWAYS a candidate, never an identity. Two modes: "
-            "(1) single-video crop mode — Args subject_track_id, object_track_id, start_s, end_s, "
-            "video_id (optional): extract crops and compare embeddings. (2) cross-source candidate "
-            "mode — Args appearances (list of {video_id/source_id, camera_id, track_id, t_start, "
-            "t_end, embedding, evidence}), min_similarity (default 0.6), top_k (default 5): reuse "
-            "camera_topology.reid_candidates to produce cross-camera appearance + spatio-temporal "
-            "candidates. Output is always candidate_only=True / identity_claim=False / "
-            "requires_human_review=True / calibrated=False."
+            "(1) crop mode — Args subject_track_id/subject_handle, object_track_id/object_handle, "
+            "start_s, end_s, video_id or cross-source subject_video_id & object_video_id: extract "
+            "crops from each owned video and compare embeddings. (2) cross-source candidate mode — "
+            "Args appearances ([{video_id/source_id, camera_id, track_id, t_start, t_end, embedding, "
+            "evidence}]), min_similarity (0.6), top_k (5): candidate_only=True / identity_claim=False."
         ),
         boundary=(
             "Appearance similarity candidate only (relation_type='appearance_candidate', "
@@ -451,8 +463,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         name="interact_attribute",
         description=(
             "Evaluate fine-grained interaction or attribute (contact, holding, handover, state, "
-            "motion) between an explicit (subject_track_id, object_track_id) pair in a time window. "
-            "Returns bbox IoU, min pixel gap, optional mask gap and physical_contact_confirmed."
+            "motion) between an explicit (subject_track_id/handle, object_track_id/handle) pair "
+            "in one video (video_id optional). Returns bbox IoU, min pixel gap, optional mask gap."
         ),
         boundary=(
             "Requires two distinct explicit tracklet IDs; missing or identical track IDs return "
@@ -485,12 +497,12 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     "read_frame_text": ToolSpec(
         name="read_frame_text",
         description=(
-            "Read visible text (OCR) from ONE frame of the attached video at a given second. "
-            "Args: t_s, video_id (optional). Use for signs, plates, timestamps or labels."
+            "Read visible text (OCR) from ONE frame of the attached video (video_id) at t_s. "
+            "Args: t_s, video_id (optional). Use for signs, plates, OSD clocks or labels."
         ),
         boundary=(
-            "One frame only; returns what the model can see, not a guarantee of all text. "
-            "If vision is unavailable, returns an explicit unavailable error. Read-only."
+            "One frame only; returns legible text only and says when unreadable. "
+            "Respects tenant_id+user_id video ownership. Read-only."
         ),
         cost=MODEL,
         stage="P2",
@@ -518,25 +530,17 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     "inspect_video_window": ToolSpec(
         name="inspect_video_window",
         description=(
-            "Look at ONE time window of the video attached to this conversation with a "
-            "deterministic evidence tool and return a visual observation of that window. "
-            "Tools: scan (coarse uniform pass; use when you do not know where/when), dense_frames "
-            "(fast action / contact; 4-12 fps), zoom (small detail; cropped and upscaled), "
-            "motion_map (where motion happens; zero model calls), posture (bbox-geometry "
-            "fall heuristic; NOT keypoints). Use it when the question is about what happened at a "
-            "specific second, a fast action, a small detail, or 'look closer'. Call it again "
-            "with another tool only if the first look was inconclusive. Args: tool, start_s, "
-            "end_s, question, max_frames (default from config; capped), fps (explicit rate; "
-            "wins over max_frames). scan may cover the WHOLE video (window caps do not apply)."
+            "Inspect ONE window (or pinned bookmark_id) of a video (video_id) using scan, "
+            "dense_frames, zoom, motion_map (0-token) or posture. Supports layout ('single'|"
+            "'frames'|'contact_sheet'), adaptive_dedup, frame_step>=1 (1=frame-accurate), order "
+            "('forward'|'reverse'), enhance ('none'|'physical'|'neural'), target_handle, roi "
+            "(nullable outside zoom), roi_keyframes, anchor_t, coordinate_space."
         ),
         boundary=(
-            "Read-only and scoped to tenant_id + user_id; the model cannot pass a path or "
-            "another user's video. Observes only the requested window (coverage=window_only) "
-            "and never turns one window into a whole-video conclusion. Not available without "
-            "an attached owned video or a vision-capable model profile. Evidence calls are "
-            "governed by a visible budget (defaults from PANOPTES_AGENT_MAX_EVIDENCE_CALLS / "
-            "PANOPTES_AGENT_EVIDENCE_FRAMES); when it runs out the call returns budget_exceeded "
-            "together with the remaining budget, so plan before spending."
+            "Read-only, tenant_id+user_id isolated. Observes only the requested window "
+            "(coverage=window_only). Governed by visible budget (PANOPTES_AGENT_MAX_EVIDENCE_CALLS / "
+            "PANOPTES_AGENT_EVIDENCE_FRAMES); zoom needs target_handle or roi; enhanced views "
+            "never overwrite native pixels."
         ),
         cost=MODEL,
         stage="P5",
@@ -715,6 +719,34 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "investigation scope; cross-tenant/unauthorized sources fail closed with 404 scope_denied."
         ),
         cost=MODEL,
+        idempotent=False,
+    ),
+    "mark_moment": ToolSpec(
+        name="mark_moment",
+        description=(
+            "Bookmark a suspicious moment [t_start, t_end] in WorkingSet.bookmarks for later "
+            "verification via inspect_video_window(bookmark_id=...). Args: t_start, t_end, note, "
+            "video_id, roi, target_handle, priority, source_obs_id."
+        ),
+        boundary=(
+            "Write-only WorkingSet tool; never enters _PARALLEL_READ_TOOLS (serial CAS commit). "
+            "Respects tenant_id+user_id video ownership; does not confirm events."
+        ),
+        cost=ZERO_TOKEN,
+        idempotent=False,
+    ),
+    "segment_context": ToolSpec(
+        name="segment_context",
+        description=(
+            "Mount or unmount a long-video segment summary in active working context (action='mount'|"
+            "'unmount', segment_id, video_id, start_s, end_s, text). Unmounting removes the segment from "
+            "subsequent model messages while preserving 041 Trace and DB observations intact."
+        ),
+        boundary=(
+            "Write-only WorkingSet context tool; NEVER enters _PARALLEL_READ_TOOLS. "
+            "No cumulative input-token cutoff is imposed; keeps active prompt compact."
+        ),
+        cost=ZERO_TOKEN,
         idempotent=False,
     ),
     # -- Opsis（阶段内决策；本迭代只接 P2）---------------------------------
@@ -926,6 +958,9 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
         "detect_window",
         "count_instances",
         "measure_gap_window",
+        "measure_geometry_window",
+        "mark_moment",
+        "segment_context",
         "refer_window",
         "reid_compare",
         "interact_attribute",

@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -293,6 +294,18 @@ class Doubt:
     effort: str = ""
     top_k: int = 0
     adaptive_dedup: bool = False
+    #: 059 T010/T011/T015/T034：物理帧步进、顺序（forward/reverse）、数字暗房、动态轨迹句柄与锚点。
+    frame_step: int = 0
+    order: str = "forward"
+    enhance: str = "none"
+    target_handle: str = ""
+    roi_keyframes: tuple[dict[str, Any], ...] = ()
+    secondary_roi_keyframes: tuple[dict[str, Any], ...] = ()
+    anchor_t: float | None = None
+    source_id: str = ""
+    timebase_id: str = ""
+    pts_us: tuple[int, ...] = ()
+    bookmark_id: str = ""
 
 
 @dataclass
@@ -529,10 +542,132 @@ def tool_scan(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
     stamps = [round(t0 + float(t), 3) for t in (extracted.timestamps or [])]
     return Evidence(tool="scan", frames_b64=list(extracted.b64_jpegs),
                     timestamps=stamps, note=f"全段均匀 {len(stamps)} 帧",
-                    meta={"layout": "single", "fps": round(fps, 2), "width": frame_w,
-                          "payload_bytes": _estimate_b64_payload_bytes(list(extracted.b64_jpegs)),
-                          "t0": t0, "t1": t1,
-                          "coverage_note": "均匀取样，不代表没有漏掉短事件"})
+                    meta={
+                        "layout": "single", "fps": round(fps, 2), "width": frame_w,
+                        "payload_bytes": _estimate_b64_payload_bytes(list(extracted.b64_jpegs)),
+                        "t0": t0, "t1": t1,
+                        **(_first_frame_topology_and_osd(path, timestamps=stamps)),
+                        "coverage_note": "均匀取样，不代表没有漏掉短事件",
+                    })
+
+
+def detect_split_screen(frames_bgr: Sequence[Any]) -> dict[str, Any]:
+    """059 T027: Detect multi-pane CCTV/quad-split layouts on the first 1-2 decoded frames."""
+    import numpy as np
+
+    if not frames_bgr:
+        return {"is_split_screen": False, "layout": "single", "pane_count": 1}
+    arr = np.asarray(frames_bgr[0])
+    if arr.ndim < 2 or arr.shape[0] < 64 or arr.shape[1] < 64:
+        return {"is_split_screen": False, "layout": "single", "pane_count": 1}
+    gray = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY) if arr.ndim == 3 else arr.astype(np.float32)
+    h, w = gray.shape[:2]
+    mid_y, mid_x = h // 2, w // 2
+    # Check thin 3px strip around center axes for low-variance divider bars or crisp gradient transitions
+    horiz_band = gray[max(0, mid_y - 2): min(h, mid_y + 3), :]
+    vert_band = gray[:, max(0, mid_x - 2): min(w, mid_x + 3)]
+    horiz_var = float(np.std(horiz_band, axis=1).min()) if horiz_band.size else 999.0
+    vert_var = float(np.std(vert_band, axis=0).min()) if vert_band.size else 999.0
+    horiz_split = horiz_var < 6.5 and float(np.mean(horiz_band)) < 45.0
+    vert_split = vert_var < 6.5 and float(np.mean(vert_band)) < 45.0
+    if not horiz_split and float(np.mean(np.abs(gray[mid_y - 1: mid_y, :] - gray[mid_y: mid_y + 1, :]))) > 40.0 and len(frames_bgr) > 1:
+        arr2 = np.asarray(frames_bgr[1])
+        gray2 = cv2.cvtColor(arr2, cv2.COLOR_BGR2GRAY) if arr2.ndim == 3 else arr2
+        if float(np.mean(np.abs(gray2[mid_y - 1: mid_y, :] - gray2[mid_y: mid_y + 1, :]))) > 40.0:
+            horiz_split = True
+    if not vert_split and float(np.mean(np.abs(gray[:, mid_x - 1: mid_x] - gray[:, mid_x: mid_x + 1]))) > 40.0 and len(frames_bgr) > 1:
+        arr2 = np.asarray(frames_bgr[1])
+        gray2 = cv2.cvtColor(arr2, cv2.COLOR_BGR2GRAY) if arr2.ndim == 3 else arr2
+        if float(np.mean(np.abs(gray2[:, mid_x - 1: mid_x] - gray2[:, mid_x: mid_x + 1]))) > 40.0:
+            vert_split = True
+
+    if horiz_split and vert_split:
+        return {"is_split_screen": True, "layout": "2x2", "pane_count": 4, "warning": "multi_pane_split_screen"}
+    if vert_split:
+        return {"is_split_screen": True, "layout": "1x2", "pane_count": 2, "warning": "multi_pane_split_screen"}
+    if horiz_split:
+        return {"is_split_screen": True, "layout": "2x1", "pane_count": 2, "warning": "multi_pane_split_screen"}
+    return {"is_split_screen": False, "layout": "single", "pane_count": 1}
+
+
+_OSD_CLOCK_RE = None
+
+
+def parse_osd_clock_strings(texts: Sequence[str]) -> list[dict[str, Any]]:
+    """059 T027: Extract normalized wall-clock OSD timestamps (YYYY-MM-DD HH:MM:SS or HH:MM:SS)."""
+    import re
+
+    global _OSD_CLOCK_RE
+    if _OSD_CLOCK_RE is None:
+        _OSD_CLOCK_RE = re.compile(
+            r"\b((?:20\d{2}[-/]\d{1,2}[-/]\d{1,2}\s+)?\d{1,2}:\d{2}:\d{2})\b"
+        )
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in texts or ():
+        for m in _OSD_CLOCK_RE.finditer(str(raw or "")):
+            val = m.group(1)
+            if val not in seen:
+                seen.add(val)
+                out.append({"wall_clock_text": val, "source": "osd_banner"})
+    return out
+
+
+def extract_osd_clock_meta(
+    frames_bgr: Sequence[Any],
+    *,
+    ocr_texts: Sequence[str] = (),
+) -> dict[str, Any]:
+    """059 T027: Identify high-contrast corner OSD timestamp overlay zones + parsed clocks."""
+    import numpy as np
+
+    zones: list[str] = []
+    if frames_bgr:
+        arr = np.asarray(frames_bgr[0])
+        if arr.ndim >= 2 and arr.shape[0] >= 48 and arr.shape[1] >= 48:
+            gray = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY) if arr.ndim == 3 else arr
+            h, w = gray.shape[:2]
+            band_h = max(8, int(h * 0.14))
+            band_w = max(24, int(w * 0.45))
+            corners = {
+                "top_left": gray[:band_h, :band_w],
+                "top_right": gray[:band_h, w - band_w:],
+                "bottom_left": gray[h - band_h:, :band_w],
+                "bottom_right": gray[h - band_h:, w - band_w:],
+            }
+            for name, patch in corners.items():
+                if patch.size and float(np.std(patch)) > 32.0 and float(patch.max() - patch.min()) > 140.0:
+                    zones.append(name)
+    parsed = parse_osd_clock_strings(ocr_texts)
+    return {
+        "osd_candidate_zones": zones,
+        "osd_clocks": parsed,
+        "has_osd_overlay": bool(zones or parsed),
+    }
+
+
+def _first_frame_topology_and_osd(
+    path: Path,
+    *,
+    timestamps: Sequence[float] = (),
+) -> dict[str, Any]:
+    """Sample first 1-2 frames lightly for split-screen & OSD overlay metadata."""
+    del timestamps
+    cap = cv2.VideoCapture(str(path))
+    sample_frames: list[Any] = []
+    try:
+        if cap.isOpened():
+            for _ in range(2):
+                ok, fr = cap.read()
+                if not ok or fr is None:
+                    break
+                sample_frames.append(fr)
+    finally:
+        cap.release()
+    return {
+        "split_screen": detect_split_screen(sample_frames),
+        "osd_clocks": extract_osd_clock_meta(sample_frames),
+    }
 
 
 def _resolve_roi_with_meta(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, int, str, bool]:
@@ -653,9 +788,70 @@ def _resolve_roi(doubt: Doubt, width: int, height: int) -> tuple[int, int, int, 
     return x0, y0, crop_w, crop_h, space_layout
 
 
+def _apply_darkroom_to_zoom(
+    forward_frames: list[str],
+    meta: dict[str, Any],
+    *,
+    enhance: str,
+    quality: int = 84,
+) -> list[str]:
+    """059 T034: Decode native crop payloads, run darkroom if requested, and return frames to show."""
+    mode = str(enhance or "none").strip().lower()
+    if mode not in {"physical", "neural"} or not forward_frames:
+        meta["enhance"] = "none"
+        return list(forward_frames)
+    from ..darkroom.pipeline import enhance_roi_burst
+    import numpy as np
+
+    bgr_crops: list[Any] = []
+    for item in forward_frames:
+        try:
+            raw = base64.b64decode(item)
+            arr = np.frombuffer(raw, dtype=np.uint8)
+            img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+            if img is not None and img.size > 0:
+                bgr_crops.append(img)
+        except Exception:  # noqa: BLE001
+            continue
+    if not bgr_crops:
+        meta["enhance"] = mode
+        meta["evidence_role"] = "native_observation"
+        meta["degradation"] = "darkroom_decode_failed"
+        meta["reason_code"] = "darkroom_decode_failed"
+        return list(forward_frames)
+
+    res = enhance_roi_burst(bgr_crops, enhance=mode, quality=quality)
+    meta["enhance"] = mode
+    meta["evidence_role"] = res.evidence_role
+    meta["darkroom_method"] = res.method
+    meta["subpixel_parallax_px"] = res.subpixel_parallax_px
+    meta["raw_frames_b64"] = list(forward_frames)
+    if res.enhanced_frames_b64:
+        meta["enhanced_frames_b64"] = list(res.enhanced_frames_b64)
+    meta["darkroom"] = {
+        "evidence_role": res.evidence_role,
+        "method": res.method,
+        "subpixel_parallax_px": res.subpixel_parallax_px,
+        "short_circuit_lucky_clahe": res.short_circuit_lucky_clahe,
+        "scale_factor": res.scale_factor,
+        "timed_out": res.timed_out,
+        "degradation_reason": res.degradation_reason,
+        "gt_passed": res.gt_passed,
+        "forbidden_model_rejected": res.forbidden_model_rejected,
+        "diagnosis": res.diagnosis.to_dict(),
+    }
+    if res.degradation_reason:
+        meta["degradation"] = res.degradation_reason
+        meta["reason_code"] = res.degradation_reason
+    return list(res.panel_frames_b64 or forward_frames)
+
+
 def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
               fps: float = 0.0) -> Evidence:
-    """裁切 + 放大 + 连续帧：回答"这块到底是啥"。"""
+    """裁切 + 放大 + 连续帧：支持静态框、1€ Filter 轨迹动态跟随、双目标并集与无句柄局部 SOT 兜底。"""
+    from . import roi_focus, roi_tracker
+    from ..media import frames as frames_mod
+
     path = Path(str(video))
     w, h, _fps = _video_meta(path)
     if w <= 0 or h <= 0:
@@ -664,6 +860,108 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                               "reason_zh": "视频无法解码（拿不到真实帧尺寸，ROI 无法换算）。",
                               "reason_en": "The video cannot be decoded, so the ROI cannot be "
                                            "converted against real frame pixels."})
+    eff_zoom_fps = (
+        float(fps)
+        if float(fps or 0) > 0
+        else (
+            min(
+                6.0,
+                max(
+                    1.0,
+                    float(max_frames)
+                    / max(0.2, float(doubt.t_end or 0.0) - float(doubt.t_start or 0.0)),
+                ),
+            )
+            if (doubt.t_end or 0.0) > (doubt.t_start or 0.0)
+            else 6.0
+        )
+    )
+    req_order = str(getattr(doubt, "order", "forward") or "forward").strip().lower()
+    if req_order not in ("forward", "reverse"):
+        req_order = "forward"
+    req_enhance = str(getattr(doubt, "enhance", "none") or "none").strip().lower()
+    if req_enhance not in ("none", "physical", "neural"):
+        req_enhance = "none"
+    reverse_degraded = ""
+    if req_order == "reverse" and not _reverse_inspect_enabled():
+        req_order = "forward"
+        reverse_degraded = "reverse_inspect_disabled"
+
+    keyframes = tuple(getattr(doubt, "roi_keyframes", ()) or ())
+    sec_keyframes = tuple(getattr(doubt, "secondary_roi_keyframes", ()) or ())
+    anchor_t = getattr(doubt, "anchor_t", None)
+    target_handle = str(getattr(doubt, "target_handle", "") or "").strip()
+
+    # 分支 1：有关键帧轨迹（来自 target_handle 或调用方多锚点）→ 1€ Filter 动态跟随放大
+    if keyframes:
+        t0 = max(0.0, float(doubt.t_start or 0.0))
+        t1 = max(t0 + 0.4, float(doubt.t_end or t0 + 2.0))
+        step_res = frames_mod.decode_step_frames(
+            path,
+            t0,
+            t1,
+            frame_step=1 if (eff_zoom_fps >= 8.0 or int(getattr(doubt, "frame_step", 0) or 0) == 1) else max(1, int(round(25.0 / max(1.0, eff_zoom_fps)))),
+            width=w,
+            max_frames=min(24, max(4, int(max_frames or 12))),
+            pts_us=list(getattr(doubt, "pts_us", ()) or ()) or None,
+            source_id=str(getattr(doubt, "source_id", "") or path.name or "video"),
+            timebase_id=str(getattr(doubt, "timebase_id", "") or "tb_video"),
+        )
+        if not step_res.frames_bgr:
+            return Evidence(tool="zoom", unavailable="没有可用帧")
+        crops = roi_tracker.smooth_keyframes(
+            keyframes,
+            step_res.timestamps,
+            frame_w=w,
+            frame_h=h,
+            secondary_keyframes=sec_keyframes,
+            pad=0.25,
+        )
+        forward_frames, stamps, scale, track_meta = roi_focus.extract_dynamic_focus_frames(
+            path,
+            crops,
+            frames_bgr=step_res.frames_bgr,
+            fps=eff_zoom_fps,
+            target_label=target_handle,
+        )
+        if not forward_frames:
+            return Evidence(tool="zoom", unavailable="没有可用帧")
+        first_c = crops[0]
+        dyn_meta: dict[str, Any] = {
+            "scale": scale,
+            "region": [first_c.x, first_c.y, first_c.w, first_c.h],
+            "crop_region": [first_c.x, first_c.y, first_c.w, first_c.h],
+            "coordinate_space": "pixel_xywh",
+            "coordinate_space_inferred": False,
+            "roi_layout": "xywh",
+            "frame_size": [w, h],
+            "order": req_order,
+            "frame_order": req_order,
+            "dynamic_tracking": True,
+            "tracker_method": "one_euro_entity_graph",
+            **track_meta,
+            "source_frames": step_res.source_frames,
+            "t0": stamps[0] if stamps else None,
+            "t1": stamps[-1] if stamps else None,
+        }
+        out_frames = _apply_darkroom_to_zoom(list(forward_frames), dyn_meta, enhance=req_enhance, quality=84)
+        rev_stamps = list(stamps)
+        if req_order == "reverse":
+            out_frames = _encode_b64_reverse_frames(out_frames, stamps, eff_zoom_fps, quality=84)
+            rev_stamps = list(reversed(stamps))
+            dyn_meta["canonical_forward_frames_b64"] = forward_frames
+            dyn_meta["reverse_timestamps"] = rev_stamps
+        if reverse_degraded:
+            dyn_meta["degradation"] = reverse_degraded
+            dyn_meta["reason_code"] = reverse_degraded
+        return Evidence(
+            tool="zoom",
+            frames_b64=out_frames,
+            timestamps=stamps,
+            note="1€ Filter 动态轨迹跟随裁切放大",
+            meta=dyn_meta,
+        )
+
     try:
         x, y, bw, bh, space, inferred = _resolve_roi_with_meta(doubt, w, h)
     except RoiError as exc:
@@ -673,39 +971,97 @@ def tool_zoom(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                               "reason_en": exc.detail_en,
                               "frame_size": [w, h],
                               "coordinate_space": str(doubt.coordinate_space or "")})
+
+    # 分支 2：无 target_handle 且传 roi + anchor_t → 零 Token 本地单目标跟踪双向兜底
+    if not target_handle and anchor_t is not None and (doubt.t_end or 0.0) > (doubt.t_start or 0.0):
+        sot = roi_tracker.run_local_sot_tracker(
+            path,
+            start_s=float(doubt.t_start),
+            end_s=float(doubt.t_end),
+            initial_xyxy=[x, y, x + bw, y + bh],
+            anchor_t=float(anchor_t),
+            fps=eff_zoom_fps,
+            max_frames=max_frames,
+            pad=0.25,
+        )
+        if sot.get("ok") and sot.get("crops"):
+            forward_frames, stamps, scale, track_meta = roi_focus.extract_dynamic_focus_frames(
+                path,
+                sot["crops"],
+                frames_bgr=sot["frames_bgr"],
+                fps=eff_zoom_fps,
+                target_label="sot",
+            )
+            if forward_frames:
+                fw_sot, fh_sot = sot.get("frame_size", [w, h])
+                sot_meta: dict[str, Any] = {
+                    "scale": scale,
+                    "region": [x, y, bw, bh],
+                    "crop_region": [sot["crops"][0].x, sot["crops"][0].y, sot["crops"][0].w, sot["crops"][0].h],
+                    "coordinate_space": space,
+                    "coordinate_space_inferred": inferred,
+                    "roi_layout": space.split("_", 1)[-1],
+                    "frame_size": [fw_sot, fh_sot],
+                    "order": req_order,
+                    "frame_order": req_order,
+                    "dynamic_tracking": True,
+                    "tracker_method": sot["tracker_method"],
+                    **track_meta,
+                    "source_frames": sot.get("source_frames") or [],
+                    "t0": stamps[0] if stamps else None,
+                    "t1": stamps[-1] if stamps else None,
+                }
+                out_frames = _apply_darkroom_to_zoom(list(forward_frames), sot_meta, enhance=req_enhance, quality=84)
+                rev_stamps = list(stamps)
+                if req_order == "reverse":
+                    out_frames = _encode_b64_reverse_frames(out_frames, stamps, eff_zoom_fps, quality=84)
+                    rev_stamps = list(reversed(stamps))
+                    sot_meta["canonical_forward_frames_b64"] = forward_frames
+                    sot_meta["reverse_timestamps"] = rev_stamps
+                if reverse_degraded:
+                    sot_meta["degradation"] = reverse_degraded
+                    sot_meta["reason_code"] = reverse_degraded
+                return Evidence(
+                    tool="zoom",
+                    frames_b64=out_frames,
+                    timestamps=stamps,
+                    note=f"零 Token 本地 SOT 双向跟随裁切（{sot['tracker_method']}）",
+                    meta=sot_meta,
+                )
+
     note = "按明确 ROI/目标框裁切"
     region = FocusRegion(x=x, y=y, w=bw, h=bh,
                          t_start=float(doubt.t_start), t_end=float(doubt.t_end),
                          area_ratio=(bw * bh) / float(max(1, w * h)), reason="doubt")
     # 与 roi_focus.extract_focus_frames 的默认 pad 保持一致：报告真实裁切区。
     crop = region.padded(0.2, w, h)
-    frames, stamps, scale = extract_focus_frames(
+    forward_frames, stamps, scale = extract_focus_frames(
         path, region, frame_w=w, frame_h=h,
-        fps=(
-            float(fps)
-            if float(fps or 0) > 0
-            else (
-                min(
-                    6.0,
-                    max(
-                        1.0,
-                        float(max_frames)
-                        / max(0.2, float(doubt.t_end or 0.0) - float(doubt.t_start or 0.0)),
-                    ),
-                )
-                if (doubt.t_end or 0.0) > (doubt.t_start or 0.0)
-                else 6.0
-            )
-        ), max_frames=max_frames)
-    return Evidence(tool="zoom", frames_b64=frames, timestamps=stamps, note=note,
-                    meta={"scale": scale, "region": [x, y, bw, bh],
-                          "crop_region": [crop.x, crop.y, crop.w, crop.h],
-                          "coordinate_space": space,
-                          "coordinate_space_inferred": inferred,
-                          "roi_layout": space.split("_", 1)[-1],
-                          "frame_size": [w, h],
-                          "t0": stamps[0] if stamps else None,
-                          "t1": stamps[-1] if stamps else None})
+        fps=eff_zoom_fps, max_frames=max_frames)
+    z_meta: dict[str, Any] = {
+        "scale": scale,
+        "region": [x, y, bw, bh],
+        "crop_region": [crop.x, crop.y, crop.w, crop.h],
+        "coordinate_space": space,
+        "coordinate_space_inferred": inferred,
+        "roi_layout": space.split("_", 1)[-1],
+        "frame_size": [w, h],
+        "order": req_order,
+        "frame_order": req_order,
+        "t0": stamps[0] if stamps else None,
+        "t1": stamps[-1] if stamps else None,
+    }
+    out_frames = _apply_darkroom_to_zoom(list(forward_frames), z_meta, enhance=req_enhance, quality=84)
+    rev_stamps = list(stamps)
+    if req_order == "reverse" and out_frames:
+        out_frames = _encode_b64_reverse_frames(list(out_frames), list(stamps), eff_zoom_fps, quality=84)
+        rev_stamps = list(reversed(stamps))
+        z_meta["canonical_forward_frames_b64"] = list(forward_frames)
+        z_meta["reverse_timestamps"] = rev_stamps
+    if reverse_degraded:
+        z_meta["degradation"] = reverse_degraded
+        z_meta["reason_code"] = reverse_degraded
+    return Evidence(tool="zoom", frames_b64=out_frames, timestamps=stamps, note=note, meta=z_meta)
 
 
 def _adaptive_motion_indices(
@@ -747,31 +1103,185 @@ def _adaptive_motion_indices(
     return out
 
 
-def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
-                      fps: float = 0.0) -> Evidence:
-    """短区间高帧率连续帧：回答"那一瞬间到底发生了什么"（支持自适应静帧压缩与载荷护栏）。"""
+def _reverse_inspect_enabled() -> bool:
+    raw = os.environ.get("PANOPTES_ENABLE_REVERSE_INSPECT", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _encode_bgr_jpeg(frame_bgr: Any, stamp_s: float, fps: float, *, quality: int = 80,
+                     reverse_idx: int = 0, reverse_total: int = 0) -> str:
     import io
 
     from PIL import Image
 
     from ..media import frames as frames_mod
 
+    img = Image.fromarray(frame_bgr[:, :, ::-1])
+    if reverse_idx > 0 and reverse_total > 0:
+        frames_mod.stamp_reverse_watermark(
+            img, stamp_s, fps, rev_index=reverse_idx, rev_total=reverse_total,
+        )
+    else:
+        frames_mod.stamp_timestamp(img, stamp_s, fps)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _encode_b64_reverse_frames(
+    forward_b64: list[str],
+    timestamps: list[float],
+    fps: float,
+    *,
+    quality: int = 80,
+) -> list[str]:
+    """From forward raw frames build reverse-ordered frames carrying `[REV k/N]` watermark."""
+    import io
+
+    from PIL import Image
+
+    from ..media import frames as frames_mod
+
+    n = len(forward_b64)
+    out: list[str] = []
+    for k, rev_i in enumerate(range(n - 1, -1, -1)):
+        raw_bytes = base64.b64decode(forward_b64[rev_i])
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        ts = float(timestamps[rev_i]) if rev_i < len(timestamps) else 0.0
+        frames_mod.stamp_reverse_watermark(
+            img, ts, fps, rev_index=k + 1, rev_total=n,
+        )
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=quality)
+        out.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+    return out
+
+
+def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
+                      fps: float = 0.0) -> Evidence:
+    """短区间高帧率连续帧：支持 TimeBase 对齐步进（frame_step>=1）、等弧长重采样与可控倒放溯因。"""
+    import io
+
+    from PIL import Image
+
+    from ..media import frame_cache, frames as frames_mod
+
     path = Path(str(video))
-    w, h, _fps = _video_meta(path)
+    w, h, src_fps = _video_meta(path)
     if w <= 0:
         return Evidence(tool="dense_frames", unavailable="视频无法解码")
     t0 = max(0.0, float(doubt.t_start))
-    span = max(0.4, float(doubt.t_end) - t0)
+    t1 = max(t0 + 0.4, float(doubt.t_end))
+    span = max(0.4, t1 - t0)
     cap_frames = min(45, max(2, int(max_frames or 12)))
+    explicit_fps = float(fps or getattr(doubt, "fps", 0.0) or 0.0)
+    req_step = max(0, int(getattr(doubt, "frame_step", 0) or 0))
+    req_order = str(getattr(doubt, "order", "forward") or "forward").strip().lower()
+    if req_order not in ("forward", "reverse"):
+        req_order = "forward"
+    reverse_degraded = ""
+    if req_order == "reverse" and not _reverse_inspect_enabled():
+        req_order = "forward"
+        reverse_degraded = "reverse_inspect_disabled"
+
     min_fps = 5.0 if span <= 4.5 else (4.0 if span <= 6.5 else (2.5 if span <= 16.0 else 1.0))
-    eff_fps = float(fps) if float(fps or 0) > 0 else min(12.0, max(min_fps, cap_frames / span))
+    eff_fps = explicit_fps if explicit_fps > 0 else min(12.0, max(min_fps, cap_frames / span))
     target_w = 1280 if span <= 16.0 else 960
     frame_width = min(max(320, w), target_w) & ~1
     quality = 82 if span <= 16.0 else 78
 
+    if req_step >= 1:
+        cache_params = frame_cache.inspection_cache_params(
+            order=req_order,
+            frame_step=req_step,
+            adaptive_dedup=bool(getattr(doubt, "adaptive_dedup", False)),
+            target_handle=str(getattr(doubt, "target_handle", "") or ""),
+            enhance=str(getattr(doubt, "enhance", "none") or "none"),
+            extra={
+                "t0": round(t0, 4),
+                "t1": round(t1, 4),
+                "max_frames": cap_frames,
+                "width": frame_width,
+            },
+        )
+        step_res = frames_mod.decode_step_frames(
+            path,
+            t0,
+            t1,
+            frame_step=req_step,
+            width=frame_width,
+            max_frames=cap_frames,
+            pts_us=list(getattr(doubt, "pts_us", ()) or ()) or None,
+            source_id=str(getattr(doubt, "source_id", "") or path.name or "video"),
+            timebase_id=str(getattr(doubt, "timebase_id", "") or "tb_video"),
+        )
+        if not step_res.frames_bgr:
+            return Evidence(tool="dense_frames", unavailable="没有可用帧")
+        use_fps = max(eff_fps, float(src_fps or 25.0) / float(max(1, step_res.effective_step)))
+        forward_b64 = [
+            _encode_bgr_jpeg(frame, ts, use_fps, quality=quality)
+            for frame, ts in zip(step_res.frames_bgr, step_res.timestamps, strict=True)
+        ]
+        pbytes = _estimate_b64_payload_bytes(forward_b64)
+        if pbytes > _MAX_SAFE_PAYLOAD_BYTES:
+            forward_b64 = [
+                _encode_bgr_jpeg(frame, ts, use_fps, quality=64)
+                for frame, ts in zip(step_res.frames_bgr, step_res.timestamps, strict=True)
+            ]
+            pbytes = _estimate_b64_payload_bytes(forward_b64)
+
+        canonical_stamps = [round(float(t), 4) for t in step_res.timestamps]
+        out_frames = forward_b64
+        rev_stamps = list(canonical_stamps)
+        if req_order == "reverse":
+            n_rev = len(step_res.frames_bgr)
+            out_frames = [
+                _encode_bgr_jpeg(
+                    step_res.frames_bgr[n_rev - 1 - k],
+                    canonical_stamps[n_rev - 1 - k],
+                    use_fps,
+                    quality=64 if pbytes > _MAX_SAFE_PAYLOAD_BYTES else quality,
+                    reverse_idx=k + 1,
+                    reverse_total=n_rev,
+                )
+                for k in range(n_rev)
+            ]
+            rev_stamps = list(reversed(canonical_stamps))
+            pbytes = _estimate_b64_payload_bytes(out_frames)
+
+        meta: dict[str, Any] = {
+            "fps": round(len(canonical_stamps) / span, 2),
+            "width": step_res.width or frame_width,
+            "frame_step": req_step,
+            "effective_step": step_res.effective_step,
+            "frame_indices": step_res.frame_indices,
+            "source_frames": step_res.source_frames,
+            "timebase_source": step_res.timebase_source,
+            "boundary_eligible": step_res.boundary_eligible,
+            "order": req_order,
+            "frame_order": req_order,
+            "payload_bytes": pbytes,
+            "cache_key_preview": frame_cache.make_key(path, kind="frames.step", params=cache_params),
+            "t0": canonical_stamps[0] if canonical_stamps else t0,
+            "t1": canonical_stamps[-1] if canonical_stamps else t0,
+        }
+        if reverse_degraded:
+            meta["degradation"] = reverse_degraded
+            meta["reason_code"] = reverse_degraded
+        if req_order == "reverse":
+            meta["canonical_forward_frames_b64"] = forward_b64
+            meta["reverse_timestamps"] = rev_stamps
+        return Evidence(
+            tool="dense_frames",
+            frames_b64=out_frames,
+            timestamps=canonical_stamps,
+            note=f"frame_step={step_res.effective_step} ({req_order}) 物理帧步进",
+            meta=meta,
+        )
+
     if bool(getattr(doubt, "adaptive_dedup", False)) and span >= 6.0 and cap_frames >= 8:
-        # Decode a denser local candidate pool and allocate frame budget preferentially to motion changes
-        pool_fps = min(4.0, max(eff_fps * 1.6, 2.0))
+        # 059 T009/T010：显式 fps>0 不被 min(4.0, ...) 暗降，至少保底 max(eff_fps, 4.0) 池密度
+        pool_fps = max(eff_fps, 4.0) if explicit_fps > 0 else min(6.0, max(eff_fps * 1.6, 2.0))
         try:
             raw_frames = frames_mod.decode_frames(path, t0, span, fps=pool_fps, width=frame_width)
         except Exception as exc:  # noqa: BLE001
@@ -779,9 +1289,9 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
         if not raw_frames:
             return Evidence(tool="dense_frames", unavailable="没有可用帧")
         raw_stamps = [round(t0 + i / max(0.1, pool_fps), 3) for i in range(len(raw_frames))]
-        gap_floor = max(1.5, span / max(4.0, cap_frames * 0.45))
-        keep = _adaptive_motion_indices(raw_frames, raw_stamps, cap_frames, gap_floor)
-        payloads: list[str] = []
+        gap_floor = max(1.2, span / max(4.0, cap_frames * 0.45))
+        keep = frames_mod.arc_length_subsample(raw_frames, raw_stamps, cap_frames, gap_floor)
+        forward_payloads: list[str] = []
         stamps: list[float] = []
         for idx in keep:
             frame = raw_frames[idx]
@@ -789,35 +1299,63 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
             frames_mod.stamp_timestamp(img, raw_stamps[idx], pool_fps)
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=quality)
-            payloads.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+            forward_payloads.append(base64.b64encode(buf.getvalue()).decode("ascii"))
             stamps.append(raw_stamps[idx])
-        pbytes = _estimate_b64_payload_bytes(payloads)
+        pbytes = _estimate_b64_payload_bytes(forward_payloads)
         if pbytes > _MAX_SAFE_PAYLOAD_BYTES:
-            # Re-encode at safer quality to keep under gateway 5.5 MB guardrail
-            payloads = []
+            forward_payloads = []
             for idx in keep:
                 frame = raw_frames[idx]
                 img = Image.fromarray(frame[:, :, ::-1])
                 frames_mod.stamp_timestamp(img, raw_stamps[idx], pool_fps)
                 buf = io.BytesIO()
                 img.save(buf, "JPEG", quality=64)
-                payloads.append(base64.b64encode(buf.getvalue()).decode("ascii"))
-            pbytes = _estimate_b64_payload_bytes(payloads)
+                forward_payloads.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+            pbytes = _estimate_b64_payload_bytes(forward_payloads)
+
+        out_frames = forward_payloads
+        rev_stamps = list(stamps)
+        if req_order == "reverse":
+            n_rev = len(keep)
+            out_frames = [
+                _encode_bgr_jpeg(
+                    raw_frames[keep[n_rev - 1 - k]],
+                    stamps[n_rev - 1 - k],
+                    pool_fps,
+                    quality=64 if pbytes > _MAX_SAFE_PAYLOAD_BYTES else quality,
+                    reverse_idx=k + 1,
+                    reverse_total=n_rev,
+                )
+                for k in range(n_rev)
+            ]
+            rev_stamps = list(reversed(stamps))
+            pbytes = _estimate_b64_payload_bytes(out_frames)
+
         actual_fps = len(stamps) / span
+        meta = {
+            "fps": round(actual_fps, 2),
+            "width": frame_width,
+            "adaptive_dedup": True,
+            "arc_length_sampling": True,
+            "candidate_frames": len(raw_frames),
+            "payload_bytes": pbytes,
+            "order": req_order,
+            "frame_order": req_order,
+            "t0": stamps[0] if stamps else t0,
+            "t1": stamps[-1] if stamps else t0,
+        }
+        if reverse_degraded:
+            meta["degradation"] = reverse_degraded
+            meta["reason_code"] = reverse_degraded
+        if req_order == "reverse":
+            meta["canonical_forward_frames_b64"] = forward_payloads
+            meta["reverse_timestamps"] = rev_stamps
         return Evidence(
             tool="dense_frames",
-            frames_b64=payloads,
+            frames_b64=out_frames,
             timestamps=stamps,
-            note=f"{actual_fps:.1f}fps 自适应连续帧（从 {len(raw_frames)} 候选帧优选 {len(stamps)} 帧）",
-            meta={
-                "fps": round(actual_fps, 2),
-                "width": frame_width,
-                "adaptive_dedup": True,
-                "candidate_frames": len(raw_frames),
-                "payload_bytes": pbytes,
-                "t0": stamps[0] if stamps else t0,
-                "t1": stamps[-1] if stamps else t0,
-            },
+            note=f"{actual_fps:.1f}fps 等弧长自适应连续帧（从 {len(raw_frames)} 候选帧优选 {len(stamps)} 帧）",
+            meta=meta,
         )
 
     try:
@@ -826,15 +1364,32 @@ def tool_dense_frames(video: str | Path, doubt: Doubt, *, max_frames: int = 12,
                                        quality=quality, stamp_offset_s=t0)
     except Exception as exc:  # noqa: BLE001 - 工具失败必须显式降级
         return Evidence(tool="dense_frames", unavailable=f"{type(exc).__name__}")
-    frames_b64 = list(extracted.b64_jpegs)
+    forward_b64 = list(extracted.b64_jpegs)
     stamps = [round(t0 + float(t), 3) for t in (extracted.timestamps or [])]
-    pbytes = _estimate_b64_payload_bytes(frames_b64)
-    return Evidence(tool="dense_frames", frames_b64=frames_b64,
-                    timestamps=stamps, note=f"{eff_fps:.1f}fps 连续帧",
-                    meta={"fps": round(eff_fps, 2), "width": frame_width,
-                          "payload_bytes": pbytes,
-                          "t0": stamps[0] if stamps else t0,
-                          "t1": stamps[-1] if stamps else t0})
+    out_frames = forward_b64
+    rev_stamps = list(stamps)
+    if req_order == "reverse" and forward_b64:
+        out_frames = _encode_b64_reverse_frames(forward_b64, stamps, eff_fps, quality=quality)
+        rev_stamps = list(reversed(stamps))
+    pbytes = _estimate_b64_payload_bytes(out_frames)
+    meta = {
+        "fps": round(eff_fps, 2),
+        "width": frame_width,
+        "payload_bytes": pbytes,
+        "order": req_order,
+        "frame_order": req_order,
+        "t0": stamps[0] if stamps else t0,
+        "t1": stamps[-1] if stamps else t0,
+    }
+    if reverse_degraded:
+        meta["degradation"] = reverse_degraded
+        meta["reason_code"] = reverse_degraded
+    if req_order == "reverse":
+        meta["canonical_forward_frames_b64"] = forward_b64
+        meta["reverse_timestamps"] = rev_stamps
+    return Evidence(tool="dense_frames", frames_b64=out_frames,
+                    timestamps=stamps, note=f"{eff_fps:.1f}fps 连续帧 ({req_order})",
+                    meta=meta)
 
 
 def _compensate_camera_shift(prev_gray: Any, curr_gray: Any) -> tuple[Any, float]:
@@ -1060,12 +1615,62 @@ def _cluster_l0_candidates(
     return ranked, static_spans
 
 
+def _probe_audio_channel_and_spikes(
+    path: Path,
+    *,
+    t0: float = 0.0,
+    t1: float = 0.0,
+    asr_available: bool = False,
+) -> tuple[str, list[dict[str, Any]]]:
+    """059 T023: Probe audio track state (`audio_present|audio_absent|asr_unavailable`) + acoustic spikes."""
+    import numpy as np
+    import subprocess
+    from ..signals.frame_diff import acoustic_energy_spikes
+
+    has_audio = False
+    try:
+        from ..media.audio import probe_audio_media
+
+        info = probe_audio_media(path)
+        has_audio = bool(getattr(info, "has_audio", False))
+    except Exception:
+        has_audio = False
+
+    if not has_audio:
+        return "audio_absent", []
+
+    state = "audio_present" if asr_available else "asr_unavailable"
+    spikes: list[dict[str, Any]] = []
+    try:
+        cmd = ["ffmpeg", "-v", "error"]
+        if t0 > 0:
+            cmd.extend(["-ss", f"{t0:.3f}"])
+        if t1 > t0:
+            cmd.extend(["-t", f"{max(0.5, t1 - t0):.3f}"])
+        cmd.extend(["-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"])
+        proc = subprocess.run(cmd, capture_output=True, timeout=8.0, check=False)
+        if proc.returncode == 0 and proc.stdout:
+            pcm = np.frombuffer(proc.stdout, dtype=np.float32)
+            raw_spikes = acoustic_energy_spikes(pcm, sample_rate=16000)
+            for sp in raw_spikes:
+                spikes.append({**sp, "t_s": round(float(t0) + float(sp["t_s"]), 3)})
+    except Exception:
+        pass
+    return state, spikes
+
+
 def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
                     max_frames: int = 0) -> Evidence:
-    """L0 免费空间网格发现雷达（4×3 网格帧差 + 切变 + 候选脉冲聚类）：**零模型调用**。"""
+    """L0 免费空间网格发现雷达（4×3 网格帧差 + 切变 + SSIM 静态变化 + 声学三态）：**零模型调用**。"""
     import numpy as np
 
     from .effort import project_effort_profile
+    from ..signals.frame_diff import (
+        cusum_and_bocpd_changepoints,
+        inject_control_windows,
+        partitioned_matroid_select,
+        static_background_change_channel,
+    )
 
     path = Path(str(video))
     cap = cv2.VideoCapture(str(path))
@@ -1103,6 +1708,9 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
         prev_red_frac = 0.0
         decoded_count = 0
         samples: list[dict[str, Any]] = []
+        gray_history: list[Any] = []
+        gray_times: list[float] = []
+        first_bgr: list[Any] = []
         idx = int(t0 * fps)
         end = int(t1 * fps)
         use_sequential = step <= 30  # Sequential grab() is ~5-10x faster than random seek on H.264!
@@ -1127,8 +1735,13 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
                 cur_idx = idx
                 idx += step
             decoded_count += 1
+            if len(first_bgr) < 2:
+                first_bgr.append(frame)
             small_bgr = cv2.resize(frame, (w_small, h_small), interpolation=cv2.INTER_AREA)
             small = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2GRAY)
+            if len(gray_history) < 300:
+                gray_history.append(small)
+                gray_times.append(round(cur_idx / fps, 2))
             b_ch = small_bgr[:, :, 0].astype(np.float32)
             g_ch = small_bgr[:, :, 1].astype(np.float32)
             r_ch = small_bgr[:, :, 2].astype(np.float32)
@@ -1210,6 +1823,53 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
             grid_cols=grid_cols,
             steady_busy=steady_busy,
         )
+        cp_res = cusum_and_bocpd_changepoints(
+            [float(s["score"]) for s in samples],
+            [float(s["t"]) for s in samples],
+        )
+        if span >= 6.0 and len(candidates) > 1:
+            candidates = partitioned_matroid_select(
+                candidates,
+                t_start=t0,
+                t_end=t1,
+                total_budget=max(top_k, 6),
+                min_per_bucket=1,
+            )
+        control_windows = inject_control_windows(
+            candidates,
+            t_start=t0,
+            t_end=t1,
+            samples=samples,
+        )
+        static_res = (
+            static_background_change_channel(np.stack(gray_history), timestamps=gray_times, top_n=4)
+            if len(gray_history) >= 2
+            else {"static_candidate_windows": []}
+        )
+        static_cands = list(static_res.get("static_candidate_windows") or ())
+        top_kinetic = max((float(cw.get("peak_score", 0.0)) for cw in candidates), default=0.0)
+        for sc in static_cands:
+            if not any(
+                float(cw.get("t_start", 0.0)) <= float(sc["peak_t"]) <= float(cw.get("t_end", 0.0))
+                for cw in candidates
+            ):
+                sc_entry = dict(sc)
+                if steady_busy and top_kinetic > 0.0:
+                    sc_entry["peak_score"] = round(min(float(sc_entry.get("peak_score", 0.0)), 0.45 * top_kinetic), 4)
+                candidates.append(sc_entry)
+        audio_state, audio_spikes = _probe_audio_channel_and_spikes(path, t0=t0, t1=t1)
+        for sp in audio_spikes[:3]:
+            ts_sp = float(sp["t_s"])
+            if not any(float(cw.get("t_start", 0.0)) <= ts_sp <= float(cw.get("t_end", 0.0)) for cw in candidates):
+                candidates.append({
+                    "t_start": max(t0, round(ts_sp - 1.0, 2)),
+                    "t_end": min(t1, round(ts_sp + 1.0, 2)),
+                    "peak_t": ts_sp,
+                    "peak_score": min(1.0, round(float(sp["strength"]) / 6.0, 4)),
+                    "signal_kind": "acoustic_spike",
+                })
+        split_meta = detect_split_screen(first_bgr)
+        osd_meta = extract_osd_clock_meta(first_bgr)
         peak = max(samples, key=lambda item: float(item["score"]))
         # Compact curve (<= 80 points) for lightweight LLM context
         stride = max(1, len(samples) // 80)
@@ -1244,7 +1904,15 @@ def tool_motion_map(video: str | Path, doubt: Doubt, *, points: int = 0,
                 "samples_evaluated": len(samples),
                 "grid_shape": [grid_rows, grid_cols],
                 "candidate_windows": candidates,
+                "changepoints": cp_res["changepoints"],
+                "changepoint_probabilities": cp_res["changepoint_probabilities"],
+                "control_windows": control_windows,
                 "static_baseline_spans": static_spans,
+                "static_change_candidates": static_cands,
+                "audio_state": audio_state,
+                "audio_spikes": audio_spikes,
+                "split_screen": split_meta,
+                "osd_clocks": osd_meta,
                 "t0": t0,
                 "t1": t1,
             },
@@ -1409,9 +2077,15 @@ def describe(evidence: Evidence, lang: str = "zh", *, domain_hint: str = "generi
         span = f"{evidence.timestamps[0]:.2f}–{evidence.timestamps[-1]:.2f}s"
     is_zoom = evidence.tool == "zoom"
     is_sheet = str((evidence.meta or {}).get("layout") or "") == "contact_sheet"
+    is_reverse = str((evidence.meta or {}).get("frame_order") or (evidence.meta or {}).get("order") or "forward") == "reverse"
     domain = str(domain_hint or "generic").strip().lower()
 
     if lang == "en":
+        reverse_clause = (
+            "[REVERSE CAUSAL MODE (`eyes.describe@reverse`)]: Frames are ordered BACKWARD in time (`[REV 1/N]` latest -> `[REV N/N]` earliest). "
+            "Trace backward from the aftermath (`[REV 1/N]`) to localize when the object/person/anomaly originated or changed state, then present your final answer in CANONICAL FORWARD chronological timestamps (`t=XX.XXs`). "
+            if is_reverse else ""
+        )
         sheet_clause = (
             "Each image is a 2x2 contact sheet of 4 chronological frames (top-left -> top-right -> bottom-left -> bottom-right), "
             "each stamped with its absolute timestamp t=XX.Xs. Use this coarse grid as a high-recall STATE-TRANSITION LOCATOR: "
@@ -1431,6 +2105,7 @@ def describe(evidence: Evidence, lang: str = "zh", *, domain_hint: str = "generi
             f"These are `{evidence.tool}` evidence frames ({span}, {len(evidence.frames_b64)} images"
             + (f", {len(evidence.timestamps)} timepoints" if is_sheet else "")
             + "). Quote the burned-in absolute timestamps `t=XX.Xs` verbatim—never renumber from 0. "
+            + reverse_clause
             + sheet_clause
             + "Report concisely in structured chronological ranges (merge unchanged consecutive frames, <=600 words): "
             "(1) Note camera view (fixed/moving) and flag any visible OSD clock jump, scene cut, or split-screen replay; "
@@ -1471,6 +2146,11 @@ def describe(evidence: Evidence, lang: str = "zh", *, domain_hint: str = "generi
             core += "\n[Sports Readout Card]: Read visible scoreboard numbers, game clocks, banners, and jersey colors/numbers with exact timestamps."
         return core
 
+    reverse_clause_zh = (
+        "【倒放因果溯因模式（`eyes.describe@reverse`）】：下列图像按**时间倒序**排列（左上角带 `[REV 1/N]` 为最晚时刻 → `[REV N/N]` 为最早时刻）。"
+        "请从结果状态 `[REV 1/N]` 逆向回溯，准确定位目标从哪里出现、何时介入或脱离接触，**最终按正向时间顺序（t=XX.XXs）客观陈述起止经过**。"
+        if is_reverse else ""
+    )
     sheet_clause_zh = (
         "每张图是 4 帧按时间顺序拼接的 2×2 接触表（左上→右上→左下→右下），每格左上角均烧录视频绝对时间 t=XX.Xs。"
         "本接触表仅用于宏观定位并作为**全时段状态切换定位器**：① 对画面状态未变/前置条件未触发的静止或常规时段，合并为简短一行概括；"
@@ -1489,6 +2169,7 @@ def describe(evidence: Evidence, lang: str = "zh", *, domain_hint: str = "generi
         f"这是一组 `{evidence.tool}` 取证帧（{span}，共 {len(evidence.frames_b64)} 张图"
         + (f" / {len(evidence.timestamps)} 个时间点" if is_sheet else "")
         + "），每帧左上角已标注视频绝对秒数（如 t=12.4s），引用时必须沿用这些秒数，不要从 0 重新编号。"
+        + reverse_clause_zh
         + sheet_clause_zh
         + "请简明、结构化地按时间段作答（合并连续相同状态，严禁逐帧刷屏，控制总字数 ≤800 字；不要强行讨论画面中不存在的无关元素）："
         "① 简要确认视角（固定/移动）及可见叠加时钟（HH:MM:SS），仅在确实出现时钟回跳、切镜或分屏回放时明示边界；"

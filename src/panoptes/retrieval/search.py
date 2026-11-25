@@ -23,7 +23,7 @@ from ..platform import repo as platform_repo
 from ..platform.db import Database
 from . import frames as frames_mod
 from . import repo
-from .embeddings import Embedder, cosine, get_embedder, supports_images
+from .embeddings import Embedder, get_embedder, supports_images
 from .errors import RetrievalError
 from .models import SearchRequest
 from .text import score_document
@@ -405,42 +405,21 @@ def _visual_limits(settings, embedder, modality: str) -> tuple[float, float]:
 
 def _visual_scored(db: Database, *, settings, embedder: Embedder, request: SearchRequest,
                    tenant_id: str, user_id: str, qvectors: list[list[float]],
-                   weak: float) -> tuple[list[dict], int, int]:
+                   weak: float) -> tuple[list[dict], int, int, str]:
+    from .vector_backend import score_visual_candidates
+
     filters = request.filters.model_dump()
     filters["content_types"] = ["frame"]
-    scan_limit = int(getattr(settings, "retrieval_visual_scan_limit", 20000))
-    rows = repo.list_records(
-        db, tenant_id=tenant_id, user_id=user_id, filters=filters, limit=scan_limit
+    return score_visual_candidates(
+        db,
+        settings=settings,
+        profile_id=embedder.profile_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        filters=filters,
+        qvectors=qvectors,
+        weak_threshold=weak,
     )
-    vectors = repo.vectors_for_records(
-        db, [int(row["id"]) for row in rows], profile_id=embedder.profile_id
-    )
-    scored: list[dict] = []
-    below = 0
-    for row in rows:
-        vector = vectors.get(int(row["id"]))
-        if not vector:
-            continue
-        best = -1.0
-        best_index = 0
-        for index, query_vector in enumerate(qvectors):
-            value = cosine(query_vector, vector)
-            if value > best:
-                best = value
-                best_index = index
-        if best < weak:
-            below += 1
-            continue
-        scored.append({
-            "row": row,
-            "score": max(0.0, best),
-            "cosine": best,
-            "query_index": best_index,
-        })
-    scored.sort(key=lambda item: (
-        -item["score"], item["row"].get("t_start") or 0.0, int(item["row"]["id"])
-    ))
-    return scored, len(vectors), below
 
 
 def _segments(scored: list[dict], *, limit: int) -> list[dict]:
@@ -791,6 +770,7 @@ def search(db: Database, *, settings, tenant_id: str, user_id: str, lang: str,
     lexical_hits: list[dict] = []
     visual_candidates = 0
     visual_below = 0
+    ann_backend = "none"
     lexical_candidates = 0
     query_meta: dict = {"kind": request.modality}
     top_k = min(request.top_k, int(getattr(settings, "retrieval_top_k_max", 100)))
@@ -805,7 +785,7 @@ def search(db: Database, *, settings, tenant_id: str, user_id: str, lang: str,
                 db, settings=settings, embedder=embedder, request=request,
                 tenant_id=tenant_id, user_id=user_id,
             )
-        scored, visual_candidates, visual_below = _visual_scored(
+        scored, visual_candidates, visual_below, ann_backend = _visual_scored(
             db, settings=settings, embedder=embedder, request=request,
             tenant_id=tenant_id, user_id=user_id, qvectors=qvectors, weak=weak,
         )

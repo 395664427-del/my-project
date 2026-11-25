@@ -1072,6 +1072,97 @@ def build_registry(settings: PlatformSettings, *, model: ModelSnapshot | None = 
         fallback=["vision.vqa.assistant"] if vision_on else [],
         license="internal",
     ))
+    # 059：视频深度侦查原语、数字暗房与分层记忆目录声明（未跑真机 GT 标定一律 unknown/not_evaluated）。
+    darkroom_mode = str(getattr(settings, "darkroom_mode", "physical") or "physical").strip().lower()
+    neural_active = darkroom_mode == "neural"
+    descriptors.append(CapabilityDescriptor(
+        capability_id="inspect.darkroom.physical",
+        kind="cv",
+        display_name=_localized("数字暗房（物理 L_phys 视觉辅助）", "Digital darkroom (physical L_phys visual aid)"),
+        modalities=CapabilityModalities(input=["frames"], output=["frames", "metadata"]),
+        tasks=["roi_visual_aid", "contrast_enhancement"],
+        deployment=["central", "edge"],
+        resources={"gpu": False, "cpu_cores": 2},
+        cost=_zero_cost(),
+        latency=CapabilityLatency(p50_ms=90.0, p95_ms=3500.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "仅输出 RAW|ENHANCED 并排辅助读图；严禁替代原生帧或输入物理测距/分割/ReID",
+                "Outputs paired RAW|ENHANCED reading aid only; never replaces raw frames or feeds geometry/mask/ReID",
+            ),
+        ),
+        version="l_phys.v1",
+        health="ready" if darkroom_mode != "off" else "unavailable",
+        fallback=[],
+        license="internal",
+    ))
+    descriptors.append(CapabilityDescriptor(
+        capability_id="inspect.darkroom.neural",
+        kind="detector",
+        display_name=_localized("数字暗房（神经网络 L_neural 门控）", "Digital darkroom (neural L_neural GT-gated)"),
+        modalities=CapabilityModalities(input=["frames"], output=["frames", "metadata"]),
+        tasks=["roi_visual_aid"],
+        deployment=["central"],
+        resources={"gpu": True},
+        cost=_zero_cost(),
+        latency=CapabilityLatency(p50_ms=300.0, p95_ms=2500.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "严禁人脸恢复/生物特征识别；需通过 GT 门控与本地权重校验，否则回落 L_phys",
+                "Face restoration and biometric models prohibited; fails closed to L_phys until GT gate passes",
+            ),
+        ),
+        version="l_neural.gated@1",
+        health="ready" if neural_active else "unavailable",
+        fallback=["inspect.darkroom.physical"],
+        license="internal",
+    ))
+    descriptors.append(CapabilityDescriptor(
+        capability_id="memory.bookmark.anchor",
+        kind="agent",
+        display_name=_localized("可疑瞬时书签与 DB 长期回溯", "Visual bookmark & cross-turn DB recall"),
+        modalities=CapabilityModalities(input=["frames", "text"], output=["bookmarks", "observations"]),
+        tasks=["bookmark_revisit", "memory_recall"],
+        deployment=["central", "edge"],
+        resources={"gpu": False},
+        cost=_zero_cost(),
+        latency=CapabilityLatency(p50_ms=10.0, p95_ms=80.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "严格按 tenant_id+user_id 隔离；书签核销需 M-3 inspect_video_window",
+                "Strictly tenant_id+user_id isolated; bookmark resolution follows M-3 inspect_video_window",
+            ),
+        ),
+        version="bookmark.v1",
+        health="ready",
+        fallback=[],
+        license="internal",
+    ))
+    descriptors.append(CapabilityDescriptor(
+        capability_id="retrieval.ann.vector",
+        kind="embedding",
+        display_name=_localized("双后端 ANN 向量检索（pgvector / FAISS）", "Dual-backend ANN vector search (pgvector / FAISS)"),
+        modalities=CapabilityModalities(input=["text", "image"], output=["hits"]),
+        tasks=["cross_modal_search"],
+        deployment=["central", "edge"],
+        resources={"gpu": False},
+        cost=_zero_cost(),
+        latency=CapabilityLatency(p50_ms=25.0, p95_ms=400.0),
+        quality=CapabilityQuality(status="unknown"),
+        constraints=CapabilityConstraints(
+            notes=_localized(
+                "强制先过滤 tenant_id+user_id，绝不无提示截断超过 20,000 向量；无 ANN 时回退分批精确评分",
+                "Enforces tenant_id+user_id filtering and full paginated coverage beyond 20,000 vectors",
+            ),
+        ),
+        version=str(getattr(settings, "ann_backend", "auto") or "auto"),
+        health="ready",
+        fallback=[],
+        license="internal",
+    ))
     return CapabilityRegistry(descriptors, model=model, tenant_id=tenant_id)
 
 

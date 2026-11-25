@@ -126,4 +126,54 @@ def resolve_target_handle(
     }
 
 
-__all__ = ["HandleResolutionError", "resolve_target_handle"]
+def resolve_handle_keyframes(
+    working_set: Any,
+    handle_id: str,
+    *,
+    expected_source_id: str = "",
+    start_s: float = 0.0,
+    end_s: float = 0.0,
+    pad_s: float = 0.5,
+    frame_width: int | float | None = None,
+    frame_height: int | float | None = None,
+) -> list[dict[str, Any]]:
+    """Extract sorted pixel `[{t, bbox}]` keyframes in `[start_s - pad_s, end_s + pad_s]` for dynamic zoom."""
+    anchor = resolve_target_handle(
+        working_set,
+        handle_id,
+        expected_source_id=expected_source_id,
+        t_s=(float(start_s) + float(end_s)) * 0.5 if float(end_s) > float(start_s) else None,
+        frame_width=frame_width,
+        frame_height=frame_height,
+    )
+    eg = working_set.get("entity_graph") if isinstance(working_set, Mapping) else getattr(working_set, "entity_graph", None)
+    tracklets = () if eg is None else (eg.get("tracklets", ()) if isinstance(eg, Mapping) else getattr(eg, "tracklets", ()))
+    wanted_tid = str(anchor.get("tracklet_id") or "")
+    pts: list[Any] = []
+    for trk in tracklets or ():
+        tid = str(trk.get("tracklet_id") if isinstance(trk, Mapping) else getattr(trk, "tracklet_id", "") or "")
+        if tid == wanted_tid:
+            pts = list(trk.get("points") if isinstance(trk, Mapping) else getattr(trk, "points", ()) or ())
+            break
+    if not pts:
+        return [{"t": float(anchor.get("t_s") or start_s), "bbox": list(anchor["bbox_xyxy"])}]
+    lo = max(0.0, float(start_s) - float(pad_s))
+    hi = float(end_s) + float(pad_s) if float(end_s) > float(start_s) else lo + 10.0
+    out: list[dict[str, Any]] = []
+    for pt in pts:
+        t_val = float(pt.get("t") if isinstance(pt, Mapping) else pt.t)
+        if not (lo <= t_val <= hi):
+            continue
+        raw_box = pt.get("bbox") if isinstance(pt, Mapping) else pt.bbox
+        coord = str(pt.get("coordinate_space") if isinstance(pt, Mapping) else pt.coordinate_space)
+        x1, y1, x2, y2 = (float(v) for v in raw_box)
+        if coord == "normalized_xyxy" and frame_width and frame_height and float(frame_width) > 0 and float(frame_height) > 0:
+            x1, y1, x2, y2 = x1 * float(frame_width), y1 * float(frame_height), x2 * float(frame_width), y2 * float(frame_height)
+        out.append({"t": round(t_val, 4), "bbox": [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)]})
+    if not out:
+        return [{"t": float(anchor.get("t_s") or start_s), "bbox": list(anchor["bbox_xyxy"])}]
+    out.sort(key=lambda item: float(item["t"]))
+    return out
+
+
+__all__ = ["HandleResolutionError", "resolve_handle_keyframes", "resolve_target_handle"]

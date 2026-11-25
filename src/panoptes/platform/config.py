@@ -508,6 +508,32 @@ class PlatformSettings:
     investigation_max_reviews: int = field(default_factory=lambda: max(0, _env_int(
         "PANOPTES_INVESTIGATION_MAX_REVIEWS", 5)))
 
+    # -- 059 视频深度侦查原语、分层记忆与数字暗房开关 --
+    #: 关键窗口倒放开关（order="reverse"，默认开启；置 0 显式拒绝并降级正序）。
+    enable_reverse_inspect: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_ENABLE_REVERSE_INSPECT", True))
+    #: 数字暗房模式：off | physical | neural（默认 physical；neural 需先过 GT 门控）。
+    darkroom_mode: str = field(default_factory=lambda: (
+        os.environ.get("PANOPTES_DARKROOM_MODE", "physical").strip().lower()
+        if os.environ.get("PANOPTES_DARKROOM_MODE", "physical").strip().lower() in ("off", "physical", "neural")
+        else "physical"
+    ))
+    #: 上传/入库后自动后台冷建档（L0/L1/L2 + 分布式锁）；默认 0（渐进放量可设 1）。
+    catalog_auto_build: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_CATALOG_AUTO_BUILD", False))
+    #: ANN 向量检索后端：auto | linear | faiss | pgvector（默认 auto 按方言择优降级）。
+    ann_backend: str = field(default_factory=lambda: (
+        os.environ.get("PANOPTES_ANN_BACKEND", "auto").strip().lower()
+        if os.environ.get("PANOPTES_ANN_BACKEND", "auto").strip().lower() in ("auto", "linear", "faiss", "pgvector")
+        else "auto"
+    ))
+    #: 是否向 TaskPlanningRail 注入只读 [DynamicPlanningHints]（EIG/拟阵/相关折减 SPRT）。
+    eig_hints: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_EIG_HINTS", True))
+    #: zoom 无 target_handle 且传 roi+anchor_t 时是否允许零 Token 本地单目标跟踪兜底。
+    enable_local_sot_fallback: bool = field(default_factory=lambda: _env_bool(
+        "PANOPTES_ENABLE_LOCAL_SOT_FALLBACK", True))
+
     # -- 引导管理员 --
     #: 用户名/口令默认值**仅用于本机首次引导**；生产部署必须用环境变量覆盖。
     #: 库中已存在该用户后，这两个值不再有任何作用（不会重置口令）。

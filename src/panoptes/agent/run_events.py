@@ -38,6 +38,13 @@ EVENT_TYPES = {
     "region_scope_updated", "cross_source_child_merged",
     "region_fusion_completed", "region_dossier_ready",
 }
+#: 059 深度侦查扩展事件：保留 041 56-item legacy EVENT_TYPES 契约不变，运行时统一放行。
+EXTENSION_EVENT_TYPES_059 = {
+    "bookmark_marked", "bookmark_resolved",
+    "segment_mounted", "segment_unmounted",
+    "darkroom_enhanced", "belief_map_updated",
+}
+ALL_EVENT_TYPES = EVENT_TYPES | EXTENSION_EVENT_TYPES_059
 NULL_ROUND_TYPES = {
     "run_accepted", "waiting_index", "confirmation_required", "run_confirmed",
     "plan_created", "plan_updated", "hypothesis_updated", "answer_snapshot_ready",
@@ -82,6 +89,13 @@ SAFE_PAYLOAD_KEYS = {
     "wall_start", "wall_end", "reachability_verdict", "independent_corroboration_count",
     "merge_state", "child_investigation_id", "source_ids", "unsubmitted_sources",
     "stale", "region_gap_count",
+    # 059 视频深度侦查原语、分层记忆与数字暗房载荷键（未登记将被静默丢弃）
+    "bookmark_id", "segment_id", "video_id", "order", "frame_step",
+    "enhance", "darkroom_method", "evidence_role", "subpixel_parallax_px",
+    "short_circuit_reason", "metric", "metric_valid", "calibration_mode",
+    "uncertainty_2sigma", "same_depth_plane", "ann_backend", "audio_state",
+    "token_estimate", "mounted_count", "unmounted_segment_ids",
+    "reset_cells", "eig_top_window", "target_handle", "priority",
 }
 
 

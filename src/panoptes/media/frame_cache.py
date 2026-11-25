@@ -38,10 +38,11 @@ from panoptes.agent.loop import fingerprint as fp
 CACHE_VERSION = "frame-cache@2"
 CACHE_LAYOUT = "v2"
 ARTIFACT_FAMILIES: tuple[str, ...] = (
-    "frames", "detection", "tracking", "ocr", "asr", "vector", "semantic",
+    "frames", "detection", "tracking", "ocr", "asr", "vector", "semantic", "darkroom",
 )
 _FAMILY_ALIASES = {
     "frames.extract": "frames",
+    "frames.step": "frames",
     "roi_focus": "frames",
     "frame": "frames",
     "detect": "detection",
@@ -49,9 +50,48 @@ _FAMILY_ALIASES = {
     "embed": "vector",
     "embedding": "vector",
     "semantic_judgement": "semantic",
+    "darkroom.enhance": "darkroom",
+    "darkroom.phys": "darkroom",
+    "darkroom.neural": "darkroom",
 }
 _KEY_CONTEXTS: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _MAX_KEY_CONTEXTS = 4096
+
+# 059 T004：帧/暗房取数参数白名单键与默认隔离规则（防正反序/步进/增强方式串缓存）
+_INSPECTION_PARAM_KEYS: tuple[str, ...] = (
+    "order",
+    "frame_step",
+    "adaptive_dedup",
+    "target_handle",
+    "box_hash",
+    "enhance",
+    "darkroom_version",
+)
+
+
+def inspection_cache_params(
+    *,
+    order: str = "forward",
+    frame_step: int = 0,
+    adaptive_dedup: bool = False,
+    target_handle: str = "",
+    box_hash: str = "",
+    enhance: str = "none",
+    darkroom_version: str = "",
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """构造带完整 059 隔离维度的缓存参数字典（供抽帧、跟随缩放与暗房复用）。"""
+    out: dict[str, Any] = dict(extra or {})
+    out.update({
+        "order": str(order or "forward").strip().lower() or "forward",
+        "frame_step": max(0, int(frame_step or 0)),
+        "adaptive_dedup": bool(adaptive_dedup),
+        "target_handle": str(target_handle or "").strip(),
+        "box_hash": str(box_hash or "").strip(),
+        "enhance": str(enhance or "none").strip().lower() or "none",
+        "darkroom_version": str(darkroom_version or "").strip(),
+    })
+    return out
 
 
 def enabled() -> bool:
@@ -106,11 +146,37 @@ def file_fingerprint(path: str | Path) -> dict[str, Any]:
 
 
 def _json_params(params: Mapping[str, Any] | None) -> dict[str, Any]:
+    raw_in = dict(params or {})
+    # 若调用方传入任意 059 侦查参数，补全标准隔离键（保持纯旧帧参数调用哈希兼容）
+    if any(k in raw_in for k in _INSPECTION_PARAM_KEYS):
+        raw_in.setdefault("order", "forward")
+        raw_in.setdefault("frame_step", 0)
+        raw_in.setdefault("adaptive_dedup", False)
+        raw_in.setdefault("target_handle", "")
+        raw_in.setdefault("box_hash", "")
+        raw_in.setdefault("enhance", "none")
+        raw_in.setdefault("darkroom_version", "")
     raw = json.dumps(
-        dict(params or {}), ensure_ascii=False, sort_keys=True,
+        raw_in, ensure_ascii=False, sort_keys=True,
         separators=(",", ":"), allow_nan=False, default=str,
     )
     return json.loads(raw)
+
+
+def _tool_versions_for_params(kind: str, family: str, params: Mapping[str, Any]) -> dict[str, str]:
+    explicit = params.get("tool_versions")
+    if isinstance(explicit, Mapping) and explicit:
+        return {str(k): str(v) for k, v in explicit.items()}
+    versions = {str(kind): CACHE_VERSION}
+    enhance = str(params.get("enhance") or "none").strip().lower()
+    darkroom_ver = str(params.get("darkroom_version") or "").strip()
+    if family == "darkroom" or enhance not in ("", "none") or darkroom_ver:
+        versions["darkroom"] = darkroom_ver or f"darkroom:{enhance or 'none'}@1"
+    if str(params.get("order") or "forward").strip().lower() == "reverse":
+        versions["reverse_order"] = "rev@1"
+    if int(params.get("frame_step") or 0) > 0:
+        versions["frame_step"] = f"step@{int(params.get('frame_step') or 0)}"
+    return versions
 
 
 def _local_generation(video_hash: str, kind: str, params: Mapping[str, Any]) -> str:
@@ -148,20 +214,23 @@ def _default_fingerprint(
     else:
         generation = _local_generation(file_info["content_hash"], kind, params)
     frame_only = family == "frames"
+    phys_darkroom = family == "darkroom" and str(params.get("enhance") or "physical").strip().lower() != "neural"
+    pure_pixel = frame_only or phys_darkroom
+    tool_versions = _tool_versions_for_params(kind, family, params)
     return fp.canonical({
         "source_id": str(params.get("source_id") or file_info["path"]),
         "content_hash": file_info["content_hash"] or "unknown",
         "timebase_version": params.get("timebase_version") or "unverified@1",
         "index_version": generation,
         "criteria_version": params.get("criteria_version") or (
-            "pixel-params@1" if frame_only else "unknown"
+            "pixel-params@1" if pure_pixel else "unknown"
         ),
         "model_profile_id": params.get("model_profile_id") or (
-            "not-applicable@1" if frame_only else "unknown"
+            "not-applicable@1" if pure_pixel else "unknown"
         ),
-        "tool_versions": params.get("tool_versions") or {kind: CACHE_VERSION},
+        "tool_versions": tool_versions,
         "prompt_version": params.get("prompt_version") or (
-            "not-applicable@1" if frame_only else "unknown"
+            "not-applicable@1" if pure_pixel else "unknown"
         ),
     })
 
@@ -594,6 +663,7 @@ __all__ = [
     "clear",
     "enabled",
     "file_fingerprint",
+    "inspection_cache_params",
     "load",
     "lookup",
     "lookup_declaration",

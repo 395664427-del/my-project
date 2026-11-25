@@ -59,7 +59,8 @@ description: "Task list for 055 region multisource investigation implementation"
 ### Implementation for User Story 1
 
 - [X] T009 [US1] 跨轮继承集合化：_last_conversation_video_id 返回有序集合 + 加法 context_video_ids（保留 context_video_id 单值兼容 app.py:1008-1009）in src/panoptes/platform/agent_api.py（依赖 T008）
-- [X] T010 [US1] superpod/statistics/monitoring 三分支逐源 fan-out（每源本路 zones/参数、独立任务、_record_flow_run plan.scope 逐源）或缺参数源 capability_gap；移除 video_ids[0] 静默取首段（agent_api.py:1248/1325/1386）in src/panoptes/platform/agent_api.py（依赖 T008）
+- [ ] T010 [US1] superpod/statistics/monitoring 三分支逐源 fan-out（每源本路 zones/参数、独立任务、_record_flow_run plan.scope 逐源）或缺参数源 capability_gap；移除 video_ids[0] 静默取首段（agent_api.py:1248/1325/1386）in src/panoptes/platform/agent_api.py（依赖 T008）
+  - **058 P0-E 诚实修正**：实际仅实现「多视频→capability_gap 拒绝 + 移除静默取首段」（agent_api.py:1395），**逐源 fan-out 未实现**，原 [X] 夸大。多视频联合分析统一走 A4 investigate 合规会话路径（058 P0-D）。fan-out 留后续。
 - [X] T011 [US1] 异步延迟分支多视频支持：_maybe_defer_chat_investigation 的 len(video_ids)==1 限制（agent_api.py:449）扩展为按源集合判定；_accept_async_chat_run 落 running 记录沿用 in src/panoptes/platform/agent_api.py
 - [X] T012 [US1] 会话范围随视频集合变化更新 scope.source_ids+evidence_policy + 根问题归档 + 失效帧覆盖清空（046 FR-006，service.py:909-910 create 校验）；SubagentRail.authorized_source_ids 随 scope 更新 in src/panoptes/agent/core.py + src/panoptes/agent/session/service.py（依赖 T006）
 - [X] T013 [P] [US1] 前端多附件：fileInput 加 multiple（chat.js:388）、attach 数组（649 files[0]）、targetVideoIds 多 id 构造（1577-1581）；复用 conversationVideos 作区域选择器 in web/app/views/chat.js

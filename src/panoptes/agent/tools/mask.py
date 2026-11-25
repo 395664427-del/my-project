@@ -103,9 +103,34 @@ def segment_mask(
     timestamp_s: float = 0.0,
     prompts: Sequence[Mapping[str, Any]] | None = None,
     source_id: str = "v_1",
+    artifact_meta: Any = None,
     provider: OpenMaskProvider | None = None,
 ) -> dict[str, Any]:
     """Segment prompted regions/tracklets and return schema-valid `InstanceMaskResult`."""
+    from .geometry_tool import reject_enhanced_aid_input
+
+    rejected = reject_enhanced_aid_input(artifact_meta)
+    if rejected is not None:
+        return {
+            "capability_id": "segment_mask",
+            "backend": "rejected_enhanced_aid",
+            "frames": [],
+            "degenerate_ratio": 1.0,
+            "validity": "invalid",
+            "invalid_reason_code": "enhanced_aid_measurement_rejected",
+            "limitations": list(MASK_LIMITATIONS),
+            "available": False,
+            "status": "rejected",
+            "error": "enhanced_aid_measurement_rejected",
+            "reason_code": "enhanced_aid_measurement_rejected",
+            "capability_gap": {
+                "code": "enhanced_aid_measurement_rejected",
+                "zh": rejected["hint_zh"],
+                "en": rejected["hint_en"],
+            },
+            "timestamp_s": round(float(timestamp_s), 3),
+            "min_contour_gap_px": None,
+        }
     active_provider = provider or OpenMaskProvider()
     if not active_provider.available:
         gap = {

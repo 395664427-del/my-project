@@ -5,7 +5,8 @@
    - 未连平台后端（dev/demo）时诚实提示，不假装可提交
    ========================================================================== */
 import { t, registerDict } from "../i18n.js?v=20261028a";
-import { Store, listModelProfiles, uploadVideo, agentChat, canWrite } from "../api.js?v=20261119b";
+import { Store, uploadVideo, agentChat, canWrite } from "../api.js?v=20261125a";
+import { mountModelPicker, readPick } from "../model-picker.js?v=20261125b";
 import { icon, esc } from "../ui.js";
 import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 import { createPetLoop, petGreetingKey, petAffinity, petTitleKey } from "../shell.js?v=20261124h";
@@ -105,8 +106,9 @@ export async function view(ctx) {
   const EFFORTS = ["medium", "high", "max"];
   const savedEffort = String(localStorage.getItem("panoptes.effort") || "").toLowerCase();
   let effortLevel = EFFORTS.includes(savedEffort) ? savedEffort : "high";
-  let profileId = localStorage.getItem("panoptes.modelProfile") || "";
-  let profiles = [];
+  let modelPick = readPick();
+  let profileId = (modelPick && modelPick.profile_id) || "";
+  let modelId = (modelPick && modelPick.model) || "";
 
   ctx.main.innerHTML = `
   <div class="welcome-stage" id="welcomeStage">
@@ -140,12 +142,7 @@ export async function view(ctx) {
             <button type="button" data-effort="max" title="${esc(t("welcome.effort.maxTitle"))}">${esc(t("welcome.effort.max"))}</button>
           </div>
           <div class="spacer"></div>
-          <label class="pack-chip" title="${esc(t("welcome.model.title"))}">
-            ${icon("cpu", { size: 13 })}
-            <select id="modelSelect" class="model-select" disabled aria-label="${esc(t("welcome.model.title"))}">
-              <option value="">${esc(t("welcome.model.default"))}</option>
-            </select>
-          </label>
+          <div class="pack-chip model-picker" id="modelPicker" title="${esc(t("mp.title"))}"></div>
           <button type="button" class="send-btn round" id="sendBtn" title="${esc(t("common.send"))}">${icon("arrowUp", { size: 17 })}</button>
         </div>
         <div class="upload-progress" id="up" style="display:none;"><i style="width:0%"></i></div>
@@ -332,43 +329,20 @@ export async function view(ctx) {
     pickFile(e.dataTransfer?.files?.[0]);
   });
 
-  const modelSelect = ctx.main.querySelector("#modelSelect");
-  function renderModelOptions() {
-    if (!profiles.length) {
-      modelSelect.innerHTML = `<option value="">${esc(t("welcome.model.default"))}</option>`;
-      modelSelect.disabled = true;
-      modelSelect.title = t("welcome.model.none");
-      return;
-    }
-    modelSelect.innerHTML = `<option value="">${esc(t("welcome.model.default"))}</option>` +
-      profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === profileId ? "selected" : ""}>
-        ${esc(p.name || p.label || p.preset || p.id)}</option>`).join("");
-    modelSelect.disabled = false;
-  }
+  // DSH 式具体模型选择：列表 = 各可用档案 × 网关实时 /models（服务端目录接口）。
+  const modelPickerHost = ctx.main.querySelector("#modelPicker");
   if (Store.mode === "api") {
-    listModelProfiles().then((d) => {
-      profiles = ((d && d.profiles) || []).filter((p) => p.vision_ok);
-      const system = d && d.system_profile;
-      if (system && system.id && system.vision_ok && !profiles.some((p) => p.id === system.id)) {
-        profiles = [...profiles, {
-          ...system,
-          name: `${t("welcome.model.system")} · ${system.name || system.label || system.preset || system.id}`,
-        }];
-      }
-      if (profileId && !profiles.some((p) => p.id === profileId)) {
-        profileId = "";
-        localStorage.removeItem("panoptes.modelProfile");
-      }
-      renderModelOptions();
-    }).catch(() => { profiles = []; renderModelOptions(); });
+    mountModelPicker(modelPickerHost, {
+      onChange: (p) => {
+        modelPick = p;
+        profileId = (p && p.profile_id) || "";
+        modelId = (p && p.model) || "";
+      },
+    });
   } else {
-    renderModelOptions(); // dev/demo：没有真实模型档案，保持默认并禁用选择
+    modelPickerHost.innerHTML = `<button type="button" class="mp-chip" disabled title="${esc(t("mp.none"))}">
+      ${icon("cpu", { size: 12 })}<span class="mp-label">${esc(t("mp.default"))}</span>${icon("chevD", { size: 11 })}</button>`;
   }
-  modelSelect.onchange = () => {
-    profileId = modelSelect.value;
-    if (profileId) localStorage.setItem("panoptes.modelProfile", profileId);
-    else localStorage.removeItem("panoptes.modelProfile");
-  };
 
   const send = ctx.main.querySelector("#sendBtn");
   const sendHtml = send.innerHTML;
@@ -416,6 +390,7 @@ export async function view(ctx) {
         effort: effortLevel,
         respond_async: Boolean(videoId),
         model_profile_id: profileId || undefined,
+        model: modelId || undefined,
         context: {},
       }, { asyncVideo: Boolean(videoId) });
       const convId = res.conversation?.id || res.messages?.[0]?.conversation_id || "";

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/061-multisource-context.schema.json",
+  "title": "Panoptes 061 Multi-Source Tool Scoping & Context Contracts",
+  "type": "object",
+  "$defs": {
+    "ScopedVideoToolInput": {
+      "type": "object",
+      "description": "Shared optional source targeting across refer_window, interact_attribute, segment_mask, read_frame_text.",
+      "properties": {
+        "video_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Owned source video ID within the authorized investigation scope."
+        }
+      },
+      "additionalProperties": true
+    },
+    "CrossSourceReidCompareInput": {
+      "type": "object",
+      "description": "reid_compare input supporting either cross_source appearances OR single/cross-source handle/track crop resolution.",
+      "properties": {
+        "video_id": { "type": "string" },
+        "subject_video_id": { "type": "string" },
+        "object_video_id": { "type": "string" },
+        "subject_track_id": { "type": "string" },
+        "object_track_id": { "type": "string" },
+        "subject_handle": { "type": "string" },
+        "object_handle": { "type": "string" },
+        "start_s": { "type": "number", "minimum": 0 },
+        "end_s": { "type": "number", "minimum": 0 },
+        "appearances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "video_id": { "type": "string" },
+              "track_id": { "type": "string" },
+              "t_start": { "type": "number" },
+              "t_end": { "type": "number" },
+              "embedding": { "type": ["array", "null"], "items": { "type": "number" } }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CrossSourceReidOutput": {
+      "type": "object",
+      "required": ["candidate_only", "identity_claim", "calibrated", "requires_human_review"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "available": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["cross_source", "cross_source_crop", "same_source_crop", "error"] },
+        "candidate_only": { "const": true },
+        "identity_claim": { "const": false },
+        "calibrated": { "const": false },
+        "requires_human_review": { "const": true },
+        "owned_sources": { "type": "array", "items": { "type": "string" } },
+        "dropped_sources": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "PerSourceGapEntry": {
+      "type": "object",
+      "required": ["source_id", "duration_s", "gaps"],
+      "properties": {
+        "source_id": { "type": "string" },
+        "duration_s": { "type": "number", "minimum": 0 },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "number", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "RuntimeDynamicContextEnvelope": {
+      "type": "object",
+      "required": ["prefix_tag", "has_coverage", "has_history"],
+      "properties": {
+        "prefix_tag": { "const": "[RuntimeDynamicContext]" },
+        "has_coverage": { "type": "boolean" },
+        "has_history": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -17,6 +17,7 @@ from typing import Any, Callable
 CHECKS: tuple[str, ...] = (
     "db_schema", "gateway", "endpoint", "vision", "weights",
     "frame_cache", "index", "harness_search", "asr", "investigation",
+    "darkroom", "ann_backend",
 )
 
 
@@ -202,6 +203,37 @@ def _check_investigation(settings: Any) -> list[dict[str, Any]]:
                    {"enabled": enabled, "mode": mode, "legacy_default_flag": legacy_bool})]
 
 
+def _check_darkroom(settings: Any) -> list[dict[str, Any]]:
+    mode = str(getattr(settings, "darkroom_mode", "physical") or "physical").strip().lower()
+    if mode not in ("off", "physical", "neural"):
+        mode = "physical"
+    zh_note = (
+        f"数字暗房模式={mode}（物理 L_phys 默认就绪；神经 L_neural 需 GT 门控与本地权重且禁用生物特征模型）"
+        if mode != "off"
+        else "数字暗房已关闭（PANOPTES_DARKROOM_MODE=off）"
+    )
+    en_note = (
+        f"darkroom_mode={mode} (physical L_phys ready; neural L_neural GT-gated & biometric-prohibited)"
+        if mode != "off"
+        else "darkroom disabled (PANOPTES_DARKROOM_MODE=off)"
+    )
+    return [_check("darkroom", "info", zh_note, en_note, {"darkroom_mode": mode})]
+
+
+def _check_ann_backend(settings: Any, db: Any = None) -> list[dict[str, Any]]:
+    from ..retrieval.vector_backend import resolve_ann_backend
+
+    backend = resolve_ann_backend(db, settings=settings)
+    pref = str(getattr(settings, "ann_backend", "auto") or "auto")
+    return [_check(
+        "ann_backend",
+        "info",
+        f"检索 ANN 后端={backend}（策略={pref}；先按 tenant+user 过滤并全量覆盖 >20k 向量）",
+        f"retrieval ANN backend={backend} (policy={pref}; owner-scoped & untruncated >20k)",
+        {"backend": backend, "policy": pref},
+    )]
+
+
 #: 诊断项 → 缺失能力名。T-20261110-02：缺什么要印成 `capability_gap`，
 #: 而不是让聊天静默退回 A0/浅路径。
 CAPABILITY_NAMES: dict[str, tuple[str, str]] = {
@@ -250,6 +282,8 @@ def run(settings: Any, *, db: Any = None, box: Any = None, user_id: str = "",
     checks += _safe(_check_harness_search)
     checks += _safe(_check_asr)
     checks += _safe(lambda: _check_investigation(settings))
+    checks += _safe(lambda: _check_darkroom(settings))
+    checks += _safe(lambda: _check_ann_backend(settings, db))
     blocking = sum(1 for c in checks if c["status"] == "blocked")
     degraded = sum(1 for c in checks if c["status"] == "degraded")
     ordered = [next((c for c in checks if c["id"] == key), None) for key in CHECKS]

@@ -22,7 +22,14 @@ from typing import Any, Literal, Mapping
 
 EffortLevel = Literal["medium", "high", "max"]
 DurationBucket = Literal["short", "medium", "long", "long_30m"]
-EvidenceDensityTier = Literal["l1_coarse", "l2_dense", "l3_zoom", "l4_measure"]
+EvidenceDensityTier = Literal[
+    "l1_coarse",
+    "neural_visual_aid",
+    "l2_dense",
+    "physical_visual_aid",
+    "l3_zoom",
+    "l4_measure",
+]
 
 DEFAULT_EFFORT: EffortLevel = "high"
 EFFORT_LEVELS: tuple[EffortLevel, ...] = ("medium", "high", "max")
@@ -49,9 +56,11 @@ _EFFORT_ALIASES: dict[str, EffortLevel] = {
 
 TIER_RANK: dict[EvidenceDensityTier, int] = {
     "l1_coarse": 1,
-    "l2_dense": 2,
-    "l3_zoom": 3,
-    "l4_measure": 4,
+    "neural_visual_aid": 2,
+    "l2_dense": 3,
+    "physical_visual_aid": 3,
+    "l3_zoom": 4,
+    "l4_measure": 5,
 }
 
 
@@ -479,13 +488,21 @@ def classify_evidence_tier(
     max_gap_s: float | None = None,
     partition: str = "",
     layout: str = "",
+    enhance: str = "none",
+    evidence_role: str = "",
 ) -> EvidenceDensityTier:
-    """Classify an observation into the 4-tier evidence resolution ladder (FR-018)."""
+    """Classify an observation into the evidence resolution ladder (059 FR-018 / §3.3)."""
     t = str(tool or "").strip().lower()
     part = str(partition or "").strip().lower()
     lay = str(layout or "").strip().lower()
+    role = str(evidence_role or "").strip().lower()
+    enh = str(enhance or "none").strip().lower()
     if t in {"measure_gap_window", "segment_mask", "gap_scan", "measurement"} or part == "measured":
         return "l4_measure"
+    if role == "neural_visual_aid" or enh == "neural":
+        return "neural_visual_aid"
+    if role == "physical_visual_aid" or enh == "physical":
+        return "physical_visual_aid"
     if t in {"zoom", "small_object", "roi_zoom"}:
         return "l3_zoom"
     if lay == "contact_sheet" or t in {"scan", "overview", "skim_fast", "motion_map"}:
@@ -528,6 +545,8 @@ def supersedes_lower_density(
         max_gap_s=higher.get("max_gap_s"),
         partition=str(higher.get("partition") or ""),
         layout=str(higher.get("layout") or ""),
+        enhance=str(higher.get("enhance") or "none"),
+        evidence_role=str(higher.get("evidence_role") or ""),
     )
     tier_l = str(lower.get("density_tier") or "") or classify_evidence_tier(
         tool=str(lower.get("tool") or ""),
@@ -535,7 +554,17 @@ def supersedes_lower_density(
         max_gap_s=lower.get("max_gap_s"),
         partition=str(lower.get("partition") or ""),
         layout=str(lower.get("layout") or ""),
+        enhance=str(lower.get("enhance") or "none"),
+        evidence_role=str(lower.get("evidence_role") or ""),
     )
+    # 059 §3.3: Neural visual aid may never supersede dense native frames or ROI zoom
+    if tier_h == "neural_visual_aid" and tier_l in {
+        "l2_dense",
+        "physical_visual_aid",
+        "l3_zoom",
+        "l4_measure",
+    }:
+        return False
     if TIER_RANK.get(tier_h, 0) <= TIER_RANK.get(tier_l, 0):  # type: ignore[arg-type]
         return False
     wh = _window_bounds(higher)

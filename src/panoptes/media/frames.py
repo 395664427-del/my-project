@@ -120,6 +120,289 @@ def stamp_timestamp(img, seconds: float, fps: float):
     return img
 
 
+def stamp_reverse_watermark(
+    img,
+    seconds: float,
+    fps: float,
+    *,
+    rev_index: int,
+    rev_total: int,
+):
+    """059 T011：在倒放关键帧左上角烧录高对比 `t=XX.XXs [REV k/N]` 水印，防 VLM 误判时间方向。"""
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(img)
+    font = _load_font(max(14, img.width // 28))
+    time_txt = f"t={seconds:.2f}s" if (seconds >= 0 and (fps >= 4.0 or True)) else "t=?"
+    label = f"{time_txt} [REV {max(1, int(rev_index))}/{max(1, int(rev_total))}]"
+    try:
+        bbox = draw.textbbox((0, 0), label, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    except Exception:
+        tw, th = 8 * len(label), 14
+    pad = 4
+    draw.rectangle([4, 4, 4 + tw + 2 * pad, 4 + th + 2 * pad], fill=(12, 16, 28))
+    draw.text((4 + pad, 4 + pad), label, fill=(255, 196, 64), font=font)
+    return img
+
+
+@dataclass
+class StepDecodedFrames:
+    """059 T010：TimeBase 对齐、物理顺序 grab/retrieve 步进解码结果。"""
+
+    frames_bgr: list[np.ndarray]
+    timestamps: list[float]
+    frame_indices: list[int]
+    source_frames: list[dict]
+    timebase_source: str
+    boundary_eligible: bool
+    effective_step: int
+    width: int
+    height: int
+
+
+def arc_length_subsample(
+    frames_bgr: list[np.ndarray],
+    timestamps: list[float],
+    limit: int,
+    max_gap_s: float,
+) -> list[int]:
+    """059 FR-003：按累积运动弧长 A(t)=sum(eps + v_i) 等弧长重采样，并保底最大静态间距 <= max_gap_s。"""
+    import cv2
+
+    n = len(frames_bgr)
+    if n <= 0:
+        return []
+    if n <= limit or limit <= 0:
+        return list(range(n))
+    if limit == 1:
+        return [0]
+
+    motion = [0.0] * n
+    prev_small = cv2.cvtColor(cv2.resize(frames_bgr[0], (160, 90)), cv2.COLOR_BGR2GRAY)
+    for i in range(1, n):
+        cur_small = cv2.cvtColor(cv2.resize(frames_bgr[i], (160, 90)), cv2.COLOR_BGR2GRAY)
+        diff = float(np.mean(cv2.absdiff(cur_small, prev_small))) / 255.0
+        motion[i] = diff
+        prev_small = cur_small
+
+    total_motion = sum(motion)
+    # 保底地板 epsilon，保证纯静态片段也稳定推进弧长且配额不被空转噪声吞尽
+    eps = max(0.015, (total_motion / max(1.0, float(n))) * 0.35 + 0.01)
+    arc = [0.0] * n
+    for i in range(1, n):
+        dt = max(1e-4, float(timestamps[i]) - float(timestamps[i - 1])) if i < len(timestamps) else 0.1
+        # 用时间+运动混合弧长，长静态窗口自然分配均布保底
+        arc[i] = arc[i - 1] + eps * dt + motion[i]
+
+    total_arc = arc[-1]
+    selected: set[int] = {0, n - 1}
+    if total_arc > 0 and limit > 2:
+        step_arc = total_arc / float(limit - 1)
+        cursor = 0
+        for slot in range(1, limit - 1):
+            target = slot * step_arc
+            while cursor + 1 < n and arc[cursor] < target:
+                cursor += 1
+            selected.add(cursor)
+
+    # 再检查静态最大盲区约束：确保相邻选中间隔不超过 max_gap_s（仅对超过安全间隙的区间插入保底点）
+    safe_gap = max(0.2, float(max_gap_s or 2.0))
+    if timestamps and len(timestamps) == n:
+        ordered = sorted(selected)
+        guard_points: list[int] = []
+        for left, right in zip(ordered, ordered[1:], strict=False):
+            if float(timestamps[right]) - float(timestamps[left]) > safe_gap:
+                cur_t = float(timestamps[left])
+                for i in range(left + 1, right):
+                    if float(timestamps[i]) - cur_t >= safe_gap * 0.85:
+                        guard_points.append(i)
+                        cur_t = float(timestamps[i])
+        selected.update(guard_points)
+
+    out = sorted(selected)
+    if len(out) > limit:
+        # 优先保留首尾 + 静态保底栅格点，余下按运动峰值留足 limit
+        must = {0, n - 1}
+        if timestamps and len(timestamps) == n:
+            last_t = float(timestamps[0])
+            for idx in out[1:-1]:
+                if float(timestamps[idx]) - last_t >= safe_gap:
+                    must.add(idx)
+                    last_t = float(timestamps[idx])
+        if len(must) >= limit:
+            chosen = sorted(must)
+            idxs = [int(round(k * (len(chosen) - 1) / max(1, limit - 1))) for k in range(limit)]
+            return sorted({chosen[j] for j in idxs} | {0, n - 1})
+        optional = sorted((idx for idx in out if idx not in must), key=lambda idx: motion[idx], reverse=True)
+        for idx in optional[: max(0, limit - len(must))]:
+            must.add(idx)
+        return sorted(must)
+    return out
+
+
+def decode_step_frames(
+    video: str | Path,
+    start: float,
+    end: float,
+    *,
+    frame_step: int = 1,
+    width: int = 640,
+    max_frames: int = MAX_FRAMES_PER_CALL,
+    timebase=None,
+    pts_us: list[int] | tuple[int, ...] | None = None,
+    source_id: str = "",
+    timebase_id: str = "tb_video",
+) -> StepDecodedFrames:
+    """059 T010：按实测 `TimeBase`/`pts_us` 定位起点并顺序 `grab()/retrieve()` 抽帧。
+
+    - `frame_step=1` 为真物理逐帧（每 1 个物理帧保留 1 帧，绝不跳 PTS）；
+    - 超出 `max_frames`（硬顶 <=45）时自动整除放大步进并报告 `effective_step`；
+    - 缺实测时基（PTS/calibrated）时诚实设置 `boundary_eligible=False` 与
+      `clock_source="synthesized_unverified"`。
+    """
+    import cv2
+
+    from ..timebase import TimeBase
+    from ..units import US_PER_S, seconds_to_micros
+
+    path = Path(str(video))
+    req_step = max(1, int(frame_step or 1))
+    cap_limit = min(MAX_FRAMES_PER_CALL, max(1, int(max_frames or MAX_FRAMES_PER_CALL)))
+    tb = timebase
+    tb_source = "caller_timebase" if tb is not None else "synthesized_fallback"
+
+    if tb is None and pts_us:
+        from .probe import classify_timebase_source
+
+        tb = TimeBase.from_pts_us(list(pts_us))
+        tb_source = classify_timebase_source(tb.fps, pts_us)
+
+    if tb is None:
+        try:
+            from .probe import build_timebase
+
+            tb, tb_source, _pts = build_timebase(path, count_frames=False, pts_timeout=10.0)
+        except Exception:  # noqa: BLE001 - 缺 ffprobe 或流损坏时退回 OpenCV 元数据，诚实标 unverified
+            tb = None
+            tb_source = "synthesized_fallback"
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        return StepDecodedFrames([], [], [], [], "video_unreadable", False, req_step, 0, 0)
+    try:
+        src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        raw_fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
+        raw_total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 1))
+        if raw_fps <= 0.1:
+            raw_fps = 25.0
+        if tb is None:
+            tb = TimeBase.constant_fps(raw_fps, raw_total)
+            tb_source = "synthesized_fallback"
+
+        t0 = max(0.0, float(start or 0.0))
+        t1 = max(t0 + 0.01, float(end or t0 + 0.4))
+        start_idx = max(0, int(tb.micros_to_frame(seconds_to_micros(t0))))
+        end_idx = min(tb.n_frames - 1, max(start_idx, int(tb.micros_to_frame(seconds_to_micros(t1)))))
+
+        # 先看总候选物理步数是否超 cap_limit；按整数物理步进保证真零插值
+        span_frames = max(1, (end_idx - start_idx) // req_step + 1)
+        eff_step = req_step
+        if span_frames > cap_limit:
+            eff_step = max(req_step, int(np.ceil((end_idx - start_idx + 1) / float(cap_limit))))
+
+        # 回退到 start_idx 前略早关键位置再顺序 grab()，防 B 帧回seek偏差
+        seek_idx = max(0, start_idx - 2)
+        if seek_idx > 0:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, float(seek_idx))
+        cur_idx = seek_idx
+
+        target_w = min(src_w, max(160, int(width or src_w or 640))) & ~1 if src_w > 0 else max(160, int(width or 640)) & ~1
+        out_h = 0
+        if src_w > 0 and src_h > 0:
+            out_h = max(2, int(round(src_h * (target_w / float(src_w)))) & ~1)
+
+        frames_bgr: list[np.ndarray] = []
+        timestamps: list[float] = []
+        indices: list[int] = []
+        source_frames: list[dict] = []
+        measured = tb_source in ("measured_packet_pts", "verified_cfr", "caller_timebase")
+        clock_src = (
+            "packet_pts"
+            if tb_source in ("measured_packet_pts", "caller_timebase")
+            else ("verified_cfr" if tb_source == "verified_cfr" else "synthesized_unverified")
+        )
+        tb_ver = getattr(tb, "version", "unverified")
+        start_pts_tick = int(tb.frame_to_micros(0))
+
+        while cur_idx <= end_idx and len(frames_bgr) < cap_limit:
+            grabbed = cap.grab()
+            if not grabbed:
+                break
+            if cur_idx >= start_idx and ((cur_idx - start_idx) % eff_step == 0):
+                ok, frame = cap.retrieve()
+                if not ok or frame is None:
+                    cur_idx += 1
+                    continue
+                if target_w > 0 and out_h > 0 and (frame.shape[1] != target_w or frame.shape[0] != out_h):
+                    frame = cv2.resize(frame, (target_w, out_h), interpolation=cv2.INTER_AREA)
+                elif out_h == 0:
+                    out_h = frame.shape[0]
+                    target_w = frame.shape[1]
+                pts_tick = int(tb.frame_to_micros(cur_idx)) if cur_idx < tb.n_frames else int(round(cur_idx * US_PER_S / max(1.0, tb.fps)))
+                t_sec = round(pts_tick / float(US_PER_S), 4)
+                norm_t = round(max(0.0, (pts_tick - start_pts_tick) / float(US_PER_S)), 4)
+                frames_bgr.append(frame)
+                timestamps.append(t_sec)
+                indices.append(cur_idx)
+                locator: dict = {
+                    "source_id": str(source_id or path.name or "video"),
+                    "stream_index": 0,
+                    "timebase_id": str(timebase_id or "tb_video"),
+                    "timebase_version": str(tb_ver),
+                    "presentation_index": int(cur_idx),
+                    "decode_index": int(cur_idx),
+                    "pts_ticks": pts_tick if measured else None,
+                    "codec_time_base": {"numerator": 1, "denominator": US_PER_S},
+                    "source_start_pts_ticks": start_pts_tick if measured else None,
+                    "pts_time_s": (pts_tick / float(US_PER_S)) if measured else None,
+                    "normalized_t_s": norm_t,
+                    "decode_status": "decoded",
+                    "clock_source": clock_src,
+                    "calibration_ref": f"tb:{tb_ver}" if measured else None,
+                    "estimated": not measured,
+                    "estimation_reason": (
+                        None
+                        if measured
+                        else {
+                            "code": "synthesized_fallback",
+                            "text": {
+                                "zh": "缺少实测包 PTS 时基，timestamps 按容器标称帧率推算（不作为边界精确证据）。",
+                                "en": "Measured packet PTS timebase unavailable; timestamps inferred from nominal container FPS.",
+                            },
+                        }
+                    ),
+                    "boundary_eligible": bool(measured),
+                }
+                source_frames.append(locator)
+            cur_idx += 1
+
+        return StepDecodedFrames(
+            frames_bgr=frames_bgr,
+            timestamps=timestamps,
+            frame_indices=indices,
+            source_frames=source_frames,
+            timebase_source=tb_source,
+            boundary_eligible=bool(measured),
+            effective_step=eff_step,
+            width=target_w,
+            height=out_h,
+        )
+    finally:
+        cap.release()
+
+
 # ---------------------------------------------------------------------------
 # 抽帧
 # ---------------------------------------------------------------------------

@@ -32,6 +32,8 @@ from typing import Any, Mapping, Sequence
 from .rails import RailTraceEmitter
 
 MEMORY_SCHEMA_VERSION = "045.visual-working-memory@1"
+SOFT_ACTIVE_CONTEXT_TARGET_TOKENS = 128_000
+AUTO_UNMOUNT_CONTEXT_THRESHOLD_TOKENS = 256_000
 
 
 def _estimate_tokens(text: str) -> int:
@@ -178,6 +180,8 @@ class VisualWorkingMemoryProcessor:
         evidence_graph_provider: Callable[[], Any] | None = None,
         on_compression: Callable[[FoldingDeclaration], None] | None = None,
         planning_hints_provider: Callable[[], str] | None = None,
+        dynamic_context_provider: Callable[[], str] | None = None,
+        belief_map: Any = None,
     ) -> None:
         self.investigation_id = str(investigation_id or "inv_default")
         self.token_budget_target = max(256, int(token_budget_target))
@@ -188,17 +192,76 @@ class VisualWorkingMemoryProcessor:
         self.evidence_graph_provider = evidence_graph_provider
         self.on_compression = on_compression
         self.planning_hints_provider = planning_hints_provider
+        self.dynamic_context_provider = dynamic_context_provider
+        self.belief_map = belief_map
+        self._reset_retracted_ids: set[str] = set()
+        self.open_bookmarks: list[dict[str, Any]] = []
         self.memory = VisualWorkingMemory(investigation_id=self.investigation_id)
         self._unfolded_notes: dict[str, dict[str, Any]] = {}
+        self._mounted_segments: dict[str, dict[str, Any]] = {}
+        self._unmounted_segment_ids: set[str] = set()
         self._evicted_obs_ids: set[str] = set()
         self._evicted_tokens: set[str] = set()
         self._last_emitted_fold_key: tuple[int, tuple[str, ...]] | None = None
         self._last_compression_key: tuple[str, ...] | None = None
         self._dynamic_planning_hints: str = ""
+        self._dynamic_runtime_context: str = ""
+
+    def mount_segment(
+        self,
+        *,
+        segment_id: str,
+        source_id: str,
+        t_start: float,
+        t_end: float,
+        summary_text: str,
+        archive_observation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """059 T025: Mount one segment summary into active prompt context without cumulative limit."""
+        sid = str(segment_id or "").strip()
+        if not sid:
+            raise ValueError("segment_id is required")
+        clean_text = " ".join(str(summary_text or "").split())[:2400]
+        entry = {
+            "segment_id": sid,
+            "source_id": str(source_id or "unknown"),
+            "t_start": round(float(t_start or 0.0), 3),
+            "t_end": round(float(t_end or 0.0), 3),
+            "summary": clean_text,
+            "token_estimate": _estimate_tokens(clean_text),
+            "state": "mounted",
+            "archive_observation_id": archive_observation_id,
+        }
+        self._mounted_segments[sid] = entry
+        self._unmounted_segment_ids.discard(sid)
+        return dict(entry)
+
+    def unmount_segment(
+        self,
+        *,
+        segment_id: str,
+        archive_observation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """059 T025: Remove segment prose from subsequent LLM messages while keeping Trace/DB intact."""
+        sid = str(segment_id or "").strip()
+        removed = self._mounted_segments.pop(sid, None)
+        self._unmounted_segment_ids.add(sid)
+        return {
+            "segment_id": sid,
+            "state": "unmounted",
+            "was_mounted": removed is not None,
+            "freed_tokens": int((removed or {}).get("token_estimate") or 0),
+            "archive_observation_id": archive_observation_id or (removed or {}).get("archive_observation_id"),
+            "mounted_count": len(self._mounted_segments),
+        }
 
     def set_dynamic_planning_hints(self, text: str) -> None:
         """Receive dynamic planning hints from TaskPlanningRail for tail injection."""
         self._dynamic_planning_hints = str(text or "").strip()
+
+    def set_dynamic_runtime_context(self, text: str) -> None:
+        """061 P2: Receive cross-turn dynamic context for [RuntimeDynamicContext] tail injection."""
+        self._dynamic_runtime_context = str(text or "").strip()
 
     def record_observation(
         self,
@@ -352,6 +415,18 @@ class VisualWorkingMemoryProcessor:
                     )
 
         self.memory.retracted_items = list(retracted_refs.values())
+        if self.belief_map is not None:
+            for item in self.memory.retracted_items:
+                rid = str(item.ref_id or "").strip()
+                if rid and rid not in self._reset_retracted_ids:
+                    self._reset_retracted_ids.add(rid)
+                    try:
+                        self.belief_map.reset_hypothesis_entropy(
+                            rid,
+                            reason=str(item.reason_code or item.status or "retracted"),
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
 
         # 2. Evict any pinned cards or unfolded notes exclusively bound to retracted claims/hypotheses/observations
         kept_pinned: list[PinnedVisualCard] = []
@@ -439,6 +514,27 @@ class VisualWorkingMemoryProcessor:
             })
         self.memory.entity_cards = cards
 
+        # 5. 059 T020: Sync open VisualBookmarks from WorkingSet.bookmarks (folding-exempt)
+        raw_bookmarks = getattr(working_set, "bookmarks", ()) or ()
+        open_bm: list[dict[str, Any]] = []
+        for bm in raw_bookmarks:
+            bd = dict(bm) if isinstance(bm, Mapping) else bm.model_dump(mode="json")
+            if str(bd.get("status") or "open") != "open":
+                continue
+            bid = str(bd.get("bookmark_id") or "").strip()
+            if not bid:
+                continue
+            open_bm.append({
+                "bookmark_id": bid,
+                "source_id": str(bd.get("source_id") or ""),
+                "t_start": float(bd.get("t_start") or 0.0),
+                "t_end": float(bd.get("t_end") or 0.0),
+                "priority": str(bd.get("priority") or "high"),
+                "target_handle": bd.get("target_handle"),
+                "note": " ".join(str(bd.get("note") or "").split())[:90],
+            })
+        self.open_bookmarks = open_bm
+
         if evicted_count and self.trace_emitter is not None:
             self.trace_emitter.emit(
                 rail_id="visual_working_memory",
@@ -480,16 +576,38 @@ class VisualWorkingMemoryProcessor:
             for obs_id, note in self._unfolded_notes.items()
         ]
         pinned_blocks = [
-            f"[PIN {card.observation_id} frame={card.source_frame.get('presentation_index')} art={card.artifact_ref.get('artifact_id')}] "
-            f"{card.summary_zh if lang != 'en' else card.summary_en}"
+            (
+                f"[PIN {card.observation_id} frame={card.source_frame.get('presentation_index')} "
+                f"art={card.artifact_ref.get('artifact_id')}"
+                + (f" src={card.source_id}" if card.source_id else "")
+                + f"] {card.summary_zh if lang != 'en' else card.summary_en}"
+            )
             for card in self.memory.pinned_evidence
         ]
         neg_blocks = [
-            f"[NEG {span.coverage_id} {span.window.get('t_start')}-{span.window.get('t_end')}s ready={span.negative_ready}]"
+            (
+                f"[NEG {span.coverage_id} {span.window.get('t_start')}-{span.window.get('t_end')}s "
+                f"ready={span.negative_ready}]"
+                + (f" src={span.source_id}" if span.source_id else "")
+            )
             for span in self.memory.pinned_negative_spans
         ]
+        bm_blocks = (
+            [
+                "[OPEN BOOKMARKS]",
+                *[
+                    f"[BOOKMARK {bm['bookmark_id']} {bm['source_id']} "
+                    f"{bm['t_start']:.1f}-{bm['t_end']:.1f}s prio={bm['priority']}"
+                    + (f" handle={bm['target_handle']}" if bm.get("target_handle") else "")
+                    + f"] {bm['note']}"
+                    for bm in self.open_bookmarks
+                ],
+            ]
+            if self.open_bookmarks
+            else []
+        )
 
-        full_text = "\n".join([*pinned_blocks, *neg_blocks, *raw_blocks])
+        full_text = "\n".join([*bm_blocks, *pinned_blocks, *neg_blocks, *raw_blocks])
         tokens_before = _estimate_tokens(full_text)
 
         need_fold = (
@@ -514,7 +632,7 @@ class VisualWorkingMemoryProcessor:
         else:
             active_notes = raw_blocks
 
-        rendered = "\n".join([*pinned_blocks, *neg_blocks, *active_notes])
+        rendered = "\n".join([*bm_blocks, *pinned_blocks, *neg_blocks, *active_notes])
         tokens_after = _estimate_tokens(rendered)
         now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         declaration = FoldingDeclaration(
@@ -574,12 +692,15 @@ class VisualWorkingMemoryProcessor:
         if max_chars <= 0 or len(rendered_mem) <= max_chars:
             return rendered_mem
         indexed_lines = list(enumerate(rendered_mem.splitlines()))
+        bookmarks: list[tuple[int, str]] = []
         pins: list[tuple[int, str]] = []
         negs: list[tuple[int, str]] = []
         folded: list[tuple[int, str]] = []
         raws: list[tuple[int, str]] = []
         for idx, line in indexed_lines:
-            if line.startswith("[PIN "):
+            if line == "[OPEN BOOKMARKS]" or line.startswith("[BOOKMARK "):
+                bookmarks.append((idx, line))
+            elif line.startswith("[PIN "):
                 pins.append((idx, line))
             elif line.startswith("[NEG "):
                 negs.append((idx, line))
@@ -591,23 +712,71 @@ class VisualWorkingMemoryProcessor:
         selected_idx: dict[int, str] = {}
         used_chars = 0
 
-        def _take_lines(candidates: list[tuple[int, str]], *, reverse_order: bool) -> None:
+        def _extract_source_id(line: str) -> str:
+            m = re.search(r"\bsrc=([^\s\]]+)", line)
+            if m:
+                return m.group(1)
+            if line.startswith("[BOOKMARK "):
+                parts = line.split()
+                if len(parts) >= 3 and not parts[2].endswith("s"):
+                    return parts[2]
+            return ""
+
+        def _add_candidate(idx: int, line: str, *, force_cap: int | None = None) -> bool:
             nonlocal used_chars
+            if idx in selected_idx:
+                return True
+            sep = 1 if selected_idx else 0
+            remaining = max_chars - used_chars - sep
+            if remaining <= 0:
+                return False
+            cap = min(remaining, force_cap) if force_cap is not None else remaining
+            if len(line) <= cap:
+                selected_idx[idx] = line
+                used_chars += sep + len(line)
+                return True
+            if force_cap is not None or not selected_idx or idx in {c[0] for c in negs} or idx in {c[0] for c in bookmarks}:
+                clipped = line[:cap]
+                if not clipped:
+                    return False
+                selected_idx[idx] = clipped
+                used_chars += sep + len(clipped)
+                return True
+            return False
+
+        distinct_sources: list[str] = []
+        seen_src: set[str] = set()
+        for _idx, ln in indexed_lines:
+            sid = _extract_source_id(ln)
+            if sid and sid not in seen_src:
+                seen_src.add(sid)
+                distinct_sources.append(sid)
+
+        if len(distinct_sources) > 1:
+            fair_cap = max(84, (max_chars - 24) // max(2, len(distinct_sources) + 1))
+            per_source_pool: list[tuple[int, str]] = [
+                *(c for c in bookmarks if c[1] != "[OPEN BOOKMARKS]"),
+                *negs,
+                *reversed(raws),
+                *reversed(folded),
+                *reversed(pins),
+            ]
+            for sid in distinct_sources:
+                for c_idx, c_line in per_source_pool:
+                    if _extract_source_id(c_line) == sid:
+                        if c_line.startswith("[BOOKMARK ") and bookmarks and bookmarks[0][1] == "[OPEN BOOKMARKS]":
+                            _add_candidate(bookmarks[0][0], bookmarks[0][1])
+                        _add_candidate(c_idx, c_line, force_cap=fair_cap)
+                        break
+
+        def _take_lines(candidates: list[tuple[int, str]], *, reverse_order: bool) -> None:
             seq = list(reversed(candidates)) if reverse_order else candidates
             for idx, line in seq:
-                sep = 1 if selected_idx else 0
-                remaining = max_chars - used_chars - sep
-                if remaining <= 0:
+                if used_chars >= max_chars:
                     break
-                if len(line) <= remaining:
-                    selected_idx[idx] = line
-                    used_chars += sep + len(line)
-                elif not selected_idx or idx in {c[0] for c in negs}:
-                    # Ensure at least the head of critical neg/latest lines fits cleanly
-                    clipped = line[:remaining]
-                    selected_idx[idx] = clipped
-                    used_chars += sep + len(clipped)
+                _add_candidate(idx, line)
 
+        _take_lines(bookmarks, reverse_order=False)
         _take_lines(negs, reverse_order=False)
         _take_lines(raws, reverse_order=True)
         _take_lines(folded, reverse_order=True)
@@ -678,6 +847,7 @@ class VisualWorkingMemoryProcessor:
                 if len(cur_txt) > 140 and "[FOLDED_TOOL" not in cur_txt:
                     foldable_tool_indices.add(t_idx)
                     running_tokens = max(0, running_tokens - max(0, _estimate_tokens(cur_txt) - 45))
+        running_tokens = tokens_before
         for idx in range(len(new_ctx_msgs)):
             msg = new_ctx_msgs[idx]
             raw_txt = _message_text(msg)
@@ -695,6 +865,7 @@ class VisualWorkingMemoryProcessor:
             if idx in foldable_tool_indices and len(updated_txt) > 140 and "[FOLDED_TOOL" not in updated_txt:
                 compact = _fold_tool_message_text(updated_txt, lang=lang)
                 if len(compact) < len(updated_txt):
+                    running_tokens = max(0, running_tokens - max(0, _estimate_tokens(updated_txt) - _estimate_tokens(compact)))
                     updated_txt = compact
                     msg_modified = True
                     folded_msg_ids.append(str(getattr(msg, "tool_call_id", f"tool_{idx}")))
@@ -703,6 +874,33 @@ class VisualWorkingMemoryProcessor:
                     new_ctx_msgs[idx] = msg.model_copy(update={"content": updated_txt})
                 else:
                     msg.content = updated_txt
+
+        # 061 P1: Condense stale verbose intermediate assistant turns if token pressure remains above budget.
+        if running_tokens > self.token_budget_target:
+            asst_indices = [
+                i for i, m in enumerate(new_ctx_msgs)
+                if str(getattr(m, "role", "")) == "assistant"
+            ]
+            keep_asst_floor = 1 if self.token_budget_target < 1000 else min(2, max(1, len(asst_indices) - 1))
+            if len(asst_indices) > keep_asst_floor:
+                for a_idx in asst_indices[:-keep_asst_floor]:
+                    if running_tokens <= self.token_budget_target:
+                        break
+                    msg = new_ctx_msgs[a_idx]
+                    raw_txt = _message_text(msg)
+                    if len(raw_txt) > 320 and "[FOLDED_ASSISTANT" not in raw_txt:
+                        snippet = _extract_salient_observation_snippet(raw_txt, max_chars=220)
+                        compact_asst = f"[FOLDED_ASSISTANT len={len(raw_txt)}] {snippet}"
+                        if len(compact_asst) < len(raw_txt):
+                            running_tokens = max(
+                                0,
+                                running_tokens - max(0, _estimate_tokens(raw_txt) - _estimate_tokens(compact_asst)),
+                            )
+                            if hasattr(msg, "model_copy"):
+                                new_ctx_msgs[a_idx] = msg.model_copy(update={"content": compact_asst})
+                            else:
+                                msg.content = compact_asst
+                            folded_msg_ids.append(f"assistant_{a_idx}")
 
         # 054 FR-009 (D6a): Strip any legacy [VisualWorkingMemory] from system_messages so
         # messages[0] + conversation history keep immutable prefix KV Cache. Inject the
@@ -721,7 +919,38 @@ class VisualWorkingMemoryProcessor:
         new_ctx_msgs = [
             m for m in new_ctx_msgs
             if not _is_dynamic_tail_message(m)
+            and not any(
+                f"[MOUNTED_SEG segment_id={sid}" in _message_text(m)
+                or f"[MOUNTED_SEG {sid} " in _message_text(m)
+                for sid in self._unmounted_segment_ids
+            )
         ]
+        # Dynamic 256K -> <=128K auto-unmount pressure on oldest mounted segments (054 FR-008: ZERO cumulative cutoff)
+        auto_unmounted: list[str] = []
+        est_active = sum(_message_tokens(m) for m in [*new_sys_msgs, *new_ctx_msgs]) + sum(
+            int(seg.get("token_estimate") or 0) for seg in self._mounted_segments.values()
+        )
+        soft_cap = (
+            min(self.token_budget_target, SOFT_ACTIVE_CONTEXT_TARGET_TOKENS)
+            if self.token_budget_target >= SOFT_ACTIVE_CONTEXT_TARGET_TOKENS
+            else SOFT_ACTIVE_CONTEXT_TARGET_TOKENS
+        )
+        pressure_cap = AUTO_UNMOUNT_CONTEXT_THRESHOLD_TOKENS if self.token_budget_target >= 1000 else self.token_budget_target
+        if est_active > pressure_cap and self._mounted_segments:
+            for sid in list(self._mounted_segments.keys()):
+                if est_active <= soft_cap:
+                    break
+                info = self.unmount_segment(segment_id=sid)
+                auto_unmounted.append(sid)
+                est_active = max(0, est_active - int(info.get("freed_tokens") or 0))
+
+        for seg in self._mounted_segments.values():
+            seg_line = (
+                f"[MOUNTED_SEG segment_id={seg['segment_id']} {seg['source_id']} "
+                f"{seg['t_start']:.1f}-{seg['t_end']:.1f}s] {seg['summary']}"
+            )
+            new_ctx_msgs.append(UserMessage(content=seg_line))
+
         tail_blocks: list[str] = []
         if rendered_mem:
             max_mem_chars = min(18000, max(400, int(self.token_budget_target)))
@@ -744,6 +973,17 @@ class VisualWorkingMemoryProcessor:
         hints_txt = str(hints_raw or "").strip()
         if hints_txt:
             tail_blocks.append(f"[DynamicPlanningHints]\n{hints_txt[:3200]}")
+
+        dyn_raw = (
+            self.dynamic_context_provider()
+            if self.dynamic_context_provider is not None
+            else self._dynamic_runtime_context
+        )
+        dyn_txt = str(dyn_raw or "").strip()
+        if dyn_txt:
+            if not dyn_txt.startswith("[RuntimeDynamicContext]"):
+                dyn_txt = f"[RuntimeDynamicContext]\n{dyn_txt}"
+            tail_blocks.append(dyn_txt[:6000])
 
         injected_sys = bool(tail_blocks)
         if tail_blocks:
@@ -812,10 +1052,12 @@ class VisualWorkingMemoryProcessor:
                     },
                 )
         return {
-            "applied": bool(folded_msg_ids or injected_sys or evicted_msgs),
+            "applied": bool(folded_msg_ids or injected_sys or evicted_msgs or self._mounted_segments or auto_unmounted),
             "tokens_before": tokens_before,
             "tokens_after": tokens_after,
             "folded_messages": list(folded_msg_ids),
+            "mounted_segment_ids": list(self._mounted_segments.keys()),
+            "unmounted_segment_ids": sorted(self._unmounted_segment_ids | set(auto_unmounted)),
             "memory": self.memory.to_dict(),
             "folding_declaration": decl.to_dict(),
         }

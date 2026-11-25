@@ -314,13 +314,148 @@ def runtime_child_runner(
     return run_child
 
 
+def child_view_from_session_result(result: Mapping[str, Any], video: Mapping[str, Any], *,
+                                   goal: str = "", lang: str = "zh") -> dict:
+    """058 P0-D：把合规子会话结果（_make_child_investigation_provider 输出）落成 child view。
+
+    从 observation_envelopes 的真实窗口重建覆盖图（复用 loop_runtime.note_coverage canonical
+    口径），构造 Reply shim 复用 child_view_from_reply/_claim/_detector_measurement，不造第二套
+    转换。partial/failed 诚实进 failed + 双语原因，不拿其它 child 成功抵消。
+    """
+    from types import SimpleNamespace
+
+    duration = float(video.get("duration_s") or 0.0)
+    envelopes = list(result.get("observation_envelopes") or [])
+    cov = coverage_mod.empty(duration)
+    tool_trace: list[dict] = []
+    for env in envelopes:
+        if not isinstance(env, Mapping):
+            continue
+        typed = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
+        win = typed.get("window") if isinstance(typed.get("window"), Mapping) else {}
+        params = typed.get("parameters") if isinstance(typed.get("parameters"), Mapping) else {}
+        ts = [float(t) for t in (typed.get("timestamps") or ()) if isinstance(t, (int, float))]
+        t0 = float(win.get("t_start") or params.get("start_s") or (min(ts) if ts else 0.0))
+        t1 = float(win.get("t_end") or params.get("end_s") or (max(ts) if ts else t0))
+        tool = str(typed.get("tool") or "inspect_video_window")
+        if t1 > t0:
+            cov = loop_runtime.note_coverage(
+                cov, tool=tool, start_s=t0, end_s=t1, frames=len(ts), fps=0.0)
+        summary = str(typed.get("observation") or typed.get("summary") or "").strip()
+        tool_trace.append({"tool": tool, "ok": True, "summary": summary[:300],
+                           "cost_kind": "zero_token"})
+    status = str(result.get("child_status") or "failed")
+    text = str(result.get("answer_text") or "").strip()
+    if not text:
+        # partial 子会话可能无最终答文但有真实观察；从观察摘要构造答文，使证据可进 claim/融合。
+        _parts = []
+        for env in envelopes:
+            typed = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
+            s = str(typed.get("observation") or typed.get("summary") or "").strip()
+            if s:
+                _parts.append(s)
+        text = "\n".join(_parts)[:1500]
+    has_evidence = bool(text) or bool(envelopes)
+    # 058 P0-D：partial 子会话仍产真实证据（观察/claim），应流进融合（suspected/unreviewed），
+    # 不当 failed 丢弃（否则 all_children_failed 案卷空）；completed/partial+证据=ok，
+    # failed/无证据=诚实 failed。claim 恒 suspected，confirmed 仍需融合三元组+独立证据。
+    ok = status in ("completed", "partial") and has_evidence
+    usage = result.get("usage") if isinstance(result.get("usage"), Mapping) else {}
+    reason = "" if ok else ("child_no_evidence" if status == "failed" else f"child_{status}")
+    shim = SimpleNamespace(
+        text=text, ok=ok and bool(text), coverage=cov, unseen=[], tool_trace=tool_trace,
+        input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
+        latency_ms=None, reason=reason, engine="panoptes.InvestigationSession.child",
+        model="", claim_state=("suspected" if ok else "unreviewed"), evidence_budget={},
+    )
+    view = child_view_from_reply(shim, video, goal=goal, lang=lang)
+    view["child_investigation_id"] = str(result.get("child_investigation_id") or "")
+    view["child_trace_ref"] = dict(result.get("child_trace_ref") or {})
+    view["engine"] = "panoptes.InvestigationSession.child"
+    view["child_status"] = status
+    failure_reason = result.get("failure_reason") if isinstance(result.get("failure_reason"), Mapping) else {}
+    if not ok and failure_reason:
+        view["error_zh"] = str(failure_reason.get("zh") or view.get("error_zh") or "")
+        view["error_en"] = str(failure_reason.get("en") or view.get("error_en") or "")
+        view["reason_code"] = reason or "child_failed"
+    elif ok and status == "partial" and failure_reason:
+        view["partial_note_zh"] = str(failure_reason.get("zh") or "")
+        view["partial_note_en"] = str(failure_reason.get("en") or "")
+    return view
+
+
+def session_child_runner(
+    runtime: Any, db: Any, settings: Any, box: Any, *,
+    tenant_id: str, user_id: str, conversation_id: str,
+    profile_id: str = "", lang: str = "zh", query: str = "", tier: str = "standard",
+) -> Callable[[Mapping[str, Any], Any], Mapping[str, Any]]:
+    """058 P0-D：HTTP A4 的合规子执行器——复用 T018 _make_child_investigation_provider。
+
+    与聊天 investigate_source 同一 InvestigationSession 内核 + VWM 折叠 + 成本隔离，
+    **不再走 legacy runtime_child_runner 的 plain ReAct（绕过 VWM→1M token 400 崩溃）**。
+    provider 仅读 request.window/request.why，用 SimpleNamespace shim 构造全片窗口请求；
+    子预算按 effort profile（tier×时长）缩放。每子独立 transport，用完即停。
+    """
+    import uuid
+    from types import SimpleNamespace
+
+    from . import agent_runtime, effort as effort_mod
+
+    provider = agent_runtime._make_child_investigation_provider(  # noqa: SLF001
+        runtime, db, settings, box,
+        tenant_id=tenant_id, user_id=user_id, profile_id=profile_id, lang=lang,
+        conversation_id=conversation_id, parent_context={"effort": tier, "_child_depth": 0},
+    )
+
+    def run_child(video: Mapping[str, Any], tasks: Any = None) -> Mapping[str, Any]:
+        video_id = str(video.get("id") or "")
+        duration = float(video.get("duration_s") or 0.0)
+        goal_zh = child_goal(query, video, lang="zh")
+        goal_en = child_goal(query, video, lang="en")
+        prof = effort_mod.project_effort_profile(tier, duration, settings=settings)
+        lease = {
+            "subagent_invocation_id": "a4child_" + uuid.uuid4().hex[:16],
+            "allocated_budget": {
+                "max_model_calls": int(prof.max_model_calls),
+                "max_wall_s": float(prof.max_wall_s),
+            },
+        }
+        request = SimpleNamespace(
+            window=SimpleNamespace(t_start=0.0, t_end=duration),
+            why=SimpleNamespace(zh=goal_zh, en=goal_en),
+        )
+        try:
+            result = provider(
+                lease=lease, request=request, video=video,
+                # 058 P0-D：A4 子勘查是顶层 root 调查，无父会话；传空 parent 避免
+                # store.create_session 对不存在的伪造 parent 抛 SessionNotFound(not_found)。
+                parent_investigation_id="",
+                question_zh=goal_zh, question_en=goal_en,
+            )
+        except Exception as exc:  # noqa: BLE001 - 单路异常不拖垮整个 A4，诚实 failed
+            return {
+                "video_id": video_id, "status": "failed", "duration_s": duration,
+                "coverage": coverage_mod.empty(duration), "events": [], "claims": [],
+                "error_zh": f"子勘查会话异常：{type(exc).__name__}",
+                "error_en": f"child session error: {type(exc).__name__}",
+                "reason_code": "exception",
+                "note_zh": "真实子勘查未完成。",
+                "note_en": "The real child investigation did not finish.",
+            }
+        return child_view_from_session_result(result, video, goal=query, lang=lang)
+
+    return run_child
+
+
 __all__ = [
     "CLAIM_KEY",
     "EXECUTOR_AGENT_LOOP",
     "MultiSourceCoordinator",
     "child_goal",
     "child_view_from_reply",
+    "child_view_from_session_result",
     "claim_state_for_reply",
     "investigate_source_descriptor",
     "runtime_child_runner",
+    "session_child_runner",
 ]

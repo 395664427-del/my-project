@@ -74,3 +74,24 @@
      `vision_failed` 而非残尾证据；
    - 任一模型失败轮追问 → 回答应为「本轮取证未完成 + 原因 + 当前问题」，历史观察
      带「先前轮次」标注，不再冒充本轮答案。
+
+## 6. 容器交付记录（2026-11-25 15:40，已实跑验证）
+
+- **选择性提交**：`4de3f09`（HEAD `5e73e10` + 仅 060）——混合文件
+  （session/runtime.py、注册表、架构基线）以「HEAD+060」重建内容生成补丁
+  `git apply --cached` 选择性暂存；058/059 在途改动原样留在工作树未误提交。
+  提交前导出暂存树实跑 060+llm_client+051 综合 **63/63 绿**。
+- **构建方式（如实）**：常规 `docker build` 两次失败——本机代理 fake-IP
+  （198.18.0.0/15）使构建容器内 apt 源（官方/阿里云）均不可达。改用**依赖层复用
+  补丁构建**：`FROM panoptes-api:latest`（11:53 的 056 干净镜像）+ 覆盖
+  src/web/scripts/specs/deploy-profiles。等价性依据：`git diff 5e73e10..4de3f09 --
+  pyproject.toml uv.lock` 为空（060 零依赖变更），运行时 `PYTHONPATH=/app/src`
+  直读覆盖后的源码。**不是从零重建**；网络恢复后建议跑一次完整
+  `./scripts/up_stack.sh` 复核。
+- **部署验证（实跑）**：`docker compose --env-file deploy/.env -f deploy/compose.yaml
+  up -d --no-build` 重建 api/worker/migrate；migrate exit=0（版本 37→37，零新迁移）；
+  api/worker **healthy**；`GET /api/health`（127.0.0.1:8080）**HTTP 200**；
+  运行容器内修复标记齐全（thinking_only=1 / _temperature_unsupported=3 /
+  _failed_turn_answer_text=3 / 058 温度探测=1 / minimax 先验=1）。
+- **仍 pending**：本地 :18898（sqlite 环境）由用户以原命令重启；容器与本地的
+  真实模型对话复测（SC-006）未跑，不得宣称线上质量已验证。

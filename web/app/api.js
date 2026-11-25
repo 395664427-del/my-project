@@ -364,6 +364,8 @@ export const listAvailableModels = (q) => {
   const p = new URLSearchParams(Object.entries(q || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
   return req(`/api/model/available?${p.toString()}`, { timeout: 30000 });
 };
+/** 具体模型目录（DSH 式选模型）：各可用档案 × 网关实时 /models，服务端短缓存 */
+export const getModelCatalog = () => req("/api/model/catalog", { timeout: 30000 });
 
 // -- 多模型档案（007）--------------------------------------------------------
 export const listModelProfiles = (scope = "user") =>

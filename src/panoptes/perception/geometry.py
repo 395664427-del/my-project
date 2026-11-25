@@ -363,3 +363,91 @@ def _apply_homography(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
     import cv2
 
     return cv2.perspectiveTransform(points.astype(np.float64), matrix).reshape(-1, 2)
+
+
+#: 059 T017：一阶 Jacobian 单应相对不确定度拒签阈值（2σ_d / d > 0.35 ⇒ 远景米制不可信）
+MAX_RELATIVE_DISTANCE_UNCERTAINTY = 0.35
+
+
+def project_point_with_uncertainty(
+    homography: np.ndarray | list[list[float]],
+    uv_xy: tuple[float, float],
+    *,
+    sigma_px: float = 1.5,
+) -> tuple[np.ndarray, np.ndarray]:
+    """059 T017：单应映射点 + 一阶解析 Jacobian 协方差传播 `Sigma_w = J (sigma_px^2 I) J^T`。"""
+    h = np.asarray(homography, dtype=np.float64)
+    if h.shape != (3, 3):
+        raise ValueError("homography must be 3x3")
+    u, v = float(uv_xy[0]), float(uv_xy[1])
+    x_p = h[0, 0] * u + h[0, 1] * v + h[0, 2]
+    y_p = h[1, 0] * u + h[1, 1] * v + h[1, 2]
+    w_p = h[2, 0] * u + h[2, 1] * v + h[2, 2]
+    if abs(w_p) < 1e-8:
+        raise ValueError("homography_singular_at_horizon")
+    world = np.array([x_p / w_p, y_p / w_p], dtype=np.float64)
+    denom = w_p * w_p
+    jac = np.array(
+        [
+            [(h[0, 0] * w_p - x_p * h[2, 0]) / denom, (h[0, 1] * w_p - x_p * h[2, 1]) / denom],
+            [(h[1, 0] * w_p - y_p * h[2, 0]) / denom, (h[1, 1] * w_p - y_p * h[2, 1]) / denom],
+        ],
+        dtype=np.float64,
+    )
+    cov_u = (max(0.1, float(sigma_px)) ** 2) * np.eye(2, dtype=np.float64)
+    cov_w = jac @ cov_u @ jac.T
+    return world, cov_w
+
+
+def measure_distance_with_uncertainty(
+    homography: np.ndarray | list[list[float]],
+    uv_a: tuple[float, float],
+    uv_b: tuple[float, float],
+    *,
+    sigma_px: float = 1.5,
+    max_rel_2sigma: float = MAX_RELATIVE_DISTANCE_UNCERTAINTY,
+) -> dict[str, object]:
+    """059 T017：计算两点地平面欧氏距离及 `2σ_d` 置信区间；超限拒绝虚假米制。"""
+    try:
+        pa, cov_a = project_point_with_uncertainty(homography, uv_a, sigma_px=sigma_px)
+        pb, cov_b = project_point_with_uncertainty(homography, uv_b, sigma_px=sigma_px)
+    except ValueError as exc:
+        return {
+            "metric_valid": False,
+            "distance_m": None,
+            "uncertainty_2sigma": None,
+            "relative_error_2sigma": None,
+            "reason_code": "high_perspective_uncertainty",
+            "detail": str(exc),
+        }
+    diff = pa - pb
+    dist = float(np.linalg.norm(diff))
+    if not math.isfinite(dist):
+        return {
+            "metric_valid": False,
+            "distance_m": None,
+            "uncertainty_2sigma": None,
+            "relative_error_2sigma": None,
+            "reason_code": "high_perspective_uncertainty",
+            "detail": "non_finite_distance",
+        }
+    unit_vec = diff / max(dist, 1e-6)
+    var_d = float(unit_vec.T @ (cov_a + cov_b) @ unit_vec)
+    two_sigma = 2.0 * math.sqrt(max(0.0, var_d))
+    rel = two_sigma / max(dist, 1e-6)
+    if dist < 1e-4 or rel > float(max_rel_2sigma):
+        return {
+            "metric_valid": False,
+            "distance_m": None,
+            "uncertainty_2sigma": round(two_sigma, 4),
+            "relative_error_2sigma": round(rel, 4),
+            "reason_code": "high_perspective_uncertainty",
+            "raw_distance_estimate_m": round(dist, 4),
+        }
+    return {
+        "metric_valid": True,
+        "distance_m": round(dist, 3),
+        "uncertainty_2sigma": round(two_sigma, 3),
+        "relative_error_2sigma": round(rel, 4),
+        "reason_code": "",
+    }

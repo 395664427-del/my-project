@@ -1102,3 +1102,51 @@ html[data-motion="off"] .drawer,html[data-motion="off"] .nav-drawer{transition:n
 .ans-frame-meta{min-width:0;display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
 .ans-frame-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;}
 .ans-cite-thumb{width:46px;height:26px;object-fit:cover;border-radius:4px;border:1px solid var(--line);vertical-align:middle;margin-right:6px;}
+
+/* ---- 具体模型选择器（DSH 式：选模型而不是选厂商） ---- */
+.model-picker{position:relative;}
+.model-picker .mp-chip{
+  border:0;outline:none;background:transparent;color:inherit;font:inherit;
+  display:inline-flex;align-items:center;gap:6px;cursor:pointer;height:auto;padding:0;max-width:230px;
+}
+.model-picker .mp-chip:disabled{color:var(--faint);cursor:default;}
+.model-picker .mp-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:175px;}
+.mp-pop{
+  position:fixed;width:340px;max-height:400px;
+  display:flex;flex-direction:column;z-index:200;
+  background:var(--surface,#fff);border:1px solid var(--line-2);
+  border-radius:var(--h-r-md,14px);box-shadow:0 12px 32px rgba(15,23,42,.16);
+  overflow:hidden;
+}
+.mp-pop[hidden]{display:none;}
+.mp-bar{display:flex;justify-content:flex-end;padding:6px 8px;border-bottom:1px solid var(--line);}
+.mp-bar .mp-refresh{height:26px;padding:0 7px;}
+.mp-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-height:0;}
+.mp-row{
+  display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;
+  border:0;background:transparent;border-radius:9px;padding:7px 9px;cursor:pointer;color:var(--ink);font:inherit;
+  height:auto;min-height:0;flex:0 0 auto;justify-content:flex-start;line-height:1.35;
+}
+.mp-row:hover{background:var(--h-brand-soft,rgba(10,89,247,.07));}
+.mp-row.sel{background:var(--h-brand-soft,rgba(10,89,247,.10));}
+.mp-row.dis{opacity:.55;cursor:not-allowed;}
+.mp-rowmain{display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;}
+.mp-rowlabel{font-size:12.5px;font-weight:600;}
+.mp-rowsub{font-size:10.5px;color:var(--ink-3);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mp-badges{display:inline-flex;gap:4px;flex-shrink:0;}
+.mp-badge{font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,.06);color:var(--ink-2);}
+.mp-badge.ok{background:rgba(100,187,92,.16);color:#3E8E37;}
+.mp-badge.warn{background:rgba(237,111,33,.14);color:#C05617;}
+.mp-badge.dim{color:var(--faint);}
+.mp-state{padding:14px 10px;font-size:12px;color:var(--ink-3);display:flex;align-items:center;gap:8px;justify-content:center;}
+.mp-state.bad{color:var(--danger);}
+
+/* ---- 会话用量条（DSH 式 token 统计） ---- */
+.usage-bar{display:flex;gap:16px;justify-content:center;align-items:center;padding:7px 10px 0;font-size:11px;color:var(--ink-3);}
+.usage-bar[hidden]{display:none;}
+.usage-item{display:inline-flex;gap:5px;align-items:center;}
+.usage-tok{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:2px 8px;border-radius:6px;}
+.usage-tok:hover{background:rgba(0,0,0,.05);color:var(--ink-2);}
+.usage-pop{position:fixed;z-index:200;background:var(--surface,#fff);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:10px 12px;font-size:12px;color:var(--ink-2);}
+.usage-row{display:flex;justify-content:space-between;gap:18px;padding:3px 0;}
+.usage-row.head{font-weight:600;color:var(--ink);border-bottom:1px solid var(--line);margin-bottom:4px;padding-bottom:6px;}

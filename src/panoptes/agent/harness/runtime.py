@@ -129,6 +129,7 @@ class HarnessRequest:
     agent_name: str = ""
     agent_description: str = ""
     history: list[dict] | None = None
+    dynamic_context: str = ""
     ablation_arm: str = ""
     rail_trace_emitter: Any = None
     rails: tuple[Any, ...] = ()
@@ -484,6 +485,8 @@ class HarnessRuntime:
             self._configure_tls(config)
             processors = list(req.context_processors or ())
             tail_vwm_ref = ""
+            dyn_ctx_txt = str(getattr(req, "dynamic_context", "") or "").strip()
+            dyn_delivered_by_vwm = False
             if arm in {"wing_b_rails_only", "wing_ab_full"} and hasattr(config, "configure_context_processors"):
                 has_vwm = any(str(name).startswith("VisualWorkingMemory") for name, _ in processors)
                 planning_rail = next(
@@ -493,7 +496,17 @@ class HarnessRuntime:
                     ),
                     None,
                 )
-                if not has_vwm and planning_rail is not None:
+                if has_vwm and dyn_ctx_txt:
+                    from .visual_working_memory import get_memory_processor
+
+                    for proc_name, proc_cfg in processors:
+                        if str(proc_name).startswith("VisualWorkingMemory"):
+                            active_proc = get_memory_processor(str(getattr(proc_cfg, "processor_ref_id", "") or ""))
+                            if active_proc is not None:
+                                active_proc.set_dynamic_runtime_context(dyn_ctx_txt)
+                                dyn_delivered_by_vwm = True
+                                break
+                elif not has_vwm and (planning_rail is not None or dyn_ctx_txt):
                     from .visual_working_memory import (
                         VisualWorkingMemoryProcessor,
                         build_context_processor_entry,
@@ -501,14 +514,17 @@ class HarnessRuntime:
 
                     tail_proc = VisualWorkingMemoryProcessor(
                         investigation_id=f"tail_{run_id}",
-                        planning_hints_provider=lambda r=planning_rail: str(
-                            getattr(r, "latest_rendered_hints", "") or ""
-                        ),
+                        planning_hints_provider=(
+                            lambda r=planning_rail: str(getattr(r, "latest_rendered_hints", "") or "")
+                        ) if planning_rail is not None else None,
+                        dynamic_context_provider=(lambda txt=dyn_ctx_txt: txt) if dyn_ctx_txt else None,
                     )
                     entry = build_context_processor_entry(tail_proc)
                     if entry is not None:
                         processors.append((entry[0], entry[1]))
                         tail_vwm_ref = entry[2]
+                        if dyn_ctx_txt:
+                            dyn_delivered_by_vwm = True
             if (
                 processors
                 and arm in {"wing_b_rails_only", "wing_ab_full"}
@@ -530,6 +546,7 @@ class HarnessRuntime:
             agent = ReActAgent(card=card)
             if tail_vwm_ref:
                 agent._panoptes_tail_vwm_ref = tail_vwm_ref
+            agent._panoptes_dyn_delivered = dyn_delivered_by_vwm
             agent.configure(config)
             for fn in tools.values():
                 result = agent.ability_manager.add(fn.card)
@@ -643,8 +660,12 @@ class HarnessRuntime:
                     self.ensure_runner()
                     agent, tools, _registered = self._build_agent(req, run_id, trace)
                     usage_event, usage_cb = self._attach_usage_callback(agent, usage_sink)
+                    effective_q = req.query
+                    _dyn = str(getattr(req, "dynamic_context", "") or "").strip()
+                    if _dyn and not getattr(agent, "_panoptes_dyn_delivered", False):
+                        effective_q = f"{req.query}\n\n{_dyn}" if req.query else _dyn
                     out = self._loop.submit(
-                        self._run_coro(agent, req.query, f"panoptes-{req.role}-{run_id}"),
+                        self._run_coro(agent, effective_q, f"panoptes-{req.role}-{run_id}"),
                         timeout=max(0.1, req.budget.remaining_s()),
                     )
                     answer = self.text_of(out).strip()

@@ -60,6 +60,7 @@ const PATHS = {
   next: '<path d="M5 20 15 12 5 4Z"/>',
   chevL: '<path d="m14 6-6 6 6 6"/>',
   chevR: '<path d="m10 6 6 6-6 6"/>',
+  chevD: '<path d="m6 10 6 6 6-6"/>',
   arrowL: '<path d="M19 12H6m5 6-6-6 6-6"/>',
   arrowR: '<path d="M5 12h13m-5-6 6 6-6 6"/>',
   spike: '<path d="M4 18h3l3-9 3 14 3-11 2 6h2"/>',

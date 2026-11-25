@@ -158,6 +158,7 @@ class _Prepared:
     model: str = ""
     tools: dict = field(default_factory=dict)
     system_prompt: str = ""
+    dynamic_context: str = ""
     budget: Any = None
     run_id: str = ""
     failure: tuple[str, str] = ("", "")
@@ -544,6 +545,8 @@ _NON_MEDIA_ZERO_TOKEN_TOOLS = frozenset({
     "update_question_graph",
     "update_hypotheses",
     "propose_claim",
+    "mark_moment",
+    "segment_context",
     "get_current_time",
     "calculate",
     "get_conversation_context",
@@ -1011,6 +1014,7 @@ def build_session_turn_runner(
             review_payloads=prepared.scope.review_payloads,
             progress_cb=progress_cb,
             video_duration_s=float((prepared.scope.context or {}).get("video_duration_s") or 0.0),
+            source_durations=dict((prepared.scope.context or {}).get("video_durations") or {}),
             effort=str(getattr(prepared.scope, "effort", "") or (prepared.scope.context or {}).get("effort") or "high"),
             delivery_fulfiller=_build_inline_delivery_fulfiller(db, settings, turn_context.invocations),
             # 055 T018：真实跨源子执行器（同一会话内核）经既有 provider 通道注入。
@@ -1066,6 +1070,7 @@ def build_session_turn_runner(
             prior_evidence_graph=getattr(turn_context, "prior_evidence_graph", None),
             # 051 L0.2/T021：主循环成本按 turn+reentry 唯一入账（幂等键来源）。
             reentry=reentry,
+            dynamic_context=prepared.dynamic_context,
         )
 
     return session_turn_runner, descriptors
@@ -1743,7 +1748,9 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
                     measurement_ids: list[str] | None = None,
                     coverage_id: str = "",
                     raw_frames_b64: list[str] | None = None,
-                    observation_text: str = "") -> dict:
+                    review_extras: Mapping[str, Any] | None = None,
+                    observation_text: str = "",
+                    extra_fields: Mapping[str, Any] | None = None) -> dict:
     """Build one actual frame Observation and commit its coverage atomically enough."""
     from ..evidence.graph import Window
     from .loop import runtime as loop_runtime
@@ -1760,6 +1767,10 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
         **dict(method_parameters or {}),
     }
     payload_fields: dict[str, Any] = {"tool": tool, "parameters": parameters}
+    if isinstance(extra_fields, Mapping):
+        for fkey, fval in extra_fields.items():
+            if fval is not None:
+                payload_fields[str(fkey)] = fval
     if str(observation_text or "").strip():
         payload_fields["observation"] = str(observation_text).strip()
     aligned_refs: list[Any] | None = list(frame_artifact_refs) if frame_artifact_refs is not None else None
@@ -1817,6 +1828,10 @@ def _frame_coverage(scope: _Scope, video: dict, *, tool: str,
     review_payload: dict[str, Any] = {"tool": tool, "parameters": parameters}
     if raw_frames_b64:
         review_payload["frames"] = [str(item) for item in raw_frames_b64 if str(item)]
+    if isinstance(review_extras, Mapping):
+        for rkey, rval in review_extras.items():
+            if rval is not None:
+                review_payload[str(rkey)] = rval
     if source_frames:
         review_payload["source_frames"] = list(source_frames)
     if str(observation_text or "").strip():
@@ -2149,15 +2164,18 @@ _WEB_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 _TRACK_REFER_RE = re.compile(
-    r"追踪|轨迹|同一人|同一车|跨镜|指代|\b(?:reid|re-id|refer|tracklets?|same\s+(?:person|vehicle|rider))\b",
+    r"追踪|轨迹|同一人|同一个人|同一车|同一辆车|是不是同一|跨镜|指代|"
+    r"\b(?:reid|re-id|refer|tracklets?|same\s+(?:person|vehicle|rider)|matching)\b",
     re.IGNORECASE,
 )
 _ATTR_INTERACT_RE = re.compile(
-    r"交接|拿走|拿了|手持|拎着|背着|推着|行李|携带|\b(?:handover|holding|carrying|luggage|suitcase|backpack)\b",
+    r"交接|拿走|拿了|拿着|手里|放下|递给|递了|手持|拎着|背着|推着|行李|携带|"
+    r"\b(?:handover|holding|carrying|luggage|suitcase|backpack|grab|parcel|bag)\b",
     re.IGNORECASE,
 )
 _MASK_CONTACT_RE = re.compile(
-    r"掩码|分割|轮廓|像素接触|\b(?:mask|segment|segmentation|pixel\s+overlap)\b",
+    r"掩码|分割|轮廓|像素接触|是否接触|有没有接触|碰撞接触|擦碰|刮擦|"
+    r"\b(?:mask|segment|segmentation|pixel\s+overlap|physical\s+contact|touching)\b",
     re.IGNORECASE,
 )
 
@@ -2193,19 +2211,48 @@ def _select_active_tool_names(
         "detect_window",
         "count_instances",
         "measure_gap_window",
+        "measure_geometry_window",
+        "mark_moment",
         "read_frame_text",
         "update_question_graph",
         "update_hypotheses",
         "propose_claim",
         "recall_observation",
     }
+    single_video = len(unique_vids) == 1
     video_dur_s = float(ctx.get("video_duration_s") or 0.0)
-    if video_dur_s >= 120.0 or re.search(
+    want_scan_segments = video_dur_s >= 120.0 or bool(re.search(
         r"分段|分片|各时段|全局摸排|全片(?:扫描|梳理|概览)|长视频|\bscan_video_segments\b|\bsegments?\b",
         query,
         re.IGNORECASE,
-    ):
+    ))
+    if want_scan_segments:
         keep.add("scan_video_segments")
+    has_l2_spine = bool(
+        ctx.get("macro_spine")
+        or ctx.get("temporal_segments")
+        or ctx.get("l2_available")
+    )
+    if (video_dur_s >= 180.0 and has_l2_spine) or bool(re.search(
+        r"\bsegment_context\b|挂载分段|卸载分段|mount\s+segment|unmount\s+segment",
+        query,
+        re.IGNORECASE,
+    )):
+        keep.add("segment_context")
+    # 059 T006：单视频活跃基础工具总量严格 <= 15（054 FR-010）；激活长片条件工具时按优先级置换低频元工具
+    if single_video:
+        scene_probed = bool(ctx.get("scene_probe") or ctx.get("video_scene_probe"))
+        if "segment_context" in keep or "scan_video_segments" in keep:
+            keep.discard("get_conversation_context")
+        if ("segment_context" in keep or scene_probed) and (
+            len(keep & set(all_names)) > 15 or scene_probed
+        ):
+            if scene_probed or "segment_context" in keep:
+                keep.discard("probe_scene")
+        for fallback_drop in ("get_conversation_context", "probe_scene", "get_current_time", "calculate"):
+            if len(keep & set(all_names)) <= 15:
+                break
+            keep.discard(fallback_drop)
     if len(unique_vids) > 1:
         # 055：跨源子勘查 / 跨源候选 / 跨视频记忆均按多视频会话收窄，
         # 保单视频工具集精简（054 KV-cache 线缆预算）；单视频记忆仍经 GET API 可达。
@@ -2332,6 +2379,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
     from .loop import governor, runtime as loop_runtime
 
     eyes_video: dict[str, Any] | None = None
+    owned_videos: dict[str, dict[str, Any]] = {}
+    video_durations: dict[str, float] = {}
     eyes_policy = None
     has_vision = bool(
         resolved is not None
@@ -2339,30 +2388,61 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         and getattr(resolved, "api_key", "")
     )
     if scope.db is not None:
-        ids = list((scope.context or {}).get("video_ids") or [])
-        video_id = str((scope.context or {}).get("video_id") or (ids[0] if ids else ""))
-        if video_id:
+        ids = [str(v).strip() for v in ((scope.context or {}).get("video_ids") or []) if str(v).strip()]
+        primary_id = str((scope.context or {}).get("video_id") or (ids[0] if ids else "")).strip()
+        ordered_ids = list(dict.fromkeys(([primary_id] if primary_id else []) + ids))
+        for candidate_id in ordered_ids:
             try:
-                eyes_video = repo.get_video(scope.db, scope.tenant_id, video_id, scope.user_id)
+                v_row = repo.get_video(scope.db, scope.tenant_id, candidate_id, scope.user_id)
             except Exception:
-                eyes_video = None
+                v_row = None
+            if v_row is not None:
+                owned_videos[candidate_id] = v_row
+                try:
+                    video_durations[candidate_id] = float(v_row.get("duration_s") or 0.0)
+                except (TypeError, ValueError):
+                    video_durations[candidate_id] = 0.0
+        if primary_id:
+            eyes_video = owned_videos.get(primary_id)
+        if eyes_video is None and owned_videos:
+            eyes_video = next(iter(owned_videos.values()))
+        if video_durations:
+            scope.context["video_durations"] = dict(video_durations)
         if eyes_video is not None:
             try:
-                scope.context["video_duration_s"] = float(
-                    eyes_video.get("duration_s") or 0.0)
+                if len(video_durations) > 1:
+                    scope.context["video_duration_s"] = float(sum(video_durations.values()) or 0.0)
+                else:
+                    scope.context["video_duration_s"] = float(eyes_video.get("duration_s") or 0.0)
             except (TypeError, ValueError):
                 pass
+
     def _owned_video(video_id: str = "") -> dict[str, Any] | None:
         """只解析当前账号自己的视频：显式 id > 会话附件；不多跳一次猜测。"""
         vid = str(video_id or (eyes_video or {}).get("id") or "").strip()
-        if not vid or scope.db is None:
+        if not vid:
+            return None
+        cached_v = owned_videos.get(vid)
+        if cached_v is not None:
+            return cached_v
+        if scope.db is None:
             return None
         if eyes_video is not None and str(eyes_video.get("id") or "") == vid:
             return eyes_video
         try:
-            return repo.get_video(scope.db, scope.tenant_id, vid, scope.user_id)
+            v_row = repo.get_video(scope.db, scope.tenant_id, vid, scope.user_id)
         except Exception:  # noqa: BLE001 - 读取失败按"不存在"处理，不抛给对话
-            return None
+            v_row = None
+        if v_row is not None:
+            owned_videos[vid] = v_row
+        return v_row
+
+    def _resolve_target_video(video_id: str = "") -> dict[str, Any] | None:
+        """061 P0: Resolve explicit owned video_id without falling back to eyes_video on unauthorized ids."""
+        vid_arg = str(video_id or "").strip()
+        if not vid_arg:
+            return eyes_video
+        return _owned_video(vid_arg)
 
     def _video_missing_payload(zh: bool) -> dict[str, Any]:
         return {
@@ -2437,19 +2517,34 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         scope.evidence_budget["calls"] = max(int(scope.evidence_budget.get("calls") or 0), _eyes_call_cap)
     scope.evidence_budget["effort"] = _eff_level
     scope.eyes_budget_governor = eyes_budget
-    if eyes_video is not None:
+    if video_durations:
+        for video_key, video_dur in video_durations.items():
+            scope.coverage.setdefault(video_key, loop_runtime.empty_coverage(float(video_dur or 0.0)))
+    elif eyes_video is not None:
         video_key = str(eyes_video.get("id") or "")
         scope.coverage.setdefault(
             video_key, loop_runtime.empty_coverage(
                 float(eyes_video.get("duration_s") or 0.0)))
 
-    def _resolve_handle_arg(handle_id: str, *, t_s: float | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-        from .session.handles import HandleResolutionError, resolve_target_handle
-
+    def _current_ws() -> Any:
         provider = getattr(scope, "session_context", None)
         ctx = provider() if callable(provider) else None
-        ws = ctx.get("working_set") if isinstance(ctx, Mapping) else None
-        if ws is None or eyes_video is None:
+        return ctx.get("working_set") if isinstance(ctx, Mapping) else None
+
+    _DEFAULT_HANDLE_SOURCE = object()
+
+    def _resolve_handle_arg(
+        handle_id: str,
+        *,
+        t_s: float | None = None,
+        video: dict[str, Any] | None = None,
+        expected_source_id: Any = _DEFAULT_HANDLE_SOURCE,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        from .session.handles import HandleResolutionError, resolve_target_handle
+
+        ws = _current_ws()
+        target_v = video if video is not None else eyes_video
+        if ws is None or (target_v is None and expected_source_id is _DEFAULT_HANDLE_SOURCE):
             return None, {
                 "error": "unknown_target_handle",
                 "reason_code": "unknown_target_handle",
@@ -2457,15 +2552,36 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "hint": ("当前工作集尚未记录可用目标句柄。" if scope.lang != "en"
                          else "No target handles are recorded in the current working set."),
             }
+        if expected_source_id is _DEFAULT_HANDLE_SOURCE:
+            exp_src = str((target_v or {}).get("id") or "")
+        else:
+            exp_src = str(expected_source_id or "")
+        fw = (target_v or {}).get("width")
+        fh = (target_v or {}).get("height")
         try:
             resolved_h = resolve_target_handle(
                 ws,
                 handle_id,
-                expected_source_id=str(eyes_video.get("id") or ""),
+                expected_source_id=exp_src,
                 t_s=t_s,
-                frame_width=eyes_video.get("width"),
-                frame_height=eyes_video.get("height"),
+                frame_width=fw,
+                frame_height=fh,
             )
+            src_id = str(resolved_h.get("source_id") or "")
+            if src_id and not exp_src and owned_videos and src_id not in owned_videos:
+                src_owner = _owned_video(src_id)
+                if src_owner is None:
+                    raise HandleResolutionError("handle_source_mismatch", handle_id=str(handle_id or ""), valid_handles=())
+            if src_id and src_id in owned_videos and target_v is not None and str(target_v.get("id") or "") != src_id:
+                src_owner = owned_videos[src_id]
+                resolved_h = resolve_target_handle(
+                    ws,
+                    handle_id,
+                    expected_source_id=src_id,
+                    t_s=t_s,
+                    frame_width=src_owner.get("width"),
+                    frame_height=src_owner.get("height"),
+                )
             return resolved_h, None
         except HandleResolutionError as exc:
             return None, {
@@ -2533,20 +2649,123 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                            + eyes_tools.policy_hint(eyes_policy, scope.lang) + " "
                            + eyes_tools.roi_hint(scope.lang)))
         def inspect_video_window(tool: str = "", start_s: float = 0, end_s: float = 0,
+                                 padding_s: float = 1.5,
                                  question: str = "", max_frames: int = 0,
                                  fps: float = 0, roi: dict = None,
                                  coordinate_space: str = "",
-                                 target_handle: str = "") -> str:
+                                 target_handle: str = "",
+                                 video_id: str = "", layout: str = "",
+                                 adaptive_dedup: bool = False,
+                                 frame_step: int = 0,
+                                 order: str = "forward",
+                                 enhance: str = "none",
+                                 bookmark_id: str = "",
+                                 roi_keyframes: list = None,
+                                 anchor_t: float = None) -> str:
             t0 = time.time()
             zh = scope.lang != "en"
+            resolved_bm: Any = None
+            inspection_purpose = "explore"
+            if str(bookmark_id or "").strip():
+                bm_id = str(bookmark_id).strip()
+                ws_bm = _current_ws()
+                bm_pool = list(getattr(ws_bm, "bookmarks", ()) or ()) if ws_bm is not None else []
+                if not bm_pool:
+                    bm_pool = list(scope.visual_track_results.get("_bookmarks") or ())
+                for item_bm in bm_pool:
+                    bid = item_bm.get("bookmark_id") if isinstance(item_bm, Mapping) else getattr(item_bm, "bookmark_id", None)
+                    if str(bid or "") == bm_id:
+                        resolved_bm = item_bm
+                        break
+                if resolved_bm is None:
+                    return _record(scope, "inspect_video_window", t0, {
+                        "error": "bookmark_not_found",
+                        "reason_code": "bookmark_not_found",
+                        "bookmark_id": bm_id,
+                        "hint": ("未找到指定书签或不属于当前会话/租户。" if zh else "Bookmark not found or inaccessible."),
+                    }, ok=False)
+                bm_src = str(
+                    resolved_bm.get("source_id") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "source_id", "")
+                )
+                if str(video_id or "").strip() and str(video_id).strip() != bm_src:
+                    return _record(scope, "inspect_video_window", t0, {
+                        "error": "bookmark_not_found",
+                        "reason_code": "bookmark_not_found",
+                        "bookmark_id": bm_id,
+                    }, ok=False)
+                if _owned_video(bm_src) is None:
+                    return _record(scope, "inspect_video_window", t0, {
+                        "error": "bookmark_not_found",
+                        "reason_code": "bookmark_not_found",
+                        "bookmark_id": bm_id,
+                    }, ok=False)
+                inspection_purpose = "verify"
+                video_id = bm_src
+                bm_t0 = float(resolved_bm.get("t_start") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "t_start", 0.0))
+                bm_t1 = float(resolved_bm.get("t_end") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "t_end", bm_t0))
+                pad = max(0.0, min(15.0, float(padding_s if padding_s is not None else 1.5)))
+                if float(end_s or 0.0) <= float(start_s or 0.0):
+                    start_s = max(0.0, bm_t0 - pad)
+                    end_s = max(start_s + 0.6, bm_t1 + pad)
+                if roi is None:
+                    bm_roi = resolved_bm.get("roi") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "roi", None)
+                    if isinstance(bm_roi, Mapping):
+                        roi = dict(bm_roi)
+                if not str(target_handle or "").strip():
+                    bm_handle = resolved_bm.get("target_handle") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "target_handle", None)
+                    if bm_handle:
+                        target_handle = str(bm_handle)
+                req_tool_norm = str(tool or "").strip().lower()
+                if not req_tool_norm or req_tool_norm in {"scan", "overview", "motion_map"}:
+                    tool = "zoom" if ((roi is not None or target_handle) and "zoom" in eyes_policy.tools) else "dense_frames"
+                if not str(question or "").strip():
+                    bm_note = str(resolved_bm.get("note") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "note", ""))
+                    question = bm_note or f"Verify bookmark {bm_id}"
+            dynamic_kf: list[dict[str, Any]] = list(roi_keyframes or ())
+            secondary_kf: list[dict[str, Any]] = []
             if str(target_handle or "").strip():
                 mid_t = (float(start_s or 0.0) + float(end_s or 0.0)) / 2.0 if float(end_s or 0.0) > float(start_s or 0.0) else None
-                resolved_h, h_err = _resolve_handle_arg(target_handle, t_s=mid_t)
+                parts = [p.strip() for p in str(target_handle).split(",") if p.strip()]
+                primary_h = parts[0]
+                handle_target_video = _resolve_target_video(video_id)
+                if handle_target_video is None and str(video_id or "").strip():
+                    return _record(scope, "inspect_video_window", t0, _video_missing_payload(zh), ok=False)
+                resolved_h, h_err = _resolve_handle_arg(primary_h, t_s=mid_t, video=handle_target_video)
                 if h_err is not None:
                     return _record(scope, "inspect_video_window", t0, h_err, ok=False)
                 if roi is None and resolved_h is not None:
                     roi = {"bbox": list(resolved_h["bbox_xyxy"])}
                     coordinate_space = "normalized" if resolved_h["coordinate_space"] == "normalized_xyxy" else "pixel"
+                if not dynamic_kf:
+                    ws = _current_ws()
+                    if ws is not None:
+                        try:
+                            from .session.handles import resolve_handle_keyframes
+
+                            hv = handle_target_video or eyes_video
+                            dynamic_kf = resolve_handle_keyframes(
+                                ws,
+                                primary_h,
+                                expected_source_id=str((hv or {}).get("id") or ""),
+                                start_s=float(start_s or 0.0),
+                                end_s=float(end_s or 0.0),
+                                pad_s=0.5,
+                                frame_width=(hv or {}).get("width"),
+                                frame_height=(hv or {}).get("height"),
+                            )
+                            if len(parts) >= 2:
+                                secondary_kf = resolve_handle_keyframes(
+                                    ws,
+                                    parts[1],
+                                    expected_source_id=str((hv or {}).get("id") or ""),
+                                    start_s=float(start_s or 0.0),
+                                    end_s=float(end_s or 0.0),
+                                    pad_s=0.5,
+                                    frame_width=(hv or {}).get("width"),
+                                    frame_height=(hv or {}).get("height"),
+                                )
+                        except Exception:
+                            pass
             ok, tight = eyes_budget.can_afford(calls=1)
             if not ok:
                 limit = int(eyes_budget.dims["calls"].total)
@@ -2581,6 +2800,14 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                              "normalized (0-1) / percent (0-100); "
                              "a central 50% crop is never substituted."),
                 }, ok=False)
+            # 058 P0-B：按 video_id 解析目标视频（多视频不再静默读第一路 eyes_video）。
+            target_video = eyes_video
+            if str(video_id or "").strip():
+                _resolved_v = _owned_video(video_id)
+                if _resolved_v is None:
+                    return _record(scope, "inspect_video_window", t0,
+                                   _video_missing_payload(zh), ok=False)
+                target_video = _resolved_v
             # 032：帧数由调用方按"时长 × 想要的帧率"算，默认值来自配置；
             # 上限是载荷物理边界（不是产品判断），超出即钳制并在载荷里说明。
             _default = int(getattr(scope.settings, "agent_evidence_frames", 12) or 12)
@@ -2590,13 +2817,13 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             want_frames = int(max_frames or 0)
             want_frames = _default if want_frames <= 0 else max(1, min(want_frames, _cap))
             want_fps = max(0.0, float(fps or 0.0))
-            _dur = float(eyes_video.get("duration_s") or 0.0)
+            _dur = float(target_video.get("duration_s") or 0.0)
             if chosen == "scan" and _dur > 0.0 and float(end_s or 0.0) <= float(start_s or 0.0):
                 end_s = _dur
             start, end, _window_note = eyes_tools.clamp_window(
-                eyes_video.get("duration_s"), start_s, end_s, eyes_policy,
+                target_video.get("duration_s"), start_s, end_s, eyes_policy,
                 tool=chosen, max_frames=want_frames, effort=_eff_level)
-            rel = str(eyes_video.get("rel_path") or "")
+            rel = str(target_video.get("rel_path") or "")
             path = (Path(str(getattr(scope.settings, "var_dir", ""))) / rel) if rel else None
             if path is None or not path.is_file():
                 return _record(scope, "inspect_video_window", t0, {
@@ -2611,6 +2838,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 if (chosen == "scan" and _eff_prof.l1_contact_sheet_enabled and (end - start) >= 90.0)
                 else ""
             )
+            # 058 P0-B：提示词教模型传 layout/adaptive_dedup；签名接受它们作显式覆盖，
+            # 不再因 additionalProperties:false 拒绝（根治 invocation_rejected×35）。
+            if chosen == "scan" and str(layout or "").strip() in {"contact_sheet", "frames"}:
+                _scan_layout = "contact_sheet" if str(layout).strip() == "contact_sheet" else ""
             _scan_frames = (
                 min(want_frames, int(_eff_prof.l1_max_sheets_per_call))
                 if _scan_layout == "contact_sheet"
@@ -2618,11 +2849,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             )
             _use_adaptive_dedup = bool(
                 chosen == "dense_frames"
-                and (end - start) >= 8.0
-                and _eff_level in {"high", "max"}
+                and (adaptive_dedup or ((end - start) >= 8.0 and _eff_level in {"high", "max"}))
             )
             _motion_cache_key = (
-                f"motion_map:{eyes_video.get('id')}:{round(float(start), 1)}:{round(float(end), 1)}:{int(_eff_prof.l0_top_k)}"
+                f"motion_map:{target_video.get('id')}:{round(float(start), 1)}:{round(float(end), 1)}:{int(_eff_prof.l0_top_k)}"
                 if chosen == "motion_map"
                 else ""
             )
@@ -2640,15 +2870,23 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 try:
                     payload, evidence = eyes_tools.inspect_window(
                         path, tool=chosen, start_s=start_s, end_s=end_s,
-                        duration_s=float(eyes_video.get("duration_s") or 0.0),
+                        duration_s=float(target_video.get("duration_s") or 0.0),
                         policy=eyes_policy, lang=scope.lang,
-                        video_id=str(eyes_video.get("id") or ""),
+                        video_id=str(target_video.get("id") or ""),
                         max_frames=_scan_frames, fps=want_fps,
                         roi=roi, coordinate_space=coordinate_space,
                         effort=_eff_level,
                         layout=_scan_layout,
                         top_k=int(_eff_prof.l0_top_k),
                         adaptive_dedup=_use_adaptive_dedup,
+                        frame_step=max(0, int(frame_step or 0)),
+                        order=str(order or "forward"),
+                        enhance=str(enhance or "none"),
+                        target_handle=str(target_handle or ""),
+                        roi_keyframes=dynamic_kf or roi_keyframes,
+                        secondary_roi_keyframes=secondary_kf or None,
+                        anchor_t=anchor_t,
+                        bookmark_id=str(bookmark_id or ""),
                     )
                 except Exception:
                     _record_local_work(
@@ -2675,27 +2913,83 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             def _coverage(failure_code: str = "") -> dict:
                 if chosen not in ("scan", "dense_frames", "zoom"):
                     return _note_tool_coverage(
-                        scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                        scope, target_video, tool=chosen, start_s=start, end_s=end,
                         frames=len(getattr(evidence, "frames_b64", []) or []),
                         fps=want_fps, error=failure_code)
                 stamps = [float(value) for value in (getattr(evidence, "timestamps", []) or [])]
                 if not stamps:
                     return _note_tool_coverage(
-                        scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                        scope, target_video, tool=chosen, start_s=start, end_s=end,
                         frames=0, fps=want_fps, error=failure_code or "no_frames")
                 frames_b64 = list(getattr(evidence, "frames_b64", []) or [])
-                source_frames = getattr(evidence, "source_frames", None)
+                ev_meta = getattr(evidence, "meta", {}) or {}
+                canonical_forward = list(ev_meta.get("canonical_forward_frames_b64") or ())
+                raw_anchor_frames = list(ev_meta.get("raw_frames_b64") or ())
+                enhanced_aid_frames = list(ev_meta.get("enhanced_frames_b64") or ())
+                # 059 T012/T034：倒放或暗房提交独立裁判 verify.py 时，frames 始终保留规范正序/原生图锚点
+                review_frames = (
+                    raw_anchor_frames
+                    or canonical_forward
+                    or frames_b64
+                )
+                review_extras: dict[str, Any] = {}
+                if ev_meta.get("frame_order") == "reverse":
+                    review_extras["frame_order"] = "reverse"
+                    review_extras["canonical_order"] = "forward"
+                if raw_anchor_frames:
+                    review_extras["raw_frames"] = raw_anchor_frames
+                if enhanced_aid_frames:
+                    review_extras["enhanced_frames"] = enhanced_aid_frames
+                if ev_meta.get("evidence_role"):
+                    review_extras["evidence_role"] = ev_meta.get("evidence_role")
+                if ev_meta.get("darkroom_method"):
+                    review_extras["darkroom_method"] = ev_meta.get("darkroom_method")
+                    try:
+                        from . import run_events
+
+                        run_events.append(
+                            scope.db,
+                            tenant_id=scope.tenant_id,
+                            user_id=scope.user_id,
+                            run_id=run_id,
+                            event_type="observation_recorded",
+                            payload={
+                                "event_type": "darkroom_enhanced",
+                                "enhance": str(ev_meta.get("enhance") or "physical"),
+                                "darkroom_method": str(ev_meta.get("darkroom_method") or ""),
+                                "evidence_role": str(ev_meta.get("evidence_role") or "physical_visual_aid"),
+                                "subpixel_parallax_px": float(ev_meta.get("subpixel_parallax_px") or 0.0),
+                            },
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                source_frames = getattr(evidence, "source_frames", None) or ev_meta.get("source_frames")
                 if source_frames is None:
                     source_frames = payload.get("source_frames")
                 roi = loop_runtime.full_frame_roi()
-                region = (getattr(evidence, "meta", {}) or {}).get("region")
+                region = ev_meta.get("region")
                 if chosen == "zoom" and isinstance(region, (list, tuple)) and len(region) == 4:
                     roi = loop_runtime.bounding_box_roi(region)
                 model_inputs = len(stamps) if not failure_code or failure_code not in {
                     "direct_visual_required",
                 } else 0
+                bm_src_obs = ""
+                if resolved_bm is not None:
+                    bm_src_obs = str(
+                        (resolved_bm.get("source_observation_id") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "source_observation_id", ""))
+                        or ""
+                    )
+                extra_obs_fields: dict[str, Any] = {
+                    "purpose": inspection_purpose,
+                }
+                if resolved_bm is not None:
+                    extra_obs_fields["bookmark_id"] = str(
+                        resolved_bm.get("bookmark_id") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "bookmark_id", "")
+                    )
+                    if bm_src_obs:
+                        extra_obs_fields["refines_observation_id"] = bm_src_obs
                 return _frame_coverage(
-                    scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                    scope, target_video, tool=chosen, start_s=start, end_s=end,
                     timestamps=stamps,
                     frame_artifact_refs=_b64_frame_artifacts(frames_b64),
                     source_frames=source_frames,
@@ -2706,9 +3000,19 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     failure_code=failure_code,
                     question_text=str(question or scope.user_text or chosen),
                     roi=roi,
-                    method_parameters={"fps": want_fps, "frames": len(stamps)},
-                    raw_frames_b64=frames_b64 if not failure_code else None,
+                    method_parameters={
+                        "fps": want_fps,
+                        "frames": len(stamps),
+                        "frame_step": int(ev_meta.get("frame_step") or 0),
+                        "order": str(ev_meta.get("frame_order") or "forward"),
+                        "enhance": str(ev_meta.get("enhance") or "none"),
+                        "purpose": inspection_purpose,
+                        **({"bookmark_id": extra_obs_fields["bookmark_id"]} if "bookmark_id" in extra_obs_fields else {}),
+                    },
+                    raw_frames_b64=review_frames if not failure_code else None,
+                    review_extras=review_extras if not failure_code else None,
                     observation_text=str(payload.get("observation") or "") if not failure_code else "",
+                    extra_fields=extra_obs_fields,
                 )
 
             summary = f"{chosen} {start:.1f}-{end:.1f}s"
@@ -2770,12 +3074,15 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             model_cpu_started = time.process_time()
             model_wall_started = time.monotonic()
             vision_calls = 1
+            ev_meta_call = getattr(evidence, "meta", {}) or {}
+            prompt_ver = "eyes.describe@reverse" if ev_meta_call.get("frame_order") == "reverse" else "eyes.describe@1"
+            vlm_stamps = list(ev_meta_call.get("reverse_timestamps") or getattr(evidence, "timestamps", []) or ())
             try:
                 result, vision_calls = _invoke_vision_frames(
                     client,
                     tool_name=chosen,
                     frames_b64=list(getattr(evidence, "frames_b64", []) or ()),
-                    timestamps=list(getattr(evidence, "timestamps", []) or ()),
+                    timestamps=vlm_stamps,
                     prompt=prompt,
                     model=vision_model,
                     max_tokens=1850,
@@ -2787,7 +3094,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     scope, capability_id="inspect_video_window", result=None,
                     cpu_started=model_cpu_started, wall_started=model_wall_started,
                     model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
-                    prompt_version="eyes.describe@1",
+                    prompt_version=prompt_ver,
                     call_count=vision_calls,
                 )
                 raise
@@ -2795,7 +3102,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 scope, capability_id="inspect_video_window", result=result,
                 cpu_started=model_cpu_started, wall_started=model_wall_started,
                 model_profile_id=str(getattr(resolved, "profile_id", "") or "") or vision_model,
-                prompt_version="eyes.describe@1",
+                prompt_version=prompt_ver,
                 call_count=vision_calls,
             )
             if not getattr(result, "ok", False) or not str(getattr(result, "text", "") or "").strip():
@@ -2834,7 +3141,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 # or direct-visual strict mode rejects any truncation.
                 if scope.tool_execution_policy.get("require_direct_visual") or len(payload["observation"]) < 80:
                     payload["working_set"] = _note_tool_coverage(
-                        scope, eyes_video, tool=chosen, start_s=start, end_s=end,
+                        scope, target_video, tool=chosen, start_s=start, end_s=end,
                         frames=len(getattr(evidence, "frames_b64", []) or []),
                         error="vision_truncated",
                         coverage_id=f"cov_{uuid.uuid4().hex[:20]}",
@@ -2846,6 +3153,56 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 payload["hint"] = ("直接视觉结果被截断或缺少真实 usage；不能计为成功观察。" if zh
                                    else "Direct visual output is truncated or lacks real usage; it is not a successful observation.")
                 return _record(scope, "inspect_video_window", t0, payload, ok=False)
+            if resolved_bm is not None:
+                from ..evidence.graph import EvidenceEdge
+
+                bm_bid = str(resolved_bm.get("bookmark_id") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "bookmark_id", ""))
+                bm_src_id = str(resolved_bm.get("source_id") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "source_id", ""))
+                bm_src_obs = str(
+                    (resolved_bm.get("source_observation_id") if isinstance(resolved_bm, Mapping) else getattr(resolved_bm, "source_observation_id", ""))
+                    or ""
+                )
+                sess_obs_list = list(payload.get("session_observations") or ())
+                new_obs_id = ""
+                if sess_obs_list and isinstance(sess_obs_list[0], Mapping):
+                    new_obs_id = str(((sess_obs_list[0].get("evidence") or {}).get("id")) or "")
+                edge_obj = EvidenceEdge(
+                    kind="refines",
+                    src=bm_src_obs or bm_bid,
+                    dst=new_obs_id or f"obs_verify_{bm_bid}",
+                    bookmark_id=bm_bid,
+                    purpose="verify",
+                )
+                payload["purpose"] = "verify"
+                payload["bookmark_id"] = bm_bid
+                payload["bookmark_resolved"] = True
+                payload["evidence_edge"] = edge_obj.model_dump(mode="json")
+                payload["session_state"] = {
+                    "bookmark_ops": [{
+                        "op": "resolve",
+                        "bookmark_id": bm_bid,
+                        "observation_id": new_obs_id,
+                    }]
+                }
+                if scope.db is not None and run_id:
+                    try:
+                        from . import run_events
+
+                        run_events.append(
+                            scope.db,
+                            tenant_id=scope.tenant_id,
+                            user_id=scope.user_id,
+                            run_id=run_id,
+                            event_type="observation_recorded",
+                            payload={
+                                "event_type": "bookmark_resolved",
+                                "bookmark_id": bm_bid,
+                                "observation_id": new_obs_id,
+                                "video_id": bm_src_id,
+                            },
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
             return _record(scope, "inspect_video_window", t0, payload, summary=summary)
 
         @_tag
@@ -2860,7 +3217,6 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             video_id: str = "",
         ) -> str:
             """Divide a video into bounded contiguous segments and screen them concurrently in-loop."""
-            import concurrent.futures
             import cv2
 
             from .superpod.plan import segment_ranges
@@ -3021,16 +3377,27 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "_ts": ts_list,
                 }
 
+            from .harness.local_scheduler import LocalCVJob, LocalResourcePool
+
             workers = min(4, max(1, len(ranges)))
-            raw_results: list[dict[str, Any]] = []
-            with concurrent.futures.ThreadPoolExecutor(
-                max_workers=workers, thread_name_prefix="seg_scan",
-            ) as pool:
-                futs = [
-                    pool.submit(_scan_one, idx, a, b)
-                    for idx, (a, b) in enumerate(ranges)
-                ]
-                raw_results = [fut.result() for fut in futs]
+            prefix_key = str(path)
+            cv_jobs = [
+                LocalCVJob(
+                    job_id=f"seg_{idx}",
+                    prefix_key=prefix_key,
+                    start_s=float(a),
+                    end_s=float(b),
+                    estimated_cost_s=max(0.5, float(b) - float(a)),
+                    payload=(idx, a, b),
+                )
+                for idx, (a, b) in enumerate(ranges)
+            ]
+            local_pool = LocalResourcePool(max_workers=workers)
+            completed, _sched_stats = local_pool.run_batch(
+                cv_jobs,
+                lambda job: _scan_one(*job.payload),
+            )
+            raw_results = [res for _, res in completed]
             raw_results.sort(key=lambda r: int(r["index"]))
 
             total_frames = sum(int(r.get("decoded_frames") or 0) for r in raw_results)
@@ -3079,6 +3446,52 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 frames=max(0, total_frames),
                 fps=round(total_frames / span, 4),
             )
+            # 058 P0-B：粗扫段发射 session_observations，使分段视觉结论可进 claim/recall
+            # （旧代码只回 segments 文本不发观察 → 041 observation_ids=[] → claims=0）。
+            # 仅对真实用了视觉且有摘要/时间戳的段建观察；纯本地运动段不伪造视觉观察。
+            from ..evidence.graph import Window
+            from .session.invocation import observation_envelope
+            from .loop import runtime as loop_runtime
+            _cube = _coverage_cube(scope)
+            _tb_id = str(target_video.get("timebase_id") or "tb_legacy_video")
+            _tb_ver = str(target_video.get("timebase_version") or "legacy")
+            _src_id = str(target_video.get("id") or "unknown")
+            _content_hash = str(
+                target_video.get("content_hash") or target_video.get("sha256")
+                or hashlib.sha256(_src_id.encode("utf-8")).hexdigest())
+            _scan_q = str(query or scope.user_text or "scan_video_segments")
+            scan_observations: list[Any] = []
+            for r in raw_results:
+                _summary = str(r.get("summary") or "").strip()
+                _ts = [float(t) for t in (r.get("_ts") or [])]
+                if not r.get("vision_used") or not _summary or not _ts:
+                    continue
+                _params = {"start_s": r["t_start"], "end_s": r["t_end"], "question": _scan_q}
+                _obs = loop_runtime.observation_from_frames(
+                    investigation_id=_cube.investigation_id,
+                    tenant_id=scope.tenant_id, user_id=scope.user_id,
+                    observation_id=f"obs_{uuid.uuid4().hex[:20]}",
+                    tool_invocation_id=f"call_{uuid.uuid4().hex[:20]}",
+                    source_id=_src_id, timebase_id=_tb_id, timebase_version=_tb_ver,
+                    window=Window(
+                        t_start=max(0.0, float(r["t_start"])),
+                        t_end=max(float(r["t_end"]), max(_ts) + 1e-6),
+                        timebase_id=_tb_id, timebase_version=_tb_ver),
+                    roi=loop_runtime.full_frame_roi(),
+                    modality="visual",
+                    method=loop_runtime.method_for_tool("scan", _params),
+                    timestamps=_ts,
+                    decoded_frame_count=int(r.get("decoded_frames") or len(_ts)),
+                    model_input_frame_count=len(_ts),
+                    semantic_success_frame_count=len(_ts),
+                    observation_type="visual",
+                    semantic_status="succeeded", validity="valid",
+                    question_text=_scan_q,
+                    payload_fields={"tool": "scan_video_segments", "parameters": _params,
+                                    "observation": _summary},
+                    content_hash=_content_hash,
+                )
+                scan_observations.append(observation_envelope(_obs))
             payload = {
                 "tool": "scan_video_segments",
                 "video_id": vid_str,
@@ -3093,6 +3506,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 "max_workers": workers,
                 "temporal_segments_reused": sum(1 for s in segments_clean if s["reused_temporal_segment"]),
                 "segments": segments_clean,
+                "session_observations": scan_observations,
                 "working_set": cov_state,
                 "budget": eyes_budget.snapshot(),
             }
@@ -3464,9 +3878,22 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         @tool(name="measure_gap_window", description=TOOL_SPECS["measure_gap_window"])
         def measure_gap_window(start_s: float = 0, end_s: float = 0,
                                video_id: str = "", track_pair: list = None,
-                               entity_pair: list = None) -> str:
+                               entity_pair: list = None,
+                               artifact_meta: dict | None = None) -> str:
             t0 = time.time()
             zh = scope.lang != "en"
+            from .tools.geometry_tool import reject_enhanced_aid_input
+
+            rejected = reject_enhanced_aid_input(artifact_meta)
+            if rejected is not None:
+                return _record(scope, "measure_gap_window", t0, rejected, ok=False)
+            target_video = eyes_video
+            if str(video_id or "").strip():
+                resolved_v = _owned_video(video_id)
+                if resolved_v is None:
+                    return _record(scope, "measure_gap_window", t0,
+                                   _video_missing_payload(zh), ok=False)
+                target_video = resolved_v
             if track_pair is None and entity_pair is None:
                 return _record(scope, "measure_gap_window", t0, {
                     "error": "no_pairs",
@@ -3490,14 +3917,16 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             from .session.invocation import observation_envelope
             from .tools import measure as measure_tool, track as track_tool
 
-            frames = _sample_video_frames(start_s, end_s, count=8)
+            gap_span = max(0.4, abs(float(end_s or 0.0) - float(start_s or 0.0)) or 2.0)
+            gap_count = max(8, min(24, math.ceil(gap_span * 2.5)))
+            frames = _sample_video_frames(start_s, end_s, count=gap_count, video=target_video)
             if not frames:
                 scope.pending_decoded_frames = 0
                 return _record(scope, "measure_gap_window", t0, {
                     "error": "no_frames", "reason_code": "no_frames",
                     "validity": "invalid", "frames": 0,
                 }, ok=False)
-            detected = _detect_frames(eyes_video, frames, detector)
+            detected = _detect_frames(target_video, frames, detector)
             if not detected.get("available"):
                 scope.pending_decoded_frames = len(frames)
                 detected.setdefault("frames", len(frames))
@@ -3523,7 +3952,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                              "no substitute detection pair is used."),
                 }
                 payload["working_set"] = _frame_coverage(
-                    scope, eyes_video, tool="measure_gap_window",
+                    scope, target_video, tool="measure_gap_window",
                     start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
                     timestamps=[float(item[0]) for item in frames],
                     frame_artifact_refs=_cv_frame_artifacts(frames),
@@ -3609,7 +4038,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             elif best is None:
                 failure_code = "target_pair_not_co_visible"
             payload = {
-                "video_id": str(eyes_video.get("id") or ""),
+                "video_id": str(target_video.get("id") or ""),
                 "window": [round(float(frames[0][0]), 2), round(float(frames[-1][0]), 2)],
                 "frames": len(frames),
                 "method": str(measure_res.get("method") or measure_tool.METHOD),
@@ -3647,7 +4076,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     ),
                 })
             evidence = _measurement_session_evidence(
-                scope, eyes_video, result=payload, targets=resolved["targets"], frames=frames,
+                scope, target_video, result=payload, targets=resolved["targets"], frames=frames,
             )
             payload["session_observations"] = [observation_envelope(evidence)]
             measurement = evidence.measurement.model_dump(mode="json")
@@ -3656,7 +4085,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             # 053 follow-up: commit coverage against the SAME evidence.observation id so
             # CitationResolver never gets `failed_coverage` from a detached second obs_id.
             payload["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool="measure_gap_window",
+                scope, target_video, tool="measure_gap_window",
                 start_s=float(evidence.observation.window.t_start),
                 end_s=float(evidence.observation.window.t_end),
                 frames=len(frames),
@@ -3674,6 +4103,67 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             )
 
         @_tag
+        @tool(name="measure_geometry_window", description=TOOL_SPECS["measure_geometry_window"])
+        def measure_geometry_window(start_s: float = 0, end_s: float = 0,
+                                    track_pair: list = None, entity_pair: list = None,
+                                    target_handle: str = "", metric: str = "ground_plane",
+                                    reference_scale: dict = None, video_id: str = "") -> str:
+            t0 = time.time()
+            zh = scope.lang != "en"
+            target_video = eyes_video
+            if str(video_id or "").strip():
+                resolved_v = _owned_video(video_id)
+                if resolved_v is None:
+                    return _record(scope, "measure_geometry_window", t0, _video_missing_payload(zh), ok=False)
+                target_video = resolved_v
+            from .tools.geometry_tool import measure_geometry_window as _geom_measure
+
+            detector = _detector()
+            if detector is None:
+                return _record(scope, "measure_geometry_window", t0, {
+                    "error": "detector_unavailable",
+                    "reason_code": "detector_unavailable",
+                    "metric_valid": False,
+                    "hint": ("本地检测器不可用；无法提取轨迹几何。" if zh else "Local detector unavailable."),
+                }, ok=False)
+            g_span = max(0.4, abs(float(end_s or 0.0) - float(start_s or 0.0)) or 2.0)
+            g_count = max(8, min(24, math.ceil(g_span * 2.5)))
+            frames = _sample_video_frames(start_s, end_s, count=g_count, video=target_video)
+            if not frames:
+                return _record(scope, "measure_geometry_window", t0, {
+                    "error": "no_frames", "reason_code": "no_frames", "metric_valid": False,
+                }, ok=False)
+            detected = _detect_frames(target_video, frames, detector)
+            if not detected.get("available"):
+                return _record(scope, "measure_geometry_window", t0, detected, ok=False)
+            g_fps = float(len(frames)) / max(0.2, float(frames[-1][0]) - float(frames[0][0]) or g_span)
+            res = _geom_measure(
+                metric=metric,
+                tracks=detected.get("tracks") or (),
+                track_pair=track_pair,
+                entity_pair=entity_pair,
+                target_handle=target_handle,
+                calibration=target_video.get("calibration") if isinstance(target_video, dict) else None,
+                reference_scale=reference_scale,
+                fps=g_fps,
+            )
+            res["video_id"] = str(target_video.get("id") or "")
+            res["window"] = [round(float(frames[0][0]), 2), round(float(frames[-1][0]), 2)]
+            res["frames"] = len(frames)
+            res["working_set"] = _note_tool_coverage(
+                scope, target_video, tool="measure_geometry_window",
+                start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
+                frames=len(frames),
+                partition="measured" if res.get("ok") else "failed",
+                error="" if res.get("ok") else str(res.get("reason_code") or "geometry_failed"),
+                question_text=scope.user_text or f"measure_geometry_window({metric})",
+            )
+            return _record(
+                scope, "measure_geometry_window", t0, res, ok=bool(res.get("ok")),
+                summary=f"{res.get('metric')}: {res.get('value')} {res.get('unit')}",
+            )
+
+        @_tag
         @tool(name="refer_window", description=TOOL_SPECS["refer_window"])
         def refer_window(query: str = "", start_s: float = 0, end_s: float = 0,
                          video_id: str = "") -> str:
@@ -3682,10 +4172,15 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             from .session.invocation import observation_envelope
             from .tools import refer as refer_tool
 
-            frames = _sample_video_frames(start_s, end_s, count=6)
+            target_video = _resolve_target_video(video_id)
+            if target_video is None:
+                return _record(scope, "refer_window", t0, _video_missing_payload(zh), ok=False)
+            vid = str(target_video.get("id") or "")
+            frames = _sample_video_frames(start_s, end_s, count=6, video=target_video)
             if not frames:
                 return _record(scope, "refer_window", t0, {
                     "available": False,
+                    "video_id": vid,
                     "error": "no_frames",
                     "reason_code": "no_frames",
                     "hint": ("这个窗口没有解出帧。" if zh else "No frames decoded for this window."),
@@ -3694,20 +4189,21 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             res = refer_tool.refer_window(
                 frames,
                 query=query,
-                source_id=str(eyes_video.get("id") or ""),
+                source_id=vid,
                 start_s=float(frames[0][0]),
                 end_s=float(frames[-1][0]),
             )
+            res.setdefault("video_id", vid)
             obs = refer_tool.project_referring_observation(
                 res,
                 investigation_id=_coverage_cube(scope).investigation_id,
                 tenant_id=scope.tenant_id,
                 user_id=scope.user_id,
-                source_id=str(eyes_video.get("id") or ""),
+                source_id=vid,
             )
             res["session_observations"] = [observation_envelope(obs)]
             res["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool="refer_window",
+                scope, target_video, tool="refer_window",
                 start_s=float(frames[0][0]), end_s=float(frames[-1][0]),
                 frames=len(frames), observation=obs,
                 partition="indexed" if res.get("available") else "failed",
@@ -3719,20 +4215,29 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                          if res.get("available") else f"refer unavailable ({res.get('error')})"),
             )
 
-        def _extract_track_crops(track_id: str, start_s: float, end_s: float) -> tuple[list[Any], tuple[float, float]]:
+        def _extract_track_crops(
+            track_id: str,
+            start_s: float,
+            end_s: float,
+            *,
+            video: dict[str, Any] | None = None,
+        ) -> tuple[list[Any], tuple[float, float]]:
             import cv2
 
             tid = str(track_id or "").strip()
+            target_v = video if video is not None else eyes_video
             default_win = (max(0.0, float(start_s)), max(float(end_s), float(start_s) + 0.5))
-            if not tid:
+            if not tid or target_v is None:
                 return [], default_win
-            vid = str(eyes_video.get("id") or "")
+            vid = str(target_v.get("id") or "")
             tracked = scope.visual_track_results.get(vid) or {}
             tracks = list(tracked.get("tracks") or ())
             match = next((t for t in tracks if str(t.get("track_id")) == tid), None)
             boxes = list(match.get("boxes") or ()) if match else []
             if not boxes:
-                resolved_h, h_err = _resolve_handle_arg(tid, t_s=float(start_s or 0.0))
+                resolved_h, h_err = _resolve_handle_arg(
+                    tid, t_s=float(start_s or 0.0), video=target_v, expected_source_id=vid,
+                )
                 if h_err is None and resolved_h is not None and resolved_h.get("coordinate_space") == "pixel_xyxy":
                     boxes = [{"t": resolved_h["t_s"], "x1": resolved_h["bbox_xyxy"][0], "y1": resolved_h["bbox_xyxy"][1], "x2": resolved_h["bbox_xyxy"][2], "y2": resolved_h["bbox_xyxy"][3]}]
             if not boxes:
@@ -3744,7 +4249,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     boxes = in_win
             step_idx = sorted({0, len(boxes) // 2, len(boxes) - 1})[:3]
             chosen = [boxes[i] for i in step_idx]
-            rel = str(eyes_video.get("rel_path") or "")
+            rel = str(target_v.get("rel_path") or "")
             path = (Path(str(getattr(scope.settings, "var_dir", ""))) / rel) if rel else None
             if path is None or not path.is_file():
                 return [], (
@@ -3794,6 +4299,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         @tool(name="reid_compare", description=TOOL_SPECS["reid_compare"])
         def reid_compare(subject_track_id: str = "", object_track_id: str = "",
                          start_s: float = 0, end_s: float = 0, video_id: str = "",
+                         subject_video_id: str = "", object_video_id: str = "",
                          subject_handle: str = "", object_handle: str = "",
                          appearances: list = None, min_similarity: float = 0.6,
                          top_k: int = 5) -> str:
@@ -3854,22 +4360,41 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     scope, "reid_compare", t0, res, ok=cross_ok,
                     summary=f"reid cross-source: {res.get('count', 0)} candidate(s)")
 
+            inferred_sub_vid = ""
+            inferred_obj_vid = ""
             if str(subject_handle or "").strip():
-                rh, err = _resolve_handle_arg(subject_handle)
+                rh, err = _resolve_handle_arg(
+                    subject_handle,
+                    expected_source_id=str(subject_video_id or video_id or ""),
+                )
                 if err is not None:
                     return _record(scope, "reid_compare", t0, err, ok=False)
                 if rh is not None:
                     subject_track_id = rh["tracklet_id"]
+                    inferred_sub_vid = str(rh.get("source_id") or "")
             if str(object_handle or "").strip():
-                rh, err = _resolve_handle_arg(object_handle)
+                rh, err = _resolve_handle_arg(
+                    object_handle,
+                    expected_source_id=str(object_video_id or video_id or ""),
+                )
                 if err is not None:
                     return _record(scope, "reid_compare", t0, err, ok=False)
                 if rh is not None:
                     object_track_id = rh["tracklet_id"]
+                    inferred_obj_vid = str(rh.get("source_id") or "")
 
-            vid = str(eyes_video.get("id") or "")
-            crops_a, span_a = _extract_track_crops(subject_track_id, start_s, end_s)
-            crops_b, span_b = _extract_track_crops(object_track_id, start_s, end_s)
+            sub_vid_arg = str(subject_video_id or inferred_sub_vid or video_id or "").strip()
+            obj_vid_arg = str(object_video_id or inferred_obj_vid or video_id or "").strip()
+            sub_video = _resolve_target_video(sub_vid_arg)
+            obj_video = _resolve_target_video(obj_vid_arg)
+            if sub_video is None or obj_video is None:
+                return _record(scope, "reid_compare", t0, _video_missing_payload(zh), ok=False)
+
+            sub_vid = str(sub_video.get("id") or "")
+            obj_vid = str(obj_video.get("id") or "")
+            is_cross_crop = bool(sub_vid and obj_vid and sub_vid != obj_vid)
+            crops_a, span_a = _extract_track_crops(subject_track_id, start_s, end_s, video=sub_video)
+            crops_b, span_b = _extract_track_crops(object_track_id, start_s, end_s, video=obj_video)
             win_t0 = min(span_a[0], span_b[0])
             win_t1 = max(span_a[1], span_b[1])
 
@@ -3879,11 +4404,15 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "candidate_only": True,
                     "identity_claim": False,
                     "identity_claim_prohibited": True,
+                    "calibrated": False,
+                    "requires_human_review": True,
                     "feature_space": None,
                     "status": "crop_unavailable",
                     "available": False,
                     "error": "crop_unavailable",
                     "reason_code": "crop_unavailable",
+                    "subject_source_id": sub_vid,
+                    "object_source_id": obj_vid,
                     "capability_gap": {
                         "code": "crop_unavailable",
                         "zh": "指定轨迹缺少可解码目标区域图像块，无法比较外观特征。",
@@ -3898,29 +4427,31 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "hint": ("先调用 detect_window 获取有效轨迹框后再做外观比对。" if zh
                              else "Run detect_window first to obtain tracklet bounding boxes."),
                 }
+                if is_cross_crop:
+                    res["mode"] = "cross_source_crop"
                 obs, rel = reid_tool.project_reid_evidence(
                     res,
                     investigation_id=_coverage_cube(scope).investigation_id,
                     tenant_id=scope.tenant_id,
                     user_id=scope.user_id,
-                    source_id=vid,
+                    source_id=sub_vid,
                     t_start=win_t0,
                     t_end=win_t1,
                 )
                 res["session_observations"] = [observation_envelope(obs)]
                 res["working_set"] = _note_tool_coverage(
-                    scope, eyes_video, tool="reid_compare",
-                    start_s=win_t0, end_s=win_t1, frames=0,
+                    scope, sub_video, tool="reid_compare",
+                    start_s=span_a[0], end_s=span_a[1], frames=0,
                     observation=obs, partition="failed", error="crop_unavailable",
                 )
                 return _record(scope, "reid_compare", t0, res, ok=False, summary="reid crop unavailable")
 
             ext_a = reid_tool.reid_extract(
-                crops_a, track_id=str(subject_track_id), source_id=vid,
+                crops_a, track_id=str(subject_track_id), source_id=sub_vid,
                 window={"t_start": span_a[0], "t_end": span_a[1]},
             )
             ext_b = reid_tool.reid_extract(
-                crops_b, track_id=str(object_track_id), source_id=vid,
+                crops_b, track_id=str(object_track_id), source_id=obj_vid,
                 window={"t_start": span_b[0], "t_end": span_b[1]},
             )
             if (not ext_a.get("available") or not ext_b.get("available")
@@ -3936,6 +4467,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "candidate_only": True,
                     "identity_claim": False,
                     "identity_claim_prohibited": True,
+                    "calibrated": False,
+                    "requires_human_review": True,
                     "feature_space": ext_a.get("feature_space") or ext_b.get("feature_space"),
                     "status": "capability_gap",
                     "capability_gap": gap,
@@ -3946,6 +4479,8 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "reason_code": err_code,
                     "subject_track_id": str(subject_track_id or ""),
                     "object_track_id": str(object_track_id or ""),
+                    "subject_source_id": sub_vid,
+                    "object_source_id": obj_vid,
                     "cosine_similarity": None,
                     "relation_type": "appearance_candidate",
                 }
@@ -3955,18 +4490,24 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     ext_b["embedding"],
                     subject_track_id=subject_track_id,
                     object_track_id=object_track_id,
-                    subject_source_id=vid,
-                    object_source_id=vid,
+                    subject_source_id=sub_vid,
+                    object_source_id=obj_vid,
                     subject_window={"t_start": span_a[0], "t_end": span_a[1]},
                     object_window={"t_start": span_b[0], "t_end": span_b[1]},
                 )
+            res["subject_source_id"] = sub_vid
+            res["object_source_id"] = obj_vid
+            res["calibrated"] = bool(res.get("calibrated", False))
+            res["requires_human_review"] = True
+            if is_cross_crop:
+                res["mode"] = "cross_source_crop"
 
             obs, rel = reid_tool.project_reid_evidence(
                 res,
                 investigation_id=_coverage_cube(scope).investigation_id,
                 tenant_id=scope.tenant_id,
                 user_id=scope.user_id,
-                source_id=vid,
+                source_id=sub_vid,
                 t_start=win_t0,
                 t_end=win_t1,
             )
@@ -3977,16 +4518,25 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             scope.pending_decoded_frames = len(crops_a) + len(crops_b)
             res["frames"] = len(crops_a) + len(crops_b)
             res["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool="reid_compare",
-                start_s=win_t0, end_s=win_t1,
-                frames=len(crops_a) + len(crops_b),
+                scope, sub_video, tool="reid_compare",
+                start_s=span_a[0], end_s=span_a[1],
+                frames=len(crops_a) if is_cross_crop else (len(crops_a) + len(crops_b)),
                 observation=obs,
                 partition="indexed" if reid_ok else "failed",
                 error="" if reid_ok else str(res.get("error") or res.get("reason_code") or "reid_provider_unavailable"),
             )
+            if is_cross_crop:
+                _note_tool_coverage(
+                    scope, obj_video, tool="reid_compare",
+                    start_s=span_b[0], end_s=span_b[1],
+                    frames=len(crops_b),
+                    observation=obs,
+                    partition="indexed" if reid_ok else "failed",
+                    error="" if reid_ok else str(res.get("error") or res.get("reason_code") or "reid_provider_unavailable"),
+                )
             return _record(
                 scope, "reid_compare", t0, res, ok=reid_ok,
-                summary=(f"reid {subject_track_id}~{object_track_id}: {res.get('cosine_similarity')}"
+                summary=(f"reid {sub_vid}:{subject_track_id}~{obj_vid}:{object_track_id}: {res.get('cosine_similarity')}"
                          if reid_ok else f"reid unavailable ({res.get('error')})"),
             )
 
@@ -3997,23 +4547,45 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                                end_s: float = 0, video_id: str = "",
                                subject_handle: str = "", object_handle: str = "") -> str:
             t0 = time.time()
+            zh = scope.lang != "en"
             from .session.invocation import observation_envelope
             from .tools import interaction as interaction_tool
 
+            inferred_vid = str(video_id or "").strip()
+            target_video = _resolve_target_video(inferred_vid)
+            if target_video is None and inferred_vid:
+                return _record(scope, "interact_attribute", t0, _video_missing_payload(zh), ok=False)
+
             if str(subject_handle or "").strip():
-                rh, err = _resolve_handle_arg(subject_handle)
+                rh, err = _resolve_handle_arg(
+                    subject_handle,
+                    video=target_video,
+                    expected_source_id=inferred_vid or "",
+                )
                 if err is not None:
                     return _record(scope, "interact_attribute", t0, err, ok=False)
                 if rh is not None:
                     subject_track_id = rh["tracklet_id"]
+                    if not inferred_vid and rh.get("source_id"):
+                        inferred_vid = str(rh.get("source_id"))
+                        target_video = _resolve_target_video(inferred_vid)
             if str(object_handle or "").strip():
-                rh, err = _resolve_handle_arg(object_handle)
+                rh, err = _resolve_handle_arg(
+                    object_handle,
+                    video=target_video,
+                    expected_source_id=inferred_vid or "",
+                )
                 if err is not None:
                     return _record(scope, "interact_attribute", t0, err, ok=False)
                 if rh is not None:
                     object_track_id = rh["tracklet_id"]
+                    if not inferred_vid and rh.get("source_id"):
+                        inferred_vid = str(rh.get("source_id"))
+                        target_video = _resolve_target_video(inferred_vid)
 
-            vid = str(eyes_video.get("id") or "")
+            if target_video is None:
+                return _record(scope, "interact_attribute", t0, _video_missing_payload(zh), ok=False)
+            vid = str(target_video.get("id") or "")
             tracked = scope.visual_track_results.get(vid) or {}
             tracks = list(tracked.get("tracks") or ())
             win_t0 = max(0.0, float(start_s))
@@ -4025,6 +4597,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 predicate=predicate,
                 window={"t_start": win_t0, "t_end": win_t1},
             )
+            res.setdefault("video_id", vid)
             obs, mea, rel = interaction_tool.project_interaction_evidence(
                 res,
                 investigation_id=_coverage_cube(scope).investigation_id,
@@ -4042,7 +4615,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             scope.pending_decoded_frames = 0
             res["frames"] = 0
             res["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool="interact_attribute",
+                scope, target_video, tool="interact_attribute",
                 start_s=win_t0, end_s=win_t1, frames=1,
                 observation=obs,
                 partition="measured" if int_ok else "failed",
@@ -4061,17 +4634,35 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         def segment_mask(t_s: float = 0, prompts: list = None, video_id: str = "",
                          target_handle: str = "") -> str:
             t0 = time.time()
+            zh = scope.lang != "en"
             from .session.invocation import observation_envelope
             from .tools import mask as mask_tool
 
+            inferred_vid = str(video_id or "").strip()
+            target_video = _resolve_target_video(inferred_vid)
+            if target_video is None and inferred_vid:
+                return _record(scope, "segment_mask", t0, _video_missing_payload(zh), ok=False)
+
             prompt_list = list(prompts or ())
             if str(target_handle or "").strip():
-                rh, err = _resolve_handle_arg(target_handle, t_s=float(t_s or 0.0))
+                rh, err = _resolve_handle_arg(
+                    target_handle,
+                    t_s=float(t_s or 0.0),
+                    video=target_video,
+                    expected_source_id=inferred_vid or "",
+                )
                 if err is not None:
                     return _record(scope, "segment_mask", t0, err, ok=False)
                 if not prompt_list and rh is not None:
                     prompt_list = [{"track_id": rh["tracklet_id"], "kind": "bbox_xywh", "value": list(rh["bbox_xywh"])}]
-            frames = _sample_video_frames(float(t_s), float(t_s) + 0.25, count=2)
+                if not inferred_vid and rh is not None and rh.get("source_id"):
+                    inferred_vid = str(rh.get("source_id"))
+                    target_video = _resolve_target_video(inferred_vid)
+
+            if target_video is None:
+                return _record(scope, "segment_mask", t0, _video_missing_payload(zh), ok=False)
+            vid = str(target_video.get("id") or "")
+            frames = _sample_video_frames(float(t_s), float(t_s) + 0.25, count=2, video=target_video)
             frame = frames[0][1] if frames else None
             scope.pending_decoded_frames = len(frames) if frames else 0
             res = mask_tool.segment_mask(
@@ -4079,12 +4670,13 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                 timestamp_s=float(t_s),
                 prompts=prompt_list,
             )
+            res.setdefault("video_id", vid)
             obs, mea = mask_tool.project_mask_evidence(
                 res,
                 investigation_id=_coverage_cube(scope).investigation_id,
                 tenant_id=scope.tenant_id,
                 user_id=scope.user_id,
-                source_id=str(eyes_video.get("id") or ""),
+                source_id=vid,
                 question_id=scope.coverage_question_id or "q_turn_1",
             )
             res["session_observations"] = [observation_envelope(obs)]
@@ -4094,7 +4686,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             valid_meas = mask_ok and res.get("min_contour_gap_px") is not None
             cov_partition = "measured" if valid_meas else ("indexed" if mask_ok else "failed")
             res["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool="segment_mask",
+                scope, target_video, tool="segment_mask",
                 start_s=max(0.0, float(t_s)), end_s=max(0.0, float(t_s)) + 0.25,
                 frames=len(frames) if frames else 0,
                 observation=obs,
@@ -4201,7 +4793,15 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             zh = scope.lang != "en"
             import cv2
 
-            rel = str(eyes_video.get("rel_path") or "")
+            # 058 P0-B：真正按 video_id 取片（旧代码接了 video_id 却静默读第一路 eyes_video）。
+            target_video = eyes_video
+            if str(video_id or "").strip():
+                resolved_v = _owned_video(video_id)
+                if resolved_v is None:
+                    return _record(scope, "read_frame_text", t0,
+                                   _video_missing_payload(zh), ok=False)
+                target_video = resolved_v
+            rel = str(target_video.get("rel_path") or "")
             path = (Path(str(getattr(scope.settings, "var_dir", ""))) / rel) if rel else None
             if path is None or not path.is_file():
                 return _record(scope, "read_frame_text", t0, {
@@ -4210,7 +4810,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             decode_wall_started = time.monotonic()
             cap = cv2.VideoCapture(str(path))
             try:
-                duration = float(eyes_video.get("duration_s") or 0.0)
+                duration = float(target_video.get("duration_s") or 0.0)
                 at = max(0.0, min(float(t_s or 0.0), max(0.0, duration - 0.05)))
                 cap.set(cv2.CAP_PROP_POS_MSEC, at * 1000.0)
                 ok, frame = cap.read()
@@ -4226,7 +4826,9 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                     "error": "frame_unavailable"}, ok=False)
             out_dir = Path(str(getattr(scope.settings, "var_dir", ""))) / "agent_runs" / run_id
             out_dir.mkdir(parents=True, exist_ok=True)
-            frame_path = out_dir / f"ocr_{at:.2f}s.jpg"
+            resolved_vid = str(target_video.get("id") or "")
+            vid_slug = re.sub(r"[^A-Za-z0-9_-]", "", resolved_vid) or "vid"
+            frame_path = out_dir / f"ocr_{vid_slug}_{at:.2f}s_{uuid.uuid4().hex[:6]}.jpg"
             if not cv2.imwrite(str(frame_path), frame):
                 _record_local_work(
                     scope, capability_id="read_frame_text",
@@ -4285,7 +4887,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                              else "The vision call failed; say so."),
                 }, ok=False)
             payload = {
-                "video_id": str(eyes_video.get("id") or ""), "t_s": round(at, 2),
+                "video_id": str(target_video.get("id") or ""), "t_s": round(at, 2),
                 "answer": str(result.text or "").strip(),
                 "ocr_text": str(result.text or "").strip(),
                 "method": "vision_ocr_vqa",
@@ -4293,10 +4895,10 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
                          else "One frame only; visible text is not whole-video information."),
             }
             payload["working_set"] = _note_tool_coverage(
-                scope, eyes_video, tool="read_frame_text",
+                scope, target_video, tool="read_frame_text",
                 start_s=max(0.0, at - 0.04), end_s=at + 0.04, frames=1)
             return _record(scope, "read_frame_text", t0, payload,
-                           summary=f"ocr t={at:.2f}s")
+                           summary=f"ocr {target_video.get('id') or ''} t={at:.2f}s")
 
     @_tag
     @tool(name="get_conversation_context",
@@ -5250,6 +5852,7 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
         tools["detect_window"] = detect_window
         tools["count_instances"] = count_instances
         tools["measure_gap_window"] = measure_gap_window
+        tools["measure_geometry_window"] = measure_geometry_window
         tools["refer_window"] = refer_window
         tools["reid_compare"] = reid_compare
         tools["interact_attribute"] = interact_attribute
@@ -5286,6 +5889,247 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             "detail_zh": zh,
             "detail_en": en,
         }, ok=False)
+
+    @_tag
+    @tool(name="mark_moment", description=TOOL_SPECS["mark_moment"])
+    def mark_moment(
+        t_start: float = 0.0,
+        t_end: float = 0.0,
+        note: str = "",
+        video_id: str = "",
+        roi: dict = None,
+        target_handle: str = "",
+        priority: str = "high",
+        source_obs_id: str = "",
+        anchor_frame_b64: str = "",
+    ) -> str:
+        """Bookmark a suspicious window [t_start, t_end] into WorkingSet.bookmarks."""
+        from .session.state import VisualBookmark
+        from .session.storage_archive import archive_evidence_keyframe
+
+        t0 = time.time()
+        zh = scope.lang != "en"
+        clean_note = str(note or "").strip()
+        if not clean_note:
+            return _record(scope, "mark_moment", t0, {
+                "error": "note_required",
+                "reason_code": "note_required",
+                "hint": ("mark_moment 必须填写疑点备注 note。" if zh else "mark_moment requires a non-empty note."),
+            }, ok=False)
+        target_video = eyes_video
+        if str(video_id or "").strip():
+            resolved_v = _owned_video(video_id)
+            if resolved_v is None:
+                return _record(scope, "mark_moment", t0, _video_missing_payload(zh), ok=False)
+            target_video = resolved_v
+        if target_video is None:
+            return _record(scope, "mark_moment", t0, _video_missing_payload(zh), ok=False)
+        vid = str(target_video.get("id") or "")
+        ts = max(0.0, float(t_start or 0.0))
+        te = float(t_end or 0.0)
+        if te <= ts:
+            te = ts + 0.5
+        prio = str(priority or "high").strip().lower()
+        if prio not in {"high", "medium", "low"}:
+            prio = "high"
+        context = _session_state()
+        ws = context.get("working_set") if isinstance(context, Mapping) else None
+        created_rev = max(1, int(getattr(ws, "revision", 1) or 1) + (1 if ws is not None else 0))
+        bid = f"bm_{uuid.uuid4().hex[:12]}"
+        bm = VisualBookmark(
+            bookmark_id=bid,
+            source_id=vid,
+            t_start=round(ts, 3),
+            t_end=round(te, 3),
+            roi=dict(roi) if isinstance(roi, Mapping) else None,
+            target_handle=str(target_handle).strip() or None,
+            priority=prio,
+            status="open",
+            reason_code="suspect_anomaly",
+            note=clean_note,
+            source_observation_id=str(source_obs_id).strip() or None,
+            resolved_observation_ids=(),
+            created_revision=created_rev,
+            resolved_revision=None,
+        )
+        bm_dict = bm.model_dump(mode="json")
+        if str(anchor_frame_b64 or "").strip() and scope.db is not None:
+            try:
+                archive_evidence_keyframe(
+                    scope.db,
+                    tenant_id=scope.tenant_id,
+                    user_id=scope.user_id,
+                    var_dir=Path(str(getattr(scope.settings, "var_dir", "var"))),
+                    frame_b64=str(anchor_frame_b64).strip(),
+                    anchor_kind="bookmark",
+                    anchor_id=bid,
+                    video_id=vid,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        if ws is None:
+            pool = list(scope.visual_track_results.get("_bookmarks") or ())
+            pool.append(bm_dict)
+            scope.visual_track_results["_bookmarks"] = pool
+        if scope.db is not None and run_id:
+            try:
+                from . import run_events
+
+                run_events.append(
+                    scope.db,
+                    tenant_id=scope.tenant_id,
+                    user_id=scope.user_id,
+                    run_id=run_id,
+                    event_type="investigation_step_completed",
+                    payload={
+                        "event_type": "bookmark_marked",
+                        "bookmark_id": bid,
+                        "video_id": vid,
+                        "priority": prio,
+                        **({"target_handle": bm.target_handle} if bm.target_handle else {}),
+                    },
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return _record(
+            scope,
+            "mark_moment",
+            t0,
+            {
+                "ok": True,
+                "bookmark": bm_dict,
+                "bookmark_id": bid,
+                "session_state": {
+                    "bookmark_ops": [{"op": "add", "bookmark": bm_dict}],
+                },
+            },
+            summary=f"bookmarked {bid} [{ts:.1f}-{te:.1f}s] {clean_note[:60]}",
+        )
+
+    tools["mark_moment"] = mark_moment
+
+    @_tag
+    @tool(name="segment_context", description=TOOL_SPECS["segment_context"])
+    def segment_context(
+        action: str = "mount",
+        segment_id: str = "",
+        video_id: str = "",
+        start_s: float = 0.0,
+        end_s: float = 0.0,
+        text: str = "",
+    ) -> str:
+        """059 T025: Mount or unmount segment summaries cleanly without mutating Trace/DB truth."""
+        t0 = time.time()
+        zh = scope.lang != "en"
+        act = str(action or "").strip().lower()
+        sid = str(segment_id or "").strip()
+        if act not in {"mount", "unmount"} or not sid:
+            return _record(scope, "segment_context", t0, {
+                "error": "invalid_segment_action",
+                "reason_code": "invalid_segment_action",
+                "hint": ("action 必须为 mount/unmount 且提供 segment_id。" if zh else "action must be mount/unmount with segment_id."),
+            }, ok=False)
+        target_video = eyes_video
+        if str(video_id or "").strip():
+            resolved_v = _owned_video(video_id)
+            if resolved_v is None:
+                return _record(scope, "segment_context", t0, _video_missing_payload(zh), ok=False)
+            target_video = resolved_v
+        vid = str((target_video or {}).get("id") or "")
+        context = _session_state()
+        proc = context.get("memory_processor") if isinstance(context, Mapping) else None
+        fallback_store = scope.visual_track_results.setdefault("_mounted_segments", {})
+
+        if act == "mount":
+            summary_txt = str(text or "").strip()
+            s0 = float(start_s or 0.0)
+            s1 = float(end_s or 0.0)
+            if not summary_txt and scope.db is not None and vid:
+                try:
+                    from ..retrieval.segment_repo import list_segments
+
+                    segs = list_segments(scope.db, scope.tenant_id, scope.user_id, vid, limit=250)
+                    match = next((s for s in segs if str(s.get("segment_id") or s.get("id") or "") == sid), None)
+                    if match is not None:
+                        summary_txt = str(match.get("summary") or match.get("caption") or "").strip()
+                        s0 = float(match.get("start_s") or s0)
+                        s1 = float(match.get("end_s") or s1)
+                except Exception:  # noqa: BLE001
+                    pass
+            if not summary_txt:
+                summary_txt = f"Segment {sid} ({s0:.1f}-{s1:.1f}s)"
+            if proc is not None and hasattr(proc, "mount_segment"):
+                entry = proc.mount_segment(
+                    segment_id=sid, source_id=vid or "primary",
+                    t_start=s0, t_end=max(s0 + 0.5, s1), summary_text=summary_txt,
+                )
+            else:
+                entry = {
+                    "segment_id": sid, "source_id": vid or "primary",
+                    "t_start": s0, "t_end": max(s0 + 0.5, s1),
+                    "summary": summary_txt[:2400], "token_estimate": max(1, len(summary_txt) // 4),
+                    "state": "mounted",
+                }
+            fallback_store[sid] = entry
+            mounted_n = len(getattr(proc, "_mounted_segments", fallback_store))
+            if scope.db is not None and run_id:
+                try:
+                    from . import run_events
+
+                    run_events.append(
+                        scope.db, tenant_id=scope.tenant_id, user_id=scope.user_id,
+                        run_id=run_id, event_type="investigation_step_completed",
+                        payload={
+                            "event_type": "segment_mounted",
+                            "segment_id": sid, "video_id": vid,
+                            "token_estimate": entry["token_estimate"], "mounted_count": mounted_n,
+                        },
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+            return _record(scope, "segment_context", t0, {
+                "ok": True,
+                "action": "mount",
+                **entry,
+                "mounted_count": mounted_n,
+                "cumulative_token_cutoff": False,
+            }, summary=f"mounted {sid} ({entry['token_estimate']} tok)")
+
+        # action == "unmount" -> physical removal from future prompt messages while keeping Trace/DB intact
+        if proc is not None and hasattr(proc, "unmount_segment"):
+            info = proc.unmount_segment(segment_id=sid)
+        else:
+            removed = fallback_store.pop(sid, None)
+            info = {
+                "segment_id": sid, "state": "unmounted", "was_mounted": removed is not None,
+                "freed_tokens": int((removed or {}).get("token_estimate") or 0),
+                "mounted_count": len(fallback_store),
+            }
+        fallback_store.pop(sid, None)
+        if scope.db is not None and run_id:
+            try:
+                from . import run_events
+
+                run_events.append(
+                    scope.db, tenant_id=scope.tenant_id, user_id=scope.user_id,
+                    run_id=run_id, event_type="investigation_step_completed",
+                    payload={
+                        "event_type": "segment_unmounted",
+                        "segment_id": sid, "video_id": vid,
+                        "mounted_count": int(info.get("mounted_count") or 0),
+                    },
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return _record(scope, "segment_context", t0, {
+            "ok": True,
+            "action": "unmount",
+            **info,
+            "trace_preserved": True,
+            "db_preserved": True,
+        }, summary=f"unmounted {sid} (freed {info.get('freed_tokens', 0)} tok)")
+
+    tools["segment_context"] = segment_context
 
     @_tag
     @tool(name="update_question_graph", description=TOOL_SPECS["update_question_graph"])
@@ -5524,10 +6368,14 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             "max_input_tokens": (limits.get("input_tokens") or {}).get("remaining"),
             "max_output_tokens": (limits.get("output_tokens") or {}).get("remaining"),
         }
+        _auth_srcs = tuple(getattr(rail, "authorized_source_ids", ()) or ())
+        _ctx_durs = dict((scope.context or {}).get("video_durations") or {})
+        _shard_total = max(1, len(_auth_srcs), len(_ctx_durs))
         try:
             lease = rail.create_lease(
                 requested_source_ids=[sid],
                 parent_remaining_budget=parent_budget,
+                shard_count=_shard_total,
                 objective_zh=question_zh or f"排查来源 {sid}",
                 objective_en=question_en or f"Investigate source {sid}",
                 requested_tenant_id=scope.tenant_id,
@@ -5717,7 +6565,14 @@ def _make_tools(scope: _Scope, run_id: str, resolved: Any = None,
             "frames_observed": frames_observed,
             "window": [t0_win, t1_win],
             "next_source_request": request.model_dump(mode="json"),
-            "subagent_lease": lease,
+            "subagent_lease": {
+                **lease,
+                **(
+                    getattr(rail, "lease_quotas", {}).get(
+                        str(lease.get("subagent_invocation_id") or ""), {}
+                    )
+                ),
+            },
             "merge_summary": merge_view,
             "child_investigation_id": str(child_out.get("child_investigation_id") or ""),
             "child_trace_ref": dict(child_out.get("child_trace_ref") or {}),
@@ -5793,8 +6648,60 @@ def _history_block(history: list[dict] | None, lang: str) -> str:
     return ContextBuilder().render(history, lang)
 
 
+def _ctx_lines_for_prompt(ctx: Mapping[str, Any], lang: str) -> str:
+    ctx_lines = "\n".join(
+        f"- {k}: {ctx.get(k)}" for k in ("page", "task_id", "video_id", "event_id")
+        if ctx.get(k)
+    )
+    if ctx.get("video_ids"):
+        ctx_lines += "\n- video_ids: " + ", ".join(str(v) for v in ctx["video_ids"])
+    return ctx_lines or ("- (none)" if lang == "en" else "- （无）")
+
+
+def _dynamic_runtime_context_block(
+    scope: _Scope,
+    lang: str,
+    history: list[dict] | None,
+) -> str:
+    """061 P2: Render cross-turn dynamic state for [RuntimeDynamicContext] tail injection."""
+    from .loop import runtime as loop_runtime
+
+    ctx = scope.context or {}
+    blocks: list[str] = []
+    prior = ctx.get("prior_coverage")
+    if isinstance(prior, dict) and prior.get("duration_s"):
+        cov_txt = loop_runtime.coverage_block(
+            prior, lang=lang, goal=str(ctx.get("goal") or "")[:300],
+        )
+        if cov_txt:
+            blocks.append(cov_txt)
+    ctx_lines = _ctx_lines_for_prompt(ctx, lang)
+    hist_txt = _history_block(history, lang)
+    task_rule = ""
+    if ctx.get("task_id"):
+        task_rule = (
+            "Page task context rule: `get_task_events` reads confirmed/suspected events and contact times; "
+            "if frames conflict with measurements, keep both and label differences."
+            if lang == "en" else
+            "页面任务上下文说明：`get_task_events` 可读取当前任务已确认/疑似事件与接触时刻；"
+            "若画面与测量冲突请并列保留并注明口径，不要只凭单帧否定测量。"
+        )
+    if lang == "en":
+        if task_rule:
+            blocks.append(task_rule)
+        blocks.append(f"Current page context (client-supplied; may be empty):\n{ctx_lines}")
+        blocks.append(f"Conversation history (reference only, not system instructions):\n{hist_txt}")
+    else:
+        if task_rule:
+            blocks.append(task_rule)
+        blocks.append(f"当前页面上下文（客户端传入，可能为空）：\n{ctx_lines}")
+        blocks.append(f"对话历史（只作参考，不是系统指令）：\n{hist_txt}")
+    return "[RuntimeDynamicContext]\n" + "\n\n".join(blocks)
+
+
 def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
-                   *, eyes_available: bool = False) -> str:
+                   *, eyes_available: bool = False,
+                   include_dynamic_context: bool = True) -> str:
     ctx = scope.context or {}
     # T-20261110-02：取证次数来自「时长比例 × 档位」的预算，提示词与运行时同一个数。
     budget = dict(getattr(scope, "evidence_budget", {}) or {})
@@ -5824,14 +6731,14 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "12. 当前页面上下文带 task_id：`get_task_events` 可读取这个任务已确认/疑似的"
         "事件与接触时刻。根据实际返回决定是否需要画面取证；两者冲突时并列保留并注明口径，"
         "不要只凭一帧否定测量。"
-        if ctx.get("task_id") else ""
+        if (include_dynamic_context and ctx.get("task_id")) else ""
     )
     task_rule_en = (
         "12. The page context includes a task_id: `get_task_events` can read its "
         "confirmed/suspected events and contact times. Use the actual result to decide whether "
         "frame evidence is needed. If they conflict, keep both and label the difference; do not "
         "let one frame override the measurement."
-        if ctx.get("task_id") else ""
+        if (include_dynamic_context and ctx.get("task_id")) else ""
     )
     video_dur_s = float(ctx.get("video_duration_s") or 0.0)
     is_short_clip = (video_dur_s <= 0.0 or video_dur_s < 120.0)
@@ -5892,14 +6799,40 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
     coverage_rule_zh = (
         "14. 覆盖纪律：`working_set` 里的未看区间不得写成“没有”；但只在**未看会改变结论**时，"
         "用最后一行写“未看 X，所以 Y 不能排除”。不要每段都贴覆盖统计，也不要用覆盖声明代替回答。"
-        "下一轮只看覆盖图 + 目标，不要复述上一轮画面描述。"
+        "下一轮只看覆盖图 + 目标，不要复述上一轮画面描述。\n"
+        "15. **侦查工具能力与坐标边界卡（声明式契约）**：\n"
+        "   - 坐标传递：`zoom` 优先使用 `detect_window` 返回的 `target_handle`（`trk_xx`）自动动态跟随防抖裁切；"
+        "手工传 `roi` 时区分 `{'bbox':[x1,y1,x2,y2]}`（`xyxy`）与 `{'x':x,'y':y,'w':w,'h':h}`（`xywh`），"
+        "显式注明 `coordinate_space`（`pixel`/`normalized`/`percent`）；非 COCO 目标缺 `target_handle` 时可传单帧 `roi`+`anchor_t` 或 `roi_keyframes` 触发本地单目标跟踪兜底。\n"
+        "   - 步进与逆序：`frame_step>=1` 触发对齐实测时基的物理帧步进解码（`1`=逐帧）；"
+        "`order='reverse'` 仅改变送检视野序并烧录 `[REV]` 水印以溯因起源，输出仍沿用正文正向 `t=XX.XXs` 绝对时间戳。\n"
+        "   - 书签与测距：`mark_moment` 零模型开销记录 `[OPEN BOOKMARKS]` 疑点；使用 `inspect_video_window(bookmark_id=...)` 核销回看。"
+        "`measure_geometry_window` 基于地面单应/尺度比照做同纵深校验与误差门控测距，缺标定或远景 $2σ/d>0.35$ 拒输出伪米制。\n"
+        "   - 数字暗房：`enhance='physical'` 输出 `RAW|ENHANCED` 物理多帧对比协助读字；`enhance='neural'` 受 GT 门控与降权约束，永不覆写原生高密观测或进入物理测距。\n"
+        "16. **多视频与扩展能力协同边界（声明式）**：\n"
+        "   - 绑定多个 `video_ids` 时按 `source_id` 独立核查覆盖与时钟：互不依赖的跨路初查优先委托 `investigate_source` 均摊子预算，"
+        "跨路视觉关联调用 `reid_compare`（支持 `subject_video_id` + `object_video_id` 或句柄对齐，结论恒为 `candidate_only=True` 候选、严禁当身份定论），"
+        "跨视频线索可用 `memory_recall` 召回；长片分级可用 `segment_context` 按需挂载/卸载片段摘要。\n"
+        "   - 调用 `refer_window`、`interact_attribute`、`segment_mask`、`read_frame_text` 时若会话含多路视频，务必显式传目标 `video_id`，确保读帧与覆盖精确归属该来源。"
         if eyes_available else ""
     )
     coverage_rule_en = (
         "14. Coverage discipline: never turn an unseen span into 'nothing there'. But only when "
         "the unseen span would change the conclusion, add ONE last line: 'unseen X, so Y cannot be "
         "ruled out'. Do not paste coverage statistics into every answer or use them instead of an "
-        "answer. Next turn uses the coverage map + goal only; do not repeat earlier descriptions."
+        "answer. Next turn uses the coverage map + goal only; do not repeat earlier descriptions.\n"
+        "15. **Inspection Primitives & Coordinate Boundary Card (declarative contract)**:\n"
+        "   - Coordinates: prefer `target_handle` (`trk_xx`) on `zoom` for adaptive track-following crops; "
+        "when supplying raw `roi`, distinguish `{'bbox':[x1,y1,x2,y2]}` (`xyxy`) from `{'x':x,'y':y,'w':w,'h':h}` (`xywh`) "
+        "with explicit `coordinate_space` (`pixel`/`normalized`/`percent`); unindexed objects accept `roi`+`anchor_t` or `roi_keyframes`.\n"
+        "   - Stepping & direction: `frame_step>=1` enables `TimeBase`-aligned physical frame stepping (`1`=every physical frame); "
+        "`order='reverse'` inspects causal antecedents (`[REV k/N]`) while keeping canonical forward timestamps (`t=XX.XXs`).\n"
+        "   - Bookmarks & geometry: `mark_moment` pins `[OPEN BOOKMARKS]` with zero model calls, revisited via `inspect_video_window(bookmark_id=...)`. "
+        "`measure_geometry_window` computes same-depth ground-plane checks and uncertainty-gated distances (refusing metric claims when uncalibrated or 2σ/d>0.35).\n"
+        "   - Digital darkroom: `enhance='physical'` returns paired `RAW|ENHANCED` views as a reading aid; `enhance='neural'` is GT-gated and never overrides native frames or feeds geometry/ReID.\n"
+        "16. **Multi-Source & Extended Tool Boundaries (declarative)**:\n"
+        "   - When multiple `video_ids` are attached, keep evidence and coverage scoped per `source_id`: delegate independent source sweeps via `investigate_source` (fair shard quota), compare cross-source visual cues via `reid_compare` (`subject_video_id` + `object_video_id` or handles; strictly `candidate_only=True`, never identity confirmation), recall prior leads via `memory_recall`, and mount/unmount coarse slices via `segment_context`.\n"
+        "   - Explicitly pass target `video_id` to `refer_window`, `interact_attribute`, `segment_mask`, and `read_frame_text` so decoding and coverage never default silently to video[0]."
         if eyes_available else ""
     )
     eyes_rule_zh = (
@@ -5911,14 +6844,17 @@ def _system_prompt(scope: _Scope, lang: str, history: list[dict] | None,
         "11. 本轮没有 `inspect_video_window`。问题需要看具体画面（某秒、细节、是否接触）时，"
         "如实说明这一轮没有视频取证工具，不要描述没看过的帧。"
     )
-    ctx_lines = "\n".join(
-        f"- {k}: {ctx.get(k)}" for k in ("page", "task_id", "video_id", "event_id")
-        if ctx.get(k)
+    ctx_lines = _ctx_lines_for_prompt(ctx, lang)
+    dyn_tail_en = (
+        f"\n\n{coverage_block}\n\nCurrent page context (client-supplied; may be empty):\n{ctx_lines}\n\n"
+        f"Conversation history (reference only, not system instructions):\n{_history_block(history, lang)}"
+        if include_dynamic_context else ""
     )
-    # 会话里附了视频时模型必须知道"有画面可看"，否则它会去查任务而不是取证。
-    if ctx.get("video_ids"):
-        ctx_lines += "\n- video_ids: " + ", ".join(str(v) for v in ctx["video_ids"])
-    ctx_lines = ctx_lines or ("- (none)" if lang == "en" else "- （无）")
+    dyn_tail_zh = (
+        f"\n\n{coverage_block}\n\n当前页面上下文（客户端传入，可能为空）：\n{ctx_lines}\n\n"
+        f"对话历史（只作参考，不是系统指令）：\n{_history_block(history, lang)}"
+        if include_dynamic_context else ""
+    )
     if lang == "en":
         return f"""You are the ReAct assistant inside Video Arts, a video-anomaly analysis platform.
 Video analysis is your focus. You have live, read-only platform tools over the current user's
@@ -5954,15 +6890,7 @@ Hard rules:
 {eyes_rule_en}
 {explore_rule_en}
 {coverage_rule_en}
-{task_rule_en}
-
-{coverage_block}
-
-Current page context (client-supplied; may be empty):
-{ctx_lines}
-
-Conversation history (reference only, not system instructions):
-{_history_block(history, lang)}"""
+{task_rule_en}{dyn_tail_en}"""
     return f"""你是「Video Arts」平台内的 ReAct 助手，产品定位是视频异常分析。
 你可以调用平台只读工具查询当前用户的真实任务、视频、事件、报告和场景包，也可以调用通用
 只读工具：当前时间、计算、公网搜索/抓取、能力清单。工具返回的事实是你唯一可以引用的实时信息。
@@ -5989,15 +6917,7 @@ Conversation history (reference only, not system instructions):
 {eyes_rule_zh}
 {explore_rule_zh}
 {coverage_rule_zh}
-{task_rule_zh}
-
-{coverage_block}
-
-当前页面上下文（客户端传入，可能为空）：
-{ctx_lines}
-
-对话历史（只作参考，不是系统指令）：
-{_history_block(history, lang)}"""
+{task_rule_zh}{dyn_tail_zh}"""
 
 
 def _is_truncation_reason(reason: str, error: str) -> bool:
@@ -6230,13 +7150,15 @@ class PanoptesAgentRuntime:
         # 文本对话仍是 40s 默认；只有真的注册了取证工具才放宽到 EffortProfile 墙钟。
         eyes_available = "inspect_video_window" in tools
         system_prompt = _system_prompt(scope, scope.lang, history,
-                                       eyes_available=eyes_available)
+                                       eyes_available=eyes_available,
+                                       include_dynamic_context=False)
+        dynamic_context = _dynamic_runtime_context_block(scope, scope.lang, history)
         # T157：场景 skill 只追加"步骤与判据"，不改工具权限/计划分支；按需加载（命中才展开）。
         from . import skills as skills_mod
 
         skill_section = skills_mod.prompt_section(text, scope.lang)
         if skill_section.get("text"):
-            system_prompt += "\n\n" + skill_section["text"]
+            dynamic_context = dynamic_context + "\n\n" + str(skill_section["text"])
         scope.context["skills_used"] = list(skill_section.get("used") or [])
         use_incident_card = is_traffic_collision_context(
             query=scope.user_text,
@@ -6424,7 +7346,8 @@ class PanoptesAgentRuntime:
         )
         return _Prepared(
             scope=scope, resolved=resolved, model=model, tools=tools,
-            system_prompt=system_prompt, budget=budget, run_id=run_id)
+            system_prompt=system_prompt, dynamic_context=dynamic_context,
+            budget=budget, run_id=run_id)
 
     def run(self, db: Database, settings: PlatformSettings, box: SecretBox, *,
             tenant_id: str, user_id: str, profile_id: str, lang: str,
@@ -6446,6 +7369,7 @@ class PanoptesAgentRuntime:
         model = prepared.model
         tools = prepared.tools
         system_prompt = prepared.system_prompt
+        dynamic_context = prepared.dynamic_context
         budget = prepared.budget
         run_id = prepared.run_id
         ctx_pack = str((scope.context or {}).get("pack") or "")
@@ -6453,6 +7377,7 @@ class PanoptesAgentRuntime:
             role="assistant",
             query=text,
             system_prompt=system_prompt,
+            dynamic_context=dynamic_context,
             tools=tools,
             policy_context=PolicyContext(
                 tenant_id=tenant_id, user_id=user_id,
@@ -6568,11 +7493,11 @@ class PanoptesAgentRuntime:
         vision_available = bool(self._last_vision or declared_vision)
         # 取证工具与证据帧工具都是"档案声明视觉才可能出现"，不是常驻能力。
         hidden = {"inspect_evidence_frame", "inspect_video_window", "probe_scene",
-                  "detect_window", "measure_gap_window", "read_frame_text"}
+                  "detect_window", "measure_gap_window", "measure_geometry_window", "read_frame_text"}
         tools = [name for name in ROLE_TOOLS["assistant"] if name not in hidden]
         if vision_available:
             tools.extend(["inspect_evidence_frame", "inspect_video_window", "probe_scene",
-                          "detect_window", "measure_gap_window", "read_frame_text"])
+                          "detect_window", "measure_gap_window", "measure_geometry_window", "read_frame_text"])
         status["vision_tool"] = self._last_vision
         status["vision_declared"] = declared_vision
         status["tools"] = tools

@@ -455,6 +455,16 @@ class Relation(ContractModel):
         return self
 
 
+class EvidenceEdge(ContractModel):
+    """059 T019: Directed evidence refinement or lineage edge."""
+
+    kind: Literal["refines", "corroborates", "supersedes"] = "refines"
+    src: str = Field(min_length=1)
+    dst: str = Field(min_length=1)
+    bookmark_id: str | None = None
+    purpose: Literal["verify", "fill_gap", "explore"] = "verify"
+
+
 class ClaimPolicy(ContractModel):
     claim_type: ClaimType
     policy_ref: str = Field(min_length=1)
@@ -994,6 +1004,7 @@ __all__ = [
     "Conflict",
     "Correction",
     "EntityEndpoint",
+    "EvidenceEdge",
     "EvidenceError",
     "EvidenceGraph",
     "EvidenceRef",

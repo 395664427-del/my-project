@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, StringConstraints, model_serializer, model_validator
 
 from .contracts import (
     DeliveryId,
@@ -28,6 +28,7 @@ from .contracts import (
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[A-Fa-f0-9]{64}$")]
 ContentHash = Annotated[str, StringConstraints(min_length=8)]
 WorkingSetId = Annotated[str, StringConstraints(pattern=r"^wrk_[A-Za-z0-9_-]+$")]
+BookmarkId = Annotated[str, StringConstraints(pattern=r"^bm_[A-Za-z0-9_-]+$")]
 EntityGraphId = Annotated[str, StringConstraints(pattern=r"^eg_[A-Za-z0-9_-]+$")]
 HypothesisSetId = Annotated[str, StringConstraints(pattern=r"^hs_[A-Za-z0-9_-]+$")]
 RelationId = Annotated[str, StringConstraints(pattern=r"^rel_[A-Za-z0-9_-]+$")]
@@ -578,6 +579,31 @@ def _assert_cursor_progress(before: TraceRef, after: TraceRef) -> None:
         raise RevisionConflictError("trace_cursor.last_seq 必须单调不减 / 游标不得倒退")
 
 
+class VisualBookmark(SessionContractModel):
+    """059 T005：一等可疑点视觉书签，兼容挂载于 WorkingSet.bookmarks（默认 ()）。"""
+
+    bookmark_id: BookmarkId
+    source_id: NonEmptyStr
+    t_start: float = Field(ge=0.0)
+    t_end: float = Field(ge=0.0)
+    roi: dict[str, Any] | None = None
+    target_handle: str | None = None
+    priority: Literal["high", "medium", "low"] = "high"
+    status: Literal["open", "resolved", "dismissed"] = "open"
+    reason_code: str = "suspect_anomaly"
+    note: NonEmptyStr
+    source_observation_id: str | None = None
+    resolved_observation_ids: tuple[str, ...] = ()
+    created_revision: int = Field(ge=1)
+    resolved_revision: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_interval(self) -> VisualBookmark:
+        if self.t_end < self.t_start:
+            raise ValueError("VisualBookmark.t_end 不得小于 t_start")
+        return self
+
+
 class WorkingSet(SessionContractModel):
     """单个不可变恢复快照；Coverage/Budget 本体由后续专门模块校验。"""
 
@@ -600,6 +626,7 @@ class WorkingSet(SessionContractModel):
     delivery_state: DeliveryState
     source_joint_state: dict[str, Any]
     evidence_unit_refs: tuple[EvidenceUnitRef, ...] = ()
+    bookmarks: tuple[VisualBookmark, ...] = ()
     fingerprints: tuple[Fingerprint, ...] = Field(min_length=1)
     invalidations: tuple[Invalidation, ...] = ()
     compression: Compression = Compression()
@@ -654,6 +681,14 @@ class WorkingSet(SessionContractModel):
         payload["status"] = "superseded"
         return WorkingSet.model_validate(payload)
 
+    @model_serializer(mode="wrap")
+    def _serialize_working_set(self, handler: Any) -> dict[str, Any]:
+        """Omit empty ``bookmarks`` to keep frozen 043 strict JSON Schema parity."""
+        data = handler(self)
+        if not self.bookmarks:
+            data.pop("bookmarks", None)
+        return data
+
     def next_revision(
         self,
         *,
@@ -677,6 +712,7 @@ class WorkingSet(SessionContractModel):
             "delivery_state",
             "source_joint_state",
             "evidence_unit_refs",
+            "bookmarks",
             "fingerprints",
             "invalidations",
             "compression",
@@ -808,6 +844,7 @@ class WorkingSetHistory(SessionContractModel):
 
 __all__ = [
     "ArtifactRef",
+    "BookmarkId",
     "Compression",
     "CountSemantics",
     "DeliveryAlternative",
@@ -834,6 +871,7 @@ __all__ = [
     "Tracklet",
     "TrackletPoint",
     "UnapprovedMemoryError",
+    "VisualBookmark",
     "WorkingSet",
     "WorkingSetHistory",
 ]

@@ -990,6 +990,74 @@ class LongVideoCatalog:
         return per_second_coverage(self.coverage_cube, value)
 
 
+_IN_PROCESS_LEADER_LOCKS: dict[str, float] = {}
+_LEADER_LOCK_GUARD = threading.Lock()
+
+
+def schedule_catalog_autobuild(
+    *,
+    video_id: str,
+    settings: Any = None,
+    resume_leader: bool | None = None,
+    auto_build: bool | None = None,
+    distributed_lock_fn: Callable[[str], bool] | None = None,
+    release_lock_fn: Callable[[str], None] | None = None,
+    build_runner: Callable[[], Any] | None = None,
+    run_async: bool = False,
+) -> dict[str, Any]:
+    """059 T024: Schedule async L0/L1/L2 catalog build only on the election leader replica.
+
+    Honors ``PANOPTES_CATALOG_AUTO_BUILD`` and ``PANOPTES_RESUME_LEADER`` plus an
+    optional ``056`` distributed lease lock so multi-replica deployments never run
+    duplicate catalog compilations for the same ``video_id``.
+    """
+    is_auto = (
+        bool(auto_build)
+        if auto_build is not None
+        else bool(getattr(settings, "catalog_auto_build", False))
+    )
+    if not is_auto:
+        return {"scheduled": False, "video_id": str(video_id), "skipped_reason": "catalog_auto_build_disabled"}
+
+    is_leader = (
+        bool(resume_leader)
+        if resume_leader is not None
+        else bool(getattr(settings, "resume_leader", True))
+    )
+    if not is_leader:
+        return {"scheduled": False, "video_id": str(video_id), "skipped_reason": "not_resume_leader"}
+
+    lock_key = f"catalog_build:{video_id}"
+    if distributed_lock_fn is not None:
+        acquired = bool(distributed_lock_fn(lock_key))
+    else:
+        with _LEADER_LOCK_GUARD:
+            if lock_key in _IN_PROCESS_LEADER_LOCKS:
+                acquired = False
+            else:
+                _IN_PROCESS_LEADER_LOCKS[lock_key] = 1.0
+                acquired = True
+    if not acquired:
+        return {"scheduled": False, "video_id": str(video_id), "skipped_reason": "distributed_lock_held"}
+
+    def _run_and_release() -> Any:
+        try:
+            return build_runner() if build_runner is not None else {"status": "ready", "video_id": str(video_id)}
+        finally:
+            if release_lock_fn is not None:
+                release_lock_fn(lock_key)
+            elif distributed_lock_fn is None:
+                with _LEADER_LOCK_GUARD:
+                    _IN_PROCESS_LEADER_LOCKS.pop(lock_key, None)
+
+    if run_async:
+        t = threading.Thread(target=_run_and_release, name=f"catalog-autobuild-{video_id[:8]}", daemon=True)
+        t.start()
+        return {"scheduled": True, "async": True, "video_id": str(video_id), "lock_key": lock_key}
+    outcome = _run_and_release()
+    return {"scheduled": True, "async": False, "video_id": str(video_id), "lock_key": lock_key, "result": outcome}
+
+
 __all__ = [
     "LONG_VIDEO_CONTROL_STAGE",
     "LONG_VIDEO_COVERAGE_STAGE",
@@ -998,4 +1066,5 @@ __all__ = [
     "LONG_VIDEO_VERSION",
     "LongVideoCatalog",
     "LongVideoError",
+    "schedule_catalog_autobuild",
 ]

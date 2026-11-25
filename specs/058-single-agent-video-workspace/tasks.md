@@ -13,16 +13,17 @@
   - [X] 迭代触顶/SDK error 不伪装 ok=True，诚实 raise BudgetExceeded（harness/runtime.py:642）
   - [X] HarnessRuntime.run 指纹 50e095ac→133e089d 显式评审入 043 baseline（count_growth=0）
   - [X] 回归 test_p0_rejection_chain_058.py 5 绿 + test_wrapup_synthesis_055.py 16 绿
-- [ ] **P0-B 视觉工具参数面**（碰 _make_tools/run 指纹，需评审）
-  - [ ] inspect_video_window 加 video_id（_owned_video 解析）；签名↔提示词↔schema 对齐 layout/adaptive_dedup；roi nullable
-  - [ ] read_frame_text 真正按 video_id 取片（agent_runtime.py:4199）
-  - [ ] scan_video_segments 发射 session_observations（agent_runtime.py:3082）
+- [X] **P0-B 视觉工具参数面**（_make_tools 指纹 14fb6ee8→80f9cdfb 显式评审，count_growth=0）
+  - [X] inspect_video_window 加 video_id（_owned_video 解析，体内 10 处 eyes_video→target_video）；接受提示词所教 layout/adaptive_dedup 作显式覆盖（根治拒绝×35）；roi nullable 留后续（主拒绝因已修）
+  - [X] read_frame_text 真正按 video_id 取片（agent_runtime.py:4199）
+  - [X] scan_video_segments 对真实视觉段发射 session_observations（仅 vision_used+summary+timestamps，纯运动段不伪造）
   - [X] detect_window ToolMessage 净化裁 tracks（session/runtime.py:2515）+ 回归 test_p0b_tracks_truncation_058.py 2 绿
-- [ ] **P0-C recall_observation 死循环**：缓存 detect 观察 + 同 obs_id 去重 + 单轮软上限（session/runtime.py:2452 / policy.py:97）
-- [ ] **P0-D A4 investigate 切 session 合规子执行器**（agent_api.py:1244→T018 _make_child_investigation_provider），杀 legacy 1M 崩溃路径
-- [ ] **P0-E 跨机位 subject_key 共享**（multi_video.py:188 / region_fusion.py:440）+ 阴性→覆盖层 + T010 诚实勾选
-- [ ] **P0-F 仓库清理**：test_dbg_055.py 移除 / DB 瘦身 / 8 篇设计文档标状态
-- [ ] **P0 验证**：四门 + 指纹评审 + 单测全绿 + 真实 4×HGN 复跑重设干净基线（0 崩溃/0 拒绝/记账<5%）
+  - [X] 回归 test_p0b_visual_tool_params_058.py 3 绿（签名+schema input_params 双验）；全量 unit 仅 3 预存失败零新增回归
+- [X] **P0-C recall_observation 死循环**：结构化观察（detect/measure 无 prose）构造可回读摘要入缓存（根治 VWM 广告 obs_id 却 recall 恒 not_found）+ 同 obs_id 重复回读去重提示（仍 found 非错误环）；豁免保留防闸门死锁（session/runtime.py:2452/2790）；回归 test_p0c_recall_loop_058.py 2 绿，无指纹差异
+- [X] **P0-D A4 investigate 切 session 合规子执行器**：_multi_child_runner→multi_video.session_child_runner（复用 T018 模块级 _make_child_investigation_provider，同一 InvestigationSession+VWM+成本隔离+独立 transport）；child_view_from_session_result 从观察信封重建覆盖图复用 child_view_from_reply；杀 legacy runtime_child_runner plain ReAct 1M 崩溃路径；mount_agent_api 6f24af94→9cd4d86d 评审；test_p0d_session_child_058 4 绿 + T024 跨源集成绿 + investigate API/模式 18 绿；**追加 parent 修复**：A4 子勘查传 parent_investigation_id=""（顶层 root，避免伪造 parent 触发 store.create_session SessionNotFound/not_found）
+- [X] **P0-E 跨机位 subject_key 共享 + 阴性→覆盖层 + T010 诚实勾选**：_semantic_track_from_views 接 group_id，无显式键的 claim 共享 region:{group_id}（zone_region，同区域观察聚类为候选非身份确认；无 group 退回 claim_id 不假聚类）；纯阴性观察（无测量+负向词+非 confirmed）排除出融合事件→coverage.negative_findings；T010 [X]→[ ] 诚实修正（fan-out 未实现，仅 capability_gap）；test_p0e_subject_key_058 6 绿，无指纹差异
+- [X] **P0-F 仓库清理**：test_dbg_055.py 移除（核实无断言）/ docs/design/README.md 状态索引 / DB vacuum 暂缓（活库风险，需停服+确认）；全量 unit 累积回归仅 3 预存失败零新增回归
+- [ ] **P0 验证**：四门 + 指纹评审 + 单测全绿（离线已完成，零新增回归）+ 真实 4×HGN 复跑（**部分成功**：0 崩溃/0 not_found/子真产 claims 已证实；融合/聚类/记账待稳定重跑完成——首跑 not_found 已修[parent 空]，第二跑服务器进程被回收+墙钟>15min；托管 job 重跑进行中）
 
 ## P1 通电一条完整链
 - [ ] catalog BUILD 接线 + 二进制 ANN（去 scan_limit）+ tracklets + ONE 原语族 + 单级 spine

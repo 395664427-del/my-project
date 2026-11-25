@@ -162,13 +162,24 @@ def _readable_content(reads) -> tuple[list[str], list[str]]:
                 texts.append(content)
             continue
         if isinstance(content, dict):
-            for key in ("frames", "frames_b64", "images"):
+            # 059 T012/T034：存在原生未增强锚点（raw_frames）时，独立裁判必须首选原生帧，不以增强辅助替代真相
+            for key in ("raw_frames", "frames", "frames_b64", "images"):
                 value = content.get(key)
                 if isinstance(value, (list, tuple)):
                     group = [str(item) for item in value if isinstance(item, str)]
                     if group:
                         ranked_groups.append((_read_density_priority(content, len(group)), read_idx, group))
                     break
+            if str(content.get("frame_order") or "").lower() == "reverse":
+                texts.append(
+                    "[Verifier Temporal Anchor]: Producer reviewed this window in reverse order (`[REV]`); "
+                    "frames above are provided in canonical forward chronological order (`t=XX.XXs`)."
+                )
+            if content.get("raw_frames") and content.get("enhanced_frames"):
+                texts.append(
+                    "[Verifier Raw Native Anchor]: Native raw frames are prioritized above; darkroom-enhanced "
+                    "outputs are non-authoritative visual aids."
+                )
             tool_tag = str(content.get("tool") or "")
             params = content.get("parameters") if isinstance(content.get("parameters"), dict) else {}
             win_tag = (

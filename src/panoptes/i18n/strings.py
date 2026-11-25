@@ -1490,6 +1490,77 @@ _CLOUD_STRINGS: dict[str, tuple[str, str]] = {
     ),
 }
 
+_INSPECTION_059_STRINGS: dict[str, tuple[str, str]] = {
+    # 059 视频深度侦查原语、误差边界、暗房与三态诚实降级文案
+    "inspect.err.metric_uncalibrated": (
+        "当前视频缺少单应地面标定或局部已知尺寸参照，无法输出可信米制距离（仅返回像素尺度）。",
+        "No valid homography calibration or local reference scale is available; metric distance is omitted (pixel scale only).",
+    ),
+    "inspect.err.high_perspective_uncertainty": (
+        "目标位于极端远景或浅视角区域，一阶误差传递 2σ/d 超过 35% 阈值，拒绝输出虚假米制读数。",
+        "Target lies in the far perspective field where 2σ/d exceeds 35%; exact metric distance is refused.",
+    ),
+    "inspect.err.target_pair_required": (
+        "缺少成对目标轨迹或实体标识，无法执行同纵深对比。",
+        "A pair of tracklets or entities is required for relative ground-plane depth comparison.",
+    ),
+    "inspect.err.sr_model_unavailable": (
+        "条件神经超分当前未开启或未通过独立对比 GT 评估门控，仅可使用物理暗房（physical）或原生放大（none）。",
+        "Conditional neural super-resolution is disabled or not yet cleared by GT evaluation; use physical enhancement or raw zoom.",
+    ),
+    "inspect.err.reverse_span_exceeded": (
+        "倒放窗口超出单次最大时长限制（30s），请缩小时间区间后重试。",
+        "Reverse inspection span exceeds the 30s single-window cap; narrow the time range and retry.",
+    ),
+    "inspect.err.reverse_inspect_disabled": (
+        "关键窗口倒放开关当前已关闭，已退回规范时间正序检查。",
+        "Reverse-order inspection is currently disabled; falling back to canonical forward temporal order.",
+    ),
+    "inspect.err.darkroom_timeout": (
+        "物理数字暗房超出 4s 处理上限，已回退原生最锐利单帧对比展示。",
+        "Physical darkroom exceeded the 4s processing budget; falling back to the sharpest native frame.",
+    ),
+    "inspect.err.mfsr_skipped_low_parallax": (
+        "连续帧有效亚像素视差低于 0.15px（静态编码块），已短路多帧融合，仅输出最锐利单帧 + 亮度增强。",
+        "Inter-frame subpixel parallax is below 0.15px (static macroblocks); multi-frame fusion skipped in favor of Lucky Frame + CLAHE.",
+    ),
+    "inspect.err.referring_expression_unavailable": (
+        "开放词汇定位后端尚未加载权重，无法执行文本指代分割。",
+        "Open-vocabulary referring weights are unavailable; zero-shot referring localization cannot run.",
+    ),
+    "inspect.err.face_restoration_prohibited": (
+        "依据系统隐私与宪法 III 红线，严禁注册或加载任何人脸超分/面部恢复/生物特征比对模型。",
+        "Registering or loading face restoration or biometric identification models is strictly prohibited by Constitution III.",
+    ),
+    "inspect.err.enhanced_aid_measurement_rejected": (
+        "增强视觉辅助产物（physical_visual_aid / neural_visual_aid）严禁输入物理测距、掩码或外观比对，请使用原生图像。",
+        "Enhanced visual-aid outputs cannot be used for physical measurement, segmentation masks, or ReID; use native raw frames.",
+    ),
+    "inspect.audio.audio_present": ("音轨可用（声学通道已分析）", "Audio present (acoustic channel analyzed)"),
+    "inspect.audio.audio_absent": ("无可用音轨（无法判定声音异常）", "Audio absent (cannot assert absence of acoustic events)"),
+    "inspect.audio.asr_unavailable": ("语音转写权重未加载（仅完成声学能量通道）", "ASR unavailable (acoustic energy channel only)"),
+    "inspect.badge.reverse": ("[REV 倒放]", "[REV]"),
+    "inspect.badge.raw_native": ("原生帧 RAW", "RAW NATIVE"),
+    "inspect.badge.enhanced_phys": ("物理暗房 ENHANCED (l_phys · 辅助读图)", "ENHANCED (l_phys · visual aid)"),
+    "inspect.badge.enhanced_neural": ("神经超分 ENHANCED (l_neural · 不可推翻原生观测)", "ENHANCED (l_neural · non-authoritative aid)"),
+    "inspect.bookmark.open": ("待核查书签", "Open bookmark"),
+    "inspect.bookmark.resolved": ("已回看核销", "Resolved bookmark"),
+    "inspect.segment.mounted": ("分段上下文已挂载", "Segment mounted"),
+    "inspect.segment.unmounted": ("分段上下文已卸载", "Segment unmounted"),
+    "inspect.tool.mark_moment": (
+        "轻量只写书签工具：记录可疑时段/ROI/目标句柄待后续回看。",
+        "Lightweight write-only bookmark tool to pin suspicious intervals/ROI/target handles for later revisit.",
+    ),
+    "inspect.tool.measure_geometry_window": (
+        "基于单一几何事实源执行同纵深比对、TTC 或带 Jacobian 误差边界的地面单应物理测距。",
+        "Compute ground-plane depth comparison, relative TTC, or Jacobian-bounded homography distance using canonical geometry.",
+    ),
+    "inspect.tool.segment_context": (
+        "按需挂载或卸载长视频 L2 精细分段上下文（只出后续提示词窗口，041 轨迹与 DB 全量保留）。",
+        "Mount or unmount long-video L2 segment details from active prompt context without removing 041 trace or DB records.",
+    ),
+}
+
 STRINGS.update(_SESSION_STRINGS)
 STRINGS.update(_STATS_STRINGS)
 STRINGS.update(_ZONE_STRINGS)
@@ -1498,6 +1569,7 @@ STRINGS.update(_SUPERPOD_STRINGS)
 STRINGS.update(_VERDICT_STRINGS)
 STRINGS.update(_REGION_STRINGS)
 STRINGS.update(_CLOUD_STRINGS)
+STRINGS.update(_INSPECTION_059_STRINGS)
 
 
 def t(key: str, lang: str = "zh", **fmt) -> str:

@@ -652,6 +652,24 @@ def reid_candidates(appearances: Sequence[Mapping[str, Any]], *,
     }
 
 
+def cross_camera_kernel_alpha(
+    *,
+    alignment: str,
+    dt_s: float = 0.0,
+    tau_s: float = 12.0,
+    base_alpha: float = 0.35,
+) -> float:
+    """059 T027: Cross-camera spatial-temporal coupling kernel weight ``alpha_cc'``.
+
+    When ``alignment == "unknown"``, forces ``alpha_cc_prime = 0.0`` so
+    uncalibrated / un-synchronized camera clocks NEVER propagate spurious belief.
+    """
+    if str(alignment or "unknown").strip().lower() == "unknown":
+        return 0.0
+    scale = max(0.5, float(tau_s or 12.0))
+    return round(float(base_alpha) * math.exp(-abs(float(dt_s)) / scale), 6)
+
+
 __all__ = [
     "CameraEdge",
     "CameraTopology",
@@ -662,6 +680,7 @@ __all__ = [
     "METHOD",
     "OFFSET_SOURCES",
     "VERDICTS",
+    "cross_camera_kernel_alpha",
     "measured_offset",
     "offset_from",
     "reid_candidates",

@@ -17,6 +17,55 @@ METHOD = "yolox_s_coco_640"
 CLOSED_CLASSES: tuple[str, ...] = COCO_NAMES
 _DEDUPE_POLICY = "tracklets_are_candidates_until_explicit_dedupe.v1"
 _FRAGMENTATION_POLICY = "breaks_and_id_switches_do_not_merge.v1"
+SD_FULL_FRAME_MAX_WIDTH_PX = 720
+
+
+def enforce_slicing_policy(
+    frame_size: tuple[int, int],
+    *,
+    requested_grid: int = 1,
+    roi: Any = None,
+) -> dict[str, Any]:
+    """059 T016：遵循 station_congestion 实证红线，标清源 (width<=720) 禁止整帧盲目 6×6 切片。"""
+    w = max(0, int(frame_size[0] or 0))
+    grid = max(1, int(requested_grid or 1))
+    has_roi = roi is not None
+    if grid >= 6 and w <= SD_FULL_FRAME_MAX_WIDTH_PX and not has_roi:
+        return {
+            "allowed": False,
+            "applied_grid": 1,
+            "requested_grid": grid,
+            "policy_code": "sd_full_frame_6x6_prohibited",
+            "reason_zh": f"视频宽 {w}px <= {SD_FULL_FRAME_MAX_WIDTH_PX}px（标清源），禁止整帧 6×6 切片以防误检倍增，已退回全帧单窗检测。",
+            "reason_en": f"Frame width {w}px <= {SD_FULL_FRAME_MAX_WIDTH_PX}px (SD); full-frame 6x6 slicing is prohibited and reverted to un-sliced frame detection.",
+        }
+    return {
+        "allowed": True,
+        "applied_grid": grid,
+        "requested_grid": grid,
+        "policy_code": "ok",
+    }
+
+
+def _with_dual_bbox_coords(box: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize a detection/track box dict to always expose both `bbox_xyxy` and `bbox_xywh`."""
+    out = dict(box)
+    if all(k in out for k in ("x1", "y1", "x2", "y2")):
+        x1, y1, x2, y2 = float(out["x1"]), float(out["y1"]), float(out["x2"]), float(out["y2"])
+    elif isinstance(out.get("bbox_xyxy"), (list, tuple)) and len(out["bbox_xyxy"]) == 4:
+        x1, y1, x2, y2 = (float(v) for v in out["bbox_xyxy"])
+    elif isinstance(out.get("bbox"), (list, tuple)) and len(out["bbox"]) == 4:
+        x1, y1, x2, y2 = (float(v) for v in out["bbox"])
+    elif isinstance(out.get("bbox_xywh"), (list, tuple)) and len(out["bbox_xywh"]) == 4:
+        x, y, bw, bh = (float(v) for v in out["bbox_xywh"])
+        x1, y1, x2, y2 = x, y, x + bw, y + bh
+    else:
+        return out
+    bw = max(0.0, round(x2 - x1, 2))
+    bh = max(0.0, round(y2 - y1, 2))
+    out["bbox_xyxy"] = [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)]
+    out["bbox_xywh"] = [round(x1, 2), round(y1, 2), bw, bh]
+    return out
 
 
 def _unavailable(code: str, zh: str, en: str, *, target: str = "") -> dict[str, Any]:
@@ -82,16 +131,24 @@ def summarize_detections(
     target: Any = None,
 ) -> dict[str, Any]:
     """Separate detections, real tracklets, candidates and unconfirmed entities."""
-    all_rows = [dict(row) for row in detections]
+    all_rows = [_with_dual_bbox_coords(row) for row in detections]
     labels = sorted({str(row.get("label") or "") for row in all_rows if row.get("label")})
     target_info = _target_filter(target, labels)
     unresolved = target_info["status"] == "unresolved"
     class_name = target_info.get("class_name")
     rows = [row for row in all_rows if not class_name or row.get("label") == class_name]
-    selected_tracks = [
-        dict(track) for track in tracks
-        if not class_name or track.get("class_name") == class_name
-    ]
+    selected_tracks = []
+    for track in tracks:
+        if class_name and track.get("class_name") != class_name:
+            continue
+        t_copy = dict(track)
+        for box_key in ("window_boxes", "boxes"):
+            if isinstance(t_copy.get(box_key), list):
+                t_copy[box_key] = [
+                    _with_dual_bbox_coords(b) if isinstance(b, Mapping) else b
+                    for b in t_copy[box_key]
+                ]
+        selected_tracks.append(t_copy)
     if unresolved:
         rows = []
         selected_tracks = []
@@ -449,9 +506,12 @@ def detect_window(
     finish: bool = True,
     detector_method: str = METHOD,
     include_collision_pairs: bool = True,
+    slice_grid: int = 1,
+    roi: Any = None,
+    open_referring_provider: Any = None,
     **track_kwargs: Any,
 ) -> dict[str, Any]:
-    """Run/reuse detection plus MOT and return an auditable, class-filtered projection."""
+    """Run/reuse detection plus MOT and return an auditable, dual-coordinate projection."""
     try:
         frame_list = list(frames or [])
     except TypeError:
@@ -461,6 +521,8 @@ def detect_window(
             "no_frames", "没有可检测的帧", "no frames are available for detection",
             target=str(target or ""),
         )
+    frame_size = _infer_frame_size(frame_list)
+    slicing = enforce_slicing_policy(frame_size, requested_grid=slice_grid, roi=roi)
     if detections is None and detector is None:
         return _unavailable(
             "detector_unavailable",
@@ -491,7 +553,27 @@ def detect_window(
     summary = summarize_detections(
         tracked.get("detections") or [], tracked.get("tracks") or [], target=target,
     )
-    frame_size = _infer_frame_size(frame_list)
+    open_vocab_resolved = False
+    open_referring_out: dict[str, Any] | None = None
+    if summary.get("capability_gap") and target and open_referring_provider is not None:
+        if getattr(open_referring_provider, "available", False):
+            framed_seq = [(float(i) / max(1.0, float(fps or 1.0)), f) for i, f in enumerate(frame_list)]
+            open_referring_out = open_referring_provider.locate(
+                frames=framed_seq,
+                query_mode="text_phrase",
+                text_query=str(target),
+            )
+            if open_referring_out.get("open_referring_resolved"):
+                open_vocab_resolved = True
+                raw_open = [_with_dual_bbox_coords(item) for item in (open_referring_out.get("raw_candidates") or ())]
+                summary["detections"] = raw_open
+                summary["capability_gap"] = None
+                summary["target"] = {
+                    "request": str(target),
+                    "status": open_referring_out.get("status", "matched"),
+                    "open_referring_resolved": True,
+                    "provider_identity": open_referring_out.get("provider_identity"),
+                }
     if include_collision_pairs:
         pair_info = analyze_track_pairs(
             summary.get("tracks") or (),
@@ -534,7 +616,9 @@ def detect_window(
         "method": str(detector_method or METHOD),
         "tracking_method": tracked.get("method"),
         "closed_set_classes": list(CLOSED_CLASSES),
-        "open_vocabulary_available": False,
+        "open_vocabulary_available": open_vocab_resolved,
+        "coordinate_space": "pixel_xyxy",
+        "slicing_policy": slicing,
         "note": note_zh,
         "note_en": note_en,
     }
@@ -543,7 +627,9 @@ def detect_window(
 __all__ = [
     "CLOSED_CLASSES",
     "METHOD",
+    "SD_FULL_FRAME_MAX_WIDTH_PX",
     "analyze_track_pairs",
     "detect_window",
+    "enforce_slicing_policy",
     "summarize_detections",
 ]

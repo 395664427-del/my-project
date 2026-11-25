@@ -84,6 +84,20 @@ registerDict({
     "rw.count": "计数", "rw.limitations": "已知局限", "rw.syncHint": "深推理为同步 A2 运行；轮次来自运行记录，不依赖任务事件。",
     "rw.reportLocalHint": "报告由当前回答与运行轨迹即时汇总；固定报告仍可基于回答快照生成。",
     "rw.degradation": "降级",
+    "rw.revBadge": "[REV] 倒放",
+    "rw.rawVsEnhanced": "原生 vs 暗房辅助对比",
+    "rw.enhancedPhys": "物理增强 l_phys（对照原帧）",
+    "rw.enhancedNeural": "神经增强 l_neural（辅助读图，非原生真值）",
+    "rw.reverseBadge": "倒放 [REV]",
+    "rw.bookmarks": "调查书签锚点",
+    "rw.bookmarkOpen": "待复核",
+    "rw.bookmarkResolved": "已核销",
+    "rw.event.bookmark_marked": "已标记可疑书签",
+    "rw.event.bookmark_resolved": "已完成书签回看核销",
+    "rw.event.segment_mounted": "已挂载长片分段上下文",
+    "rw.event.segment_unmounted": "已卸载长片分段上下文",
+    "rw.event.darkroom_enhanced": "已执行数字暗房辅助对比",
+    "rw.event.belief_map_updated": "时空信念地图已更新",
   },
   en: {
     "rw.title": "Reasoning workbench", "rw.close": "Collapse workbench", "rw.wait": "Waiting for server events; no estimated progress is shown.",
@@ -160,6 +174,20 @@ registerDict({
     "rw.count": "Count", "rw.limitations": "Known limitations", "rw.syncHint": "Deep reasoning is a synchronous A2 run; rounds come from the run record, not task events.",
     "rw.reportLocalHint": "This report is assembled from the current answer and trace; a pinned report can still be generated from the answer snapshot.",
     "rw.degradation": "Degradation",
+    "rw.revBadge": "[REV]",
+    "rw.rawVsEnhanced": "RAW vs ENHANCED comparison",
+    "rw.enhancedPhys": "Physical darkroom l_phys (cross-check RAW)",
+    "rw.enhancedNeural": "Neural darkroom l_neural (visual aid only, non-authoritative)",
+    "rw.reverseBadge": "[REV]",
+    "rw.bookmarks": "Investigation bookmarks",
+    "rw.bookmarkOpen": "Open",
+    "rw.bookmarkResolved": "Resolved",
+    "rw.event.bookmark_marked": "Visual bookmark pinned",
+    "rw.event.bookmark_resolved": "Visual bookmark revisited",
+    "rw.event.segment_mounted": "Segment context mounted",
+    "rw.event.segment_unmounted": "Segment context unmounted",
+    "rw.event.darkroom_enhanced": "Darkroom visual aid generated",
+    "rw.event.belief_map_updated": "Belief map updated",
   },
 });
 
@@ -167,7 +195,8 @@ const TERMINAL = new Set(["completed", "degraded", "failed", "cancelled"]);
 const EVENTS = ["run_accepted", "plan_created", "plan_updated", "task_started", "round_started",
   "locate_completed", "observation_recorded", "model_call_completed", "cost_updated", "link_completed",
   "assess_completed", "answer_snapshot_ready", "answer_ready", "run_completed", "run_degraded", "run_failed",
-  "run_cancelled", "cancellation_requested", "user_correction_recorded", "artifact_ready", "feedback_recorded"];
+  "run_cancelled", "cancellation_requested", "user_correction_recorded", "artifact_ready", "feedback_recorded",
+  "bookmark_marked", "bookmark_resolved", "segment_mounted", "segment_unmounted", "darkroom_enhanced", "belief_map_updated"];
 const textOf = (value) => typeof value === "string" ? value : value?.[LANG] || value?.zh || value?.en || "";
 const clock = (value) => `${Math.floor(Number(value || 0) / 60)}:${String(Math.floor(Number(value || 0) % 60)).padStart(2, "0")}`;
 
@@ -441,6 +470,9 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
           start: Number.isFinite(w0) ? w0 : null,
           end: Number.isFinite(w1) ? w1 : null,
           frames: Math.max(sf.length, rawTimes.length, Number(obs?.acquired_frame_count || 0)),
+          order: String(obs?.frame_order || obs?.order || ev.frame_order || ev.order || "forward"),
+          evidenceRole: String(obs?.evidence_role || ev.evidence_role || ""),
+          darkroomMethod: String(obs?.darkroom_method || ev.darkroom_method || ""),
           summary: String(rawSum).replace(/\*{1,3}|#{1,3}\s?/g, "").replace(/\s+/g, " ").trim(),
         });
       });
@@ -507,7 +539,54 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     </div>`;
   }
 
-  /* 时间轴：覆盖条带（细看/仅索引/未查看）+ 观察条带 + 引用刻度 + 播放头，
+  function deepBookmarks() {
+    const byId = new Map();
+    const lists = [
+      state.trace?.bookmarks,
+      state.plan?.bookmarks,
+      deepAnswer()?.bookmarks,
+      state.run?.bookmarks,
+    ];
+    for (const arr of lists) {
+      if (!Array.isArray(arr)) continue;
+      for (const bm of arr) {
+        if (!bm || typeof bm !== "object") continue;
+        const bid = String(bm.bookmark_id || "").trim();
+        if (!bid) continue;
+        byId.set(bid, {
+          bookmark_id: bid,
+          t_start: Number(bm.t_start ?? 0),
+          t_end: Number(bm.t_end ?? bm.t_start ?? 0),
+          status: String(bm.status || "open"),
+          priority: String(bm.priority || "high"),
+          note: String(bm.note || ""),
+        });
+      }
+    }
+    for (const evt of state.events || []) {
+      const p = evt?.payload || {};
+      const evKind = p.event_type || evt.type;
+      const bid = String(p.bookmark_id || "").trim();
+      if (!bid) continue;
+      if (evKind === "bookmark_marked") {
+        const prev = byId.get(bid) || {};
+        byId.set(bid, {
+          bookmark_id: bid,
+          t_start: Number(p.t_start ?? prev.t_start ?? 0),
+          t_end: Number(p.t_end ?? prev.t_end ?? 0),
+          status: prev.status === "resolved" ? "resolved" : "open",
+          priority: String(p.priority || prev.priority || "high"),
+          note: String(p.note || prev.note || ""),
+        });
+      } else if (evKind === "bookmark_resolved") {
+        const prev = byId.get(bid) || { bookmark_id: bid, t_start: 0, t_end: 0, priority: "high", note: "" };
+        byId.set(bid, { ...prev, status: "resolved" });
+      }
+    }
+    return [...byId.values()];
+  }
+
+  /* 时间轴：覆盖条带（细看/仅索引/未查看）+ 观察条带 + 书签锚点 + 引用刻度 + 播放头，
      与 AR 证据工作台的时间轴同构，不占用画面。 */
   function timelineHtml() {
     const { start, span } = timelineSpan();
@@ -530,12 +609,20 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
         const b = pos(obs.end);
         return `<span class="rw-tl-obsband" data-obs="${esc(obs.observation_id)}" data-start="${obs.start}" data-end="${obs.end}" style="left:${a}%;width:${Math.max(0.5, b - a)}%"></span>`;
       }).join("");
+    const bookmarks = deepBookmarks();
+    const bmMarkers = bookmarks.map((bm) => {
+      const st = bm.status === "resolved" ? t("rw.bookmarkResolved") : t("rw.bookmarkOpen");
+      return `<button class="rw-marker rw-bookmark-marker ${esc(bm.status)}" style="left:${pos(bm.t_start)}%"
+        data-time="${Number(bm.t_start) || 0}" data-video-time="${Number(bm.t_start) || 0}"
+        title="${esc(`${bm.bookmark_id} [${st}] ${clock(bm.t_start)}–${clock(bm.t_end)} ${bm.note}`)}"></button>`;
+    }).join("");
     const citations = deepCitations();
     const markers = citations.map((c) => `<button class="rw-marker" style="left:0"
       data-time="${citeTime(c)}" data-video-time="${citeTime(c)}" title="${esc(clock(citeTime(c)))}"></button>`).join("");
     return `<div class="rw-timeline" id="rwTimeline">
       <div class="rw-tl-bands">${rows.map(band).join("")}</div>
       <div class="rw-tl-obs">${obsBands}</div>
+      ${bmMarkers}
       ${markers}
       <span class="rw-tl-head" data-tl-head></span>
     </div>`;
@@ -670,12 +757,28 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     const obsList = observations.map((obs) => {
       const span = obs.start != null && obs.end != null
         ? (obs.start === obs.end ? clock(obs.start) : `${clock(obs.start)}–${clock(obs.end)}`) : "—";
+      const revBadge = obs.order === "reverse"
+        ? `<span class="pill amber">${esc(t("rw.reverseBadge"))}</span>`
+        : "";
+      const isDarkroom = obs.evidenceRole === "physical_visual_aid" || obs.evidenceRole === "neural_visual_aid" || Boolean(obs.darkroomMethod);
+      const drKey = (obs.evidenceRole === "neural_visual_aid" || String(obs.darkroomMethod || "").includes("neural"))
+        ? "rw.enhancedNeural"
+        : "rw.enhancedPhys";
+      const drBadge = isDarkroom ? `<span class="pill">${esc(t(drKey))}</span>` : "";
       return `<div class="rw-obs-row"><span class="mono rw-obs-time">${esc(span)}</span>
-        <span class="rw-mode">${esc(obs.kind)}</span>
+        <span class="rw-mode">${esc(obs.kind)}</span>${revBadge}${drBadge}
         <span class="hint">${obs.frames} ${esc(t("rw.frame"))}</span>
         <span class="rw-obs-text">${esc(obs.summary.slice(0, 260))}</span>
         ${obs.start != null ? `<button class="btn sm" data-seek="${obs.start}">${esc(t("rw.seek"))}</button>` : ""}</div>`;
     }).join("");
+    const bookmarks = deep ? deepBookmarks() : [];
+    const bmStrip = bookmarks.length
+      ? `<div class="rw-obs-list"><div class="rw-obs-head"><b>${esc(t("rw.bookmarks"))}</b><span class="hint">${bookmarks.length}</span></div>
+        ${bookmarks.map((bm) => `<div class="rw-obs-row"><span class="mono rw-obs-time">${esc(clock(bm.t_start))}–${esc(clock(bm.t_end))}</span>
+          <span class="pill ${bm.status === "resolved" ? "green" : "amber"}">${esc(t(bm.status === "resolved" ? "rw.bookmarkResolved" : "rw.bookmarkOpen"))}</span>
+          <span class="rw-obs-text">${esc(bm.note || bm.bookmark_id)}</span>
+          <button class="btn sm" data-seek="${Number(bm.t_start) || 0}">${esc(t("rw.seek"))}</button></div>`).join("")}</div>`
+      : "";
     const videoSrc = (previewHudVideo && state.hudVideoUrl)
       ? state.hudVideoUrl
       : `/api/videos/${encodeURIComponent(videoId)}/stream`;
@@ -703,6 +806,7 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
         <div class="rw-section-head" style="margin-bottom:6px;"><b>${esc(t("rw.keyframes"))}</b><span class="hint">${resolvedGalleryFrames(videoId).length}</span></div>
         <div id="rwGalleryBody">${keyframeGalleryHtml(videoId)}</div>
       </div>
+      ${deep ? bmStrip : ""}
       ${deep ? `<div class="rw-obs-list"><div class="rw-obs-head"><b>${esc(t("rw.obsDetail"))}</b><span class="hint">${observations.length}</span></div>
         ${obsList || `<div class="rw-empty">${esc(t("rw.obsNone"))}</div>`}</div>` : ""}</section>`;
   }
@@ -904,7 +1008,11 @@ export function createReasoningWorkbench(host, { runId, fallback = null, videoId
     }
     const rows = [...state.events].reverse().slice(0, 18);
     return `<section class="rw-section"><div class="rw-section-head"><b>${esc(t("rw.activity"))}</b><span class="hint">#${state.run?.last_event_seq || 0}</span></div>
-      <div class="rw-events">${rows.map((e) => `<div class="rw-event"><span class="mono">${e.seq}</span><span>${esc(t(`rw.event.${e.type}`) === `rw.event.${e.type}` ? e.type.replaceAll("_", " ") : t(`rw.event.${e.type}`))}</span><small>${e.round_index ? `R${e.round_index}` : ""}</small></div>`).join("") || `<div class="rw-empty">${esc(t("rw.wait"))}</div>`}</div></section>`;
+      <div class="rw-events">${rows.map((e) => {
+        const evType = e.payload?.event_type || e.type;
+        const evLabel = t(`rw.event.${evType}`) === `rw.event.${evType}` ? String(evType).replaceAll("_", " ") : t(`rw.event.${evType}`);
+        return `<div class="rw-event"><span class="mono">${e.seq}</span><span>${esc(evLabel)}</span><small>${e.round_index ? `R${e.round_index}` : ""}</small></div>`;
+      }).join("") || `<div class="rw-empty">${esc(t("rw.wait"))}</div>`}</div></section>`;
   }
 
   function render(currentTime = null) {

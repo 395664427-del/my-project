@@ -164,7 +164,16 @@ def _doubt(tool: str, start_s: float, end_s: float,
            layout: str = "",
            effort: str = "",
            top_k: int = 0,
-           adaptive_dedup: bool = False) -> eyes.Doubt:
+           adaptive_dedup: bool = False,
+           frame_step: int = 0,
+           order: str = "forward",
+           enhance: str = "none",
+           target_handle: str = "",
+           roi_keyframes: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+           secondary_roi_keyframes: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+           anchor_t: float | None = None,
+           video_id: str = "",
+           bookmark_id: str = "") -> eyes.Doubt:
     """把工具参数变成 `eyes.Doubt`；ROI 形状/坐标系在这里就按契约解析。
 
     ROI 只对 `zoom` 有意义（其它工具不使用它），因此只有 zoom 会因非法 ROI 失败。
@@ -189,7 +198,16 @@ def _doubt(tool: str, start_s: float, end_s: float,
                       layout=str(layout or ""),
                       effort=str(effort or ""),
                       top_k=max(0, int(top_k or 0)),
-                      adaptive_dedup=bool(adaptive_dedup))
+                      adaptive_dedup=bool(adaptive_dedup),
+                      frame_step=max(0, int(frame_step or 0)),
+                      order=str(order or "forward").strip().lower() or "forward",
+                      enhance=str(enhance or "none").strip().lower() or "none",
+                      target_handle=str(target_handle or "").strip(),
+                      roi_keyframes=tuple(roi_keyframes or ()),
+                      secondary_roi_keyframes=tuple(secondary_roi_keyframes or ()),
+                      anchor_t=float(anchor_t) if anchor_t is not None else None,
+                      source_id=str(video_id or "").strip(),
+                      bookmark_id=str(bookmark_id or "").strip())
 
 
 def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
@@ -199,19 +217,25 @@ def run_tool(video_path: str | Path, *, tool: str, start_s: float, end_s: float,
              layout: str = "",
              effort: str = "",
              top_k: int = 0,
-             adaptive_dedup: bool = False) -> eyes.Evidence:
-    """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。
-
-    032：`max_frames` / `fps` 为 0 时沿用工具默认；调用方按"时长 × 想要的帧率"
-    显式传值，不再被写死的 12 帧限制（FR-020）。
-
-    ROI 契约违规（形状/坐标系/数值非法）在这里就变成带原因码的 unavailable，
-    不进解码，也不猜一个"差不多"的位置。
-    """
+             adaptive_dedup: bool = False,
+             frame_step: int = 0,
+             order: str = "forward",
+             enhance: str = "none",
+             target_handle: str = "",
+             roi_keyframes: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+             secondary_roi_keyframes: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+             anchor_t: float | None = None,
+             video_id: str = "",
+             bookmark_id: str = "") -> eyes.Evidence:
+    """执行一次取证。异常一律由 `eyes.run` 转成 `unavailable`，不向上抛。"""
     try:
         doubt = _doubt(tool, start_s, end_s, max_frames, fps, roi=roi,
                        coordinate_space=coordinate_space, layout=layout,
-                       effort=effort, top_k=top_k, adaptive_dedup=adaptive_dedup)
+                       effort=effort, top_k=top_k, adaptive_dedup=adaptive_dedup,
+                       frame_step=frame_step, order=order, enhance=enhance,
+                       target_handle=target_handle, roi_keyframes=roi_keyframes,
+                       secondary_roi_keyframes=secondary_roi_keyframes,
+                       anchor_t=anchor_t, video_id=video_id, bookmark_id=bookmark_id)
     except eyes.RoiError as exc:
         return eyes.Evidence(tool=tool, unavailable=exc.code,
                              meta={"reason_code": exc.code,
@@ -300,6 +324,7 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         fps=float(eff_fps) if isinstance(eff_fps, (int, float)) else None,
         layout=layout,
     )
+    frame_order = str(meta.get("frame_order") or meta.get("order") or "forward")
     payload: dict[str, Any] = {
         "tool": evidence.tool,
         "density_tier": density_tier,
@@ -311,6 +336,7 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         "truncated": False,
         "frames": len(evidence.frames_b64),
         "timestamps": [round(float(t), 2) for t in evidence.timestamps[:16]],
+        "frame_order": frame_order,
         "observation": "",
         "coverage": {
             "scope": "window_only",
@@ -349,6 +375,11 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         payload["coordinate_space"] = meta.get("coordinate_space")
         inferred_cs = bool(meta.get("coordinate_space_inferred"))
         payload["coordinate_space_inferred"] = inferred_cs
+        if meta.get("dynamic_tracking"):
+            payload["dynamic_tracking"] = True
+            payload["tracker_method"] = meta.get("tracker_method")
+            payload["interp_count"] = meta.get("interp_count", 0)
+            payload["track_lost_count"] = meta.get("track_lost_count", 0)
         payload["roi"] = {
             "requested": roi_request,
             "requested_coordinate_space": coordinate_space or "",
@@ -363,6 +394,21 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
         payload["fps"] = meta.get("fps")
         if layout:
             payload["layout"] = layout
+        if meta.get("frame_step"):
+            payload["frame_step"] = meta.get("frame_step")
+            payload["effective_step"] = meta.get("effective_step")
+            payload["timebase_source"] = meta.get("timebase_source")
+            payload["boundary_eligible"] = bool(meta.get("boundary_eligible"))
+        if frame_order == "reverse":
+            payload["reverse_timestamps"] = [
+                round(float(t), 2) for t in (meta.get("reverse_timestamps") or [])[:16]
+            ]
+        if meta.get("degradation"):
+            payload["degradation"] = str(meta.get("degradation"))
+        if meta.get("split_screen"):
+            payload["split_screen"] = meta.get("split_screen")
+        if meta.get("osd_clocks"):
+            payload["osd_clocks"] = meta.get("osd_clocks")
         if layout == "contact_sheet":
             payload["sheet_count"] = meta.get("sheet_count")
             payload["timepoint_count"] = meta.get("timepoint_count")
@@ -393,7 +439,15 @@ def evidence_payload(evidence: eyes.Evidence, *, video_id: str, duration_s: floa
             "grid_shape": meta.get("grid_shape"),
             "candidate_windows": meta.get("candidate_windows") or [],
             "static_baseline_spans": meta.get("static_baseline_spans") or [],
+            "static_change_candidates": meta.get("static_change_candidates") or [],
+            "audio_state": meta.get("audio_state") or "audio_absent",
+            "audio_spikes": meta.get("audio_spikes") or [],
         }
+        payload["audio_state"] = meta.get("audio_state") or "audio_absent"
+        if meta.get("split_screen"):
+            payload["split_screen"] = meta.get("split_screen")
+        if meta.get("osd_clocks"):
+            payload["osd_clocks"] = meta.get("osd_clocks")
         payload["observation"] = evidence.note
     return payload
 
@@ -407,7 +461,15 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                    effort: str = "",
                    layout: str = "",
                    top_k: int = 0,
-                   adaptive_dedup: bool = False) -> tuple[dict[str, Any], eyes.Evidence]:
+                   adaptive_dedup: bool = False,
+                   frame_step: int = 0,
+                   order: str = "forward",
+                   enhance: str = "none",
+                   target_handle: str = "",
+                   roi_keyframes: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+                   secondary_roi_keyframes: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+                   anchor_t: float | None = None,
+                   bookmark_id: str = "") -> tuple[dict[str, Any], eyes.Evidence]:
     """钳窗口 → 跑工具 → 组载荷。失败已写进 `payload["error"]`，不抛异常。
 
     这是 024 的"取证一次"最小单元：对话闭包与单测走同一条路径，
@@ -424,7 +486,12 @@ def inspect_window(video_path: str | Path, *, tool: str, start_s: float | None,
                         max_frames=max_frames, fps=fps, roi=roi,
                         coordinate_space=coordinate_space,
                         layout=layout, effort=effort, top_k=top_k,
-                        adaptive_dedup=adaptive_dedup)
+                        adaptive_dedup=adaptive_dedup,
+                        frame_step=frame_step, order=order, enhance=enhance,
+                        target_handle=target_handle, roi_keyframes=roi_keyframes,
+                        secondary_roi_keyframes=secondary_roi_keyframes,
+                        anchor_t=anchor_t, video_id=video_id,
+                        bookmark_id=bookmark_id)
     payload = evidence_payload(
         evidence, video_id=video_id, duration_s=duration_s,
         requested=(start_s, end_s), window=(start, end), policy=policy,

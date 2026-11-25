@@ -18,13 +18,13 @@ import {
   answerMessage,
   uploadVideo,
   appendReport,
-  listModelProfiles,
   listVideos,
   canWrite,
   CHAT_POLL_MS,
   getAgentRun,
   getReasoningTrace,
-} from "../api.js?v=20261119b";
+} from "../api.js?v=20261125a";
+import { mountModelPicker, readPick } from "../model-picker.js?v=20261125b";
 import { icon, esc, notice } from "../ui.js";
 import {
   cardHtml,
@@ -103,8 +103,15 @@ registerDict({
     "chat.cardsSource": "产出卡数据来自任务产物与平台记录，界面不计算。",
     "chat.goingHistory": "打开历史记录选择已有视频",
     "chat.thinking": "正在思考…",
-    "chat.generatedBy": "耗时 {s}s",
-    "chat.reactMeta": "已完成 {n} 步工具取证 · 耗时 {s}s",
+    "chat.generatedBy": "耗时 {s}s · {tok} tok",
+    "chat.reactMeta": "已完成 {n} 步工具取证 · 耗时 {s}s · {tok} tok",
+    "usage.turns": "{n} 轮",
+    "usage.steps": "{n} 步取证",
+    "usage.title": "本会话模型用量（只统计真实模型轮次，确定性回答不计）",
+    "usage.input": "输入",
+    "usage.output": "输出",
+    "usage.calls": "模型轮次",
+    "usage.total": "合计",
     "pet.task.queued": "已受理，排队等待调度",
     "pet.task.running": "正在全片勘查…",
     "pet.task.runningSteps": "正在局部核实 · 第 {n} 步",
@@ -270,8 +277,15 @@ registerDict({
     "chat.cardsSource": "Cards come from task artifacts and platform records; the UI does not compute.",
     "chat.goingHistory": "Open history to pick an existing video",
     "chat.thinking": "Thinking…",
-    "chat.generatedBy": "{s}s",
-    "chat.reactMeta": "{n} evidence step(s) · {s}s",
+    "chat.generatedBy": "{s}s · {tok} tok",
+    "chat.reactMeta": "{n} evidence step(s) · {s}s · {tok} tok",
+    "usage.turns": "{n} turn(s)",
+    "usage.steps": "{n} evidence step(s)",
+    "usage.title": "Session model usage (real model turns only; deterministic answers excluded)",
+    "usage.input": "Input",
+    "usage.output": "Output",
+    "usage.calls": "Model turns",
+    "usage.total": "Total",
     "pet.task.queued": "Accepted, waiting in queue",
     "pet.task.running": "Scanning the video…",
     "pet.task.runningSteps": "Verifying details · step {n}",
@@ -447,9 +461,10 @@ export async function view(ctx) {
   let activeVideoId = "";
   let lastVideoSig = "";
   const videoMeta = new Map();
-  // 只有 Agent 一种入口：用户只选投入度与模型档案。
-  let profileId = localStorage.getItem("panoptes.modelProfile") || "";
-  let profiles = [];
+  // 只有 Agent 一种入口：用户只选投入度与具体模型（DSH 式，列表来自网关实时 /models）。
+  let modelPick = readPick();
+  let profileId = (modelPick && modelPick.profile_id) || "";
+  let modelId = (modelPick && modelPick.model) || "";
   let busy = false;
   let thinking = false;
   let optimisticStage = null;
@@ -536,12 +551,7 @@ export async function view(ctx) {
               <button type="button" data-effort="max" title="${esc(t("chat.effort.maxHint"))}">${esc(t("chat.effort.max"))}</button>
             </div>
             <div class="spacer"></div>
-            <label class="chip" title="${esc(t("chat.model.hint"))}">
-              ${icon("cpu", { size: 12 })}
-              <select id="modelSelect" class="model-select" disabled aria-label="${esc(t("chat.model.hint"))}">
-                <option value="">${esc(t("chat.model.default"))}</option>
-              </select>
-            </label>
+            <div class="chip model-picker" id="modelPicker" title="${esc(t("mp.title"))}"></div>
             <button type="button" class="send-btn round" id="send" title="${esc(t("common.send"))}">${icon("arrowUp", { size: 17 })}</button>
           </div>
           <div class="upload-progress" id="up" style="display:none;"><i style="width:0%"></i></div>
@@ -550,6 +560,7 @@ export async function view(ctx) {
           <span class="hint" id="effortHint">${esc(t("chat.effort.highHint"))}</span>
           <span class="hint chat-send-hint">${esc(t("chat.sendHint"))}</span>
         </div>
+        <div class="usage-bar" id="usageBar" hidden></div>
       </div>
     </div>`;
 
@@ -561,7 +572,6 @@ export async function view(ctx) {
   const upBar = up.querySelector("i");
   const fileInput = ctx.main.querySelector("#fileInput");
   const sendBtn = ctx.main.querySelector("#send");
-  const modelSelect = ctx.main.querySelector("#modelSelect");
   const effortSeg = ctx.main.querySelector("#effortSeg");
   const effortHint = ctx.main.querySelector("#effortHint");
   const videoContext = ctx.main.querySelector("#videoContext");
@@ -854,55 +864,20 @@ export async function view(ctx) {
     pickFiles(e.dataTransfer?.files);
   });
 
-  function renderModelOptions() {
-    if (!profiles.length) {
-      modelSelect.innerHTML = `<option value="">${esc(t("chat.model.default"))}</option>`;
-      modelSelect.disabled = true;
-      modelSelect.title = t("chat.model.none");
-      return;
-    }
-    modelSelect.innerHTML =
-      `<option value="">${esc(t("chat.model.default"))}</option>` +
-      profiles
-        .map(
-          (p) => `<option value="${esc(p.id)}" ${p.id === profileId ? "selected" : ""}>
-        ${esc(p.name || p.label || p.preset || p.id)}</option>`,
-        )
-        .join("");
-    modelSelect.disabled = false;
-  }
+  // DSH 式具体模型选择：列表 = 各可用档案 × 网关实时 /models（服务端目录接口）。
+  const modelPickerHost = ctx.main.querySelector("#modelPicker");
   if (Store.mode === "api") {
-    listModelProfiles()
-      .then((d) => {
-        profiles = ((d && d.profiles) || []).filter((p) => p.vision_ok);
-        const system = d && d.system_profile;
-        if (system && system.id && system.vision_ok && !profiles.some((p) => p.id === system.id)) {
-          profiles = [
-            ...profiles,
-            {
-              ...system,
-              name: `${t("chat.model.system")} · ${system.name || system.label || system.preset || system.id}`,
-            },
-          ];
-        }
-        if (profileId && !profiles.some((p) => p.id === profileId)) {
-          profileId = "";
-          localStorage.removeItem("panoptes.modelProfile");
-        }
-        renderModelOptions();
-      })
-      .catch(() => {
-        profiles = [];
-        renderModelOptions();
-      });
+    mountModelPicker(modelPickerHost, {
+      onChange: (p) => {
+        modelPick = p;
+        profileId = (p && p.profile_id) || "";
+        modelId = (p && p.model) || "";
+      },
+    });
   } else {
-    renderModelOptions();
+    modelPickerHost.innerHTML = `<button type="button" class="mp-chip" disabled title="${esc(t("mp.none"))}">
+      ${icon("cpu", { size: 12 })}<span class="mp-label">${esc(t("mp.default"))}</span>${icon("chevD", { size: 11 })}</button>`;
   }
-  modelSelect.onchange = () => {
-    profileId = modelSelect.value;
-    if (profileId) localStorage.setItem("panoptes.modelProfile", profileId);
-    else localStorage.removeItem("panoptes.modelProfile");
-  };
 
   /* ------------------------------------------------------------ 渲染消息 */
   function attachmentHtml(a) {
@@ -1366,11 +1341,13 @@ export async function view(ctx) {
         ? Math.max(tools.length, Number(chatMeta.tool_trace_total))
         : tools.length;
       const isReact = chatMeta.engine === "openjiuwen.ReActAgent";
+      const turnTok = (Number(chatMeta.input_tokens) || 0) + (Number(chatMeta.output_tokens) || 0);
       summaryText = isReact
-        ? t("chat.reactMeta", { model: chatMeta.model, s: secs, n: totalTools })
+        ? t("chat.reactMeta", { model: chatMeta.model, s: secs, n: totalTools, tok: turnTok })
         : t("chat.generatedBy", {
             model: chatMeta.model,
             s: secs,
+            tok: turnTok,
             tokensIn: chatMeta.input_tokens || 0,
             tokensOut: chatMeta.output_tokens || 0,
           });
@@ -1533,7 +1510,64 @@ export async function view(ctx) {
       </div></div>`;
   }
 
+  /* ---------- 会话用量条（DSH 式）：只统计真实模型轮次的 payload.chat，确定性回答不计 ---------- */
+  const fmtTok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}K` : String(n));
+
+  function paintUsage() {
+    const bar = ctx.main.querySelector("#usageBar");
+    if (!bar) return;
+    let turns = 0, steps = 0, tin = 0, tout = 0, lat = 0;
+    for (const m of messages) {
+      const cm = m.role === "assistant" ? m.payload?.chat : null;
+      if (!cm || !cm.model) continue;
+      turns += 1;
+      tin += Number(cm.input_tokens) || 0;
+      tout += Number(cm.output_tokens) || 0;
+      lat += Number(cm.latency_ms) || 0;
+      const tt = Number(cm.tool_trace_total);
+      steps += Number.isFinite(tt) ? Math.max((cm.tool_trace || []).length, tt) : (cm.tool_trace || []).length;
+    }
+    if (!turns) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const total = tin + tout;
+    const speed = lat > 0 ? Math.round(total / (lat / 1000)) : 0;
+    bar.innerHTML = `
+      <span class="usage-item" title="${esc(t("usage.title"))}">${icon("gauge", { size: 12 })}
+        ${esc(t("usage.turns", { n: turns }))} · ${esc(t("usage.steps", { n: steps }))}${speed ? ` · ${speed} tok/s` : ""}</span>
+      <button type="button" class="usage-item usage-tok" title="${esc(t("usage.title"))}">${icon("layers", { size: 12 })} ${fmtTok(total)} tok</button>`;
+    bar.querySelector(".usage-tok").onclick = (ev) => showUsagePop(ev.currentTarget, { tin, tout, turns, total });
+  }
+
+  function showUsagePop(anchor, u) {
+    document.querySelectorAll("body > .usage-pop").forEach((n) => n.remove());
+    const pop = document.createElement("div");
+    pop.className = "usage-pop";
+    const row = (k, v) => `<div class="usage-row"><span>${esc(k)}</span><span class="mono">${esc(v)}</span></div>`;
+    pop.innerHTML = `
+      <div class="usage-row head"><span>${esc(t("usage.total"))}</span><span class="mono">${u.total.toLocaleString()} tok</span></div>
+      ${row(t("usage.input"), `${u.tin.toLocaleString()} tok`)}
+      ${row(t("usage.output"), `${u.tout.toLocaleString()} tok`)}
+      ${row(t("usage.calls"), String(u.turns))}`;
+    document.body.appendChild(pop);
+    const r = anchor.getBoundingClientRect();
+    const w = 240;
+    pop.style.width = `${w}px`;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    let top = r.top - 8 - pop.offsetHeight;
+    if (top < 8) top = r.bottom + 8;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+    const close = (ev) => {
+      if (!anchor.isConnected || (!pop.contains(ev.target) && ev.target !== anchor)) {
+        pop.remove();
+        document.removeEventListener("mousedown", close);
+      }
+    };
+    setTimeout(() => document.addEventListener("mousedown", close), 0);
+  }
+
   function renderFlow() {
+    paintUsage();
     tables.clear();
     asks.clear();
     seq = 0;
@@ -2231,6 +2265,7 @@ export async function view(ctx) {
           effort: effortLevel,
           respond_async: hasVideoForTurn,
           model_profile_id: profileId || undefined,
+          model: modelId || undefined,
           context: lastTaskContext(),
         },
         { asyncVideo: hasVideoForTurn },

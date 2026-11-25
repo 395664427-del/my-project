@@ -85,6 +85,7 @@ _PARALLEL_READ_TOOLS = frozenset({
     "inspect_video_window",
     "detect_window",
     "measure_gap_window",
+    "measure_geometry_window",
     "read_frame_text",
 })
 _LOG = logging.getLogger(__name__)
@@ -749,6 +750,46 @@ class ToolObservationHook:
                 updates["hypothesis_set"] = HypothesisSet.model_validate(
                     proposal["hypothesis_set"],
                 )
+            if "bookmarks" in proposal and isinstance(proposal["bookmarks"], (list, tuple)):
+                from .state import VisualBookmark
+
+                updates["bookmarks"] = tuple(
+                    item if isinstance(item, VisualBookmark) else VisualBookmark.model_validate(item)
+                    for item in proposal["bookmarks"]
+                )
+            if "bookmark_ops" in proposal and isinstance(proposal["bookmark_ops"], (list, tuple)):
+                from .state import VisualBookmark
+
+                current_list = list(updates.get("bookmarks", self.working_set.bookmarks))
+                next_rev = int(self.working_set.revision) + 1
+                for op in proposal["bookmark_ops"]:
+                    if not isinstance(op, Mapping):
+                        continue
+                    action = str(op.get("op") or "").strip().lower()
+                    if action == "add" and isinstance(op.get("bookmark"), Mapping):
+                        bm_data = dict(op["bookmark"])
+                        bm_data.setdefault("created_revision", next_rev)
+                        bm = VisualBookmark.model_validate(bm_data)
+                        current_list = [b for b in current_list if b.bookmark_id != bm.bookmark_id]
+                        current_list.append(bm)
+                    elif action in {"resolve", "dismiss"}:
+                        bid = str(op.get("bookmark_id") or "").strip()
+                        new_obs = str(op.get("observation_id") or "").strip()
+                        updated_bms: list[VisualBookmark] = []
+                        for b in current_list:
+                            if b.bookmark_id == bid:
+                                res_ids = tuple(dict.fromkeys(
+                                    [*b.resolved_observation_ids, *([new_obs] if new_obs else [])]
+                                ))
+                                updated_bms.append(b.model_copy(update={
+                                    "status": "resolved" if action == "resolve" else "dismissed",
+                                    "resolved_observation_ids": res_ids,
+                                    "resolved_revision": next_rev,
+                                }))
+                            else:
+                                updated_bms.append(b)
+                        current_list = updated_bms
+                updates["bookmarks"] = tuple(current_list)
             if updates:
                 return updates
         return {}
@@ -1145,7 +1186,40 @@ def _numeric_remaining_model_calls(ledger_or_snapshot: Any) -> int | None:
         return None
 
 
-def _merged_inspected_spans(working_set: Any, total: float) -> tuple[list[list[float]], list[list[float]]]:
+def _resolve_source_duration_map(
+    working_set: Any,
+    duration_s: float,
+    source_durations: Mapping[str, float] | None = None,
+) -> dict[str, float]:
+    """061 P0: Resolve per-source durations when >=2 distinct sources exist."""
+    resolved: dict[str, float] = {}
+    if isinstance(source_durations, Mapping):
+        for sid, dur in source_durations.items():
+            s_key = str(sid or "").strip()
+            try:
+                s_dur = float(dur or 0.0)
+            except (TypeError, ValueError):
+                s_dur = 0.0
+            if s_key and s_dur > 0.0:
+                resolved[s_key] = s_dur
+    for fp in (getattr(working_set, "fingerprints", ()) or ()):
+        s_key = str(getattr(fp, "source_id", "") or "").strip()
+        try:
+            s_dur = float(getattr(fp, "duration_s", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            s_dur = 0.0
+        if s_key and s_dur > 0.0 and s_key not in resolved:
+            resolved[s_key] = s_dur
+    return resolved if len(resolved) > 1 else {}
+
+
+def _merged_inspected_spans(
+    working_set: Any,
+    total: float,
+    *,
+    source_id: str | None = None,
+    strict_source: bool = False,
+) -> tuple[list[list[float]], list[list[float]]]:
     """Return merged (inspected_spans, sampled_or_inspected_spans) from CoverageCube."""
     cube = getattr(working_set, "coverage_cube", None)
     if not isinstance(cube, Mapping) or total <= 0.0:
@@ -1170,6 +1244,13 @@ def _merged_inspected_spans(working_set: Any, total: float) -> tuple[list[list[f
             continue
         if str(rec.get("semantic_status") or "") != "succeeded":
             continue
+        if source_id is not None:
+            rec_src = str(rec.get("source_id") or "").strip()
+            if strict_source:
+                if rec_src != source_id:
+                    continue
+            elif rec_src and rec_src != source_id:
+                continue
         part = str(rec.get("partition") or "")
         win = rec.get("window") if isinstance(rec.get("window"), Mapping) else {}
         t0 = max(0.0, float(win.get("t_start") or 0.0))
@@ -1196,20 +1277,20 @@ def _merged_inspected_spans(working_set: Any, total: float) -> tuple[list[list[f
     return _merge(fine), _merge(any_vis)
 
 
-def _short_clip_uninspected_gaps(
+def _single_short_clip_gaps(
     working_set: Any,
-    duration_s: float,
+    total: float,
     *,
     min_coverage_ratio: float = 0.70,
     max_short_duration_s: float = 60.0,
+    source_id: str | None = None,
+    strict_source: bool = False,
 ) -> list[tuple[float, float]]:
-    cube = getattr(working_set, "coverage_cube", None)
-    if not isinstance(cube, Mapping):
-        return []
-    total = float(duration_s or 0.0) or float(cube.get("duration_s") or 0.0)
     if not (5.0 <= total <= max_short_duration_s):
         return []
-    merged, _any_vis = _merged_inspected_spans(working_set, total)
+    merged, _any_vis = _merged_inspected_spans(
+        working_set, total, source_id=source_id, strict_source=strict_source,
+    )
     if not merged:
         return [(0.0, round(total, 1))]
     gaps: list[tuple[float, float]] = []
@@ -1227,7 +1308,68 @@ def _short_clip_uninspected_gaps(
     return gaps
 
 
-def _coarse_scan_max_gap_s(working_set: Any, total: float) -> float:
+def _short_clip_uninspected_gaps_by_source(
+    working_set: Any,
+    duration_s: float,
+    *,
+    min_coverage_ratio: float = 0.70,
+    max_short_duration_s: float = 60.0,
+    source_durations: Mapping[str, float] | None = None,
+) -> dict[str, list[tuple[float, float]]]:
+    src_map = _resolve_source_duration_map(working_set, duration_s, source_durations)
+    if not src_map:
+        return {}
+    out: dict[str, list[tuple[float, float]]] = {}
+    for sid, sid_dur in src_map.items():
+        sid_gaps = _single_short_clip_gaps(
+            working_set,
+            sid_dur,
+            min_coverage_ratio=min_coverage_ratio,
+            max_short_duration_s=max_short_duration_s,
+            source_id=sid,
+            strict_source=True,
+        )
+        if sid_gaps:
+            out[sid] = sid_gaps
+    return out
+
+
+def _short_clip_uninspected_gaps(
+    working_set: Any,
+    duration_s: float,
+    *,
+    min_coverage_ratio: float = 0.70,
+    max_short_duration_s: float = 60.0,
+    source_durations: Mapping[str, float] | None = None,
+) -> list[tuple[float, float]]:
+    cube = getattr(working_set, "coverage_cube", None)
+    if not isinstance(cube, Mapping):
+        return []
+    by_source = _short_clip_uninspected_gaps_by_source(
+        working_set,
+        duration_s,
+        min_coverage_ratio=min_coverage_ratio,
+        max_short_duration_s=max_short_duration_s,
+        source_durations=source_durations,
+    )
+    if _resolve_source_duration_map(working_set, duration_s, source_durations):
+        return [gap for gap_list in by_source.values() for gap in gap_list]
+    total = float(duration_s or 0.0) or float(cube.get("duration_s") or 0.0)
+    return _single_short_clip_gaps(
+        working_set,
+        total,
+        min_coverage_ratio=min_coverage_ratio,
+        max_short_duration_s=max_short_duration_s,
+    )
+
+
+def _coarse_scan_max_gap_s(
+    working_set: Any,
+    total: float,
+    *,
+    source_id: str | None = None,
+    strict_source: bool = False,
+) -> float:
     """Measure worst-case inter-frame gap across committed coarse/sampled visual coverage."""
     cube = getattr(working_set, "coverage_cube", None)
     if not isinstance(cube, Mapping):
@@ -1252,6 +1394,13 @@ def _coarse_scan_max_gap_s(working_set: Any, total: float) -> float:
                 continue
             if str(rec.get("semantic_status") or "") != "succeeded":
                 continue
+            if source_id is not None:
+                rec_src = str(rec.get("source_id") or "").strip()
+                if strict_source:
+                    if rec_src != source_id:
+                        continue
+                elif rec_src and rec_src != source_id:
+                    continue
             if str(rec.get("partition") or "") not in {"sampled", "inspected", "measured"}:
                 continue
             win = rec.get("window") if isinstance(rec.get("window"), Mapping) else {}
@@ -1273,39 +1422,51 @@ def _coarse_scan_max_gap_s(working_set: Any, total: float) -> float:
     partitions = cube.get("partitions")
     if isinstance(partitions, Mapping):
         for seg in partitions.get("sampled") or ():
-            if isinstance(seg, Mapping) and seg.get("max_gap_s") is not None:
-                worst_gap = max(worst_gap, float(seg.get("max_gap_s") or 0.0))
+            if not isinstance(seg, Mapping) or seg.get("max_gap_s") is None:
+                continue
+            if source_id is not None:
+                seg_src = str(seg.get("source_id") or "").strip()
+                if strict_source and seg_src != source_id:
+                    continue
+                if seg_src and seg_src != source_id:
+                    continue
+            worst_gap = max(worst_gap, float(seg.get("max_gap_s") or 0.0))
     return worst_gap
 
 
-def _long_clip_completion_gap(
+def _single_long_clip_completion_gap(
     working_set: Any,
-    duration_s: float,
+    total: float,
     *,
     effort_profile: Any,
     l0_candidates: Sequence[Mapping[str, Any]] = (),
     ambiguity_hints: Sequence[str] = (),
     zoom_calls: int = 0,
+    source_id: str | None = None,
+    strict_source: bool = False,
 ) -> dict[str, Any] | None:
-    """049 FR-015: Full-duration completion gap check for medium/long videos (>60s)."""
-    cube = getattr(working_set, "coverage_cube", None)
-    total = float(duration_s or 0.0) or (float(cube.get("duration_s") or 0.0) if isinstance(cube, Mapping) else 0.0)
+    """049 FR-015: Full-duration completion gap check for one medium/long source (>60s)."""
     if total <= 60.0:
         return None
-    fine_spans, any_vis_spans = _merged_inspected_spans(working_set, total)
+    fine_spans, any_vis_spans = _merged_inspected_spans(
+        working_set, total, source_id=source_id, strict_source=strict_source,
+    )
     any_vis_sec = sum(b - a for a, b in any_vis_spans)
     fine_sec = sum(b - a for a, b in fine_spans)
+    src_zh = f"（来源 {source_id}）" if source_id else ""
+    src_en = f" (source={source_id})" if source_id else ""
 
     # Gate 1: On >60s videos, require at least L0 discovery OR >=50% coarse visual scan coverage
     if not l0_candidates and any_vis_sec < 0.50 * total:
         return {
             "code": "long_video_discovery_incomplete",
+            "source_id": source_id or "",
             "text_zh": (
-                f"当前视频长达 {total:.0f}s，但尚未完成全片 L0 免费雷达（motion_map）或全片接触表粗扫"
+                f"当前视频{src_zh}长达 {total:.0f}s，但尚未完成全片 L0 免费雷达（motion_map）或全片接触表粗扫"
                 f"（目前视觉仅覆盖 {any_vis_sec:.0f}s/{total:.0f}s）；请先跑全片 motion_map 或分段接触表 scan 定位全部活跃波峰。"
             ),
             "text_en": (
-                f"Video is {total:.0f}s long but neither whole-video L0 motion_map nor >=50% coarse scan coverage "
+                f"Video{src_en} is {total:.0f}s long but neither whole-video L0 motion_map nor >=50% coarse scan coverage "
                 f"has completed ({any_vis_sec:.0f}s/{total:.0f}s); run motion_map or contact-sheet scan first."
             ),
         }
@@ -1326,7 +1487,9 @@ def _long_clip_completion_gap(
         inspected_ratio = inspected_peaks / max(1, len(tracked))
         # 054 D8d: Never trust ultra-sparse (>10s max_gap) scans or single-cluster local inspection
         # on >180s videos to waive remaining distributed L0 peaks.
-        coarse_gap_s = _coarse_scan_max_gap_s(working_set, total)
+        coarse_gap_s = _coarse_scan_max_gap_s(
+            working_set, total, source_id=source_id, strict_source=strict_source,
+        )
         max_coarse_gap_ok = True if total <= 180.0 else (0.0 < coarse_gap_s <= 10.0)
         fine_floor_s = min(90.0, 0.08 * total) if total > 180.0 else min(60.0, 0.05 * total)
         quarter_hits = {
@@ -1354,13 +1517,14 @@ def _long_clip_completion_gap(
             )
             return {
                 "code": "l0_candidates_uninspected",
+                "source_id": source_id or "",
                 "text_zh": (
-                    f"L0 雷达发现 {len(tracked)} 个高活性候选窗，目前仅细看了 {len(tracked) - len(uninspected)}/{len(tracked)}"
+                    f"L0 雷达{src_zh}发现 {len(tracked)} 个高活性候选窗，目前仅细看了 {len(tracked) - len(uninspected)}/{len(tracked)}"
                     f"（低于 {effort_profile.effort} 档目标 {int(min_peak_ratio * 100)}%）；"
                     f"预算仍充足，请优先并发细看未核查波峰：{sample_zh}。"
                 ),
                 "text_en": (
-                    f"L0 radar found {len(tracked)} active candidate windows but only {len(tracked) - len(uninspected)}/{len(tracked)} "
+                    f"L0 radar{src_en} found {len(tracked)} active candidate windows but only {len(tracked) - len(uninspected)}/{len(tracked)} "
                     f"were finely inspected (below {effort_profile.effort} target {int(min_peak_ratio * 100)}%); "
                     f"budget permits inspecting: {sample_en}."
                 ),
@@ -1368,12 +1532,13 @@ def _long_clip_completion_gap(
     elif fine_sec < min(120.0, 0.12 * total):
         return {
             "code": "long_video_fine_coverage_low",
+            "source_id": source_id or "",
             "text_zh": (
-                f"长视频（{total:.0f}s）目前仅细看 {fine_sec:.0f}s，且预算仍充足；"
+                f"长视频{src_zh}（{total:.0f}s）目前仅细看 {fine_sec:.0f}s，且预算仍充足；"
                 "请对可疑或代表性时间段补充 dense_frames/zoom 核验后再作结案。"
             ),
             "text_en": (
-                f"Only {fine_sec:.0f}s of a {total:.0f}s video was finely inspected while budget permits; "
+                f"Only {fine_sec:.0f}s of a {total:.0f}s video{src_en} was finely inspected while budget permits; "
                 "inspect key or representative windows with dense_frames/zoom before concluding."
             ),
         }
@@ -1383,16 +1548,60 @@ def _long_clip_completion_gap(
         hint_preview = "; ".join(str(h)[:80] for h in ambiguity_hints[:2])
         return {
             "code": "ambiguity_needs_zoom",
+            "source_id": source_id or "",
             "text_zh": (
-                f"广角视觉观测已提示关键区域像素过小/模糊（{hint_preview}），且尚未执行局部 zoom；"
+                f"广角视觉观测{src_zh}已提示关键区域像素过小/模糊（{hint_preview}），且尚未执行局部 zoom；"
                 "请对关键目标区域调用 inspect_video_window(tool='zoom', roi=...) 放大核实后再结案。"
             ),
             "text_en": (
-                f"Wide-angle observations flagged low-res/ambiguous detail ({hint_preview}) with 0 ROI zoom calls; "
+                f"Wide-angle observations{src_en} flagged low-res/ambiguous detail ({hint_preview}) with 0 ROI zoom calls; "
                 "call inspect_video_window(tool='zoom', roi=...) on the critical region before concluding."
             ),
         }
     return None
+
+
+def _long_clip_completion_gap(
+    working_set: Any,
+    duration_s: float,
+    *,
+    effort_profile: Any,
+    l0_candidates: Sequence[Mapping[str, Any]] = (),
+    ambiguity_hints: Sequence[str] = (),
+    zoom_calls: int = 0,
+    source_durations: Mapping[str, float] | None = None,
+) -> dict[str, Any] | None:
+    """049 FR-015 / 061 P0: Full-duration completion gap check, partitioned per source when multi-source."""
+    cube = getattr(working_set, "coverage_cube", None)
+    src_map = _resolve_source_duration_map(working_set, duration_s, source_durations)
+    if src_map:
+        for sid, sid_dur in src_map.items():
+            sid_l0 = [
+                c for c in l0_candidates
+                if not str(c.get("source_id") or "") or str(c.get("source_id") or "") == sid
+            ]
+            gap = _single_long_clip_completion_gap(
+                working_set,
+                sid_dur,
+                effort_profile=effort_profile,
+                l0_candidates=sid_l0,
+                ambiguity_hints=ambiguity_hints,
+                zoom_calls=zoom_calls,
+                source_id=sid,
+                strict_source=True,
+            )
+            if gap is not None:
+                return gap
+        return None
+    total = float(duration_s or 0.0) or (float(cube.get("duration_s") or 0.0) if isinstance(cube, Mapping) else 0.0)
+    return _single_long_clip_completion_gap(
+        working_set,
+        total,
+        effort_profile=effort_profile,
+        l0_candidates=l0_candidates,
+        ambiguity_hints=ambiguity_hints,
+        zoom_calls=zoom_calls,
+    )
 
 
 def _dedup_bilingual_pair(zh: str, en: str, ref_id: str, *, lang: str | None = None) -> tuple[str, str]:
@@ -1778,6 +1987,7 @@ class SessionRuntimeAdapter:
         review_payloads: Mapping[str, Mapping[str, Any]] | None = None,
         progress_cb: Callable[[dict[str, Any]], None] | None = None,
         video_duration_s: float = 0.0,
+        source_durations: Mapping[str, float] | None = None,
         effort: str = "",
         delivery_fulfiller: Any = None,
         child_investigation_provider: Any = None,
@@ -1851,6 +2061,11 @@ class SessionRuntimeAdapter:
         self._pending_child_graphs: list[EvidenceGraph] = []
         self._child_results: list[dict[str, Any]] = []
         self._video_duration_s = max(0.0, float(video_duration_s or 0.0))
+        self._source_durations: dict[str, float] = {
+            str(k): max(0.0, float(v or 0.0))
+            for k, v in (source_durations or {}).items()
+            if str(k) and float(v or 0.0) > 0.0
+        }
         from ..effort import project_effort_profile, resolve_effort
 
         resolved_effort, effort_src = resolve_effort(effort=effort)
@@ -1864,6 +2079,7 @@ class SessionRuntimeAdapter:
         self._state_lock = threading.RLock()
         self._l0_candidate_windows: list[dict[str, Any]] = []
         self._c0_observations: dict[str, dict[str, Any]] = {}
+        self._recall_seen: dict[str, int] = {}
         self._ambiguity_hints: list[str] = []
         self._zoom_call_count: int = 0
         self._active_harness_budget: HarnessBudget | None = None
@@ -2053,6 +2269,8 @@ class SessionRuntimeAdapter:
 
         return {
             "working_set": self.working_set,
+            "bookmarks": self.working_set.bookmarks,
+            "memory_processor": self._active_memory_processor,
             "observation_ids": self.observations.observation_ids,
             "investigation_id": self.working_set.investigation_id,
             "subagent_rail": self.subagent_rail,
@@ -2534,6 +2752,18 @@ class SessionRuntimeAdapter:
             oid = str(ev.get("id") or obs.get("observation_id") or "")
             typed = obs.get("typed_payload") if isinstance(obs.get("typed_payload"), Mapping) else {}
             text = str(typed.get("observation") or typed.get("summary") or typed.get("text") or "").strip()
+            if not text and typed:
+                # 058 P0-C：detect_window/measure 等结构化观察无 prose，旧代码跳过缓存，
+                # 但 VWM 仍广告 obs_id->recall_observation → recall 恒 not_found → 豁免下空转×138。
+                # 构造可回读的结构化摘要，保证被广告的观察都能 recall 到。
+                _counts = typed.get("counts")
+                if isinstance(_counts, Mapping) and _counts:
+                    text = "counts: " + ", ".join(f"{k}={v}" for k, v in list(_counts.items())[:12])
+                else:
+                    _light = {k: v for k, v in typed.items()
+                              if k not in {"detections", "tracks", "source_frames",
+                                           "artifact_refs", "frames", "quotes"}}
+                    text = json.dumps(_light, ensure_ascii=False, default=str)[:400]
             if oid and text:
                 self._c0_observations[oid] = {
                     "observation_id": oid,
@@ -2858,6 +3088,154 @@ class SessionRuntimeAdapter:
 
         return _wrap_parallel_local_function(local_fn, _dispatch_parallel, input_normalizer=normalizer)
 
+    def _lookup_db_observation(self, oid: str) -> dict[str, Any] | None:
+        """059 T021: Cross-turn observation recall narrowed by (tenant_id, user_id, investigation_id)."""
+        inv = getattr(self, "invocations", None)
+        db = getattr(inv, "db", None)
+        if db is None:
+            return None
+        tenant_id = str(getattr(inv, "tenant_id", "") or "")
+        user_id = str(getattr(inv, "user_id", "") or "")
+        inv_id = str(getattr(inv, "investigation_id", "") or "")
+        if not tenant_id or not user_id or not inv_id:
+            return None
+
+        def _extract_prose_from_payload(payload: Mapping[str, Any], *, row_data: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+            inner = payload.get("payload") if isinstance(payload.get("payload"), Mapping) else {}
+            fields = inner.get("fields") if isinstance(inner.get("fields"), Mapping) else {}
+            content = payload.get("content") if isinstance(payload.get("content"), Mapping) else {}
+            text = str(
+                fields.get("observation")
+                or payload.get("observation")
+                or content.get("observation")
+                or content.get("text")
+                or ""
+            ).strip()
+            if not text:
+                summary = inner.get("summary") or payload.get("summary") or content.get("summary")
+                if isinstance(summary, Mapping):
+                    text = str(summary.get("zh") or summary.get("en") or "").strip()
+                elif summary:
+                    text = str(summary).strip()
+            if not text:
+                quotes = inner.get("quotes") or payload.get("quotes")
+                if isinstance(quotes, Sequence) and not isinstance(quotes, (str, bytes)):
+                    parts = [
+                        str(q.get("text") if isinstance(q, Mapping) else q or "").strip()
+                        for q in quotes
+                    ]
+                    text = " ".join(p for p in parts if p).strip()
+            if not text and fields:
+                text = json.dumps(
+                    {k: v for k, v in fields.items() if k not in {"detections", "tracks", "source_frames", "frames"}},
+                    ensure_ascii=False,
+                    default=str,
+                )[:400]
+            if not text and isinstance(content, Mapping) and content:
+                text = json.dumps(
+                    {k: v for k, v in content.items() if k not in {"detections", "tracks", "source_frames", "frames"}},
+                    ensure_ascii=False,
+                    default=str,
+                )[:400]
+            if not text:
+                return None
+            src_id = str(
+                payload.get("source_id")
+                or (row_data.get("source_id") if row_data else "")
+                or ""
+            )
+            win = payload.get("window") if isinstance(payload.get("window"), Mapping) else {
+                "t_start": float(row_data.get("t_start") or 0.0) if row_data else 0.0,
+                "t_end": float(row_data.get("t_end") or 0.0) if row_data else 0.0,
+            }
+            tool_name = str(
+                fields.get("tool")
+                or (payload.get("method") or {}).get("capability_id")
+                or payload.get("observation_type")
+                or ""
+            )
+            return {
+                "observation_id": oid,
+                "source_id": src_id,
+                "tool": tool_name,
+                "window": copy.deepcopy(dict(win)),
+                "observation": text,
+                "recalled_from": "db",
+            }
+
+        try:
+            row = db.one(
+                "SELECT o.* FROM observations o"
+                " JOIN investigation_evidence_edges e"
+                "   ON e.to_id = o.observation_id"
+                "  AND e.tenant_id = o.tenant_id"
+                "  AND e.user_id = o.user_id"
+                " WHERE o.observation_id = ? AND o.tenant_id = ? AND o.user_id = ?"
+                "   AND e.investigation_id = ? AND e.edge_kind = 'observation'"
+                " ORDER BY e.revision DESC LIMIT 1",
+                (oid, tenant_id, user_id, inv_id),
+            )
+            if row is not None:
+                data = dict(row)
+                parsed = json.loads(data.get("content_json") or "{}")
+                if isinstance(parsed, Mapping):
+                    extracted = _extract_prose_from_payload(parsed, row_data=data)
+                    if extracted is not None:
+                        return extracted
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            direct = db.one(
+                "SELECT * FROM observations WHERE observation_id = ? AND tenant_id = ? AND user_id = ? LIMIT 1",
+                (oid, tenant_id, user_id),
+            )
+            if direct is not None:
+                data = dict(direct)
+                parsed = json.loads(data.get("content_json") or "{}")
+                if isinstance(parsed, Mapping):
+                    row_inv = str(parsed.get("investigation_id") or "")
+                    if row_inv == inv_id:
+                        extracted = _extract_prose_from_payload(parsed, row_data=data)
+                        if extracted is not None:
+                            return extracted
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            trace_rows = db.query(
+                "SELECT payload_json FROM agent_run_events"
+                " WHERE tenant_id = ? AND user_id = ? AND trace_id IS NOT NULL"
+                "   AND event_type = 'observed'"
+                " ORDER BY seq DESC LIMIT 200",
+                (tenant_id, user_id),
+            )
+            for tr in trace_rows:
+                raw_json = dict(tr).get("payload_json") or "{}"
+                payload = json.loads(raw_json)
+                if not isinstance(payload, Mapping) or str(payload.get("investigation_id") or "") != inv_id:
+                    continue
+                for env in payload.get("observations") or ():
+                    if not isinstance(env, Mapping):
+                        continue
+                    ev = env.get("evidence") if isinstance(env.get("evidence"), Mapping) else {}
+                    if str(ev.get("id") or "") != oid:
+                        continue
+                    typed = env.get("typed_payload") if isinstance(env.get("typed_payload"), Mapping) else {}
+                    text = str(typed.get("observation") or typed.get("summary") or typed.get("text") or "").strip()
+                    if text:
+                        return {
+                            "observation_id": oid,
+                            "source_id": str(env.get("source_id") or ""),
+                            "tool": str(typed.get("tool") or ""),
+                            "window": copy.deepcopy(typed.get("window") or typed.get("parameters") or {}),
+                            "observation": text,
+                            "recalled_from": "trace_db",
+                        }
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
     def _make_recall_tool(self) -> Any:
         from openjiuwen.core.foundation.tool.tool import tool
 
@@ -2873,6 +3251,17 @@ class SessionRuntimeAdapter:
                 }, ensure_ascii=False)
             with self._state_lock:
                 item = self._c0_observations.get(oid)
+                if item is None:
+                    db_item = self._lookup_db_observation(oid)
+                    if db_item is not None:
+                        self._c0_observations[oid] = db_item
+                        item = db_item
+                # 058 P0-C：同 obs_id 重复回读计数（预算豁免下防空转）；仍返回 found 避免错误重试环。
+                seen = getattr(self, "_recall_seen", None)
+                if seen is None:
+                    seen = self._recall_seen = {}
+                seen[oid] = seen.get(oid, 0) + 1
+                repeated = seen[oid] > 2
             if item is None:
                 avail = list(self._c0_observations.keys())[-24:]
                 return json.dumps({
@@ -2882,7 +3271,14 @@ class SessionRuntimeAdapter:
                     "available_ids": avail,
                     "available_observation_ids": avail,
                 }, ensure_ascii=False)
-            return json.dumps({"found": True, **item}, ensure_ascii=False)
+            payload = {"found": True, **item}
+            if repeated:
+                payload["deduplicated"] = True
+                payload["hint"] = (
+                    "该观察已多次回读；沿用此前结果继续推理，不要重复回读。"
+                    if getattr(self, "lang", "zh") != "en" else
+                    "Already recalled multiple times; reuse the prior result instead of recalling again.")
+            return json.dumps(payload, ensure_ascii=False)
 
         return tool(
             recall_observation,
@@ -3243,12 +3639,30 @@ class SessionRuntimeAdapter:
             # 与宪法 V 相悖，且与"usage 不可得不入账"形成越读不出越放行的恶性互动）。
             budget_sufficient = bool(known_rems) and min(known_rems) >= 3
             min_cov = float(getattr(self._effort_profile, "short_clip_min_coverage_ratio", 0.85) or 0.85)
+            src_durs = getattr(self, "_source_durations", None) or {}
             gaps = _short_clip_uninspected_gaps(
                 ws, self._video_duration_s, min_coverage_ratio=min_cov, max_short_duration_s=60.0,
+                source_durations=src_durs or None,
             )
             if gaps:
-                gap_text = "、".join(f"{a:.1f}–{b:.1f}s" for a, b in gaps[:4])
-                gap_en = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in gaps[:4])
+                by_src = _short_clip_uninspected_gaps_by_source(
+                    ws, self._video_duration_s, min_coverage_ratio=min_cov, max_short_duration_s=60.0,
+                    source_durations=src_durs or None,
+                )
+                if by_src:
+                    gap_text = "、".join(
+                        f"{sid}:{a:.1f}–{b:.1f}s"
+                        for sid, g_list in by_src.items()
+                        for a, b in g_list[:2]
+                    )[:160]
+                    gap_en = ", ".join(
+                        f"{sid}:{a:.1f}-{b:.1f}s"
+                        for sid, g_list in by_src.items()
+                        for a, b in g_list[:2]
+                    )[:160]
+                else:
+                    gap_text = "、".join(f"{a:.1f}–{b:.1f}s" for a, b in gaps[:4])
+                    gap_en = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in gaps[:4])
                 if budget_sufficient:
                     hint_zh = (f"当前仍有较大视觉未细看区间（{gap_text}），且调用预算充足；"
                                "请用 inspect_video_window 补看后再作结论。")
@@ -3278,6 +3692,7 @@ class SessionRuntimeAdapter:
                 l0_candidates=self._l0_candidate_windows,
                 ambiguity_hints=self._ambiguity_hints,
                 zoom_calls=self._zoom_call_count,
+                source_durations=src_durs or None,
             )
             if long_gap is not None:
                 return SimpleNamespace(
@@ -3398,8 +3813,10 @@ class SessionRuntimeAdapter:
         reopen_feedback: Sequence[Mapping[str, Any]] = (),
         prior_evidence_graph: EvidenceGraph | None = None,
         reentry: int = 0,
+        dynamic_context: str = "",
     ) -> SessionRuntimeResult:
         """Run one HarnessRuntime ReAct with live Wing B Rails and WorkingMemory; no fallback."""
+        from ..harness.belief_math import BeliefMap
         from ..harness.rails import RailTraceEmitter
         from ..harness.rails.completion_rail import TaskCompletionRail
         from ..harness.rails.planning_rail import TaskPlanningRail
@@ -3463,8 +3880,10 @@ class SessionRuntimeAdapter:
         context_processors: tuple[tuple[str, Any], ...] = ()
         proc_ref_id = ""
         if arm in {"wing_b_rails_only", "wing_ab_full"}:
+            belief_map = BeliefMap()
             mem_proc = VisualWorkingMemoryProcessor(
                 investigation_id=self.invocations.investigation_id,
+                belief_map=belief_map,
                 token_budget_target=default_mem_budget,
                 max_unfolded_observations=max_unfolded,
                 keep_recent_tool_messages=keep_recent,
@@ -3515,6 +3934,10 @@ class SessionRuntimeAdapter:
                 trace_emitter=emitter,
                 lang=lang,
                 hints_sink=mem_proc.set_dynamic_planning_hints,
+                belief_map=belief_map,
+                eig_hints_enabled=bool(getattr(getattr(self, "settings", None), "eig_hints", True))
+                if getattr(self, "settings", None) is not None
+                else None,
             )
             skill_rail = SkillUseRail(
                 registered_tools=tuple(tools_dict.keys()),
@@ -3576,6 +3999,7 @@ class SessionRuntimeAdapter:
             rail_trace_emitter=emitter,
             rails=rails,
             context_processors=context_processors,
+            dynamic_context=dynamic_context,
         )
         self._active_harness_budget = active_budget
         self._entry_tool_wall_s_baseline = self._sum_tool_wall_s(

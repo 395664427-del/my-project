@@ -83,9 +83,38 @@ def reid_compare(
     object_window: Mapping[str, float] | None = None,
     min_similarity_threshold: float = 0.60,
     disambiguation_margin: float = 0.05,
+    artifact_meta: Any = None,
+    left_artifact_meta: Any = None,
+    right_artifact_meta: Any = None,
     provider: OpenReIDProvider | None = None,
 ) -> dict[str, Any]:
     """Compare two tracklet appearance embeddings and emit a schema-valid `AppearanceReIDResult`."""
+    from .geometry_tool import reject_enhanced_aid_input
+
+    for meta_obj in (artifact_meta, left_artifact_meta, right_artifact_meta):
+        rejected = reject_enhanced_aid_input(meta_obj)
+        if rejected is not None:
+            return {
+                "capability_id": "reid_compare",
+                "candidate_only": True,
+                "identity_claim": False,
+                "status": "rejected",
+                "available": False,
+                "error": "enhanced_aid_measurement_rejected",
+                "reason_code": "enhanced_aid_measurement_rejected",
+                "capability_gap": {
+                    "code": "enhanced_aid_measurement_rejected",
+                    "zh": rejected["hint_zh"],
+                    "en": rejected["hint_en"],
+                },
+                "pairs": [],
+                "skipped_items": [],
+                "subject_track_id": str(subject_track_id),
+                "object_track_id": str(object_track_id),
+                "cosine_similarity": None,
+                "relation_type": "appearance_candidate",
+                "identity_claim_prohibited": True,
+            }
     active_provider = provider or OpenReIDProvider()
     vec_a = list(left_embedding) if left_embedding is not None else active_provider.extract({"track_id": subject_track_id})
     vec_b = list(right_embedding) if right_embedding is not None else active_provider.extract({"track_id": object_track_id})

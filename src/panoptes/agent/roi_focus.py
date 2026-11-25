@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Sequence
 
 import cv2
 import numpy as np
@@ -219,4 +220,97 @@ def extract_focus_frames(
                                 "stamps": [float(x) for x in stamps],
                                 "scale": float(scale)})
     return frames, stamps, scale
+
+
+def extract_dynamic_focus_frames(
+    video_path: str | Path,
+    crop_sequence: Sequence[Any],
+    *,
+    frames_bgr: Sequence[Any] | None = None,
+    fps: float = 6.0,
+    upscale_cap: float = 2.5,
+    min_short_side: int = 256,
+    jpeg_quality: int = 88,
+    target_label: str = "",
+) -> tuple[list[str], list[float], float, dict[str, Any]]:
+    """059 T015：按 1€ Filter / SOT 逐帧跟踪框裁切并稳尺寸放大，明确水印 `[handle·interp]` / `[track_lost_pad]`。"""
+    import base64
+
+    import cv2
+
+    from ..media import frames as frames_mod
+
+    if not crop_sequence:
+        return [], [], 1.0, {"dynamic_tracking": False}
+
+    seq = list(crop_sequence)
+    if frames_bgr is None or len(frames_bgr) != len(seq):
+        t0 = max(0.0, float(seq[0].t))
+        t1 = max(t0 + 0.4, float(seq[-1].t))
+        step_res = frames_mod.decode_step_frames(
+            video_path,
+            t0,
+            t1,
+            frame_step=1,
+            width=1280,
+            max_frames=min(24, max(4, len(seq))),
+        )
+        frames_bgr = step_res.frames_bgr
+        decoded_times = step_res.timestamps
+        src_frames = step_res.source_frames
+    else:
+        decoded_times = [float(c.t) for c in seq]
+        src_frames = []
+
+    if not frames_bgr:
+        return [], [], 1.0, {"dynamic_tracking": True, "frames_decoded": 0}
+
+    ref_crop = seq[0]
+    short_side = max(1, min(int(ref_crop.w), int(ref_crop.h)))
+    scale = min(upscale_cap, max(1.0, float(min_short_side) / float(short_side))) if short_side < min_short_side else 1.0
+    out_w = max(64, int(round(float(ref_crop.w) * scale)) & ~1)
+    out_h = max(64, int(round(float(ref_crop.h) * scale)) & ~1)
+
+    payloads: list[str] = []
+    kept: list[float] = []
+    states: list[str] = []
+    for idx, frame in enumerate(frames_bgr):
+        fh, fw = frame.shape[:2]
+        ts = float(decoded_times[idx]) if idx < len(decoded_times) else float(seq[-1].t)
+        box = min(seq, key=lambda c: abs(float(c.t) - ts))
+        # Clamp per-frame moving crop relative to actual decoded frame size
+        cx = max(0, min(fw - 2, int(round(float(box.x)))))
+        cy = max(0, min(fh - 2, int(round(float(box.y)))))
+        cw = max(2, min(fw - cx, int(round(float(box.w)))))
+        ch = max(2, min(fh - cy, int(round(float(box.h)))))
+        crop = frame[cy : cy + ch, cx : cx + cw]
+        if crop.size == 0:
+            continue
+        interp = cv2.INTER_CUBIC if (out_w > cw or out_h > ch) else cv2.INTER_AREA
+        resized = cv2.resize(crop, (out_w, out_h), interpolation=interp)
+        state = str(getattr(box, "state", "observed") or "observed")
+        states.append(state)
+        badge = f"t={ts:.2f}s x{scale:.1f}"
+        if state == "interp":
+            tag = f"{target_label}·interp" if target_label else "interp"
+            badge += f" [{tag}]"
+        elif state == "track_lost_pad":
+            badge += " [track_lost_pad]"
+        cv2.rectangle(resized, (2, 2), (min(out_w - 2, 12 + len(badge) * 8), 24), (10, 14, 22), -1)
+        color = (0, 140, 255) if state == "track_lost_pad" else (0, 255, 255)
+        cv2.putText(resized, badge, (6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.44, color, 1, cv2.LINE_AA)
+        ok_jpg, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
+        if not ok_jpg:
+            continue
+        payloads.append(base64.b64encode(buf.tobytes()).decode("ascii"))
+        kept.append(round(ts, 4))
+
+    return payloads, kept, round(scale, 2), {
+        "dynamic_tracking": True,
+        "output_size": [out_w, out_h],
+        "states": states,
+        "interp_count": sum(1 for s in states if s == "interp"),
+        "track_lost_count": sum(1 for s in states if s == "track_lost_pad"),
+        "source_frames": src_frames,
+    }
 

@@ -38,6 +38,9 @@ MAX_HUD_SPAN_S = 300.0
 #: `crop_window` 单段输出上限，避免误裁整部电影。
 MAX_CROP_SPAN_S = 3600.0
 
+#: 059 T011：`reverse_clip` 导出单段倒放 MP4 的硬上限（防止 ffmpeg `reverse` 内存溢出）。
+MAX_REVERSE_SPAN_S = 30.0
+
 #: 拼版列数（4 列；行数按帧数算）。
 SHEET_COLS = 4
 
@@ -590,15 +593,75 @@ def render_session_hud(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def reverse_clip(
+    video: str | Path,
+    t0: float = 0.0,
+    t1: float = 0.0,
+    *,
+    out_dir: str | Path,
+    name: str = "reverse",
+    max_span_s: float = MAX_REVERSE_SPAN_S,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+) -> dict[str, Any]:
+    """059 T011：导出供用户回看的可播放倒放证据 MP4（仅限媒体导出用途，严禁超出 30s）。"""
+    meta = probe_media(video)
+    if not meta.get("ok"):
+        return meta
+    start, end, note = _clamp_window(meta, t0, t1)
+    span = end - start
+    limit = min(MAX_REVERSE_SPAN_S, max(1.0, float(max_span_s or MAX_REVERSE_SPAN_S)))
+    if span > limit:
+        return _fail(
+            "reverse_span_exceeded",
+            f"倒放窗口超出单次最大时长限制（{int(limit)}s），请缩小时间区间后重试。",
+            f"Reverse clip span exceeds the {int(limit)}s maximum cap; narrow the window and retry.",
+            span_s=round(span, 3),
+            max_span_s=limit,
+        )
+    dest_dir = Path(str(out_dir))
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"{_safe_name(name)}_{start:.1f}-{end:.1f}"
+    out_path = dest_dir / f"rev_{stem}.mp4"
+    args = [
+        "-y", "-v", "error",
+        "-ss", f"{start:.3f}", "-t", f"{span:.3f}", "-i", str(video),
+        "-vf", "reverse",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-an",
+        str(out_path),
+    ]
+    ok, err = _ffmpeg(args, timeout_s=timeout_s)
+    if not ok:
+        out_path.unlink(missing_ok=True)
+        return _fail("ffmpeg_failed", f"倒放导出失败：{err}", f"reverse export failed: {err}")
+    if not out_path.is_file() or out_path.stat().st_size <= 0:
+        out_path.unlink(missing_ok=True)
+        return _fail("output_missing", "ffmpeg 没有产出倒放文件。", "ffmpeg produced no reverse clip output.")
+    return {
+        "ok": True,
+        "path": str(out_path),
+        "t0": start,
+        "t1": end,
+        "duration_s": round(span, 3),
+        "width": meta["width"],
+        "height": meta["height"],
+        "size_bytes": out_path.stat().st_size,
+        "order": "reverse",
+        "note": note,
+    }
+
+
 __all__ = [
     "DEFAULT_TIMEOUT_S",
     "MAX_CROP_SPAN_S",
     "MAX_HUD_SPAN_S",
+    "MAX_REVERSE_SPAN_S",
     "SHEET_COLS",
     "bbox_overlay",
     "crop_window",
     "probe_media",
     "render_hud",
     "render_session_hud",
+    "reverse_clip",
     "skim_fast",
 ]

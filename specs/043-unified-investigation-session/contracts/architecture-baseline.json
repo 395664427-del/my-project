@@ -752,12 +752,12 @@
   ],
   "symbol_fingerprints": {
     "src/panoptes/agent/agent_runtime.py": {
-      "PanoptesAgentRuntime.run": "76cde8b4907a8a69ae29ae3ca758c9bce3a8697e9c78f428f90d73fd3fefea14",
+      "PanoptesAgentRuntime.run": "4ba0d05127f7c70e73f1d652c9f9259254b16b1482b20560113587cc615991e9",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_make_tools": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2",
+      "_make_tools": "b1485173914e57c03389a181cf993565bc231746e345eabdb8453f8cb02453fe",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
       "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
-      "_system_prompt": "67f45fe86b5d5d573be0ed9e7be2bc8f0072cb8776ac46bff99c4748184aab40",
+      "_system_prompt": "bf36c88007479ac766747d976031446c48171afacf963a4bf48c63a9ebeb5f86",
       "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
     },
     "src/panoptes/agent/core.py": {
@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "d951de1aa46ca603b2e286daa91654e66453e3e9c241361ee54abc20edf68e18",
-      "HarnessRuntime.run": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378"
+      "HarnessRuntime._build_agent": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729",
+      "HarnessRuntime.run": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -927,10 +927,10 @@
       "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
       "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
       "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
-      "mount_agent_api": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625"
+      "mount_agent_api": "1fb85d37372acfd9f43b9032ed40c86f45394db2302c563383e3329796e46c6d"
     }
   },
-  "combined_fingerprint": "2c9e0720b8e70070d0d0d079642d01ac7f246fa394e6a66d5d32b95493ac14f4",
+  "combined_fingerprint": "71e43d69fd319a60061fe4254d94c926e8f67c50746e5d36f604a2b85a723bb0",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1833,6 +1833,48 @@
     },
     {
       "date": "2026-11-25",
+      "reason": "058 P0-B 视觉工具参数面显式评审：agent_runtime.py (_make_tools) ① inspect_video_window 加 video_id（_owned_video 租户解析，多视频不再静默读第一路）+ 接受提示词所教 layout/adaptive_dedup 作显式覆盖（根治 additionalProperties:false 拒绝×35），体内 10 处 eyes_video 引用改 target_video；② read_frame_text 真正按 video_id 取片（旧接参却静默读 eyes_video）；③ scan_video_segments 对真实视觉段发射 session_observations（旧只回 segments 文本→041 observation_ids=[]→claims=0）。纯参数面/观察发射加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、wiring 8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2",
+          "after": "80f9cdfba70662b8a4a9b1c281b2b7681cc3776de11e03bf3f04c66d7eaa858c"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=[]、unexpected_findings=[]",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "ruff check src/panoptes/agent/agent_runtime.py: All checks passed；import OK",
+        "tests/unit/test_eyes_tools + test_stratified_context_kv + 055 多视频 + contract test_chat_multisource: 78 绿"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "058 P0-D A4 子勘查切合规会话执行器显式评审：platform/agent_api.py (mount_agent_api) _multi_child_runner 从 legacy multi_video.runtime_child_runner（plain ReAct 绕过 VWM→1M token 400 崩溃）切到 multi_video.session_child_runner，复用 T018 模块级 _make_child_investigation_provider（同一 InvestigationSession 内核 + VWM 折叠 + 成本隔离 + 独立 transport），与聊天 investigate_source 同一路径；新增 child_view_from_session_result 从 observation_envelopes 重建覆盖图并复用 child_view_from_reply/_claim/_detector_measurement（不造第二套转换）。纯接线切换+加法转换，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、wiring 8/8。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625",
+          "after": "9cd4d86d5539477e15e00b9622dc5522941ef9cc43d198cfca9c99434affa0c8"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=[]、unexpected_findings=[]",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "ruff check multi_video.py + agent_api.py: All checks passed；import OK",
+        "tests/unit/test_p0d_session_child_058.py 4 绿（适配器复用合规 provider 不走 legacy runtime.run + 覆盖图/claim 重建 + failed/exception 诚实）"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "DSH 式具体模型选择显式评审：platform/agent_api.py (mount_agent_api) 的 agent_chat 入口新增 body.model 解析（normalize_model_id 校验，非法 422）并经 modelconfig.set_model_override 发布请求级 contextvar（与既有 capabilities contextvar 同模式），本轮对话/取证/ReAct/异步后台轮次统一消费；纯输入解析+上下文发布加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "9cd4d86d5539477e15e00b9622dc5522941ef9cc43d198cfca9c99434affa0c8",
+          "after": "1fb85d37372acfd9f43b9032ed40c86f45394db2302c563383e3329796e46c6d"
+        }
+      }
+    },
+    {
+      "date": "2026-11-25",
       "reason": "060 模型参数兼容与诚实收尾显式评审：harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run) 新增 temperature 兼容探测——_temperature_unsupported 学习集 + _mentions_temperature_error + _main_loop_temperature（learned 模型返回 None 不发送）；run() 的 except 兼容重试分支从仅 thinking 扩为 thinking|temperature（仍限 attempt==1 且 model_calls==0，即首次调用即被参数拒绝、尚无成功模型调用，绝不静默改参数重跑已取证轮次）；_should_disable_main_loop_thinking 增 MiniMax 先验（网关 2013 实证强制 adaptive thinking）。动机：2026-11-25 用户实测 kimi-k3.1-pro 三轮秒失败（run_2745ab514fd54960/run_1517a54c1a810d9f/run_a9fb95e7c3791342，400 Parameter temperature not supported for kimi-k3）。纯参数兼容加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、domain_boundary_findings=0。同批 session/runtime.py 兜底按轮收窄与 llm/client.py thinking-only 判失败不在受指纹符号内。其余 WORKTREE 漂移（agent_runtime._make_tools/_system_prompt、run_events.EVENT_TYPES）属 058/059 在途工作，不由本评审覆盖。",
       "changes": {
         "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
@@ -1844,6 +1886,58 @@
           "after": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378"
         }
       }
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "059-video-inspection-primitives 全量落地显式评审：仅更新 2 个 agent_runtime.py 符号，同时保持 run_events.py:append 原文 AST（5fcd406a...）零漂移以严格遵守 legacy-execution-baseline 契约：(1) agent_runtime.py:_make_tools 新增 inspect_video_window/measure_gap_window 059 侦查原语参数（frame_step/order/enhance/bookmark_id/roi_keyframes/anchor_t/artifact_meta）、注册 measure_geometry_window/mark_moment/segment_context 工具、将 scan_video_segments 切到 LocalResourcePool 有界工作窃取、将 archive_evidence_keyframe 接入 mark_moment，并统一通过 legacy EVENT_TYPES（observation_recorded / investigation_step_completed）+ payload.event_type（SAFE_PAYLOAD_KEYS）发射 059 书签/分段/暗房事件；(2) agent_runtime.py:_system_prompt 补充纯声明式坐标约定（target_handle 优先、xywh/xyxy 明确）与暗房/倒放非真值防越级卡片，严格零顺序 SOP。未改动 core.handle_turn，033 dispatch dbc4c5f95a060fe5 不变，count_growth=0、unexpected_findings=0、wiring_gap=0。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "80f9cdfba70662b8a4a9b1c281b2b7681cc3776de11e03bf3f04c66d7eaa858c",
+          "after": "6df9b181e79f472428e419a3644b5d609c0732987d3f1af5612f9b41e3a5f6a9"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "67f45fe86b5d5d573be0ed9e7be2bc8f0072cb8776ac46bff99c4748184aab40",
+          "after": "e33d763ef48bd6a7fa971ffa9838fd97114fa86c9a9b1c17697e8e5fe714daaa"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK legacy-no-growth+reviewed-fingerprints",
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: missing=0",
+        "scripts/check-secrets.sh: 0 matches"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "061-multisource-tool-context-closure 多视频工具作用域、跨源 ReID、非几何分片配额、VWM 公平配额与跨轮 KV-Cache 静态前缀分离显式评审：(1) agent_runtime.py:_make_tools 修复 refer_window/interact_attribute/segment_mask/read_frame_text 硬编码首视频漏洞并隔离 OCR 临时文件，扩展 reid_compare 跨源句柄/轨道裁片比对（恒 candidate_only=True），记录 scope.context['video_durations']，并为 investigate_source 传入非几何 shard_count（此外 _extract_track_crops/_resolve_handle_arg 支持跨源所有权校验）；(2) agent_runtime.py:_system_prompt 增纯声明式规则 16（多视频协同与显式 video_id 边界，零顺序配方/零领域词）并新增 include_dynamic_context 开关，与 PanoptesAgentRuntime._prepare / run 共同将跨轮可变上下文与历史块迁至尾部 [RuntimeDynamicContext]；(3) harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run) 把 req.dynamic_context 投递至尾部 VWM 处理器或有效 tail 上下文，保持 messages[0] SHA-256 跨轮不变。未改动 core.handle_turn，033 dispatch dbc4c5f95a060fe5 不变，count_growth=[]、domain_boundary_findings=[]、wiring_gap=0。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "76cde8b4907a8a69ae29ae3ca758c9bce3a8697e9c78f428f90d73fd3fefea14",
+          "after": "4ba0d05127f7c70e73f1d652c9f9259254b16b1482b20560113587cc615991e9"
+        },
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "6df9b181e79f472428e419a3644b5d609c0732987d3f1af5612f9b41e3a5f6a9",
+          "after": "b1485173914e57c03389a181cf993565bc231746e345eabdb8453f8cb02453fe"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "e33d763ef48bd6a7fa971ffa9838fd97114fa86c9a9b1c17697e8e5fe714daaa",
+          "after": "bf36c88007479ac766747d976031446c48171afacf963a4bf48c63a9ebeb5f86"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "d951de1aa46ca603b2e286daa91654e66453e3e9c241361ee54abc20edf68e18",
+          "after": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378",
+          "after": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK legacy-no-growth+reviewed-fingerprints",
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: missing=0",
+        "scripts/check-secrets.sh: 0 matches"
+      ]
     }
   ]
 }

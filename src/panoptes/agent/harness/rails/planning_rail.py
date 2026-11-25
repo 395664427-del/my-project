@@ -8,8 +8,10 @@ branch, backtrack in reverse chronological order, or ascend out of dead ends.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Callable, Mapping
 
+from ..belief_math import render_dynamic_planning_hints
 from . import RailTraceEmitter
 
 try:
@@ -65,18 +67,30 @@ class TaskPlanningRail(_BaseAgentRail):
         trace_emitter: RailTraceEmitter | None = None,
         lang: str = "zh",
         hints_sink: Callable[[str], None] | None = None,
+        belief_map: Any = None,
+        eig_hints_enabled: bool | None = None,
     ) -> None:
         super().__init__()
         self._working_set_provider = working_set_provider
         self.trace_emitter = trace_emitter
         self.lang = "en" if str(lang).lower().startswith("en") else "zh"
         self._hints_sink = hints_sink
+        self.belief_map = belief_map
+        self._eig_hints_override = eig_hints_enabled
         self.last_packet: dict[str, Any] | None = None
         self.last_dossier_view: dict[str, Any] | None = None
         self.last_injected_packet: dict[str, Any] | None = None
+        self.last_eig_hints: dict[str, Any] = {}
+        self._last_eig_lines: list[str] = []
         self.latest_rendered_hints: str = ""
         self._last_rendered_hint: str | None = None
         self._last_rendered_agent: Any = None
+
+    def _eig_enabled(self) -> bool:
+        if self._eig_hints_override is not None:
+            return bool(self._eig_hints_override)
+        raw = os.environ.get("PANOPTES_EIG_HINTS", "1").strip().lower()
+        return raw not in {"0", "false", "no", "off"}
 
     def build_hint_packet(
         self,
@@ -194,6 +208,15 @@ class TaskPlanningRail(_BaseAgentRail):
                 "rationale_en": "Coarse-only or failed coverage intervals remain; refine subquestions or inspect target windows.",
             })
 
+        eig_lines, eig_meta = render_dynamic_planning_hints(
+            ws,
+            belief_map=self.belief_map,
+            coverage_gaps=gaps,
+            eig_enabled=self._eig_enabled(),
+            lang=self.lang,
+        )
+        self.last_eig_hints = eig_meta
+        self._last_eig_lines = eig_lines
         packet = {
             "working_set_revision": rev,
             "open_required_questions": open_questions,
@@ -265,6 +288,8 @@ class TaskPlanningRail(_BaseAgentRail):
                 )
             for d in deltas:
                 lines.append(f"- Advisory hint ({d.get('trigger_code')}): {d.get('rationale_en')}")
+            for el in self._last_eig_lines:
+                lines.append(str(el))
             return "\n".join(lines)
         q_labels = [f"{q.get('question_id')}: {self._pick_localized(q, 'text_zh', 'text_en')[:320]}" for q in open_q]
         h_labels = [f"{h.get('hypothesis_id')}({h.get('status')}): {self._pick_localized(h, 'statement_zh', 'statement_en')[:160]}" for h in active_h]
@@ -287,6 +312,8 @@ class TaskPlanningRail(_BaseAgentRail):
             )
         for d in deltas:
             lines.append(f"- 动态规划提示（{d.get('trigger_code')}）：{d.get('rationale_zh')}")
+        for el in self._last_eig_lines:
+            lines.append(str(el))
         return "\n".join(lines)
 
     def init(self, agent: Any) -> None:
