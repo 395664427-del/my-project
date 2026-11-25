@@ -470,7 +470,12 @@ print_access() {
      "Access URL: $base (binds 127.0.0.1 by default; expose via Caddy/ELB TLS)"
   if [ "$show" = true ]; then
     admin=$(grep -E '^PANOPTES_ADMIN_PASSWORD=' "$ENV_FILE" | head -1 | cut -d= -f2-)
-    if [ -w /dev/tty ]; then
+    # T028 实跑修复（2026-11-25）：macOS 无控制终端时 [ -w /dev/tty ] 仍可能真，
+    # 随后 > /dev/tty 打开 ENXIO（Device not configured）→ set -e 退出。
+    # 改用子壳真实打开探测（CI/无 TTY 环境同样适用）。
+    # Live-run fix: -w /dev/tty can be true without a controlling terminal (macOS);
+    # the later open then fails ENXIO under set -e. Probe with a real subshell open.
+    if ( : > /dev/tty ) 2>/dev/null; then
       _password_block "$admin" > /dev/tty
     else
       _password_block "$admin"

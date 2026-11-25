@@ -1,6 +1,6 @@
 # 056 华为云部署就绪 — 验证台账（validation）
 
-**日期**: 2026-11-24 · **纪律**: 实测与投影分离；缺真实环境一律 `real_run=false` / BLOCKED 诚实，不以本地/合成冒充真实云实证；无独立 GT 不宣称准确率（宪法 VI）。
+**日期**: 2026-11-24 首跑 · 2026-11-25 T028/T048 本地实跑收口 · **纪律**: 实测与投影分离；缺真实环境一律 `real_run=false` / BLOCKED 诚实，不以本地/合成冒充真实云实证；无独立 GT 不宣称准确率（宪法 VI）。
 
 ## US1 任意格式上传与入库归一化（MVP，偿还 047 D1 CRITICAL）
 
@@ -19,7 +19,19 @@
 
 ## US2 华为云容器化部署（T022–T029）
 - **已验**：`docker compose -f deploy/compose.yaml config`（含 ops/tls profile）与华为 override 合并 config 客户端校验通过；worker healthcheck DB 心跳片段实跑（DB 不可达 exit=1）；fetch_smallmodel 缺失源 exit≠0 零残留、预签名 query 零泄露；OBS/RDS 集成测试 6 项 skip-if-unset（无环境不伪造）。
-- **BLOCKED（real_run=false）**：T028 本地 compose 实跑需 **docker daemon 运行**（当前 CLI 在、socket 无）；T029 华为演练需 **RDS/OBS/SWR/ELB** 真实环境。Docker Hub 直连被重置，digest 经 DaoCloud pull-through 读取（内容寻址），部署前建议 `buildx imagetools inspect` 复核；minio/mc 镜像已退出 Docker Hub，minio-init 改用 silo 自带 mc（**运行时行为待 T028 确认**）。
+
+### T028 本地 compose 整栈实跑（2026-11-25，用户拉起干净 Docker Desktop 29.9.2/aarch64，real_run=true）
+- **形态**：从已推送 HEAD（c43c909）`git worktree` 干净检出构建（隔离并发 058 未提交编辑）；测试项目 `panoptes-smoke` 独立卷，一次性随机测试凭证（var/smoke056/.env，gitignore，不入库不打印），不触碰用户真实 deploy/.env。基础镜像 python:3.12-slim / postgres:16-alpine / pgsty/silo / redis:7-alpine 全部按 compose 内 digest 直拉成功（当日 Docker Hub 直连恢复）。
+- **结果**：`smoke_compose.sh --rounds 3` **全过**——ready→登录→第二租户→上传→scan→succeeded（每轮 3–4s）→产物 200→跨租户 404→媒体 Range 206；**worker 重启后第 4 轮通过**（租约恢复）。
+- **down/up 一致性**：整栈 `down`（保留卷）→`up`→ready→同任务终态保持 succeeded；`player_package.json` SHA-256 `7d273ddd…d980` 与原视频 SHA-256 `468024e3…1e60` **before/after 逐字节一致**（两轮独立任务复证）。
+- **实跑抓出并修复 3 个部署 bug**（离线测试全绿但容器内必炸，T028 存在的理由）：
+  1. **redis cap_drop ALL 崩溃循环**：redis-alpine 入口 root 下 `setpriv` 降权需 CAP_SETUID，被 cap_drop ALL 抽掉 → `setresuid EPERM`。修复=直接 `user: "999:1000"` 启动（入口跳过降权分支），**保留** cap_drop ALL/read_only（比 postgres 豁免更严）。
+  2. **PG INTEGER 32 位溢出**：V36 `users.storage_quota_bytes INTEGER DEFAULT 20GiB` → PostgreSQL `NumericValueOutOfRange`（SQLite INTEGER 是 64 位所以单测全绿）。修复=BIGINT（双方言兼容）；V36 此前从未在任何 PG 成功应用，DDL 修正不构成已应用迁移漂移。
+  3. **镜像漏 specs/ 契约**：`.dockerignore` 排除 specs + Dockerfile 未 COPY → 运行时读 `specs/041/…/trace-event.schema.json` 等 FileNotFoundError，chat/trace 路径 500。修复=Dockerfile `COPY specs ./specs`（≈34MB 已提交非密文档）+ .dockerignore 放行。
+  4. **install.sh /dev/tty 探测假阳性**（全套回归抓出）：macOS 无控制终端时 `[ -w /dev/tty ]` 仍真 → `> /dev/tty` 打开 ENXIO → set -e 退出（离线安装测试 2 项失败；CI 无 TTY 同炸）。修复=子壳真实打开探测 `( : > /dev/tty ) 2>/dev/null`；test_installer 23 项复跑全绿。
+  - 回归钉住：`tests/unit/test_deploy_live_fixes_056.py`（4 条）。
+- **构建环境情报（非产品缺陷）**：华为 apt 镜像从本机下载 30MB 级大包循环失败（libllvm19/mesa-libgallium/libz3-4）；本机 DNS 代理 fake-IP 模式使 Docker VM 间歇解析到 198.18.x 保留段。测试构建改用 TUNA 镜像 + AliDNS DoH 真实 IP 钉扎（var/smoke056/compose.build-dns.yaml，仅测试用）。**华为 ECS 内网 mirrors.huaweicloud.com 不受此影响**，T029 演练时复核。
+- **BLOCKED（real_run=false）**：T029 华为演练仍需 **RDS/OBS/SWR/ELB** 真实环境（U2/U3/U7）。
 
 ## US3 模型接入（T030–T037）
 - **已验**：`tests/contract/test_model_access.py`（35）+`tests/unit/test_modelconfig_056.py`（34）：白名单 DB 覆盖免重启、非法主机 422、huawei-maas 预设、import-local 未知网关→custom+空模型名、capabilities no/yes/auto、4xx 不盲重试、capabilities 不入 profile_fingerprint。邻接回归 110 通过。
@@ -30,7 +42,19 @@
 
 ## US5 多副本与密钥治理（T044–T048）
 - **已验**：`tests/unit/test_key_injection_env.py`（10）：env>*_KEY_FILE>file、jwt/media base64(32B) vs secret Fernet、物化 0600、生产 REPLICAS>1 禁自动生成 fail-fast、日志只记来源。`tests/integration/test_two_replica.py`：跨副本同钥逐字节一致、RESUME_LEADER 门控、帧缓存逐副本目录。
-- **BLOCKED/provisional**：T048 双副本本地基线需 docker scale api=2；ELB sticky/SFS 真实语义（U4/U5）待真实环境，不宣称"支持多副本生产"。
+
+### T048 双副本本地基线实跑（2026-11-25，real_run=true，provisional）
+- **形态**：项目 `panoptes-2r`，三钥统一 env 注入（测试随机钥）+ `PANOPTES_REPLICAS=2`；compose `--scale` 无法逐副本差异化 env，故以 **api（leader=1）/api-b（leader=0）双服务**等价模拟 scale=2（var/smoke056/compose.two-replica.yaml，仅测试用）；端口本机随机映射、测试直连两副本 = **无 sticky 最坏情形**（替代 ELB）。
+- **结果：17 项跨副本检查全过**（var/smoke056/two_replica_evidence.json）：
+  - 两副本 `rate_limit_backend=redis`（共享限流口径）；
+  - A 登录 cookie 在 B 直接有效（JWT 互认）+ B 独立登录同账号；第二租户经 B 注册（共享 DB）；
+  - A 上传/提交 scan → **B 轮询至 succeeded**（跨副本队列）→ B 取产物 200；
+  - A 签发媒体 token 在 B 取回 200 且 SHA-256 逐字节一致（`468024e3…`）+ B Range 206；跨租户经 B 同形 404；
+  - **共享登录锁定**：牺牲账号 A 错 4 次 + B 错 4 次（8×401）→ 第 9 次正确口令仍 429（失败计数走共享 DB；IP 令牌桶测试期抬高避免混淆，如实记录）；
+  - **异步 deep run 受理即落**：A 202+run_id → B 读 run 200 → B events 无 Accept 回 JSON 快照（terminal=true，items=6，不卡 SSE）→ A 显式 Accept 回 SSE 流 200（跨副本重连可读）。
+- **fail-fast 负例**：全新空卷项目 `panoptes-neg`，`REPLICAS=2` 无三钥 → api 拒绝启动 exit=1，`RuntimeError: … PANOPTES_REPLICAS>1 requires injected/pre-existing keys (auto-generation forbidden): jwt,media,secret`（var/smoke056/failfast.log）。
+- **诚实边界**：RESUME_LEADER 防双恢复仅单元级 + 非 leader 副本正常启动服务验证，未注入 pending run 做真实双恢复对照；**ELB sticky/空闲超时（U4）与 SFS 并发写（U5）真实语义未测**——本地 bind 卷≠NFS，不宣称"支持多副本生产"。
+- **BLOCKED/provisional**：U4/U5 待真实华为环境。
 
 ## US7 一键安装与分发（T052–T063）
 - **已验**：`tests/unit/test_installer.py`（17）+`tests/contract/test_distribution.py`（16）+离线包回归（3）：预检、.env 随机已存在不覆盖、幂等/升级/回滚/卸载/purge、离线 manifest 合 schema、权重许可门、多源 URL/私有 token 不落日志、重包大小门（Gitee≤100MB/GitHub≤2GB，image-tar/weights 无论大小拒入 git Release）。`bash -n install.sh` + `--dry-run/--help` 实跑。
@@ -42,9 +66,9 @@
 | U1 | T037 | 真实华为 MaaS 网关 + Key（base_url/模型 ID 核实） |
 | U2 | T029 | OBS 真实读写（CRC32 when_required 行为） |
 | U3 | T029 | RDS sslmode=require/verify-full 真实连接 |
-| U4 | T048 | ELB sticky / 空闲超时真实语义 |
-| U5 | T048 | SFS 共享挂载真实语义 |
-| U6 | T028 | docker daemon（本地 compose 实跑） |
+| U4 | T048 | ELB sticky / 空闲超时真实语义（本地基线 2026-11-25 已过，17 项） |
+| U5 | T048 | SFS 共享挂载真实语义（本地 bind 卷≠NFS） |
+| ~~U6~~ | ~~T028~~ | ✅ 已解除（2026-11-25 干净 Docker 整栈实跑全过，见 US2 节） |
 | U7 | T029 | SWR 构建推送 + 镜像体积 |
 | — | T059 | 干净 Linux/macOS/WSL2 测试机 |
 | — | T062 | GitHub/Gitee/SWR/OBS 发布账号 |

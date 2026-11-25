@@ -93,7 +93,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 - [X] T025 [P] [US2] 权重受控获取：`URL="${PANOPTES_SMALLMODEL_URL:-<github>}"` 覆盖 + 同一 sha256 门 + 原子 mv + /data/models 共享卷；许可审查记录（YOLOX 许可未载明→部署前审，关联债 D-5/D-7） in scripts/fetch_smallmodel.sh
 - [X] T026 [US2] 华为部署资产：compose.huawei.yaml override（去 db/minio/minio-init、SFS backed panoptes_data、limits、redis/DCS）+ .env.huawei.example（占位符无真实值，deployment-contract §2 全变量）+ 双语 README 指引（SECURITY.md 生产清单映射、ELB XFF/空闲超时、桶预创建） in deploy/huawei/（新目录；依赖 T006/T023/T024/T025）
 - [X] T027 [US2] 能力降级声明审计（SC-006）：容器降级项（无嵌入/检测权重）100% 经能力目录 + 界面声明含原因、不伪造"未检出"；缺口修复 in src/panoptes/capabilities/catalog.py + web/app/views/（相关视图）
-- [ ] T028 [US2] 本地 compose 重验实跑：smoke_compose.sh ×3 轮 + worker 重启租约恢复 + 整栈 down/up 产物 SHA-256 一致（当前 HEAD，偿还 2026-10-20 后验证债）→ 证据落 validation in scripts/smoke_compose.sh（运行）+ specs/056-huawei-cloud-readiness/validation.md（依赖 T001/T023/T024）
+- [X] T028 [US2] 本地 compose 重验实跑：smoke_compose.sh ×3 轮 + worker 重启租约恢复 + 整栈 down/up 产物 SHA-256 一致（当前 HEAD，偿还 2026-10-20 后验证债）→ 证据落 validation in scripts/smoke_compose.sh（运行）+ specs/056-huawei-cloud-readiness/validation.md（依赖 T001/T023/T024）
 - [ ] T029 [US2] 华为真实环境演练 **【BLOCKED：需用户提供 RDS/OBS/SWR/ELB 环境】**：SWR 构建/推送 + 镜像体积测量、compose.huawei up、smoke 对 ELB HTTPS BASE_URL、OBS/RDS 真实读写证据、权重 OBS 下载 sha256、ELB XFF 保真/空闲超时记录 → validation（缺环境 real_run=false 诚实，不以本地冒充） in specs/056-huawei-cloud-readiness/validation.md（依赖 T026/T028）
 
 **Checkpoint**: US2 交付——本地重验通过 + 华为模板就绪；真实实证待环境（BLOCKED 诚实）。
@@ -161,7 +161,7 @@ description: "Task list for 056 huawei-cloud-readiness implementation"
 - [X] T045 [US5] 启动恢复门控：PANOPTES_RESUME_LEADER 门控 reasoning pending run 启动恢复（仅 leader 副本执行，非 leader 诚实跳过；防双副本重复恢复 app.py:3520-3531） in src/panoptes/platform/app.py（依赖 T006）
 - [X] T046 [P] [US5] 逐副本帧缓存：PANOPTES_FRAME_CACHE_DIR 覆盖（sha256 键控 miss=重算，可逐副本不共享） in src/panoptes/media/frame_cache.py + src/panoptes/platform/config.py
 - [X] T047 [US5] 多副本部署文档：必须共享清单（三钥/progress/run 目录/recipe_overrides/staging → SFS /data）、可逐副本（帧缓存）、ELB sticky 必须 + 空闲超时>心跳（15s/5s）、legacy SSE 无 sticky 边界如实声明、Redis 必须、deployment.md:82 已知限制更新 in deploy/huawei/README.md + docs/agentic-video-platform/deployment.md（依赖 T026；同文件串行）
-- [ ] T048 [US5] 2 副本本地基线实跑：compose scale api=2 + T044 套件 + 跨副本一致性/SSE 重连证据 → validation（provisional；ELB/SFS 真实语义 U4/U5 BLOCKED 诚实，不宣称"支持多副本生产"） in specs/056-huawei-cloud-readiness/validation.md（依赖 T044-T047）
+- [X] T048 [US5] 2 副本本地基线实跑：compose scale api=2 + T044 套件 + 跨副本一致性/SSE 重连证据 → validation（provisional；ELB/SFS 真实语义 U4/U5 BLOCKED 诚实，不宣称"支持多副本生产"） in specs/056-huawei-cloud-readiness/validation.md（依赖 T044-T047）
 
 **Checkpoint**: US5 交付——多副本有界就绪 + provisional 基线；生产多副本待真实 ELB/SFS 验证。
 

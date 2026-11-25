@@ -38,7 +38,8 @@ python scripts/format_matrix.py --real /Users/jameswang/Desktop/videoTest --out 
 
 ```bash
 # 本地重验（当前 HEAD，偿还 2026-10-20 后验证债）——必须先过
-bash scripts/smoke_compose.sh                          # ×3 轮 + worker 重启 + down/up 产物 SHA-256
+bash scripts/smoke_compose.sh                          # ×3 轮 + worker 重启（2026-11-25 实跑全过）
+bash scripts/smoke_down_up.sh                          # 整栈 down/up 产物 SHA-256 一致（同日实跑全过）
 # 华为真实环境（⚠ 用户提供 RDS/OBS/SWR/ELB 后）
 docker compose -f deploy/compose.yaml -f deploy/huawei/compose.huawei.yaml --env-file deploy/huawei/.env.huawei up -d --build
 BASE_URL=https://<ELB 域名> bash scripts/smoke_compose.sh
@@ -72,10 +73,11 @@ pytest tests/contract/test_account_hardening.py tests/unit/test_user_quota.py te
 
 ```bash
 pytest tests/unit/test_key_injection_env.py -q         # env>file 优先/编码差异/物化 0600/REPLICAS>1 fail-fast
-# 本地双副本模拟（共享 bind mount + nginx/ELB 替代 sticky）
-PANOPTES_REPLICAS=2 PANOPTES_JWT_KEY=… PANOPTES_MEDIA_KEY=… PANOPTES_SECRET_KEY=… \
-  docker compose -f deploy/compose.yaml -f deploy/huawei/compose.huawei.yaml up -d --scale api=2
-pytest tests/integration/test_two_replica.py -q        # 跨副本登录/媒体/队列/限流/锁定 + SSE sticky 重连
+# 本地双副本实跑编排（2026-11-25 首跑 17 项全过；api/api-b 双服务等价 scale=2，
+# 逐副本 RESUME_LEADER + 本机随机端口直连 = 无 sticky 最坏情形）：
+bash tests/integration/two_replica/failfast.sh         # 负例：无三钥 REPLICAS=2 拒绝启动
+# 起栈 + 17 项跨副本检查：见 tests/integration/two_replica/README.md
+pytest tests/integration/test_two_replica.py -q        # 单元级：同钥一致/leader 门控/帧缓存逐副本
 ```
 
 **期望**：A 登录 B 取媒体有效；未注入钥多副本启动 fail-fast；RESUME_LEADER 门控防双恢复；legacy SSE 无 sticky 边界如实记录。

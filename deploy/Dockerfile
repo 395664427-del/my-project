@@ -63,6 +63,14 @@ RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" uv==0.13.1 \
 
 COPY web ./web
 COPY scripts ./scripts
+# 056 T048 实跑修复（2026-11-25）：运行时要读 specs/*/contracts 的 JSON Schema
+# （041 trace-event / 043 tool-invocation / evaluation 等，REPO_ROOT=/app）。
+# 此前镜像只 COPY src/web/scripts → 容器内 chat/trace 路径 FileNotFoundError 500。
+# specs 全是已提交的非密文档（≈34MB），整体入镜像保证契约引用不再漏。
+# T048 live-run fix: runtime reads specs/*/contracts JSON schemas (REPO_ROOT=/app);
+# the image previously omitted specs/ -> FileNotFoundError 500 on chat/trace paths.
+# specs/ is committed non-secret documentation (~34MB); ship it whole.
+COPY specs ./specs
 
 RUN useradd --create-home --uid 10001 panoptes \
     && mkdir -p /data \

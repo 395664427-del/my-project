@@ -22,7 +22,9 @@ runs
 outputs
 logs
 tests
-specs
+# 056 T048 实跑修复（2026-11-25）：specs/*/contracts 的 JSON Schema 是运行时依赖
+# （041 trace-event / 043 tool-invocation / evaluation），必须入镜像；全为已提交非密文档。
+# specs/ contract schemas are runtime deps (trace/tool-invocation/evaluation); keep in image.
 .creative-design
 web/tools
 web/README.md

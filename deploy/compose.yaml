@@ -204,6 +204,13 @@ services:
     image: ${REDIS_IMAGE:-redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe}
     command: ["redis-server", "--save", "", "--appendonly", "no",
               "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    # 056 T028 实跑修复（2026-11-25）：官方 redis-alpine 入口在 root 下用 setpriv 降权，
+    # cap_drop ALL 抽掉 CAP_SETUID → setresuid EPERM 崩溃循环。直接以 redis 用户启动，
+    # 入口跳过降权分支，cap_drop ALL/read_only 得以保留（比 postgres 的豁免更严）。
+    # T028 live-run fix: the redis-alpine entrypoint drops privileges via setpriv when root;
+    # cap_drop ALL removes CAP_SETUID -> setresuid EPERM crash loop. Start as the redis user
+    # directly so the entrypoint skips the drop branch, keeping cap_drop ALL/read_only.
+    user: "999:1000"
     read_only: true
     tmpfs: ["/tmp"]
     security_opt: ["no-new-privileges:true"]

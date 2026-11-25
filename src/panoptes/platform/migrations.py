@@ -2563,7 +2563,9 @@ V36_TABLES: dict[str, list[str]] = {
 V36_COLUMNS: list[tuple[str, str, str]] = [
     # 056 M5：新行默认=运营配额（20GB/2）。旧库已加列（DEFAULT 0）的不回填，
     # 由 V37（PG SET DEFAULT）+ repo.create_user 显式写列保证新注册同口径。
-    ("users", "storage_quota_bytes", f"INTEGER NOT NULL DEFAULT {DEFAULT_STORAGE_QUOTA_BYTES}"),
+    # T028 实跑修复（2026-11-25）：PG INTEGER 是 32 位，20GiB 默认值溢出
+    # （NumericValueOutOfRange）；BIGINT 双方言兼容（SQLite 整型亲和即 64 位）。
+    ("users", "storage_quota_bytes", f"BIGINT NOT NULL DEFAULT {DEFAULT_STORAGE_QUOTA_BYTES}"),
     ("users", "max_running_tasks", f"INTEGER NOT NULL DEFAULT {DEFAULT_MAX_RUNNING_TASKS}"),
     ("videos", "source_container", "TEXT NOT NULL DEFAULT ''"),
     ("videos", "content_type", "TEXT NOT NULL DEFAULT ''"),
