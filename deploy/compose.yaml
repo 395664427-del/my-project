@@ -269,7 +269,9 @@ services:
     # 056 实跑修复（2026-11-25）：openjiuwen SDK 默认 log_path=./logs/（cwd=/app），
     # read_only 根文件系统下 makedirs EROFS → sdk_unavailable。tmpfs 可写且逐副本隔离
     # （共享卷上多副本同写旋转日志有损坏风险）；权威轨迹在 DB，SDK 日志本就可丢。
-    tmpfs: ["/tmp", "/app/logs:size=64m"]
+    # 060 实测修复：必须显式 mode=1777——docker restart 后 tmpfs 默认 root:root 755，
+    # uid 10001 的 SDK 日志初始化 EACCES → sdk_unavailable。
+    tmpfs: ["/tmp", "/app/logs:size=64m,mode=1777"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     init: true
@@ -310,7 +312,7 @@ services:
       redis:
         condition: service_healthy
     read_only: true
-    tmpfs: ["/tmp", "/app/logs:size=64m"]  # 同 api：SDK ./logs/ 可写（见 api 注释）
+    tmpfs: ["/tmp", "/app/logs:size=64m,mode=1777"]  # 同 api：SDK ./logs/ 可写（见 api 注释）
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     init: true

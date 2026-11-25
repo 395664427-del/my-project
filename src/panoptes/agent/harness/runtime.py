@@ -251,8 +251,10 @@ class HarnessRuntime:
             return False
         m_low = m_name.lower()
         # 060：MiniMax 系强制 adaptive thinking（网关 2013 实证：thinking.type=disabled
-        # 与 reasoning.effort=none 均被拒），与 glm 同列「不可关思考」先验。
-        if "glm-" in m_low or "minimax" in m_low or m_low.startswith(("o1", "o3", "o4")):
+        # 与 reasoning.effort=none 均被拒）；kimi-k3 系对 thinking=disabled 不返回 400
+        # 而是挂起连接（2026-11-25 容器实测：首次调用 16 分钟无响应），同列先验。
+        if ("glm-" in m_low or "minimax" in m_low or "kimi-k3" in m_low
+                or m_low.startswith(("o1", "o3", "o4"))):
             return False
         return True
 

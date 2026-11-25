@@ -132,8 +132,10 @@ def test_minimax_prior_never_disables_thinking() -> None:
     tools = {"inspect_video_window": object()}
     assert rt._should_disable_main_loop_thinking("MiniMax-M3.1-Flash", tools) is False
     assert rt._should_disable_main_loop_thinking("minimax-m3.1-flash", tools) is False
-    assert rt._should_disable_main_loop_thinking("dashscope/kimi-k3.1-pro", tools) is True
+    # kimi-k3 对 thinking=disabled 挂起连接（容器实测），同列先验
+    assert rt._should_disable_main_loop_thinking("dashscope/kimi-k3.1-pro", tools) is False
     assert rt._should_disable_main_loop_thinking("glm-5.3-flash", tools) is False
+    assert rt._should_disable_main_loop_thinking("deepseek-v4.1-flash", tools) is True
 
 
 def test_temperature_error_recognition_and_learning() -> None:
