@@ -790,8 +790,8 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44",
-      "HarnessRuntime.run": "133e089dce1da10cb88c1b8f974d02cf442a360b95a58f48947a96f65b4d7491"
+      "HarnessRuntime._build_agent": "d951de1aa46ca603b2e286daa91654e66453e3e9c241361ee54abc20edf68e18",
+      "HarnessRuntime.run": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -930,7 +930,7 @@
       "mount_agent_api": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625"
     }
   },
-  "combined_fingerprint": "b121008147641c5223b2cdcd362fbe65e18e6129fae2162695ffc84a86a30f83",
+  "combined_fingerprint": "2c9e0720b8e70070d0d0d079642d01ac7f246fa394e6a66d5d32b95493ac14f4",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1830,6 +1830,20 @@
         "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
         "HEAD 重算 combined_fingerprint=b121008147641c5223b2cdcd362fbe65e18e6129fae2162695ffc84a86a30f83"
       ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "060 模型参数兼容与诚实收尾显式评审：harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run) 新增 temperature 兼容探测——_temperature_unsupported 学习集 + _mentions_temperature_error + _main_loop_temperature（learned 模型返回 None 不发送）；run() 的 except 兼容重试分支从仅 thinking 扩为 thinking|temperature（仍限 attempt==1 且 model_calls==0，即首次调用即被参数拒绝、尚无成功模型调用，绝不静默改参数重跑已取证轮次）；_should_disable_main_loop_thinking 增 MiniMax 先验（网关 2013 实证强制 adaptive thinking）。动机：2026-11-25 用户实测 kimi-k3.1-pro 三轮秒失败（run_2745ab514fd54960/run_1517a54c1a810d9f/run_a9fb95e7c3791342，400 Parameter temperature not supported for kimi-k3）。纯参数兼容加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、domain_boundary_findings=0。同批 session/runtime.py 兜底按轮收窄与 llm/client.py thinking-only 判失败不在受指纹符号内。其余 WORKTREE 漂移（agent_runtime._make_tools/_system_prompt、run_events.EVENT_TYPES）属 058/059 在途工作，不由本评审覆盖。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44",
+          "after": "d951de1aa46ca603b2e286daa91654e66453e3e9c241361ee54abc20edf68e18"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "133e089dce1da10cb88c1b8f974d02cf442a360b95a58f48947a96f65b4d7491",
+          "after": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378"
+        }
+      }
     }
   ]
 }

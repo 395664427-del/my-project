@@ -1,0 +1,76 @@
+# 060 · 验证记录（validation）
+
+**日期**：2026-11-25
+**状态**：离线实现与验证完成；真实网关复测 `pending_service_restart`（T021）。
+
+## 1. 交付物
+
+| 文件 | 变更 |
+|---|---|
+| `src/panoptes/llm/client.py` | 保留 058 温度兼容重试（原未提交）；`_parse_response` thinking-only → `ok=False`（`thinking_only_no_content`，诊断前缀保留）；`_call` 对恒思考模型施加 `max_tokens` 地板 4096（`_THINKING_MIN_OUTPUT_TOKENS`，探测重试当次生效） |
+| `src/panoptes/agent/harness/runtime.py` | `_temperature_unsupported` 学习集 + `_mentions_temperature_error` + `_main_loop_temperature`；`run()` 兼容重试扩至温度错误（仍限 attempt==1 且 model_calls==0）；`_should_disable_main_loop_thinking` 增 MiniMax 先验（网关 2013） |
+| `src/panoptes/agent/session/runtime.py` | `_synthesize_partial_wrapup` 增 `turn_failed/error_detail`；失败轮且本轮无新观察 → `_failed_turn_answer_text` 诚实 lead + 历史观察标注（双语）；`_apply_failed_turn_notice` 失败轮无观察时替代空正文；调用点透传 |
+| `tests/unit/test_model_compat_060.py` | 17 条新测试 |
+| `specs/043-*/contracts/architecture-baseline.json` | 060 显式评审：`HarnessRuntime.run/_build_agent` 指纹更新 + combined 重算 |
+| `specs/_registry/README.md` | 060 登记 |
+
+## 2. 离线验证结果（全部实跑）
+
+- **060 新测试**：`tests/unit/test_model_compat_060.py` **17/17 绿**。
+- **受影响既有套件**：`test_llm_client.py` + `test_evidence_synthesis_051.py` +
+  `test_runtime_ergonomics_053.py` + `test_full_duration_gate_and_tier.py` +
+  `contract/test_translate_gateway_paths.py` + `contract/test_model_access.py`
+  **129/129 绿**（051 兜底/058 温度探测/translate 前缀拒绝零回归）。
+- **ruff**：`ruff check src tests` → All checks passed。
+- **i18n**：`check_i18n.py` → STRINGS=745 keys，pairs_checked=1640，**missing=0**。
+- **分发指纹**：`dispatch_fingerprint.py --check` → **OK dbc4c5f95a060fe5（零变化）**。
+- **架构门禁**：`check_session_architecture.py --check --tree WORKTREE`：
+  060 两符号经显式评审后**不再标记**；`count_growth=[]`、`unexpected_findings=[]`。
+  剩余 3 处漂移（`agent_runtime._make_tools/_system_prompt`、`run_events.EVENT_TYPES`）
+  属 **058/059 在途工作**，不由 060 评审覆盖（见 §3）。
+- **全量单测**：`pytest tests/unit`（4,921 收集）**12 失败，零归因 060**（§3 逐条归因）。
+- **scoped 契约/集成**：chat_api / chat_effort / chat_investigation_async /
+  chat_live_progress_and_a2ui / investigation_cost / contract/session /
+  integration/session / investigations_api 全绿；2 失败均非 060（§3）。
+
+## 3. 失败归因（stash 对照实跑，非推演）
+
+方法：将 060 触及的 3 个生产文件 `git stash` 回 HEAD 后重跑失败用例对比
+（注意：这 3 个文件同时含 058/059 未提交在途改动，stash 会一并移除——恰好用于区分）。
+
+| 失败用例 | 归因 | 证据 |
+|---|---|---|
+| `contract/test_investigation_session_api::…lifecycle_schema…` | **059 在途**：`WorkingSet.bookmarks`（059 T005）未更新 043 schema 契约 | `Additional properties … 'bookmarks' was unexpected`；`state.py` git diff 含 059 bookmarks |
+| `integration/test_evidence_budget::test_fourth_evidence_call…` | **非 060**：mock 网关 502 → engine 缺失 | 060 三文件 stash 回 HEAD 后**同样失败**（同 502、同断言） |
+| `unit/session/test_working_set::…authoritative_json_schema` | 059 bookmarks 同上 | 同 schema 断言 |
+| `unit/session/test_stratified_context_kv::test_recall_observation…` | **059 T021**：`_lookup_db_observation` 假设 `adapter.invocations` 存在 | 单独跑仍失败；AttributeError 位于 059 T021 新代码（runtime.py:2918） |
+| `unit/session/test_visual_working_memory` ×2 / `test_legacy_migration` / `test_provider_security::…memory_limit…` / `test_loop_adapters::test_focus…` | 058/059 在途（VWM 折叠/迁移/焦点取样） | 060 三文件 stash 后**仍失败**（10/12 复现） |
+| `unit/session/test_check_session_architecture` ×2 / `test_region_architecture_guard` / `test_056_architecture_guard` | 基线漂移（058/059 未评审符号 + HEAD 模式既有红） | stash 后仍失败；HEAD 模式在 060 之前即红（`_make_tools`/`mount_agent_api`） |
+| `unit/test_smart_sampling_pyramid::…domain_neutral…` | **套件顺序/污染效应**（非确定性） | 含 060 单独跑**通过**；仅全量套件中失败 |
+
+**结论：12 个失败中 0 个由 060 引起。** 060 新增与受影响套件全绿。
+
+## 4. 边界与未验证（不得宣称）
+
+- **真实网关未复测**：运行中的服务（:18898，日志 `server-058-p0d`）仍加载旧代码。
+  本批全部为离线机制验证；**重启服务前不得宣称线上行为已修复**（SC-006 pending）。
+- MiniMax 4096 地板是**参数兼容措施**，不是质量/准确率声明；恒思考模型能否在
+  4096/8192 内产出正文需真实网关确认（推理预算厂商协议未接入，spec §6 边界）。
+- `propose_claim` 的 `invalid_claim_type`（模型用非法类型 `finding`）未修——工具已
+  正确拒绝；错误提示附合法类型清单的改进另立任务。
+- 架构门禁 WORKTREE 模式仍有 058/059 在途漂移（3 符号），HEAD 模式另有既有漂移；
+  均不由 060 覆盖，待各自 spec 评审。
+- 未跑 `web/tools/smoke.py`：本批不改平台/任务/存储面，且运行中服务为旧代码，
+  冒烟应在重启后与 SC-006 一并执行。
+
+## 5. 重启与复测指引（交用户执行）
+
+1. 停止当前 :18898 服务（**确认无任务在跑**——AGENTS.md：运行时重启会如实标失败）。
+2. 以原启动方式重启，保留 `PANOPTES_MODEL_URL_ALLOWED_HOSTS=st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com`
+   （否则 ReAct 仍会因 SSRF 白名单回退）。
+3. 复测三例（SC-006）：
+   - kimi-k3.1-pro 问「第一排有没有穿粉色衣服的」→ 应正常取证回答（首轮内部一次温度探测重试）；
+   - MiniMax-M3.1-Flash 同问 → 观察应为真实正文；若仍 thinking-only，工具应报
+     `vision_failed` 而非残尾证据；
+   - 任一模型失败轮追问 → 回答应为「本轮取证未完成 + 原因 + 当前问题」，历史观察
+     带「先前轮次」标注，不再冒充本轮答案。

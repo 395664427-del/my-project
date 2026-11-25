@@ -273,6 +273,90 @@ def _ensure_lead_conclusion_text(text: str, lang: str, claims: Sequence[Any]) ->
     return "\n".join(new_lines)
 
 
+def _failed_turn_answer_text(
+    *,
+    query: str,
+    reason: str,
+    error_detail: str,
+    lang: str,
+    historical_digest: str = "",
+    historical_count: int = 0,
+    per_item_cap: int = 0,
+) -> str:
+    """060：失败轮的诚实 lead（宪法 V）。
+
+    模型调用失败且本轮没有新证据时，lead 必须明示「本轮未完成 + 原因 + 当前问题
+    未被回答」；附带的会话历史观察必须声明来自先前轮次、不构成本轮答案。绝不伪造
+    结论。lead 非空（>=10 字符）使 ``_ensure_lead_conclusion_text`` 不再用旧命题
+    填充核心结论（该函数零改动）。
+    """
+    is_en = str(lang or "").lower().startswith("en")
+    q = str(query or "").strip().replace("\n", " ")
+    if len(q) > 120:
+        q = q[:120] + "…"
+    err = str(error_detail or "").strip().replace("\n", " ")
+    if len(err) > 200:
+        err = err[:200] + "…"
+    reason_code = str(reason or "failed").strip() or "failed"
+    if is_en:
+        lead = (
+            "## Direct Answer\n\n"
+            f"- This turn's investigation did NOT complete: the model call failed (`{reason_code}`), "
+            f"no new evidence was collected, so the current question is **not answered**: \"{q}\".\n"
+            + (f"- Gateway/engine verbatim: {err}\n" if err else "")
+            + "- Retry this turn; if it keeps failing, switch the model profile or check the "
+              "gateway's parameter compatibility for this model.\n"
+        )
+        if historical_digest:
+            lead += (
+                f"\n## Evidence-based Investigation Findings (HISTORICAL observations from PRIOR "
+                f"turns of this session, NOT collected this turn; synthesis trigger: `{reason_code}`, "
+                f"{historical_count} records)\n\n"
+                f"The excerpts below were collected in earlier turns for earlier questions; they are "
+                f"listed for traceability only and do NOT answer the current question (each bounded "
+                f"to {per_item_cap} chars, full text remains in the evidence record).\n\n"
+                + historical_digest
+            )
+        return lead
+    lead = (
+        "## 核心结论\n\n"
+        f"- 本轮取证未完成：模型调用失败（`{reason_code}`），没有产生任何新证据，"
+        f"因此**没有回答当前问题**：「{q}」。\n"
+        + (f"- 网关/引擎原话：{err}\n" if err else "")
+        + "- 建议重试本轮；若持续失败，请更换模型档案或检查网关对该模型的参数兼容性。\n"
+    )
+    if historical_digest:
+        lead += (
+            f"\n## 证据驱动取证结果（历史观察：来自本会话先前轮次，非本轮采集；"
+            f"综合触发原因：`{reason_code}`，共 {historical_count} 条）\n\n"
+            f"以下摘录是先前轮次针对先前问题采集的，仅供追溯，**不构成本轮问题的答案**"
+            f"（每条限 {per_item_cap} 字符，完整文本仍在证据记录中）。\n\n"
+            + historical_digest
+        )
+    return lead
+
+
+def _apply_failed_turn_notice(result: Any, *, query: str, lang: str, synthesis_reason: str) -> Any:
+    """060：失败轮且综合未触发（会话无观察）时，用诚实失败通知替代空正文。
+
+    条件全在本助手内（宪法 X）：仅当 result.ok=False 且 synthesis_reason 为空时
+    替换 text；成功轮与已触发综合的轮次原样返回，绝不覆盖真实答案。
+    """
+    if synthesis_reason or bool(getattr(result, "ok", True)):
+        return result
+    notice = _failed_turn_answer_text(
+        query=query,
+        reason=str(getattr(result, "reason", "") or "failed"),
+        error_detail=str(getattr(result, "error", "") or ""),
+        lang=lang,
+    )
+    if not notice:
+        return result
+    from dataclasses import replace as _dc_replace
+
+    return _dc_replace(result, text=notice)
+
+
 _PRECOMPUTED_OUTCOME_TLS = threading.local()
 _STOP_TOOL_SPEC = ToolSpec(
     name=PROPOSE_STOP_TOOL,
@@ -3525,11 +3609,17 @@ class SessionRuntimeAdapter:
                 model=model,
                 resolved=resolved if resolved is not None else self._resolved,
                 lang=lang,
+                turn_failed=not bool(getattr(result, "ok", True)),
+                error_detail=str(getattr(result, "error", "") or ""),
             )
             if wrapup:
                 from dataclasses import replace as _dc_replace
 
                 result = _dc_replace(result, text=wrapup)
+        # 060：失败轮且会话无观察（综合未触发）→ 诚实失败通知替代空正文，
+        # 不得只剩覆盖声明（条件全在助手内，宪法 X）。
+        result = _apply_failed_turn_notice(
+            result, query=query, lang=lang, synthesis_reason=synthesis_reason)
         # 只有在本轮没有更权威的图时才自建：模型显式 propose_stop 时加载的图
         # 优先，不能被自建的候选图覆盖。之后对未复核草稿图统一执行 T172 四层内容复核。
         built_from_turn = self._evidence_graph is None
@@ -3881,6 +3971,8 @@ class SessionRuntimeAdapter:
         model: str,
         resolved: Any,
         lang: str,
+        turn_failed: bool = False,
+        error_detail: str = "",
     ) -> str:
         """Synthesize the final answer from collected evidence (051 T019/L4 generalization).
 
@@ -3994,6 +4086,17 @@ class SessionRuntimeAdapter:
                 )
 
         # Deterministic zero-model fallback: never drop collected observations into an empty card
+        # 060：本轮失败且无新观察时，清单只能来自会话先前轮次——必须明示「本轮未回答 +
+        # 历史证据来源」，不得把旧观察冒充本轮答案（宪法 V）。本轮有新观察的失败轮
+        # （如预算触顶但已取证）仍走既有清单兜底，那是本轮真实证据的部分交付。
+        turn_has_new_obs = bool(_harness_result_observation_envelopes(
+            getattr(self, "_last_harness_result", None)))
+        if turn_failed and not turn_has_new_obs:
+            return _failed_turn_answer_text(
+                query=query, reason=reason, error_detail=error_detail, lang=lang,
+                historical_digest=digest, historical_count=len(items),
+                per_item_cap=per_item_cap,
+            )
         header = (
             f"## Evidence-based Investigation Findings (synthesis trigger: `{reason}`, {len(items)} real observations collected)\n\n"
             f"Direct synthesis was unavailable; below are the verified observation excerpts in time order "
