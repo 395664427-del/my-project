@@ -791,7 +791,7 @@
     },
     "src/panoptes/agent/harness/runtime.py": {
       "HarnessRuntime._build_agent": "32982e58a504a965569d1b14a1d88ee8afbefdb36e58595a3903250ab4a7d55f",
-      "HarnessRuntime.run": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683"
+      "HarnessRuntime.run": "3cdf83b982e406c7510105aff6dc0f0e11e230b17639949d323bd71ce76caa3c"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -930,7 +930,7 @@
       "mount_agent_api": "1fb85d37372acfd9f43b9032ed40c86f45394db2302c563383e3329796e46c6d"
     }
   },
-  "combined_fingerprint": "464a4567cceda387a98343b67b7eb8ba7c62ff8df23fc0595fe619b60c96455e",
+  "combined_fingerprint": "72360671b2896b17209123422f8da52cd57a286a76d36f5171f405c447c07096",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1946,6 +1946,16 @@
         "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
           "before": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729",
           "after": "32982e58a504a965569d1b14a1d88ee8afbefdb36e58595a3903250ab4a7d55f"
+        }
+      }
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "060 第三轮容器实测跟进评审：HarnessRuntime.run 兼容重试扩至 top_p（kimi-k3 继 temperature 后拒 top_p=0.1，run_b30506de74e5ff8f 实测）；重试上限 2→3 次尝试（采样+thinking 各学习一次，每类参数至多学一次、仅 model_calls==0 时生效，绝不无限循环或已取证后重跑）。_configure_model_sampling 对 learned 模型同时显式 temperature=None/top_p=None。纯参数兼容，无新执行器/分支；dispatch dbc4c5f9 不变；count_growth=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683",
+          "after": "3cdf83b982e406c7510105aff6dc0f0e11e230b17639949d323bd71ce76caa3c"
         }
       }
     }

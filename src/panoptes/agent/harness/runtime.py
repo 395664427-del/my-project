@@ -215,18 +215,28 @@ class HarnessRuntime:
     def _mentions_temperature_error(exc: BaseException) -> bool:
         return "temperature" in str(exc or "").lower()
 
+    @staticmethod
+    def _mentions_top_p_error(exc: BaseException) -> bool:
+        return "top_p" in str(exc or "").lower()
+
     def _main_loop_temperature(self, model: str) -> float | None:
-        """060：已学会拒绝 temperature 的模型返回 None（不发送），其余保持 0.2。"""
+        """060：已学会拒绝采样参数的模型返回 None（不发送），其余保持 0.2。"""
         return None if model in self._temperature_unsupported else 0.2
 
     def _configure_model_sampling(self, config: Any, model: str, tools: Mapping[str, Any]) -> None:
-        """060：temperature/thinking 发送策略。
+        """060：temperature/top_p/thinking 发送策略。
 
-        temperature 必须**显式赋 None**（而非跳过赋值）：SDK 仅在值为 None 时省略
-        参数，跳过赋值会落回 SDK 默认 0.95，kimi-k3 系同样拒绝（容器实测第二轮）。
+        采样参数必须**显式赋 None**（而非跳过赋值）：SDK 仅在值为 None 时省略
+        参数，跳过赋值会落回 SDK 默认（temperature=0.95 / top_p=0.1），kimi-k3 系
+        逐个拒绝（容器实测第二/三轮）。学会拒绝 temperature 或 top_p 任一即同时
+        省略两者——省略 top_p 只是用服务端默认，对只拒 temperature 的模型无害。
         """
         if config.model_config_obj is not None:
-            config.model_config_obj.temperature = self._main_loop_temperature(model)
+            if model in self._temperature_unsupported:
+                config.model_config_obj.temperature = None
+                config.model_config_obj.top_p = None
+            else:
+                config.model_config_obj.temperature = 0.2
             if self._should_disable_main_loop_thinking(model, tools):
                 config.model_config_obj.extra_body = {"thinking": {"type": "disabled"}}
 
@@ -652,7 +662,7 @@ class HarnessRuntime:
         emitter = req.rail_trace_emitter or RailTraceEmitter()
         with self._sem:
             attempt = 0
-            while attempt < 2:
+            while attempt < 3:
                 attempt += 1
                 agent = None
                 usage_event = None
@@ -760,20 +770,23 @@ class HarnessRuntime:
                         latency_ms=int((time.time() - t0) * 1000),
                         sdk_version=self.sdk_version)
                 except Exception as exc:
-                    if (
-                        attempt == 1
-                        and int(usage_sink.get("model_calls", 0) or 0) == 0
-                        and (self._mentions_thinking_error(exc)
-                             or self._mentions_temperature_error(exc))
-                    ):
-                        # 060：参数兼容探测（thinking/temperature）——首次调用即被拒
-                        # 时去掉对应字段重发并记住该模型，不消耗失败重试次数；
-                        # 仅限尚无成功模型调用，绝不在已取证后静默改参数重跑。
-                        if self._mentions_thinking_error(exc):
+                    # 060：参数兼容探测（thinking/temperature/top_p）——尚无任何成功
+                    # 模型调用时被拒，学习并去掉对应参数重发；每类参数至多学习一次，
+                    # 兼容重试至多 2 次（采样 + thinking），绝不无限循环，
+                    # 也绝不在已取证后静默改参数重跑。
+                    if int(usage_sink.get("model_calls", 0) or 0) == 0:
+                        learned = False
+                        if (self._mentions_thinking_error(exc)
+                                and req.model not in self._thinking_unsupported):
                             self._thinking_unsupported.add(req.model)
-                        if self._mentions_temperature_error(exc):
+                            learned = True
+                        if ((self._mentions_temperature_error(exc)
+                             or self._mentions_top_p_error(exc))
+                                and req.model not in self._temperature_unsupported):
                             self._temperature_unsupported.add(req.model)
-                        continue
+                            learned = True
+                        if learned and attempt < 3:
+                            continue
                     self._failed += 1
                     err = redact(f"{type(exc).__name__}: {exc}")[:300]
                     self._last_error = err

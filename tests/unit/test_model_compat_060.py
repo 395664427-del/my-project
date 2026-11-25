@@ -149,7 +149,7 @@ def test_temperature_error_recognition_and_learning() -> None:
 
 
 def test_sampling_config_assigns_none_explicitly_for_learned_models() -> None:
-    """060 第二轮实测：跳过赋值会落回 SDK 默认 0.95 同样被拒——必须显式 None。"""
+    """060 第二/三轮实测：跳过赋值会落回 SDK 默认 0.95/0.1 逐个被拒——必须显式 None。"""
     rt = _harness()
     cfg = SimpleNamespace(model_config_obj=SimpleNamespace())
     rt._configure_model_sampling(cfg, "dashscope/kimi-k3.1-pro", {})
@@ -157,6 +157,7 @@ def test_sampling_config_assigns_none_explicitly_for_learned_models() -> None:
     rt._temperature_unsupported.add("dashscope/kimi-k3.1-pro")
     rt._configure_model_sampling(cfg, "dashscope/kimi-k3.1-pro", {})
     assert cfg.model_config_obj.temperature is None, "显式 None 才能让 SDK 省略参数"
+    assert cfg.model_config_obj.top_p is None, "kimi-k3 也拒 top_p，学会后一并省略"
     # MiniMax 先验：带取证工具也不关思考
     cfg2 = SimpleNamespace(model_config_obj=SimpleNamespace())
     rt._configure_model_sampling(cfg2, "MiniMax-M3.1-Flash", {"inspect_video_window": object()})
@@ -167,6 +168,52 @@ def test_sampling_config_assigns_none_explicitly_for_learned_models() -> None:
     assert cfg3.model_config_obj.extra_body == {"thinking": {"type": "disabled"}}
     # model_config_obj 为 None 时不抛错
     rt._configure_model_sampling(SimpleNamespace(model_config_obj=None), "m", {})
+
+
+def test_top_p_error_recognition() -> None:
+    rt = _harness()
+    exc = RuntimeError("Error code: 400 - Parameter 'top_p'=0.1 is not supported for kimi-k3 model.")
+    assert rt._mentions_top_p_error(exc) is True
+    assert rt._mentions_temperature_error(exc) is False
+
+
+def test_run_chains_sampling_then_thinking_compat_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """采样被拒 → 学习重发 → thinking 被拒 → 再学习重发 → 成功（至多 2 次兼容重试）。"""
+    rt = _harness()
+    monkeypatch.setattr(rt, "ensure_sdk", lambda: True)
+    monkeypatch.setattr(rt, "ensure_runner", lambda: None)
+    monkeypatch.setattr(rt, "_build_agent", lambda req, run_id, trace: (SimpleNamespace(), {}, []))
+
+    def fake_attach(_agent, usage_sink: dict):
+        usage_sink["available"] = True
+        return None, None
+
+    monkeypatch.setattr(rt, "_attach_usage_callback", fake_attach)
+    monkeypatch.setattr(rt, "_run_coro", lambda *_args: None)
+    calls = {"n": 0}
+
+    def fake_submit(coro, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("400 Parameter 'temperature'=0.2 is not supported for kimi-k3 model.")
+        if calls["n"] == 2:
+            raise RuntimeError("400 thinking.type=disabled is not allowed for this model")
+        return {"output": "看台第一排 44.0–45.5s 有一名穿粉色上衣的观众。", "result_type": "success"}
+
+    monkeypatch.setattr(rt._loop, "submit", fake_submit)  # noqa: SLF001
+    req = HarnessRequest(
+        role="assistant", query="q", system_prompt="sys", tools={},
+        policy_context=PolicyContext(tenant_id="t1", user_id="u1"),
+        model="dashscope/kimi-k3.1-pro", resolved=SimpleNamespace(),
+        budget=HarnessBudget(timeout_s=30.0), run_id="run_060_chain",
+    )
+    res = rt.run(req)
+    assert res.ok is True
+    assert calls["n"] == 3
+    assert "dashscope/kimi-k3.1-pro" in rt._temperature_unsupported
+    assert "dashscope/kimi-k3.1-pro" in rt._thinking_unsupported
 
 
 def test_run_retries_without_temperature_after_first_call_rejection(
