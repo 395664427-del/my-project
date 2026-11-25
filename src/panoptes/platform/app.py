@@ -989,6 +989,34 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             spawn_video_recount(db, tenant_id=p.tenant_id, user_id=p.user_id,
                                 video_id=video_id, path=dest)
             video = repo.get_video(db, p.tenant_id, video_id, p.user_id) or video
+            # 061 P1：受控后台目录/分段预构建（严格受 PANOPTES_CATALOG_AUTO_BUILD 与 leader 锁门控）。
+            try:
+                from ..catalog import long_video as catalog_long
+
+                _autobuild_video = dict(video) if video else {"id": video_id, "rel_path": str(rel)}
+
+                def _autobuild_runner() -> dict[str, Any]:
+                    try:
+                        from ..retrieval import segment_service
+
+                        return segment_service.build_index(
+                            db, settings,
+                            tenant_id=p.tenant_id, user_id=p.user_id, video=_autobuild_video,
+                            rebuild=False,
+                        )
+                    except Exception:  # noqa: BLE001
+                        return {"status": "failed", "video_id": video_id}
+
+                catalog_long.schedule_catalog_autobuild(
+                    video_id=video_id,
+                    settings=settings,
+                    auto_build=bool(getattr(settings, "catalog_auto_build", False)),
+                    resume_leader=bool(getattr(settings, "resume_leader", True)),
+                    build_runner=_autobuild_runner,
+                    run_async=True,
+                )
+            except Exception:  # noqa: BLE001 - 后台预构建失败绝不阻塞或失败 201 上传响应
+                pass
             audit(request, "video_upload", p=p, target=video_id,
                   detail=f"{name} {size}B container={quick.container} disp={norm.disposition} key={key}")
             notes = ([
@@ -3069,6 +3097,10 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         models = [str(m)[:120] for m in (models or [])][:200]
         fast = str(body.get("fast_model") or (existing or {}).get("fast_model") or "").strip()
         strong = str(body.get("strong_model") or (existing or {}).get("strong_model") or "").strip()
+        # 自动配置：只填 URL+Key（模型列表由前端自动拉取或此处省略）时，快/强默认取
+        # 列表首个模型——"输入 url 就能用"，不再要求手工指定快/强（仍可显式覆盖）。
+        fast = fast or (models[0] if models else "")
+        strong = strong or fast
         name = str(body.get("name") or (existing or {}).get("name")
                    or preset.get("label_zh") or preset_id).strip()[:80]
 
@@ -3333,16 +3365,50 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
               detail=f"{cfg['base_url']} / {cfg['model']}")
         return lang_response(request, result, p)
 
+    @app.post("/api/model/doctor")
+    async def model_doctor(request: Request):
+        """056 一键连接诊断：DNS→SSRF→网关凭证/可达→模型清单，逐步双语判定+处置。"""
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        cfg = _probe_input(settings, db, box, body, lang=lang, keep=repo.get_model_config(db, "user", p.user_id),
+                           fallback_user=p.user_id, need_model=False)
+        raw_models = body.get("models")
+        models = [str(m) for m in raw_models if str(m).strip()] if isinstance(raw_models, list) else []
+        if not models and cfg.get("model"):
+            models = [cfg["model"]]
+        result = await run_in_threadpool(modelconfig.diagnose, cfg["base_url"], cfg["api_key"],
+                                         models, settings, db)
+        audit(request, "model_doctor", p=p, target=cfg.get("preset", ""),
+              result="ok" if result.get("ok") else "failed", detail=cfg["base_url"])
+        return lang_response(request, result, p)
+
     @app.get("/api/model/available")
     async def model_available(request: Request):
         p = principal_of(request)
         lang = _lang(request, p)
         q = dict(request.query_params)
-        cfg = _probe_input(settings, db, box, q, lang=lang, keep=repo.get_model_config(db, "user", p.user_id),
+        keep = repo.get_model_config(db, "user", p.user_id)
+        # 档案表单的自动拉取：带 profile_id 时用该档案的已存密钥（编辑留空 = 沿用），
+        # 鉴权与档案读写同口径（system 仅管理员，user 仅属主）。
+        profile_id = str(q.get("profile_id") or "").strip()
+        if profile_id:
+            keep = _profile_for(p, profile_id, lang)
+        cfg = _probe_input(settings, db, box, q, lang=lang, keep=keep,
                            fallback_user=p.user_id, need_model=False)
         result = await run_in_threadpool(modelconfig.list_models, cfg["base_url"],
                                          cfg["api_key"], settings=settings, db=db)
         return lang_response(request, result, p)
+
+    @app.get("/api/model/catalog")
+    async def model_catalog_get(request: Request):
+        """具体模型目录（DSH 式选模型）：各可用档案 × 网关实时 /models，短缓存。"""
+        from . import model_catalog
+        p = principal_of(request)
+        lang = _lang(request, p)
+        data = await run_in_threadpool(model_catalog.catalog, db, settings, box,
+                                       user_id=p.user_id, lang=lang)
+        return lang_response(request, data, p)
 
     # =======================================================================
     # 管理员
@@ -3720,10 +3786,21 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         allowed = {"allow_user_config", "allow_system_models", "allow_local_gateway",
                    "default_lang", "max_upload_mb", "task_concurrency",
                    "rate_limit_per_min", "rate_limit_burst", "tenant_concurrency",
-                   "retention_days", "video_retention_days", "model_url_allowed_hosts"}
+                   "retention_days", "video_retention_days", "model_url_allowed_hosts",
+                   "model_catalog_meta"}
         patch = {k: v for k, v in (body or {}).items() if k in allowed}
         if not patch:
             raise ApiError("settings_invalid", 400, lang, detail="没有可识别的设置项")
+        if "model_catalog_meta" in patch:
+            # 具体模型显示元数据覆盖（JSON 对象）：数据驱动，加模型/改显示名不改代码。
+            raw = patch["model_catalog_meta"]
+            try:
+                data = json.loads(raw) if isinstance(raw, str) else raw
+                if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+                    raise ValueError("model_catalog_meta must be a JSON object of objects")
+                patch["model_catalog_meta"] = json.dumps(data, ensure_ascii=False)
+            except (ValueError, TypeError) as exc:
+                raise ApiError("settings_invalid", 422, lang, detail=str(exc))
         if "model_url_allowed_hosts" in patch:
             # 056 US3：白名单 UI 可配，免重启生效（validate_endpoint 每调用读 DB）。
             try:

@@ -12,10 +12,10 @@ import { icon, pill, dotPill, card, notice, empty, kv, pageHead, esc } from "../
 import {
   Store, canWrite, getModelPresets, getModelConfig, saveModelConfig, clearModelConfig, restoreModelConfig,
   getDeploymentProfile,
-  testModel, listAvailableModels, listKeys, createKey, revokeKey,
+  testModel, listAvailableModels, listKeys, createKey, revokeKey, req,
   listModelProfiles, createModelProfile, updateModelProfile, deleteModelProfile,
   testModelProfile, activateModelProfile,
-} from "../api.js?v=20261118d";
+} from "../api.js?v=20261125a";
 
 registerDict({
   zh: {
@@ -179,7 +179,7 @@ registerDict({
     "models.form.hasUserRead": "已保存（不可读）",
     "models.form.key.phUnreadable": "已存密钥不可读：请重新填写",
     "models.form.title": "自有配置",
-    "models.form.lead": "选预设 → 填 API Key → 保存。「预设」只提供默认值，网关地址与模型列表都可以手改。",
+    "models.form.lead": "填网关地址 + API Key → 模型列表自动获取、快/强自动选好 → 保存。预设只提供默认值，一切仍可手改。",
     "models.form.preset": "服务商预设",
     "models.form.base": "网关地址（base_url）",
     "models.form.base.ph": "https://example.com/v1",
@@ -212,6 +212,16 @@ registerDict({
     "models.form.key.otherPreset": "已存密钥属于预设「{old}」，与当前选择的「{nw}」不同：留空会沿用旧密钥并必然调用失败，请填当前服务商的 API Key。",
     "models.test.btn": "测试连通性",
     "models.test.btnStrong": "测试强模型",
+    "models.doctor.btn": "一键诊断",
+    "models.doctor.running": "诊断中…（最多一次真实 /models 请求）",
+    "models.doctor.title": "连接诊断",
+    "models.doctor.dns": "域名解析",
+    "models.doctor.ssrf": "安全闸",
+    "models.doctor.gateway": "网关凭证/可达",
+    "models.doctor.models": "模型清单",
+    "models.doctor.ok": "未发现阻断问题",
+    "models.doctor.bad": "存在阻断问题",
+    "models.doctor.remedy": "怎么办",
     "models.test.fee": "两个测试按钮都会真实发起一次极小调用（有微不足道的费用）；不点就不会产生调用。注意：本表单的测试只做连通性诊断，不改变档案验证状态——要让档案可用于全流程分析，请用上方档案表的「测试」。",
     "models.test.target": "测试对象",
     "models.test.running": "测试中…（真实调用，最长等 90 秒）",
@@ -232,6 +242,12 @@ registerDict({
     "models.avail.nothing": "没有新模型可追加（返回的 ID 已全部在列表里）。",
     "models.avail.note": "服务端说明（原文）",
     "models.avail.lead": "/models 是 OpenAI 兼容网关的标准列表接口；网关不支持时由服务端明示（supported=false），界面不假装成功。",
+    "models.auto.lead": "只需填网关地址与 API Key：模型列表自动拉取、快/强模型自动选好，无需手工配置（仍可手改）。",
+    "models.auto.fetching": "正在自动获取模型列表…",
+    "models.auto.ok": "已自动获取 {n} 个模型并填好快/强模型（可手改）。",
+    "models.auto.failed": "自动获取失败：{note} 可手动填写模型，或点「拉取可用模型」重试。",
+    "models.auto.unsupported": "该网关不支持 /models 列表：请手动填写模型 ID。",
+    "models.auto.needKey": "填写 API Key 后自动获取模型列表。",
     "models.saved": "已保存自有配置并生效：当前来源 {src}。",
     "models.cleared": "已清除自有配置：当前来源回落为 {src}。",
     "models.err.prefix": "操作失败：",
@@ -432,7 +448,7 @@ registerDict({
     "models.form.hasUserRead": "Saved (unreadable)",
     "models.form.key.phUnreadable": "stored key unreadable: please enter it again",
     "models.form.title": "Own configuration",
-    "models.form.lead": "Pick a preset → enter the API key → save. A preset only supplies defaults; both the gateway URL and the model list stay editable.",
+    "models.form.lead": "Enter the gateway URL + API key → the model list is fetched and fast/strong picked automatically → save. Presets only supply defaults; everything stays editable.",
     "models.form.preset": "Provider preset",
     "models.form.base": "Gateway URL (base_url)",
     "models.form.base.ph": "https://example.com/v1",
@@ -465,6 +481,16 @@ registerDict({
     "models.form.key.otherPreset": "The stored key belongs to preset “{old}”, not to the currently selected “{nw}”: leaving it blank would reuse the old key and fail for sure, so enter the current provider's API key.",
     "models.test.btn": "Test connectivity",
     "models.test.btnStrong": "Test strong model",
+    "models.doctor.btn": "Diagnose",
+    "models.doctor.running": "Diagnosing… (at most one real /models request)",
+    "models.doctor.title": "Connection diagnosis",
+    "models.doctor.dns": "DNS resolution",
+    "models.doctor.ssrf": "Security gate",
+    "models.doctor.gateway": "Gateway credentials/reach",
+    "models.doctor.models": "Model list",
+    "models.doctor.ok": "No blocking issue found",
+    "models.doctor.bad": "Blocking issue found",
+    "models.doctor.remedy": "Remedy",
     "models.test.fee": "Both test buttons make one real minimal call (a negligible cost); if you never press them, no call happens. Note: tests in this form only diagnose connectivity and do not verify the profile — use “Test” in the profile table above to make a profile usable for full analysis.",
     "models.test.target": "Tested",
     "models.test.running": "Testing… (a real call, up to 90 seconds)",
@@ -485,6 +511,12 @@ registerDict({
     "models.avail.nothing": "Nothing new to append (every returned ID is already in the list).",
     "models.avail.note": "Server note (verbatim)",
     "models.avail.lead": "/models is the standard listing endpoint of OpenAI-compatible gateways; when a gateway does not support it, the server says so (supported=false) and this page does not pretend otherwise.",
+    "models.auto.lead": "Just enter the gateway URL and API key: the model list is fetched automatically and fast/strong models are picked for you — no manual model setup (still editable).",
+    "models.auto.fetching": "Fetching the model list automatically…",
+    "models.auto.ok": "Fetched {n} models and auto-filled fast/strong (editable).",
+    "models.auto.failed": "Auto-fetch failed: {note} Enter models manually, or retry with “Pull available models”.",
+    "models.auto.unsupported": "This gateway does not support the /models list: enter model IDs manually.",
+    "models.auto.needKey": "Enter an API key to fetch the model list automatically.",
     "models.saved": "Own configuration saved and in effect: current source is {src}.",
     "models.cleared": "Own configuration cleared: the current source fell back to {src}.",
     "models.err.prefix": "Operation failed: ",
@@ -669,7 +701,7 @@ function applyPreset(id) {
     S.form.strong = tierId(pr, "strong") || "";
   }
   S.form.api_key = "";
-  S.test = null; S.avail = null;      // 换网关后旧的"连通"结论不再代表当前配置，留着会误导
+  S.test = null; S.avail = null; S.doctor = null;      // 换网关后旧的"连通"结论不再代表当前配置，留着会误导
   // 提示贴在表单里（而不是页顶）：用户刚动的就是这个下拉，说明要跟它待在一起
   S.msg = { tone: "", inline: true, html: esc(t("models.form.switched", { name: pr ? presetLabel(pr) : id })) };
   normalizeForm();
@@ -766,8 +798,10 @@ function pfFormBody() {
       <label class="field full"><span>${esc(t("models.form.key"))}</span>
         <input id="pfKey" type="password" value="${esc(f.api_key)}" placeholder="${esc(t("models.pf.keyPh"))}" autocomplete="new-password">
         <span class="hint">${esc(t("models.form.key.note"))}</span></label>
+      <div class="hint full" id="pfAutoStatus" style="margin-top:2px;"></div>
       <label class="field full"><span>${esc(t("models.form.models"))}</span>
-        <textarea id="pfModels" rows="4" spellcheck="false">${esc(f.models)}</textarea></label>
+        <textarea id="pfModels" rows="4" spellcheck="false">${esc(f.models)}</textarea>
+        <span class="hint">${esc(t("models.auto.lead"))}</span></label>
       <label class="field"><span>${esc(t("models.form.fast"))}</span>
         <input id="pfFast" type="text" value="${esc(f.fast)}" list="pfModelsList" autocomplete="off">
         <datalist id="pfModelsList">${ids.map((id) => `<option value="${esc(id)}">`).join("")}</datalist></label>
@@ -973,7 +1007,7 @@ function formBody() {
   const p = S.presets || {};
   const allowed = formAllowed();
   const dis = allowed ? "" : "disabled";
-  const busy = !!(S.test && S.test.pending) || !!S.saving;
+  const busy = !!(S.test && S.test.pending) || !!(S.doctor && S.doctor.pending) || !!S.saving;
   const presets = p.presets || [];
   const cur = S.form.preset;
   const unknown = cur && !presets.some((x) => x.id === cur);
@@ -1015,9 +1049,10 @@ function formBody() {
         <input id="mfKey" type="password" value="${esc(S.form.api_key)}" placeholder="${esc(keyPh)}"
           autocomplete="new-password" spellcheck="false" ${dis}>
         <span class="hint">${esc(t("models.form.key.note"))}</span></label>
+      <div class="hint full" id="mfAutoStatus" style="margin-top:2px;"></div>
       <label class="field full" for="mfModels"><span data-i18n="models.form.models">${esc(t("models.form.models"))}</span>
         <textarea id="mfModels" rows="4" placeholder="${esc(t("models.form.models.ph"))}" spellcheck="false" ${dis}>${esc(S.form.models)}</textarea>
-        <span class="hint">${esc(t("models.form.models.note"))}</span></label>
+        <span class="hint">${esc(t("models.auto.lead"))}</span></label>
       <label class="field" for="mfFast"><span data-i18n="models.form.fast">${esc(t("models.form.fast"))}</span>
         <select id="mfFast" ${dis} ${ids.length ? "" : "disabled"}>${fastOpts}</select></label>
       <label class="field" for="mfStrong"><span data-i18n="models.form.strong">${esc(t("models.form.strong"))}</span>
@@ -1028,6 +1063,8 @@ function formBody() {
       <button class="btn sm" data-act="test-fast" ${dis || busy ? "disabled" : ""}>
         ${icon("sparkle", { size: 14 })}${esc(t("models.test.btn"))}</button>
       <button class="btn sm" data-act="test-strong" ${dis || busy ? "disabled" : ""}>${esc(t("models.test.btnStrong"))}</button>
+      <button class="btn sm" data-act="doctor" ${dis || busy ? "disabled" : ""}>
+        ${icon("sparkle", { size: 14 })}${esc(t("models.doctor.btn"))}</button>
       <button class="btn sm" data-act="pull" ${dis || busy ? "disabled" : ""}>
         ${icon("list", { size: 14 })}${esc(t("models.avail.btn"))}</button>
       <span class="spacer"></span>
@@ -1036,6 +1073,7 @@ function formBody() {
     </div>
     <div class="mdl-fee">${icon("alert", { size: 13 })}<span>${esc(t("models.test.fee"))}</span></div>
     ${testRes()}
+    ${doctorRes()}
     ${availRes()}
     <div class="mdl-actions">
       <button class="btn sm" data-act="clear-open" ${dis || busy ? "disabled" : ""}>
@@ -1069,7 +1107,52 @@ function testRes() {
       : `<div class="hint" style="margin-top:6px;">${esc(t("models.test.noReply"))}</div>`}
     ${d.error_code ? `<div class="hint" style="margin-top:6px;">${esc(t("models.test.errCode"))}：
       <span class="tag-mono">${esc(d.error_code)}</span></div>` : ""}
-    ${msg ? `<div style="margin-top:6px;">${notice(esc(msg), "bad")}</div>` : ""}</div>`;
+    ${msg ? `<div style="margin-top:6px;">${notice(esc(msg), "bad")}</div>` : ""}
+    ${d.root_cause_zh || d.root_cause_en ? `<div style="margin-top:6px;">${notice(esc(LANG === "zh" ? d.root_cause_zh : d.root_cause_en), "bad")}</div>` : ""}
+    ${d.remedy_zh || d.remedy_en ? `<div class="hint" style="margin-top:6px;">${esc(t("models.doctor.remedy"))}：${esc(LANG === "zh" ? d.remedy_zh : d.remedy_en)}</div>` : ""}</div>`;
+}
+
+/** 一键连接诊断：DNS→安全闸→网关凭证/可达→模型清单，逐步判定+处置（056 诊断根因化） */
+async function doDoctor() {
+  S.msg = null;
+  S.doctor = { pending: true };
+  draw();
+  const payload = {};
+  if (S.form.preset) payload.preset = S.form.preset;
+  if (S.form.base_url.trim()) payload.base_url = S.form.base_url.trim();
+  if (S.form.api_key) payload.api_key = S.form.api_key;
+  const ms = [S.form.fast, S.form.strong].filter(Boolean);
+  if (ms.length) payload.models = ms;
+  try {
+    S.doctor = { data: (await req("/api/model/doctor", { method: "POST", body: payload, timeout: 60000 })) || {} };
+  } catch (e) {
+    S.doctor = { err: e };
+  }
+  draw();
+}
+
+function doctorRes() {
+  const r = S.doctor;
+  if (!r) return "";
+  if (r.pending) return `<div class="mdl-res"><div class="h">${esc(t("models.doctor.running"))}</div></div>`;
+  if (r.err) {
+    return `<div class="mdl-res bad"><div class="h">${esc(t("models.doctor.title"))}</div>
+      <div style="margin-top:6px;">${errHtml(r.err)}</div></div>`;
+  }
+  const d = r.data || {};
+  const rows = (d.steps || []).map((s) => {
+    const label = t("models.doctor." + s.id) || s.id;
+    const text = LANG === "zh" ? s.zh : s.en;
+    const remedy = LANG === "zh" ? s.remedy_zh : s.remedy_en;
+    return `<div style="margin-top:6px;">
+      <span class="tag-mono">${esc(label)}</span> <span class="tag-mono">${esc(s.status)}</span>
+      <div class="${s.status === "fail" ? "hint-ink" : "hint"}" style="margin-top:2px;">${esc(text || "")}</div>
+      ${remedy && s.status !== "ok" ? `<div class="hint" style="margin-top:2px;">${esc(t("models.doctor.remedy"))}：${esc(remedy)}</div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="mdl-res ${d.ok ? "ok" : "bad"}">
+    <div class="h">${esc(d.ok ? t("models.doctor.ok") : t("models.doctor.bad"))} · ${esc(t("models.doctor.title"))}</div>
+    ${rows}</div>`;
 }
 
 /** 拉取结果：supported=false 是能力边界（如实说），ok=false 才是失败；两者都不假装成功 */
@@ -1339,6 +1422,7 @@ function pfNew() {
   S.pf = pfEmptyForm();
   S.pfMsg = null;
   S.pfTest = null;
+  S.pfAuto = null;
   draw();
 }
 
@@ -1352,7 +1436,10 @@ function pfEdit(id) {
   };
   S.pfMsg = null;
   S.pfTest = null;
+  S.pfAuto = null;
   draw();
+  // 编辑已有档案：用已存密钥（profile_id）自动刷新模型列表，无需重填 Key
+  if (p.api_key_hint) scheduleAutoFetch("pf");
 }
 
 function pfApplyPreset(id) {
@@ -1552,6 +1639,102 @@ function doAppend() {
   draw();
 }
 
+/* ---------- 自动获取模型（输入 URL+Key 即拉取，无需手工配置模型） ----------
+   纪律：只更新模型相关控件与状态行，不整页 draw()——用户正在输入，重绘会抢焦点。
+   拉取失败/不支持如实提示（supported=false 是能力边界），不假装成功。 */
+function autoTiers(ids, presetId) {
+  const pr = presetById(presetId);
+  const pf = tierId(pr, "fast");
+  const ps = tierId(pr, "strong");
+  const flash = ids.find((id) => /flash|lite|turbo|mini/i.test(id));
+  const pro = ids.find((id) => /pro|max|plus/i.test(id));
+  return {
+    fast: (pf && ids.includes(pf) && pf) || flash || ids[0] || "",
+    strong: (ps && ids.includes(ps) && ps) || pro || ids[0] || "",
+  };
+}
+
+function paintAuto(kind) {
+  const a = kind === "pf" ? S.pfAuto : S.formAuto;
+  const el = document.getElementById(kind === "pf" ? "pfAutoStatus" : "mfAutoStatus");
+  if (!el) return;
+  if (!a) { el.textContent = ""; return; }
+  if (a.pending) { el.textContent = t("models.auto.fetching"); el.style.color = ""; return; }
+  if (a.ok) { el.textContent = t("models.auto.ok", { n: a.n }); el.style.color = "var(--ok-ink,#3E8E37)"; return; }
+  if (a.unsupported) { el.textContent = t("models.auto.unsupported"); el.style.color = ""; return; }
+  el.textContent = t("models.auto.failed", { note: a.note || "" });
+  el.style.color = "var(--danger)";
+}
+
+function scheduleAutoFetch(kind) {
+  if (S.autoTimer) clearTimeout(S.autoTimer);
+  S.autoTimer = setTimeout(() => autoFetchModels(kind), 600);
+}
+
+async function autoFetchModels(kind) {
+  const f = kind === "pf" ? S.pf : S.form;
+  if (!f) return;
+  const base = (f.base_url || "").trim();
+  if (!base) return;
+  const key = (f.api_key || "").trim();
+  const stored = kind === "pf"
+    ? !!(((S.profiles && S.profiles.profiles) || []).find((p) => p.id === f.id) || {}).api_key_hint
+    : !!((S.config && S.config.user) || {}).api_key_hint && !vaultUnreadable();
+  if (!key && !stored) {
+    if (kind === "pf") S.pfAuto = { unsupported: false, note: "" };
+    // 无密钥：不请求，只提示（编辑已有档案时服务端可用已存密钥，走 profile_id）
+    if (!(kind === "pf" && f.id)) {
+      const el = document.getElementById(kind === "pf" ? "pfAutoStatus" : "mfAutoStatus");
+      if (el) { el.textContent = t("models.auto.needKey"); el.style.color = ""; }
+      return;
+    }
+  }
+  const q = { base_url: base };
+  if (key) q.api_key = key;
+  if (kind === "pf" && f.id) q.profile_id = f.id;
+  if (kind === "pf") S.pfAuto = { pending: true }; else S.formAuto = { pending: true };
+  paintAuto(kind);
+  let d = null;
+  try {
+    d = await listAvailableModels(q);
+  } catch (e) {
+    d = { ok: false, note: (e && e.message) || String(e) };
+  }
+  // 表单可能已被用户取消/切换：只在同一表单仍在时回填
+  const cur = kind === "pf" ? S.pf : S.form;
+  if (!cur || (cur.base_url || "").trim() !== base) { paintAuto(kind); return; }
+  const ids = ((d && d.models) || []).map(modelId).filter(Boolean);
+  if (d && d.ok && ids.length) {
+    cur.models = ids.join("\n");
+    const tiers = autoTiers(ids, cur.preset);
+    cur.fast = tiers.fast;
+    cur.strong = tiers.strong;
+    if (kind === "pf") {
+      S.pfAuto = { ok: true, n: ids.length };
+      const ta = document.getElementById("pfModels");
+      if (ta) ta.value = cur.models;
+      const fastEl = document.getElementById("pfFast");
+      const strongEl = document.getElementById("pfStrong");
+      if (fastEl) fastEl.value = cur.fast;
+      if (strongEl) strongEl.value = cur.strong;
+      const dl = document.getElementById("pfModelsList");
+      if (dl) dl.innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join("");
+    } else {
+      S.formAuto = { ok: true, n: ids.length };
+      DRAFT = { ...S.form };
+      const ta = document.getElementById("mfModels");
+      if (ta) ta.value = cur.models;
+      paintModelSelects();
+    }
+  } else if (d && d.supported === false) {
+    if (kind === "pf") S.pfAuto = { unsupported: true }; else S.formAuto = { unsupported: true };
+  } else {
+    const note = (d && (d.note || d.error_code)) || "";
+    if (kind === "pf") S.pfAuto = { failed: true, note }; else S.formAuto = { failed: true, note };
+  }
+  paintAuto(kind);
+}
+
 async function doIssue() {
   S.msg = null; S.issuePending = true; draw();
   const label = (S.keyLabel || "").trim();
@@ -1630,6 +1813,7 @@ export async function view(ctx) {
   S = {
     ctx, main: ctx.main, msg: null, errs: {}, presets: null, config: null, keys: [],
     profiles: null, pf: null, pfBusy: false, pfMsg: null, pfTest: null, pfDelete: null,
+    pfAuto: null, formAuto: null, autoTimer: null,
     keyLabel: "", form: DRAFT ? { ...DRAFT } : { preset: "", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" },
     test: null, avail: null, clearConfirm: false, revokeConfirm: null, restoreConfirm: null, restoring: null,
     saving: false, issuePending: false, revokePending: false, copyMsg: "",
@@ -1653,16 +1837,16 @@ function onInput(ev) {
   const id = ev.target && ev.target.id;
   if (S.pf) {
     if (id === "pfName") S.pf.name = ev.target.value;
-    else if (id === "pfBase") S.pf.base_url = ev.target.value;
-    else if (id === "pfKey") S.pf.api_key = ev.target.value;
+    else if (id === "pfBase") { S.pf.base_url = ev.target.value; scheduleAutoFetch("pf"); }
+    else if (id === "pfKey") { S.pf.api_key = ev.target.value; scheduleAutoFetch("pf"); }
     else if (id === "pfModels") S.pf.models = ev.target.value;
     else if (id === "pfFast") S.pf.fast = ev.target.value;
     else if (id === "pfStrong") S.pf.strong = ev.target.value;
     else if (id === "mkLabel") S.keyLabel = ev.target.value;
     return;
   }
-  if (id === "mfBase") S.form.base_url = ev.target.value;
-  else if (id === "mfKey") S.form.api_key = ev.target.value;
+  if (id === "mfBase") { S.form.base_url = ev.target.value; scheduleAutoFetch("form"); }
+  else if (id === "mfKey") { S.form.api_key = ev.target.value; scheduleAutoFetch("form"); }
   else if (id === "mfModels") S.form.models = ev.target.value;
   else if (id === "mkLabel") S.keyLabel = ev.target.value;
   else return;
@@ -1671,8 +1855,8 @@ function onInput(ev) {
 
 function onChange(ev) {
   const id = ev.target && ev.target.id;
-  if (id === "pfPreset") return pfApplyPreset(ev.target.value);
-  if (id === "mfPreset") applyPreset(ev.target.value);
+  if (id === "pfPreset") { pfApplyPreset(ev.target.value); scheduleAutoFetch("pf"); return; }
+  if (id === "mfPreset") { applyPreset(ev.target.value); scheduleAutoFetch("form"); return; }
   else if (id === "mfModels") { normalizeForm(); paintModelSelects(); }   // blur 后刷新快/强下拉，且不重建按钮
   else if (id === "mfFast") { S.form.fast = ev.target.value; DRAFT = { ...S.form }; }
   else if (id === "mfStrong") { S.form.strong = ev.target.value; DRAFT = { ...S.form }; }
@@ -1698,6 +1882,7 @@ async function onClick(ev) {
   if (act === "clear-ok") return doClear();
   if (act === "test-fast") return doTest("fast");
   if (act === "test-strong") return doTest("strong");
+  if (act === "doctor") return doDoctor();
   if (act === "pull") return doPull();
   if (act === "append") return doAppend();
   if (act === "issue") return doIssue();

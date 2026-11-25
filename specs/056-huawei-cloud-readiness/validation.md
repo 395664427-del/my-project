@@ -37,6 +37,12 @@
 - **已验**：`tests/contract/test_model_access.py`（35）+`tests/unit/test_modelconfig_056.py`（34）：白名单 DB 覆盖免重启、非法主机 422、huawei-maas 预设、import-local 未知网关→custom+空模型名、capabilities no/yes/auto、4xx 不盲重试、capabilities 不入 profile_fingerprint。邻接回归 110 通过。
 - **BLOCKED（real_model_run=false）**：T037 gt_v2 网关切换回归需**真实 MaaS 网关+Key**；huawei-maas `base_url`/模型 ID 留空待华为官方文档核实（U1），未宣称华为真实兼容。
 
+
+### 诊断根因化 + 一键连接诊断（2026-11-25 晚，用户实跑反馈驱动）
+- 用户容器实跑反馈「粘贴 Key 后调用失败、不说为什么」。根因＝本机 fake-IP DNS 使 SSRF 门拦截专属网关（已白名单解除）+ 失败诊断不透明确。
+- 落地：`dns_verdict`/`explain_block`/`diagnose`（modelconfig）+ `POST /api/model/doctor` + 前端「一键诊断」逐步面板与测试失败根因/处置块；probe 加法 root_cause/remedy（错误码契约不变）。
+- 验证：unit 7 + contract 3 绿；邻接 88 绿；容器内对真实网关实测四步判定符合预期（dns warn fake-IP / ssrf ok / gateway 401 未带钥 / models skip）；zh/en 10 键配对 missing=0。
+
 ## US4 多用户生产加固（T038–T043）
 - **已验**：`tests/contract/test_account_hardening.py`（6）+`tests/unit/test_invites.py`（6）+`test_user_quota.py`（4）：注册突发 429+Retry-After+审计、窗口锁定、邀请二次兑换统一 401+并发原子（rowcount 守卫）、裸 tenant id 拒绝、配额键非负、改密旧 JWT 立即失效+调用者重发+审计无口令物质。邀请语义迁移同步更新既有 playbook/platform 测试。
 

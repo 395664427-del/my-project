@@ -22,6 +22,7 @@ import json
 import re
 import socket
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -417,6 +418,31 @@ def policy(db: Database, settings: PlatformSettings) -> dict:
 # ---------------------------------------------------------------------------
 # 有效配置解析
 # ---------------------------------------------------------------------------
+#: 请求级"具体模型"覆盖（DSH 式选模型）：聊天入口把用户选中的模型 ID 发布到这里，
+#: 本轮所有 resolve()（对话/取证/ReAct/后台受理）统一用它替换快/强模型。
+#: 与 capabilities 的 contextvar 同一模式：请求边界显式 set（含空值），不跨请求残留；
+#: Starlette BackgroundTask / run_in_threadpool 都在同一上下文里执行，异步轮次同样生效。
+#: 全流程分析任务在独立 worker 进程里按档案快/强执行，不消费本覆盖（界面如实说明）。
+_MODEL_OVERRIDE: ContextVar[str] = ContextVar("panoptes_model_override", default="")
+
+
+def normalize_model_id(raw: object) -> str:
+    """模型 ID 归一化：去首尾空白；含空白/控制字符或超 120 字符一律视为非法（返回 ""）。"""
+    text = str(raw or "").strip()
+    if not text or len(text) > 120 or any(c.isspace() or ord(c) < 32 for c in text):
+        return ""
+    return text
+
+
+def set_model_override(model: str) -> None:
+    """聊天入口在请求边界调用（哪怕空值也要调，清掉上一轮残留）。"""
+    _MODEL_OVERRIDE.set(normalize_model_id(model))
+
+
+def current_model_override() -> str:
+    return _MODEL_OVERRIDE.get()
+
+
 @dataclass
 class Resolved:
     """一次任务实际要用的模型端点（`api_key` 只在内存里，永不回给接口）。"""
@@ -542,11 +568,31 @@ def _ssrf_gate(r: Resolved, db: Database, settings: PlatformSettings, lang: str,
 
 def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id: str,
             fast_default: str, strong_default: str, lang: str = "zh",
-            profile_id: str = "") -> Resolved:
-    """解析某用户这次要用的模型端点。
+            profile_id: str = "", model_override: str = "") -> Resolved:
+    """解析某用户这次要用的模型端点（含"具体模型"覆盖）。
 
     优先级：**显式指定的档案** > 用户默认档案 > 系统默认档案 > 本机网关 > 未配置。
     显式指定的档案不可用时**不回退**（用户明确选了它，静默换模型会让任务归因错误）。
+
+    `model_override`（或请求级 contextvar，见 `set_model_override`）非空时，把快/强
+    模型统一替换成用户选中的具体模型——DSH 式"选模型而不是选厂商"。覆盖只改模型名，
+    不改端点/密钥/SSRF 闸；未配置（source=none）时覆盖无处附着，保持原样。
+    """
+    r = _resolve_base(db, settings, box, user_id=user_id, fast_default=fast_default,
+                      strong_default=strong_default, lang=lang, profile_id=profile_id)
+    override = normalize_model_id(model_override) or normalize_model_id(_MODEL_OVERRIDE.get())
+    if override and r.configured:
+        r.fast_model = override
+        r.strong_model = override
+        if override not in r.models:
+            r.models = [*r.models, override]
+    return r
+
+
+def _resolve_base(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id: str,
+                  fast_default: str, strong_default: str, lang: str = "zh",
+                  profile_id: str = "") -> Resolved:
+    """档案/网关解析本体（不含具体模型覆盖）。
 
     每个可用出口都经 `_ssrf_gate`（SSRF 通用闸）；被拦的端点返回 `source="none"`，
     与"未配置"同形，调用方无需新增分支。能力先验经 contextvar 发布（H4）。
@@ -816,6 +862,165 @@ def _post_chat(base_url: str, api_key: str, model: str, *, with_image: bool,
     return False, "http_error", "返回内容为空", latency, False, state
 
 
+def dns_verdict(base_url: str) -> dict:
+    """解析端点域名并分类（056 诊断根因化）：公网 / 保留段 fake-IP / 私网 / 解析失败。
+
+    本机 DNS 代理（fake-IP 模式）会把公网域名解析到 198.18.0.0/15 保留段；
+    SSRF 门按策略拦截保留地址——**端点本身可能是好的公网网关**。诊断必须把
+    这两种情形分开，否则用户只看到"调用失败"，无从行动。
+    """
+    host = (urlparse(str(base_url or "").strip()).hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return {"class": "missing", "ips": [], "host": host}
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError as exc:
+        return {"class": "dns_fail", "ips": [], "host": host, "detail": str(exc)[:120]}
+    ips = sorted({i[4][0] for i in infos})
+    fake_net = ipaddress.ip_network("198.18.0.0/15")
+    addrs = []
+    for ip in ips:
+        try:
+            addrs.append(ipaddress.ip_address(ip))
+        except ValueError:
+            continue
+    if any(a in fake_net for a in addrs):
+        cls = "reserved_fake_ip"
+    elif addrs and all(a.is_private or a.is_loopback or a.is_link_local or a.is_reserved
+                       for a in addrs):
+        cls = "private"
+    elif addrs and any(a.is_private or a.is_loopback or a.is_link_local or a.is_reserved
+                       for a in addrs):
+        cls = "mixed"
+    else:
+        cls = "public"
+    return {"class": cls, "ips": ips, "host": host}
+
+
+def explain_block(base_url: str, settings: PlatformSettings | None = None,
+                  db: Database | None = None) -> dict:
+    """model_url_blocked 的双语根因 + 处置（加法字段，不改既有错误码契约）。"""
+    parsed = urlparse(str(base_url or "").strip())
+    allow_http = True if settings is None else bool(settings.allow_insecure_model_urls)
+    if parsed.scheme == "http" and not allow_http:
+        zh, en = ("生产模式只允许 HTTPS 模型端点。", "Production only allows HTTPS model endpoints.")
+        rz = "把网关地址改为 https://…（或仅开发环境显式 PANOPTES_ALLOW_INSECURE_MODEL_URLS=1）。"
+        re_ = "Use an https:// gateway URL (or dev-only PANOPTES_ALLOW_INSECURE_MODEL_URLS=1)."
+    elif parsed.username or parsed.password:
+        zh, en = ("URL 内嵌了账号口令，安全策略拒绝。", "URL embeds credentials; refused by policy.")
+        rz, re_ = ("把凭证移到 API Key 输入框，不要写进 URL。",
+                   "Move credentials to the API Key field, never into the URL.")
+    else:
+        v = dns_verdict(base_url)
+        if v["class"] == "reserved_fake_ip":
+            ips = ", ".join(v["ips"][:3])
+            zh = (f"域名被本机 DNS 代理解析到保留段 {ips}（fake-IP）：端点本身是公网网关，"
+                  "但安全闸看到保留地址按策略拦截。容器与宿主同口径。")
+            en = (f"The local DNS proxy resolves this domain to reserved range {ips} (fake-IP): "
+                  "the endpoint is a public gateway, but the SSRF gate blocks reserved addresses.")
+            rz = ("把该域名加入模型端点白名单（管理台免重启，或 PANOPTES_MODEL_URL_ALLOWED_HOSTS），"
+                  "或修正本机/容器 DNS 使其解析真实 IP。")
+            re_ = ("Allowlist this host (admin UI, no restart, or PANOPTES_MODEL_URL_ALLOWED_HOSTS), "
+                   "or fix host/container DNS to resolve the real IP.")
+        elif v["class"] in ("private", "mixed"):
+            zh = "端点解析到私网/环回/保留地址：云上直连内网会把平台变成跳板，策略拒绝。"
+            en = "Endpoint resolves to private/loopback/reserved addresses; refused (SSRF pivot risk)."
+            rz = "改用公网 HTTPS 网关；确需本地端点仅限开发环境显式放宽（生产不推荐）。"
+            re_ = "Use a public HTTPS gateway; local endpoints only via explicit dev-only relaxation."
+        elif v["class"] == "dns_fail":
+            zh = f"域名解析失败：{v.get('detail', '')}"
+            en = f"DNS resolution failed: {v.get('detail', '')}"
+            rz = "检查域名拼写与本机/容器 DNS；离线环境需可达的解析或 hosts 钉扎。"
+            re_ = "Check spelling and host/container DNS; offline needs reachable resolver or hosts pin."
+        else:
+            zh = "端点被安全策略拒绝（协议/凭证/重定向之一）。"
+            en = "Endpoint refused by security policy (scheme/credentials/redirect)."
+            rz = "使用公网 HTTPS、不带内嵌凭证、不返回重定向的网关地址。"
+            re_ = "Use a public HTTPS gateway without embedded credentials or redirects."
+    return {"root_cause_zh": zh, "root_cause_en": en, "remedy_zh": rz, "remedy_en": re_,
+            "dns": dns_verdict(base_url)}
+
+
+def diagnose(base_url: str, api_key: str, models: list[str] | None = None,
+             settings: PlatformSettings | None = None, db: Database | None = None) -> dict:
+    """一键连接诊断（056）：DNS → SSRF 闸 → 网关凭证/可达 → 模型清单，逐步判定。
+
+    只读、最多一次真实 HTTP（GET /models）；每步给双语结论 + 处置。
+    失败不伪装成功；依赖步骤在上游失败时 skip 并说明。
+    """
+    models = [str(m).strip() for m in (models or []) if str(m).strip()]
+    steps: list[dict] = []
+
+    def add(sid, status, zh, en, rz="", re_=""):
+        steps.append({"id": sid, "status": status, "zh": zh, "en": en,
+                      "remedy_zh": rz, "remedy_en": re_})
+
+    v = dns_verdict(base_url)
+    if v["class"] == "public":
+        add("dns", "ok", f"域名解析到公网地址：{', '.join(v['ips'][:3])}",
+            f"Domain resolves to public addresses: {', '.join(v['ips'][:3])}")
+    elif v["class"] == "reserved_fake_ip":
+        ex = explain_block(base_url, settings, db)
+        add("dns", "warn", ex["root_cause_zh"], ex["root_cause_en"],
+            ex["remedy_zh"], ex["remedy_en"])
+    elif v["class"] == "missing":
+        add("dns", "fail", "缺少网关地址。", "Missing gateway base_url.",
+            "填写 base_url。", "Fill in base_url.")
+    else:
+        ex = explain_block(base_url, settings, db)
+        add("dns", "fail", ex["root_cause_zh"], ex["root_cause_en"],
+            ex["remedy_zh"], ex["remedy_en"])
+
+    blocked = validate_endpoint(base_url, settings, db)
+    if not blocked:
+        add("ssrf", "ok", "安全闸放行（协议/凭证/地址族/白名单均过）。",
+            "Security gate passed (scheme/credentials/address family/allowlist).")
+    else:
+        ex = explain_block(base_url, settings, db)
+        add("ssrf", "fail", ex["root_cause_zh"], ex["root_cause_en"],
+            ex["remedy_zh"], ex["remedy_en"])
+
+    if blocked or not base_url:
+        add("gateway", "skip", "上游失败，未发起网关请求。", "Upstream failed; no gateway request made.")
+        add("models", "skip", "上游失败，未核对模型清单。", "Upstream failed; model list not checked.")
+    else:
+        lm = list_models(base_url, api_key, settings=settings, db=db)
+        if lm.get("ok"):
+            add("gateway", "ok", f"网关可达且凭证被接受（/models 返回 {len(lm.get('models', []))} 个模型）。",
+                f"Gateway reachable and credentials accepted (/models returned {len(lm.get('models', []))} models).")
+        elif lm.get("error_code") == "model_auth_failed":
+            add("gateway", "fail", lm.get("note", "网关拒绝凭证。"),
+                "Gateway rejected the credentials (HTTP 401/403).",
+                "核对 Key 是否属于该网关、是否过期；保存后接口不回显，必要时重新粘贴。",
+                "Verify the Key belongs to this gateway and is not expired; saved keys are never echoed, re-paste if needed.")
+        elif not lm.get("supported"):
+            add("gateway", "warn", lm.get("note", "网关不支持 /models。"),
+                lm.get("note", "Gateway does not support /models."),
+                "手工填写模型名；用「测试连通性」做真实极小调用验证。",
+                "Enter model names manually; verify with a real minimal call via Test connectivity.")
+        else:
+            add("gateway", "fail", lm.get("note", "网关请求失败。"),
+                lm.get("note", "Gateway request failed."),
+                "检查网络/DNS/代理；域名解析到保留段时见 DNS 步处置。",
+                "Check network/DNS/proxy; if the domain resolves to reserved range see the DNS step remedy.")
+        if not lm.get("ok"):
+            add("models", "skip", "网关步未通过，未核对模型清单。", "Gateway step not ok; model list not checked.")
+        elif not models:
+            add("models", "skip", "未指定要核对的模型名。", "No model names supplied to check.")
+        else:
+            missing = [m for m in models if m not in lm.get("models", [])]
+            if missing:
+                add("models", "warn", f"清单中未见：{', '.join(missing)}",
+                    f"Not in gateway list: {', '.join(missing)}",
+                    "网关可能不公开全部模型；用「测试连通性」对该模型做真实调用确认。",
+                    "Gateway may not list all models; confirm with a real call via Test connectivity.")
+            else:
+                add("models", "ok", f"所需模型均在网关清单：{', '.join(models)}",
+                    f"All requested models present: {', '.join(models)}")
+    ok = all(s["status"] != "fail" for s in steps)
+    return {"ok": ok, "steps": steps, "dns": v}
+
+
 def probe(base_url: str, api_key: str, model: str,
           settings: PlatformSettings | None = None,
           db: Database | None = None) -> dict:
@@ -835,8 +1040,11 @@ def probe(base_url: str, api_key: str, model: str,
                 "capabilities": {"supports_thinking": "auto"}}
     blocked = validate_endpoint(base_url, settings, db)
     if blocked:
+        ex = explain_block(base_url, settings, db)
         return {"ok": False, "error_code": blocked,
                 "error": "该端点指向本机/私网/非 HTTPS 地址，已被平台安全策略拒绝。",
+                "root_cause_zh": ex["root_cause_zh"], "root_cause_en": ex["root_cause_en"],
+                "remedy_zh": ex["remedy_zh"], "remedy_en": ex["remedy_en"],
                 "capabilities": {"supports_thinking": "auto"}}
 
     ok, detail, err, latency, thinking_only, state1 = _post_chat(
@@ -850,7 +1058,14 @@ def probe(base_url: str, api_key: str, model: str,
                 "probe": "vision", "thinking_only": thinking_only, "note": note,
                 "capabilities": {"supports_thinking": state1 or "auto"}}
     if detail in ("model_auth_failed", "model_unreachable"):
+        remedy = (
+            ("核对 Key 是否属于该网关、是否过期；保存后接口不回显，必要时重新粘贴。",
+             "Verify the Key belongs to this gateway and is not expired; saved keys are never echoed, re-paste if needed.")
+            if detail == "model_auth_failed" else
+            ("检查网络/DNS/代理；域名被本机 DNS 代理解析到保留段时，把该域名加入白名单或修正 DNS。",
+             "Check network/DNS/proxy; if the local DNS proxy resolves the domain to a reserved range, allowlist the host or fix DNS."))
         return {"ok": False, "error_code": detail, "error": err, "latency_ms": int(latency * 1000),
+                "remedy_zh": remedy[0], "remedy_en": remedy[1],
                 "capabilities": {"supports_thinking": state1 or "auto"}}
 
     # 多模态失败：再试一次纯文本，以分离"缺视觉"与"别的错"
