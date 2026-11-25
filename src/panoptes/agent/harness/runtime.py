@@ -202,21 +202,11 @@ class HarnessRuntime:
         self._last_error = ""
         self._last_latency_ms = 0
         self._thinking_unsupported: set[str] = set()
-        # 060：拒绝 temperature 参数的模型（实测 kimi-k3 系 400 invalid_parameter_error）。
-        self._temperature_unsupported: set[str] = set()
 
     @staticmethod
     def _mentions_thinking_error(exc: BaseException) -> bool:
         msg = str(exc or "").lower()
         return any(tok in msg for tok in ("thinking", "extra_body", "reasoning_effort"))
-
-    @staticmethod
-    def _mentions_temperature_error(exc: BaseException) -> bool:
-        return "temperature" in str(exc or "").lower()
-
-    def _main_loop_temperature(self, model: str) -> float | None:
-        """060：已学会拒绝 temperature 的模型返回 None（不发送），其余保持 0.2。"""
-        return None if model in self._temperature_unsupported else 0.2
 
     def _should_disable_main_loop_thinking(self, model: str, tools: Mapping[str, Any]) -> bool:
         if "inspect_video_window" not in tools:
@@ -228,9 +218,7 @@ class HarnessRuntime:
         if not m_name or m_name in self._thinking_unsupported:
             return False
         m_low = m_name.lower()
-        # 060：MiniMax 系强制 adaptive thinking（网关 2013 实证：thinking.type=disabled
-        # 与 reasoning.effort=none 均被拒），与 glm 同列「不可关思考」先验。
-        if "glm-" in m_low or "minimax" in m_low or m_low.startswith(("o1", "o3", "o4")):
+        if "glm-" in m_low or m_low.startswith(("o1", "o3", "o4")):
             return False
         return True
 
@@ -516,11 +504,7 @@ class HarnessRuntime:
             ):
                 config.configure_context_processors(processors)
             if config.model_config_obj is not None:
-                # 060：已学会拒绝 temperature 的模型（如 kimi-k3 系）不再发送，
-                # 与 thinking 兼容同口径；其余模型保持 0.2 不变。
-                temperature = self._main_loop_temperature(req.model)
-                if temperature is not None:
-                    config.model_config_obj.temperature = temperature
+                config.model_config_obj.temperature = 0.2
                 if self._should_disable_main_loop_thinking(req.model, tools):
                     config.model_config_obj.extra_body = {"thinking": {"type": "disabled"}}
             card = AgentCard(
@@ -738,16 +722,9 @@ class HarnessRuntime:
                     if (
                         attempt == 1
                         and int(usage_sink.get("model_calls", 0) or 0) == 0
-                        and (self._mentions_thinking_error(exc)
-                             or self._mentions_temperature_error(exc))
+                        and self._mentions_thinking_error(exc)
                     ):
-                        # 060：参数兼容探测（thinking/temperature）——首次调用即被拒
-                        # 时去掉对应字段重发并记住该模型，不消耗失败重试次数；
-                        # 仅限尚无成功模型调用，绝不在已取证后静默改参数重跑。
-                        if self._mentions_thinking_error(exc):
-                            self._thinking_unsupported.add(req.model)
-                        if self._mentions_temperature_error(exc):
-                            self._temperature_unsupported.add(req.model)
+                        self._thinking_unsupported.add(req.model)
                         continue
                     self._failed += 1
                     err = redact(f"{type(exc).__name__}: {exc}")[:300]
