@@ -22,6 +22,7 @@ import json
 import re
 import socket
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -417,6 +418,31 @@ def policy(db: Database, settings: PlatformSettings) -> dict:
 # ---------------------------------------------------------------------------
 # 有效配置解析
 # ---------------------------------------------------------------------------
+#: 请求级"具体模型"覆盖（DSH 式选模型）：聊天入口把用户选中的模型 ID 发布到这里，
+#: 本轮所有 resolve()（对话/取证/ReAct/后台受理）统一用它替换快/强模型。
+#: 与 capabilities 的 contextvar 同一模式：请求边界显式 set（含空值），不跨请求残留；
+#: Starlette BackgroundTask / run_in_threadpool 都在同一上下文里执行，异步轮次同样生效。
+#: 全流程分析任务在独立 worker 进程里按档案快/强执行，不消费本覆盖（界面如实说明）。
+_MODEL_OVERRIDE: ContextVar[str] = ContextVar("panoptes_model_override", default="")
+
+
+def normalize_model_id(raw: object) -> str:
+    """模型 ID 归一化：去首尾空白；含空白/控制字符或超 120 字符一律视为非法（返回 ""）。"""
+    text = str(raw or "").strip()
+    if not text or len(text) > 120 or any(c.isspace() or ord(c) < 32 for c in text):
+        return ""
+    return text
+
+
+def set_model_override(model: str) -> None:
+    """聊天入口在请求边界调用（哪怕空值也要调，清掉上一轮残留）。"""
+    _MODEL_OVERRIDE.set(normalize_model_id(model))
+
+
+def current_model_override() -> str:
+    return _MODEL_OVERRIDE.get()
+
+
 @dataclass
 class Resolved:
     """一次任务实际要用的模型端点（`api_key` 只在内存里，永不回给接口）。"""
@@ -542,11 +568,31 @@ def _ssrf_gate(r: Resolved, db: Database, settings: PlatformSettings, lang: str,
 
 def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id: str,
             fast_default: str, strong_default: str, lang: str = "zh",
-            profile_id: str = "") -> Resolved:
-    """解析某用户这次要用的模型端点。
+            profile_id: str = "", model_override: str = "") -> Resolved:
+    """解析某用户这次要用的模型端点（含"具体模型"覆盖）。
 
     优先级：**显式指定的档案** > 用户默认档案 > 系统默认档案 > 本机网关 > 未配置。
     显式指定的档案不可用时**不回退**（用户明确选了它，静默换模型会让任务归因错误）。
+
+    `model_override`（或请求级 contextvar，见 `set_model_override`）非空时，把快/强
+    模型统一替换成用户选中的具体模型——DSH 式"选模型而不是选厂商"。覆盖只改模型名，
+    不改端点/密钥/SSRF 闸；未配置（source=none）时覆盖无处附着，保持原样。
+    """
+    r = _resolve_base(db, settings, box, user_id=user_id, fast_default=fast_default,
+                      strong_default=strong_default, lang=lang, profile_id=profile_id)
+    override = normalize_model_id(model_override) or normalize_model_id(_MODEL_OVERRIDE.get())
+    if override and r.configured:
+        r.fast_model = override
+        r.strong_model = override
+        if override not in r.models:
+            r.models = [*r.models, override]
+    return r
+
+
+def _resolve_base(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id: str,
+                  fast_default: str, strong_default: str, lang: str = "zh",
+                  profile_id: str = "") -> Resolved:
+    """档案/网关解析本体（不含具体模型覆盖）。
 
     每个可用出口都经 `_ssrf_gate`（SSRF 通用闸）；被拦的端点返回 `source="none"`，
     与"未配置"同形，调用方无需新增分支。能力先验经 contextvar 发布（H4）。
@@ -1038,6 +1084,29 @@ def probe(base_url: str, api_key: str, model: str,
             "capabilities": {"supports_thinking": state}}
 
 
+def suggest_roles(ids: list[str]) -> dict:
+    """快/强模型默认建议（056 一键化设计）：名称启发式，**只是默认值不是能力断言**。
+
+    快=含 flash/lite/mini/haiku 之首项；强=含 pro/max/plus 之首项；无匹配=列表首项。
+    视觉/thinking 能力不靠名字猜——由保存后的真实带图测试学习（profile_verified）。
+    """
+    clean = [str(i).strip() for i in (ids or []) if str(i).strip()]
+    if not clean:
+        return {"suggested_fast": "", "suggested_strong": ""}
+    low = [i.lower() for i in clean]
+
+    def pick(words):
+        for w in words:
+            for i, name in zip(clean, low, strict=True):
+                if w in name:
+                    return i
+        return ""
+
+    fast = pick(("flash", "lite", "mini", "haiku")) or clean[0]
+    strong = pick(("pro", "max", "plus")) or clean[0]
+    return {"suggested_fast": fast, "suggested_strong": strong}
+
+
 def list_models(base_url: str, api_key: str,
                 settings: PlatformSettings | None = None,
                 db: Database | None = None) -> dict:
@@ -1078,7 +1147,8 @@ def list_models(base_url: str, api_key: str,
             ids.append(str(it["id"]))
         elif isinstance(it, str):
             ids.append(it)
-    return {"ok": True, "supported": True, "models": sorted(set(ids)), "note": ""}
+    return {"ok": True, "supported": True, "models": sorted(set(ids)), "note": "",
+            **suggest_roles(ids)}
 
 
 def probe_profile(base_url: str, api_key: str, models: list[str],

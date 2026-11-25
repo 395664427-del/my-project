@@ -1,0 +1,30 @@
+{
+  "schema": "probe-suite/1",
+  "name": "example-6x2",
+  "requirements": "模板：把 clips/ 下的每段视频当作一个探针，中英各问一次同一个可判定观察点。\n替换 points：把 prompts 换成你的问题，把 dataset.dir 指向你的视频目录。\n不做准确率声明：素材没有人工 GT，本套件只测交付形态、稳定性、速度与成本。",
+  "platform": {
+    "base_url": "http://127.0.0.1:18898",
+    "token_env": "PANOPTES_SESSION_TOKEN",
+    "client_header": "web"
+  },
+  "protocol": {
+    "effort": "high",
+    "mode": "auto",
+    "langs": ["zh", "en"],
+    "respond_async": true,
+    "timeout_s": 2400,
+    "poll_s": 5
+  },
+  "dataset": {"dir": "clips", "ingest": false},
+  "prompts_dir": "prompts",
+  "out_dir": "runs/example-6x2",
+  "cases": [
+    {
+      "id": "clip_01",
+      "scenario": "front-row",
+      "video": "clip_01.mp4",
+      "prompts": {"zh": "zh_red_shirt.txt", "en": "en_red_shirt.txt"},
+      "expect": {"lead_conclusion": true, "min_chars": 400}
+    }
+  ]
+}

@@ -15,7 +15,7 @@ import {
   testModel, listAvailableModels, listKeys, createKey, revokeKey, req,
   listModelProfiles, createModelProfile, updateModelProfile, deleteModelProfile,
   testModelProfile, activateModelProfile,
-} from "../api.js?v=20261118d";
+} from "../api.js?v=20261125a";
 
 registerDict({
   zh: {
@@ -179,7 +179,7 @@ registerDict({
     "models.form.hasUserRead": "已保存（不可读）",
     "models.form.key.phUnreadable": "已存密钥不可读：请重新填写",
     "models.form.title": "自有配置",
-    "models.form.lead": "选预设 → 填 API Key → 保存。「预设」只提供默认值，网关地址与模型列表都可以手改。",
+    "models.form.lead": "填网关地址 + API Key → 模型列表自动获取、快/强自动选好 → 保存。预设只提供默认值，一切仍可手改。",
     "models.form.preset": "服务商预设",
     "models.form.base": "网关地址（base_url）",
     "models.form.base.ph": "https://example.com/v1",
@@ -242,6 +242,12 @@ registerDict({
     "models.avail.nothing": "没有新模型可追加（返回的 ID 已全部在列表里）。",
     "models.avail.note": "服务端说明（原文）",
     "models.avail.lead": "/models 是 OpenAI 兼容网关的标准列表接口；网关不支持时由服务端明示（supported=false），界面不假装成功。",
+    "models.auto.lead": "只需填网关地址与 API Key：模型列表自动拉取、快/强模型自动选好，无需手工配置（仍可手改）。",
+    "models.auto.fetching": "正在自动获取模型列表…",
+    "models.auto.ok": "已自动获取 {n} 个模型并填好快/强模型（可手改）。",
+    "models.auto.failed": "自动获取失败：{note} 可手动填写模型，或点「拉取可用模型」重试。",
+    "models.auto.unsupported": "该网关不支持 /models 列表：请手动填写模型 ID。",
+    "models.auto.needKey": "填写 API Key 后自动获取模型列表。",
     "models.saved": "已保存自有配置并生效：当前来源 {src}。",
     "models.cleared": "已清除自有配置：当前来源回落为 {src}。",
     "models.err.prefix": "操作失败：",
@@ -280,6 +286,19 @@ registerDict({
     "models.keys.revokeH": "确认吊销「{label}」？",
     "models.keys.revokeB": "吊销后立即失效且不可恢复：集成方下一次调用会收到 401，请先替换其配置。",
     "models.keys.revokeOk": "已吊销「{label}」。",
+    "models.saveEnable": "保存并启用",
+    "models.enable.pending": "保存并验证中…",
+    "models.enable.verified": "已验证并设为默认",
+    "models.enable.visionMissing": "已保存·缺视觉",
+    "models.enable.visionMissingNote": "该模型不接受图像：聊天可手动选用此档案，全流程分析需换视觉模型后重测。",
+    "models.enable.failed": "保存或验证失败",
+    "models.enable.failedHint": "可点上方「一键诊断」定位根因，或修改配置后重测。",
+    "models.enable.retest": "重测",
+    "models.key.stored": "已存密钥 {hint}（留空=沿用）",
+    "models.chips.manual": "手动录入（与自动获取同等可用）",
+    "models.chips.title": "点选模型（自动获取）",
+    "models.chips.search": "搜索模型…",
+    "models.chips.noMatch": "没有匹配的模型",
   },
   en: {
     "models.title": "Models & access",
@@ -442,7 +461,7 @@ registerDict({
     "models.form.hasUserRead": "Saved (unreadable)",
     "models.form.key.phUnreadable": "stored key unreadable: please enter it again",
     "models.form.title": "Own configuration",
-    "models.form.lead": "Pick a preset → enter the API key → save. A preset only supplies defaults; both the gateway URL and the model list stay editable.",
+    "models.form.lead": "Enter the gateway URL + API key → the model list is fetched and fast/strong picked automatically → save. Presets only supply defaults; everything stays editable.",
     "models.form.preset": "Provider preset",
     "models.form.base": "Gateway URL (base_url)",
     "models.form.base.ph": "https://example.com/v1",
@@ -505,6 +524,12 @@ registerDict({
     "models.avail.nothing": "Nothing new to append (every returned ID is already in the list).",
     "models.avail.note": "Server note (verbatim)",
     "models.avail.lead": "/models is the standard listing endpoint of OpenAI-compatible gateways; when a gateway does not support it, the server says so (supported=false) and this page does not pretend otherwise.",
+    "models.auto.lead": "Just enter the gateway URL and API key: the model list is fetched automatically and fast/strong models are picked for you — no manual model setup (still editable).",
+    "models.auto.fetching": "Fetching the model list automatically…",
+    "models.auto.ok": "Fetched {n} models and auto-filled fast/strong (editable).",
+    "models.auto.failed": "Auto-fetch failed: {note} Enter models manually, or retry with “Pull available models”.",
+    "models.auto.unsupported": "This gateway does not support the /models list: enter model IDs manually.",
+    "models.auto.needKey": "Enter an API key to fetch the model list automatically.",
     "models.saved": "Own configuration saved and in effect: current source is {src}.",
     "models.cleared": "Own configuration cleared: the current source fell back to {src}.",
     "models.err.prefix": "Operation failed: ",
@@ -543,6 +568,19 @@ registerDict({
     "models.keys.revokeH": "Revoke “{label}”?",
     "models.keys.revokeB": "Revocation takes effect immediately and cannot be undone: the integration's next call will get a 401, so update its configuration first.",
     "models.keys.revokeOk": "Revoked “{label}”.",
+    "models.saveEnable": "Save & enable",
+    "models.enable.pending": "Saving & verifying…",
+    "models.enable.verified": "Verified & set as default",
+    "models.enable.visionMissing": "Saved, vision missing",
+    "models.enable.visionMissingNote": "This model rejects images: chat can select this profile manually; full-pipeline analysis needs a vision model, then retest.",
+    "models.enable.failed": "Saving or verification failed",
+    "models.enable.failedHint": "Use “Diagnose” above to find the root cause, or edit the configuration and retest.",
+    "models.enable.retest": "Retest",
+    "models.key.stored": "Stored key {hint} (leave blank to reuse)",
+    "models.chips.manual": "Manual entry (equally valid)",
+    "models.chips.title": "Pick models (auto-fetched)",
+    "models.chips.search": "Search models…",
+    "models.chips.noMatch": "No matching models",
   },
 });
 
@@ -562,6 +600,7 @@ const srcLabel = (s) => t(srcMeta(s).label);
      等于用户切一次语言就永久失去这个 Key（契约 §5：完整值仅此一次）。 */
 let DRAFT = null;
 let REVEAL = null;
+let EDIT_ID = "";        // 主表单当前编辑的档案 id（随 DRAFT 跨重挂保留；空 = 新建）
 let S = null;            // 本次挂载的状态，每次 view() 重建
 
 /* ---------- 小工具 ---------- */
@@ -571,6 +610,17 @@ const modelId = (m) => (typeof m === "string" ? m : String((m && (m.id || m.name
 const presetLabel = (p) => (LANG === "zh" ? p.label_zh || p.label_en || p.id : p.label_en || p.label_zh || p.id);
 const escOr = (v, fallback) => (v === undefined || v === null || v === "" ? fallback : esc(String(v)));
 const faint = () => `<span class="faint">${esc(t("models.eff.notSet"))}</span>`;
+
+/** 自动获取到的模型 id（S.avail 由 doPull 与 autoFetchModels 表单分支写入） */
+const availIds = () => (((S.avail && S.avail.data && S.avail.data.models) || []).map(modelId).filter(Boolean));
+/** 快/强下拉的候选 = 已选列表 ∪ 自动获取列表（保序去重）；校验仍以已选列表为准 */
+function formModelIds() {
+  const union = parseModels(S.form.models);
+  for (const id of availIds()) if (!union.includes(id)) union.push(id);
+  return union;
+}
+/** 409 model_not_verified：激活被拒（未验证）——归入"缺视觉"而非硬失败 */
+const isNotVerified = (e) => !!e && (e.code === "model_not_verified" || e.status === 409);
 
 /** 能力学习状态（056 T031/T035）：只展示服务端持久化的 capabilities
     （supports_thinking: auto|yes|no；supports_reasoning_effort: bool），不推断、不本地探测。 */
@@ -635,7 +685,24 @@ async function load({ force = true } = {}) {
 
 /* ---------- 表单（草稿是唯一写入侧真值，DOM 只是它的投影） ---------- */
 function seedForm() {
-  if (DRAFT) { S.form = { ...DRAFT }; return; }
+  if (DRAFT) { S.form = { ...DRAFT }; S.editId = EDIT_ID; return; }
+  // 真正生效的是档案（resolve 只读档案）：优先用"用户默认档案"播种，主保存按钮随之走档案路径。
+  const def = ((S.profiles && S.profiles.profiles) || []).find((p) => p.scope === "user" && p.is_default);
+  if (def) {
+    S.editId = EDIT_ID = def.id;
+    S.form = {
+      preset: def.preset || "",
+      base_url: def.base_url || "",
+      api_key: "",       // 永远空：接口不回显密钥，留空 = 沿用已存值（契约 §7.3）
+      models: (def.models || []).map(modelId).filter(Boolean).join("\n"),
+      fast: def.fast_model || "",
+      strong: def.strong_model || "",
+      kind: def.kind || (presetById(def.preset) || {}).kind || "openai",
+    };
+    normalizeForm();
+    return;
+  }
+  S.editId = EDIT_ID = "";
   const c = S.config || {};
   const user = c.user || null;
   const pr = presetById(user && user.preset) || presetById(c.effective && c.effective.preset) || firstPreset();
@@ -786,8 +853,10 @@ function pfFormBody() {
       <label class="field full"><span>${esc(t("models.form.key"))}</span>
         <input id="pfKey" type="password" value="${esc(f.api_key)}" placeholder="${esc(t("models.pf.keyPh"))}" autocomplete="new-password">
         <span class="hint">${esc(t("models.form.key.note"))}</span></label>
+      <div class="hint full" id="pfAutoStatus" style="margin-top:2px;"></div>
       <label class="field full"><span>${esc(t("models.form.models"))}</span>
-        <textarea id="pfModels" rows="4" spellcheck="false">${esc(f.models)}</textarea></label>
+        <textarea id="pfModels" rows="4" spellcheck="false">${esc(f.models)}</textarea>
+        <span class="hint">${esc(t("models.auto.lead"))}</span></label>
       <label class="field"><span>${esc(t("models.form.fast"))}</span>
         <input id="pfFast" type="text" value="${esc(f.fast)}" list="pfModelsList" autocomplete="off">
         <datalist id="pfModelsList">${ids.map((id) => `<option value="${esc(id)}">`).join("")}</datalist></label>
@@ -979,7 +1048,7 @@ const strongOptsHtml = (ids) =>
 /** 只重画两个模型下拉：模型列表 blur 时若整页重画，会把浏览器正在按下的按钮换掉，
     于是"改完列表后的第一次点击"会被吞掉（实测踩到）。 */
 function paintModelSelects() {
-  const ids = parseModels(S.form.models);
+  const ids = formModelIds();
   const allow = formAllowed();
   for (const [id, html] of [["mfFast", fastOptsHtml(ids)], ["mfStrong", strongOptsHtml(ids)]]) {
     const el = document.getElementById(id);
@@ -989,11 +1058,45 @@ function paintModelSelects() {
   }
 }
 
+/* ---------- 芯片选择器（自动获取结果 → 可搜索勾选；手动文本框同等可用） ---------- */
+/** 只画芯片按钮列表（搜索输入框不在其中，避免输入时重绘抢焦点） */
+function chipListHtml() {
+  const q = (S.chipQ || "").trim().toLowerCase();
+  const ids = availIds();
+  const shown = q ? ids.filter((id) => id.toLowerCase().includes(q)) : ids;
+  const sel = parseModels(S.form.models);
+  if (!shown.length) return `<span class="hint">${esc(t("models.chips.noMatch"))}</span>`;
+  return shown.map((id) => {
+    const on = sel.includes(id);
+    return `<button type="button" class="btn sm tag-mono${on ? " primary" : ""}" data-act="chip-toggle"
+      data-id="${esc(id)}" aria-pressed="${on}">${on ? "✓ " : ""}${esc(id)}</button>`;
+  }).join(" ");
+}
+/** 整块芯片选择器：标题 + 搜索框 + 芯片列表；无探测结果时返回空（手动文本框默认展开） */
+function chipsBlockHtml() {
+  if (!availIds().length) return "";
+  return `<div class="hint" style="margin-bottom:6px;">${esc(t("models.chips.title"))}</div>
+    <input id="chipQ" type="text" value="${esc(S.chipQ || "")}" placeholder="${esc(t("models.chips.search"))}"
+      autocomplete="off" spellcheck="false" style="margin-bottom:8px;">
+    <div id="mfChipList" class="mdl-chips">${chipListHtml()}</div>`;
+}
+/** 自动获取成功后局部重绘芯片块（不整页 draw，避免抢走正在输入 URL/Key 的焦点） */
+function paintChips() {
+  const el = document.getElementById("mfChips");
+  if (el) el.innerHTML = chipsBlockHtml();
+}
+/** 搜索时只重绘芯片列表，保留搜索框焦点 */
+function paintChipList() {
+  const el = document.getElementById("mfChipList");
+  if (el) el.innerHTML = chipListHtml();
+}
+
 function formBody() {
   const p = S.presets || {};
   const allowed = formAllowed();
   const dis = allowed ? "" : "disabled";
-  const busy = !!(S.test && S.test.pending) || !!(S.doctor && S.doctor.pending) || !!S.saving;
+  const busy = !!(S.test && S.test.pending) || !!(S.doctor && S.doctor.pending) || !!S.saving
+    || !!(S.enable && S.enable.pending);
   const presets = p.presets || [];
   const cur = S.form.preset;
   const unknown = cur && !presets.some((x) => x.id === cur);
@@ -1001,14 +1104,20 @@ function formBody() {
     unknown ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : "",
     ...presets.map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? "selected" : ""}>${esc(presetLabel(x))}</option>`),
   ].join("");
-  const ids = parseModels(S.form.models);
+  const ids = formModelIds();
   const fastOpts = fastOptsHtml(ids);
   const strongOpts = strongOptsHtml(ids);
+  const hasChips = availIds().length > 0;
+  // 已存密钥提示：编辑档案时取该档案的掩码，否则取旧自有配置的掩码（留空 = 沿用）
+  const editPf = S.editId ? (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null) : null;
   const stored = (S.config && S.config.user) || null;
+  const storedHint = (editPf && editPf.api_key_hint) || (stored && stored.api_key_hint) || "";
   const unreadable = vaultUnreadable();
   const keyPh = unreadable ? t("models.form.key.phUnreadable")
-    : stored && stored.api_key_hint ? t("models.form.key.phSaved", { hint: stored.api_key_hint })
+    : storedHint ? t("models.form.key.phSaved", { hint: storedHint })
       : t("models.form.key.phNew");
+  const storedKeyChip = storedHint && !unreadable
+    ? `<div style="margin-top:5px;"><span class="tag-mono">${esc(t("models.key.stored", { hint: storedHint }))}</span></div>` : "";
   const kind = S.form.kind || (presetById(cur) || {}).kind || "openai";
   const confirm = S.clearConfirm
     ? `<div class="cfg-confirm">
@@ -1034,10 +1143,17 @@ function formBody() {
       <label class="field full" for="mfKey"><span data-i18n="models.form.key">${esc(t("models.form.key"))}</span>
         <input id="mfKey" type="password" value="${esc(S.form.api_key)}" placeholder="${esc(keyPh)}"
           autocomplete="new-password" spellcheck="false" ${dis}>
+        ${storedKeyChip}
         <span class="hint">${esc(t("models.form.key.note"))}</span></label>
-      <label class="field full" for="mfModels"><span data-i18n="models.form.models">${esc(t("models.form.models"))}</span>
-        <textarea id="mfModels" rows="4" placeholder="${esc(t("models.form.models.ph"))}" spellcheck="false" ${dis}>${esc(S.form.models)}</textarea>
-        <span class="hint">${esc(t("models.form.models.note"))}</span></label>
+      <div class="hint full" id="mfAutoStatus" style="margin-top:2px;"></div>
+      <div class="field full"><span data-i18n="models.form.models">${esc(t("models.form.models"))}</span>
+        <div id="mfChips">${chipsBlockHtml()}</div>
+        <details id="mfManual" ${hasChips ? "" : "open"} style="margin-top:6px;">
+          <summary class="hint" style="cursor:pointer;">${esc(t("models.chips.manual"))}</summary>
+          <textarea id="mfModels" rows="4" placeholder="${esc(t("models.form.models.ph"))}" spellcheck="false" ${dis}
+            style="margin-top:6px;">${esc(S.form.models)}</textarea>
+        </details>
+        <span class="hint">${esc(t("models.auto.lead"))}</span></div>
       <label class="field" for="mfFast"><span data-i18n="models.form.fast">${esc(t("models.form.fast"))}</span>
         <select id="mfFast" ${dis} ${ids.length ? "" : "disabled"}>${fastOpts}</select></label>
       <label class="field" for="mfStrong"><span data-i18n="models.form.strong">${esc(t("models.form.strong"))}</span>
@@ -1053,10 +1169,11 @@ function formBody() {
       <button class="btn sm" data-act="pull" ${dis || busy ? "disabled" : ""}>
         ${icon("list", { size: 14 })}${esc(t("models.avail.btn"))}</button>
       <span class="spacer"></span>
-      <button class="btn primary" data-act="save" ${dis || busy ? "disabled" : ""}>
-        ${esc(S.saving ? t("models.form.saving") : t("models.form.save"))}</button>
+      <button class="btn primary" data-act="save-enable" ${dis || busy ? "disabled" : ""}>
+        ${esc(S.enable && S.enable.pending ? t("models.enable.pending") : t("models.saveEnable"))}</button>
     </div>
     <div class="mdl-fee">${icon("alert", { size: 13 })}<span>${esc(t("models.test.fee"))}</span></div>
+    ${enableRes()}
     ${testRes()}
     ${doctorRes()}
     ${availRes()}
@@ -1138,6 +1255,29 @@ function doctorRes() {
   return `<div class="mdl-res ${d.ok ? "ok" : "bad"}">
     <div class="h">${esc(d.ok ? t("models.doctor.ok") : t("models.doctor.bad"))} · ${esc(t("models.doctor.title"))}</div>
     ${rows}</div>`;
+}
+
+/** 保存并启用的状态芯片：pending / verified / vision_missing / failed 四态如实呈现。
+    验证失败不撤销保存（凭证与列表已落库）；缺视觉给出"聊天可手动选、全流程需视觉"的处置。 */
+function enableRes() {
+  const r = S.enable;
+  if (!r) return "";
+  if (r.pending) return `<div class="mdl-res"><div class="h">${esc(t("models.enable.pending"))}</div></div>`;
+  const retest = S.editId
+    ? `<div class="mdl-actions plain" style="margin-top:6px;"><button class="btn sm" data-act="enable-retest">${esc(t("models.enable.retest"))}</button></div>` : "";
+  if (r.state === "verified") {
+    return `<div class="mdl-res ok"><div class="h">${esc(t("models.enable.verified"))}</div></div>`;
+  }
+  if (r.state === "vision_missing") {
+    return `<div class="mdl-res"><div class="h">${esc(t("models.enable.visionMissing"))}</div>
+      <div class="hint" style="margin-top:6px;">${esc(t("models.enable.visionMissingNote"))}</div>${retest}</div>`;
+  }
+  if (r.state === "failed") {
+    return `<div class="mdl-res bad"><div class="h">${esc(t("models.enable.failed"))}</div>
+      <div style="margin-top:6px;">${failMsg(r.err).html}</div>
+      <div class="hint" style="margin-top:6px;">${esc(t("models.enable.failedHint"))}</div>${retest}</div>`;
+  }
+  return "";
 }
 
 /** 拉取结果：supported=false 是能力边界（如实说），ok=false 才是失败；两者都不假装成功 */
@@ -1407,6 +1547,7 @@ function pfNew() {
   S.pf = pfEmptyForm();
   S.pfMsg = null;
   S.pfTest = null;
+  S.pfAuto = null;
   draw();
 }
 
@@ -1420,7 +1561,10 @@ function pfEdit(id) {
   };
   S.pfMsg = null;
   S.pfTest = null;
+  S.pfAuto = null;
   draw();
+  // 编辑已有档案：用已存密钥（profile_id）自动刷新模型列表，无需重填 Key
+  if (p.api_key_hint) scheduleAutoFetch("pf");
 }
 
 function pfApplyPreset(id) {
@@ -1561,6 +1705,82 @@ async function doSave() {
   }
 }
 
+/** 主保存按钮：保存并启用（档案路径）。save → test（真实带图）→ 通过则 activate；
+    验证失败不撤销保存（凭证与列表已落库）；缺视觉/失败内联给处置。
+    旧 doSave（PUT /api/model/config）不影响聊天/分析，是死路，主按钮不再走它。 */
+async function doSaveEnable() {
+  const ids = parseModels(S.form.models);
+  const bad = !S.form.base_url.trim() ? t("models.form.base.req")
+    : (!S.form.fast || !ids.includes(S.form.fast)) ? t("models.form.fast.pick")
+    : (!S.editId && !S.form.api_key.trim()) ? t("models.form.needKey")
+    : !ids.length ? t("models.form.models.empty") : "";
+  if (bad) { S.msg = { tone: "bad", html: esc(bad), inline: true }; return draw(); }
+  const editPf = S.editId ? (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null) : null;
+  const pr = presetById(S.form.preset);
+  let host = S.form.base_url.trim();
+  try { host = new URL(host).host || host; } catch { /* 非合法 URL 时用原文兜底 */ }
+  const payload = {
+    name: (editPf && editPf.name) || (pr ? presetLabel(pr) : "") || host,
+    preset: S.form.preset, base_url: S.form.base_url.trim(),
+    models: ids, fast_model: S.form.fast, strong_model: S.form.strong || S.form.fast,
+  };
+  if (S.form.api_key.trim()) payload.api_key = S.form.api_key.trim();
+  S.enable = { pending: true }; S.msg = null; draw();
+  try {
+    const r = S.editId ? await updateModelProfile(S.editId, payload) : await createModelProfile(payload);
+    const id = r.profile.id;
+    S.editId = EDIT_ID = id;
+    try {
+      const tr = await testModelProfile(id);
+      if (tr.profile && tr.profile.vision_ok) {
+        await activateModelProfile(id);
+        S.enable = { state: "verified" };
+      } else {
+        S.enable = { state: "vision_missing" };
+      }
+    } catch (e2) {
+      // test 自身抛错（网络/模型失败）也进 failed，但保存已落库；409 未验证归入缺视觉
+      S.enable = isNotVerified(e2) ? { state: "vision_missing" } : { state: "failed", err: e2 };
+    }
+    await refreshProfiles();
+    await refreshConfig();
+  } catch (e) {
+    S.enable = { state: "failed", err: e };   // 保存本身失败
+  } finally {
+    draw();
+  }
+}
+
+/** 重测：对当前编辑档案再跑 testModelProfile，判定与保存并启用一致（通过则 activate） */
+async function doEnableRetest() {
+  if (!S.editId) return;
+  S.enable = { pending: true }; S.msg = null; draw();
+  try {
+    const tr = await testModelProfile(S.editId);
+    if (tr.profile && tr.profile.vision_ok) {
+      await activateModelProfile(S.editId);
+      S.enable = { state: "verified" };
+    } else {
+      S.enable = { state: "vision_missing" };
+    }
+  } catch (e) {
+    S.enable = isNotVerified(e) ? { state: "vision_missing" } : { state: "failed", err: e };
+  }
+  await refreshProfiles();
+  await refreshConfig();
+  draw();
+}
+
+/** 芯片勾选：把该 id 切换进/出模型列表（追加到末尾 / 移除，保持顺序） */
+function doChipToggle(id) {
+  if (!id) return;
+  const have = parseModels(S.form.models);
+  S.form.models = (have.includes(id) ? have.filter((x) => x !== id) : [...have, id]).join("\n");
+  normalizeForm();
+  paintModelSelects();
+  draw();
+}
+
 async function doClear() {
   S.clearConfirm = false; S.saving = true; draw();
   try {
@@ -1618,6 +1838,107 @@ function doAppend() {
   normalizeForm();
   S.msg = { tone: "ok", html: esc(t("models.avail.appended", { n: add.length })) };
   draw();
+}
+
+/* ---------- 自动获取模型（输入 URL+Key 即拉取，无需手工配置模型） ----------
+   纪律：只更新模型相关控件与状态行，不整页 draw()——用户正在输入，重绘会抢焦点。
+   拉取失败/不支持如实提示（supported=false 是能力边界），不假装成功。 */
+function autoTiers(ids, presetId) {
+  const pr = presetById(presetId);
+  const pf = tierId(pr, "fast");
+  const ps = tierId(pr, "strong");
+  const flash = ids.find((id) => /flash|lite|turbo|mini/i.test(id));
+  const pro = ids.find((id) => /pro|max|plus/i.test(id));
+  return {
+    fast: (pf && ids.includes(pf) && pf) || flash || ids[0] || "",
+    strong: (ps && ids.includes(ps) && ps) || pro || ids[0] || "",
+  };
+}
+
+function paintAuto(kind) {
+  const a = kind === "pf" ? S.pfAuto : S.formAuto;
+  const el = document.getElementById(kind === "pf" ? "pfAutoStatus" : "mfAutoStatus");
+  if (!el) return;
+  if (!a) { el.textContent = ""; return; }
+  if (a.pending) { el.textContent = t("models.auto.fetching"); el.style.color = ""; return; }
+  if (a.ok) { el.textContent = t("models.auto.ok", { n: a.n }); el.style.color = "var(--ok-ink,#3E8E37)"; return; }
+  if (a.unsupported) { el.textContent = t("models.auto.unsupported"); el.style.color = ""; return; }
+  el.textContent = t("models.auto.failed", { note: a.note || "" });
+  el.style.color = "var(--danger)";
+}
+
+function scheduleAutoFetch(kind) {
+  if (S.autoTimer) clearTimeout(S.autoTimer);
+  S.autoTimer = setTimeout(() => autoFetchModels(kind), 600);
+}
+
+async function autoFetchModels(kind) {
+  const f = kind === "pf" ? S.pf : S.form;
+  if (!f) return;
+  const base = (f.base_url || "").trim();
+  if (!base) return;
+  const key = (f.api_key || "").trim();
+  const stored = kind === "pf"
+    ? !!(((S.profiles && S.profiles.profiles) || []).find((p) => p.id === f.id) || {}).api_key_hint
+    : !!((S.config && S.config.user) || {}).api_key_hint && !vaultUnreadable();
+  if (!key && !stored) {
+    if (kind === "pf") S.pfAuto = { unsupported: false, note: "" };
+    // 无密钥：不请求，只提示（编辑已有档案时服务端可用已存密钥，走 profile_id）
+    if (!(kind === "pf" && f.id)) {
+      const el = document.getElementById(kind === "pf" ? "pfAutoStatus" : "mfAutoStatus");
+      if (el) { el.textContent = t("models.auto.needKey"); el.style.color = ""; }
+      return;
+    }
+  }
+  const q = { base_url: base };
+  if (key) q.api_key = key;
+  if (kind === "pf" && f.id) q.profile_id = f.id;
+  if (kind === "pf") S.pfAuto = { pending: true }; else S.formAuto = { pending: true };
+  paintAuto(kind);
+  let d = null;
+  try {
+    d = await listAvailableModels(q);
+  } catch (e) {
+    d = { ok: false, note: (e && e.message) || String(e) };
+  }
+  // 表单可能已被用户取消/切换：只在同一表单仍在时回填
+  const cur = kind === "pf" ? S.pf : S.form;
+  if (!cur || (cur.base_url || "").trim() !== base) { paintAuto(kind); return; }
+  const ids = ((d && d.models) || []).map(modelId).filter(Boolean);
+  if (d && d.ok && ids.length) {
+    cur.models = ids.join("\n");
+    const tiers = autoTiers(ids, cur.preset);
+    cur.fast = tiers.fast;
+    cur.strong = tiers.strong;
+    if (kind === "pf") {
+      S.pfAuto = { ok: true, n: ids.length };
+      const ta = document.getElementById("pfModels");
+      if (ta) ta.value = cur.models;
+      const fastEl = document.getElementById("pfFast");
+      const strongEl = document.getElementById("pfStrong");
+      if (fastEl) fastEl.value = cur.fast;
+      if (strongEl) strongEl.value = cur.strong;
+      const dl = document.getElementById("pfModelsList");
+      if (dl) dl.innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join("");
+    } else {
+      S.formAuto = { ok: true, n: ids.length };
+      S.avail = { data: d };   // 芯片选择器与快/强下拉 union 读 S.avail（原 form 分支只写 S.formAuto，未落 S.avail）
+      if (!S.form.fast && d.suggested_fast) S.form.fast = d.suggested_fast;         // 建议仅在空时填，绝不覆盖已选值
+      if (!S.form.strong && d.suggested_strong) S.form.strong = d.suggested_strong; // 同上
+      normalizeForm();
+      DRAFT = { ...S.form };
+      const ta = document.getElementById("mfModels");
+      if (ta) ta.value = cur.models;
+      paintModelSelects();
+      paintChips();            // 局部重绘芯片块（不整页 draw，避免抢走正在输入 URL/Key 的焦点）
+    }
+  } else if (d && d.supported === false) {
+    if (kind === "pf") S.pfAuto = { unsupported: true }; else S.formAuto = { unsupported: true };
+  } else {
+    const note = (d && (d.note || d.error_code)) || "";
+    if (kind === "pf") S.pfAuto = { failed: true, note }; else S.formAuto = { failed: true, note };
+  }
+  paintAuto(kind);
 }
 
 async function doIssue() {
@@ -1698,6 +2019,7 @@ export async function view(ctx) {
   S = {
     ctx, main: ctx.main, msg: null, errs: {}, presets: null, config: null, keys: [],
     profiles: null, pf: null, pfBusy: false, pfMsg: null, pfTest: null, pfDelete: null,
+    pfAuto: null, formAuto: null, autoTimer: null,
     keyLabel: "", form: DRAFT ? { ...DRAFT } : { preset: "", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" },
     test: null, avail: null, clearConfirm: false, revokeConfirm: null, restoreConfirm: null, restoring: null,
     saving: false, issuePending: false, revokePending: false, copyMsg: "",
@@ -1721,16 +2043,16 @@ function onInput(ev) {
   const id = ev.target && ev.target.id;
   if (S.pf) {
     if (id === "pfName") S.pf.name = ev.target.value;
-    else if (id === "pfBase") S.pf.base_url = ev.target.value;
-    else if (id === "pfKey") S.pf.api_key = ev.target.value;
+    else if (id === "pfBase") { S.pf.base_url = ev.target.value; scheduleAutoFetch("pf"); }
+    else if (id === "pfKey") { S.pf.api_key = ev.target.value; scheduleAutoFetch("pf"); }
     else if (id === "pfModels") S.pf.models = ev.target.value;
     else if (id === "pfFast") S.pf.fast = ev.target.value;
     else if (id === "pfStrong") S.pf.strong = ev.target.value;
     else if (id === "mkLabel") S.keyLabel = ev.target.value;
     return;
   }
-  if (id === "mfBase") S.form.base_url = ev.target.value;
-  else if (id === "mfKey") S.form.api_key = ev.target.value;
+  if (id === "mfBase") { S.form.base_url = ev.target.value; scheduleAutoFetch("form"); }
+  else if (id === "mfKey") { S.form.api_key = ev.target.value; scheduleAutoFetch("form"); }
   else if (id === "mfModels") S.form.models = ev.target.value;
   else if (id === "mkLabel") S.keyLabel = ev.target.value;
   else return;
@@ -1739,8 +2061,8 @@ function onInput(ev) {
 
 function onChange(ev) {
   const id = ev.target && ev.target.id;
-  if (id === "pfPreset") return pfApplyPreset(ev.target.value);
-  if (id === "mfPreset") applyPreset(ev.target.value);
+  if (id === "pfPreset") { pfApplyPreset(ev.target.value); scheduleAutoFetch("pf"); return; }
+  if (id === "mfPreset") { applyPreset(ev.target.value); scheduleAutoFetch("form"); return; }
   else if (id === "mfModels") { normalizeForm(); paintModelSelects(); }   // blur 后刷新快/强下拉，且不重建按钮
   else if (id === "mfFast") { S.form.fast = ev.target.value; DRAFT = { ...S.form }; }
   else if (id === "mfStrong") { S.form.strong = ev.target.value; DRAFT = { ...S.form }; }

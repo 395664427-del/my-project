@@ -1,0 +1,1 @@
+In this platform clip, find two kinds of passengers: (1) those pushing large luggage or a cart; (2) those running to catch a train. For each, give the seconds, which side they came from and went to, and which door they stopped at. If a number is an estimate, say what it is based on.

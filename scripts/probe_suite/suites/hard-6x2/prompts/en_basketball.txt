@@ -1,0 +1,1 @@
+Look only at the crowd, not the game: when the camera pans across the stands, is anyone in the front row (closest to the court) wearing red or pink? Is anyone holding up a phone to take photos or video? Give the seconds and the screen position (left / centre / right). If it is too blurred to tell, say so - do not guess.

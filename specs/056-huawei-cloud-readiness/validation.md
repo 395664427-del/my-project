@@ -43,6 +43,15 @@
 - 落地：`dns_verdict`/`explain_block`/`diagnose`（modelconfig）+ `POST /api/model/doctor` + 前端「一键诊断」逐步面板与测试失败根因/处置块；probe 加法 root_cause/remedy（错误码契约不变）。
 - 验证：unit 7 + contract 3 绿；邻接 88 绿；容器内对真实网关实测四步判定符合预期（dns warn fake-IP / ssrf ok / gateway 401 未带钥 / models skip）；zh/en 10 键配对 missing=0。
 
+
+### 模型接入一键化（2026-11-25 夜，DSH 参照设计驱动）
+- 设计稿 `docs/design/model-onboarding-autoflow.md`（参照 DSH 安装版 providers.zh.md 五原则）。
+- **深层根因发现**：旧大表单保存走 `PUT /api/model/config`（model_config 表），而 resolve 只读档案表——保存后不影响聊天/分析（死路）。一键化把主保存改走档案 create/update→test→activate 真实路径。
+- 后端加法：`modelconfig.suggest_roles`（快/强名称启发式默认建议，非能力断言）+ `/api/model/available` 响应 suggested_fast/strong；单元 5 绿。
+- 契约 5 绿（test_model_onboarding_api）：探测不落脚、保存→验证→激活三态、缺视觉 activate 409 不假装、跨用户同形 404、旧 PUT 兼容保留。
+- 前端编排（芯片选择/保存并启用/密钥芯片/三态状态）子代理实现中；复用并发会话 scheduleAutoFetch 不重写。
+- 模型面回归 89 绿；dispatch dbc4c5f9 / i18n 0 / secrets 0。
+
 ## US4 多用户生产加固（T038–T043）
 - **已验**：`tests/contract/test_account_hardening.py`（6）+`tests/unit/test_invites.py`（6）+`test_user_quota.py`（4）：注册突发 429+Retry-After+审计、窗口锁定、邀请二次兑换统一 401+并发原子（rowcount 守卫）、裸 tenant id 拒绝、配额键非负、改密旧 JWT 立即失效+调用者重发+审计无口令物质。邀请语义迁移同步更新既有 playbook/platform 测试。
 

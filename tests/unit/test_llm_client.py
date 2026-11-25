@@ -79,6 +79,32 @@ def test_thinking_field_is_dropped_when_model_rejects_it():
     assert "glm-5.3-flash" in client._thinking_unsupported
 
 
+TEMPERATURE_400 = FakeResponse(
+    400,
+    text='{"error":{"message":"Parameter \'temperature\'=0.2 is not supported for kimi-k3 model.",'
+         '"type":"invalid_request_error","code":"invalid_parameter_error"}}',
+)
+
+
+def test_temperature_dropped_when_model_rejects_it():
+    client, session = make_client([TEMPERATURE_400, OK_REPLY])
+    result = client.call_text([{"role": "user", "content": "hi"}], model="kimi-k3", temperature=0.2)
+    assert result.ok and result.text == "红色"
+    assert len(session.bodies) == 2, "去掉 temperature 兼容性重发一次"
+    assert "temperature" in session.bodies[0]
+    assert "temperature" not in session.bodies[1]
+
+
+def test_temperature_probe_does_not_consume_retry_budget():
+    client = LLMClient(Gateway(base_url="https://gw.invalid/v1", api_key="sk-test"),
+                       RunConfig(max_retries=1))
+    session = FakeSession([TEMPERATURE_400, OK_REPLY])
+    client._session = session
+    result = client.call_text([{"role": "user", "content": "hi"}], model="kimi-k3", temperature=0.2)
+    assert result.ok, "max_retries=1 时兼容性探测不应耗尽重试"
+    assert "temperature" not in session.bodies[1]
+
+
 def test_model_is_remembered_so_later_calls_skip_the_probe():
     client, session = make_client([THINKING_400, OK_REPLY, OK_REPLY])
     client.call_vision(["AAAA"], "第一窗", model="glm-5.3-flash")
