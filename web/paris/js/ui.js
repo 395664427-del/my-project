@@ -968,7 +968,7 @@ export function createUI({ layout, story, city, getDetections, getCapture, getCa
     const brief = state.activeBrief || (getCameraBrief ? getCameraBrief(camId) : null);
     if (!brief) { toast('本路简报尚未就绪'); return; }
     let logo = '';
-    try { logo = new URL('../assets/logo.png?v=20261124c', location.href).href; } catch (e) { /* noop */ }
+    try { logo = new URL('../assets/logo.png?v=20261124f', location.href).href; } catch (e) { /* noop */ }
     const obs = (brief.observations || []).map((o) => `<li><b>${escapeHTML(o.k)}</b>${escapeHTML(o.v)}</li>`).join('');
     const evs = (brief.events || []).map((x) => `<span>${escapeHTML(x)}</span>`).join('');
     const w = window.open('', '_blank', 'width=920,height=1040');

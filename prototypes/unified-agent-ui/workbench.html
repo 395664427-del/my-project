@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run 工作台 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="../../web/app/answer.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="runs">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="context-bar">
+      <div class="crumbs">
+        <a href="runs.html">勘查案卷</a><span class="sep">/</span>
+        <span class="now">inv_e25b1e64 · jilin_tonghua_rear_end.mp4</span>
+      </div>
+      <span class="pill blue">取证中</span>
+      <span class="pill blue">High · 深度</span>
+      <span class="hint">42.58s · 1280×720 · 24fps · 场景门禁 road_traffic ✓</span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button class="btn ghost sm">纠正并重查</button>
+        <button class="btn ghost sm">生成报告</button>
+        <button class="btn sm" style="background:var(--danger-bg);color:var(--danger-ink);border:0;">取消</button>
+      </div>
+    </div>
+
+    <div class="wb-grid">
+      <!-- 左：视频 + 回答 + 证据 -->
+      <div class="stack" style="gap:16px;">
+
+        <div class="card pad">
+          <div class="player">
+            <img src="assets/traffic-contact.jpg" alt="路口证据帧 t=4.33s">
+            <span class="glass-chip gc-tl">t=4.33s · frame 113/1022 @24fps</span>
+            <span class="glass-chip gc-tr" style="color:var(--danger-ink)">CONTACT · 已确认</span>
+            <div class="glass-bar">
+              <button class="pbtn" aria-label="播放"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="m6 4 14 8-14 8z"/></svg></button>
+              <span>00:04.33</span>
+              <div class="track"><i></i></div>
+              <span>00:42.58</span>
+              <span>HUD: 开</span>
+            </div>
+          </div>
+          <div class="cov-timeline" title="覆盖时间线：细看 / 仅索引 / 未查看">
+            <i class="fine" style="width:12%"></i><i class="idx" style="width:10%"></i><i class="fine" style="width:14%"></i><i class="idx" style="width:12%"></i><i class="fine" style="width:20%"></i><i class="idx" style="width:8%"></i><i class="gap" style="width:24%"></i>
+          </div>
+          <div class="row" style="justify-content:space-between;margin-top:8px;">
+            <div class="hint">覆盖：细看 46% · 仅索引 30% · 未查看 24%</div>
+            <span class="hint">覆盖不足时，不得把「未检出」说成「没有」</span>
+          </div>
+        </div>
+
+        <div class="doc-flow">
+          <div class="ans-head" style="border-bottom:0;padding-bottom:0;margin-bottom:0;">
+            <span class="ans-kicker">当前回答 · v2</span>
+            <span class="ans-badge ok">2/3 命题已验证</span>
+            <span class="ans-badge">effort=high</span>
+            <span class="spacer"></span>
+            <span class="hint">回答版本固定，可生成同源报告</span>
+          </div>
+          <div class="doc-highlight">结论：确认 2 处追尾接触（4.33s / 17.5s）；第 3 处（21.4s）疑似，正在复核。</div>
+          <p style="margin:0;">灰色轿车从后方接近白色 MPV，接触后两车停止；接触时刻以 ROI 精看与像素间隙测量为准。 以下结论基于 46% 细看覆盖，未查看时段在下方如实列出。</p>
+  <div class="claim">
+    <span class="verdict confirmed">✓ 已验证</span>
+    <span>4.33s car#1 与 car#8 接触：gap 0.0px、持续 1.75s，两独立证据（精看 + 测量）一致。</span>
+    <span class="cites"><a class="cite" href="#">[1]</a><a class="cite" href="#">[2]</a></span>
+  </div>
+  <div class="claim">
+    <span class="verdict confirmed">✓ 已验证</span>
+    <span>17.5s 第二次接触，接触后两车停止；白色 MPV 出现偏航与减速。</span>
+    <span class="cites"><a class="cite" href="#">[3]</a></span>
+  </div>
+  <div class="claim">
+    <span class="verdict unreviewed">复核中</span>
+    <span>21.4s 疑似第三处接触：连续观察判「未见接触」，ROI 精看判接触 —— 口径冲突，以精看为准，待独立复核。</span>
+    <span class="cites"><a class="cite" href="#">[4]</a></span>
+  </div>
+  <div class="limit-note">
+    已知局限：粗看档在宽幅俯拍下分辨不出接触（物理上限）；未查看 24.0–42.6s（18.6s），
+    该时段不能给出任何肯定或否定结论。追问将只补看未查看区间。
+  </div>
+          <h3>证据帧</h3>
+          <div class="ev-matrix">
+            <div class="ev-thumb">
+              <img src="assets/traffic-contact.jpg" alt="接触帧 4.33s">
+              <div class="cap"><span>4.33s · zoom</span><span>观察</span></div>
+            </div>
+            <div class="ev-thumb">
+              <img src="assets/traffic-21s.jpg" alt="21.4s 帧">
+              <div class="cap"><span>21.4s · dense_frames</span><span>观察</span></div>
+            </div>
+            <div class="ev-thumb">
+              <img src="assets/van.jpg" alt="19.0s 测量帧">
+              <div class="cap"><span>19.0s · measure_gap</span><span>测量</span></div>
+            </div>
+            </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+            <div><div class="a-name">AR 标注视频</div><div class="a-meta">8.2s 渲染 · mp4</div></div>
+            <span class="a-actions"><button class="btn dark sm">分享</button></span>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>
+            <div><div class="a-name">证据包</div><div class="a-meta">14 帧 + 测量 JSON · zip</div></div>
+            <span class="a-actions"><button class="btn dark sm">分享</button></span>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+            <div><div class="a-name">路口追尾事故调查报告</div><div class="a-meta">zh + en · 固定回答 v2</div></div>
+            <span class="a-actions"><a class="btn ghost sm" href="report.html">阅读</a><button class="btn dark sm">分享</button></span>
+          </div>
+          <button class="link-more">查看所有产物（4）<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+          <div class="msg-actions">
+            <button class="icon-btn" title="复制"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="icon-btn" title="有用"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/></svg></button>
+            <button class="icon-btn" title="无用"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88z"/></svg></button>
+            <button class="icon-btn" title="重查"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
+            <span class="meta"><span>共消耗 18 调用 · 9,758 in / 1,246 out</span><span>deepseek-v4-flash</span><span>今天 11:50</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：执行轨迹（唯一事实源 041 Trace 的投影） -->
+      <div class="stack" style="gap:16px;">
+        <div class="card">
+          <div class="hd">
+            <h2>执行轨迹</h2>
+            <span class="mono-chip">041 append-only</span>
+          </div>
+          <div class="bd">
+            <div class="seg" style="margin-bottom:14px;" data-tabs="wb">
+              <button class="on" data-panel="wb-trace">轨迹</button><button data-panel="wb-plan">计划</button><button data-panel="wb-artifacts">产物</button><button data-panel="wb-cost">预算</button>
+            </div>
+            <div id="wb-trace" data-panel-body>
+            <div class="trace">
+              <div class="t-item">
+                <div class="t-time">11:42:03</div>
+                <div class="t-name">effort_profile · high</div>
+                <div class="t-detail">64 调用 · 48 轮 · 16m · 单窗 32s · 并发 4 · 完成门 ≥85%</div>
+              </div>
+              <div class="t-item">
+                <div class="t-time">11:42:03</div>
+                <div class="t-name">run_accepted</div>
+                <div class="t-detail">Prefer: respond-async · 受理即落运行记录，工作台全程可读</div>
+              </div>
+              <div class="t-item">
+                <div class="t-time">11:42:05</div>
+                <div class="t-name">plan_created · effort=high</div>
+                <div class="t-detail">3 步计划 · 场景门禁 <span class="mono-chip">road_traffic ✓</span> · 直接执行</div>
+              </div>
+              <div class="t-item user">
+                <div class="t-time">11:42:31</div>
+                <div class="t-name">plan_confirmed</div>
+                <div class="t-detail">用户确认 · 令牌消耗 · 关联 task 句柄</div>
+              </div>
+              <div class="t-item">
+                <div class="t-time">11:42:32</div>
+                <div class="t-name">job_submitted · 生产工具</div>
+                <div class="stage-proj">
+                  <div class="sp-head"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 6-10 6L2 8z"/><path d="m2 14 10 6 10-6"/></svg>traffic P0–P6 · <span class="mono-chip">task_8f3a2b9c</span></div>
+                  <div class="stages">
+                    <span class="pstage done"><span class="dot"></span>P0</span>
+                    <span class="pstage done"><span class="dot"></span>P1</span>
+                    <span class="pstage done"><span class="dot"></span>P2</span>
+                    <span class="pstage running"><span class="dot"></span>P3·P4</span>
+                    <span class="pstage"><span class="dot"></span>P5</span>
+                    <span class="pstage"><span class="dot"></span>P6</span>
+                  </div>
+                  <div class="sp-note">阶段条是 run events 的投影，不是第二套状态机；管线是会话可调用的工具。</div>
+                </div>
+              </div>
+              <div class="t-item">
+                <div class="t-time">11:46:10</div>
+                <div class="t-name">observation_recorded</div>
+                <div class="t-detail">zoom 20.5–21.7s · 12 帧 · 放大 1.0× · <span class="mono-chip">window_only</span></div>
+              </div>
+              <div class="t-item">
+                <div class="t-time">11:46:24</div>
+                <div class="t-name">measure_gap_window</div>
+                <div class="t-detail">0.0px @19.0s（car–car）· 像素启发式，框重叠也会 0，不是碰撞结论</div>
+              </div>
+              <div class="t-item running">
+                <div class="t-time">11:47:02</div>
+                <div class="t-name">round_started · 第 2 轮</div>
+                <div class="t-detail">dense_frames 19.0–22.8s · 4fps · 复核第 3 处疑似接触</div>
+              </div>
+              <div class="t-item pending">
+                <div class="t-time">—</div>
+                <div class="t-name">answer_snapshot_ready</div>
+                <div class="t-detail">等待复核完成后落 v3 快照；v2 不被覆盖</div>
+              </div>
+            </div>
+            </div>
+            <div id="wb-plan" data-panel-body class="hidden">
+              <ul class="check-list">
+                <li><span class="op-node">1</span>场景探针与索引预检（road_traffic ✓）</li>
+                <li><span class="op-node">2</span>工具计划检查点 · 仅高成本写操作需确认</li>
+                <li><span class="op-node hot">3</span>生产作业 traffic P0–P6（task 句柄）</li>
+                <li><span class="op-node">4</span>ROI 精看 + 像素间隙测量复核第 3 处疑似</li>
+                <li><span class="op-node">5</span>独立复核 → 回答快照 v3</li>
+              </ul>
+              <div class="hint" style="margin-top:10px;">计划与实际执行都留痕于 trace（planned vs actual）。</div>
+            </div>
+            <div id="wb-artifacts" data-panel-body class="hidden">
+              <div class="artifact-chips" style="margin-top:0;">
+                <span class="artifact-chip">AR 标注视频</span>
+                <span class="artifact-chip">证据包 · 14 帧 + 测量 JSON</span>
+                <span class="artifact-chip">关键帧大图 ×3</span>
+                <span class="artifact-chip">事件 CSV</span>
+                <span class="artifact-chip">同源报告（回答 v2 固定）</span>
+              </div>
+              <div class="hint" style="margin-top:10px;">产物全部挂 run；报告固定到回答版本。</div>
+            </div>
+            <div id="wb-cost" data-panel-body class="hidden">
+            <div class="hint" style="margin:0 0 10px;">费用未知 ≠ 免费</div>
+            <div class="budget-mini">
+              <div class="b-cell"><div class="b-label">模型调用</div><div class="b-value">18 / 64</div><div class="b-sub">effort 投影上限 · 触顶如实降级</div></div>
+              <div class="b-cell"><div class="b-label">Token</div><div class="b-value">9,758 / 1,246</div><div class="b-sub">输入 / 输出</div></div>
+              <div class="b-cell"><div class="b-label">墙钟</div><div class="b-value">4m12s / 16m</div><div class="b-sub">已用 / 预算</div></div>
+              <div class="b-cell"><div class="b-label">细看覆盖</div><div class="b-value">46%</div><div class="b-sub">未查看 24% 已声明</div></div>
+            </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg>
+      <input placeholder="继续勘查这个 run：例如「补看 24s 之后有没有第三次接触」——沿用会话视频，只补看未查看区间">
+      <button class="send-btn" aria-label="发送"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>
+    </div>
+    <div class="hint" style="text-align:center;">追问继承同一 InvestigationSession 与覆盖账本 · 旧回答版本保留，新版本不覆盖</div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

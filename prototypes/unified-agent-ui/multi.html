@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多视频勘查工作台 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="../../web/app/answer.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="runs">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="context-bar">
+      <div class="crumbs">
+        <a href="runs.html">勘查案卷</a><span class="sep">/</span>
+        <span class="now">inv_a4c2e91f · 跨机位案卷（3 路视频）</span>
+      </div>
+      <span class="pill purple">单 agent · 多视频</span>
+      <span class="pill blue">High · 深度</span>
+      <span class="pill amber">部分验证</span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button class="btn ghost sm">生成案卷报告</button>
+        <a class="btn primary sm" href="workbench.html">继续勘查此 run</a>
+      </div>
+    </div>
+
+    <div class="hint">一个 InvestigationSession 持有 3 个工作集与一本覆盖账；跨视频关联只给外观候选，不做身份确认。多 agent 网状协作是规划中的扩展，见页底「执行拓扑」。</div>
+
+    <!-- 视频条：每路一个工作集 -->
+    <div class="vid-strip">
+      <div class="card vid-card">
+        <div class="ev-thumb"><img src="assets/traffic-contact.jpg" alt="机位 A 画面"><div class="cap"><span>机位 A · 路口</span><span>42.58s</span></div></div>
+        <div class="vid-bd">
+          <div class="vid-name">jilin_tonghua_rear_end.mp4</div>
+          <div class="vid-meta"><span class="mono-chip">时钟基准</span><span class="mono-chip">ws_A</span></div>
+          <div class="cov-bar" style="margin-top:8px;"><i class="fine" style="width:46%"></i><i class="idx" style="width:30%"></i><i class="gap" style="width:24%"></i></div>
+          <div class="vid-cov">细看 46% · 仅索引 30% · 未查看 24%</div>
+        </div>
+      </div>
+      <div class="card vid-card">
+        <div class="ev-thumb"><img src="assets/van.jpg" alt="机位 B 画面"><div class="cap"><span>机位 B · 上游路段</span><span>15.0s</span></div></div>
+        <div class="vid-bd">
+          <div class="vid-name">van_lane_change_rear_end.mp4</div>
+          <div class="vid-meta"><span class="mono-chip">+2.3s 已校正</span><span class="mono-chip">ws_B</span></div>
+          <div class="cov-bar" style="margin-top:8px;"><i class="fine" style="width:62%"></i><i class="idx" style="width:38%"></i></div>
+          <div class="vid-cov">细看 62% · 仅索引 38% · 未查看 0%</div>
+        </div>
+      </div>
+      <div class="card vid-card">
+        <div class="ev-thumb"><img src="assets/traffic-21s.jpg" alt="机位 C 画面" style="object-position:left center;"><div class="cap"><span>机位 C · 环路概览</span><span>7:48</span></div></div>
+        <div class="vid-bd">
+          <div class="vid-name">jilin_loop_468s.mp4</div>
+          <div class="vid-meta"><span class="mono-chip">−1.1s 已校正</span><span class="mono-chip">ws_C</span></div>
+          <div class="cov-bar" style="margin-top:8px;"><i class="fine" style="width:18%"></i><i class="idx" style="width:40%"></i><i class="gap" style="width:42%"></i></div>
+          <div class="vid-cov">细看 18% · 仅索引 40% · 未查看 42%</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="wb-grid">
+      <div class="stack" style="gap:16px;">
+
+        <!-- 统一时间线 -->
+        <div class="card">
+          <div class="hd">
+            <h2>统一时间线 · 会话时基</h2>
+            <div class="seg" style="padding:2px;"><button class="on" style="height:22px;font-size:11px;">0–120s 关注区</button><button style="height:22px;font-size:11px;">全片</button></div>
+          </div>
+          <div class="bd">
+            <svg class="tl-svg" viewBox="0 0 1000 216" role="img" aria-label="跨视频统一时间线">
+              <g font-size="11" fill="var(--ink-3)" font-family="var(--mono)">
+                <text x="110" y="200">0s</text><text x="256" y="200">20s</text><text x="403" y="200">40s</text>
+                <text x="550" y="200">60s</text><text x="696" y="200">80s</text><text x="843" y="200">100s</text><text x="962" y="200">120s</text>
+              </g>
+              <g stroke="var(--h-line)" stroke-width="1">
+                <line x1="110" y1="28" x2="110" y2="182"/><line x1="256" y1="28" x2="256" y2="182"/>
+                <line x1="403" y1="28" x2="403" y2="182"/><line x1="550" y1="28" x2="550" y2="182"/>
+                <line x1="696" y1="28" x2="696" y2="182"/><line x1="843" y1="28" x2="843" y2="182"/>
+                <line x1="990" y1="28" x2="990" y2="182"/>
+              </g>
+              <g font-size="11.5" fill="var(--ink-2)" font-weight="600">
+                <text x="8" y="46">机位 A</text><text x="8" y="100">机位 B</text><text x="8" y="154">机位 C</text>
+              </g>
+              <g>
+                <rect x="110" y="34" width="880" height="24" rx="6" fill="rgba(0,0,0,.035)"/>
+                <rect x="110" y="88" width="880" height="24" rx="6" fill="rgba(0,0,0,.035)"/>
+                <rect x="110" y="142" width="880" height="24" rx="6" fill="rgba(0,0,0,.035)"/>
+                <rect x="110" y="142" width="369" height="24" rx="6" fill="rgba(10,89,247,.10)"/>
+                <rect x="626" y="142" width="364" height="24" rx="6" fill="rgba(0,0,0,.07)"/>
+              </g>
+              <g>
+                <rect x="142" y="34" width="13" height="24" rx="4" fill="var(--danger)"/>
+                <rect x="238" y="34" width="13" height="24" rx="4" fill="var(--danger)"/>
+                <rect x="267" y="34" width="10" height="24" rx="4" fill="var(--warn)"/>
+                <rect x="137" y="88" width="22" height="24" rx="4" fill="rgba(169,140,255,.55)"/>
+                <rect x="913" y="142" width="22" height="24" rx="4" fill="rgba(10,89,247,.45)"/>
+              </g>
+              <g font-size="10.5" fill="var(--ink-2)" font-family="var(--mono)">
+                <text x="130" y="28">4.33 接触</text><text x="228" y="28">17.5</text><text x="262" y="28">21.4?</text>
+                <text x="126" y="82">3.7–6.7 变道</text><text x="880" y="136">110.9–113.9</text>
+              </g>
+              <g fill="none" stroke="var(--agent)" stroke-width="1.6" stroke-dasharray="5 4">
+                <path d="M 148 58 C 148 76, 148 76, 148 88"/>
+                <path d="M 272 58 C 272 110, 924 100, 924 142"/>
+              </g>
+              <g fill="var(--agent)"><circle cx="148" cy="58" r="3"/><circle cx="148" cy="88" r="3"/><circle cx="272" cy="58" r="3"/><circle cx="924" cy="142" r="3"/></g>
+            </svg>
+            <div class="cov-legend" style="margin-top:10px;">
+              <span><i style="background:var(--danger)"></i>确认接触</span>
+              <span><i style="background:var(--warn)"></i>疑似</span>
+              <span><i style="background:rgba(169,140,255,.55)"></i>外观候选窗口</span>
+              <span><i style="background:rgba(10,89,247,.45)"></i>索引窗口</span>
+              <span><i style="background:rgba(0,0,0,.07)"></i>未查看</span>
+              <span style="margin-left:auto;">虚线 = 跨视频关联（外观候选）</span>
+            </div>
+            <div class="hint" style="margin-top:8px;">统一时基 = 机位 A 时钟；B +2.3s / C −1.1s 为估计偏移（±0.5s），校正留痕于 trace。横轴为会话时间。</div>
+          </div>
+        </div>
+
+        <!-- 跨视频命题 -->
+        <div class="doc-flow">
+          <div class="ans-head" style="border-bottom:0;padding-bottom:0;margin-bottom:0;">
+            <span class="ans-kicker">案卷命题 · v1</span>
+            <span class="ans-badge warn">部分验证（其余未通过复核）</span>
+            <span class="ans-badge">effort=high</span>
+          </div>
+          <div class="claim">
+            <span class="verdict confirmed">✓ 已验证</span>
+            <span>机位 A 4.33s 追尾接触确认：单视频内精看 + 测量双证据一致，不依赖跨视频关联。</span>
+            <span class="cites"><a class="cite" href="#">[1]</a><a class="cite" href="#">[2]</a></span>
+            </div>
+          <div class="claim">
+            <span class="verdict suspected">外观候选</span>
+            <span>白色 MPV 先后出现在机位 A 4.3s 与机位 B 5.2s（会话时间）：cos 0.87，轨迹句柄 trk_A_08 / trk_B_03。<strong>不是身份确认</strong>，不做责任认定。</span>
+            <span class="cites"><a class="cite" href="#">[3]</a><a class="cite" href="#">[4]</a></span>
+            </div>
+          <div class="claim">
+            <span class="verdict unreviewed">覆盖不足</span>
+            <span>机位 C 未查看 42%：不能否定「另有车辆参与」；该否定命题保持开放，追问可补看。</span>
+            <span class="cites"><a class="cite" href="#">[5]</a></span>
+            </div>
+          <div class="limit-note">
+            已知局限：跨源时钟偏移为估计值；外观相似 ≠ ReID 身份（omni_v1 不是 re-ID 空间）；
+            机位 C 的否定结论被覆盖门禁拦截，未写成「没有」。
+          </div>
+        </div>
+
+        <!-- 实体台账 -->
+        <div class="card">
+          <div class="hd"><h2>跨视频实体台账</h2><span class="hint">外观候选 · 可寻址句柄 · 非身份</span></div>
+          <div class="bd">
+            <div class="g2" style="gap:12px;">
+              <div class="ent-card">
+                <div class="duo">
+                  <img src="assets/traffic-contact.jpg" alt="机位 A 中的白色 MPV">
+                  <img src="assets/van.jpg" alt="机位 B 中的白色 MPV">
+                </div>
+                <div class="ent-bd">
+                  <div class="ent-t">E1 · 白色 MPV <span class="cosine">cos 0.87</span></div>
+                  <div class="ent-m">A@4.33s ↔ B@5.2s · <span class="mono-chip">trk_A_08</span> <span class="mono-chip">trk_B_03</span></div>
+                  <div class="ent-s">状态：外观候选 · 待 ReID 能力接入后升级</div>
+                </div>
+              </div>
+              <div class="ent-card">
+                <div class="duo">
+                  <img src="assets/traffic-21s.jpg" alt="机位 A 中的灰色轿车">
+                  <img src="assets/traffic-21s.jpg" alt="机位 C 中的灰色轿车" style="object-position:left center;">
+                </div>
+                <div class="ent-bd">
+                  <div class="ent-t">E2 · 灰色轿车 <span class="cosine">cos 0.71</span></div>
+                  <div class="ent-m">A@17.5s ↔ C@112.4s · <span class="mono-chip">trk_A_01</span> <span class="mono-chip">trk_C_11</span></div>
+                  <div class="ent-s">状态：弱候选 · 低于阈值，仅登记不结论</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 右栏：会话轨迹 -->
+      <div class="stack" style="gap:16px;">
+        <div class="card">
+          <div class="hd"><h2>执行轨迹</h2><span class="mono-chip">041 append-only</span></div>
+          <div class="bd">
+            <div class="seg" style="margin-bottom:14px;" data-tabs="wb">
+              <button class="on" data-panel="wb-trace">轨迹</button><button data-panel="wb-plan">计划</button><button data-panel="wb-artifacts">产物</button><button data-panel="wb-cost">预算</button>
+            </div>
+            <div id="wb-trace" data-panel-body>
+              <div class="trace">
+                <div class="t-item"><div class="t-time">10:40:02</div><div class="t-name">run_accepted · multi-video</div><div class="t-detail">3 个工作集 · 单 agent · 受理即落记录</div></div>
+                <div class="t-item"><div class="t-time">10:40:02</div><div class="t-name">effort_profile · high</div><div class="t-detail">96 调用 · 48 轮 · 30m · 并发 4 · 逐路完成门</div></div>
+              <div class="t-item"><div class="t-time">10:40:05</div><div class="t-name">plan_created</div><div class="t-detail">逐路 observe → cross_video_link → dossier 合并</div></div>
+                <div class="t-item"><div class="t-time">10:40:30</div><div class="t-name">observe · ws_A</div><div class="t-detail">scan 0–42.6s + zoom 4.0–6.0s · 12 帧</div></div>
+                <div class="t-item"><div class="t-time">10:44:10</div><div class="t-name">observe · ws_B</div><div class="t-detail">dense 3.0–8.0s · 时钟 +2.3s 已校正</div></div>
+                <div class="t-item user"><div class="t-time">10:46:52</div><div class="t-name">cross_video_link · E1</div><div class="t-detail">cos 0.87 · 外观候选 · method=appearance_not_reid</div></div>
+                <div class="t-item"><div class="t-time">10:48:20</div><div class="t-name">entity_register</div><div class="t-detail">E1 / E2 · 轨迹句柄入台账 · 弱候选仅登记</div></div>
+                <div class="t-item"><div class="t-time">10:50:41</div><div class="t-name">observe · ws_C</div><div class="t-detail">scan 索引窗口 · gap 42% 如实声明</div></div>
+                <div class="t-item"><div class="t-time">10:52:03</div><div class="t-name">dossier_merge</div><div class="t-detail">三态合并 · 否定闸门按最低覆盖订正</div></div>
+                <div class="t-item"><div class="t-time">10:52:10</div><div class="t-name">answer_snapshot_ready · v1</div><div class="t-detail">partial_verified · 已验证 / 开放命题并列</div></div>
+              </div>
+            </div>
+            <div id="wb-plan" data-panel-body class="hidden">
+              <ul class="check-list">
+                <li><span class="op-node">1</span>逐路场景探针与索引预检（3 路）</li>
+                <li><span class="op-node">2</span>ws_A / ws_B 定向取证（接触与变道窗口）</li>
+                <li><span class="op-node hot">3</span>cross_video_link · 检查点：外观候选需人工确认后才升级</li>
+                <li><span class="op-node">4</span>ws_C 索引窗口粗扫 · 覆盖缺口声明</li>
+                <li><span class="op-node">5</span>实体台账 + dossier 归约 + 四层复核</li>
+              </ul>
+              <div class="hint" style="margin-top:10px;">多视频由同一执行循环逐路承接；网状协作才引入父子 Run（见执行拓扑）。</div>
+            </div>
+            <div id="wb-artifacts" data-panel-body class="hidden">
+              <div class="artifact-chips" style="margin-top:0;">
+                <span class="artifact-chip">统一时间线 SVG</span>
+                <span class="artifact-chip">案卷报告 zh + en</span>
+                <span class="artifact-chip">实体台账 CSV</span>
+                <span class="artifact-chip">ws_A 证据包</span>
+                <span class="artifact-chip">ws_B 证据包</span>
+                <span class="artifact-chip">ws_C 索引快照</span>
+              </div>
+              <div class="hint" style="margin-top:10px;">产物全部挂 run；跨视频引用带工作集 + 会话时间双坐标。</div>
+            </div>
+            <div id="wb-cost" data-panel-body class="hidden">
+              <div class="budget-mini">
+                <div class="b-cell"><div class="b-label">会话调用</div><div class="b-value">47 / 96</div><div class="b-sub">三路共享一本账</div></div>
+                <div class="b-cell"><div class="b-label">Token</div><div class="b-value">38,204 / 6,120</div><div class="b-sub">输入 / 输出</div></div>
+                <div class="b-cell"><div class="b-label">墙钟</div><div class="b-value">12m06s / 30m</div><div class="b-sub">已用 / 预算</div></div>
+                <div class="b-cell"><div class="b-label">跨视频步骤</div><div class="b-value">8 次</div><div class="b-sub">link 5 · merge 3</div></div>
+              </div>
+              <div class="hint" style="margin-top:10px;">分路：A 18 次 · B 12 次 · C 9 次 · 关联与合并 8 次。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="hd"><h2>追问</h2></div>
+          <div class="bd">
+            <div class="composer" style="box-shadow:var(--h-sh-1);">
+              <input placeholder="例如：补看机位 C 的 110–120s，确认灰色轿车是否再次出现">
+              <button class="send-btn" aria-label="发送"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>
+            </div>
+            <div class="hint" style="margin-top:8px;">追问继承会话与三路覆盖账；只补看未查看区间，不重跑已验证命题。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 执行拓扑：单 agent 现状 vs 多 agent 网状规划 -->
+    <div class="card">
+      <div class="hd">
+        <h2>执行拓扑</h2>
+        <div class="seg" data-tabs="topo">
+          <button class="on" data-panel="topo-single">单 agent · 当前</button>
+          <button data-panel="topo-mesh">多 agent 网状 · 规划中</button>
+        </div>
+      </div>
+      <div class="bd">
+        <div id="topo-single" data-panel-body>
+          <div class="topo-row">
+            <div class="topo-node hot">InvestigationSession<span class="topo-sub">inv_a4c2e91f · 单 agent</span></div>
+            <span class="arr">→</span>
+            <div class="topo-col">
+              <div class="topo-node">ws_A · 路口<span class="topo-sub">工作集 + 覆盖账</span></div>
+              <div class="topo-node">ws_B · 上游<span class="topo-sub">工作集 + 覆盖账</span></div>
+              <div class="topo-node">ws_C · 环路<span class="topo-sub">工作集 + 覆盖账</span></div>
+            </div>
+            <span class="arr">→</span>
+            <div class="topo-col">
+              <div class="topo-node">observe / measure<span class="topo-sub">逐路工具调用</span></div>
+              <div class="topo-node">cross_video_link<span class="topo-sub">外观候选 · 检查点</span></div>
+              <div class="topo-node">dossier reducer<span class="topo-sub">实体台账 · 三态合并</span></div>
+            </div>
+          </div>
+          <div class="hint" style="margin-top:12px;">一个会话、一本预算、一条 041 Trace；跨视频状态由确定性 reducer 归约（046），模型只消费紧凑案卷视图。</div>
+        </div>
+        <div id="topo-mesh" data-panel-body class="hidden">
+          <div class="topo-row">
+            <div class="topo-node hot">协调 Run<span class="topo-sub">父 Run · 预算分配 · 合并裁决</span></div>
+            <span class="arr">→</span>
+            <div class="topo-col">
+              <div class="topo-node">cam A agent<span class="topo-sub">子 Session · 本机位勘查</span></div>
+              <div class="topo-node">cam B agent<span class="topo-sub">子 Session · 本机位勘查</span></div>
+              <div class="topo-node">cam C agent<span class="topo-sub">子 Session · 本机位勘查</span></div>
+            </div>
+            <span class="arr">⇄</span>
+            <div class="topo-col">
+              <div class="topo-node">共享案卷 / 证据图<span class="topo-sub">041 父子 Trace · 交接留痕</span></div>
+              <div class="topo-node">跨机位交接协议<span class="topo-sub">目标句柄 · 覆盖传递 · 撤回传播</span></div>
+            </div>
+          </div>
+          <ul class="check-list" style="margin-top:12px;">
+            <li><span class="op-node">已有</span>033 父子 Run / 三态合并 / 取消恢复；046 实体台账与轨迹句柄；033 跨视频记忆检索与撤回传播（部分缺口在任务清单）。</li>
+            <li><span class="op-node">待建</span>子 Session 生命周期与租约、机位间交接协议、网状冲突裁决（双方保留 + 协调者复核）、017 相机实体与时钟标定接入。</li>
+            <li><span class="op-node">红线</span>网状不等于各跑各的：证据图与预算仍单一事实源；任一子 agent 覆盖不足，全局否定命题保持开放。</li>
+          </ul>
+          <div class="notice warn" style="margin-top:12px;">规划中 · 未实现。先落地单 agent 多视频（本页当前形态），网状在其对象模型上扩展，不另起第二套数据面。</div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>
