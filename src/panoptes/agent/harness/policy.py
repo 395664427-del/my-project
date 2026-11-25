@@ -62,7 +62,14 @@ def _summary(payload: Any, name: str) -> str:
     if not isinstance(data, dict):
         return str(data)[:200]
     if data.get("error"):
-        return f"{data['error']}: {str(data.get('hint') or data.get('detail') or '')[:120]}"
+        # 058 P0：会话拒绝载荷用 code/message（message 可能是 {zh,en}），旧代码只读
+        # hint/detail → 摘要恒空 "invocation_rejected: "。兼读 code/message。
+        msg = data.get("hint") or data.get("detail") or data.get("message") or ""
+        if isinstance(msg, dict):
+            msg = msg.get("zh") or msg.get("en") or ""
+        code = str(data.get("code") or "")
+        head = f"{data['error']}/{code}" if code else str(data["error"])
+        return f"{head}: {str(msg)[:120]}"
     # P2 工具（spec 027）：摘要要能看出检测/测量/OCR 到底给了什么。
     if isinstance(data.get("counts"), dict) and data.get("method"):
         return f"{sum(int(v) for v in data['counts'].values())} objects"
@@ -216,6 +223,21 @@ class ToolPolicy:
                 on_step(record)
             return out
 
+        def _outcome_status(out: Any) -> tuple[str, str]:
+            # 058 P0：会话工具把 invocation_rejected 等作为 JSON 串**返回**（不 raise），
+            # 旧代码一律记 ok=True。检查返回载荷的 error 键，如实记 ok=False。
+            data = out
+            if isinstance(out, str):
+                try:
+                    data = json.loads(out)
+                except (TypeError, ValueError):
+                    data = None
+            if isinstance(data, dict) and data.get("error"):
+                err = str(data.get("error"))
+                code = str(data.get("code") or "")
+                return "error", (f"{err}:{code}" if code else err)[:240]
+            return "ok", ""
+
         if inspect.iscoroutinefunction(fn):
             @functools.wraps(fn)
             async def guarded_async(*args: Any, **kwargs: Any) -> Any:
@@ -225,7 +247,7 @@ class ToolPolicy:
                     return blocked
                 try:
                     out = await fn(*args, **kwargs)
-                    status, error = "ok", ""
+                    status, error = _outcome_status(out)
                 except Exception as exc:  # noqa: BLE001 - 工具失败要如实返回给模型
                     status = "error"
                     error = redact(f"{type(exc).__name__}: {exc}")[:240]
@@ -244,7 +266,7 @@ class ToolPolicy:
                 return blocked
             try:
                 out = fn(*args, **kwargs)
-                status, error = "ok", ""
+                status, error = _outcome_status(out)
             except Exception as exc:  # noqa: BLE001 - 工具失败要如实返回给模型
                 status = "error"
                 error = redact(f"{type(exc).__name__}: {exc}")[:240]

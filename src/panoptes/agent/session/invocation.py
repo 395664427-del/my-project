@@ -560,7 +560,11 @@ class ToolInvocationWrapper:
         validator = Draft202012Validator(dict(tool.input_schema), format_checker=FormatChecker())
         errors = sorted(validator.iter_errors(arguments), key=lambda error: list(error.absolute_path))
         if errors:
-            raise InvocationError("invalid_arguments")
+            # 058 P0：透传精确字段路径+规则，模型才能自我修正（旧代码丢弃细节→盲重试×35）。
+            first = errors[0]
+            path = ".".join(str(p) for p in first.absolute_path) or "(root)"
+            detail = f"field={path}; rule={first.validator}; {first.message}"[:240]
+            raise InvocationError("invalid_arguments", detail=detail)
 
     def _derive_budget_left(self, estimated_usage: dict[str, Any]) -> dict[str, Any]:
         if self.ledger is None:

@@ -645,13 +645,17 @@ class HarnessRuntime:
                             or usage_sink.get("last_reasoning")
                             or ""
                         ).strip()
+                        # 058 P0：触顶/错误不得伪装 ok=True。旧代码拿 last_content（可能是
+                        # 带工具调用的中间前导语）覆盖成成功终答，泄漏内部重试话术。
+                        # 改为诚实 raise BudgetExceeded（ok=False），前导语仅作降级文本进 error。
+                        if hit_iteration_cap:
+                            raise BudgetExceeded("iterations", fallback_ans or answer)
+                        if result_type == "error":
+                            raise BudgetExceeded(
+                                "incomplete",
+                                fallback_ans or answer or "ReAct stopped without a final answer")
                         if fallback_ans:
                             answer = fallback_ans
-                        elif hit_iteration_cap:
-                            raise BudgetExceeded("iterations", answer)
-                        elif result_type == "error":
-                            raise BudgetExceeded(
-                                "incomplete", answer or "ReAct stopped without a final answer")
                     if not answer:
                         raise RuntimeError("SDK returned an empty answer")
                     if usage_sink["available"]:
