@@ -15,6 +15,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 056 M4：兜底模型名单一事实源在引擎 panoptes.config，此处再导出供平台各模块导入。
+from ..config import DEFAULT_FAST_MODEL as DEFAULT_FAST_MODEL
+from ..config import DEFAULT_STRONG_MODEL as DEFAULT_STRONG_MODEL
+
 
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
@@ -39,9 +43,8 @@ def _env_float(name: str, default: float) -> float:
 
 _LOG = logging.getLogger(__name__)
 
-# 056 T036：平台兜底模型名单一事实源（纯重构零行为变更；散落字面量统一导入此处）。
-DEFAULT_FAST_MODEL = "deepseek-v4.1-flash"
-DEFAULT_STRONG_MODEL = "glm-5.3-flash"
+# 056 M4：DEFAULT_FAST_MODEL / DEFAULT_STRONG_MODEL 已在顶部从引擎 panoptes.config
+# 再导出（唯一事实源）；此处不再重复定义，避免两套常量分歧。
 
 
 def key_source(path: Path, env_name: str, key_file_env: str) -> str | None:
@@ -640,8 +643,13 @@ class PlatformSettings:
         return self._load_key_injected(self.media_key_path, "PANOPTES_MEDIA_KEY", "PANOPTES_MEDIA_KEY_FILE")
 
     def insecure_default_admin(self) -> bool:
-        """是否仍在用默认引导口令（用于在界面上如实提示，而不是假装安全）。"""
-        return self.bootstrap_password == "Nimei1234" and not os.environ.get("PANOPTES_ADMIN_PASSWORD")
+        """是否仍在用默认引导口令（用于在界面上如实提示，而不是假装安全）。
+
+        056 M6：只比较**值**——bootstrap_password 已读 env，若运维把
+        PANOPTES_ADMIN_PASSWORD 显式设成内置默认值，同样判为不安全（堵住
+        "显式设默认值即可绕过生产门"的洞）。
+        """
+        return self.bootstrap_password == "Nimei1234"
 
 
 def region_queue_projection(settings: PlatformSettings | None = None) -> dict:

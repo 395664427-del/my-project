@@ -10,13 +10,17 @@ from __future__ import annotations
 import json
 
 from .db import Database, loads, now_iso, now_iso_us, row_to_dict
+from .migrations import DEFAULT_MAX_RUNNING_TASKS, DEFAULT_STORAGE_QUOTA_BYTES
 from .security import gen_id, hash_api_key, hash_password
 
 # ---------------------------------------------------------------------------
 # 引导
 # ---------------------------------------------------------------------------
 def bootstrap_admin(db: Database, *, username: str, password: str, tenant_name: str) -> dict:
-    """第一次启动时建立平台管理员与其租户；已存在则原样返回（**绝不重置口令**）。"""
+    """第一次启动时建立平台管理员与其租户；已存在则原样返回（**绝不重置口令**）。
+
+    运营者账号显式 0=不限（不受 056 M5 新注册运营默认配额影响，跨新旧库口径一致）。
+    """
     existing = db.one("SELECT * FROM users WHERE username = ?", (username,))
     if existing:
         return {"created": False, "user": row_to_dict(existing)}
@@ -31,7 +35,8 @@ def bootstrap_admin(db: Database, *, username: str, password: str, tenant_name: 
         )
         cur.execute(
             "INSERT INTO users (id, tenant_id, username, display_name, password_hash, role, lang,"
-            " enabled, created_at, token_epoch) VALUES (?,?,?,?,?,?,?,?,?,0)",
+            " enabled, created_at, token_epoch, storage_quota_bytes, max_running_tasks)"
+            " VALUES (?,?,?,?,?,?,?,?,?,0,0,0)",
             (user_id, tenant_id, username, username, hash_password(password),
              "platform_admin", "zh", 1, now_iso()),
         )
@@ -113,14 +118,25 @@ def list_users(db: Database, tenant_id: str | None = None) -> list[dict]:
 
 
 def create_user(db: Database, *, tenant_id: str, username: str, password: str,
-                display_name: str = "", role: str = "member", lang: str = "") -> dict:
+                display_name: str = "", role: str = "member", lang: str = "",
+                storage_quota_bytes: int | None = None,
+                max_running_tasks: int | None = None) -> dict:
+    """新建用户。056 M5：新注册默认带运营配额（存储 20GB/并发 2，
+    `migrations.DEFAULT_*`，与 config 运营默认同口径）；显式传 0 = 不限（管理员口径）。
+    双方言一致：显式写列，不依赖列默认（旧 SQLite 库列默认无法加法修改）。
+    既有行不回填（加法迁移纪律）。"""
+    quota = DEFAULT_STORAGE_QUOTA_BYTES if storage_quota_bytes is None else int(storage_quota_bytes)
+    running = DEFAULT_MAX_RUNNING_TASKS if max_running_tasks is None else int(max_running_tasks)
+    if quota < 0 or running < 0:
+        raise ValueError("配额不能为负")
     user_id = gen_id("u_")
     with db.tx() as cur:
         cur.execute(
             "INSERT INTO users (id, tenant_id, username, display_name, password_hash, role, lang,"
-            " enabled, created_at, token_epoch) VALUES (?,?,?,?,?,?,?,1,?,0)",
+            " enabled, created_at, token_epoch, storage_quota_bytes, max_running_tasks)"
+            " VALUES (?,?,?,?,?,?,?,1,?,0,?,?)",
             (user_id, tenant_id, username, display_name or username, hash_password(password),
-             role, lang, now_iso()),
+             role, lang, now_iso(), quota, running),
         )
     return get_user(db, user_id) or {}
 
@@ -611,7 +627,14 @@ def update_video_ingest(db: Database, tenant_id: str, user_id: str, video_id: st
 
 def update_video_count(db: Database, tenant_id: str, user_id: str, video_id: str, *,
                        n_frames: int, duration_s: float, fps: float) -> dict | None:
-    """056 US1：后台精确计数完成后更新帧数/时长/帧率（快探值→精确值）。"""
+    """056 US1：后台精确计数完成后更新帧数/时长/帧率（快探值→精确值）。
+
+    口径：`duration_s = n_frames / fps`（宪法时间基准，不用容器时长）；
+    任一值非正则**不写**（保留快探值，诚实降级），返回当前行。
+    双方言（? 占位符由 db 层转 %s）+ tenant/user 双收窄，越权/不存在同形 None。
+    """
+    if int(n_frames) <= 0 or float(fps) <= 0 or float(duration_s) <= 0:
+        return get_video(db, tenant_id, video_id, user_id)
     with db.tx() as cur:
         cur.execute(
             "UPDATE videos SET n_frames = ?, duration_s = ?, fps = ?"

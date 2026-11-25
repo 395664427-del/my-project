@@ -82,8 +82,26 @@ def test_claim_zero_means_unlimited(tmp_path):
     v = repo.create_video(db, tenant_id=t["id"], user_id=u["id"], name="n", rel_path="uploads/n",
                           size_bytes=1, probe={"duration_s": 1.0, "fps": 25.0, "n_frames": 25,
                                                "width": 320, "height": 240})
-    # 默认 max_running_tasks=0（不限）
+    # 056 M5：新注册默认 max_running_tasks=2（运营默认）；显式置 0 = 不限。
+    # 本例显式置 0 验证"0=不限"语义不变（2 个任务均可领取）。
+    repo.update_user(db, u["id"], {"max_running_tasks": 0})
     _mk_task(db, t, u, v["id"])
     _mk_task(db, t, u, v["id"])
     assert repo.claim_next_task(db, worker_id="w1", lease_seconds=60) is not None
     assert repo.claim_next_task(db, worker_id="w2", lease_seconds=60) is not None
+
+
+def test_new_user_gets_operational_default_quota(tmp_path):
+    """056 M5：新注册默认 20GB 存储 / 2 并发（运营默认，管理员可改）。"""
+    db, t, u = _setup(tmp_path)
+    assert u["storage_quota_bytes"] == 20 * 1024**3
+    assert u["max_running_tasks"] == 2
+    # 默认 2 并发：第 3 个 running 被挡（0=不限 语义见上例）。
+    v = repo.create_video(db, tenant_id=t["id"], user_id=u["id"], name="n", rel_path="uploads/n",
+                          size_bytes=1, probe={"duration_s": 1.0, "fps": 25.0, "n_frames": 25,
+                                               "width": 320, "height": 240})
+    for _ in range(3):
+        _mk_task(db, t, u, v["id"])
+    assert repo.claim_next_task(db, worker_id="w1", lease_seconds=60) is not None
+    assert repo.claim_next_task(db, worker_id="w2", lease_seconds=60) is not None
+    assert repo.claim_next_task(db, worker_id="w3", lease_seconds=60) is None

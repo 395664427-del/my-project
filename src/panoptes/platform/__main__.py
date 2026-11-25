@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         problem = security.password_problem(args.password)
         if problem:
-            print("✘ 口令至少 8 位", file=sys.stderr)
+            print(f"✘ {security.password_problem_message(problem, 'zh')}", file=sys.stderr)
             return 1
         user = repo.create_user(db, tenant_id=tenant_id, username=args.username,
                                 password=args.password, display_name=args.display_name,
@@ -133,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
         user = repo.get_user_by_username(db, args.username)
         if not user:
             print(f"✘ 用户不存在：{args.username}", file=sys.stderr)
+            return 1
+        # 056 LOW：重置口令同样走强度校验（与注册/改密单点一致），不再无校验直写。
+        problem = security.password_problem(args.password)
+        if problem:
+            print(f"✘ {security.password_problem_message(problem, 'zh')}", file=sys.stderr)
             return 1
         repo.update_user(db, user["id"], {"password": args.password})
         repo.audit(db, action="admin_user_update", actor="cli", tenant_id=user["tenant_id"],
@@ -172,8 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         storage = make_storage(settings)
         tenant = args.tenant or None
         result = (retention.apply(db, storage, tenant_id=tenant) if args.apply
-                  else retention.plan(db, storage, tenant_id=tenant))
-        mode = "apply" if args.apply else "dry-run（未写库、未删除）"
+                  else retention.plan(db, storage, tenant_id=tenant, audit=True))
+        mode = "apply" if args.apply else "dry-run（未删除；留审计）"
         print(f"✔ GC {mode}：任务 {len(result['tasks'])} 个、视频 {len(result['videos'])} 个、"
               f"对象 {result['objects']} 个、{result['bytes']} 字节")
         if args.apply:

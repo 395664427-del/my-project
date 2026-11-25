@@ -14,7 +14,8 @@
     │                                      损坏音轨 -an 并声明 dropped_reason）
     └─ cv2 不兼容
         ├─ 转码 H.264 yuv420p 成功 ──────▶ transcoded_analysis_copy（原件保留）
-        └─ 失败 ─────────────────────────▶ capability_gap（显式声明，诚实终态）
+        └─ 失败 ─────────────────────────▶ capability_gap（原件保留并提供播放，
+                                           分析受限显式声明，诚实终态）
 
 纪律：
 - **原件不可变**：本模块从不写输入路径；`origin_sha256` 恒为原件全量内容哈希，
@@ -53,7 +54,13 @@ _MP4_FAMILY_TOKENS = {"mp4", "mov", "m4v", "3gp", "3g2", "mj2"}
 
 @dataclass
 class NormalizeResult:
-    """一次归一化的完整事实。`output_path` 是分析就绪文件（asis 时即原件）。"""
+    """一次归一化的完整事实。`output_path` 是分析就绪文件（asis 时即原件）。
+
+    056 H6：`capability_gap` 终态 `output_path` **指向原件**（原件保留并提供播放，
+    平台按"可播放·分析受限"受理，不得删原件拒绝）；`analysis_limit_zh/en` 给出
+    双语分析受限声明（其它终态为空串）。provenance blob 仍遵契约 schema
+    （additionalProperties false），声明不进 blob。
+    """
 
     disposition: str
     ingest_status: str  # ready | capability_gap | failed
@@ -62,6 +69,8 @@ class NormalizeResult:
     provenance: dict[str, Any]
     cpu_cost: dict[str, Any]
     reject_reason: str | None = None
+    analysis_limit_zh: str = ""
+    analysis_limit_en: str = ""
 
 
 def file_sha256(path: str | Path, chunk_mb: int = 4) -> str:
@@ -207,6 +216,8 @@ class _Cost:
 
 def _probe_error_code(exc: VideoProbeError) -> str:
     """VideoProbeError → 既有双语 i18n 原因码（不新增用户可见字符串）。"""
+    if getattr(exc, "dependency_missing", False):
+        return "cloud.upload.probe_dependency_missing"
     text = str(exc)
     if "没有视频流" in text:
         return "cloud.upload.reason.no_video_stream"
@@ -255,11 +266,13 @@ def normalize_video(
     prov = _base_provenance(sha)
 
     def _result(disposition: str, ingest_status: str, output: Path | None,
-                profile: VideoProfile | None, reason: str | None = None) -> NormalizeResult:
+                profile: VideoProfile | None, reason: str | None = None, *,
+                analysis_limit_zh: str = "", analysis_limit_en: str = "") -> NormalizeResult:
         return NormalizeResult(
             disposition=disposition, ingest_status=ingest_status,
             output_path=output, profile=profile, provenance=prov,
             cpu_cost=cost.snapshot(), reject_reason=reason,
+            analysis_limit_zh=analysis_limit_zh, analysis_limit_en=analysis_limit_en,
         )
 
     # 1) 快探：真实容器/编码（零额外子进程的表面化字段）。
@@ -349,10 +362,18 @@ def normalize_video(
             return _result("transcoded_analysis_copy", "ready", analysis_out, prof3)
         ok, err = False, "analysis copy re-probe failed"
 
-    # 6) 转码失败/不可行 → capability_gap（诚实终态：原件可播，分析受限）。
+    # 6) 转码失败/不可行 → capability_gap（诚实终态：原件保留并提供播放，分析受限）。
+    #    output_path 指向原件：平台按"可播放·分析受限"受理（i18n cloud.ingest.capability_gap），
+    #    不得当成 failed 删原件 + 422。原件 sha256 恒原件（prov["origin_sha256"]）。
     prov["capability_gap"] = "analysis_codec_incompatible"
-    return _result("capability_gap", "capability_gap", None, prof,
-                   err or "analysis transcode failed")
+    return _result(
+        "capability_gap", "capability_gap", origin, prof,
+        err or "analysis transcode failed",
+        analysis_limit_zh="原件保留并提供播放；分析解码器不兼容且未产出分析副本，帧级分析受限。",
+        analysis_limit_en=("Original kept and offered for playback; the analysis decoder is "
+                           "incompatible and no analysis copy was produced, so frame-level "
+                           "analysis is limited."),
+    )
 
 
 def _remux(

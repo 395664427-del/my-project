@@ -302,10 +302,14 @@ def test_execute_plan_with_mock_runner_reports_real_results(tmp_path):
     def uploader(path, env_):
         return {"bucket": "panoptes", "key": f"releases/{Path(path).name}", "sha256": "cd" * 32}
 
+    http_requests = []
+
     def http(req):
+        http_requests.append(req)
+
         class Resp:
             def read(self):
-                return json.dumps({"id": 1, "tag_name": "v0.1.0"}).encode()
+                return json.dumps({"id": 1, "tag_name": "v0.1.0", "state": "uploaded"}).encode()
 
             def __enter__(self):
                 return self
@@ -315,9 +319,17 @@ def test_execute_plan_with_mock_runner_reports_real_results(tmp_path):
 
         return Resp()
 
+    # M8：轻量附件给真实文件路径（execute 时真实上传，缺文件诚实失败）。
+    assets = []
+    for name, kind, payload in (("install.sh", "installer", b"#!/bin/sh\n# fake\n"),
+                                ("manifest.json", "manifest", b'{"version":"0.1.0"}'),
+                                ("SHA256SUMS", "checksum", b"fake  install.sh\n")):
+        path = tmp_path / name
+        path.write_bytes(payload)  # fake fixture
+        assets.append({"name": name, "kind": kind, "path": str(path)})
     bundle = tmp_path / "offline.tar.gz"
     bundle.write_bytes(b"fake-bundle-bytes")  # fake fixture
-    plan = build_release_plan("0.1.0", env, bundle_path=str(bundle))
+    plan = build_release_plan("0.1.0", env, bundle_path=str(bundle), light_assets=assets)
     report = execute_plan(plan, env, runner=runner, uploader=uploader, http=http)
     assert report["real_publish"] is True
     assert not report["blocked"] and not report["failed"]
@@ -325,8 +337,142 @@ def test_execute_plan_with_mock_runner_reports_real_results(tmp_path):
     assert any(c[:2] == ["git", "push"] for c in calls)
     pushed = [c for c in calls if c[:2] == ["git", "push"]]
     assert {c[2] for c in pushed} == {"github", "gitee"}  # 双仓库同步
-    digests = next(s for s in report["steps"] if s["id"] == "push_registry")["image_digests"]
+    push_step = next(s for s in report["steps"] if s["id"] == "push_registry")
+    digests = push_step["image_digests"]
     assert all(v.startswith("ghcr.io/") and "@sha256:" in v for v in digests.values())
+    # H2 单镜像口径：报告给出统一 app digest 与 manifest 形态。
+    assert push_step["app_digest"] == "sha256:" + "ab" * 32
+    assert push_step["manifest_image_digests"] == {"app": "sha256:" + "ab" * 32}
+    # M8：附件真实上传——GitHub uploads API 与 Gitee attach_files 都被调用。
+    urls = [r.full_url for r in http_requests]
+    assert any(u.startswith("https://uploads.github.com/") and "name=install.sh" in u for u in urls)
+    assert any(u.endswith("/attach_files") for u in urls)
+    for host in ("github", "gitee"):
+        step = next(s for s in report["steps"] if s["id"] == f"git_release_{host}")
+        assert len(step["uploaded_assets"]) == 3
+        assert all(a["sha256"] and a["size"] > 0 for a in step["uploaded_assets"])
+
+
+def test_execute_plan_missing_asset_file_fails_honestly(tmp_path):
+    # M8：附件路径缺文件 → 该步骤 failed（不冒充已上传）。
+    env = {"PANOPTES_GITHUB_TOKEN": "fake-gh-1"}  # fake fixture
+    assets = [{"name": "install.sh", "kind": "installer", "path": str(tmp_path / "nope.sh")}]
+    plan = build_release_plan("0.1.0", env, light_assets=assets)
+
+    def http(req):
+        class Resp:
+            def read(self):
+                return json.dumps({"id": 1}).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        return Resp()
+
+    report = execute_plan(plan, env, runner=lambda *a, **k: subprocess.CompletedProcess(a, 0),
+                          http=http)
+    step = next(s for s in report["steps"] if s["id"] == "git_release_github")
+    assert step["status"] == "failed"
+    assert "missing on disk" in step["reason"]
+    assert "git_release_github" in report["failed"]
+
+
+def test_release_remotes_configurable(tmp_path):
+    # M8：remote 名可配（此前写死 github/gitee）。
+    from scripts.release_publish import release_remotes
+    assert release_remotes({}) == ["github", "gitee"]
+    assert release_remotes({"PANOPTES_RELEASE_REMOTES": "origin, upstream"}) == ["origin", "upstream"]
+    assert release_remotes({"PANOPTES_RELEASE_REMOTES": "github gitee"}) == ["github", "gitee"]
+    env = {"PANOPTES_GITHUB_TOKEN": "fake-gh-1",  # fake fixture
+           "PANOPTES_RELEASE_REMOTES": "github"}
+    plan = build_release_plan("0.1.0", env, light_assets=[])
+    sync = next(s for s in plan["steps"] if s["id"] == "repo_sync")
+    assert sync["status"] == "planned" and sync["remotes"] == ["github"]
+    calls = []
+
+    def runner(cmd, check=False, **kw):
+        calls.append(list(cmd))
+        out = "ghcr.io/video-arts/panoptes-api@sha256:" + "ab" * 32 if cmd[:2] == ["docker", "inspect"] else ""
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+    def http(req):
+        class Resp:
+            def read(self):
+                return json.dumps({"id": 1, "state": "uploaded"}).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        return Resp()
+
+    report = execute_plan(plan, env, runner=runner, http=http)
+    pushed = [c for c in calls if c[:2] == ["git", "push"]]
+    assert pushed == [["git", "push", "github", "v0.1.0"]]
+    assert next(s for s in report["steps"] if s["id"] == "repo_sync")["pushed"] == ["github"]
+    # 未知 remote 无凭证映射 → 计划阶段诚实 blocked。
+    weird = build_release_plan("0.1.0", {"PANOPTES_GITHUB_TOKEN": "x",
+                                         "PANOPTES_RELEASE_REMOTES": "mystery"})
+    assert next(s for s in weird["steps"] if s["id"] == "repo_sync")["status"] == "blocked"
+
+
+def test_upload_asset_token_in_request_but_never_in_report(tmp_path):
+    # M8/宪法 VIII：token 经 header（GitHub）/表单 body（Gitee），报告与日志无明文。
+    from scripts.release_publish import git_release_upload_asset
+    asset = tmp_path / "install.sh"
+    asset.write_bytes(b"#!/bin/sh\n# fake fixture\n")
+    import hashlib
+    expected_sha = hashlib.sha256(asset.read_bytes()).hexdigest()
+    seen = []
+
+    def http(req):
+        seen.append(req)
+
+        class Resp:
+            def read(self):
+                return json.dumps({"state": "uploaded", "browser_download_url": "https://example/x"}).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        return Resp()
+
+    gh_token = "fake-gh-upload-token-abc"  # fake fixture
+    gi_token = "fake-gi-upload-token-xyz"  # fake fixture
+    gh = git_release_upload_asset("github", "o/r", 7, gh_token, str(asset), "install.sh", http=http)
+    gi = git_release_upload_asset("gitee", "o/r", 7, gi_token, str(asset), "install.sh", http=http)
+    assert gh["sha256"] == expected_sha and gi["sha256"] == expected_sha
+    gh_req, gi_req = seen
+    assert gh_req.get_header("Authorization") == f"token {gh_token}"
+    assert "uploads.github.com" in gh_req.full_url and "api.github.com" not in gh_req.full_url
+    assert gi_token.encode() in gi_req.data  # Gitee token 在 multipart body，不入 URL
+    assert gi_token not in gi_req.full_url
+    dumped = json.dumps({"gh": gh, "gi": gi}, ensure_ascii=False)
+    assert gh_token not in dumped and gi_token not in dumped
+    assert gh_token not in redact(f"Authorization: token {gh_token}", {"PANOPTES_GITHUB_TOKEN": gh_token})
+
+
+def test_plan_asset_gate_uses_real_file_sizes(tmp_path):
+    # M8：大小门按真实文件大小（声明 size=0 不能绕过 Gitee 100MB 门）。
+    big = tmp_path / "big.bin"
+    with open(big, "wb") as handle:
+        handle.truncate(GITEE_RELEASE_LIMIT + 1)  # 稀疏文件，不占真实磁盘
+    assets = [{"name": "big.bin", "kind": "manifest", "path": str(big), "size": 0}]
+    env = {"PANOPTES_GITEE_TOKEN": "fake-gi-1",  # fake fixture
+           "PANOPTES_DIST_GITEE": "https://gitee.com/example/panoptes"}
+    plan = build_release_plan("0.1.0", env, light_assets=assets)
+    step = next(s for s in plan["steps"] if s["id"] == "git_release_gitee")
+    assert step["status"] == "blocked"
+    assert step["assets"][0]["size"] == GITEE_RELEASE_LIMIT + 1
+    assert any("exceeds" in e for e in step["gate_errors"])
 
 
 def test_sync_repos_runner():

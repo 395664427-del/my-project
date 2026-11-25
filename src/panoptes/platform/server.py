@@ -7,7 +7,16 @@ from .config import get_settings
 
 
 def serve(host: str | None = None, port: int | None = None, *, reload: bool = False) -> int:
+    import logging
+    import os
+
     import uvicorn
+
+    # 056 LOW：统一应用日志配置——模块 _LOG.info 此前无 handler 被丢弃，INFO 级运维日志不可见。
+    # 级别经 PANOPTES_LOG_LEVEL 可配（默认 INFO），生产可设 WARNING 降噪。
+    _level = getattr(logging, os.environ.get("PANOPTES_LOG_LEVEL", "INFO").upper(), logging.INFO)
+    logging.basicConfig(level=_level,
+                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
     settings = get_settings()
     app = create_app(settings)

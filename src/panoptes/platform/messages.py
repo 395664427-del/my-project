@@ -21,6 +21,10 @@ ERRORS: dict[str, dict[str, str]] = {
                             "en": "The guest token is invalid, already used, expired, or revoked. Ask the platform administrator for a new one."},
     "guest_token_ttl_invalid": {"zh": "游客令牌有效期必须是 1–168 小时。", "en": "Guest-token lifetime must be between 1 and 168 hours."},
     "password_too_short": {"zh": "口令至少 8 位。", "en": "The password must be at least 8 characters."},
+    "password_needs_letter_digit": {"zh": "口令需同时包含字母与数字（与注册页规则一致）。",
+                                    "en": "The password must contain both letters and digits (same rule as the sign-up page)."},
+    "password_too_common": {"zh": "该口令过于常见，请换一个不易被猜到的组合。",
+                            "en": "That password is too common; choose a combination that is not easily guessed."},
     "last_admin_protected": {"zh": "不能停用或降级最后一个平台管理员。", "en": "The last platform administrator cannot be disabled or demoted."},
     # ---- 通用 ----
     "not_found": {"zh": "资源不存在。", "en": "Resource not found."},

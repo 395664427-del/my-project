@@ -35,12 +35,34 @@ from .storage import StorageError, make_storage, safe_name
 #: 引擎子进程只继承运行所需的系统变量。**不继承 `os.environ` 全量**：
 #: 平台进程里有 DB 口令、S3 凭证、管理员引导口令；把它们传给一个会处理用户
 #: 视频与模型输出的子进程，等于把平台凭证暴露给最不可信的边界。
+#:
+#: H3：只读运行配置（非凭证）必须放行，否则 compose 部署里子进程的 var_dir
+#: 回退到只读根 /app/var，权重解析/帧缓存全部失效。模型凭证仍按任务经
+#: `resolved.child_env()` 显式注入，绝不走本白名单；DB 口令/S3 凭证/管理员
+#: 引导口令/备份口令/模型 Key 永不在此列（凭证隔离不放宽）。
+#: H3: read-only runtime config (non-credential) must pass through, otherwise the
+#: subprocess var_dir falls back to the read-only root /app/var in compose deployments
+#: and weight resolution / frame cache break. Model credentials are still injected
+#: per-task via `resolved.child_env()`, never via this whitelist; DB passwords, S3
+#: credentials, admin bootstrap password, backup passphrase and model keys are NEVER
+#: listed here (credential isolation is not relaxed).
 _ENV_PASSTHROUGH = (
     "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "TZ",
     "LANG", "LC_ALL", "LC_CTYPE", "PYTHONIOENCODING",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
     "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+    # 只读 PANOPTES_ 运行配置 / read-only PANOPTES_ runtime config:
+    # 数据根（权重/产物/帧缓存解析）、帧缓存目录与开关、权重受控拉取源、
+    # 模型端点白名单（与平台 SSRF 口径一致）、引擎内 agent 阶段旋钮、检测权重路径。
+    # Data root (weights/artifacts/frame cache), frame cache dir+switch, controlled
+    # weight source, model-endpoint allowlist (same SSRF policy as the platform),
+    # in-engine agent-stage knobs, detector weight path override.
+    "PANOPTES_VAR_DIR", "PANOPTES_FRAME_CACHE_DIR", "PANOPTES_FRAME_CACHE",
+    "PANOPTES_SMALLMODEL_URL", "PANOPTES_MODEL_URL_ALLOWED_HOSTS",
+    "PANOPTES_AGENT_RUNTIME", "PANOPTES_AGENT_VERIFY_SSL",
+    "PANOPTES_AGENT_MAX_ITERATIONS", "PANOPTES_AGENT_TIMEOUT_S",
+    "PANOPTES_LOOP_DETECTOR",
 )
 
 

@@ -81,7 +81,11 @@ def test_v36_guard_present_and_additive():
 
 
 def test_v36_schema_and_defaults(tmp_path):
-    """新表/新列落地；旧行语义=默认值（配额 0=不限、ingest_status=ready，不回填）。"""
+    """新表/新列落地；旧行语义=默认值（ingest_status=ready，不回填）。
+
+    056 M5：users 配额**新行默认**=运营值（20GB/2）；既有 0=不限 行不回填
+    （见 test_v37_quota_defaults_no_backfill）。
+    """
     db = Database(tmp_path / "v36.db")
     assert migrations._version(db) >= 36  # noqa: SLF001
     assert migrations._table_exists(db, "invite_credentials")  # noqa: SLF001
@@ -96,7 +100,7 @@ def test_v36_schema_and_defaults(tmp_path):
     ]:
         assert column in migrations._columns(db, table), (table, column)  # noqa: SLF001
 
-    # 插一条最小 tenant/user/video，验证加法列默认值（0=不限 / ready / '' / '{}'）
+    # 插一条最小 tenant/user/video，验证加法列默认值（新行配额=运营默认 / ready / '' / '{}'）
     with db.tx() as cur:
         cur.execute("INSERT INTO tenants (id,name,created_at) VALUES ('t1','T','2026-11-24T00:00:00')")
         cur.execute(
@@ -106,7 +110,8 @@ def test_v36_schema_and_defaults(tmp_path):
             "INSERT INTO videos (id,tenant_id,user_id,name,rel_path,created_at)"
             " VALUES ('v1','t1','u1','n','uploads/n.mp4','2026-11-24T00:00:00')")
     u = dict(db.one("SELECT storage_quota_bytes,max_running_tasks FROM users WHERE id='u1'"))
-    assert u["storage_quota_bytes"] == 0 and u["max_running_tasks"] == 0
+    assert u["storage_quota_bytes"] == migrations.DEFAULT_STORAGE_QUOTA_BYTES == 20 * 1024**3
+    assert u["max_running_tasks"] == migrations.DEFAULT_MAX_RUNNING_TASKS == 2
     v = dict(db.one("SELECT ingest_status,content_type,source_container FROM videos WHERE id='v1'"))
     assert v["ingest_status"] == "ready" and v["content_type"] == "" and v["source_container"] == ""
 
@@ -121,3 +126,68 @@ def test_v36_idempotent_and_late_reapply(tmp_path):
     info = migrations.apply(db)
     assert 36 in info["applied"]
     assert migrations.apply(db)["applied"] == []
+
+
+# ---------------------------------------------------------------------------
+# V37（056 M5）：新行默认配额=运营值（20GB/2），加法不回填
+# ---------------------------------------------------------------------------
+
+
+def test_v37_guard_present_and_idempotent(tmp_path):
+    """V37 走 `_needs(db, 37)` 逐版本守卫；重复 apply 幂等；晚到补跑。"""
+    import inspect
+
+    source = inspect.getsource(migrations.apply)
+    assert "_needs(db, 37)" in source
+    db = Database(tmp_path / "v37.db")
+    assert migrations._version(db) >= 37  # noqa: SLF001
+    assert migrations.apply(db)["applied"] == []
+    with db.tx() as cur:
+        cur.execute("DELETE FROM schema_meta WHERE version = 37")
+    info = migrations.apply(db)
+    assert 37 in info["applied"]
+    assert migrations.apply(db)["applied"] == []
+
+
+def test_v37_quota_defaults_no_backfill(tmp_path):
+    """旧行 0=不限 保持；新行（repo.create_user）=运营默认；显式 0 仍可不限。"""
+    from panoptes.platform import repo
+
+    db = Database(tmp_path / "v37nb.db")
+    t = repo.create_tenant(db, "T")
+    # 模拟旧行：显式 0=不限（V36 旧默认语义）
+    old = repo.create_user(db, tenant_id=t["id"], username="old", password="Nimei1234!",
+                           storage_quota_bytes=0, max_running_tasks=0)
+    # 新注册：运营默认（双方言一致——repo 显式写列，不依赖列默认）
+    fresh = repo.create_user(db, tenant_id=t["id"], username="new", password="Nimei1234!")
+    assert fresh["storage_quota_bytes"] == 20 * 1024**3
+    assert fresh["max_running_tasks"] == 2
+    # 再跑迁移（含 V37）：旧行不被回填
+    migrations.apply(db)
+    again = repo.get_user(db, old["id"])
+    assert again["storage_quota_bytes"] == 0 and again["max_running_tasks"] == 0
+    # 管理员显式置 0 = 不限（update_user 口径不变）
+    zero = repo.update_user(db, fresh["id"], {"storage_quota_bytes": 0, "max_running_tasks": 0})
+    assert zero["storage_quota_bytes"] == 0 and zero["max_running_tasks"] == 0
+
+
+def test_v37_bootstrap_admin_stays_unlimited(tmp_path):
+    """运营者账号显式 0=不限，跨新旧库口径一致（不受新行默认影响）。"""
+    from panoptes.platform import repo
+
+    db = Database(tmp_path / "v37boot.db")
+    boot = repo.bootstrap_admin(db, username="root", password="Nimei1234!", tenant_name="T")
+    u = boot["user"]
+    assert u["storage_quota_bytes"] == 0 and u["max_running_tasks"] == 0
+
+
+def test_v37_pg_ddl_is_additive_set_default():
+    """PG 侧 V37 只用 SET DEFAULT（元数据操作，无表重写/无 UPDATE 回填）。"""
+    import inspect
+
+    src = inspect.getsource(migrations.apply)
+    block = src.split("_needs(db, 37)", 1)[1].split("_record(db, 37", 1)[0]
+    assert "SET DEFAULT" in block
+    assert "UPDATE users" not in block  # 不回填
+    # SQLite 分支不做表重建（加法纪律）：新行默认由 repo.create_user 显式写列保证。
+    assert "RENAME" not in block and "DROP TABLE" not in block

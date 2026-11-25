@@ -875,7 +875,8 @@ function toggleFullscreen() {
 }
 
 /* --------------------------------------------------- 真实模型（本地桥） */
-const CHAT_ENDPOINT = 'http://127.0.0.1:8901/chat';
+// 056 M9：演示桥地址可配（默认本机桥）；云端经 window.PARIS_CHAT_ENDPOINT 覆盖，不再写死随镜像分发。
+const CHAT_ENDPOINT = (typeof window !== 'undefined' && window.PARIS_CHAT_ENDPOINT) || 'http://127.0.0.1:8901/chat';
 
 function buildAskContext() {
   const st = runtime.ui?.getState?.() || {};

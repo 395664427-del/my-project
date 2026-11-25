@@ -15,6 +15,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -57,11 +58,63 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
+#: 常见弱口令小字典（大小写不敏感、去首尾空白后精确匹配）。**不是完整泄露库**：
+#: 目标是挡住最常见的"看起来合规"组合（纯数字/纯字母会被字母+数字规则先拦下，
+#: 这里主要拦混合形态），不承诺对抗专用字典爆破。
+_WEAK_PASSWORDS = frozenset({
+    "12345678", "123456789", "1234567890", "12341234", "11111111", "00000000",
+    "88888888", "66666666", "12345678a", "123456789a", "a1234567", "a12345678",
+    "a123456789", "abc12345", "abcd1234", "aa123456", "asdf1234", "zxcv1234",
+    "password", "password1", "password123", "passw0rd", "p@ssw0rd", "p@ssword",
+    "admin123", "admin1234", "root1234", "user1234", "test1234", "welcome1",
+    "qwerty123", "1q2w3e4r", "1qaz2wsx", "1234qwer", "qwer1234",
+    "iloveyou", "5201314520", "woaini1314", "monkey123", "dragon123",
+})
+
+
 def password_problem(password: str) -> str:
-    """口令强度下限（返回空串 = 合格）。刻意保持"就一条硬要求"，避免过度约束。"""
-    if len(password or "") < 8:
+    """口令强度下限（返回空串 = 合格）——注册/自助改密/管理员建号/CLI 共用单点。
+
+    与前端 auth.js 的规则对齐（此前后端仅≥8位，前后端不一致）：
+    1. 至少 8 位；
+    2. 同时含 ASCII 字母与数字（`[A-Za-z]` + `\\d`，与前端正则同口径）；
+    3. 拒绝常见弱口令（小字典，大小写不敏感）。
+    错误码经 `password_problem_message()` 取双语文案（app.py/CLI 接线）。
+    """
+    pw = password or ""
+    if len(pw) < 8:
         return "password_too_short"
+    if not (re.search(r"[A-Za-z]", pw) and re.search(r"\d", pw)):
+        return "password_needs_letter_digit"
+    if pw.strip().lower() in _WEAK_PASSWORDS:
+        return "password_too_common"
     return ""
+
+
+def password_problem_message(code: str, lang: str = "zh") -> str:
+    """口令策略错误码的双语文案（zh/en 同批；未知码退化为码本身，不静默空串）。
+
+    供 app.py 的 ApiError 文案与 CLI（__main__ 建号/重置口令）接线使用；
+    messages.py 的 ERRORS 表由 lead 同批补键（文案以本表为准）。
+    """
+    table = {
+        "password_too_short": {
+            "zh": "口令至少 8 位。",
+            "en": "The password must be at least 8 characters.",
+        },
+        "password_needs_letter_digit": {
+            "zh": "口令需同时包含字母与数字（与注册页规则一致）。",
+            "en": "The password must contain both letters and digits (same rule as the sign-up page).",
+        },
+        "password_too_common": {
+            "zh": "该口令过于常见，请换一个不易被猜到的组合。",
+            "en": "That password is too common; choose a combination that is not easily guessed.",
+        },
+    }
+    entry = table.get(code)
+    if not entry:
+        return code
+    return entry.get(lang) or entry["zh"]
 
 
 # ---------------------------------------------------------------------------

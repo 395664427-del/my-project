@@ -153,10 +153,16 @@ def test_branch_capability_gap(mkv, work, monkeypatch):
     res = norm.normalize_video(mkv, work_dir=work)
     assert res.disposition == "capability_gap"
     assert res.ingest_status == "capability_gap"  # 诚实终态，不是 failed
-    assert res.output_path is None
+    # 056 H6：原件保留并提供播放——output_path 指向原件，平台可受理而非删原件拒绝。
+    assert res.output_path == mkv
+    assert res.profile is not None and res.profile.path == str(mkv)
     assert res.provenance["capability_gap"] == "analysis_codec_incompatible"
     assert res.provenance["remuxed"] is False
+    assert res.provenance["origin_sha256"] == norm.file_sha256(mkv)  # sha256 恒原件
     assert res.reject_reason
+    # 双语分析受限声明（同批 zh/en）。
+    assert res.analysis_limit_zh and res.analysis_limit_en
+    assert mkv.exists()  # 原件从未被修改/删除
     _validate(res.provenance)
 
 

@@ -9,7 +9,9 @@
 - `_run` 捕获 `TimeoutExpired`/依赖缺失 → `VideoProbeError`（修裸 500）；
 - `container_mime`：format_name → 真实 MIME（禁写死 video/mp4）；
 - `measure_packet_pts` + `classify_timebase_source`：三源时基交叉校准，
-  VFR/偏差>2% 必须 measured_packet_pts，禁线性估算（宪法媒体条款）。
+  VFR/偏差>2% 必须 measured_packet_pts，禁线性估算（宪法媒体条款）；
+- `build_timebase`：生产入口（probe→实测 PTS→校准），供 platform_tools/app 接线；
+- `VideoProbeError.dependency_missing`：服务端依赖缺失(503) 与文件不可读(422) 分流。
 """
 
 from __future__ import annotations
@@ -26,7 +28,17 @@ from ..timebase import TimeBase
 
 
 class VideoProbeError(RuntimeError):
-    """输入不可解码或缺少视频流——必须明确失败，**不得**报"无事故"。"""
+    """输入不可解码或缺少视频流——必须明确失败，**不得**报"无事故"。
+
+    056 生产接线：`dependency_missing=True` 表示**服务端媒体依赖缺失/不可执行**
+    （ffprobe/ffmpeg 未安装），上层应回 503 `probe_dependency_missing`（双语文案
+    见 i18n `cloud.upload.probe_dependency_missing`），而不是 422——文件本身没有错。
+    其余情形（文件不可读/无视频流/超时）保持 422 语义。
+    """
+
+    def __init__(self, message: str, *, dependency_missing: bool = False) -> None:
+        super().__init__(message)
+        self.dependency_missing = dependency_missing
 
 
 def _run(cmd: list[str], timeout: float = 120.0) -> str:
@@ -37,9 +49,11 @@ def _run(cmd: list[str], timeout: float = 120.0) -> str:
         raise VideoProbeError(
             f"ffprobe 超时（{timeout:.0f}s）：{' '.join(cmd[:3])}…（{cmd[-1]}）"
         ) from exc
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, PermissionError) as exc:
+        # 依赖缺失/不可执行 → 503 语义（dependency_missing），与"文件不可读(422)"区分。
         raise VideoProbeError(
-            f"ffprobe 缺失或不可执行：{cmd[0]}（媒体探测依赖未安装）"
+            f"ffprobe 缺失或不可执行：{cmd[0]}（媒体探测依赖未安装）",
+            dependency_missing=True,
         ) from exc
     if proc.returncode != 0:
         raise VideoProbeError(
@@ -371,3 +385,35 @@ def calibrate_timebase(
         tb = TimeBase.from_pts_us(pts_us)
         return tb, classify_timebase_source(profile.fps, pts_us)
     return TimeBase.constant_fps(profile.fps, profile.n_frames), "synthesized_fallback"
+
+
+def build_timebase(
+    path: str | Path,
+    *,
+    profile: VideoProfile | None = None,
+    count_frames: bool = True,
+    pts_timeout: float = 180.0,
+) -> tuple[TimeBase, str, list[int]]:
+    """三源时基**生产入口**（056 接线：platform_tools `run_timebase` 工具 / app 上传）。
+
+    流程：probe（可传已有档案跳过）→ `measure_packet_pts` 实测包 PTS →
+    `calibrate_timebase`。返回 `(timebase, source, pts_us)`：
+
+    - 有实测 PTS 时以 PTS 为唯一权威：VFR/等效帧率与流声明偏差 >2% →
+      `measured_packet_pts`（宪法媒体条款：禁"帧号/声明 fps"线性估算）；
+      PTS 证实恒定帧率 → `verified_cfr`；
+    - PTS 表读取失败（超时/包不可读）→ 如实降级 `synthesized_fallback`（空表），
+      **不得伪造 PTS**；
+    - probe 本身失败（依赖缺失/文件不可读）→ 抛 `VideoProbeError`
+      （`dependency_missing` 区分 503/422），不得吞掉。
+
+    `pts_us` 可直接喂 `catalog.timebase_stage.build_artifact/run_timebase` 与
+    `write_timebase_row`（V25 `vfr_json`）。
+    """
+    prof = profile if profile is not None else probe(path, count_frames=count_frames)
+    try:
+        pts = measure_packet_pts(path, timeout=pts_timeout)
+    except (VideoProbeError, OSError):
+        pts = []
+    tb, source = calibrate_timebase(prof, pts or None)
+    return tb, source, pts

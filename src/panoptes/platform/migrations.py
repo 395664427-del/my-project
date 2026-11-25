@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS schema_meta (
 )
 """
 
+#: 056 M5 运营默认配额（spec 056「每用户配额默认值」：存储 20GB/用户、并发 2/用户）。
+#: **只影响新行**：既有 0=不限 的行不回填（加法迁移纪律）；管理员仍可显式置 0=不限。
+#: 与 platform/config.py 的运营默认口径一致（20GB/2，lead 侧）。
+DEFAULT_STORAGE_QUOTA_BYTES = 20 * 1024**3  # 21474836480
+DEFAULT_MAX_RUNNING_TASKS = 2
+
 #: 版本 2：存储对象、幂等键、worker 心跳，以及 tasks/videos/tenants/api_keys 的加法列。
 #: 约束与默认值必须与 `specs/003-platform-backend/data-model.md` 逐字一致。
 V2_TABLES = {
@@ -1405,7 +1411,8 @@ def apply(db: "Database") -> dict:
 
     if _needs(db, 36):
         # 056：华为云就绪——用户配额、邀请凭证、媒体溯源、时基口径、网关能力。
-        # 只做加法不回填：旧 videos 行 ingest_status=ready、配额默认 0=不限（零回归）。
+        # 只做加法不回填：旧 videos 行 ingest_status=ready；配额新行默认=运营值
+        # （20GB/2，M5），旧库已存在的 0=不限 行保持不动。
         for stmt in V36_TABLES[db.dialect]:
             with db.tx() as cur:
                 cur.execute(stmt)
@@ -1418,6 +1425,24 @@ def apply(db: "Database") -> dict:
                 cur.execute(stmt)
         _record(db, 36, "huawei cloud readiness: user quotas/invite credentials/media provenance/timebase source/gateway capabilities")
         applied.append(36)
+
+    if _needs(db, 37):
+        # 056 M5：把已有库的 users 配额**新行默认**升到运营值（20GB/2）。
+        # 加法不回填：SET DEFAULT 只影响未来 INSERT，既有 0=不限 行原样保留。
+        # - PostgreSQL：ALTER COLUMN SET DEFAULT（元数据操作，无表重写）；
+        # - SQLite：列默认值无法在不重建表的前提下修改（重建违反加法纪律），
+        #   新行默认由 repo.create_user 显式写列保证（双方言新注册同口径）；
+        #   新库的列默认已在 V36 DDL 中即为运营值。
+        if db.dialect == "postgresql":
+            with db.tx() as cur:
+                cur.execute(
+                    "ALTER TABLE users ALTER COLUMN storage_quota_bytes"
+                    f" SET DEFAULT {DEFAULT_STORAGE_QUOTA_BYTES}")
+                cur.execute(
+                    "ALTER TABLE users ALTER COLUMN max_running_tasks"
+                    f" SET DEFAULT {DEFAULT_MAX_RUNNING_TASKS}")
+        _record(db, 37, "operational default quotas for new user rows (20GB storage / 2 running tasks); no backfill of existing 0=unlimited rows")
+        applied.append(37)
 
     return {
         "from": started or 1,
@@ -2536,8 +2561,10 @@ V36_TABLES: dict[str, list[str]] = {
     "postgresql": list(_V36_SQLITE),
 }
 V36_COLUMNS: list[tuple[str, str, str]] = [
-    ("users", "storage_quota_bytes", "INTEGER NOT NULL DEFAULT 0"),
-    ("users", "max_running_tasks", "INTEGER NOT NULL DEFAULT 0"),
+    # 056 M5：新行默认=运营配额（20GB/2）。旧库已加列（DEFAULT 0）的不回填，
+    # 由 V37（PG SET DEFAULT）+ repo.create_user 显式写列保证新注册同口径。
+    ("users", "storage_quota_bytes", f"INTEGER NOT NULL DEFAULT {DEFAULT_STORAGE_QUOTA_BYTES}"),
+    ("users", "max_running_tasks", f"INTEGER NOT NULL DEFAULT {DEFAULT_MAX_RUNNING_TASKS}"),
     ("videos", "source_container", "TEXT NOT NULL DEFAULT ''"),
     ("videos", "content_type", "TEXT NOT NULL DEFAULT ''"),
     ("videos", "ingest_status", "TEXT NOT NULL DEFAULT 'ready'"),

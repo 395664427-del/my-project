@@ -67,7 +67,7 @@ jobs:
         run: |
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=panoptes -e MINIO_ROOT_PASSWORD=panoptes_test \
-            pgsty/silo:latest server /data
+            pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329 server /data
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:9000/minio/health/live && break || sleep 2
           done
@@ -135,29 +135,23 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: 安装锁定依赖（含 storage extra，OBS 上传需要）
         run: uv sync --frozen --all-extras
-      - name: 构建应用镜像（串行，防 OOM）与基础设施镜像拉取
+      - name: 构建应用镜像（单镜像供 api/worker/migrate/gc）与基础设施镜像拉取
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          # H2：只构建一个应用镜像；compose 四个 app 服务共用（PANOPTES_IMAGE 模式）。
+          # H2: build ONE app image; the four compose app services share it (PANOPTES_IMAGE model).
           docker build -f deploy/Dockerfile -t "panoptes-api:${VERSION}" .
           docker tag "panoptes-api:${VERSION}" panoptes-api:latest
-          docker pull postgres:16-alpine
-          docker pull redis:7-alpine
-          docker pull pgsty/silo:latest
-          docker pull minio/mc:latest
-      - name: 构建签名离线安装包（权重许可门；签名密钥经 secrets 物化临时文件，用后即删）
-        env:
-          SIGNING_KEY: ${{ secrets.PANOPTES_BUNDLE_SIGNING_KEY }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          mkdir -p dist
-          KEYFILE="$(mktemp)"
-          trap 'rm -f "$KEYFILE"' EXIT
-          if [ -n "$SIGNING_KEY" ]; then printf '%s' "$SIGNING_KEY" > "$KEYFILE"; fi
-          uv run --frozen python scripts/build_offline_bundle.py build-installer \
-            --out "dist/panoptes-${VERSION}-offline.tar.gz" \
-            --version "$VERSION" --arch x86_64 \
-            --images "panoptes-api:${VERSION}" postgres:16-alpine redis:7-alpine pgsty/silo:latest minio/mc:latest \
-            --signing-key-file "$KEYFILE"
+          # H1：minio/mc 已退出 Docker Hub（拉取必 404）；mc 随 pgsty/silo 镜像自带。
+          # 基础设施按 compose 的 digest 默认值拉取后 tag 成标签，供离线包 docker save。
+          # H1: minio/mc left Docker Hub (pull would 404); mc ships inside pgsty/silo.
+          # Infra pulled at the compose digest defaults, then tagged for offline docker save.
+          docker pull postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+          docker tag postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d postgres:16-alpine
+          docker pull redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          docker tag redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis:7-alpine
+          docker pull pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
+          docker tag pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329 pgsty/silo:latest
       - name: registry 登录（口令经 stdin，不进 argv/日志）
         env:
           REGISTRY_USER: ${{ secrets.PANOPTES_REGISTRY_USER }}
@@ -169,6 +163,70 @@ jobs:
           if [ -n "$REGISTRY_USER" ] && [ -n "$REGISTRY_PASSWORD" ] && [ -n "$SWR_REGISTRY" ]; then
             printf '%s' "$REGISTRY_PASSWORD" | docker login "$SWR_REGISTRY" -u "$REGISTRY_USER" --password-stdin
           fi
+      - name: 推送应用镜像并读取 digest（单镜像口径；写入离线包 manifest）
+        env:
+          REGISTRY_USER: ${{ secrets.PANOPTES_REGISTRY_USER }}
+          SWR_REGISTRY: ${{ vars.PANOPTES_SWR_REGISTRY }}
+          PANOPTES_REGISTRY_NAMESPACE: ${{ vars.PANOPTES_REGISTRY_NAMESPACE }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          NS="$(printf '%s' "${PANOPTES_REGISTRY_NAMESPACE:-video-arts}" | tr '[:upper:]' '[:lower:]')"
+          GHCR_REF="ghcr.io/${NS}/panoptes-api:${VERSION}"
+          docker tag "panoptes-api:${VERSION}" "$GHCR_REF"
+          if docker push "$GHCR_REF"; then
+            DIGEST_REF="$(docker inspect --format '{{index .RepoDigests 0}}' "$GHCR_REF")"
+            printf '{"app": "%s"}\n' "${DIGEST_REF#*@}" > dist/image-digests.json
+          else
+            # 推送失败不冒充 digest：manifest 留空，release_publish 的 push 步骤会重试并诚实报错。
+            # A failed push never fakes a digest: manifest stays empty; release_publish's
+            # push step retries and reports the failure honestly.
+            echo "::warning::image push failed — empty image_digests in bundle; release_publish will retry/report."
+            printf '{}\n' > dist/image-digests.json
+          fi
+          if [ -n "$SWR_REGISTRY" ] && [ -n "$REGISTRY_USER" ]; then
+            SWR_REF="${SWR_REGISTRY}/${NS}/panoptes-api:${VERSION}"
+            docker tag "panoptes-api:${VERSION}" "$SWR_REF"
+            docker push "$SWR_REF"
+          fi
+      - name: 构建签名离线安装包（权重许可门；签名密钥经 secrets 物化临时文件，用后即删）
+        env:
+          SIGNING_KEY: ${{ secrets.PANOPTES_BUNDLE_SIGNING_KEY }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          KEYFILE="$(mktemp)"
+          trap 'rm -f "$KEYFILE"' EXIT
+          if [ -n "$SIGNING_KEY" ]; then printf '%s' "$SIGNING_KEY" > "$KEYFILE"; fi
+          # H1/H2：镜像清单=单应用镜像（两个标签）+ 基础设施标签；不再有 minio/mc。
+          # H1/H2: image list = one app image (two tags) + infra tags; minio/mc is gone.
+          uv run --frozen python scripts/build_offline_bundle.py build-installer \
+            --out "dist/panoptes-${VERSION}-offline.tar.gz" \
+            --version "$VERSION" --arch x86_64 \
+            --images "panoptes-api:${VERSION}" panoptes-api:latest postgres:16-alpine redis:7-alpine pgsty/silo:latest \
+            --image-digests-json dist/image-digests.json \
+            --signing-key-file "$KEYFILE"
+      - name: 准备轻量 Release 附件（install.sh + manifest.json + SHA256SUMS）
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp scripts/install.sh dist/install.sh
+          uv run --frozen python - "$VERSION" <<'PY'
+          import json, sys
+          from pathlib import Path
+          version = sys.argv[1]
+          digests = json.loads(Path("dist/image-digests.json").read_text(encoding="utf-8"))
+          manifest = {"version": version, "arch": "x86_64", "image_digests": digests}
+          Path("dist/manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          assets = [
+              {"name": "install.sh", "kind": "installer", "path": "dist/install.sh"},
+              {"name": "manifest.json", "kind": "manifest", "path": "dist/manifest.json"},
+              {"name": "SHA256SUMS", "kind": "checksum", "path": "dist/SHA256SUMS"},
+          ]
+          Path("dist/assets.json").write_text(
+              json.dumps(assets, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          (cd dist && sha256sum install.sh manifest.json > SHA256SUMS)
       - name: 发布（有凭证真实执行；缺凭证干跑计划 + warning，不冒充）
         env:
           PANOPTES_GITHUB_TOKEN: ${{ secrets.PANOPTES_GITHUB_TOKEN }}
@@ -184,16 +242,24 @@ jobs:
           PANOPTES_DIST_GITEE: ${{ vars.PANOPTES_DIST_GITEE }}
           PANOPTES_SWR_REGISTRY: ${{ vars.PANOPTES_SWR_REGISTRY }}
           PANOPTES_RELEASE_REPO: ${{ github.repository }}
+          # CI 检出只有 origin；显式加 github remote（checkout 持久化凭证对 github.com 生效）。
+          # Gitee 同步在配备双 remote 的发布机执行，不在本 CI 强求。
+          # CI checkout only has origin; add an explicit github remote (checkout's persisted
+          # credentials apply to github.com). Gitee sync runs on a dual-remote release machine.
+          PANOPTES_RELEASE_REMOTES: github
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          git remote add github "https://github.com/${{ github.repository }}.git" 2>/dev/null || true
           if [ -n "$PANOPTES_GITHUB_TOKEN" ] || [ -n "$PANOPTES_REGISTRY_PASSWORD" ]; then
             uv run --frozen python scripts/release_publish.py \
               --version "$VERSION" --bundle "dist/panoptes-${VERSION}-offline.tar.gz" \
+              --assets-json dist/assets.json \
               --execute --report dist/release-report.json
           else
             echo "::warning::Release credentials missing — dry-run plan only, no real publish (configure CI secrets to enable)."
             uv run --frozen python scripts/release_publish.py \
               --version "$VERSION" --bundle "dist/panoptes-${VERSION}-offline.tar.gz" \
+              --assets-json dist/assets.json \
               --report dist/release-report.json
           fi
       - name: 上传发布报告（轻量；重包走 OBS/registry，不入 git Release）

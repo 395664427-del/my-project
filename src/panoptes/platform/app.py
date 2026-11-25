@@ -50,7 +50,7 @@ from .playbooks_api import mount_playbooks_api
 from .config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL, PlatformSettings, get_settings
 from .db import Database, now_iso
 from .events import RunEventBus
-from .media import range_response, storage_range_response
+from .media import range_response, spawn_video_recount, storage_range_response
 from .messages import audit as messages_audit
 from .messages import negotiate_lang, t_error, t_notice
 from .secrets import SecretBox, SecretBoxError, mask
@@ -347,7 +347,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         except Exception as exc:                      # pragma: no cover - 兜底
             return _error_response(
                 ApiError("internal_error", 500, "zh", request_id=rid), rid,
-                detail=f"{type(exc).__name__}: {exc}",
+                detail=redact(f"{type(exc).__name__}: {exc}")[:200],
             )
         resp.headers["X-Request-Id"] = rid
         if original_path.startswith("/api") or original_path == "/api/v1":
@@ -364,11 +364,14 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         # Swagger UI 依赖 CDN 与内联脚本，给文档单独放行；业务页面走严格 CSP。
         if not original_path.startswith("/api/docs"):
             nonce = getattr(request.state, "csp_nonce", "")
+            # 056 M9：loopback 桥仅 paris 演示页需要；业务页 CSP 不再永久放行 loopback。
+            connect_extra = (" http://127.0.0.1:8901 http://localhost:8901"
+                             if "/paris/" in original_path else "")
             resp.headers.setdefault(
                 "Content-Security-Policy",
                 "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
                 "style-src 'self' 'unsafe-inline'; "
-                f"script-src 'self' 'nonce-{nonce}'; connect-src 'self' blob: http://127.0.0.1:8901 http://localhost:8901; "
+                f"script-src 'self' 'nonce-{nonce}'; connect-src 'self' blob:{connect_extra}; "
                 "font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
                 "form-action 'self'; object-src 'none'")
         return resp
@@ -546,6 +549,13 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             notes.insert(0, t_notice("default_admin_password", _lang(request)))
         if app.state.interrupted:
             notes.append(f"启动时把 {app.state.interrupted} 个上次未完成的任务如实标记为失败（服务重启中断）。")
+        # 056 M7：限流后端如实暴露——多副本退化进程内会漂移，必须可观测并告警。
+        if settings.replicas > 1 and app.state.limiter.backend != "redis":
+            notes.append(
+                "多副本但限流退化为进程内（Redis 不可用）：跨副本限流会漂移，请配置 PANOPTES_REDIS_URL。"
+                if _lang(request) == "zh" else
+                "Multi-replica but rate limiting fell back to in-process (Redis unavailable): "
+                "cross-replica limits will drift; set PANOPTES_REDIS_URL.")
         return {
             "ok": True, "platform": True, "version": VERSION,
             "origin": f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}",
@@ -555,6 +565,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 "api_keys", "admin", "i18n", "retrieval", "email:false",
             ],
             "email": False,
+            "rate_limit_backend": app.state.limiter.backend,
             "notes": notes + [
                 "邮件通知、邮箱验证与密码找回尚未接入；注册只要求用户名与密码。",
                 "Guest tokens / email verification / password recovery are not integrated; registration needs only a username and password.",
@@ -888,9 +899,10 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             origin_sha = await run_in_threadpool(file_sha256, tmp)
             try:
                 quick = await run_in_threadpool(probe, tmp, count_frames=False)
-            except FileNotFoundError as exc:
-                raise ApiError("probe_dependency_missing", 503, lang, detail=redact(str(exc))[:200])
             except VideoProbeError as exc:
+                # 056 LOW：依赖缺失（ffprobe 不在）是服务端问题→503；文件不可读→422。
+                if getattr(exc, "dependency_missing", False):
+                    raise ApiError("probe_dependency_missing", 503, lang, detail=redact(str(exc))[:200])
                 raise ApiError("video_unreadable", 422, lang, detail=redact(str(exc))[:200])
             real_mime = container_mime(quick.container, filename=name)
 
@@ -973,6 +985,9 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             else:
                 shutil.copy2(str(analysis_path), str(dest))
             repo.set_video_path(db, video_id, str(rel))
+            # 056 M2：后台精确计数（不阻塞 201；失败只记日志不写假值）。
+            spawn_video_recount(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                video_id=video_id, path=dest)
             video = repo.get_video(db, p.tenant_id, video_id, p.user_id) or video
             audit(request, "video_upload", p=p, target=video_id,
                   detail=f"{name} {size}B container={quick.container} disp={norm.disposition} key={key}")
@@ -983,6 +998,12 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 "Real container detected and normalized to analysis-ready media; the original is stored immutably (sha256=original).",
                 "Duration/fps/resolution come from ffprobe; exact frame count is calibrated in the background.",
             ])
+            # 056 H6：capability_gap 是诚实终态——原件可播、分析受限声明（不删原件）。
+            if norm.ingest_status == "capability_gap":
+                limit_note = (getattr(norm, "analysis_limit_zh", "") if lang != "en"
+                              else getattr(norm, "analysis_limit_en", ""))
+                if limit_note:
+                    notes.append(limit_note)
             return lang_response(request, {"video": _public_video(video), "notes": notes},
                                  p, status=201)
         finally:
@@ -2823,7 +2844,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         if key:
             try:
                 return storage_range_response(
-                    storage, key, request.headers.get("Range", ""), content_type="video/mp4",
+                    storage, key, request.headers.get("Range", ""),
+                    content_type=video.get("content_type") or "video/mp4",
                     scope=(video["tenant_id"], video["user_id"]),
                 )
             except StorageError as exc:
@@ -3069,6 +3091,10 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             problems.append("必须指定强通道模型" if lang == "zh" else "strong_model is required")
         if problems:
             raise ApiError("model_config_invalid", 400, lang, detail="；".join(problems))
+        # 056 SSRF 收口：保存即校验端点（与 resolve 使用闸同口径），不让内网/元数据 URL 入库。
+        blocked = modelconfig.validate_endpoint(base_url, settings, db)
+        if blocked:
+            raise ApiError(blocked, 400, lang)
         for m in (fast, strong):
             if m not in models:
                 models.append(m)
@@ -3173,7 +3199,8 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             raise ApiError("secret_box_error", 500, lang, detail=str(exc))
         result = await run_in_threadpool(
             modelconfig.probe_profile, row.get("base_url", ""), api_key,
-            [row.get("fast_model", ""), row.get("strong_model", "")], settings=settings)
+            [row.get("fast_model", ""), row.get("strong_model", "")], settings=settings,
+            db=db, profile_id=row["id"])
         updated = repo.mark_model_profile_tested(
             db, row["id"], vision_ok=bool(result.get("vision_ok")),
             tested_models=[m.get("model", "") for m in result.get("models", [])],
@@ -3299,7 +3326,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         cfg = _probe_input(settings, db, box, body, lang=lang, keep=repo.get_model_config(db, "user", p.user_id),
                            fallback_user=p.user_id)
         result = await run_in_threadpool(modelconfig.probe, cfg["base_url"], cfg["api_key"],
-                                         cfg["model"], settings=settings)
+                                         cfg["model"], settings=settings, db=db)
         result["notice"] = t_notice("model_test_costs", lang)
         audit(request, "model_test", p=p, target=cfg.get("preset", ""),
               result="ok" if result.get("ok") else "failed",
@@ -3314,7 +3341,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         cfg = _probe_input(settings, db, box, q, lang=lang, keep=repo.get_model_config(db, "user", p.user_id),
                            fallback_user=p.user_id, need_model=False)
         result = await run_in_threadpool(modelconfig.list_models, cfg["base_url"],
-                                         cfg["api_key"], settings=settings)
+                                         cfg["api_key"], settings=settings, db=db)
         return lang_response(request, result, p)
 
     # =======================================================================
@@ -3409,7 +3436,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         body = await _json_body(request)
         cfg = _probe_input(settings, db, box, body, lang=lang, keep=repo.get_model_config(db, "system"))
         result = await run_in_threadpool(modelconfig.probe, cfg["base_url"], cfg["api_key"],
-                                         cfg["model"], settings=settings)
+                                         cfg["model"], settings=settings, db=db)
         result["notice"] = t_notice("model_test_costs", lang)
         audit(request, "model_test_system", p=p, target=cfg.get("preset", ""),
               result="ok" if result.get("ok") else "failed", detail=cfg["base_url"])
@@ -3878,7 +3905,11 @@ def _client_ip(request: Request, settings: PlatformSettings) -> str:
     if settings.trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
-            return forwarded.split(",", 1)[0].strip()[:64]
+            # 056 LOW 收口：取**最右**一跳（受信反代追加的连接 IP），而非最左项——
+            # 多级代理/CDN 下最左项可被客户端伪造以轮换绕过登录/注册 IP 桶。
+            # 口径：单个受信反代（Caddy/ELB）追加真实连接 IP；如前置多级代理需按
+            # 可信跳数另行配置（此处不无条件信任整条链）。
+            return forwarded.split(",")[-1].strip()[:64]
     return (request.client.host if request.client else "") or ""
 
 

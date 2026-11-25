@@ -2,7 +2,7 @@
 """发布流水线（056 US7 FR-042 / SC-010）。
 
 build → push 镜像 SWR/GHCR（digest 固定）→ 离线包上传 OBS →
-GitHub/Gitee Release 附 install.sh + manifest.json + sha256（轻量）→ 双仓库同步。
+GitHub/Gitee Release 附 install.sh + manifest.json + sha256（轻量，真实上传）→ 双仓库同步。
 
 硬规则（distribution-contract.md）：
 - **重包不入 git Release**：镜像 tar/权重一律走 registry/OBS；git 只放轻量附件。
@@ -11,6 +11,10 @@ GitHub/Gitee Release 附 install.sh + manifest.json + sha256（轻量）→ 双�
 - 凭证纪律（宪法 VIII）：token 只经 env（CI secrets），绝不入仓库/落日志；
   报告只记渠道 host/base_url/auth 形态，不记值。
 - 诚实：真实发布账号缺失 → 干跑/blocked 报告，**不冒充真实发布**（SC-010）。
+- H2 单镜像口径：只 push/pin 一个应用镜像 panoptes-api，api/worker/migrate/gc
+  共用同一 digest（compose 的 PANOPTES_IMAGE 模式），杜绝逐服务版本漂移。
+- M8：轻量附件经 GitHub uploads API / Gitee attach_files 真实上传（此前只建 Release）；
+  sync_repos 的 remote 名可经 PANOPTES_RELEASE_REMOTES 配置（默认 github,gitee）。
 
 单测经注入 runner/uploader/http 验证逻辑，无真实账号、无网络副作用。
 """
@@ -187,8 +191,76 @@ def git_release_create(host: str, owner_repo: str, tag: str, token: str, *,
         return json.loads(resp.read().decode("utf-8"))
 
 
+def git_release_upload_asset(host: str, owner_repo: str, release_id: object, token: str,
+                             asset_path: str, asset_name: str, *, http=None) -> dict:
+    """M8：轻量附件真实上传（此前只创建 Release，附件从未上传）。
+
+    GitHub：POST uploads.github.com/.../assets?name=…（octet-stream，token 经 header）。
+    Gitee：POST /api/v5/.../attach_files（multipart，access_token 在表单体内，不入 URL）。
+    token 只经参数从 env 传入，绝不落日志；http 可注入（单测 mock）。
+    返回 {name,size,sha256,state}；失败抛错由 execute_plan 诚实落报告。
+    """
+    import urllib.parse
+    import urllib.request
+    import uuid
+
+    request_fn = http if http is not None else urllib.request.urlopen
+    payload = Path(asset_path).read_bytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    if host == "github":
+        url = (f"https://uploads.github.com/repos/{owner_repo}/releases/{release_id}/assets"
+               f"?name={urllib.parse.quote(asset_name)}")
+        headers = {"Authorization": f"token {token}",
+                   "Accept": "application/vnd.github+json",
+                   "Content-Type": "application/octet-stream"}
+        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    else:
+        url = f"https://gitee.com/api/v5/repos/{owner_repo}/releases/{release_id}/attach_files"
+        boundary = f"----panoptes{uuid.uuid4().hex}"
+        parts = [
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"access_token\"\r\n\r\n{token}\r\n".encode(),
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{asset_name}\"\r\n"
+             f"Content-Type: application/octet-stream\r\n\r\n").encode(),
+            payload,
+            f"\r\n--{boundary}--\r\n".encode(),
+        ]
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        req = urllib.request.Request(url, data=b"".join(parts), headers=headers, method="POST")
+    with request_fn(req) as resp:  # type: ignore[arg-type]
+        body = json.loads(resp.read().decode("utf-8"))
+    return {"name": asset_name, "size": len(payload), "sha256": digest,
+            "state": body.get("state", "uploaded"),
+            "url": body.get("browser_download_url", "")}
+
+
+def release_remotes(env: dict) -> list[str]:
+    """M8：sync_repos 的 remote 名可配（此前写死 github/gitee）。
+    PANOPTES_RELEASE_REMOTES 逗号/空格分隔；默认 github,gitee。"""
+    raw = env.get("PANOPTES_RELEASE_REMOTES", "")
+    remotes = [r for r in re.split(r"[,\s]+", raw.strip()) if r]
+    return remotes or ["github", "gitee"]
+
+
+def default_light_assets() -> list[dict]:
+    """轻量附件默认清单（含真实路径；execute 时文件缺失会诚实失败）。"""
+    return [
+        {"name": "install.sh", "kind": "installer", "path": "scripts/install.sh"},
+        {"name": "manifest.json", "kind": "manifest", "path": "dist/manifest.json"},
+        {"name": "SHA256SUMS", "kind": "checksum", "path": "dist/SHA256SUMS"},
+    ]
+
+
+def _asset_size(asset: dict) -> int:
+    """声明 size 优先；给了 path 且文件存在则用真实大小（大小门不靠虚报）。"""
+    path = asset.get("path", "")
+    if path and Path(path).is_file():
+        return Path(path).stat().st_size
+    return int(asset.get("size", 0))
+
+
 def sync_repos(remotes: list[str], tag: str, runner=None) -> list[str]:
-    """双仓库同步：逐 remote push tag（凭证经 git credential helper/env，不入 URL）。"""
+    """双仓库同步：逐 remote push tag（凭证经 git credential helper/env，不入 URL）。
+    remote 名由调用方传入（release_remotes(env) 可配，默认 github/gitee）。"""
     run = runner if runner is not None else subprocess.run
     pushed = []
     for remote in remotes:
@@ -205,11 +277,7 @@ def build_release_plan(version: str, env: dict, *, bundle_path: str = "",
     creds = credential_status(env)
     channels = resolve_channels(env)
     weights = weights or []
-    light_assets = light_assets or [
-        {"name": "install.sh", "kind": "installer", "size": 0},
-        {"name": "manifest.json", "kind": "manifest", "size": 0},
-        {"name": "SHA256SUMS", "kind": "checksum", "size": 0},
-    ]
+    light_assets = light_assets if light_assets is not None else default_light_assets()
     gate_errors = weight_license_gate(weights)
     steps: list[dict] = []
     steps.append({"id": "build", "action": "serial docker build (scripts/up_stack.sh, anti-OOM)",
@@ -232,7 +300,8 @@ def build_release_plan(version: str, env: dict, *, bundle_path: str = "",
     steps.append({"id": "obs_upload", "channels": obs_channels, "bundle": bundle_path,
                   "status": obs_status, "reason": obs_reason})
     for host in ("github", "gitee"):
-        errors = release_asset_gate(light_assets, host)
+        sized_assets = [dict(a, size=_asset_size(a)) for a in light_assets]
+        errors = release_asset_gate(sized_assets, host)
         has_channel = any(c["kind"] == "git" and c["host"] == host for c in channels)
         if not has_channel:
             status, reason = "blocked", f"{host} channel not configured"
@@ -243,12 +312,23 @@ def build_release_plan(version: str, env: dict, *, bundle_path: str = "",
         else:
             status, reason = "planned", ""
         steps.append({"id": f"git_release_{host}", "host": host,
-                      "assets": [a["name"] for a in light_assets],
+                      "assets": sized_assets,
                       "gate_errors": errors, "status": status, "reason": reason})
-    steps.append({"id": "repo_sync", "action": "git push tag to GitHub + Gitee remotes",
-                  "status": "planned" if (creds["github"] and creds["gitee"]) else "blocked",
-                  "reason": "" if (creds["github"] and creds["gitee"])
-                  else "both git tokens required for dual-repo sync"})
+    remotes = release_remotes(env)
+    known_creds = {"github": creds["github"], "gitee": creds["gitee"]}
+    missing = [r for r in remotes if r in known_creds and not known_creds[r]]
+    unknown = [r for r in remotes if r not in known_creds]
+    if missing or unknown:
+        sync_status = "blocked"
+        sync_reason = ("git tokens missing for remotes: " + ",".join(missing) if missing else "")
+        if unknown:
+            sync_reason = (sync_reason + "; " if sync_reason else "") + \
+                "unknown remotes (no credential mapping): " + ",".join(unknown)
+    else:
+        sync_status, sync_reason = "planned", ""
+    steps.append({"id": "repo_sync", "action": "git push tag to configured remotes",
+                  "remotes": remotes,
+                  "status": sync_status, "reason": sync_reason})
     blocked = [s["id"] for s in steps if s["status"] == "blocked"]
     return {"version": version, "channels": channels, "steps": steps,
             "gate_errors": gate_errors, "blocked": blocked,
@@ -276,6 +356,14 @@ def execute_plan(plan: dict, env: dict, *, runner=None, uploader=None, http=None
                     ref = f"{channel['base_url']}/{env.get('PANOPTES_REGISTRY_NAMESPACE', 'video-arts')}/panoptes-api:{plan['version']}"
                     digests[channel["host"]] = push_and_pin("panoptes-api:latest", ref, runner=run)
                 done["image_digests"] = digests
+                # H2 单镜像口径：一个 digest 供 api/worker/migrate/gc 共用；
+                # 报告给出 manifest 形态 {"app": "sha256:…"} 供离线包/升级消费。
+                # H2 single-image policy: one digest shared by api/worker/migrate/gc;
+                # expose the manifest form {"app": "sha256:..."} for bundle/upgrade use.
+                first = next(iter(digests.values()), "")
+                done["app_digest"] = first.split("@", 1)[1] if "@" in first else ""
+                done["manifest_image_digests"] = (
+                    {"app": done["app_digest"]} if done["app_digest"] else {})
                 done["status"] = "done"
             elif step["id"] == "obs_upload":
                 upload = uploader if uploader is not None else default_obs_uploader
@@ -285,12 +373,29 @@ def execute_plan(plan: dict, env: dict, *, runner=None, uploader=None, http=None
                 host = step["host"]
                 token = env.get("PANOPTES_GITHUB_TOKEN" if host == "github" else "PANOPTES_GITEE_TOKEN", "")
                 owner_repo = env.get("PANOPTES_RELEASE_REPO", "video-arts/panoptes")
-                done["release"] = git_release_create(
+                release = git_release_create(
                     host, owner_repo, f"v{plan['version']}", token, http=http,
                     name=f"v{plan['version']}", body="Lightweight installer assets; heavy packages on OBS/registry.")
+                done["release"] = release
+                # M8：轻量附件真实上传（此前只建 Release）。缺路径/缺文件诚实失败。
+                # M8: actually upload the light assets (previously only the Release was
+                # created). Missing paths/files fail honestly.
+                release_id = release.get("id")
+                if release_id is None:
+                    raise ValueError(f"{host} release response has no id; cannot upload assets")
+                uploaded = []
+                for asset in step.get("assets") or []:
+                    path = asset.get("path", "")
+                    if not path or not Path(path).is_file():
+                        raise FileNotFoundError(
+                            f"light asset missing on disk: {asset.get('name')} (path={path or 'unset'})")
+                    uploaded.append(git_release_upload_asset(
+                        host, owner_repo, release_id, token, path, asset["name"], http=http))
+                done["uploaded_assets"] = uploaded
                 done["status"] = "done"
             elif step["id"] == "repo_sync":
-                done["pushed"] = sync_repos(["github", "gitee"], f"v{plan['version']}", runner=run)
+                remotes = step.get("remotes") or release_remotes(env)
+                done["pushed"] = sync_repos(remotes, f"v{plan['version']}", runner=run)
                 done["status"] = "done"
         except Exception as exc:  # noqa: BLE001 - 失败诚实落报告，不冒充成功
             done["status"] = "failed"
@@ -310,11 +415,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--bundle", default="", help="离线包路径（OBS 上传）")
     parser.add_argument("--weights-json", default="", help="权重清单 [{file,license_cleared,embedded}]")
-    parser.add_argument("--assets-json", default="", help="轻量 git Release 附件 [{name,kind,size}]")
+    parser.add_argument("--assets-json", default="",
+                        help="轻量 git Release 附件 [{name,kind,size,path}]（path 为真实文件，execute 时上传）")
     parser.add_argument("--execute", action="store_true", help="真实执行（需凭证；缺失即 blocked）")
     parser.add_argument("--report", default="", help="报告 JSON 输出路径（默认 stdout）")
+    parser.add_argument("--remotes", default="",
+                        help="repo_sync 的 remote 名（逗号分隔；等价 PANOPTES_RELEASE_REMOTES，默认 github,gitee）")
     args = parser.parse_args(argv)
     env = dict(os.environ)
+    if args.remotes:
+        env["PANOPTES_RELEASE_REMOTES"] = args.remotes
     weights = json.loads(Path(args.weights_json).read_text(encoding="utf-8")) if args.weights_json else []
     assets = json.loads(Path(args.assets_json).read_text(encoding="utf-8")) if args.assets_json else None
     plan = build_release_plan(args.version, env, bundle_path=args.bundle,

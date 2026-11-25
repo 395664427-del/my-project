@@ -35,7 +35,14 @@ RUN sed -i "s|http://deb.debian.org|http://${APT_MIRROR}|g; s|https://deb.debian
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+# M8：依赖经仓库 uv.lock 锁定安装（可复现）。uv export --frozen 从 lock 导出
+# 带 sha256 哈希的 requirements（不触网、不改 lock），pip --require-hashes 安装；
+# 项目本身 --no-deps 安装（依赖已全部锁定）。uv 版本固定，导出器本身也可复现。
+# M8: dependencies installed from the repo uv.lock (reproducible). `uv export --frozen`
+# derives a sha256-hashed requirements file from the lock (offline, lock untouched);
+# pip installs with --require-hashes; the project itself installs --no-deps (all deps
+# already pinned). The uv version is pinned so the exporter is reproducible too.
+COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 # extras（056 T023）：storage=S3/OBS；agent=openjiuwen ReAct 运行时；redis=多副本共享限流；
 # perception=onnxruntime（YOLOX 快路径可用）；retrieval=词法检索 + legacy ONNX 视觉路径。
@@ -45,7 +52,14 @@ COPY src ./src
 # perception=onnxruntime (YOLOX fast path); retrieval=lexical search + legacy ONNX vision.
 # embeddinggemma/torch are EXCLUDED on purpose (GB-scale); semantic retrieval degrades honestly
 # via the capability catalog (FR-013); use an embed sidecar / separate image layer when needed.
-RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" ".[storage,agent,redis,perception,retrieval]"
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" uv==0.13.1 \
+    && uv export --frozen --no-dev --no-emit-project \
+        --extra storage --extra agent --extra redis --extra perception --extra retrieval \
+        --output-file /tmp/requirements.lock.txt \
+    && pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" \
+        --require-hashes -r /tmp/requirements.lock.txt \
+    && pip install --no-cache-dir --no-deps . \
+    && rm -f /tmp/requirements.lock.txt
 
 COPY web ./web
 COPY scripts ./scripts

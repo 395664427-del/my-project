@@ -126,3 +126,53 @@ def storage_range_response(backend, key: str, range_header: str = "", *, content
         backend.open_range(key, start, end, scope=scope),
         status_code=status, headers=headers,
     )
+
+
+# ---------------------------------------------------------------------------
+# 056 M2：后台精确计数（上传受理后的异步作业体）
+# ---------------------------------------------------------------------------
+def recount_video(db, *, tenant_id: str, user_id: str, video_id: str,
+                  path: str | Path) -> dict | None:
+    """后台精确计数作业体：`ffprobe -count_frames` 全解码计数 → 更新 videos 行。
+
+    口径（宪法时间基准）：`duration_s = n_frames / fps`（实测帧数换算，
+    **不用容器时长**）；fps 取流声明 avg_frame_rate（时基 PTS 校准另走
+    `probe.build_timebase` / timebase stage）。经 `repo.update_video_count`
+    双方言 + tenant/user 双收窄写入；越权/不存在/已删返回 None（同形 404）。
+
+    探测失败抛 `VideoProbeError`（`dependency_missing` 区分依赖缺失/文件不可读）——
+    调用方如实记日志，**不得写假计数**；非正值守卫在 repo 层兜底。
+    app.py 上传受理后经 `run_in_threadpool(recount_video, ...)` 或
+    `spawn_video_recount(...)` 异步执行，不阻塞 201 响应。
+    """
+    from ..media.probe import probe as probe_video
+    from . import repo
+
+    prof = probe_video(path, count_frames=True)
+    return repo.update_video_count(
+        db, tenant_id, user_id, video_id,
+        n_frames=prof.n_frames, duration_s=prof.duration_s, fps=prof.fps)
+
+
+def spawn_video_recount(db, *, tenant_id: str, user_id: str, video_id: str,
+                        path: str | Path):
+    """fire-and-forget 后台计数线程（daemon）：失败只记日志，不影响上传受理。
+
+    返回已启动的 `threading.Thread`（调用方可 join 做测试同步）。异步接口内
+    更推荐 `run_in_threadpool(recount_video, ...)`——同一作业体、同一口径。
+    """
+    import logging
+    import threading
+
+    def _job() -> None:
+        try:
+            recount_video(db, tenant_id=tenant_id, user_id=user_id,
+                          video_id=video_id, path=path)
+        except Exception as exc:  # noqa: BLE001 - 后台计数失败不得逃逸成裸异常
+            logging.getLogger(__name__).warning(
+                "background video recount failed video=%s: %s: %s",
+                video_id, type(exc).__name__, exc)
+
+    thread = threading.Thread(target=_job, name=f"recount-{video_id}", daemon=True)
+    thread.start()
+    return thread

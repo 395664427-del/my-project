@@ -8,6 +8,19 @@
 - **载荷封顶**：帧数超过 `max_frames` 时抛 `PayloadLimitError`，由调用方**减帧**后重试
   ——绝不放大载荷（宪法「性能与成本基线」）；
 - **绝不打印凭证**：异常信息经 `credentials.redact()` 脱敏。
+
+SSRF 纪律（与 `platform/modelconfig.validate_endpoint`、`agent/general_tools.public_url_error`
+同口径）：
+- 端点合法性由 `modelconfig.resolve()` 的通用闸（`_ssrf_gate`）把关：https-only、
+  私网/环回/链路本地/云元数据拒绝、DB 白名单覆盖——聊天/ReAct/worker 全路径生效；
+- 本客户端**绝不跟随重定向**（会话层强制 `allow_redirects=False`）：已验证公网端点
+  可 302 转到内网，跟随重定向会绕过端点校验。收到 3xx 一律诚实归因
+  `redirect_blocked`（不静默成功、不盲重试），网关原话脱敏带回；
+- **残余风险（如实声明，不假装已完全缓解）**：仍然存在 DNS rebinding 的 TOCTOU
+  残余——`validate_endpoint` 的 DNS 解析与实际请求之间记录可能变化。请求时 IP 复核
+  **未实现**：把解析结果钉进连接会破坏 TLS SNI/证书校验与连接复用，且与白名单的
+  代理 fake-IP 口径（如 198.18.0.0/15）冲突。生产应叠加 **egress 防火墙**
+  （拒绝私网/环回/链路本地/元数据网段出站）作为最后一道兜底。
 """
 
 from __future__ import annotations
@@ -20,6 +33,19 @@ import requests
 
 from ..config import RunConfig
 from .credentials import Gateway, redact
+
+
+class _NoRedirectSession(requests.Session):
+    """永不跟随重定向的会话（SSRF：302 可把公网端点变成内网跳板）。
+
+    在会话层统一强制 `allow_redirects=False`（覆盖所有 verb），而不是逐调用传参：
+    既有契约测试的 FakeSession 替身签名不含该 kwarg，会话层收口对它们零侵入；
+    真实请求则无论未来新增何种调用都不会意外恢复跟随。3xx 的诚实归因在 `_call`。
+    """
+
+    def request(self, method, url, **kwargs):  # noqa: D102 - requests.Session.request 同签名
+        kwargs["allow_redirects"] = False
+        return super().request(method, url, **kwargs)
 
 
 class PayloadLimitError(ValueError):
@@ -73,8 +99,12 @@ class LLMClient:
     def __init__(self, gateway: Gateway, cfg: RunConfig, capabilities: dict | None = None):
         self._gw = gateway
         self._cfg = cfg
-        self._session = requests.Session()
-        caps = dict(capabilities or {})
+        self._session = _NoRedirectSession()
+        # H4 能力闭环：生产调用方（含冻结的 agent/core.py）不传 capabilities——
+        # 此时读 gateway.capabilities（resolve() 经 contextvar 发布、Gateway 构造时
+        # 按 base_url 守卫取走；worker 子进程经环境变量注入）。显式传参仍最优先。
+        caps = dict(capabilities if capabilities is not None
+                    else (getattr(gateway, "capabilities", None) or {}))
         thinking = str(caps.get("supports_thinking") or "auto").strip().lower()
         self._supports_thinking = thinking if thinking in ("auto", "yes", "no") else "auto"
         self._supports_reasoning_effort = bool(caps.get("supports_reasoning_effort", False))
@@ -213,7 +243,21 @@ class LLMClient:
         while attempt < max_attempts:
             attempt += 1
             try:
+                # allow_redirects=False 由 _NoRedirectSession 在会话层强制（SSRF：
+                # 公网端点可 302 转内网，跟随即绕过 validate_endpoint）。
                 resp = self._session.post(url, json=body, headers=headers, timeout=tmo)
+                if 300 <= resp.status_code < 400:
+                    # 重定向不跟随、不静默成功、不盲重试（确定性安全拦截，同 4xx 口径）：
+                    # 诚实归因 redirect_blocked，网关原话脱敏带回，供运维定位最终端点。
+                    return LLMResult(
+                        text="", latency_s=time.time() - t0, input_tokens=0, output_tokens=0,
+                        model=model, attempts=attempt,
+                        error=(f"redirect_blocked：HTTP {resp.status_code}，模型端点返回重定向，"
+                               f"平台不跟随（SSRF 防护），请改用最终端点。"
+                               f" / Model endpoint returned a redirect; the platform does not follow it "
+                               f"(SSRF guard). Use the final endpoint directly. "
+                               f"{redact(resp.text or '')[:160]}"),
+                    )
                 if (resp.status_code == 400 and "thinking" in body
                         and _mentions_thinking(resp.text or "")):
                     # 能力拒绝分类仅当「实际发送了 thinking 且错误文案匹配」才成立；

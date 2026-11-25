@@ -115,6 +115,13 @@ def _calls(fake_root) -> str:
     return log.read_text(encoding="utf-8") if log.exists() else ""
 
 
+def _host_arch() -> str:
+    """宿主架构归一（与 install.sh check_arch_code 同口径）；离线包 arch 必须与宿主一致。"""
+    import platform
+    machine = platform.machine().lower()
+    return "x86_64" if machine in ("x86_64", "amd64") else "arm64"
+
+
 def _state(fake_root) -> dict:
     root, _, _ = fake_root
     path = root / "var" / "install.json"
@@ -247,8 +254,10 @@ def test_idempotent_rerun_keeps_volumes_and_shows_password_once(fake_root):
 
 
 def test_upgrade_records_previous_digests_and_rollback_restores(fake_root, tmp_path):
-    old = {"api": "sha256:" + "11" * 32, "worker": "sha256:" + "22" * 32}
-    new = {"api": "sha256:" + "33" * 32, "worker": "sha256:" + "44" * 32}
+    # H2 单镜像口径：一个 digest 供 api/worker/migrate/gc 共用（app 键）。
+    # H2 single-image policy: one digest shared by api/worker/migrate/gc ("app" key).
+    old = {"app": "sha256:" + "11" * 32}
+    new = {"app": "sha256:" + "33" * 32}
     env = _flow_env(fake_root, PANOPTES_NEW_IMAGE_DIGESTS=json.dumps(old))
     proc = _run_install(fake_root, ["--pull"], env=env)
     assert proc.returncode == 0, proc.stderr
@@ -261,15 +270,35 @@ def test_upgrade_records_previous_digests_and_rollback_restores(fake_root, tmp_p
     assert state["image_digests"] == new
     assert state["previous_digests"] == old
     calls = _calls(fake_root)
-    assert f"panoptes-api@{new['api']}" in calls
+    assert f"panoptes-api@{new['app']}" in calls
+    assert "tag" in calls and "panoptes-api:latest" in calls  # retag 成 compose 期望名
     assert "up -d --no-build" in calls
     back = _run_install(fake_root, ["--rollback"])
     assert back.returncode == 0, back.stderr
     state = _state(fake_root)
     assert state["image_digests"] == old
     assert state["previous_digests"] == new
-    assert f"panoptes-api@{old['api']}" in _calls(fake_root)
+    assert f"panoptes-api@{old['app']}" in _calls(fake_root)
     assert "forward-compatible" in back.stdout
+
+
+def test_apply_digests_legacy_equal_ok_and_drift_refused(fake_root):
+    # 旧 manifest 逐服务 digest 一致 → 接受；不一致 → 拒绝版本漂移（H2 fail-fast）。
+    # Legacy per-service digests equal -> accepted; differing -> version drift refused.
+    equal = {"api": "sha256:" + "ab" * 32, "worker": "sha256:" + "ab" * 32,
+             "migrate": "sha256:" + "ab" * 32, "gc": "sha256:" + "ab" * 32}
+    ok = _source_snippet(fake_root[0], f"apply_digests '{json.dumps(equal)}'",
+                         _flow_env(fake_root))
+    assert ok.returncode == 0, ok.stderr
+    assert f"panoptes-api@{equal['api']}" in _calls(fake_root)
+    drift = {"api": "sha256:" + "11" * 32, "worker": "sha256:" + "22" * 32}
+    bad = _source_snippet(fake_root[0], f"apply_digests '{json.dumps(drift)}'",
+                          _flow_env(fake_root))
+    assert bad.returncode == 1
+    combined = bad.stdout + bad.stderr
+    assert "漂移" in combined and "drift" in combined
+    missing = _source_snippet(fake_root[0], "apply_digests '{}'", _flow_env(fake_root))
+    assert missing.returncode == 1
 
 
 def test_upgrade_without_manifest_or_digests_refused(fake_root):
@@ -467,7 +496,7 @@ def test_offline_install_loads_images_and_respects_license_gate(fake_root, tmp_p
     weight.write_bytes(b"fake-weight-bytes")  # fake fixture
     bundle = tmp_path / "offline.tar.gz"
     build_installer_bundle(
-        str(bundle), version="0.3.0", arch="arm64",
+        str(bundle), version="0.3.0", arch=_host_arch(),
         compose_file=str(REPO / "deploy" / "compose.yaml"),
         env_example=str(REPO / "deploy" / ".env.example"),
         install_script=str(INSTALL_SH),
@@ -481,9 +510,15 @@ def test_offline_install_loads_images_and_respects_license_gate(fake_root, tmp_p
     assert proc.returncode == 0, proc.stderr
     calls = _calls(fake_root)
     assert "load -i" in calls
+    # H2：load 后必须 retag 成 compose 期望名（单镜像供四个 app 服务）。
+    tag_lines = [line for line in calls.splitlines() if line.startswith("docker tag ")]
+    assert any(line.endswith(" panoptes-api:latest") for line in tag_lines)
     assert "up -d --no-build" in calls
     assert not (root / "var" / "models" / "yolox_s.onnx").exists()  # 许可门：未内嵌不落盘
     assert "license gate" in proc.stdout
+    # M8：离线预检与架构比对真实发生（双语）。
+    assert "Preflight passed" in proc.stdout and "预检通过" in proc.stdout
+    assert "Architecture match verified" in proc.stdout
     assert _state(fake_root)["mode"] == "offline"
     assert _state(fake_root)["version"] == "0.3.0"
     unsigned = _run_install(fake_root, ["--offline", str(bundle)])
@@ -494,3 +529,105 @@ def test_offline_install_loads_images_and_respects_license_gate(fake_root, tmp_p
     key.write_bytes(b"wrong-key")
     tampered = _run_install(fake_root, ["--offline", str(bundle), "--signing-key-file", str(key)])
     assert tampered.returncode == 1  # 签名不符拒绝安装
+
+
+def _build_offline_fixture(fake_root, tmp_path, *, arch: str, cleared: bool = False,
+                           images=("panoptes-api:latest",)):
+    """构造签名离线包 + 签名密钥（fake 夹具，无真实镜像/权重）。"""
+    weight = tmp_path / "yolox_s.onnx"
+    weight.write_bytes(b"fake-weight-bytes")  # fake fixture
+    bundle = tmp_path / "offline.tar.gz"
+    build_installer_bundle(
+        str(bundle), version="0.3.0", arch=arch,
+        compose_file=str(REPO / "deploy" / "compose.yaml"),
+        env_example=str(REPO / "deploy" / ".env.example"),
+        install_script=str(INSTALL_SH),
+        up_stack_script=str(REPO / "scripts" / "up_stack.sh"),
+        images=list(images),
+        weights=[{"file": str(weight), "license_cleared": cleared}],
+        signing_key=b"test-signing-key", runner=_fake_save_runner)
+    key = tmp_path / "signing.key"
+    key.write_bytes(b"test-signing-key")
+    return bundle, key
+
+
+def test_offline_arch_mismatch_refused_bilingually(fake_root, tmp_path):
+    # M8：manifest.arch 与宿主不符 → 诚实拦截（跨架构镜像起不来）。
+    other = "arm64" if _host_arch() == "x86_64" else "x86_64"
+    bundle, key = _build_offline_fixture(fake_root, tmp_path, arch=other)
+    proc = _run_install(fake_root, ["--offline", str(bundle), "--signing-key-file", str(key)])
+    assert proc.returncode == 1
+    combined = proc.stdout + proc.stderr
+    assert "架构不符" in combined and "arch mismatch" in combined
+    assert "load -i" not in _calls(fake_root)  # 拦截发生在 docker load 之前
+
+
+def test_offline_preflight_blocks_missing_docker_before_load(fake_root, tmp_path):
+    # M8：离线路径先预检；Docker 不可达 → 拦截，绝不 docker load。
+    root, bindir, _ = fake_root
+    bundle, key = _build_offline_fixture(fake_root, tmp_path, arch=_host_arch())
+    (bindir / "docker").write_text("#!/usr/bin/env bash\nexit 127\n", encoding="utf-8")
+    (bindir / "docker").chmod(0o755)
+    proc = _run_install(fake_root, ["--offline", str(bundle), "--signing-key-file", str(key)])
+    assert proc.returncode == 1
+    assert "Docker" in (proc.stdout + proc.stderr)
+    assert "load -i" not in _calls(fake_root)
+
+
+def test_offline_retag_missing_app_image_refused(fake_root, tmp_path):
+    # H2：load 后找不到应用镜像 → 诚实失败，不带缺失 up。
+    root, bindir, _ = fake_root
+    bundle, key = _build_offline_fixture(fake_root, tmp_path, arch=_host_arch())
+    (bindir / "docker").write_text(
+        '#!/usr/bin/env bash\n'
+        'echo "docker $*" >> "$MOCK_LOG"\n'
+        'case "$1" in\n'
+        '  info) if [ "${2:-}" = "--format" ]; then echo 17179869184; else echo ok; fi ;;\n'
+        '  compose) case "$2" in version) echo "Docker Compose version v2.29.0";; *) echo ok;; esac ;;\n'
+        '  image) exit 1 ;;\n'  # image inspect：镜像不存在
+        '  pull|tag|load) echo "fake $1" ;;\n'
+        '  login) cat >/dev/null ;;\n'
+        '  context) echo colima ;;\n'
+        'esac\nexit 0\n', encoding="utf-8")
+    (bindir / "docker").chmod(0o755)
+    proc = _run_install(fake_root, ["--offline", str(bundle), "--signing-key-file", str(key)])
+    assert proc.returncode == 1
+    combined = proc.stdout + proc.stderr
+    assert "未找到应用镜像" in combined and "No app image found" in combined
+    assert "up -d --no-build" not in _calls(fake_root)
+
+
+def test_offline_weight_install_is_atomic_and_license_gated(fake_root, tmp_path):
+    # M8：许可已清的权重经 tmp+原子 rename 落盘；不留 .tmp 残文件。
+    root, _, _ = fake_root
+    bundle, key = _build_offline_fixture(fake_root, tmp_path, arch=_host_arch(), cleared=True)
+    proc = _run_install(fake_root, ["--offline", str(bundle), "--signing-key-file", str(key)])
+    assert proc.returncode == 0, proc.stderr
+    dest = root / "var" / "models" / "yolox_s.onnx"
+    assert dest.read_bytes() == b"fake-weight-bytes"
+    assert "atomic" in proc.stdout
+    assert not list((root / "var" / "models").glob("*.tmp*"))  # 无半截文件
+
+
+def test_child_env_whitelist_passes_readonly_config_not_credentials(monkeypatch):
+    # H3：只读运行配置进子进程；平台凭证绝不进白名单（凭证隔离不放宽）。
+    from panoptes.platform import tasks
+    monkeypatch.setenv("PANOPTES_VAR_DIR", "/data")
+    monkeypatch.setenv("PANOPTES_FRAME_CACHE_DIR", "/data/cache/frames")
+    monkeypatch.setenv("PANOPTES_SMALLMODEL_URL", "https://obs.example.com/yolox_s.onnx")
+    monkeypatch.setenv("PANOPTES_MODEL_URL_ALLOWED_HOSTS", "gateway.example.com")
+    monkeypatch.setenv("PANOPTES_AGENT_RUNTIME", "auto")
+    monkeypatch.setenv("PANOPTES_DB_URL", "postgresql://user:db-secret@db/panoptes")
+    monkeypatch.setenv("PANOPTES_S3_SECRET_KEY", "s3-secret")
+    monkeypatch.setenv("PANOPTES_ADMIN_PASSWORD", "admin-secret")
+    monkeypatch.setenv("PANOPTES_BACKUP_PASSPHRASE", "backup-secret")
+    monkeypatch.setenv("PANOPTES_GATEWAY_API_KEY", "model-key-secret")
+    env = tasks.child_env()
+    assert env["PANOPTES_VAR_DIR"] == "/data"
+    assert env["PANOPTES_FRAME_CACHE_DIR"] == "/data/cache/frames"
+    assert env["PANOPTES_SMALLMODEL_URL"] == "https://obs.example.com/yolox_s.onnx"
+    assert env["PANOPTES_MODEL_URL_ALLOWED_HOSTS"] == "gateway.example.com"
+    assert env["PANOPTES_AGENT_RUNTIME"] == "auto"
+    for leaked in ("PANOPTES_DB_URL", "PANOPTES_S3_SECRET_KEY", "PANOPTES_ADMIN_PASSWORD",
+                   "PANOPTES_BACKUP_PASSPHRASE", "PANOPTES_GATEWAY_API_KEY"):
+        assert leaked not in env

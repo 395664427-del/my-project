@@ -18,6 +18,10 @@
 #   DB 心跳新鲜度（health.py 机制）、GC 定时说明见 gc 服务注释。华为云托管服务形态见 deploy/huawei/。
 #   056 T024: digest-pinned images, resource limits, worker healthcheck upgraded to DB-heartbeat
 #   freshness (health.py), GC scheduling notes at the gc service. Huawei managed-service variant: deploy/huawei/.
+# - H2：api/worker/migrate/gc 共用单一应用镜像（PANOPTES_IMAGE，默认 panoptes-api:latest），
+#   离线/升级经 install.sh retag 后 up --no-build；基础设施镜像保留 digest 默认 + 覆盖钩子。
+#   H2: one shared app image for api/worker/migrate/gc (PANOPTES_IMAGE, default panoptes-api:latest);
+#   offline/upgrade retag via install.sh then up --no-build; infra images keep digest defaults + hooks.
 
 name: panoptes
 
@@ -39,6 +43,11 @@ x-app-env: &app-env
   PANOPTES_ADMIN_TENANT: ${PANOPTES_ADMIN_TENANT:-九问百目}
   PANOPTES_DEFAULT_LANG: ${PANOPTES_DEFAULT_LANG:-zh}
   PANOPTES_MAX_UPLOAD_MB: ${PANOPTES_MAX_UPLOAD_MB:-512}
+  # 帧缓存与权重受控拉取（只读运行配置，非凭证）：引擎子进程经 tasks.py 白名单继承。
+  # Frame cache + controlled weight fetch (read-only runtime config, not credentials);
+  # engine subprocesses inherit them via the tasks.py passthrough whitelist.
+  PANOPTES_FRAME_CACHE_DIR: ${PANOPTES_FRAME_CACHE_DIR:-/data/cache/frames}
+  PANOPTES_SMALLMODEL_URL: ${PANOPTES_SMALLMODEL_URL:-}
   PANOPTES_TENANT_CONCURRENCY: ${PANOPTES_TENANT_CONCURRENCY:-2}
   PANOPTES_RATE_LIMIT_PER_MIN: ${PANOPTES_RATE_LIMIT_PER_MIN:-60}
   PANOPTES_RATE_LIMIT_BURST: ${PANOPTES_RATE_LIMIT_BURST:-10}
@@ -59,6 +68,17 @@ x-app-env: &app-env
   PANOPTES_TRUST_PROXY_HEADERS: ${PANOPTES_TRUST_PROXY_HEADERS:-1}
   PANOPTES_ALLOW_INSECURE_MODEL_URLS: ${PANOPTES_ALLOW_INSECURE_MODEL_URLS:-0}
   PANOPTES_ALLOW_LOCAL_MODEL_URLS: ${PANOPTES_ALLOW_LOCAL_MODEL_URLS:-0}
+  # 模型端点域名后缀白名单（引导值；运行时可经管理台改库覆盖）。此前漏接锚点，
+  # 容器内拿不到 → 引导白名单不生效。/ Model endpoint domain-suffix allowlist (bootstrap
+  # value; runtime admin-UI overrides live in DB). Was missing from the anchor, so the
+  # container never received it and the bootstrap allowlist silently did not apply.
+  PANOPTES_MODEL_URL_ALLOWED_HOSTS: ${PANOPTES_MODEL_URL_ALLOWED_HOSTS:-}
+  # 生产 backup 必填（vault.py fail-fast）：三钥加密为 *.key.enc。此前漏接锚点 →
+  # 容器内备份必失败。空值不放宽生产门禁，只是让 vault 如实报错。
+  # Required for production backup (vault.py fail-fast): keys encrypted to *.key.enc.
+  # Was missing from the anchor, so in-container backup always failed. An empty value
+  # does NOT relax the production gate — vault still refuses honestly.
+  PANOPTES_BACKUP_PASSPHRASE: ${PANOPTES_BACKUP_PASSPHRASE:-}
   PANOPTES_EXPOSE_INTERNAL_DOCS: ${PANOPTES_EXPOSE_INTERNAL_DOCS:-0}
   PANOPTES_REDIS_URL: ${PANOPTES_REDIS_URL:-redis://redis:6379/0}
   PANOPTES_LOGIN_RATE_PER_MIN: ${PANOPTES_LOGIN_RATE_PER_MIN:-20}
@@ -74,11 +94,22 @@ x-app-build: &app-build
     # 056 T023: configurable pip index for China networks (Huawei example in deploy/huawei/).
     PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
 
+# 单一应用镜像（H2）：api/worker/migrate/gc 共用同一引用，杜绝逐服务版本漂移。
+# 本地构建仍走 build（产物 tag 到该名字）；离线/升级安装器把 load/pull 的镜像 retag
+# 成该名字后 `up --no-build`。与华为 override 的 PANOPTES_IMAGE 模式同口径。
+# Single app image (H2): api/worker/migrate/gc share one reference — no per-service drift.
+# Local builds still use `build` (output tagged to this name); the offline/upgrade installer
+# retags loaded/pulled images to it, then `up --no-build`. Same PANOPTES_IMAGE model as Huawei.
+x-app-image: &app-image ${PANOPTES_IMAGE:-panoptes-api:latest}
+
 services:
   db:
     # digest 固定（2026-11-24 快照，多架构 index）；升级=显式换 digest。
     # Digest-pinned (2026-11-24 snapshot, multi-arch index); upgrade = explicit digest change.
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    # POSTGRES_IMAGE 钩子供离线安装器按签名包内标签覆盖；手工覆盖 MUST 用 digest。
+    # POSTGRES_IMAGE hook lets the offline installer override with the signed bundle's tag;
+    # manual overrides MUST be digest-pinned.
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-panoptes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -90,6 +121,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # 加固：禁止 execve 提权。不做 cap_drop ALL：postgres 入口脚本初始化需要
+    # root 的 chown/setuid（initdb 后 su-exec 降权），全丢会破坏首次启动（如实保留）。
+    # Hardening: no privilege gain via execve. NOT cap_drop ALL: the postgres entrypoint
+    # needs root chown/setuid for initdb + su-exec drop; dropping all breaks first boot.
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   minio:
@@ -115,6 +151,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # 加固：S3/控制台端口均 >1024，无需任何 capability；禁止 execve 提权。
+    # Hardening: S3/console ports are >1024, no capabilities needed; no execve privilege gain.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
     restart: unless-stopped
 
   # 用 root 凭证只做一件事：建桶 + 建一个仅能读写本桶的应用用户。
@@ -159,7 +199,9 @@ services:
 
   redis:
     # digest 固定（2026-11-24 快照）。/ Digest-pinned (2026-11-24 snapshot).
-    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    # REDIS_IMAGE 钩子供离线安装器覆盖；手工覆盖 MUST 用 digest。
+    # REDIS_IMAGE hook for the offline installer; manual overrides MUST be digest-pinned.
+    image: ${REDIS_IMAGE:-redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe}
     command: ["redis-server", "--save", "", "--appendonly", "no",
               "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
     read_only: true
@@ -174,6 +216,7 @@ services:
     restart: unless-stopped
 
   migrate:
+    image: *app-image
     build: *app-build
     command: ["python", "-m", "panoptes.platform", "migrate"]
     environment: *app-env
@@ -199,6 +242,7 @@ services:
     restart: "no"
 
   api:
+    image: *app-image
     build: *app-build
     environment:
       <<: *app-env
@@ -240,6 +284,7 @@ services:
     restart: unless-stopped
 
   worker:
+    image: *app-image
     build: *app-build
     command: ["python", "-m", "panoptes.platform", "worker", "--workers", "${PANOPTES_WORKERS:-2}"]
     environment:
@@ -297,7 +342,13 @@ services:
   # Optional TLS/reverse proxy. Default :80 (local HTTP); set PANOPTES_SITE_ADDRESS=example.com for auto HTTPS.
   caddy:
     # digest 固定（2026-11-24 快照）。/ Digest-pinned (2026-11-24 snapshot).
-    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # 加固边界（如实）：caddy 绑 80/443 特权端口需要 root/CAP_NET_BIND_SERVICE，
+    # 故不加 no-new-privileges/cap_drop ALL；仅 tls profile 显式启用，默认不启动。
+    # Hardening boundary (honest): binding privileged ports 80/443 needs root or
+    # CAP_NET_BIND_SERVICE, so no-new-privileges/cap_drop ALL are NOT applied here;
+    # caddy only runs under the explicit tls profile and is off by default.
+    # CADDY_IMAGE 钩子供离线安装器覆盖；手工覆盖 MUST 用 digest。
+    image: ${CADDY_IMAGE:-caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
     profiles: ["tls"]
     environment:
       PANOPTES_SITE_ADDRESS: ${PANOPTES_SITE_ADDRESS:-:80}
@@ -328,6 +379,7 @@ services:
   # 保留期由 PANOPTES_RETENTION_DAYS / PANOPTES_VIDEO_RETENTION_DAYS 控制（0=不清理）。
   # Retention is governed by PANOPTES_RETENTION_DAYS / PANOPTES_VIDEO_RETENTION_DAYS (0 = keep all).
   gc:
+    image: *app-image
     build: *app-build
     profiles: ["ops"]
     command: ["python", "-m", "panoptes.platform", "gc"]

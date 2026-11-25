@@ -6,16 +6,27 @@
 两条硬约束：
 1. **dry-run 不写库、不删对象**；apply 才执行，且先删对象再标墓碑（幂等重试）；
 2. **审计不清理**；源视频按 `video_retention_days` 单独决策（默认保留至用户删除）。
+
+056 M3（SC-008 可审计）：
+- `apply` 每次执行都写追加式审计（`gc_apply`，按受影响租户分行；无到期对象也留痕），
+  detail 为 JSON：dry_run/retention_days/删了哪些任务/视频/对象键/字节数/失败清单 +
+  双语说明（note_zh/note_en）。`__main__ gc --apply` 经本函数自然留审计。
+- `plan(..., audit=True)` 可记 `gc_dry_run` 审计（只统计、不删除）；默认不写，
+  保持 dry-run 纯只读。审计表只 INSERT，GC 永不清理审计（repo.purge_task_content 同口径）。
 """
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 
 from . import repo
 from .db import Database
 
 TERMINAL = ("succeeded", "failed", "canceled")
+
+#: 审计 detail 里逐条清单的上限（超出只记数，避免单行审计无界膨胀）。
+_AUDIT_LIST_CAP = 200
 
 
 def _cutoff(days: int) -> str:
@@ -66,15 +77,88 @@ def expired_videos(db: Database, *, tenant_id: str | None = None, now: str | Non
     return out
 
 
-def plan(db: Database, storage, *, tenant_id: str | None = None, now: str | None = None) -> dict:
-    """dry-run：只统计，不删任何东西。"""
+def _new_facts() -> dict:
+    return {"tasks": [], "videos": [], "keys": [], "objects": 0, "bytes": 0,
+            "removed": 0, "errors": [], "retention_days": 0, "video_retention_days": 0}
+
+
+def _audit_detail(f: dict, *, dry_run: bool) -> str:
+    """GC 审计 detail（JSON，双语说明；逐条清单封顶 _AUDIT_LIST_CAP）。"""
+    tasks, videos, keys = f["tasks"], f["videos"], f["keys"]
+    if dry_run:
+        note_zh = (f"保留期 GC 试运行（dry-run）：只统计不删除——选中 {len(tasks)} 个任务 / "
+                   f"{len(videos)} 个视频 / {f['objects']} 个对象（{f['bytes']} 字节）。")
+        note_en = ("Retention GC dry run: counted only, nothing deleted — "
+                   f"{len(tasks)} tasks / {len(videos)} videos / {f['objects']} objects "
+                   f"({f['bytes']} bytes) selected.")
+    else:
+        note_zh = (f"保留期 GC 已执行：选中 {f['objects']} 个对象（{f['bytes']} 字节），"
+                   f"实删 {f['removed']} 个；任务墓碑 {len(tasks)} 个 / 视频墓碑 {len(videos)} 个；"
+                   f"任务保留 {f['retention_days']} 天 / 源视频保留 {f['video_retention_days']} 天。"
+                   "审计追加式，不被 GC 清理。")
+        note_en = ("Retention GC applied: "
+                   f"{f['objects']} objects selected ({f['bytes']} bytes), "
+                   f"{f['removed']} actually removed; {len(tasks)} task tombstones / "
+                   f"{len(videos)} video tombstones; task retention {f['retention_days']} days / "
+                   f"source-video retention {f['video_retention_days']} days. "
+                   "Audit is append-only and never cleaned by GC.")
+    return json.dumps({
+        "dry_run": dry_run,
+        "retention_days": f["retention_days"],
+        "video_retention_days": f["video_retention_days"],
+        "task_count": len(tasks), "tasks": tasks[:_AUDIT_LIST_CAP],
+        "video_count": len(videos), "videos": videos[:_AUDIT_LIST_CAP],
+        "objects": f["objects"], "bytes": f["bytes"],
+        "object_keys": keys[:_AUDIT_LIST_CAP],
+        "removed_objects": f["removed"],
+        "errors": f["errors"][:_AUDIT_LIST_CAP],
+        "note_zh": note_zh, "note_en": note_en,
+    }, ensure_ascii=False)
+
+
+def _write_gc_audit(db: Database, facts: dict[str, dict], *,
+                    tenant_id: str | None, dry_run: bool) -> None:
+    """按受影响租户写追加式审计；无到期对象也留一条（证明 GC 跑过）。"""
+    action = "gc_dry_run" if dry_run else "gc_apply"
+    if not facts:
+        repo.audit(db, action=action, actor="system:retention",
+                   tenant_id=tenant_id or "", target="gc", result="ok",
+                   detail=_audit_detail(_new_facts(), dry_run=dry_run))
+        return
+    for tid, f in facts.items():
+        repo.audit(db, action=action, actor="system:retention", tenant_id=tid,
+                   target="gc", result="partial" if f["errors"] else "ok",
+                   detail=_audit_detail(f, dry_run=dry_run))
+
+
+def plan(db: Database, storage, *, tenant_id: str | None = None, now: str | None = None,
+         audit: bool = False) -> dict:
+    """dry-run：只统计，不删任何东西。`audit=True` 时额外记一条 gc_dry_run 审计
+    （仍不删对象、不改任务/视频行）；默认 False 保持纯只读。"""
     tasks = expired_tasks(db, tenant_id=tenant_id, now=now)
     videos = expired_videos(db, tenant_id=tenant_id, now=now)
+    facts: dict[str, dict] = {}
     objects = []
     for task in tasks:
-        objects.extend(repo.list_storage_objects(db, tenant_id=task["tenant_id"], task_id=task["id"]))
+        f = facts.setdefault(task["tenant_id"], _new_facts())
+        f["retention_days"] = int(task.get("tenant_retention_days") or 0)
+        f["tasks"].append(task["id"])
+        objs = repo.list_storage_objects(db, tenant_id=task["tenant_id"], task_id=task["id"])
+        objects.extend(objs)
+        f["objects"] += len(objs)
+        f["bytes"] += sum(int(o.get("size_bytes") or 0) for o in objs)
+        f["keys"].extend(str(o.get("object_key") or "") for o in objs)
     for video in videos:
-        objects.extend(repo.list_storage_objects(db, tenant_id=video["tenant_id"], video_id=video["id"]))
+        f = facts.setdefault(video["tenant_id"], _new_facts())
+        f["video_retention_days"] = int(video.get("tenant_video_days") or 0)
+        f["videos"].append(video["id"])
+        objs = repo.list_storage_objects(db, tenant_id=video["tenant_id"], video_id=video["id"])
+        objects.extend(objs)
+        f["objects"] += len(objs)
+        f["bytes"] += sum(int(o.get("size_bytes") or 0) for o in objs)
+        f["keys"].extend(str(o.get("object_key") or "") for o in objs)
+    if audit:
+        _write_gc_audit(db, facts, tenant_id=tenant_id, dry_run=True)
     return {
         "dry_run": True,
         "tasks": [t["id"] for t in tasks],
@@ -87,33 +171,57 @@ def plan(db: Database, storage, *, tenant_id: str | None = None, now: str | None
 
 
 def apply(db: Database, storage, *, tenant_id: str | None = None, now: str | None = None) -> dict:
-    """执行清理：先删对象（幂等），再标对象/任务墓碑并清任务级内容。"""
+    """执行清理：先删对象（幂等），再标对象/任务墓碑并清任务级内容。
+
+    056 M3：每次执行按受影响租户写 `gc_apply` 追加式审计（删了什么、保留期、
+    失败清单、双语说明）；审计本身永不被 GC 清理。`__main__ gc --apply` 经此自然留痕。
+    """
     result = plan(db, storage, tenant_id=tenant_id, now=now)
     removed_objects, errors = 0, []
+    facts: dict[str, dict] = {}
     for task in expired_tasks(db, tenant_id=tenant_id, now=now):
+        f = facts.setdefault(task["tenant_id"], _new_facts())
+        f["retention_days"] = int(task.get("tenant_retention_days") or 0)
+        f["tasks"].append(task["id"])
         objects = repo.list_storage_objects(db, tenant_id=task["tenant_id"], task_id=task["id"])
         for obj in objects:
+            f["objects"] += 1
+            f["bytes"] += int(obj.get("size_bytes") or 0)
+            f["keys"].append(str(obj.get("object_key") or ""))
             try:
                 storage.delete(obj["object_key"], scope=(task["tenant_id"], task["user_id"]))
             except Exception as exc:  # noqa: BLE001 - 单个对象失败不应中断整批
-                errors.append({"key": obj["object_key"], "error": type(exc).__name__})
+                err = {"key": obj["object_key"], "error": type(exc).__name__}
+                errors.append(err)
+                f["errors"].append(err)
                 continue
             repo.soft_delete_storage_object(db, obj["object_key"])
             removed_objects += 1
+            f["removed"] += 1
         repo.purge_task_content(db, task["tenant_id"], task["id"])
         repo.soft_delete_task(db, task["tenant_id"], task["id"])
     for video in expired_videos(db, tenant_id=tenant_id, now=now):
+        f = facts.setdefault(video["tenant_id"], _new_facts())
+        f["video_retention_days"] = int(video.get("tenant_video_days") or 0)
+        f["videos"].append(video["id"])
         objects = repo.list_storage_objects(db, tenant_id=video["tenant_id"], video_id=video["id"])
         for obj in objects:
+            f["objects"] += 1
+            f["bytes"] += int(obj.get("size_bytes") or 0)
+            f["keys"].append(str(obj.get("object_key") or ""))
             try:
                 storage.delete(obj["object_key"], scope=(video["tenant_id"], video["user_id"]))
             except Exception as exc:  # noqa: BLE001
-                errors.append({"key": obj["object_key"], "error": type(exc).__name__})
+                err = {"key": obj["object_key"], "error": type(exc).__name__}
+                errors.append(err)
+                f["errors"].append(err)
                 continue
             repo.soft_delete_storage_object(db, obj["object_key"])
             removed_objects += 1
+            f["removed"] += 1
         repo.soft_delete_video(db, video["tenant_id"], video["id"])
     result.update({"dry_run": False, "removed_objects": removed_objects, "errors": errors})
+    _write_gc_audit(db, facts, tenant_id=tenant_id, dry_run=False)
     return result
 
 

@@ -38,8 +38,11 @@ CALL_TIMEOUT_SECONDS = 240.0
 
 # ---- 模型路由（设计文档 §8「两级模型路由」）----
 # 模型名可被配置覆盖；不得硬编码进业务代码。
+# 056 M4 收口：本模块是兜底模型名的**唯一事实源**（platform/config.py 再导出，
+# platform_tools 等一律导入此处）。strong 对齐宪法 III 语义层示例 glm-5.3-flash，
+# 消除原 platform(glm-5.3-flash)/engine(qwen3.7-max) 两套常量分歧。
 DEFAULT_FAST_MODEL = "deepseek-v4.1-flash"
-DEFAULT_STRONG_MODEL = "qwen3.7-max"
+DEFAULT_STRONG_MODEL = "glm-5.3-flash"
 
 # ---- 免费信号阈值（research.md 决策，非魔法数字：均可在场景包覆盖）----
 FRAME_DIFF_TOP_N = 12

@@ -13,6 +13,8 @@
   container_duration_s；PTS 表复用既有 `vfr_json`。
 - `timebase_version` 口径不变（hash(n_frames|fps_num/fps_den|pts_us)）→
   帧缓存七项指纹自然失效旧缓存，无需额外失效机制。
+- 生产接线：`run_timebase` 缺 PTS 时自动经 `probe.measure_packet_pts` 实测
+  （measure_pts=False 可离线回放），不再恒 synthesized_fallback。
 """
 
 from __future__ import annotations
@@ -126,16 +128,26 @@ def run_timebase(
     profile: Any = None,
     pts_us: list[int] | None = None,
     persist: Callable[[dict[str, Any]], None] | None = None,
+    measure_pts: bool = True,
 ) -> Any:
     """执行/跳过时基 stage；返回 `StageRun`（失败/跳过都不写 ready）。
 
-    `pts_us`：实测包 PTS（056 T018）；缺省时回退 profile 自带的 pts_us 属性，
-    再缺省按恒定帧率建模（synthesized_fallback，如实声明）。
+    `pts_us`：实测包 PTS（056 T018）；缺省时回退 profile 自带的 pts_us 属性。
+    056 生产接线：两者都缺且 `measure_pts=True` 时，经 `probe.measure_packet_pts`
+    实测包 PTS 表（VFR/偏差>2% → measured_packet_pts，禁线性估算）；读取失败
+    如实降级 synthesized_fallback，**不得伪造 PTS**。离线回放可传 measure_pts=False。
     """
     if profile is None:
         from ..film import probe as film_probe
 
         profile = film_probe.probe_film(path)
+    if pts_us is None and measure_pts and not getattr(profile, "pts_us", None):
+        from ..media.probe import VideoProbeError, measure_packet_pts
+
+        try:
+            pts_us = measure_packet_pts(path) or None
+        except (VideoProbeError, OSError):
+            pts_us = None  # 诚实降级：build_artifact 会标 synthesized_fallback
     sha = str(content_hash or getattr(profile, "content_hash", "") or "")
     key = stage_key(sha, STAGE_NAME, STAGE_VERSION)
 

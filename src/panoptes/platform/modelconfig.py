@@ -27,7 +27,8 @@ from urllib.parse import urlparse
 
 import requests
 
-from ..llm.credentials import CredentialError, get_gateway, redact
+from ..llm.credentials import (CredentialError, clear_gateway_capabilities,
+                               get_gateway, redact, set_gateway_capabilities)
 from .config import PlatformSettings
 from .db import Database
 from . import repo
@@ -145,6 +146,29 @@ def validate_endpoint(base_url: str, settings: PlatformSettings | None = None,
 # ---------------------------------------------------------------------------
 _HOSTNAME_RE = re.compile(r"[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)*")
 
+#: 公共后缀 / 过宽条目护栏（H4 安全 LOW 项；**精选小字典，不是完整 PSL**）。
+#: 白名单命中会跳过私网 IP 检查——把 "com"/"com.cn" 填进白名单等于给整个顶级域
+#: 开私网豁免后门（管理员误填即可让所有 .com 绕过 SSRF 私网判断）。
+#: 具体的私有 DNS 主机名（如 "intranet-gw"，056 既有契约）仍合法：它只匹配
+#: 该主机及其子域，不是无界公共后缀。环境引导值（env）不经本函数，属运维可信输入。
+_BROAD_ALLOWLIST_ENTRIES = frozenset({
+    # 常见顶级域 / 单标签公共后缀
+    "com", "net", "org", "cn", "io", "dev", "app", "ai", "co", "uk", "us", "jp",
+    "de", "fr", "ru", "br", "in", "info", "biz", "xyz", "top", "site", "online",
+    "cloud", "tech", "store", "shop", "vip", "club", "fun", "space", "website",
+    "live", "life", "world", "today", "news", "media", "group", "team", "work",
+    "ltd", "inc", "company", "gov", "edu", "mil", "int", "arpa", "me", "tv",
+    "cc", "ws", "name", "mobi", "asia", "pro", "tel", "travel", "jobs", "cat",
+    # 泛化过宽的单标签词（整 zone 豁免同样不可接受）
+    "internal", "local", "lan", "home", "corp", "intranet", "private",
+    "test", "example", "invalid",
+    # 多级公共后缀
+    "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "co.jp", "or.jp", "ne.jp",
+    "com.au", "net.au", "org.au", "com.br", "com.hk", "com.tw", "com.sg",
+    "co.kr", "co.in", "co.za", "com.mx", "com.tr", "com.sa",
+})
+
 
 def normalize_allowed_hosts(raw: object) -> str:
     """校验并归一化管理台填写的白名单文本（契约 model-access-api §1）。
@@ -153,6 +177,8 @@ def normalize_allowed_hosts(raw: object) -> str:
     - 每项必须是纯主机名：禁 scheme/path/端口/通配符/空白/口令字符；
     - **拒绝 IP 字面量与 localhost**：白名单命中会跳过私网 IP 检查，
       放行 IP 字面量等于给元数据/私网地址开 UI 后门（安全纪律不放宽）；
+    - **拒绝公共后缀/过宽条目**（"com"/"internal"/"com.cn" 等，双语提示）：
+      它们会匹配无界主机集合，让私网检查被整域绕过；具体网关域名才合法；
     - 空输入返回 ""（语义 = 任意公网域名放行；私网/环回拒绝仍生效，
       UI 修改为空值时必须给双语安全提示）。
     非法输入抛 `ValueError`（消息带非法项，供处理器映射 422 `invalid_allowed_hosts`）。
@@ -176,6 +202,11 @@ def normalize_allowed_hosts(raw: object) -> str:
             raise ValueError(f"IP literal not allowed in allowlist: {token.strip()!r}")
         if not _HOSTNAME_RE.fullmatch(h):
             raise ValueError(f"invalid host entry: {token.strip()!r}")
+        if h in _BROAD_ALLOWLIST_ENTRIES:
+            raise ValueError(
+                f"白名单条目过宽（公共后缀/顶级域/泛化词）：{token.strip()!r}，请填写具体网关域名"
+                f" / allowlist entry too broad (public suffix/TLD/generic label): {token.strip()!r}; "
+                f"use the specific gateway hostname")
         if h not in out:
             out.append(h)
     return ",".join(out)
@@ -405,16 +436,26 @@ class Resolved:
     vision_ok: bool = False
     tested_at: str = ""
     note: str = ""
+    #: 档案能力先验（H4，supports_thinking / supports_reasoning_effort）；
+    #: 本机网关无档案学习 → 空（运行时 auto 探测）。非凭证，可进子进程环境。
+    capabilities: dict = field(default_factory=dict)
 
     @property
     def configured(self) -> bool:
         return self.source != "none"
 
     def child_env(self) -> dict[str, str]:
-        """交给引擎子进程的环境变量（`llm/credentials.py` 的第一优先级来源）。"""
+        """交给引擎子进程的环境变量（`llm/credentials.py` 的第一优先级来源）。
+
+        能力先验（非凭证）一并注入：子进程里 `get_gateway()` 构造的 Gateway
+        自动带上它，worker 全路径无需改调用方即消费档案能力（H4）。
+        """
         if not (self.base_url and self.api_key):
             return {}
-        return {"PANOPTES_GATEWAY_BASE_URL": self.base_url, "PANOPTES_GATEWAY_API_KEY": self.api_key}
+        env = {"PANOPTES_GATEWAY_BASE_URL": self.base_url, "PANOPTES_GATEWAY_API_KEY": self.api_key}
+        if self.capabilities:
+            env["PANOPTES_GATEWAY_CAPABILITIES"] = json.dumps(self.capabilities, ensure_ascii=False)
+        return env
 
 
 def _from_row(row: dict, box: SecretBox, source: str) -> Resolved:
@@ -468,6 +509,37 @@ def _from_local(settings: PlatformSettings, lang: str = "zh") -> Resolved | None
     )
 
 
+def _ssrf_gate(r: Resolved, db: Database, settings: PlatformSettings, lang: str,
+               caps_row: dict | None = None) -> Resolved:
+    """通用 SSRF 闸：resolve() 的**每个可用出口**都必须经过这里（H4 安全收口）。
+
+    聊天（agent/core.py）、ReAct（agent_runtime）、worker（tasks.py）全部经 resolve()
+    解析端点，因此在这一处加闸即覆盖所有生产路径，**无需编辑任何冻结/并发调用方**。
+    校验单点是 `validate_endpoint`（https-only / 私网 / 环回 / 链路本地 / 元数据 /
+    DB 白名单覆盖，纪律不放宽）。被拦 → `source="none"` + 双语原因；
+    **不改 resolve 的优先级语义**（显式档案被拦同样不回退）。
+
+    通过时若给了 `caps_row`（档案行），顺带把档案能力发布到 credentials 的 contextvar
+    （H4 能力闭环）：冻结调用方随后构造的 `Gateway(base_url=…)` 在 base_url 匹配时
+    自动取走（守卫 + 用后即清）。安全闸与能力发布分开判断：被拦的档案绝不发布能力。
+    """
+    blocked = validate_endpoint(r.base_url, settings, db)
+    if blocked:
+        return Resolved(
+            source="none",
+            note=("模型端点被平台安全策略拒绝（model_url_blocked：非 HTTPS / 私网 / 环回 / 白名单未命中）。"
+                  "请改用公网 HTTPS 端点，或联系管理员调整模型 URL 白名单。"
+                  if lang == "zh" else
+                  "Model endpoint rejected by platform security policy (model_url_blocked: non-HTTPS / "
+                  "private / loopback / allowlist miss). Use a public HTTPS endpoint, or ask an "
+                  "administrator to adjust the model URL allowlist."),
+        )
+    if caps_row is not None:
+        r.capabilities = profile_capabilities(caps_row)
+        set_gateway_capabilities(r.base_url, r.capabilities)
+    return r
+
+
 def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id: str,
             fast_default: str, strong_default: str, lang: str = "zh",
             profile_id: str = "") -> Resolved:
@@ -475,7 +547,12 @@ def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id
 
     优先级：**显式指定的档案** > 用户默认档案 > 系统默认档案 > 本机网关 > 未配置。
     显式指定的档案不可用时**不回退**（用户明确选了它，静默换模型会让任务归因错误）。
+
+    每个可用出口都经 `_ssrf_gate`（SSRF 通用闸）；被拦的端点返回 `source="none"`，
+    与"未配置"同形，调用方无需新增分支。能力先验经 contextvar 发布（H4）。
     """
+    # 上一轮解析发布的能力不得残留到本轮（用后即清的另一半：解析周期边界）。
+    clear_gateway_capabilities()
     pol = policy(db, settings)
 
     if profile_id:
@@ -499,7 +576,7 @@ def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id
             )
         r.fast_model = r.fast_model or fast_default
         r.strong_model = r.strong_model or strong_default
-        return r
+        return _ssrf_gate(r, db, settings, lang, caps_row=row)
 
     if pol.get("allow_user_config", True):
         row = repo.get_default_model_profile(db, "user", user_id)
@@ -508,7 +585,7 @@ def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id
             if r.base_url and r.api_key:
                 r.fast_model = r.fast_model or fast_default
                 r.strong_model = r.strong_model or strong_default
-                return r
+                return _ssrf_gate(r, db, settings, lang, caps_row=row)
 
     if pol.get("allow_system_models", True):
         row = repo.get_default_model_profile(db, "system", "")
@@ -517,14 +594,15 @@ def resolve(db: Database, settings: PlatformSettings, box: SecretBox, *, user_id
             if r.base_url and r.api_key:
                 r.fast_model = r.fast_model or fast_default
                 r.strong_model = r.strong_model or strong_default
-                return r
+                return _ssrf_gate(r, db, settings, lang, caps_row=row)
 
     if pol.get("allow_local_gateway", True):
         r = _from_local(settings, lang)
         if r:
             r.fast_model = r.fast_model or fast_default
             r.strong_model = r.strong_model or strong_default
-            return r
+            # 本机网关没有档案学习记录：不发布能力（运行时 auto 探测，宁缺毋假）。
+            return _ssrf_gate(r, db, settings, lang)
 
     return Resolved(
         source="none",
@@ -628,6 +706,7 @@ def public_view(r: Resolved) -> dict:
         "models": list(r.models), "fast_model": r.fast_model, "strong_model": r.strong_model,
         "vision": r.vision, "vision_ok": r.vision_ok, "tested_at": r.tested_at,
         "configured": r.configured, "note": r.note,
+        "capabilities": dict(r.capabilities),
     }
 
 
@@ -871,7 +950,9 @@ def probe_profile(base_url: str, api_key: str, models: list[str],
         agg = "auto"
     caps: dict = {"supports_thinking": agg}
     if db is not None and profile_id:
-        caps = persist_profile_capabilities(db, profile_id, caps)
+        # 持久化返回合并后的档案能力；档案不存在时返回 {}（诚实 no-op），
+        # 此时响应仍带上本次实测学到的能力，不假装"没学到"。
+        caps = persist_profile_capabilities(db, profile_id, caps) or caps
     note = ("全部模型通过带图测试。" if ok else "至少一个模型未通过带图测试；该档案不能用于全流程分析。")
     return {
         "ok": ok, "vision_ok": ok, "tested_at": _now(),

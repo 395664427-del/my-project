@@ -19,14 +19,21 @@
 读取方式沿用 M1 重构来源（`legacy/aivideotest/validate_balanced.py` 头部范式）的语义，
 但改为 **tomllib 结构化解析**并收拢为单点——原脚本的正则"取到第一个 api_key"在
 多 provider 配置下可能取错段，这是重构时明确要修掉的缺陷。
+
+**能力先验不是凭证**（H4）：`Gateway.capabilities`（supports_thinking 等）经两条
+非凭证通道传递——进程内 `resolve()` 发布的 contextvar（base_url 守卫、用后即清），
+以及 worker 子进程环境变量 `PANOPTES_GATEWAY_CAPABILITIES`（JSON，仅能力枚举）。
+两条通道都不携带任何密钥；凭证纪律（仅运行时内存、永不打印/落库）不变。
 """
 
 from __future__ import annotations
 
+import contextvars
+import json
 import os
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -40,13 +47,90 @@ class CredentialError(RuntimeError):
     """凭证不可用——必须明确失败，不得以空 key 继续调用。"""
 
 
+# ---------------------------------------------------------------------------
+# 能力协商的生产传递（H4）：resolve() → Gateway → LLMClient
+# ---------------------------------------------------------------------------
+# 为什么用 contextvar：生产调用方（含冻结的 agent/core.py）显式构造
+# `Gateway(base_url=resolved.base_url, api_key=..., source=...)`，**不传 capabilities**，
+# 且这些调用方不可编辑。modelconfig.resolve() 解析出档案能力后把 (base_url, caps)
+# 发布到本 contextvar；紧随其后构造的 Gateway 在 base_url 匹配时自动取走——
+# 调用方零改动即消费能力。纪律：
+# - **这不是凭证通道**：caps 只含 supports_thinking / supports_reasoning_effort，无密钥；
+# - contextvar 按线程/协程上下文天然隔离（线程池工作线程不继承发布方的值）；
+# - **base_url 守卫**：不匹配不消费、也不清除（正确的 Gateway 可能尚未构造），防跨档案串能力；
+# - **用后即清**：匹配消费后立即置空，陈旧能力不会漂到下一次无关构造；
+#   resolve() 入口也会先清一次（上一轮解析的残留不得进入本轮）。
+_GATEWAY_CAPABILITIES: contextvars.ContextVar = contextvars.ContextVar(
+    "panoptes_gateway_capabilities", default=None)
+
+
+def set_gateway_capabilities(base_url: str, capabilities: dict | None) -> None:
+    """发布档案能力（仅 modelconfig.resolve() 调用；空值/空端点 = 清除）。"""
+    caps = dict(capabilities or {})
+    if base_url and caps:
+        _GATEWAY_CAPABILITIES.set((str(base_url).rstrip("/"), caps))
+    else:
+        _GATEWAY_CAPABILITIES.set(None)
+
+
+def clear_gateway_capabilities() -> None:
+    """清除当前上下文的能力发布（resolve() 入口调用，防上一轮残留）。"""
+    _GATEWAY_CAPABILITIES.set(None)
+
+
+def consume_gateway_capabilities(base_url: str) -> dict:
+    """Gateway.__post_init__ 消费：base_url 匹配才生效，用后即清；返回副本。"""
+    entry = _GATEWAY_CAPABILITIES.get()
+    if not entry:
+        return {}
+    url, caps = entry
+    if url != str(base_url or "").rstrip("/"):
+        return {}
+    _GATEWAY_CAPABILITIES.set(None)
+    return dict(caps)
+
+
+def _env_capabilities() -> dict:
+    """worker 子进程的能力先验（`Resolved.child_env()` 注入，非凭证）。
+
+    非法 JSON / 非法枚举一律回退空（运行时 auto 探测）——能力声明宁缺毋假。
+    """
+    raw = os.environ.get("PANOPTES_GATEWAY_CAPABILITIES", "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    thinking = str(data.get("supports_thinking") or "auto").strip().lower()
+    return {
+        "supports_thinking": thinking if thinking in ("auto", "yes", "no") else "auto",
+        "supports_reasoning_effort": bool(data.get("supports_reasoning_effort", False)),
+    }
+
+
 @dataclass(frozen=True)
 class Gateway:
-    """模型网关端点。`api_key` 只存在于内存中的本对象里。"""
+    """模型网关端点。`api_key` 只存在于内存中的本对象里。
+
+    `capabilities`（H4）是档案能力先验（supports_thinking / supports_reasoning_effort），
+    **不是凭证**：未显式传入时，__post_init__ 从 resolve() 发布的 contextvar 取走
+    （base_url 守卫 + 用后即清）；worker 子进程经环境变量注入（`_env_capabilities`）。
+    compare/hash 不含 capabilities：网关身份仍由 base_url/api_key/source 决定。
+    """
 
     base_url: str
     api_key: str
     source: str = ""
+    capabilities: dict = field(default_factory=dict, compare=False, hash=False)
+
+    def __post_init__(self) -> None:
+        if not self.capabilities:
+            caps = consume_gateway_capabilities(self.base_url)
+            if caps:
+                object.__setattr__(self, "capabilities", caps)
 
     def __repr__(self) -> str:  # pragma: no cover - 防止凭证进入日志/异常回溯
         return f"Gateway(base_url={self.base_url!r}, api_key=***, source={self.source!r})"
@@ -63,7 +147,8 @@ def _from_env() -> Gateway | None:
     base = os.environ.get("PANOPTES_GATEWAY_BASE_URL", "").strip()
     key = os.environ.get("PANOPTES_GATEWAY_API_KEY", "").strip()
     if base and key:
-        return Gateway(base_url=base.rstrip("/"), api_key=key, source="env")
+        return Gateway(base_url=base.rstrip("/"), api_key=key, source="env",
+                       capabilities=_env_capabilities())
     return None
 
 

@@ -136,9 +136,12 @@ def decode_frames(
     """解码指定片段并按 fps 抽帧，返回 BGR（或灰度）帧数组列表。
 
     056 T012：子进程必须有超时守卫；超时/依赖缺失/解码失败分别诚实归因，
-    不得挂死请求或逃逸成裸 500。
+    不得挂死请求或逃逸成裸 500。依赖缺失抛 `VideoProbeError(dependency_missing=True)`
+    （仍是 RuntimeError 子类），上层可据此回 503 而非 422。
     """
     import cv2
+
+    from .probe import VideoProbeError
 
     vf = f"fps={fps},scale={int(width)}:-2"
     with tempfile.TemporaryDirectory() as td:
@@ -151,17 +154,18 @@ def decode_frames(
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(
+            raise VideoProbeError(
                 f"ffmpeg 抽帧超时（{timeout:.0f}s）：start={start:.1f}s "
                 f"duration={duration:.1f}s video={video}——解码未在限时内完成，"
                 f"不是'无画面'，请缩短片段或提高超时"
             ) from exc
-        except FileNotFoundError as exc:
-            raise RuntimeError(
-                f"ffmpeg 缺失或不可执行，无法抽帧：video={video}（媒体依赖未安装）"
+        except (FileNotFoundError, PermissionError) as exc:
+            raise VideoProbeError(
+                f"ffmpeg 缺失或不可执行，无法抽帧：video={video}（媒体依赖未安装）",
+                dependency_missing=True,
             ) from exc
         if proc.returncode != 0:
-            raise RuntimeError(f"ffmpeg 抽帧失败：{proc.stderr.strip()[:400]}")
+            raise VideoProbeError(f"ffmpeg 抽帧失败：{proc.stderr.strip()[:400]}")
         files = sorted(Path(td).glob("f_*.jpg"))
         frames: list[np.ndarray] = []
         for f in files:

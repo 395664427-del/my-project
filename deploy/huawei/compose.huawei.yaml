@@ -46,6 +46,16 @@ x-huawei-env: &huawei-env
   # ELB L7 终结 TLS：仅当确实经可信 ELB 才信任代理头；ELB 不得剥 XFF/X-Forwarded-Proto。
   # ELB terminates TLS: trust proxy headers only behind the trusted ELB; ELB must preserve XFF/proto.
   PANOPTES_TRUST_PROXY_HEADERS: ${PANOPTES_TRUST_PROXY_HEADERS:-1}
+  # H7：与基础锚点同口径补齐（compose 按键合并，此处显式声明保证华为形态也进容器）。
+  # 模型端点白名单引导值 + 生产 backup 必填口令（vault.py fail-fast，空值不放宽门禁）。
+  # H7: mirrored from the base anchor (compose merges key-wise; declared explicitly so the
+  # Huawei form also injects them). Model-endpoint allowlist bootstrap + production backup
+  # passphrase (vault.py fail-fast; an empty value does not relax the gate).
+  PANOPTES_MODEL_URL_ALLOWED_HOSTS: ${PANOPTES_MODEL_URL_ALLOWED_HOSTS:-}
+  PANOPTES_BACKUP_PASSPHRASE: ${PANOPTES_BACKUP_PASSPHRASE:-}
+  # 权重受控拉取源（只读配置；.env.huawei.example 已含占位）。
+  # Controlled weight fetch source (read-only config; placeholder in .env.huawei.example).
+  PANOPTES_SMALLMODEL_URL: ${PANOPTES_SMALLMODEL_URL:-}
   # 多副本（US5）：REPLICAS>1 生产启动要求三钥统一注入（fail-fast）；RESUME_LEADER 仅一个副本置 1。
   # Multi-replica (US5): production REPLICAS>1 requires injected keys (fail-fast);
   # exactly one replica sets RESUME_LEADER=1.

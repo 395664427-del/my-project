@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ...platform import modelconfig, repo, tasks
+from ...config import DEFAULT_FAST_MODEL, DEFAULT_STRONG_MODEL
 from . import pipeline_tool
 
 #: 单阶段可选的阶段名（BUILD 目录里的真实 stage）。
@@ -762,10 +763,8 @@ def _resolve_caps(db: Any, settings: Any, box: Any, *, user_id: str, lang: str) 
     try:
         resolved = modelconfig.resolve(
             db, settings, box, user_id=user_id, lang=lang,
-            fast_default=settings.default_fast_model if hasattr(settings, "default_fast_model")
-            else "doubao-seed-1.6-flash",
-            strong_default=settings.default_strong_model if hasattr(settings, "default_strong_model")
-            else "doubao-seed-1.6")
+            fast_default=DEFAULT_FAST_MODEL,
+            strong_default=DEFAULT_STRONG_MODEL)
     except Exception:  # noqa: BLE001 - 能力探测失败不阻塞规划
         return {}
     return {
@@ -915,8 +914,8 @@ def submit_task(db: Any, settings: Any, box: Any, *, tenant_id: str, user_id: st
         try:
             resolved = modelconfig.resolve(
                 db, settings, box, user_id=user_id, lang=lang,
-                fast_default=getattr(settings, "default_fast_model", "doubao-seed-1.6-flash"),
-                strong_default=getattr(settings, "default_strong_model", "doubao-seed-1.6"))
+                fast_default=DEFAULT_FAST_MODEL,
+                strong_default=DEFAULT_STRONG_MODEL)
         except Exception:  # noqa: BLE001 - 解析失败按未配置处理（提交让引擎如实失败）
             resolved = None
     models_ready = bool(resolved is not None and getattr(resolved, "configured", False)

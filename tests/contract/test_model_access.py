@@ -65,6 +65,18 @@ def _clear_thinking_memory():
     mc._REJECTS_THINKING_RE.clear()
 
 
+@pytest.fixture(autouse=True)
+def _offline_dns(monkeypatch):
+    """环境无关的 DNS：宿主机 fake-IP 代理会把 *.invalid 解析到 198.18.0.0/15
+    保留网段（不是 OSError），使 validate_endpoint 正确地判 model_url_blocked，
+    导致依赖"公网域名放行"的断言随宿主网络状态漂移。统一模拟 NXDOMAIN
+    （解析失败交给请求层，与 validate_endpoint 语义一致）；断言语义不变。"""
+    def _nx(*args, **kwargs):
+        raise OSError("offline test DNS: NXDOMAIN")
+
+    monkeypatch.setattr(mc.socket, "getaddrinfo", _nx)
+
+
 class FakeResp:
     """modelconfig.requests 的替身响应（_post_chat / list_models 用）。"""
 

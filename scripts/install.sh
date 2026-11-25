@@ -41,6 +41,15 @@ READY_TIMEOUT_S="${PANOPTES_READY_TIMEOUT_S:-300}"
 DATA_VOLUMES="pgdata miniodata panoptes_data"
 APP_SERVICES="api worker migrate gc"
 REGISTRY_NAMESPACE="${PANOPTES_REGISTRY_NAMESPACE:-video-arts}"
+# H2 单镜像口径：compose 四个 app 服务共用 ${PANOPTES_IMAGE:-panoptes-api:latest}。
+# 离线包内基础设施镜像按标签加载；这些默认标签与 compose digest 默认值同源
+# （在线拉取仍走 digest；离线完整性由签名 manifest 的 images.tar sha256 保证）。
+# H2 single-image policy: the four app services share ${PANOPTES_IMAGE:-panoptes-api:latest}.
+# Offline infra images load by tag; these defaults mirror the compose digest-pinned images
+# (online pulls stay digest-pinned; offline integrity comes from the signed bundle sha256).
+OFFLINE_PG_IMAGE="${PANOPTES_OFFLINE_PG_IMAGE:-postgres:16-alpine}"
+OFFLINE_REDIS_IMAGE="${PANOPTES_OFFLINE_REDIS_IMAGE:-redis:7-alpine}"
+OFFLINE_MINIO_IMAGE="${PANOPTES_OFFLINE_MINIO_IMAGE:-pgsty/silo:latest}"
 
 DRY_RUN=0
 INSTALL_DOCKER=0
@@ -529,13 +538,21 @@ cmd_install() {
 cmd_offline() {
   local bundle="$1"
   if [ "$DRY_RUN" = 1 ]; then
-    bi "[dry-run] 离线安装计划：签名+sha256 校验→docker load→权重许可门→.env→compose up --no-build→等 ready" \
-       "[dry-run] Offline plan: signature+sha256 verify -> docker load -> weight license gate -> .env -> compose up --no-build -> wait ready"
+    bi "[dry-run] 离线安装计划：预检（OS/arch/内存/磁盘/Docker）→签名+sha256 校验→arch 比对→docker load+retag→权重许可门（原子落盘）→.env→compose up --no-build→等 ready" \
+       "[dry-run] Offline plan: preflight (OS/arch/mem/disk/Docker) -> signature+sha256 verify -> arch match -> docker load+retag -> weight license gate (atomic install) -> .env -> compose up --no-build -> wait ready"
     return 0
   fi
   [ -f "$bundle" ] || die 1 "离线包不存在：$bundle" "Offline bundle not found: $bundle"
   [ -n "$SIGNING_KEY_FILE" ] || die 1 "离线安装必须提供 --signing-key-file（拒绝未签名/篡改包）" \
     "Offline install requires --signing-key-file (unsigned/tampered bundles are rejected)"
+  # M8：离线路径与在线同纪律——先预检（OS/arch/内存/磁盘/Docker），再动包。
+  # 已安装实例重跑走 managed（端口可能被本栈自己占用，不拦截）。
+  # M8: offline path keeps the same discipline as online — preflight before touching the
+  # bundle. Re-runs over an installed stack use managed mode (own ports don't block).
+  macos_runtime_notice
+  local preflight_mode=run
+  if [ "$(state_field installed)" = true ]; then preflight_mode=managed; fi
+  preflight "$preflight_mode"
   local check
   check=$("$PYTHON" "$ROOT/scripts/build_offline_bundle.py" verify "$bundle" --signing-key-file "$SIGNING_KEY_FILE")
   if ! printf '%s' "$check" | "$PYTHON" -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") else 1)'; then
@@ -545,9 +562,25 @@ cmd_offline() {
   local dir; dir=$(mktemp -d)
   tar -xzf "$bundle" -C "$dir"
   [ -f "$dir/images.tar" ] || die 1 "离线包缺 images.tar" "Offline bundle missing images.tar"
-  docker load -i "$dir/images.tar" >/dev/null
+  # M8：manifest.arch 必须与宿主架构一致（跨架构镜像起不来，诚实拦截）。
+  # M8: manifest.arch must match the host (cross-arch images cannot run; block honestly).
+  local manifest_arch version
+  manifest_arch=$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("arch",""))' "$dir/manifest.json")
+  if [ "$manifest_arch" != "$ARCH_NORM" ]; then
+    rm -rf "$dir"
+    die 1 "离线包架构不符：包=${manifest_arch}，宿主=${ARCH_NORM}（拒绝跨架构安装）" \
+          "Offline bundle arch mismatch: bundle=$manifest_arch, host=$ARCH_NORM (cross-arch install refused)"
+  fi
+  bi "架构比对通过：$manifest_arch" "Architecture match verified: $manifest_arch"
+  local load_log="$dir/docker-load.log"
+  docker load -i "$dir/images.tar" >"$load_log"
   bi "镜像已 docker load（无公网出口）" "Images loaded via docker load (no public egress needed)"
+  version=$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("version",""))' "$dir/manifest.json")
+  # H2：load 后 retag 成 compose 期望名；干净机不再找不到镜像。
+  # H2: retag to the compose-expected names after load; clean machines no longer miss images.
+  retag_offline_images "$load_log" "$version"
   # 权重许可门：license_cleared=true 且包内存在才落盘；否则运行时受控拉取。
+  # M8：落盘改 tmp+原子 rename（参照 fetch_smallmodel.sh），失败清理，不留半截文件。
   "$PYTHON" - "$dir" "$ROOT" <<'PY'
 import hashlib, json, os, shutil, sys
 src, root = sys.argv[1], sys.argv[2]
@@ -561,23 +594,43 @@ for weight in manifest.get("weights") or []:
             raise SystemExit(f"weight sha256 mismatch: {name}")
         dest_dir = os.path.join(root, "var", "models")
         os.makedirs(dest_dir, exist_ok=True)
-        shutil.copyfile(embedded, os.path.join(dest_dir, name))
-        print(f"weight installed (license cleared): {name}")
+        dest = os.path.join(dest_dir, name)
+        tmp = f"{dest}.tmp.{os.getpid()}"
+        try:
+            with open(embedded, "rb") as fin, open(tmp, "wb") as fout:
+                shutil.copyfileobj(fin, fout)
+            os.replace(tmp, dest)  # 同目录 rename 原子 / same-dir rename is atomic
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        print(f"weight installed (license cleared, atomic): {name}")
     else:
         print(f"weight not embedded (license gate): {name}; runtime controlled fetch required")
 PY
   local env_result
   env_result=$(generate_env_file "$ENV_FILE" "$ENV_EXAMPLE")
   if [ "$env_result" = missing_example ]; then die 1 "离线包缺 .env.example 模板" "Offline bundle missing .env.example template"; fi
+  # 离线完整性由签名 manifest（images.tar sha256）保证；digest 固定约束在线拉取。
+  # 这里用包内标签覆盖 compose 的 digest 默认值，否则干净离线机会尝试拉取 digest 而失败。
+  # Offline integrity is guaranteed by the signed manifest (images.tar sha256); digest
+  # pinning governs online pulls. Override the compose digest defaults with the bundle's
+  # tags here, otherwise a clean offline machine would try (and fail) to pull digests.
+  bi "离线镜像按签名包内标签启动（digest 默认值仅约束在线拉取）" \
+     "Starting offline images by their signed-bundle tags (digest defaults govern online pulls only)"
+  POSTGRES_IMAGE="$OFFLINE_PG_IMAGE" REDIS_IMAGE="$OFFLINE_REDIS_IMAGE" \
+  MINIO_IMAGE="$OFFLINE_MINIO_IMAGE" MINIO_MC_IMAGE="$OFFLINE_MINIO_IMAGE" \
   compose up -d --no-build
   wait_ready
   local show=false
   if [ "$env_result" = generated ] && [ "$(state_field admin_password_shown)" != true ]; then show=true; fi
   print_access "$show"
-  local version
-  version=$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$dir/manifest.json")
-  printf '{"installed": true, "mode": "offline", "version": "%s", "arch": "%s", "volumes": "%s"}' \
-    "$version" "$ARCH_NORM" "$DATA_VOLUMES" | state_merge
+  local manifest_digests
+  manifest_digests=$(read_manifest_digests "$dir/manifest.json")
+  printf '{"installed": true, "mode": "offline", "version": "%s", "arch": "%s", "volumes": "%s", "image_digests": %s}' \
+    "$version" "$ARCH_NORM" "$DATA_VOLUMES" "$manifest_digests" | state_merge
   state_append_channel object-store obs "local-bundle" signed_url cn true
   rm -rf "$dir"
   bi "离线安装完成" "Offline install complete"
@@ -588,14 +641,68 @@ read_manifest_digests() {
   "$PYTHON" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d.get("image_digests") or {}))' "$1"
 }
 
-# apply_digests DIGESTS_JSON：逐服务拉 digest 固定镜像并 tag 给 compose 用。
+# apply_digests DIGESTS_JSON：单镜像口径（H2）——一个 digest 供 api/worker/migrate/gc
+# 共用，拉取后 retag 成 compose 期望名。兼容旧 manifest：app 键优先，其次 api；
+# 逐服务 digest 不一致 → 拒绝（版本漂移即失败，不静默混跑）。
+# apply_digests DIGESTS_JSON: single-image policy (H2) — one digest shared by
+# api/worker/migrate/gc, pulled then retagged to the compose-expected name.
+# Legacy manifests: "app" key first, else "api"; differing per-service digests are
+# refused (version drift fails loudly, never silently mixed).
 apply_digests() {
-  local digests="$1" svc digest
-  for svc in $APP_SERVICES; do
-    digest=$(printf '%s' "$digests" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1],""))' "$svc")
-    [ -n "$digest" ] || continue
-    pull_image_fallback "$REGISTRY_NAMESPACE/panoptes-$svc" "$digest" "panoptes-$svc:latest" \
-      || die 1 "升级镜像 panoptes-$svc 拉取失败（全部渠道）" "Upgrade image panoptes-$svc pull failed (all channels)"
+  local digests="$1" app target
+  target="${PANOPTES_IMAGE:-panoptes-api:latest}"
+  case "$target" in
+    *@sha256:*)
+      die 1 "安装器升级经 retag 固定镜像；请取消 PANOPTES_IMAGE 的 digest 设置后重试（华为形态直接用 compose）" \
+            "Installer upgrades pin images via retag; unset the digest PANOPTES_IMAGE and retry (Huawei form uses compose directly)" ;;
+  esac
+  app=$(printf '%s' "$digests" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print(d.get("app") or d.get("api") or "")')
+  [ -n "$app" ] || die 1 "digest JSON 缺 app/api 键（单镜像口径：一个 digest 供四个 app 服务）" \
+    "digest JSON missing app/api key (single-image policy: one digest for the four app services)"
+  if ! printf '%s' "$digests" | "$PYTHON" -c '
+import json, sys
+d = json.load(sys.stdin)
+vals = {v for k, v in d.items() if k in ("app", "api", "worker", "migrate", "gc") and v}
+sys.exit(0 if len(vals) <= 1 else 1)
+'; then
+    die 1 "逐服务 digest 不一致；单镜像口径要求同一 digest（拒绝 API/worker 版本漂移）" \
+          "Per-service digests differ; single-image policy requires one shared digest (API/worker version drift refused)"
+  fi
+  pull_image_fallback "$REGISTRY_NAMESPACE/panoptes-api" "$app" "$target" \
+    || die 1 "应用镜像 panoptes-api 拉取失败（全部渠道）" "App image panoptes-api pull failed (all channels)"
+  bi "单镜像已固定：panoptes-api@${app} → ${target}（api/worker/migrate/gc 共用）" \
+     "Single app image pinned: panoptes-api@$app -> $target (shared by api/worker/migrate/gc)"
+}
+
+# retag_offline_images LOAD_LOG VERSION：docker load 之后把应用镜像 retag 成 compose
+# 期望名（单镜像口径），并核验基础设施镜像在位。缺镜像诚实失败，绝不带缺失 up。
+# retag_offline_images LOAD_LOG VERSION: after docker load, retag the app image to the
+# compose-expected name (single-image policy) and verify infra images are present.
+# Missing images fail honestly — never `up` with a gap.
+retag_offline_images() {
+  local load_log="$1" version="$2" target ref found="" infra candidates
+  target="${PANOPTES_IMAGE:-panoptes-api:latest}"
+  case "$target" in
+    *@sha256:*)
+      die 1 "离线安装无法 retag 到 digest 引用（PANOPTES_IMAGE）；请取消设置后重试" \
+            "Offline install cannot retag to a digest reference (PANOPTES_IMAGE); unset it and retry" ;;
+  esac
+  # 优先 docker load 实际加载出的应用镜像名，其次版本标签/latest 候选。
+  # Prefer the app image names docker load actually reported, then version/latest candidates.
+  candidates=$(grep -oE 'Loaded image: [^[:space:]]+' "$load_log" 2>/dev/null \
+    | awk '{print $3}' | grep -E '^panoptes(-api)?:' || true)
+  for ref in $candidates "panoptes-api:$version" "panoptes-api:latest" "panoptes:$version"; do
+    if docker image inspect "$ref" >/dev/null 2>&1; then found="$ref"; break; fi
+  done
+  [ -n "$found" ] || die 1 "docker load 后未找到应用镜像（期望 panoptes-api:$version 或 :latest）" \
+    "No app image found after docker load (expected panoptes-api:$version or :latest)"
+  docker tag "$found" "$target" >/dev/null
+  bi "应用镜像已 retag：${found} → ${target}（api/worker/migrate/gc 共用）" \
+     "App image retagged: $found -> $target (shared by api/worker/migrate/gc)"
+  for infra in "$OFFLINE_PG_IMAGE" "$OFFLINE_REDIS_IMAGE" "$OFFLINE_MINIO_IMAGE"; do
+    docker image inspect "$infra" >/dev/null 2>&1 \
+      || die 1 "离线包缺基础设施镜像：${infra}（拒绝带缺失启动）" \
+               "Offline bundle missing infra image: $infra (refusing to start with a gap)"
   done
 }
 
@@ -727,6 +834,9 @@ usage() {
   PANOPTES_SWR_REGISTRY / PANOPTES_DIST_REGION(intl|cn)
   PANOPTES_GITHUB_TOKEN / PANOPTES_GITEE_TOKEN / PANOPTES_REGISTRY_USER / PANOPTES_REGISTRY_PASSWORD
   APT_MIRROR / PIP_INDEX_URL / PANOPTES_SMALLMODEL_URL（国内源与权重受控拉取）
+  PANOPTES_IMAGE（compose 应用镜像覆盖；安装器经 retag 固定，勿设 digest）
+  PANOPTES_OFFLINE_PG_IMAGE / PANOPTES_OFFLINE_REDIS_IMAGE / PANOPTES_OFFLINE_MINIO_IMAGE
+                     （离线包内基础设施镜像标签覆盖 / offline infra tag overrides）
 EOF
 }
 
