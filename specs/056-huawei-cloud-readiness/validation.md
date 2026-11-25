@@ -49,7 +49,9 @@
 - **深层根因发现**：旧大表单保存走 `PUT /api/model/config`（model_config 表），而 resolve 只读档案表——保存后不影响聊天/分析（死路）。一键化把主保存改走档案 create/update→test→activate 真实路径。
 - 后端加法：`modelconfig.suggest_roles`（快/强名称启发式默认建议，非能力断言）+ `/api/model/available` 响应 suggested_fast/strong；单元 5 绿。
 - 契约 5 绿（test_model_onboarding_api）：探测不落脚、保存→验证→激活三态、缺视觉 activate 409 不假装、跨用户同形 404、旧 PUT 兼容保留。
-- 前端编排（芯片选择/保存并启用/密钥芯片/三态状态）子代理实现中；复用并发会话 scheduleAutoFetch 不重写。
+- 前端编排落地（子代理实现+lead 审查纠偏）：芯片选择/保存并启用/密钥芯片/三态状态；复用并发 autoFetch 不重写。
+- lead 拍板纠偏：① autoTiers/autoFetch 成功分支加守卫——**不覆盖用户已选**快/强与模型列表（仅空时播种）；② 三态分类修 bug：认证/网络失败归 failed（带根因+处置），仅"全模型缺视觉"归 vision_missing（classifyTest 共享函数）；③ 失败芯片渲染根因+怎么办+重测。
+- **浏览器 E2E 实跑通过**（var/smoke056/onboarding_e2e.py + onboarding_e2e.png）：临时用户→填 URL+假 Key→自动探测显示"网关拒绝了凭证(HTTP 401)+手动/重试引导"→手动录入同等可用→保存并启用→failed 芯片含 401 根因+处置+重测；截图核对视觉符合设计。
 - 模型面回归 89 绿；dispatch dbc4c5f9 / i18n 0 / secrets 0。
 
 ## US4 多用户生产加固（T038–T043）

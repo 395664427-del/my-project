@@ -1273,8 +1273,11 @@ function enableRes() {
       <div class="hint" style="margin-top:6px;">${esc(t("models.enable.visionMissingNote"))}</div>${retest}</div>`;
   }
   if (r.state === "failed") {
+    const e = r.err || {};
     return `<div class="mdl-res bad"><div class="h">${esc(t("models.enable.failed"))}</div>
       <div style="margin-top:6px;">${failMsg(r.err).html}</div>
+      ${e.root_cause_zh || e.root_cause_en ? `<div style="margin-top:6px;">${notice(esc(LANG === "zh" ? e.root_cause_zh : e.root_cause_en), "bad")}</div>` : ""}
+      ${e.remedy_zh || e.remedy_en ? `<div class="hint" style="margin-top:6px;">${esc(t("models.doctor.remedy"))}：${esc(LANG === "zh" ? e.remedy_zh : e.remedy_en)}</div>` : ""}
       <div class="hint" style="margin-top:6px;">${esc(t("models.enable.failedHint"))}</div>${retest}</div>`;
   }
   return "";
@@ -1708,17 +1711,32 @@ async function doSave() {
 /** 主保存按钮：保存并启用（档案路径）。save → test（真实带图）→ 通过则 activate；
     验证失败不撤销保存（凭证与列表已落库）；缺视觉/失败内联给处置。
     旧 doSave（PUT /api/model/config）不影响聊天/分析，是死路，主按钮不再走它。 */
+/** 三态分类（056 一键化）：vision_ok→verified；全缺视觉→vision_missing；其余→failed 带根因。
+    认证/网络失败不是"缺视觉"——混为一谈会把用户引向换模型而不是查 Key。 */
+function classifyTest(tr) {
+  if (tr && tr.profile && tr.profile.vision_ok) return { state: "verified" };
+  const ms = (tr && tr.models) || [];
+  const codes = ms.map((m) => m && m.error_code).filter(Boolean);
+  if (codes.length && codes.every((c) => c === "model_vision_missing")) return { state: "vision_missing" };
+  const first = ms.find((m) => m && !m.ok) || {};
+  return { state: "failed", err: {
+    code: first.error_code || (tr && tr.error_code) || "model_test_failed",
+    message: first.error || (tr && tr.error) || "",
+    root_cause_zh: first.root_cause_zh, root_cause_en: first.root_cause_en,
+    remedy_zh: first.remedy_zh, remedy_en: first.remedy_en } };
+}
+
 async function doSaveEnable() {
   const ids = parseModels(S.form.models);
   const bad = !S.form.base_url.trim() ? t("models.form.base.req")
+    : !ids.length ? t("models.form.models.empty")
     : (!S.form.fast || !ids.includes(S.form.fast)) ? t("models.form.fast.pick")
-    : (!S.editId && !S.form.api_key.trim()) ? t("models.form.needKey")
-    : !ids.length ? t("models.form.models.empty") : "";
+    : (!S.editId && !S.form.api_key.trim()) ? t("models.form.needKey") : "";
   if (bad) { S.msg = { tone: "bad", html: esc(bad), inline: true }; return draw(); }
   const editPf = S.editId ? (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null) : null;
   const pr = presetById(S.form.preset);
   let host = S.form.base_url.trim();
-  try { host = new URL(host).host || host; } catch { /* 非合法 URL 时用原文兜底 */ }
+  try { host = new URL(host).hostname || host; } catch { /* 非合法 URL 时用原文兜底 */ }
   const payload = {
     name: (editPf && editPf.name) || (pr ? presetLabel(pr) : "") || host,
     preset: S.form.preset, base_url: S.form.base_url.trim(),
@@ -1732,15 +1750,14 @@ async function doSaveEnable() {
     S.editId = EDIT_ID = id;
     try {
       const tr = await testModelProfile(id);
-      if (tr.profile && tr.profile.vision_ok) {
-        await activateModelProfile(id);
-        S.enable = { state: "verified" };
-      } else {
-        S.enable = { state: "vision_missing" };
-      }
+      const st = classifyTest(tr);
+      if (st.state === "verified") {
+        try { await activateModelProfile(id); S.enable = { state: "verified" }; }
+        catch (e3) { S.enable = { state: "failed", err: e3 }; }
+      } else S.enable = st;
     } catch (e2) {
-      // test 自身抛错（网络/模型失败）也进 failed，但保存已落库；409 未验证归入缺视觉
-      S.enable = isNotVerified(e2) ? { state: "vision_missing" } : { state: "failed", err: e2 };
+      // test 自身抛错（网络等）进 failed；保存已落库，不撤销
+      S.enable = { state: "failed", err: e2 };
     }
     await refreshProfiles();
     await refreshConfig();
@@ -1757,14 +1774,13 @@ async function doEnableRetest() {
   S.enable = { pending: true }; S.msg = null; draw();
   try {
     const tr = await testModelProfile(S.editId);
-    if (tr.profile && tr.profile.vision_ok) {
-      await activateModelProfile(S.editId);
-      S.enable = { state: "verified" };
-    } else {
-      S.enable = { state: "vision_missing" };
-    }
+    const st = classifyTest(tr);
+    if (st.state === "verified") {
+      try { await activateModelProfile(S.editId); S.enable = { state: "verified" }; }
+      catch (e3) { S.enable = { state: "failed", err: e3 }; }
+    } else S.enable = st;
   } catch (e) {
-    S.enable = isNotVerified(e) ? { state: "vision_missing" } : { state: "failed", err: e };
+    S.enable = { state: "failed", err: e };
   }
   await refreshProfiles();
   await refreshConfig();
@@ -1772,7 +1788,7 @@ async function doEnableRetest() {
 }
 
 /** 芯片勾选：把该 id 切换进/出模型列表（追加到末尾 / 移除，保持顺序） */
-function doChipToggle(id) {
+function toggleChip(id) {
   if (!id) return;
   const have = parseModels(S.form.models);
   S.form.models = (have.includes(id) ? have.filter((x) => x !== id) : [...have, id]).join("\n");
@@ -1906,10 +1922,12 @@ async function autoFetchModels(kind) {
   if (!cur || (cur.base_url || "").trim() !== base) { paintAuto(kind); return; }
   const ids = ((d && d.models) || []).map(modelId).filter(Boolean);
   if (d && d.ok && ids.length) {
-    cur.models = ids.join("\n");
+    // 056 一键化设计：自动获取不覆盖用户已选（lead 拍板 2026-11-25）——
+    // 模型列表仅空时播种；快/强保留仍在新清单内的已选值，否则才用启发式默认。
+    if (!parseModels(cur.models).length) cur.models = ids.join("\n");
     const tiers = autoTiers(ids, cur.preset);
-    cur.fast = tiers.fast;
-    cur.strong = tiers.strong;
+    cur.fast = (cur.fast && ids.includes(cur.fast)) ? cur.fast : tiers.fast;
+    cur.strong = (cur.strong && ids.includes(cur.strong)) ? cur.strong : tiers.strong;
     if (kind === "pf") {
       S.pfAuto = { ok: true, n: ids.length };
       const ta = document.getElementById("pfModels");
@@ -2022,6 +2040,7 @@ export async function view(ctx) {
     pfAuto: null, formAuto: null, autoTimer: null,
     keyLabel: "", form: DRAFT ? { ...DRAFT } : { preset: "", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" },
     test: null, avail: null, clearConfirm: false, revokeConfirm: null, restoreConfirm: null, restoring: null,
+    editId: EDIT_ID, chipQ: "", enable: null,
     saving: false, issuePending: false, revokePending: false, copyMsg: "",
     deployment: null,
   };
@@ -2041,6 +2060,8 @@ export async function view(ctx) {
 
 function onInput(ev) {
   const id = ev.target && ev.target.id;
+  // 芯片搜索：只重绘芯片列表、保留搜索框焦点（整页 draw 会换掉输入框、打断连续输入）；不写 DRAFT
+  if (id === "chipQ") { S.chipQ = ev.target.value; paintChipList(); return; }
   if (S.pf) {
     if (id === "pfName") S.pf.name = ev.target.value;
     else if (id === "pfBase") { S.pf.base_url = ev.target.value; scheduleAutoFetch("pf"); }
@@ -2083,6 +2104,9 @@ async function onClick(ev) {
   if (act === "pf-del-cancel") { S.pfDelete = null; return draw(); }
   if (act === "pf-del-ok") return doPfDelete(btn.getAttribute("data-id"));
   if (act === "save") return doSave();
+  if (act === "save-enable") return doSaveEnable();
+  if (act === "chip-toggle") return toggleChip(btn.getAttribute("data-id"));
+  if (act === "enable-retest") return doEnableRetest();
   if (act === "clear-open") { S.clearConfirm = true; return draw(); }
   if (act === "clear-cancel") { S.clearConfirm = false; return draw(); }
   if (act === "clear-ok") return doClear();
