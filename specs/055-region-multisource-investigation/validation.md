@@ -62,3 +62,91 @@
 - T063 注册表：055 状态更新「离线实现与门禁完成」+ 变更日志。
 - T064 本文件收口。
 - **待用户实跑**：T031 N×30min 真实基线（≥4 路≥1800s 素材+网关，`scripts/eval_region_baseline.py` 就绪）、T059 T096 混合源重跑（网关+road+rail 素材）、多机位独立 GT 采标。
+## 7. 真实素材测试（2026-11-24，用户授权，进行中）
+
+用户以桌面 LTA 地铁站素材（`~/Desktop/videoTest/`）授权真实网关测试。本节记录真实 API 证据；模型勘查结果待 run 终态后补录。
+
+### 7.1 素材与入口（真实产品路径）
+
+- **素材**：HGN（后港）站同一 DVR（HGN-DVR03）4 机位、同一拍摄窗 2026-07-29 15:00–15:30（SGT，Asia/Singapore）：113 PC 1 / 114 B2ECP01 / 115 PC 2 / 222 PC 6。
+- **时长诚实声明**：ffprobe 实测 **1799.94–1799.96s**，低于 1800s long_30m 阈值 0.04–0.06s ⇒ 平台 duration 桶为 **long**，非严格 long_30m。SC-003 严格口径仍 provisional；本测试是近 30min long 桶真实基线。
+- **入口**：3 路经 `POST /api/videos` HTTP 直传（与界面同一接口；先前的离线登记已软删清理），222 PC 6 复用库中已有行 `v_4d9cff9f805b373c`。video_ids：`v_a98cf37998353d1d` / `v_a3d17606682ee280` / `v_18126bb635a615a6` / `v_4d9cff9f805b373c`。
+- **元数据**：`repo.update_video_metadata` 写 camera_id/site_id=HGN/capture_time/timezone（与集成测试同一入口；上传接口本身不收相机字段）。
+- **区域组**：`POST /api/regions/groups` → `rg_a682a20015534ddb`（后港地铁站区域 / Hougang MRT Station Region），4 机位经 `POST .../cameras` 关联（201×4）。
+
+### 7.2 US4 墙钟对齐真实证据（零模型，已完成）
+
+`POST /api/regions/timeline {group_id}`：
+- **标定前**：4 items alignment=unknown、wall_start/end=null、uncertainty_s=60、lower/upper ±60s 扩窗、unaligned_sources=4（reason=clock_offset_unknown）——有拍摄时间但无标定记录时不声称对齐（FR-016 诚实降级）✓
+- **标定后**：4 路经 `POST /api/regions/calibrations` 声明 shared（offset_source=manual，basis 双语注明「同一 DVR 多通道同步录像、用户声明非实测」）→ 4 items alignment=shared、unaligned=0、uncertainty=0、wall_start=2026-07-29T07:00:00Z（=15:00 SGT）；222 PC 6 正确早 3s（06:59:57Z，文件名 145957）✓
+
+### 7.3 四路联合勘查（真实网关，进行中）
+
+- `POST /api/agent/chat` + `Prefer: respond-async`，mode=auto、effort=high（explicit）、4 video_ids → **202**，`run_2e926c7072edee65`，conversation `c_c9ce038fa5893d72`，executed_mode=investigation_session。
+- 问题：区域级异常联合分析（闯入/拥挤/遗留物/可疑），逐路覆盖声明。
+- 监控：`var/region_test_monitor.py`（60s 轮询 run events，终态写 `var/region_test_final.json`）。
+- **聊天异步路径结果（18:06 终态 completed，但降级——真实缺口，如实记录）**：
+  - 真实模型工作发生：deepseek-v4.1-flash，输入 2,443,376 / 输出 18,312 token，199 条工具轨迹（inspect_video_window×30 / detect_window×23 / count_instances×4 / recall_observation×138 / probe_scene×2 / read_frame_text×2），网关零错误，elapsed 477s。
+  - **缺口 1：跨源子勘查未派发**——`investigate_source` 调用 0 次；模型把 4 路当扁平观察集，无逐源子调查。
+  - **缺口 2：覆盖聚合单视频化**——not_fine 只记第一路 0–1799.957s，终答声明"全片未细看"（与实际 61 次取证矛盾）；claims=0，答案文本泄漏重入模板（"I'll re-check the disputed points…"），非结论。
+  - **缺口 3：区域案卷未生成**——`region_dossier_summary=null`，事件流零 region_* 事件；区域投影接线只在同步响应构建器（agent_api.py:1781），异步 `_build_chat_payload` 缺接线；A4 自动融合未触发（chat 走扁平会话，非 compose_dossier）。
+  - payload 自带 `execution_consistency=bypass_pending_migration` 诚实标注（A4 聊天迁移未完成）。
+  - **纠正先前声明**：「离线已串通」基于 fixture/同步路径测试，对真实聊天异步 N>1 路径**过度宣称**；该路径当前不产区域案卷，属已知未完成迁移，不是 055 新引入回归。
+  - 成本/覆盖数字如上，无 GT 不作准确率声明。
+
+### 7.4 已完成路径验证：/api/agent/investigate（200，263s，机制通但质量受限）
+
+同 4 路经 `POST /api/agent/investigate`（真实子执行器 + A4 for-each + 三态合并 + 自动区域融合），18:08→18:12，**263s**，status=ok。
+
+**机制实证（真实运行，非 fixture）**：
+- `execution_consistency=unified_video_loop`，migration=for_each_loop_wired，real_executor_wired=true，children_submitted=4 / skipped=0。
+- 调度：bounded_gather，effort=high，parallel_cap=2，**peak_concurrency=2**（真实并行），serial_fallback=false。
+- effort 投影：long 桶（1799.957s），per_source max_model_calls=144 / max_iterations=36 / max_wall_s=660 / max_parallel_children=2，provisional=true。
+- 区域时间线：4 源 alignment=**shared**（用了 §7.2 登记的标定），wall 07:00:00Z，uncertainty=0 ✓。
+- 区域融合：**model_calls=0**（零模型确定性归约器 ✓），persisted 2 融合事件（fevt_9adff58a…/fevt_83811789…）+ **corroborations_written=2**，id_map 落库。
+- 区域案卷：status=**partial**；per_source 覆盖六分区（inspected 30s/128s，sampled ~1770s/1672s，failed 0）；cross_source_candidates=0。
+- 成本双账：parent model_calls=0 / cpu 118.3s / wall 262.9s；child v_18126… 7 calls / 1,538,353 in / 2,307 out / wall 171.9s；child v_4d9c… 9 calls / **0 in / 0 out（token 记账缺口）** / wall 91.0s。
+- 合并：overall insufficient_evidence（agree 0 / conflict 0 / insufficient 1）。
+
+**真实缺口（与聊天路径同源）**：
+- **2/4 子勘查 failed**（v_a3d17… 114 B2ECP01、v_a98cf… 113 PC 1）：error="取证循环失败"。日志证实二者**真实取证发生**（dense_frames 1724–1750s 等，详细观察：无越线、无拥挤、长椅小物体待 zoom）——但 `child_view_from_reply` 判 `ok = reply.ok and bool(text)`，**ReAct 终答合成阶段未产出最终文字** ⇒ claims=0 ⇒ failed。与 §7.3 聊天 claims=0/重入模板泄漏**同根因**：长时多窗口勘查的 wrap-up 可靠性（050/051 家族）。
+- **2 融合事件缺证据三元组**（宪法 I：帧区间/测量/模型原话）⇒ 诚实排除正文、进已知局限（门禁按设计工作）；子勘查产自由文本 claim 而非结构化 Event v4（camera_id/subject_key），融合可去重但正文空。
+- token 记账缺口（v_4d9c child 9 calls 0 token）。
+
+**结论**：055 区域机制（并行子勘查/墙钟对齐/零模型融合/案卷/覆盖成本双账）真实通电；**端到端质量受 wrap-up 可靠性与证据三元组产出限制**，dossier partial。无 GT，不作准确率/召回声明；融合事件仅在局限段，不宣称区域异常结论。
+
+### 7.5 聊天异步 N>1 缺口（待修复，需用户确认范围）
+
+1. 异步 payload 构建器补区域投影接线（`_region_dossier_summary`，与同步路径同口径）。
+2. 多视频会话的逐源覆盖聚合（coverage/unseen 按 source 分账，非单视频时基）。
+3. 多视频 wrap-up 结论合成（claims 产出 + 禁止重入模板泄漏为终答）。
+4. 跨源子勘查派发义务（investigate_source 提示/策略引导，或 N>1 转 A4 for-each 真实子执行器）。
+- 修复须过四门 + 新增回归测试；涉及受指纹符号须显式评审 baseline。
+
+## 8. 修复轮真实复跑验证（2026-11-24 晚，T066–T072）
+
+用户授权「4 项全修」后实现并重跑同 4 路 HGN 素材（真实网关）。
+
+### 8.1 修复内容
+- **T066 项2**：`_apply_region_summary` 同步/异步同口径区域投影接线（agent_api.py），契约回归绿。
+- **T067 项1a**：`wrapup_synthesis.py` + `runtime.run` 截断/通用失败兜底综合（fork fix-wrapup-coverage）。**lead 复跑发现并修正**：初版仅对截断类（budget_exceeded/timeout/iteration）触发，真实子勘查失败码是通用 `agent_run_failed`（reason=failed）→ 不触发；放宽 `_is_truncation_reason` 含通用 failed（观察存在门保证不掩盖无证据失败；no_model/disabled/tool_policy_violation/sdk_unavailable 仍排除）。
+- **T068 项1b**：`session/runtime.py` `_harness_result_observation_envelopes` 兼读 harness tool_trace/rail_events 真实观察（fork fix-chat-synthesis），21 测试绿。**诚实边界**：真实 run 工具轨迹多为精简形态（observation_not_found/invocation_rejected/裸工具名），富观察在 041 detection 结构无文本字段，兜底在携带真实观察信封时触发。
+- **T069 项4a**：`multi_video._detector_measurement` 搬真实 detect_window/count_instances/measure_gap 测量进 claim.measurement，5 测试绿（confirmed 门不放宽）。
+- **T070 项3**：`Reply.per_source_coverage` 多视频逐源覆盖（assistant.py 声明字段 + meta 序列化，单视频形状不变）。
+- **T071 项4b**：失败 Reply token 记账（`_reply_usage` 优先 result.usage 回退 scope.cost_entries）。
+- 受指纹符号 `PanoptesAgentRuntime.run` 889745b0→76cde8b4 显式评审入 baseline；dispatch dbc4c5f9 不变；四门绿。
+
+### 8.2 investigate 路径复跑（258s，status=ok）
+- **子勘查 3/4 completed**（claims=1）：v_18126 wall 167s / v_4d9c 114.5s / v_a3d17 133.3s；**v_a98cf failed**（wall 10.1s、0 调用、覆盖全 unknown——首调用前快速失败，疑似瞬时网关错误，非综合问题）。对比修复前 2/4→0/4→**3/4**。
+- **token 记账修复实证**：completed 子勘查 in=11640/9267/11337、out=2579/3860/2353（修复前 0）。
+- **融合**：fused_event_count=3、corroborations 落库、model_calls=0 ✓。
+- **逐源覆盖**：3 源 inspected=128s / sampled≈1672s；v_a98cf unknown=1799.96s（失败如实）。
+- **案卷正文仍 0（诚实门正确阻挡，非 bug）**：本次子勘查只用 inspect_video_window 视觉观察，**未调 detect_window 测量工具** → claim.measurement=None → 三元组缺测量 → body_eligible=False 进局限。且子 claim subject_key=claim_id（逐源唯一）→ 跨机位不聚类佐证（merge insufficient_evidence）。**不放宽门**；正文需测量证据或共享 subject_key 的跨机位佐证，属证据粒度/模型工具选择问题，留后续。
+
+### 8.3 聊天异步路径复跑（run_73636b4e832ec2bb / c_d07bbaf3d3d5ee42，degraded）
+- **项2 异步区域投影生效 ✓**：写回消息含 region_dossier_summary（source_count=4、timeline_items=4 全 shared 对齐 wall 07:00Z、222 PC 6 早 3s），dossier_summary.region_source_count=4。修复前 null。
+- **结论仍 degraded（剩余深层阻塞，非本轮 wrap-up 修复范围）**：终答仍泄漏重入前导语（"我改用分段粗扫接口再试一次"）、claims=0、stop_status=unknown。根因实证：聊天会话路径 `inspect_video_window` 被 **invocation_rejected ×35**（会话 rail 拒绝调用，reason 空）→ 无真实观察摄入 → 综合无输入不触发。investigate 路径（runtime.run 直连，不经会话 rail）同工具正常 ⇒ 这是**会话工具接受/rail 集成**的独立深层 bug，需另查 session_tools 与 ToolObservationHook 接受策略，非综合兜底可解。
+- fused_event_count=0（聊天扁平路径不跑 A4 融合）；per_source_coverage=null（项3 下游聊天投影尚未接线，Reply 字段已就绪）。
+
+### 8.4 诚实边界
+- 3/4 非 4/4；1 路瞬时失败如实记录。案卷正文空是证据粒度（视觉-only、唯一 subject_key）所致，诚实门按设计工作，**不宣称区域异常结论**；无 GT 不作准确率声明。综合兜底真实网关质量已实证（子勘查产出结论），但融合正文需更丰富测量/佐证证据。

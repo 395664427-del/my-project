@@ -129,6 +129,42 @@ def claim_state_for_reply(reply: Any, fine_spans: list[dict[str, float]]) -> str
     return "suspected" if fine_spans and str(getattr(reply, "text", "") or "").strip() else "unreviewed"
 
 
+def _detector_measurement(reply: Any) -> dict | None:
+    """055 T069：把子勘查真实执行的判别式测量（detect_window/count_instances/
+    measure_gap_window）搬进 claim.measurement，供区域融合证据三元组使用。
+
+    只搬真实成功调用的测量记录（宪法 III 判别式测量），不伪造数值；无测量返回
+    None（融合三元组缺测量时诚实进局限，不绕过 confirmed 门）。摘要为检测器原始
+    输出记录，跨机位 occupancy 不求和（R5 红线由融合层 per_source 保证）。
+    """
+    trace = list(getattr(reply, "tool_trace", []) or [])
+    measures: list[dict] = []
+    for entry in trace:
+        if not isinstance(entry, Mapping):
+            continue
+        tool = str(entry.get("tool") or "")
+        if tool not in ("detect_window", "count_instances", "measure_gap_window"):
+            continue
+        if not entry.get("ok"):
+            continue
+        summary = str(entry.get("summary") or "").strip()
+        if not summary:
+            continue
+        measures.append({
+            "tool": tool,
+            "summary": summary[:300],
+            "cost_kind": str(entry.get("cost_kind") or "zero_token"),
+        })
+    if not measures:
+        return None
+    return {
+        "kind": "detector_window",
+        "aggregation": "none_cross_camera",
+        "tools": measures[:12],
+        "tool_count": len(measures),
+    }
+
+
 def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
            fine_spans: list[dict[str, float]], lang: str) -> dict:
     video_id = str(video.get("id") or "")
@@ -148,7 +184,7 @@ def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
         f"window(s) ({span_zh}); the original model wording is in Chinese. This does not "
         "confirm that an object in another video is the same one."
     )
-    return {
+    claim: dict[str, Any] = {
         "claim_id": f"claim_{video_id}_obs",
         "claim_key": CLAIM_KEY,
         "state": claim_state_for_reply(reply, fine_spans),
@@ -161,6 +197,10 @@ def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
         "t_end": (fine_spans[-1]["t_end"] if fine_spans else None),
         "goal": str(goal or ""),
     }
+    measurement = _detector_measurement(reply)
+    if measurement is not None:
+        claim["measurement"] = measurement
+    return claim
 
 
 def child_view_from_reply(reply: Any, video: Mapping[str, Any], *,

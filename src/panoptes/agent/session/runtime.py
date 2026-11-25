@@ -145,6 +145,82 @@ def _lead_conclusion_span(lines: list[str]) -> tuple[int, int, int] | None:
     return None
 
 
+#: 055 item 1b：harness 精简工具轨迹（_on_step）里失败/拒绝/空摘要的标记——
+#: 这些不是真实观察，绝不喂给综合（宪法 V）。裸工具名（_summary 兜底返回 name）
+#:  likewise 非观察内容。
+_HARNESS_NON_OBSERVATION_SUMMARY_RE = re.compile(
+    r"^(?:invocation_rejected|observation_not_found|budget_exceeded|policy_denied|"
+    r"tool_not_allowed|unknown_tool|unknown_role|unavailable|error|timeout|cancelled|"
+    r"write_not_allowed|service_unavailable)\b",
+    re.IGNORECASE,
+)
+_HARNESS_SUMMARY_WINDOW_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*[-–~]\s*(\d+(?:\.\d+)?)\s*s"
+)
+
+
+def _harness_result_observation_envelopes(result: Any) -> list[dict[str, Any]]:
+    """055 item 1b：从本轮 harness 结果提取真实观察信封，供 wrap-up 综合收集。
+
+    会话存储（C0/WorkingSet/041 projection）偶发未摄入本轮观察时，harness 结果
+    自身仍带工具轨迹（tool_trace）与 rail 事件（rail_events）。这里做稳健多形态
+    提取，产出 ``_ingest_env`` 可消费的入口形态（evidence/typed_payload/window/
+    parameters/quotes/summary）：
+
+      - 含 ``observations[]`` 数组的事件载荷（041 observed 形态）逐条返回；
+      - 富观察信封（含 typed_payload/evidence/observation_id/quotes，或 Mapping
+        形态的 summary/window）原样返回；
+      - 精简 harness ``_on_step`` 形态 ``{tool, ok, summary(str)}``：仅收 ok=True
+        且摘要为真实观察内容（非失败/拒绝码、非裸工具名），窗口从摘要文本解析。
+
+    只读真实记录，绝不伪造观察文本（宪法 V）。无结果/无轨迹返回空列表。本助手
+    不做去重——调用方 ``_ingest_env`` 按 observation_id 去重。
+    """
+    if result is None:
+        return []
+    candidates: list[Any] = []
+    for attr in ("tool_trace", "rail_events"):
+        seq = getattr(result, attr, None)
+        if isinstance(seq, Sequence) and not isinstance(seq, (str, bytes)):
+            candidates.extend(seq)
+    envelopes: list[dict[str, Any]] = []
+    for idx, entry in enumerate(candidates):
+        if not isinstance(entry, Mapping):
+            continue
+        obs_list = entry.get("observations")
+        if isinstance(obs_list, Sequence) and not isinstance(obs_list, (str, bytes)):
+            for obs in obs_list:
+                if isinstance(obs, Mapping):
+                    envelopes.append(dict(obs))
+            continue
+        if (any(k in entry for k in ("typed_payload", "evidence", "observation_id", "quotes"))
+                or isinstance(entry.get("summary"), Mapping)
+                or isinstance(entry.get("window"), Mapping)):
+            envelopes.append(dict(entry))
+            continue
+        tool = str(entry.get("tool") or "").strip()
+        summary = entry.get("summary")
+        if not tool or not isinstance(summary, str) or not bool(entry.get("ok")):
+            continue
+        text = summary.strip()
+        if not text or _HARNESS_NON_OBSERVATION_SUMMARY_RE.match(text) or text == tool:
+            continue
+        env: dict[str, Any] = {
+            "evidence": {"id": f"harness_{idx}_{tool}"},
+            "typed_payload": {"observation": text, "tool": tool},
+        }
+        win = _HARNESS_SUMMARY_WINDOW_RE.search(text)
+        if win:
+            try:
+                env["typed_payload"]["window"] = {
+                    "t_start": float(win.group(1)), "t_end": float(win.group(2)),
+                }
+            except (TypeError, ValueError):
+                pass
+        envelopes.append(env)
+    return envelopes
+
+
 def _conclusion_bullets_from_claims(claims: Sequence[Any], lang: str) -> list[str]:
     """Compose a truthful direct answer from active evidence-graph claims (never invents)."""
     is_en = str(lang or "").lower().startswith("en")
@@ -3416,9 +3492,13 @@ class SessionRuntimeAdapter:
         self._entry_tool_wall_s_baseline = self._sum_tool_wall_s(
             getattr(self.observations, "ledger", None)
         )
+        # 055 item 1b：每轮重置；run 成功后保存本轮 harness 结果，供 wrap-up 综合
+        # 在会话存储未摄入观察时从 tool_trace/rail_events 兜底收集真实观察。
+        self._last_harness_result = None
         try:
             self._emit_progress({"event": "phase", "phase": "react"})
             result = self.harness.run(request)
+            self._last_harness_result = result
         finally:
             self._active_memory_processor = None
             if proc_ref_id:
@@ -3580,6 +3660,15 @@ class SessionRuntimeAdapter:
                         _ingest_env(obs)
         except Exception:
             pass
+        # 055 item 1b：会话存储（C0/WorkingSet/041 projection）未摄入本轮观察时，
+        # 从本轮 harness 结果的 tool_trace/rail_events 兜底收集真实观察，使证据驱动
+        # 综合在确有取证时必然触发（条件全在助手内，宪法 X；不新增 handle_turn 分支）。
+        # 失败/拒绝/空摘要/裸工具名已在助手内过滤；_ingest_env 按 observation_id 去重，
+        # 与既有来源同形合并，绝不伪造观察（宪法 V）。
+        for env in _harness_result_observation_envelopes(
+            getattr(self, "_last_harness_result", None)
+        ):
+            _ingest_env(env)
         return sorted(entries.values(), key=lambda x: (x["t_start"], x["t_end"], x["observation_id"]))
 
     # 051 T019/L4: offline ablation switch — force evidence-driven synthesis on every

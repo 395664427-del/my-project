@@ -318,3 +318,16 @@ Task: "T009 继承集合化 → T010 三分支 fan-out → T011 异步延迟"
 - **宪法红线**：零第二执行循环（子勘查走 InvestigationSession）；融合零模型调用；跨源恒候选非身份；未知时钟≠0；GT 前不宣称准确率；分发指纹/架构/双语/密钥四门全绿。
 - **实跑任务**（T031 基线 / T059 T096 / T064 验证）需真实网关与素材，blocked 诚实，不伪造数字。
 - 在任何 checkpoint 停下独立验证故事。
+---
+
+## 真实测试修复轮（2026-11-24，用户授权「4 项全修」）
+
+真实 4 路 HGN 地铁站 30min 测试（validation.md §7）暴露：聊天异步 N>1 无区域投影、子勘查 2/4 因 wrap-up 终答合成失败、聊天会话综合观察收集为空、融合事件缺测量三元组、失败子勘查 token 记 0。逐项修复（受指纹符号变更须显式评审 baseline；不放宽诚实门）：
+
+- [X] T066 [US1] 聊天异步 N>1 payload 补区域投影接线 in src/panoptes/platform/agent_api.py（`_apply_region_summary` 同步/异步同口径；回归 tests/contract/test_chat_multisource.py::test_async_multi_video_writeback_has_region_summary）
+- [X] T067 [US2] 子勘查 wrap-up 终答合成可靠性 in src/panoptes/agent/agent_runtime.py + src/panoptes/agent/wrapup_synthesis.py（runtime.run 截断且有真实观察时证据驱动综合兜底，修复 ok=reply.ok and text 导致的子勘查 failed；fork fix-wrapup-coverage）
+- [X] T068 [US1] 聊天会话综合观察收集缺口 in src/panoptes/agent/session/runtime.py（_collect_observations_for_wrapup 兼读 harness result.tool_trace 真实观察，使无锚点前导语触发综合；fork fix-chat-synthesis）
+- [X] T069 [US5] 子勘查判别式测量搬进 claim.measurement in src/panoptes/agent/multi_video.py（_detector_measurement 提取 detect_window/count_instances/measure_gap 真实成功调用；融合三元组可核验，confirmed 门不放宽；回归 tests/unit/test_region_measurement_carry_055.py 5 绿）
+- [X] T070 [US3] 多视频会话逐源覆盖分账 in src/panoptes/agent/agent_runtime.py（Reply.per_source_coverage 多视频逐源，单视频形状不变；fork fix-wrapup-coverage）
+- [X] T071 [US3] 失败 Reply token 记账 in src/panoptes/agent/agent_runtime.py（失败分支 Reply 携带 usage，修复 failed child 0 token；fork fix-wrapup-coverage）
+- [X] T072 [Polish] 修复轮四门全绿（dispatch dbc4c5f9/架构 163 wiring 8/8/i18n 0/密钥 0）+ 055 测试集 101 绿 + runtime.run 指纹显式评审 + 同 4 路 HGN 真实复跑 in specs/055/validation.md §8。**诚实达成度**：investigate 子勘查 3/4 完成（1 路瞬时失败）、token 记账修复、融合 3 事件、异步区域投影生效；案卷正文空（视觉-only 证据缺测量，诚实门阻挡）；聊天结论仍 degraded（会话 rail 拒绝 inspect_video_window，独立深层 bug 待另查）。未达 4/4 与正文非空，不宣称完成质量验收

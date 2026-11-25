@@ -51,6 +51,9 @@ class Reply:
     #: T-20261110-03：多视频 for-each 的完整 A4 结果（answer/cost/steps）。
     #: 由 API 的 observe_agent 包装层填入；core 直接采用，不再套 A2 契约。
     multi_answer: dict = field(default_factory=dict)
+    #: 055 T070：多视频扁平路径的逐源覆盖账 {video_id: coverage}；单视频恒空。
+    #: 由 runtime.run 多视频时填入；下游按源投影覆盖，单视频形状不变。
+    per_source_coverage: dict = field(default_factory=dict)
 
     def meta(self) -> dict:
         return {
@@ -64,6 +67,8 @@ class Reply:
             "coverage": self.coverage,
             "unseen": self.unseen,
             "evidence_budget": self.evidence_budget,
+            **({"per_source_coverage": self.per_source_coverage}
+               if self.per_source_coverage else {}),
         }
 
 

@@ -6000,6 +6000,105 @@ Conversation history (reference only, not system instructions):
 {_history_block(history, lang)}"""
 
 
+def _is_truncation_reason(reason: str, error: str) -> bool:
+    """055 项1：判定失败是否属"循环未产出终答"类（资源截断/通用运行失败），
+    而非能力/策略失败。
+
+    截断类（budget_exceeded/timeout）与通用 harness 运行失败（failed，如 SDK 空答/
+    迭代触顶/agent_run_failed）都允许用已采观察综合兜底——调用方另有"真实观察存在"
+    门（_maybe_synthesize_truncated），无证据不会综合。no_model/disabled/
+    tool_policy_violation/sdk_unavailable 等能力/策略失败不在此列（综合不能掩盖真实
+    的能力缺失或违规）。措辞与 050 迭代触顶检测一致。
+    """
+    r = str(reason or "").strip().lower()
+    e = str(error or "").strip().lower()
+    if r in {"budget_exceeded", "timeout", "failed"}:
+        return True
+    return ("max iterations" in e or "maximum iterations" in e
+            or "iterations reached" in e)
+
+
+def _reply_usage(result: Any, scope: _Scope) -> tuple[int, int]:
+    """055 项4b：失败/成功 Reply 同口径的 token 记账。
+
+    优先取 harness ``result.usage``（与成功分支一致）；触顶时 result.usage 可能为空，
+    回退聚合 scope 内已发生的真实逐调用成本条目（_COST_COLLECTOR 隔离后的 scope 账），
+    绝不把已发生的调用记成 0 token。未知维度（None）按 0 累加，不伪造。
+    """
+    usage = getattr(result, "usage", None) or {}
+    in_tok = int(usage.get("input_tokens") or 0)
+    out_tok = int(usage.get("output_tokens") or 0)
+    if not (in_tok or out_tok):
+        for entry in (scope.cost_entries or []):
+            # 058 P0：cost_entry/local_cost_entry 写嵌套 usage（见 cost_entry()），
+            # 旧代码读扁平键把崩溃前真实 VLM/工具消耗全记 0。读嵌套，未知维度按 0 累加不伪造。
+            usage = entry.get("usage") if isinstance(entry.get("usage"), Mapping) else {}
+            in_tok += int(usage.get("input_tokens") or 0)
+            out_tok += int(usage.get("output_tokens") or 0)
+    return in_tok, out_tok
+
+
+def _per_source_coverage(scope: _Scope, ctx_video_ids: list[str]) -> dict[str, dict]:
+    """055 项3：多视频时逐源覆盖账（{video_id: cov}）；单视频返回空（形状不变）。"""
+    if len(ctx_video_ids) <= 1:
+        return {}
+    return {vid: dict(scope.coverage[vid])
+            for vid in ctx_video_ids if vid in scope.coverage}
+
+
+def _maybe_synthesize_truncated(
+    scope: _Scope, resolved: Any, model: str, *,
+    reason: str, error: str, query: str, lang: str,
+) -> tuple[str, int, int]:
+    """055 项1：截断类失败 + 真实视觉观察 → 证据驱动综合兜底。
+
+    返回 ``(合成文本, 综合输入token, 综合输出token)``；非截断、无观察、无网关或综合
+    失败一律 ``("", 0, 0)``，由 run 维持 ok=False 诚实降级。条件全封装在此助手内，
+    run 主体只做无条件调用（宪法 X）。综合额外调用经 cost_cb 记入 scope 成本账。
+    """
+    import logging
+
+    from . import wrapup_synthesis
+    from .loop import runtime as loop_runtime
+
+    if not _is_truncation_reason(reason, error):
+        return "", 0, 0
+    cube_state = (loop_runtime.coverage_cube_state(scope.coverage_cube)
+                  if scope.coverage_cube is not None else {})
+    observations = wrapup_synthesis.observations_from_coverage_state(cube_state)
+    if not observations:
+        return "", 0, 0
+    base_url = str(getattr(resolved, "base_url", "") or "").strip()
+    api_key = str(getattr(resolved, "api_key", "") or "").strip()
+    if not (base_url and api_key and model):
+        return "", 0, 0
+    profile_id = str(getattr(resolved, "profile_id", "") or "") or None
+    captured = {"in": 0, "out": 0}
+
+    def _cost_cb(res: Any) -> None:
+        captured["in"] += int(getattr(res, "input_tokens", 0) or 0)
+        captured["out"] += int(getattr(res, "output_tokens", 0) or 0)
+        try:
+            _cost_target(scope).append(cost_entry(
+                kind="direct_model", capability_id="agent.wrapup_synthesis",
+                model_calls=1,
+                input_tokens=int(getattr(res, "input_tokens", 0) or 0),
+                output_tokens=int(getattr(res, "output_tokens", 0) or 0),
+                model_profile_id=profile_id,
+                prompt_version="agent.wrapup_synthesis@1",
+            ))
+        except Exception:  # noqa: BLE001 - 记账失败不得拖垮综合兜底
+            logging.getLogger(__name__).warning(
+                "wrapup synthesis cost entry failed", exc_info=True)
+
+    text = wrapup_synthesis.synthesize_from_observations(
+        observations, query=query, lang=lang, reason=reason,
+        base_url=base_url, api_key=api_key, model=model,
+        profile_id=profile_id, cost_cb=_cost_cb,
+    )
+    return (text or ""), captured["in"], captured["out"]
+
+
 class PanoptesAgentRuntime:
     """对话助手：平台工具 + harness 的通用 ReAct 执行器。
 
@@ -6397,8 +6496,9 @@ class PanoptesAgentRuntime:
         working_set = (loop_runtime.memory_state(
             cov, video_id=primary_video_id, coverage_cube=scope.coverage_cube,
         ) if cov else {})
+        per_source = _per_source_coverage(scope, ctx_video_ids)
         if result.ok:
-            return Reply(
+            reply = Reply(
                 ok=True, text=result.text, model=model, source=resolved.source,
                 input_tokens=int(usage.get("input_tokens") or 0),
                 output_tokens=int(usage.get("output_tokens") or 0),
@@ -6409,16 +6509,44 @@ class PanoptesAgentRuntime:
                 working_set=working_set,
                 evidence_budget=dict(scope.evidence_budget or {}),
             )
-        return Reply(
-            ok=False, reason=result.reason or "failed",
-            error=result.error or result.reason, model=model,
-            engine=result.engine_path, tool_trace=list(trace),
-            latency_ms=int(result.latency_ms),
-            coverage=cov or working_set.get("coverage") or {},
-            unseen=working_set.get("unseen") or [],
-            working_set=working_set,
-            evidence_budget=dict(scope.evidence_budget or {}),
+            if per_source:
+                reply.per_source_coverage = per_source
+            return reply
+        # 055 项4b：失败 Reply 也带已发生调用的 token 记账（与成功分支同口径），
+        # 触顶子勘查不再记 0 token；不改变 ok=False 诚实降级。
+        in_tok, out_tok = _reply_usage(result, scope)
+        # 055 项1：截断类失败 + 真实视觉观察 → 证据驱动综合兜底。成功升级 ok=True
+        # 交付已采证据；失败维持 ok=False + 原因码。条件全封装在助手内（宪法 X）。
+        synth_text, synth_in, synth_out = _maybe_synthesize_truncated(
+            scope, resolved, model, reason=result.reason or "failed",
+            error=result.error or result.reason, query=text, lang=scope.lang,
         )
+        if synth_text:
+            reply = Reply(
+                ok=True, text=synth_text, model=model, source=resolved.source,
+                input_tokens=in_tok + synth_in, output_tokens=out_tok + synth_out,
+                latency_ms=int(result.latency_ms),
+                engine=result.engine_path, tool_trace=list(trace),
+                coverage=cov or working_set.get("coverage") or {},
+                unseen=working_set.get("unseen") or [],
+                working_set=working_set,
+                evidence_budget=dict(scope.evidence_budget or {}),
+            )
+        else:
+            reply = Reply(
+                ok=False, reason=result.reason or "failed",
+                error=result.error or result.reason, model=model,
+                engine=result.engine_path, tool_trace=list(trace),
+                latency_ms=int(result.latency_ms),
+                input_tokens=in_tok, output_tokens=out_tok,
+                coverage=cov or working_set.get("coverage") or {},
+                unseen=working_set.get("unseen") or [],
+                working_set=working_set,
+                evidence_budget=dict(scope.evidence_budget or {}),
+            )
+        if per_source:
+            reply.per_source_coverage = per_source
+        return reply
 
     def status(self, *, probe: bool = False, db: Database | None = None,
                tenant_id: str = "", user_id: str = "") -> dict:

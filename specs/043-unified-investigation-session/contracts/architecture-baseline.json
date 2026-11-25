@@ -752,7 +752,7 @@
   ],
   "symbol_fingerprints": {
     "src/panoptes/agent/agent_runtime.py": {
-      "PanoptesAgentRuntime.run": "889745b039b59d0360e63bd09b5ba814083ad9dc4acec84ad9158d3475a97ca5",
+      "PanoptesAgentRuntime.run": "76cde8b4907a8a69ae29ae3ca758c9bce3a8697e9c78f428f90d73fd3fefea14",
       "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
       "_make_tools": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2",
       "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
@@ -791,7 +791,7 @@
     },
     "src/panoptes/agent/harness/runtime.py": {
       "HarnessRuntime._build_agent": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44",
-      "HarnessRuntime.run": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1"
+      "HarnessRuntime.run": "133e089dce1da10cb88c1b8f974d02cf442a360b95a58f48947a96f65b4d7491"
     },
     "src/panoptes/agent/jobs/runner.py": {
       "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
@@ -1785,6 +1785,39 @@
         "scripts/check_session_architecture.py --check --tree WORKTREE --json: count_growth=[], unexpected_findings=[]",
         "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
         "重构为同步/异步同口径区域投影，_region_dossier_summary 只读投影不变"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 T067/T070/T071 修复轮（lead 显式评审 fork fix-wrapup-coverage）：PanoptesAgentRuntime.run 尾部加截断类失败证据驱动综合兜底（_maybe_synthesize_truncated：仅 budget_exceeded/timeout/iteration 触顶且有真实 succeeded 观察+网关时综合，成功升级 ok=True 交付已采证据，失败/无观察/无网关维持 ok=False+原因码诚实降级）、失败 Reply token 记账（_reply_usage 优先 result.usage 回退 scope.cost_entries）、多视频逐源覆盖（_per_source_coverage，单视频形状不变）。条件全封装模块级助手、run 主体无条件调用（宪法 X）；未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变。真实网关综合质量待复跑。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "889745b039b59d0360e63bd09b5ba814083ad9dc4acec84ad9158d3475a97ca5",
+          "after": "76cde8b4907a8a69ae29ae3ca758c9bce3a8697e9c78f428f90d73fd3fefea14"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=0",
+        "scripts/dispatch_fingerprint.py --check: dbc4c5f95a060fe5 不变",
+        "tests/unit/test_wrapup_synthesis_055.py 16 绿 + 119 回归绿（全 mock）"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "058 P0-A 触顶诚实降级显式评审：harness/runtime.py (HarnessRuntime.run) 迭代触顶/SDK result_type=error 时不再拿 usage_sink.last_content（可能是带工具调用的中间前导语）覆盖成 ok=True 成功终答（旧行为泄漏内部重试话术、抹掉触顶信号），改为诚实 raise BudgetExceeded(iterations/incomplete)→ok=False，前导语仅作降级文本进 error；空正文恢复分支保留。纯内部失败语义修正，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1",
+          "after": "133e089dce1da10cb88c1b8f974d02cf442a360b95a58f48947a96f65b4d7491"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=0",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "scripts/check_i18n.py --check: missing=0（720 keys）",
+        "bash scripts/check-secrets.sh: 0 命中",
+        "tests/unit/test_p0_rejection_chain_058.py 5 绿 + test_wrapup_synthesis_055.py 16 绿 + harness/policy/budget/react 31 绿",
+        "2 项预存/环境性失败零归因本变更（test_focus_honours_requested_frame_count roi_too_large；test_memory_limit_reports_honest_failure 沙箱计时）"
       ]
     }
   ]
