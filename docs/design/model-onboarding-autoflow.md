@@ -1,6 +1,6 @@
 # 模型接入一键化设计（DSH 参照）/ Model onboarding auto-flow design
 
-**日期**: 2026-11-25 · **状态**: 实现中（后端建议字段+契约已绿；前端编排子代理实现中）· **参照**: DSH 安装版用户指南
+**日期**: 2026-11-25 · **状态**: 已实现并浏览器 E2E 实跑通过（2026-11-25，3483a33）· **参照**: DSH 安装版用户指南
 `docs/user/guide/providers.zh.md`（Desktop profile，ASAR 内读取）+ 本仓库 models.js 现状。
 
 ## 0. Abstract (EN)
