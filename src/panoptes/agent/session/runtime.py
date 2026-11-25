@@ -2515,6 +2515,11 @@ class SessionRuntimeAdapter:
             if isinstance(result_copy.get("detections"), list) and len(result_copy["detections"]) > 24:
                 result_copy["detections_truncated_count"] = len(result_copy["detections"])
                 result_copy["detections"] = result_copy["detections"][:24]
+            # 058 P0-B：detect_window/track_window 的 tracks 与 detections 同口径裁切，
+            # 旧代码只裁 detections 漏裁 tracks（单次 43KB→累积膨胀主循环上下文）。
+            if isinstance(result_copy.get("tracks"), list) and len(result_copy["tracks"]) > 24:
+                result_copy["tracks_truncated_count"] = len(result_copy["tracks"])
+                result_copy["tracks"] = result_copy["tracks"][:24]
 
         compact_obs = [self._compact_observation_for_llm(item) for item in raw_obs if isinstance(item, Mapping)]
         compact_cov = [
