@@ -219,6 +219,17 @@ class HarnessRuntime:
         """060：已学会拒绝 temperature 的模型返回 None（不发送），其余保持 0.2。"""
         return None if model in self._temperature_unsupported else 0.2
 
+    def _configure_model_sampling(self, config: Any, model: str, tools: Mapping[str, Any]) -> None:
+        """060：temperature/thinking 发送策略。
+
+        temperature 必须**显式赋 None**（而非跳过赋值）：SDK 仅在值为 None 时省略
+        参数，跳过赋值会落回 SDK 默认 0.95，kimi-k3 系同样拒绝（容器实测第二轮）。
+        """
+        if config.model_config_obj is not None:
+            config.model_config_obj.temperature = self._main_loop_temperature(model)
+            if self._should_disable_main_loop_thinking(model, tools):
+                config.model_config_obj.extra_body = {"thinking": {"type": "disabled"}}
+
     def _should_disable_main_loop_thinking(self, model: str, tools: Mapping[str, Any]) -> bool:
         if "inspect_video_window" not in tools:
             return False
@@ -531,14 +542,7 @@ class HarnessRuntime:
                 and hasattr(config, "configure_context_processors")
             ):
                 config.configure_context_processors(processors)
-            if config.model_config_obj is not None:
-                # 060：已学会拒绝 temperature 的模型（如 kimi-k3 系）不再发送，
-                # 与 thinking 兼容同口径；其余模型保持 0.2 不变。
-                temperature = self._main_loop_temperature(req.model)
-                if temperature is not None:
-                    config.model_config_obj.temperature = temperature
-                if self._should_disable_main_loop_thinking(req.model, tools):
-                    config.model_config_obj.extra_body = {"thinking": {"type": "disabled"}}
+            self._configure_model_sampling(config, req.model, tools)
             card = AgentCard(
                 id=f"panoptes-{req.role}-{run_id}",
                 name=req.agent_name or f"Video Arts {req.role}",

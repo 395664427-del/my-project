@@ -95,3 +95,27 @@
   _failed_turn_answer_text=3 / 058 温度探测=1 / minimax 先验=1）。
 - **仍 pending**：本地 :18898（sqlite 环境）由用户以原命令重启；容器与本地的
   真实模型对话复测（SC-006）未跑，不得宣称线上质量已验证。
+
+## 7. 真实网关第一轮实测（2026-11-25 16:0x，容器 :8080）与跟进修复
+
+**实测方法**：容器内脚本以 jamespang 登录（口令经容器运行时内存，CLI reset-password
+等效路径重置为 .env 引导值——用户批准；顺带发现 056 CLI `reset-password` 分支缺
+`security` 导入的 UnboundLocalError，属 056 遗留，未在本批修），对 82.5s 篮球视频
+（容器库 v_b6de87712657bd84）发起 medium 投入度异步对话。
+
+**结果**：
+- **Bug 3 修复确证生效**：kimi 轮失败后的回答是诚实 lead——「本轮取证未完成：模型
+  调用失败（failed）…没有回答当前问题：「…」」+ 网关原话 + 重试建议；无旧证据顶替、
+  无残尾（run_ad61bb8d2c31a066）。
+- **Bug 1 修复暴露第二轮缺陷**：learned 模型跳过 temperature 赋值 → SDK 落回默认
+  **0.95** → kimi-k3 同样 400 拒绝。读 SDK 源码确认 `base_model_client.
+  _build_request_params` 仅在值为 None 时省略参数 → 跟进修复：抽
+  `_configure_model_sampling` 助手，learned 模型**显式赋 None**；新增单测钉死。
+  66 条相关测试绿、ruff 绿、`_build_agent` 指纹二次显式评审（run 未变）。
+- **并发竞态（非 060，新发现）**：同一 conversation 的两个异步轮次并发创建同一
+  investigation → Postgres `investigations_pkey` UniqueViolation，败者整轮失败
+  （SQLite 被 INSERT-or-ignore 语义掩盖）。探针改为严格串行规避；真实用户顺序追问
+  不触发。建议另立任务：create 冲突时回退 get/resume。
+- **容器重建会杀死在跑异步轮次**：16:01:56 容器被 compose replace，T2/T3 随旧进程
+  死亡、investigations 永久 running（启动恢复未覆盖此类 chat run）。重建须在无在跑
+  轮次时进行。

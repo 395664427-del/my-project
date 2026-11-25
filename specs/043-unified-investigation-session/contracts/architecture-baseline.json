@@ -790,7 +790,7 @@
       "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
     },
     "src/panoptes/agent/harness/runtime.py": {
-      "HarnessRuntime._build_agent": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729",
+      "HarnessRuntime._build_agent": "32982e58a504a965569d1b14a1d88ee8afbefdb36e58595a3903250ab4a7d55f",
       "HarnessRuntime.run": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683"
     },
     "src/panoptes/agent/jobs/runner.py": {
@@ -930,7 +930,7 @@
       "mount_agent_api": "1fb85d37372acfd9f43b9032ed40c86f45394db2302c563383e3329796e46c6d"
     }
   },
-  "combined_fingerprint": "71e43d69fd319a60061fe4254d94c926e8f67c50746e5d36f604a2b85a723bb0",
+  "combined_fingerprint": "464a4567cceda387a98343b67b7eb8ba7c62ff8df23fc0595fe619b60c96455e",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1938,6 +1938,16 @@
         "scripts/check_i18n.py --check: missing=0",
         "scripts/check-secrets.sh: 0 matches"
       ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "060 第二轮容器实测跟进评审：HarnessRuntime._build_agent 的 temperature/thinking 发送策略抽为 _configure_model_sampling 助手并对 learned 模型**显式赋 None**。动机：首轮修复跳过赋值导致 SDK 落回默认 temperature=0.95，kimi-k3 同样 400 拒绝（run_ad61bb8d2c31a066 实测）；SDK base_model_client._build_request_params 仅在值为 None 时省略参数（已读源码确认）。纯参数发送策略，无新执行器/分支；run() 未变；dispatch dbc4c5f9 不变；count_growth=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729",
+          "after": "32982e58a504a965569d1b14a1d88ee8afbefdb36e58595a3903250ab4a7d55f"
+        }
+      }
     }
   ]
 }

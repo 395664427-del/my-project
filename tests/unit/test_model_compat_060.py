@@ -148,6 +148,27 @@ def test_temperature_error_recognition_and_learning() -> None:
     assert rt._main_loop_temperature("deepseek-v4.1-flash") == 0.2
 
 
+def test_sampling_config_assigns_none_explicitly_for_learned_models() -> None:
+    """060 第二轮实测：跳过赋值会落回 SDK 默认 0.95 同样被拒——必须显式 None。"""
+    rt = _harness()
+    cfg = SimpleNamespace(model_config_obj=SimpleNamespace())
+    rt._configure_model_sampling(cfg, "dashscope/kimi-k3.1-pro", {})
+    assert cfg.model_config_obj.temperature == 0.2
+    rt._temperature_unsupported.add("dashscope/kimi-k3.1-pro")
+    rt._configure_model_sampling(cfg, "dashscope/kimi-k3.1-pro", {})
+    assert cfg.model_config_obj.temperature is None, "显式 None 才能让 SDK 省略参数"
+    # MiniMax 先验：带取证工具也不关思考
+    cfg2 = SimpleNamespace(model_config_obj=SimpleNamespace())
+    rt._configure_model_sampling(cfg2, "MiniMax-M3.1-Flash", {"inspect_video_window": object()})
+    assert not hasattr(cfg2.model_config_obj, "extra_body")
+    # 普通模型带取证工具：关思考照旧
+    cfg3 = SimpleNamespace(model_config_obj=SimpleNamespace())
+    rt._configure_model_sampling(cfg3, "deepseek-v4.1-flash", {"inspect_video_window": object()})
+    assert cfg3.model_config_obj.extra_body == {"thinking": {"type": "disabled"}}
+    # model_config_obj 为 None 时不抛错
+    rt._configure_model_sampling(SimpleNamespace(model_config_obj=None), "m", {})
+
+
 def test_run_retries_without_temperature_after_first_call_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
