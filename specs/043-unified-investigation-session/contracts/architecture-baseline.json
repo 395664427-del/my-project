@@ -930,7 +930,7 @@
       "mount_agent_api": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625"
     }
   },
-  "combined_fingerprint": "d02b5a579c29541ccf9f49dd2322a41b1f2c80e0033ee72194b9dfa12685e28a",
+  "combined_fingerprint": "b121008147641c5223b2cdcd362fbe65e18e6129fae2162695ffc84a86a30f83",
   "enforce_wiring": true,
   "wiring_baseline": {
     "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
@@ -1818,6 +1818,17 @@
         "bash scripts/check-secrets.sh: 0 命中",
         "tests/unit/test_p0_rejection_chain_058.py 5 绿 + test_wrapup_synthesis_055.py 16 绿 + harness/policy/budget/react 31 绿",
         "2 项预存/环境性失败零归因本变更（test_focus_honours_requested_frame_count roi_too_large；test_memory_limit_reports_honest_failure 沙箱计时）"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "lead 聚合指纹同步（056 上云加固收口测试）：055 wrapup_synthesis 与 058 P0-A 触顶诚实降级两处受指纹符号变化已各自显式评审（见上一条），count_growth=0、wiring 8/8、dispatch dbc4c5f95a060fe5 不变；本条仅把 combined_fingerprint 聚合值同步到提交树 HEAD 重算值（d02b5a57→b1210081），使 test_repository_baseline_is_real_and_default_gate_passes 的提交树严格相等断言通过。未改任何个别符号指纹、未新增执行引擎/run store/状态 writer/题型分支。",
+      "changes": {},
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree HEAD: OK count_growth=0 wiring 8/8",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "HEAD 重算 combined_fingerprint=b121008147641c5223b2cdcd362fbe65e18e6129fae2162695ffc84a86a30f83"
       ]
     }
   ]
