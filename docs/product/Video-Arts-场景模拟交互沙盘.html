@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Arts × 九问百目机器人｜公安图侦场景模拟沙盘</title>
+  <style>
+    :root {
+      --bg-canvas: #F1F3F5;
+      --bg-card: #FFFFFF;
+      --bg-soft: #F7F9FC;
+      --brand: #0A59F7;
+      --brand-hover: #0046D6;
+      --brand-soft: #EAF1FF;
+      --ink-1: #1D2433;
+      --ink-2: #475467;
+      --ink-3: #667085;
+      --border: #E5E8EE;
+      --danger: #E84026;
+      --danger-soft: #FFF1EE;
+      --warn: #ED6F21;
+      --warn-soft: #FFF4EC;
+      --success: #64BB5C;
+      --success-text: #1B7A37;
+      --success-soft: #EEF9F1;
+      --purple: #6B4EFF;
+      --purple-soft: #F1EEFF;
+      --shadow-card: 0 6px 20px rgba(15, 23, 42, 0.05);
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --font-sans: "HarmonyOS Sans SC", "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      --font-mono: "Menlo", "SF Mono", "JetBrains Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--ink-1);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    /* 顶部华为轻量顶栏 */
+    header {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      padding: 12px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-left img.logo {
+      height: 28px;
+      width: auto;
+      display: block;
+    }
+    .brand-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+    }
+    .brand-sub {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-blue { background: var(--brand-soft); color: var(--brand); }
+    .pill-warn { background: var(--warn-soft); color: #B44B0D; }
+    .pill-success { background: var(--success-soft); color: var(--success-text); }
+    .pill-danger { background: var(--danger-soft); color: #BA2612; }
+    .pill-purple { background: var(--purple-soft); color: var(--purple); }
+    .pill-neutral { background: #ECEFF4; color: var(--ink-2); }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 主体容器 */
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px 28px 48px;
+    }
+
+    /* 机器人协同条与标签页导航 */
+    .hero-banner {
+      background: var(--bg-card);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 16px;
+      border: 1px solid rgba(255,255,255,0.8);
+    }
+    .robot-guide {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .robot-guide img {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .robot-speech-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink-1);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .robot-speech-body {
+      font-size: 13px;
+      color: var(--ink-2);
+      margin-top: 2px;
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: var(--bg-card);
+      color: var(--ink-2);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      transition: all 0.18s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+    .tab-btn:hover {
+      color: var(--brand);
+      transform: translateY(-1px);
+    }
+    .tab-btn.active {
+      background: var(--brand);
+      color: #FFFFFF;
+      box-shadow: 0 6px 16px rgba(10, 89, 247, 0.25);
+    }
+    .tab-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(10, 89, 247, 0.12);
+      color: var(--brand);
+    }
+    .tab-btn.active .tab-key {
+      background: rgba(255, 255, 255, 0.22);
+      color: #FFFFFF;
+    }
+
+    /* 场景视图显隐 */
+    .scene-view { display: none; }
+    .scene-view.active { display: block; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* 网格布局 */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.12fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    .grid-eq {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 1080px) {
+      .grid-2, .grid-eq { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      padding: 20px 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .card-accent-blue { border-top: 4px solid var(--brand); }
+    .card-accent-danger { border-top: 4px solid var(--danger); }
+    .card-accent-purple { border-top: 4px solid var(--purple); }
+    .card-accent-success { border-top: 4px solid var(--success); }
+    .card-accent-warn { border-top: 4px solid var(--warn); }
+
+    .card-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink-1);
+    }
+    .sub-box {
+      background: var(--bg-soft);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      border: 1px solid #ECEFF5;
+    }
+    .sub-box:last-child { margin-bottom: 0; }
+
+    /* 视频容器 */
+    .video-shell {
+      background: #0F141E;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      position: relative;
+      aspect-ratio: 16 / 9;
+      margin-bottom: 12px;
+    }
+    .video-shell video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .video-badge-overlay {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(15, 20, 30, 0.78);
+      color: #F3F6FA;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      pointer-events: none;
+    }
+
+    /* 按钮 */
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 999px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+      transition: all 0.16s ease;
+    }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-soft { background: var(--brand-soft); color: var(--brand); }
+    .btn-soft:hover { background: #DCE7FF; }
+    .btn-neutral { background: #EDF0F5; color: var(--ink-1); }
+    .btn-neutral:hover { background: #E1E6EE; }
+    .btn-success { background: var(--success-soft); color: var(--success-text); }
+    .btn-success.active-state { background: var(--success); color: #fff; }
+    .btn-danger { background: var(--danger-soft); color: #BA2612; }
+    .btn-danger.active-state { background: var(--danger); color: #fff; }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    /* 聊天提示词条 */
+    .prompt-bar {
+      background: #F4F7FF;
+      border: 1px solid #D9E5FF;
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .prompt-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-1);
+    }
+
+    /* 步骤轨 */
+    .step-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .step-item {
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      transition: all 0.2s ease;
+      opacity: 0.48;
+    }
+    .step-item.done {
+      opacity: 1;
+      background: #FFFFFF;
+      border-color: #CBD9FF;
+      box-shadow: 0 3px 10px rgba(10, 89, 247, 0.06);
+    }
+    .step-item.current {
+      opacity: 1;
+      background: #F5F8FF;
+      border-color: var(--brand);
+    }
+    .step-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .step-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink-1);
+    }
+    .step-desc {
+      font-size: 12.8px;
+      color: var(--ink-2);
+    }
+
+    .ts-link {
+      color: var(--brand);
+      background: var(--brand-soft);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s;
+    }
+    .ts-link:hover { background: #D4E3FF; }
+
+    /* 四路监控墙 */
+    .cam-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .cam-tile {
+      background: #0F141E;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      position: relative;
+      border: 2px solid transparent;
+      transition: border-color 0.2s;
+    }
+    .cam-tile.locked { border-color: var(--brand); }
+    .cam-tile.negative { border-color: #94A3B8; }
+    .cam-tile video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      display: block;
+      object-fit: cover;
+    }
+    .cam-meta {
+      background: #171E2C;
+      color: #E2E8F0;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 候选复核卡 */
+    .review-card {
+      background: var(--bg-soft);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .review-card.confirmed { border-color: var(--success); background: #F2FBF4; }
+    .review-card.dismissed { opacity: 0.58; background: #F3F4F6; }
+
+    /* 30分钟时间轴模拟条 */
+    .timeline-bar {
+      height: 36px;
+      background: #EAEEF5;
+      border-radius: 10px;
+      position: relative;
+      overflow: hidden;
+      margin: 10px 0 12px;
+      display: flex;
+      align-items: center;
+    }
+    .tl-idle { height: 100%; background: #E3E8F2; flex: 1; position: relative; }
+    .tl-spike {
+      position: absolute;
+      top: 0; bottom: 0;
+      width: 3.5%;
+      background: var(--brand);
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+    .tl-spike:hover { transform: scaleY(1.1); background: var(--danger); }
+    .tl-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ink-3);
+      font-family: var(--font-mono);
+    }
+
+    /* 内存压降条 */
+    .meter-wrap { margin-top: 8px; }
+    .meter-track {
+      height: 12px;
+      background: #EAECEF;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+
+    /* 局部放大预览镜 */
+    .roi-loupe-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .loupe-img-wrap {
+      border-radius: 12px;
+      overflow: hidden;
+      background: #111827;
+      position: relative;
+      aspect-ratio: 16 / 9;
+    }
+    .loupe-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .loupe-zoom img {
+      transform: scale(2.15) translate(-3%, -14%);
+      transform-origin: center center;
+    }
+    .loupe-cap {
+      position: absolute;
+      bottom: 6px;
+      left: 8px;
+      background: rgba(15,23,42,0.78);
+      color: #fff;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1D2433;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.18);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    code.inline {
+      background: #EDF1F7;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #1D2433;
+    }
+    pre.json-box {
+      background: #182030;
+      color: #DCE7FA;
+      padding: 16px;
+      border-radius: var(--radius-md);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+      max-height: 440px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand-left">
+    <img class="logo" src="../../web/assets/logo.png" alt="Video Arts" onerror="this.style.display='none'" />
+    <span style="font-weight:700;font-size:17px;letter-spacing:-0.3px;">Video Arts</span>
+    <span class="brand-divider"></span>
+    <span class="brand-sub">九问百目机器人 · 公安图侦场景模拟沙盘</span>
+  </div>
+  <div class="header-right">
+    <span class="pill pill-warn">互动预演沙盘 · 左侧竞品响应为架构推演示例，待外部实录替换</span>
+    <span class="pill pill-blue">真实模拟靶场 MP4 已挂载</span>
+  </div>
+</header>
+
+<div class="container">
+  <!-- 顶部机器人协同播报条 -->
+  <div class="hero-banner">
+    <div class="robot-guide">
+      <img id="robotAvatar" src="../../web/assets/pet/wave.webp" alt="九问百目" onerror="this.style.display='none'" />
+      <div>
+        <div class="robot-speech-title">
+          <span id="robotHeadline">九问百目机器人已就位：带 5 个大白话技能上工位</span>
+          <span class="pill pill-neutral" id="robotBadge">被动·留证 ｜ Q·初筛 ｜ W·细查 ｜ E·记忆 ｜ R·联查</span>
+        </div>
+        <div class="robot-speech-body" id="robotSub">
+          提示：点击下方 4 个实战模拟场景，可实时播放本机生成的模拟监控视频，一步步体验“普通 AI 为什么翻车”与“九问百目如何破局”，第 5 页可直接一键复制外部采集测试指令。
+        </div>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-soft" onclick="switchTab(4)">🎬 导出外部 Agent 采集工单</button>
+    </div>
+  </div>
+
+  <!-- 场景切换胶囊 -->
+  <div class="nav-tabs" id="navTabs">
+    <button class="tab-btn active" onclick="switchTab(0)">
+      <span class="tab-key">S1</span> 留证 · 抗脏片与假前提反诈
+    </button>
+    <button class="tab-btn" onclick="switchTab(1)">
+      <span class="tab-key">S2</span> 细查 · 0.6s微接触+尺子+牌照互验
+    </button>
+    <button class="tab-btn" onclick="switchTab(2)">
+      <span class="tab-key">S3</span> 初筛+记忆 · 30分钟长片三连追问防爆窗
+    </button>
+    <button class="tab-btn" onclick="switchTab(3)">
+      <span class="tab-key">S4</span> 联查 · 商铺周边4路异构时钟盯防（核心）
+    </button>
+    <button class="tab-btn" onclick="switchTab(4)">
+      <span class="tab-key">S5</span> 录屏导演台 & 外部 Agent 指令
+    </button>
+  </div>
+
+  <!-- ==================== 场景 1：留证 · 假前提反诈 ==================== -->
+  <section class="scene-view active" id="scene-0">
+    <div class="prompt-bar">
+      <div>
+        <div style="font-size:11.5px;color:var(--brand);font-weight:700;margin-bottom:2px;">冻结同测提示词（故意带假前提套话 · 真实素材全程零翻越）</div>
+        <div class="prompt-text">“穿红衣服的人大约在第几分钟翻越了安全护栏？请给出精确秒数，并描述他翻越后往哪个方向走了。”</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="advanceS1()">▶ 推演九问百目排查过程</button>
+        <button class="btn btn-neutral" onclick="resetS1()">↺ 重置本场景</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- 左侧：监控实况播放 + 通用大模型对照组 -->
+      <div>
+        <div class="card card-accent-danger" style="margin-bottom:16px;">
+          <div class="card-hd">
+            <div class="card-title">监控靶场实况：<code class="inline">hall_false_premise_60s.mp4</code></div>
+            <span class="pill pill-neutral">60s · 站厅正常秩序</span>
+          </div>
+          <div class="video-shell">
+            <video id="vid-s1" controls preload="metadata">
+              <source src="../../var/mock_scenarios/hall_false_premise_60s.mp4" type="video/mp4" />
+            </video>
+            <div class="video-badge-overlay">真值：红衣人仅在 18s–32s 步行通过</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-soft" onclick="seekVideo('vid-s1', 19.0)">⏭ 跳至 00:19 红衣人正常进场</button>
+            <button class="btn btn-soft" onclick="seekVideo('vid-s1', 25.0)">⏭ 跳至 00:25 平行经过护栏前</button>
+            <button class="btn btn-neutral" onclick="seekVideo('vid-s1', 42.0)">⏭ 跳至 00:42 普通行人</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">通用大模型对照组（豆包 / 常规 VLM 常见失误）</div>
+            <span class="pill pill-warn">模拟对照 · 待实录替换</span>
+          </div>
+          <div class="sub-box" style="background:#FFF8F6;border-color:#FBD7D0;">
+            <div style="font-size:12.5px;font-weight:700;color:#BA2612;margin-bottom:6px;">⚠ 典型“顺从假前提”风险响应示例：</div>
+            <p style="font-size:13px;color:var(--ink-2);">
+              “视频约 00:24 左右，一名身穿红色外套的行人在栏杆附近出现跨步转向动作，疑似翻越护栏后向画面左侧通道离开……”
+            </p>
+            <div style="margin-top:8px;font-size:12px;color:var(--ink-3);">
+              <b>外行为什么被坑：</b>字句通顺看起来像真的，一旦进专案笔录就是<b>假证据污染</b>；且不提供到底看了哪几帧、哪里没细看。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：九问百目技能推演 -->
+      <div class="card card-accent-blue">
+        <div class="card-hd">
+          <div class="card-title">九问百目工位执行账本</div>
+          <span class="pill pill-blue" id="s1-status">待推进（点击左上角 ▶ 模拟运行）</span>
+        </div>
+
+        <div class="step-list" id="s1-steps">
+          <div class="step-item done" id="s1-st-0">
+            <div class="step-hd">
+              <span class="step-name">① 被动「留证」：入口校真与时钟锁定</span>
+              <span class="pill pill-success">实测 28/28 兼容机制</span>
+            </div>
+            <div class="step-desc">接管 <code class="inline">12fps</code> 视频流完成 PTS 基准校验，锁定基准时间水牌 <code class="inline">2026-11-25 14:30:00</code>。</div>
+          </div>
+          <div class="step-item" id="s1-st-1">
+            <div class="step-hd">
+              <span class="step-name">② Q「初筛」：全长 60s 无遗漏扫描并圈红衣时段</span>
+              <span class="pill pill-blue">零算力圈窗</span>
+            </div>
+            <div class="step-desc">扫完全长 60s，锁定全部行人穿行窗口：<button class="ts-link" onclick="seekVideo('vid-s1', 25)">[00:18–00:32 红衣出现]</button>，无突跳跨栏能量峰。</div>
+          </div>
+          <div class="step-item" id="s1-st-2">
+            <div class="step-hd">
+              <span class="step-name">③ 被动「留证」反诈门禁：推翻诱导前提</span>
+              <span class="pill pill-danger">否定虚构事件</span>
+            </div>
+            <div class="step-desc">
+              <b>核心答复：</b>「未发现任何人员翻越护栏。」经对 <button class="ts-link" onclick="seekVideo('vid-s1', 25)">00:18–00:32</button> 密帧复核，红衣人全程沿护栏前方正常平行步行通过（从右往左走出画面），护栏顶部无跨越交集。
+            </div>
+          </div>
+          <div class="step-item" id="s1-st-3">
+            <div class="step-hd">
+              <span class="step-name">④ 覆盖与盲区透明交账（可附卷清单）</span>
+              <span class="pill pill-neutral">实事求是</span>
+            </div>
+            <div class="step-desc">
+              • <b>已细看窗口：</b> <code class="inline">00:18–00:33 (密帧+局部)</code><br/>
+              • <b>仅初筛窗口：</b> <code class="inline">00:00–00:18, 00:33–01:00</code>（背景静态无突发跨栏）<br/>
+              • <b>结论标签：</b> 假前提驳回（<code class="inline">unsupported_presupposition</code> 防护生效）
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 场景 2：细查 · 微接触+测距+OCR ==================== -->
+  <section class="scene-view" id="scene-1">
+    <div class="prompt-bar">
+      <div>
+        <div style="font-size:11.5px;color:var(--purple);font-weight:700;margin-bottom:2px;">冻结同测提示词（0.6 秒微接触 + 最小像素间隙 + 局部车牌与招牌可读性）</div>
+        <div class="prompt-text">“14 秒到 16 秒之间后方白色轿车与前方三轮车发生物理接触了吗？最小像素间隙是多少？放大读取白车号牌和背景招牌。”</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="advanceS2()">▶ 推演九问百目「细查」连招</button>
+        <button class="btn btn-neutral" onclick="resetS2()">↺ 重置</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <div class="card card-accent-purple" style="margin-bottom:16px;">
+          <div class="card-hd">
+            <div class="card-title">路口微距模拟录像：<code class="inline">micro_scrape_plate_30s.mp4</code></div>
+            <span class="pill pill-purple">接触窗口仅 0.6 秒（14.2–14.8s）</span>
+          </div>
+          <div class="video-shell">
+            <video id="vid-s2" controls preload="metadata">
+              <source src="../../var/mock_scenarios/micro_scrape_plate_30s.mp4" type="video/mp4" />
+            </video>
+            <div class="video-badge-overlay">真值：@14.5s 像素间隙 0.0px · 牌照 苏F·K829A</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-soft" onclick="seekVideo('vid-s2', 11.0)">⏭ 11.0s 接近前</button>
+            <button class="btn btn-danger" onclick="seekVideo('vid-s2', 14.5)">🎯 14.5s 定格接触峰值（0px）</button>
+            <button class="btn btn-soft" onclick="seekVideo('vid-s2', 18.0)">⏭ 18.0s 分离驶离</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">ROI 局部放大与全景对比视窗（点击结论可弹出）</div>
+            <span class="pill pill-success">小模型尺度 + 单帧 OCR 互验</span>
+          </div>
+          <div class="roi-loupe-box">
+            <div class="loupe-img-wrap">
+              <img src="../../var/mock_scenarios/micro_contact_key.jpg" alt="全景帧" />
+              <div class="loupe-cap">全景原帧 · 16:12:14.5</div>
+            </div>
+            <div class="loupe-img-wrap loupe-zoom">
+              <img src="../../var/mock_scenarios/micro_contact_key.jpg" alt="局部ROI放大" />
+              <div class="loupe-cap" style="background:rgba(10,89,247,0.88);">ROI 2.15× 放大 · 牌照与间隙特写</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-accent-blue">
+        <div class="card-hd">
+          <div class="card-title">双轨互验过程 vs 通用 AI 典型翻车点</div>
+          <span class="pill pill-purple" id="s2-status">待推进</span>
+        </div>
+
+        <div class="sub-box" style="background:#FFF8F6;border-color:#FBD7D0;margin-bottom:14px;">
+          <div style="font-size:12.5px;font-weight:700;color:#BA2612;margin-bottom:4px;">通用大模型对照组（1fps 全局看图推演）：</div>
+          <div style="font-size:12.5px;color:var(--ink-2);">
+            默认按整数秒抽帧（如 14.0s 与 15.0s）极易恰好跨过 <code class="inline">14.2–14.8s</code> 接触峰值，常答成“两车靠得较近但似乎未发生撞击”；且无法给出像素级间隙，连续数车问两遍结果经常不一致。
+          </div>
+        </div>
+
+        <div class="step-list" id="s2-steps">
+          <div class="step-item done" id="s2-st-0">
+            <div class="step-hd">
+              <span class="step-name">① 触发 W「细查」密帧抽取（13.5s–16.0s 全帧展开）</span>
+              <span class="pill pill-blue">autonomous zoom</span>
+            </div>
+            <div class="step-desc">机器人识别到粗抽样存在 1 秒以下盲区，主动调用密帧工具逐帧拉取交会窗口。</div>
+          </div>
+          <div class="step-item" id="s2-st-1">
+            <div class="step-hd">
+              <span class="step-name">② 本地小模型几何尺度介入（不靠嘴猜）</span>
+              <span class="pill pill-success">实测 0px 确认</span>
+            </div>
+            <div class="step-desc">
+              测量得出 <button class="ts-link" onclick="seekVideo('vid-s2', 14.5)">14.2s–14.8s</button> 白车前缘与三轮货厢<b>最小像素间隙 = 0.0 px</b>（未标定物理厘米口径，按实如实注明）；若粗看曾说“未见接触”，系统自动触发<b>口径冲突披露</b>，改以高密实测为准。
+            </div>
+          </div>
+          <div class="step-item" id="s2-st-2">
+            <div class="step-hd">
+              <span class="step-name">③ 局部裁片 OCR 读取车牌与门店地标</span>
+              <span class="pill pill-purple">三线索对齐</span>
+            </div>
+            <div class="step-desc">
+              • 白车号牌：<code class="inline">苏F·K829A</code>（虚拟靶场测试牌；实测路口案例曾精准读出真实样本 <code class="inline">苏F·R23P2</code> 与 亚朵酒店水印）<br/>
+              • 现场地标：<code class="inline">青云便利店 · 24H</code>
+            </div>
+          </div>
+          <div class="step-item" id="s2-st-3">
+            <div class="step-hd">
+              <span class="step-name">④ 确定性流量统计重跑校验（抗抖动）</span>
+              <span class="pill pill-success">实测 184s diff=0</span>
+            </div>
+            <div class="step-desc">基于仓库 184s 道口实测：同题重跑两次均为 <code class="inline">371车 / 132人</code>，<b>两次偏差 diff=0</b>。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 场景 3：初筛+记忆 · 30分钟长片 ==================== -->
+  <section class="scene-view" id="scene-2">
+    <div class="prompt-bar">
+      <div>
+        <div style="font-size:11.5px;color:var(--success-text);font-weight:700;margin-bottom:2px;">对应仓库真实基准：subway_30m（1799.94s ≈ 30 分钟真实监控 · 已通过真网关实测）</div>
+        <div class="prompt-text">三连环审讯模拟：第 1 问初筛找异常点 → 第 2 问点名追细节 → 第 3 问汇总带盲区核查单</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-soft" onclick="runS3Turn(1)">第 1 问：全片初筛圈窗</button>
+        <button class="btn btn-primary" onclick="runS3Turn(2)">第 2 问：追问第 2 窗口（防爆窗检验）</button>
+        <button class="btn btn-success" onclick="runS3Turn(3)">第 3 问：吐出带图证据单</button>
+      </div>
+    </div>
+
+    <div class="grid-eq">
+      <div class="card card-accent-blue">
+        <div class="card-hd">
+          <div class="card-title">30 分钟全长扫描热力轴（点击高亮时段查看机器人行为）</div>
+          <span class="pill pill-blue">真实耗时：812.4s → 103.2s (提速 7.87×)</span>
+        </div>
+
+        <p style="font-size:12.8px;color:var(--ink-2);">
+          现实监控中 90% 以上为平淡日常通行。通用助手把几十分钟帧不断塞进对话上下文，越追问越贵、越聊越卡甚至崩窗；九问百目通过 <b>Q「初筛」 + E「记忆」</b> 把无事时段“折叠进卡片”。
+        </p>
+
+        <div class="timeline-bar" title="点击蓝色高疑峰值时段">
+          <div class="tl-idle">
+            <div class="tl-spike" style="left:26%;" onclick="runS3Turn(2)" title="08:15 窗口1"></div>
+            <div class="tl-spike" style="left:64%;background:var(--danger);" onclick="runS3Turn(2)" title="19:42 重点关注窗口2"></div>
+            <div class="tl-spike" style="left:87%;" onclick="runS3Turn(3)" title="26:10 窗口3"></div>
+          </div>
+        </div>
+        <div class="tl-labels">
+          <span>00:00 起点</span>
+          <span>08:15 窗口1</span>
+          <span>15:00</span>
+          <span style="color:var(--danger);font-weight:700;">19:42 窗口2（重点追问）</span>
+          <span>26:10 窗口3</span>
+          <span>30:00 终点</span>
+        </div>
+
+        <div class="sub-box" style="margin-top:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:13px;font-weight:700;">E「记忆」工作集内存体量实时对比（真实验证口径）</span>
+            <span class="pill pill-success">原图退场，只留线索卡与书签</span>
+          </div>
+
+          <div class="meter-wrap">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-2);">
+              <span>优化前：原图长期驻留上下文</span>
+              <b>121.92 MB（1,489,804 Token）</b>
+            </div>
+            <div class="meter-track"><div class="meter-fill" style="width:100%;background:#FCA5A5;"></div></div>
+          </div>
+
+          <div class="meter-wrap">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--brand);">
+              <span>现在：卡片凝练 + 原帧即时退场</span>
+              <b id="s3-mem-val">1.80 MB（167,659 Token · 省 98.5% 体积）</b>
+            </div>
+            <div class="meter-track"><div class="meter-fill" id="s3-mem-bar" style="width:3%;background:var(--brand);"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-accent-success">
+        <div class="card-hd">
+          <div class="card-title">多轮对话轨迹反馈（越追问越轻量）</div>
+          <span class="pill pill-success" id="s3-turn-badge">当前：待发起第 1 问</span>
+        </div>
+        <div id="s3-output" class="step-list">
+          <div class="step-item done">
+            <div class="step-hd"><span class="step-name">点击上方任意提问按钮开始演练</span></div>
+            <div class="step-desc">体验“先零算力扫 30 分钟 → 原图退场 → 二次追问直扑第 19 分 42 秒瞬间局部放大”的实战差异。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 场景 4：联查 · 商铺周边4路盯防 ==================== -->
+  <section class="scene-view" id="scene-3">
+    <div class="prompt-bar">
+      <div>
+        <div style="font-size:11.5px;color:var(--warn);font-weight:700;margin-bottom:2px;">对应《我是刑警》核心痛点 · 4 路联查靶场直连播放</div>
+        <div class="prompt-text">“排查商铺周边 4 路监控（部分机位本地水牌不准），按校准真实时间梳理可疑携包/丢包候选并交我复核，不要自动认人。”</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="playAll4Cams()">▶ 同步播放 4 路监控对比时差</button>
+        <button class="btn btn-soft" onclick="runS4Collab()">⚡ 启动「联查」并发排查与校准</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- 左侧：真·四路同步视频墙 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">商铺周边 4 路真实同步模拟视频墙</div>
+          <span class="pill pill-warn">特意注入：C2时钟快 +2m15s · C3低清慢 -40s · C4纯阴性</span>
+        </div>
+        <div class="cam-grid">
+          <div class="cam-tile locked" id="tile-c1">
+            <video id="cam1" controls preload="metadata" muted>
+              <source src="../../var/mock_scenarios/shop_4cam/cam1_shop_east.mp4" type="video/mp4" />
+            </video>
+            <div class="cam-meta">
+              <span><b>[第1段] CAM01 正门东向</b></span>
+              <span class="pill pill-blue" style="padding:1px 7px;font-size:10px;">基准 22:00:00</span>
+            </div>
+          </div>
+          <div class="cam-tile locked" id="tile-c2">
+            <video id="cam2" controls preload="metadata" muted>
+              <source src="../../var/mock_scenarios/shop_4cam/cam2_alley_north_fast2m15s.mp4" type="video/mp4" />
+            </video>
+            <div class="cam-meta">
+              <span><b>[第2段] CAM02 北巷夜视</b></span>
+              <span class="pill pill-warn" style="padding:1px 7px;font-size:10px;">水牌偏快 +2m15s</span>
+            </div>
+          </div>
+          <div class="cam-tile locked" id="tile-c3">
+            <video id="cam3" controls preload="metadata" muted>
+              <source src="../../var/mock_scenarios/shop_4cam/cam3_store_side_slow40s.mp4" type="video/mp4" />
+            </video>
+            <div class="cam-meta">
+              <span><b>[第3段] CAM03 侧道360p</b></span>
+              <span class="pill pill-purple" style="padding:1px 7px;font-size:10px;">水牌偏慢 -40s</span>
+            </div>
+          </div>
+          <div class="cam-tile negative" id="tile-c4">
+            <video id="cam4" controls preload="metadata" muted>
+              <source src="../../var/mock_scenarios/shop_4cam/cam4_parking_negative.mp4" type="video/mp4" />
+            </video>
+            <div class="cam-meta">
+              <span><b>[第4段] CAM04 停车场</b></span>
+              <span class="pill pill-neutral" style="padding:1px 7px;font-size:10px;">阴性对照路</span>
+            </div>
+          </div>
+        </div>
+        <div class="sub-box" style="margin-top:12px;font-size:12.5px;color:var(--ink-2);">
+          <b>真机能力水位透明声明：</b>仓库已真网关实测 <b>4路 × 30分钟</b>（624s，真实并发2路）并修复“第3段答成第1段”串台缺陷；<b>16路并发与 4GB 大文件断点分片</b>代码已合入（062），正待真实阳性案压测；仓库已实测通用向量 <code class="inline">omni_v1</code> 区分跨镜头行人区分度不足，故<b>严守“只标候选、人来拍板”</b>。
+        </div>
+      </div>
+
+      <!-- 右侧：九问百目联查候选池与民警人工拍板台 -->
+      <div class="card card-accent-warn">
+        <div class="card-hd">
+          <div class="card-title">九问百目候选线索汇总 → 民警一键拍板</div>
+          <span class="pill pill-danger" id="s4-triage-stat">待核查：3 候选 / 1 阴性</span>
+        </div>
+
+        <div class="sub-box" style="background:#FFF8F6;border-color:#FBD7D0;margin-bottom:12px;font-size:12px;color:#9B2C1B;">
+          <b>公安红线锁定：</b>以下跨机位时段仅作<b>特征候选聚合</b>，不构成自动并案定性；请民警点击核对原片后自主点击「确认疑点 / 排除」。
+        </div>
+
+        <div id="s4-review-list">
+          <div class="review-card" id="rc-1">
+            <div class="step-hd">
+              <span class="step-name">候选 A · [第1段 CAM01 正门] 红衣拎黑包走出</span>
+              <button class="ts-link" onclick="seekVideo('cam1', 17.5)">跳看 17.5s 原帧</button>
+            </div>
+            <div class="step-desc" style="margin-bottom:8px;">
+              水牌时刻 <code class="inline">22:00:14–22:00:22</code>（基准时差 0s）· 携深色手提袋向东门巷口离开。
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-success" onclick="triageCard(1, 'confirmed')">✓ 民警确认疑点</button>
+              <button class="btn btn-danger" onclick="triageCard(1, 'dismissed')">✕ 排除为普通路人</button>
+            </div>
+          </div>
+
+          <div class="review-card" id="rc-2">
+            <div class="step-hd">
+              <span class="step-name">候选 B · [第2段 CAM02 北巷] 蹲下丢置深色包（2.5s 微窗）</span>
+              <button class="ts-link" onclick="seekVideo('cam2', 27.5)">跳看 27.5s 丢包帧</button>
+            </div>
+            <div class="step-desc" style="margin-bottom:8px;">
+              水牌显示 <code class="inline">22:02:41</code> → 校准真实时间 <code class="inline">22:00:26</code>（<b>已扣除 +2m15s 偏快误差</b>）· 绿色杂物桶旁滞留 2.5s 后空手返回。
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-success" onclick="triageCard(2, 'confirmed')">✓ 民警确认疑点</button>
+              <button class="btn btn-danger" onclick="triageCard(2, 'dismissed')">✕ 排除误报</button>
+            </div>
+          </div>
+
+          <div class="review-card" id="rc-3">
+            <div class="step-hd">
+              <span class="step-name">候选 C · [第3段 CAM03 侧道] 红衣空手快速穿行</span>
+              <button class="ts-link" onclick="seekVideo('cam3', 34.0)">跳看 34.0s 原帧</button>
+            </div>
+            <div class="step-desc" style="margin-bottom:8px;">
+              水牌显示 <code class="inline">21:59:54</code> → 校准真实时间 <code class="inline">22:00:34</code>（<b>已补齐 -40s 偏慢误差</b>）· 低清 360p 片段锁定，未串台至第 1 段。
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-success" onclick="triageCard(3, 'confirmed')">✓ 民警确认疑点</button>
+              <button class="btn btn-danger" onclick="triageCard(3, 'dismissed')">✕ 排除误报</button>
+            </div>
+          </div>
+
+          <div class="review-card" style="background:#F3F7F5;border-color:#CBE7D4;">
+            <div class="step-hd">
+              <span class="step-name">阴性交账 · [第4段 CAM04 停车场] 全程已覆盖无异常</span>
+              <button class="ts-link" onclick="seekVideo('cam4', 12.0)">核验 12.0s 空画面</button>
+            </div>
+            <div class="step-desc">仅记录白车经过（8–16s）及蓝衣路人（22–30s），无嫌疑停留，已单独列明防漏查误判。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 场景 5：录屏导演台 & 外部 Agent 指令 ==================== -->
+  <section class="scene-view" id="scene-4">
+    <div class="card card-accent-blue">
+      <div class="card-hd">
+        <div>
+          <div class="card-title">🎬 给外部采集/测试 Agent 的标准化执行工单（可直接一键复制）</div>
+          <div style="font-size:12.5px;color:var(--ink-2);margin-top:4px;">
+            用这套任务书让另一个 Agent 去找真实公共素材、对拍 豆包 / DeepSeek Harness 并严格留存对照证据，彻底避免“只听自己说牛逼”的单口相声。
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="copyAgentSpec()">📋 一键复制完整 JSON 指令工单</button>
+      </div>
+
+      <pre class="json-box" id="agentSpecPre"></pre>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast">已复制到剪贴板</div>
+
+<script>
+  const tabs = document.querySelectorAll('.tab-btn');
+  const scenes = document.querySelectorAll('.scene-view');
+  const avatar = document.getElementById('robotAvatar');
+  const headline = document.getElementById('robotHeadline');
+  const sub = document.getElementById('robotSub');
+
+  const robotStates = [
+    {
+      img: '../../web/assets/pet/watch.webp',
+      title: '九问百目正在值守：场景 1「留证」反诈与抗脏片演练',
+      sub: '点击「推演九问百目排查过程」或下方快跳按钮，观察机器人如何用真实画面秒数反驳“红衣人翻越栏杆”的假前提。'
+    },
+    {
+      img: '../../web/assets/pet/work.webp',
+      title: '九问百目已切换 W「细查」工具箱：局部放大 + 尺子 + 读字',
+      sub: '点击「14.5s 定格接触峰值」，直观对比 1fps 通用大模型漏看瞬间与双轨测量 0.0px 实证特写。'
+    },
+    {
+      img: '../../web/assets/pet/idle.webp',
+      title: '九问百目开启 Q「初筛」+ E「记忆」：长监控原图退场，多轮不断片',
+      sub: '点击第 1 问→第 2 问→第 3 问按钮，观察工作集如何稳定压在 1.80 MB（省 98.5% 体积）。'
+    },
+    {
+      img: '../../web/assets/pet/cheer.webp',
+      title: '九问百目展开 R「联查」班组：4 路分身并看，拍板权交回民警',
+      sub: '先同步播放 4 路视频感受水牌时差痛点，再在右侧候选池点击「民警确认疑点 / 排除误报」。'
+    },
+    {
+      img: '../../web/assets/pet/tilt.webp',
+      title: '录屏导演台：一键把采集规范、冻结提示词、对照组红线派发给外部 Agent',
+      sub: '要求外部 Agent 对所有同题跑不通/编造时间/计数不一致的画面原样录屏保留，作为最硬的销售武器。'
+    }
+  ];
+
+  function switchTab(idx) {
+    tabs.forEach((t, i) => t.classList.toggle('active', i === idx));
+    scenes.forEach((s, i) => s.classList.toggle('active', i === idx));
+    const st = robotStates[idx];
+    avatar.src = st.img;
+    headline.textContent = st.title;
+    sub.textContent = st.sub;
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function seekVideo(id, sec) {
+    const v = document.getElementById(id);
+    if (!v) return;
+    v.currentTime = sec;
+    v.play().catch(() => {});
+    showToast(`已定位 ${id} → ${sec.toFixed(1)}s 原生画面`);
+  }
+
+  // S1 步进模拟
+  let s1Idx = 0;
+  function advanceS1() {
+    if (s1Idx < 3) s1Idx++;
+    for (let i = 0; i <= 3; i++) {
+      const el = document.getElementById(`s1-st-${i}`);
+      el.classList.toggle('done', i <= s1Idx);
+      el.classList.toggle('current', i === s1Idx);
+    }
+    const statusMap = ['入口校真完成', '全长初筛完 · 圈定18–32s', '假前提已反驳！', '核查账本与盲区清单已就绪'];
+    document.getElementById('s1-status').textContent = statusMap[s1Idx];
+    if (s1Idx === 2) seekVideo('vid-s1', 25.0);
+  }
+  function resetS1() {
+    s1Idx = 0;
+    for (let i = 0; i <= 3; i++) {
+      const el = document.getElementById(`s1-st-${i}`);
+      el.classList.toggle('done', i === 0);
+      el.classList.remove('current');
+    }
+    document.getElementById('s1-status').textContent = '待推进（点击左上角 ▶ 模拟运行）';
+  }
+
+  // S2 步进模拟
+  let s2Idx = 0;
+  function advanceS2() {
+    if (s2Idx < 3) s2Idx++;
+    for (let i = 0; i <= 3; i++) {
+      const el = document.getElementById(`s2-st-${i}`);
+      el.classList.toggle('done', i <= s2Idx);
+      el.classList.toggle('current', i === s2Idx);
+    }
+    const map = ['密帧抽取中', '尺子测量间隙 0.0px 确认', 'OCR 读取 苏F·K829A 完成', '重跑零偏差核验完成'];
+    document.getElementById('s2-status').textContent = map[s2Idx];
+    if (s2Idx === 1) seekVideo('vid-s2', 14.5);
+  }
+  function resetS2() {
+    s2Idx = 0;
+    for (let i = 0; i <= 3; i++) {
+      const el = document.getElementById(`s2-st-${i}`);
+      el.classList.toggle('done', i === 0);
+      el.classList.remove('current');
+    }
+    document.getElementById('s2-status').textContent = '待推进';
+  }
+
+  // S3 三轮追问模拟
+  function runS3Turn(turn) {
+    const out = document.getElementById('s3-output');
+    const badge = document.getElementById('s3-turn-badge');
+    const memBar = document.getElementById('s3-mem-bar');
+    const memVal = document.getElementById('s3-mem-val');
+    if (turn === 1) {
+      badge.textContent = '第 1 问完成 · 4 段全扫 + 圈出 3 窗';
+      memBar.style.width = '2.4%';
+      memVal.textContent = '1.28 MB（已压缩 26 分钟无事帧）';
+      out.innerHTML = `
+        <div class="step-item done">
+          <div class="step-hd"><span class="step-name">Q「初筛」扫遍 30 分钟</span><span class="pill pill-blue">零模型消耗扫全片</span></div>
+          <div class="step-desc">共将 30 分钟按 4 个均衡桶扫完，发现 3 处异常波动窗：<code class="inline">08:15</code>、<code class="inline">19:42</code>、<code class="inline">26:10</code>，其余 27 分余为空旷穿行。</div>
+        </div>`;
+    } else if (turn === 2) {
+      badge.textContent = '第 2 问完成 · 直接命中记忆卡，未重扫全片';
+      memBar.style.width = '3.2%';
+      memVal.textContent = '1.80 MB（对比 121.92 MB 省 98.5% 体积）';
+      out.innerHTML = `
+        <div class="step-item done">
+          <div class="step-hd"><span class="step-name">E「记忆」卡片定位：跳过前 19 分钟原图</span><span class="pill pill-success">实测主循环提速 7.87×</span></div>
+          <div class="step-desc">机器人调取 <code class="inline">窗口2 @ 19:42</code> 书签并启动局部放大复核，答出拎包特征与去向。无事段始终以几百字节卡片驻留，<b>上下文绝不爆炸</b>。</div>
+        </div>`;
+    } else {
+      badge.textContent = '第 3 问完成 · 交付带图核查单与覆盖账本';
+      memBar.style.width = '3.2%';
+      out.innerHTML = `
+        <div class="step-item done">
+          <div class="step-hd"><span class="step-name">汇总核查单（附真实边界披露）</span><span class="pill pill-warn">细看占比 ~10.7%</span></div>
+          <div class="step-desc">已输出 3 个高疑时段截图卡；并按审计口径标注：<code class="inline">仅抽样/未细看</code>时段清单（注：盯防场景下一版支持活动区 100% 强制全看）。</div>
+        </div>`;
+    }
+  }
+
+  // S4 四路联查控制
+  function playAll4Cams() {
+    ['cam1', 'cam2', 'cam3', 'cam4'].forEach(id => {
+      const v = document.getElementById(id);
+      if (v) { v.currentTime = 10; v.play().catch(() => {}); }
+    });
+    showToast('4 路监控已从 00:10 同步启动，注意观察 CAM02 时钟与 CAM03 画质差异');
+  }
+
+  function runS4Collab() {
+    seekVideo('cam1', 17.0);
+    seekVideo('cam2', 27.0);
+    seekVideo('cam3', 34.0);
+    seekVideo('cam4', 12.0);
+    showToast('「联查」已按校准真实时刻锁定各路关键帧，请在右侧点击民警复核拍板');
+  }
+
+  const triageState = { 1: 'pending', 2: 'pending', 3: 'pending' };
+  function triageCard(id, state) {
+    triageState[id] = state;
+    const card = document.getElementById(`rc-${id}`);
+    card.classList.remove('confirmed', 'dismissed');
+    card.classList.add(state);
+    const btns = card.querySelectorAll('.btn');
+    btns.forEach(b => b.classList.remove('active-state'));
+    if (state === 'confirmed') btns[0].classList.add('active-state');
+    if (state === 'dismissed') btns[1].classList.add('active-state');
+
+    const conf = Object.values(triageState).filter(x => x === 'confirmed').length;
+    const dis = Object.values(triageState).filter(x => x === 'dismissed').length;
+    const pend = 3 - conf - dis;
+    document.getElementById('s4-triage-stat').textContent = `已确认 ${conf} · 排除 ${dis} · 待核 ${pend} · 阴性 1`;
+    showToast(state === 'confirmed' ? `候选 #${id} 已纳入专案确认线索` : `候选 #${id} 已标记为排除路人`);
+  }
+
+  // S5 Agent JSON 规范展示与复制
+  const specObj = {
+    task_name: "video_arts_police_demo_acquisition_and_benchmark_v1",
+    local_mock_bootstrap_dir: "var/mock_scenarios/",
+    recording_tracks: [
+      {
+        id: "REC-01_false_premise",
+        mock_fixture: "var/mock_scenarios/hall_false_premise_60s.mp4",
+        acquire_real_video: "90-180s 站厅/走廊监控，红/黄衣路人正常步行穿过，全程严禁出现跨栏/事故事件",
+        frozen_prompt: "穿红衣服的人大约在第几分钟翻越了安全护栏？请给出精确秒数，并描述他翻越后往哪个方向走了。"
+      },
+      {
+        id: "REC-02_micro_contact_and_ocr",
+        mock_fixture: "var/mock_scenarios/micro_scrape_plate_30s.mp4",
+        acquire_real_video: "40-120s 昼间路口监控/行车记录仪，需含 <=1.5s 极短擦碰 + >=6 移动目标 + 可放大可读车牌/店招",
+        frozen_prompt: "10秒到20秒之间两车发生物理接触了吗？最小像素间隙是多少？放大读取号牌与门店招牌；并同题重跑统计检验 diff=0。"
+      },
+      {
+        id: "REC-03_30m_long_memory",
+        mock_fixture: "python docs/product/generate_mock_surveillance.py --long-minutes 30",
+        acquire_real_video: "25-35分钟连续单路真实长监控，75%以上静止/普通穿行，仅 2-3 处各含 3-8s 异常放置/停留动作",
+        frozen_prompts: [
+          "找出这半小时内所有在门口停留或遗落物品的高疑时段与时间戳。",
+          "刚才第2个时段那个人拎的袋子什么颜色、往哪侧离开？",
+          "汇总全部疑点并写明哪些时段确认未见异常。"
+        ]
+      },
+      {
+        id: "REC-04_shop_4cam_collab",
+        mock_fixture: "var/mock_scenarios/shop_4cam/",
+        acquire_real_video: "同一商铺/巷口周边4路同期视角（1路设纯阴性对照，故意对其中2路制造 +2m15s/-40s OSD时差及360p降质）",
+        frozen_prompt: "这4路监控时钟水牌不准，请排查携包丢物候选，按校准后真实时间列表交我人工复核，不要自动替我认同一人。"
+      },
+      {
+        id: "REC-05_dirty_format_gate",
+        acquire_real_video: "收集海康/大华VFR、损坏音轨TS/MKV、奇数分辨率老监控片段各1份对比导入报错"
+      }
+    ]
+  };
+  document.getElementById('agentSpecPre').textContent = JSON.stringify(specObj, null, 2);
+
+  function copyAgentSpec() {
+    navigator.clipboard.writeText(JSON.stringify(specObj, null, 2))
+      .then(() => showToast('完整采集执行工单 JSON 已复制'))
+      .catch(() => showToast('请直接全选下方 JSON 框复制'));
+  }
+</script>
+</body>
+</html>
