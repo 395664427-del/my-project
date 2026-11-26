@@ -61,7 +61,8 @@
   失败后 GET 状态对齐再续传；`localStorage` 记录 upload_id 支持刷新后续传），小文件保持单请求。
   所有入口（chat/welcome/submit/search）经同一 `uploadVideo` 自动受益。
 - **FR-008** `MAX_CHILDREN` 8→16；`settings.max_children`（`PANOPTES_MAX_CHILDREN`，默认 16，≥1）
-  可配；`investigation.investigate` 默认 cap 读 settings；前端 `MAX_ATTACH_VIDEOS=16`；
+  可配；`investigation.investigate` 默认 cap 读 settings；前端 `MAX_ATTACH_VIDEOS=16`
+  （chat.js 与 welcome.js 同口径，welcome 于 2026-11-26 扩展）；
   超出部分沿用 055 显式"未提交"声明（FR-077/080 语义不变）。
 - **FR-009** 默认值同步：`PANOPTES_MAX_UPLOAD_MB` 512→4096（compose/.env.example/config/modelconfig
   四处）；管理台/提交页双语文案中的"默认 512"同步为 4096。
@@ -81,8 +82,11 @@
 - **NFR-003** 16 路 high 档最坏墙钟 ≈ 8 批 × 单源预算（360–1080s），成本随路数线性增长；
   并发仍由 effort 投影（medium=1/high=2/max=4），本 spec **不改**执行循环与分发（宪法 X）。
 - **边界**：不做跨设备续传（localStorage 仅本机本浏览器）；不做分片级 sha256 强校验
-  （整文件 sha256 在 complete 计算，与现状同口径）；不改 superpod/统计/监测"恰好 1 路"约束；
-  首页 welcome 单附件入口保持（多路走聊天页）。
+  （整文件 sha256 在 complete 计算，与现状同口径）；不改 superpod/统计/监测"恰好 1 路"约束。
+  ~~首页 welcome 单附件入口保持（多路走聊天页）~~ **2026-11-26 用户拍板扩展**：首页 welcome
+  同批开放多附件（≤16 路，与聊天页同语义：`multiple` 选择/多路拖拽、name+size 去重、
+  超出显式「已忽略」、逐路上传总进度、失败重试不重传、`video_ids` 全量携带），
+  见 `web/app/views/welcome.js`（v=20261126a）。
 
 ## 5. 成功标准
 
@@ -99,4 +103,4 @@
 ## 6. 不做（Out of Scope）
 
 - 分片并行上传（v1 串行，进度与重试简单可审计）；S3 multipart 直传；
-- 异步归一化/上传任务化；>16 路；跨设备续传；前端 welcome 多附件。
+- 异步归一化/上传任务化；>16 路；跨设备续传。~~前端 welcome 多附件~~（2026-11-26 已移入范围，见 §4 边界）。

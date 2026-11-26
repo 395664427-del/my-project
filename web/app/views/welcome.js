@@ -1,6 +1,7 @@
 /* ============================================================================
    S2 主控台欢迎页（纯 Agent 视频调查入口）
    - 极简聚焦布局：品牌标识 + 核心复合输入框（视频附件 / 拖拽上传 / 三档投入度 / 模型档案）
+   - 062 扩展（2026-11-26）：多视频附件 ≤16 路，与聊天页同语义（超出显式声明、逐路上传、失败重试不重传）
    - 发送后交由统一 Agent（/api/agent/chat）202 异步受理并进入实时取证对话页（chat.html）
    - 未连平台后端（dev/demo）时诚实提示，不假装可提交
    ========================================================================== */
@@ -10,6 +11,9 @@ import { mountModelPicker, readPick } from "../model-picker.js?v=20261125b";
 import { icon, esc } from "../ui.js";
 import { mountComposerVideoChip } from "../video-poster.js?v=20261118f";
 import { createPetLoop, petGreetingKey, petAffinity, petTitleKey } from "../shell.js?v=20261124h";
+
+// 062 扩展（2026-11-26）：首页与聊天页同口径——单轮最多 16 路视频附件。
+const MAX_ATTACH_VIDEOS = 16;
 
 registerDict({
   zh: {
@@ -31,8 +35,8 @@ registerDict({
     "welcome.upload": "上传视频",
     "welcome.uploadShort": "添加视频",
     "welcome.dropTitle": "松开以附加视频",
-    "welcome.dropSub": "支持任意常见视频格式（MP4/MKV/WebM/AVI/MPEG-PS 等），能否解析由服务端判定",
-    "welcome.shortcutHint": "支持拖入视频 · Enter 发送 · Shift+Enter 换行",
+    "welcome.dropSub": "支持任意常见视频格式（MP4/MKV/WebM/AVI/MPEG-PS 等）· 可一次拖入多路（最多 16 路），能否解析由服务端判定",
+    "welcome.shortcutHint": "支持一次拖入多路视频 · Enter 发送 · Shift+Enter 换行",
     "welcome.disclaimer": "内容由 AI 生成，关键事件请结合证据帧人工复核",
     "pet.state.idle": "待机中",
     "pet.state.watch": "专注看视频",
@@ -48,8 +52,14 @@ registerDict({
     "welcome.uploadFailed": "上传失败",
     "welcome.sendFailed": "发送失败",
     "welcome.attach": "已选择视频",
+    "welcome.attachCount": "{n} 路视频",
+    "welcome.attachLimit": "最多附加 {max} 路视频，其余 {n} 个已忽略",
+    "welcome.uploadingMulti": "上传中 {i}/{n} · {pct}%",
+    "welcome.uploadResume": "检测到未完成的上传，从已传分片续传：{name}",
+    "welcome.uploadFailedFile": "「{name}」上传失败：{reason}",
     "welcome.video.play": "点击预览视频",
     "welcome.status.uploading": "正在上传视频（{pct}%），完成后自动进入实时分析…",
+    "welcome.status.uploadingMulti": "正在上传视频（{i}/{n} · {pct}%），完成后自动进入实时分析…",
     "welcome.status.dispatching": "正在调度 Agent 分析引擎，即将跳转查看实时推理过程…",
     "welcome.status.redirecting": "已创建分析任务，正在进入实时进度视图…",
   },
@@ -72,8 +82,8 @@ registerDict({
     "welcome.upload": "Upload video",
     "welcome.uploadShort": "Attach video",
     "welcome.dropTitle": "Drop video to attach",
-    "welcome.dropSub": "Any common video format (MP4/MKV/WebM/AVI/MPEG-PS…); the server decides decodability",
-    "welcome.shortcutHint": "Drop a video anywhere · Enter to send · Shift+Enter for new line",
+    "welcome.dropSub": "Any common video format (MP4/MKV/WebM/AVI/MPEG-PS…) · drop multiple videos at once (up to 16); the server decides decodability",
+    "welcome.shortcutHint": "Drop multiple videos anywhere · Enter to send · Shift+Enter for new line",
     "welcome.disclaimer": "AI-generated; verify critical findings against frame evidence",
     "pet.state.idle": "Standby",
     "pet.state.watch": "Watching video",
@@ -89,8 +99,14 @@ registerDict({
     "welcome.uploadFailed": "Upload failed",
     "welcome.sendFailed": "Send failed",
     "welcome.attach": "Video selected",
+    "welcome.attachCount": "{n} videos",
+    "welcome.attachLimit": "At most {max} videos can be attached; {n} extra file(s) ignored",
+    "welcome.uploadingMulti": "Uploading {i}/{n} · {pct}%",
+    "welcome.uploadResume": "Resuming an unfinished upload from received chunks: {name}",
+    "welcome.uploadFailedFile": "Upload failed for \"{name}\": {reason}",
     "welcome.video.play": "Preview video",
     "welcome.status.uploading": "Uploading video ({pct}%), then opening live analysis…",
+    "welcome.status.uploadingMulti": "Uploading videos ({i}/{n} · {pct}%), then opening live analysis…",
     "welcome.status.dispatching": "Dispatching agent investigation; opening live thinking view…",
     "welcome.status.redirecting": "Task accepted, entering live conversation view…",
   },
@@ -101,7 +117,10 @@ export async function view(ctx) {
   const mode = Store.mode;
   const live = canWrite();
 
-  let attach = null;
+  // 062 扩展：附件由单 File 改为数组（≤MAX_ATTACH_VIDEOS=16 路）；N=1 时与旧单附件流程同构。
+  let attachFiles = [];
+  // 已上传成功的 File→video id 缓存：部分失败后重试不重复上传（与聊天页同语义）。
+  const uploadedFileIds = new Map();
   // 049：纯 Agent Harness 入口——仅保留三档勘查投入度（默认 High）与模型选择。
   const EFFORTS = ["medium", "high", "max"];
   const savedEffort = String(localStorage.getItem("panoptes.effort") || "").toLowerCase();
@@ -135,7 +154,7 @@ export async function view(ctx) {
           <button type="button" class="attach-btn" id="pickVideo" title="${esc(t("welcome.upload"))}">
             ${icon("upload", { size: 15 })}<span>${esc(t("welcome.uploadShort"))}</span>
           </button>
-          <input type="file" id="fileInput" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.flv,.wmv,.asf,.mpg,.mpeg,.m2v,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.rm,.rmvb,.vob,.f4v,.divx" class="sr-only">
+          <input type="file" id="fileInput" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.flv,.wmv,.asf,.mpg,.mpeg,.m2v,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.rm,.rmvb,.vob,.f4v,.divx" multiple class="sr-only">
           <div class="seg" id="effortSeg" role="group" aria-label="${esc(t("welcome.effort.label"))}">
             <button type="button" data-effort="medium" title="${esc(t("welcome.effort.mediumTitle"))}">${esc(t("welcome.effort.medium"))}</button>
             <button type="button" data-effort="high" class="on" title="${esc(t("welcome.effort.highTitle"))}">${esc(t("welcome.effort.high"))}</button>
@@ -274,39 +293,81 @@ export async function view(ctx) {
   });
 
   function renderAttach() {
-    const size = attach && attach.size ? `${(attach.size / 1024 / 1024).toFixed(1)} MB` : "";
-    mountComposerVideoChip(chips, attach, {
-      metaText: size,
-      playTitle: t("welcome.video.play"),
-      removeTitle: t("common.delete") || "Remove",
-      closeLabel: t("common.close") || "Close",
-      videoIconHtml: icon("video", { size: 18 }),
-      playIconHtml: icon("play", { size: 11 }),
-      closeIconHtml: icon("x", { size: 16 }),
-      esc,
-      onRemove: () => {
-        attach = null;
-        if (fileInput) fileInput.value = "";
-        renderAttach();
-        ctx.setPetState?.(ta.value.trim() ? "work" : "idle");
-      },
+    chips.innerHTML = "";
+    if (!attachFiles.length) {
+      chips.style.display = "none";
+      return;
+    }
+    chips.style.display = "flex";
+    if (attachFiles.length > 1) {
+      const count = document.createElement("span");
+      count.className = "hint";
+      count.style.alignSelf = "center";
+      count.textContent = t("welcome.attachCount", { n: attachFiles.length });
+      chips.appendChild(count);
+    }
+    attachFiles.forEach((file) => {
+      // 每路一个独立宿主：mountComposerVideoChip 会整体重写宿主 innerHTML，
+      // 多附件不能共用一个宿主（会互相覆盖）——与聊天页同实现。
+      const wrap = document.createElement("div");
+      chips.appendChild(wrap);
+      const size = file.size ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : "";
+      mountComposerVideoChip(wrap, file, {
+        metaText: size,
+        playTitle: t("welcome.video.play"),
+        removeTitle: t("common.delete") || "Remove",
+        closeLabel: t("common.close") || "Close",
+        videoIconHtml: icon("video", { size: 18 }),
+        playIconHtml: icon("play", { size: 11 }),
+        closeIconHtml: icon("x", { size: 16 }),
+        esc,
+        onRemove: () => {
+          attachFiles = attachFiles.filter((f) => f !== file);
+          uploadedFileIds.delete(file);
+          if (fileInput) fileInput.value = "";
+          renderAttach();
+          ctx.setPetState?.(ta.value.trim() ? "work" : "idle");
+        },
+      });
+      // chip 模板自带固定 id=dropAttach；多附件时避免重复 id（事件已绑定，摘掉 id 不影响行为）。
+      wrap.querySelector("#dropAttach")?.removeAttribute("id");
     });
   }
 
-  function pickFile(file) {
-    if (!file) return;
-    // 056 US1：任意视频容器受理——能否解码由服务端验证，不再前端扩展名白名单。
-    if (/^image\//.test(file.type)) {
-      ctx.notice(esc(t("welcome.onlyVideo")), "warn");
-      return;
+  function pickFiles(files) {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    let rejected = 0;
+    let overflow = 0;
+    for (const file of list) {
+      // 056 US1：任意视频容器受理——能否解码由服务端验证，不再前端扩展名白名单。
+      if (/^image\//.test(file.type)) {
+        rejected += 1;
+        continue;
+      }
+      // 去重按 name+size（同一文件重复选择/拖入不叠加）。
+      if (attachFiles.some((f) => f.name === file.name && f.size === file.size)) continue;
+      // 062 FR-008：超出上限显式声明「已忽略」，不静默丢弃（055 语义）。
+      if (attachFiles.length >= MAX_ATTACH_VIDEOS) {
+        overflow += 1;
+        continue;
+      }
+      attachFiles.push(file);
     }
-    attach = file;
+    if (rejected) ctx.notice(esc(t("welcome.onlyVideo")), "warn");
+    if (overflow) {
+      ctx.notice(esc(t("welcome.attachLimit", { max: MAX_ATTACH_VIDEOS, n: overflow })), "warn");
+    }
     renderAttach();
-    ctx.setPetState?.("watch");
+    if (attachFiles.length) ctx.setPetState?.("watch");
     ta.focus();
   }
   ctx.main.querySelector("#pickVideo").onclick = () => fileInput.click();
-  fileInput.onchange = () => pickFile(fileInput.files?.[0]);
+  fileInput.onchange = () => {
+    pickFiles(fileInput.files);
+    // 重置 value：移除后重新选择同一文件也能触发 change。
+    fileInput.value = "";
+  };
 
   let dragDepth = 0;
   stage.addEventListener("dragenter", (e) => {
@@ -326,7 +387,7 @@ export async function view(ctx) {
     e.preventDefault();
     dragDepth = 0;
     stage.classList.remove("is-dragging");
-    pickFile(e.dataTransfer?.files?.[0]);
+    pickFiles(e.dataTransfer?.files);
   });
 
   // DSH 式具体模型选择：列表 = 各可用档案 × 网关实时 /models（服务端目录接口）。
@@ -358,7 +419,7 @@ export async function view(ctx) {
     send.disabled = on;
     send.innerHTML = on ? `<span class="typing"><i></i><i></i><i></i></span>` : sendHtml;
     ctx.main.querySelector("#pickVideo").disabled = on;
-    up.style.display = on && attach ? "block" : "none";
+    up.style.display = on && attachFiles.length ? "block" : "none";
     if (!on) setStatus("");
   };
 
@@ -368,31 +429,66 @@ export async function view(ctx) {
     if (!live) { ctx.notice(esc(t("welcome.offline", { mode })), "warn"); return; }
     setBusy(true);
     try {
-      let videoId = "";
-      if (attach) {
-        setStatus(t("welcome.status.uploading", { pct: 0 }));
-        const v = await uploadVideo(attach, {
-          onProgress: (pct) => {
-            up.style.display = "block";
-            upBar.style.width = pct + "%";
-            up.title = t("welcome.uploading", { pct });
-            setStatus(t("welcome.status.uploading", { pct }));
-          },
-        });
-        videoId = v.id;
+      // 附件逐个上传（总进度 = 已完成文件 + 当前文件百分比）；任一路失败不清空附件，
+      // 已成功的记入 uploadedFileIds，重试不重复上传（与聊天页同语义）。
+      const batch = [...attachFiles];
+      const videoIds = [];
+      if (batch.length) {
+        const total = batch.length;
+        setStatus(total === 1
+          ? t("welcome.status.uploading", { pct: 0 })
+          : t("welcome.status.uploadingMulti", { i: 1, n: total, pct: 0 }));
+        for (let i = 0; i < total; i += 1) {
+          const file = batch[i];
+          let id = uploadedFileIds.get(file);
+          if (!id) {
+            let v;
+            try {
+              v = await uploadVideo(file, {
+                onResume: () => {
+                  ctx.notice(esc(t("welcome.uploadResume", { name: file.name || "" })), "info");
+                },
+                onProgress: (pct) => {
+                  const overall = Math.round(((i + pct / 100) / total) * 100);
+                  up.style.display = "block";
+                  upBar.style.width = overall + "%";
+                  up.title = total === 1
+                    ? t("welcome.uploading", { pct })
+                    : t("welcome.uploadingMulti", { i: i + 1, n: total, pct });
+                  setStatus(total === 1
+                    ? t("welcome.status.uploading", { pct })
+                    : t("welcome.status.uploadingMulti", { i: i + 1, n: total, pct }));
+                },
+              });
+            } catch (err) {
+              // 错误信息带上文件名，便于定位是哪一路失败。
+              if (err && typeof err === "object") {
+                err.message = t("welcome.uploadFailedFile", {
+                  name: file.name || "",
+                  reason: err.message || String(err),
+                });
+              }
+              throw err;
+            }
+            id = v.id;
+            uploadedFileIds.set(file, id);
+          }
+          videoIds.push(id);
+        }
+        upBar.style.width = "100%";
       }
       setStatus(t("welcome.status.dispatching"));
       // 统一入口：带视频首条消息立即 202 异步受理并跳入对话页展示实时取证进度。
       const res = await agentChat({
         text,
-        video_ids: videoId ? [videoId] : [],
+        video_ids: videoIds,
         mode: "auto",
         effort: effortLevel,
-        respond_async: Boolean(videoId),
+        respond_async: Boolean(videoIds.length),
         model_profile_id: profileId || undefined,
         model: modelId || undefined,
         context: {},
-      }, { asyncVideo: Boolean(videoId) });
+      }, { asyncVideo: Boolean(videoIds.length) });
       const convId = res.conversation?.id || res.messages?.[0]?.conversation_id || "";
       if (!convId) throw new Error("agent returned no conversation");
       setStatus(t("welcome.status.redirecting"));
