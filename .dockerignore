@@ -31,3 +31,30 @@ web/README.md
 docs
 *.log
 .DS_Store
+# 2026-11-26 重建提速：以下目录均不在 Dockerfile COPY 清单内（非运行时依赖），
+# 但合计 ~12GB，此前每次构建都整体传入 Docker VM，单次构建拖到 10 分钟级。
+# 排除它们不改变镜像内容（COPY 清单不变），只缩小构建上下文。
+# Build-context slimming: none of these are COPYed by the Dockerfile (not runtime
+# deps) yet they total ~12GB and were transferred into the Docker VM on every build.
+# Excluding them changes nothing in the image (COPY list unchanged).
+agent-3d-film
+deliverables
+remotion_showcase
+research
+H3_corpus
+eval
+prototypes
+prototypes-backup-blue-20261020
+capacity
+integrations
+notes
+working files
+legacy
+skills
+dist
+web/node_modules
+.specify
+.workbuddy
+.kimi-work
+.zcode
+*.mp3

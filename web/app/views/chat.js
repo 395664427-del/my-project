@@ -72,7 +72,7 @@ registerDict({
     "chat.upload": "上传视频",
     "chat.uploadShort": "添加视频",
     "chat.dropTitle": "松开以附加视频",
-    "chat.dropSub": "任意常见视频格式 · 可一次拖入多路（最多 8 路）",
+    "chat.dropSub": "任意常见视频格式 · 可一次拖入多路（最多 16 路）",
     "chat.execDetails": "执行与取证详情",
     "chat.pack": "场景包",
     "chat.model": "模型档案",
@@ -189,11 +189,12 @@ registerDict({
     "chat.thinking.uploadingStage": "正在上传视频（{pct}%）",
     "chat.thinking.dispatchStage": "正在调度 Agent 与视觉工具…",
     "chat.thinking.doneStatus": "已完成",
-    // 055 US1（T013/T014）：多视频附件（≤8 路）与逐源覆盖/未提交声明
+    // 055 US1（T013/T014）/062：多视频附件（≤16 路）与逐源覆盖/未提交声明
     "chat.attachLimit": "最多附加 {max} 路视频，其余 {n} 个已忽略",
     "chat.attachRemove": "移除附件",
     "chat.attachCount": "{n} 路视频",
     "chat.uploadingMulti": "上传中 {i}/{n} · {pct}%",
+    "chat.uploadResume": "检测到未完成的上传，从已传分片续传：{name}",
     "chat.thinking.uploadingStageMulti": "正在上传视频 {i}/{n}（{pct}%）",
     "chat.uploadFailedFile": "「{name}」上传失败：{reason}",
     "chat.unsubmittedTitle": "以下视频未提交勘查（计入未看覆盖）：",
@@ -244,7 +245,7 @@ registerDict({
     "chat.upload": "Upload video",
     "chat.uploadShort": "Attach video",
     "chat.dropTitle": "Drop video to attach",
-    "chat.dropSub": "Any common video format · drop multiple videos at once (up to 8)",
+    "chat.dropSub": "Any common video format · drop multiple videos at once (up to 16)",
     "chat.execDetails": "Execution details",
     "chat.pack": "Pack",
     "chat.model": "Model profile",
@@ -368,6 +369,7 @@ registerDict({
     "chat.attachRemove": "Remove attachment",
     "chat.attachCount": "{n} videos",
     "chat.uploadingMulti": "Uploading {i}/{n} · {pct}%",
+    "chat.uploadResume": "Resuming an unfinished upload from received chunks: {name}",
     "chat.thinking.uploadingStageMulti": "Uploading video {i}/{n} ({pct}%)",
     "chat.uploadFailedFile": "Upload failed for \"{name}\": {reason}",
     "chat.unsubmittedTitle": "These videos were not submitted (counted as unseen coverage):",
@@ -390,9 +392,9 @@ registerDict({
 
 const DISPO = ["review", "false_positive", "reviewed"];
 
-// 055 US1（FR-001/003）：单轮附加视频上限，与后端 MAX_CHILDREN=8 同口径；
+// 055 US1（FR-001/003）/062：单轮附加视频上限，与后端 MAX_CHILDREN=16 同口径；
 // 超出部分在界面显式声明忽略，不静默丢弃。
-const MAX_ATTACH_VIDEOS = 8;
+const MAX_ATTACH_VIDEOS = 16;
 
 function fmtBytes(n) {
   if (!n) return "";
@@ -440,7 +442,7 @@ export async function view(ctx) {
 
   let conv = null;
   let messages = [];
-  // 055 T013：附件由单 File 改为数组（≤MAX_ATTACH_VIDEOS 路）；N=1 时与旧单附件流程同构。
+  // 055 T013 / 062：附件由单 File 改为数组（≤MAX_ATTACH_VIDEOS=16 路）；N=1 时与旧单附件流程同构。
   let attachFiles = [];
   // 已上传但尚未随消息成功发送的 File→video id 缓存：发送失败重试时不重复上传；
   // 用户移除对应 chip 即放弃该 id（与旧单附件"移除即丢弃"语义一致）。
@@ -2194,6 +2196,9 @@ export async function view(ctx) {
             let v;
             try {
               v = await uploadVideo(file, {
+                onResume: () => {
+                  ctx.notice(esc(t("chat.uploadResume", { name: file.name || "" })), "info");
+                },
                 onProgress: (pct) => {
                   // 总进度 = 已完成文件 + 当前文件百分比；N=1 时与旧单文件口径一致。
                   const overall = Math.round(((i + pct / 100) / total) * 100);

@@ -397,7 +397,7 @@ _POLICY_DEFAULTS = {
     "allow_system_models": True,
     "allow_local_gateway": True,
     "default_lang": "zh",
-    "max_upload_mb": 512,
+    "max_upload_mb": 4096,
     "task_concurrency": 1,
 }
 

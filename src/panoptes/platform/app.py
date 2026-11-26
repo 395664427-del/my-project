@@ -856,12 +856,171 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
         return lang_response(request, {"videos": [_public_video(v) for v in videos],
                                        "media_kind": media_kind}, p)
 
+    async def _ingest_video_file(request: Request, p, lang: str, tmp: Path,
+                                 name: str, size: int):
+        """062：单请求与分片上传共用的入库管线（产物零差异，宪法 VII）。
+
+        配额复检 → sha256(原件) → ffprobe → 对象存储 → 归一化 → staging →
+        recount/autobuild → audit。调用方拥有 tmp 的生命周期（finally 清理）。
+        返回 (video_row, notes)；失败抛 ApiError，与单请求口径完全一致。
+        """
+        # 056 US4：存储配额预检（0=不限；软执行，超额拒绝且不删既有数据）。
+        quota = int(p.user.get("storage_quota_bytes") or 0)
+        if quota > 0:
+            used = repo.storage_usage_bytes(db, user_id=p.user_id)
+            if used + size > quota:
+                audit(request, "quota_reject", p=p, result="rejected",
+                      detail=f"used={used} incoming={size} quota={quota}")
+                raise ApiError("storage_quota_exceeded", 413, lang)
+
+        # 056 US1：任意容器受理——真实 MIME 由 ffprobe 容器派生（禁写死 video/mp4）。
+        from ..media.probe import VideoProbeError, container_mime, probe
+        from ..media.normalize import file_sha256, normalize_video
+
+        origin_sha = await run_in_threadpool(file_sha256, tmp)
+        try:
+            quick = await run_in_threadpool(probe, tmp, count_frames=False)
+        except VideoProbeError as exc:
+            # 056 LOW：依赖缺失（ffprobe 不在）是服务端问题→503；文件不可读→422。
+            if getattr(exc, "dependency_missing", False):
+                raise ApiError("probe_dependency_missing", 503, lang, detail=redact(str(exc))[:200])
+            raise ApiError("video_unreadable", 422, lang, detail=redact(str(exc))[:200])
+        real_mime = container_mime(quick.container, filename=name)
+
+        video_id = security.gen_id("v_")
+        key = video_key(p.tenant_id, p.user_id, video_id, name)
+        try:
+            await run_in_threadpool(
+                storage.put, key, tmp, content_type=real_mime,
+                scope=(p.tenant_id, p.user_id))
+        except StorageError as exc:
+            raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
+
+        # 归一化（cv2 经验门 + remux/转码分析副本）；原件从不被修改。
+        work_dir = settings.var_dir / "normalized" / p.tenant_id / p.user_id / video_id
+        norm = await run_in_threadpool(
+            normalize_video, tmp, work_dir=work_dir, origin_sha256=origin_sha)
+        if norm.ingest_status == "failed" or norm.output_path is None:
+            try:
+                storage.delete(key, scope=(p.tenant_id, p.user_id))
+            except Exception:  # noqa: BLE001
+                pass
+            raise ApiError("video_unreadable", 422, lang,
+                           detail=redact(norm.reject_reason or "undecodable")[:200])
+
+        analysis_path = norm.output_path
+        out_profile = norm.profile or quick
+        analysis_key = key
+        normalized_key = ""
+        if analysis_path != tmp and norm.disposition in ("remuxed", "transcoded_analysis_copy"):
+            nkey = video_key(p.tenant_id, p.user_id, video_id, f"analysis_{video_id}.mp4")
+            try:
+                ninfo = await run_in_threadpool(
+                    storage.put, nkey, analysis_path, content_type="video/mp4",
+                    scope=(p.tenant_id, p.user_id))
+            except StorageError as exc:
+                raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
+            analysis_key = nkey
+            normalized_key = nkey
+            repo.upsert_storage_object(
+                db, tenant_id=p.tenant_id, user_id=p.user_id,
+                kind="analysis_video" if norm.disposition == "transcoded_analysis_copy" else "normalized_video",
+                object_key=nkey, size_bytes=analysis_path.stat().st_size,
+                sha256=str(ninfo.get("sha256") or ""), content_type="video/mp4",
+                video_id=video_id)
+
+        try:
+            video = repo.create_video(
+                db, tenant_id=p.tenant_id, user_id=p.user_id, name=name,
+                rel_path="", video_id=video_id, storage_key=analysis_key,
+                sha256=origin_sha,  # 原件哈希恒原件（不可变）
+                size_bytes=size,
+                probe={"duration_s": out_profile.duration_s, "fps": out_profile.fps,
+                       "width": out_profile.width, "height": out_profile.height,
+                       "n_frames": out_profile.n_frames},
+                notes=list(out_profile.notes or []),
+                media_meta={"provenance": norm.provenance},
+            )
+        except Exception:
+            try:
+                storage.delete(key, scope=(p.tenant_id, p.user_id))
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        repo.upsert_storage_object(
+            db, tenant_id=p.tenant_id, user_id=p.user_id, kind="original_video",
+            object_key=key, size_bytes=size, sha256=origin_sha,
+            content_type=real_mime, video_id=video_id)
+        repo.update_video_ingest(db, p.tenant_id, p.user_id, video_id, {
+            "source_container": quick.container, "content_type": real_mime,
+            "ingest_status": norm.ingest_status, "normalized_key": normalized_key,
+            "analysis_key": analysis_key if analysis_key != key else "",
+            "audio_status": str(norm.provenance.get("audio_status") or ""),
+        })
+        # 本地 staging：分析就绪文件落盘（引擎子进程读；compose api/worker 共享 /data）。
+        rel = Path("uploads") / p.tenant_id / p.user_id / video_id / safe_name(name)
+        dest = settings.var_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if analysis_path == tmp:
+            shutil.move(str(tmp), str(dest))
+        else:
+            shutil.copy2(str(analysis_path), str(dest))
+        repo.set_video_path(db, video_id, str(rel))
+        # 056 M2：后台精确计数（不阻塞 201；失败只记日志不写假值）。
+        spawn_video_recount(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                            video_id=video_id, path=dest)
+        video = repo.get_video(db, p.tenant_id, video_id, p.user_id) or video
+        # 061 P1：受控后台目录/分段预构建（严格受 PANOPTES_CATALOG_AUTO_BUILD 与 leader 锁门控）。
+        try:
+            from ..catalog import long_video as catalog_long
+
+            _autobuild_video = dict(video) if video else {"id": video_id, "rel_path": str(rel)}
+
+            def _autobuild_runner() -> dict[str, Any]:
+                try:
+                    from ..retrieval import segment_service
+
+                    return segment_service.build_index(
+                        db, settings,
+                        tenant_id=p.tenant_id, user_id=p.user_id, video=_autobuild_video,
+                        rebuild=False,
+                    )
+                except Exception:  # noqa: BLE001
+                    return {"status": "failed", "video_id": video_id}
+
+            catalog_long.schedule_catalog_autobuild(
+                video_id=video_id,
+                settings=settings,
+                auto_build=bool(getattr(settings, "catalog_auto_build", False)),
+                resume_leader=bool(getattr(settings, "resume_leader", True)),
+                build_runner=_autobuild_runner,
+                run_async=True,
+            )
+        except Exception:  # noqa: BLE001 - 后台预构建失败绝不阻塞或失败 201 上传响应
+            pass
+        audit(request, "video_upload", p=p, target=video_id,
+              detail=f"{name} {size}B container={quick.container} disp={norm.disposition} key={key}")
+        notes = ([
+            "已识别真实容器并归一化为分析就绪媒体；原始文件不可变地存入对象存储（sha256=原件）。",
+            "时长/帧率/分辨率取自 ffprobe 实测；精确帧数后台校准。",
+        ] if lang != "en" else [
+            "Real container detected and normalized to analysis-ready media; the original is stored immutably (sha256=original).",
+            "Duration/fps/resolution come from ffprobe; exact frame count is calibrated in the background.",
+        ])
+        # 056 H6：capability_gap 是诚实终态——原件可播、分析受限声明（不删原件）。
+        if norm.ingest_status == "capability_gap":
+            limit_note = (getattr(norm, "analysis_limit_zh", "") if lang != "en"
+                          else getattr(norm, "analysis_limit_en", ""))
+            if limit_note:
+                notes.append(limit_note)
+        return video, notes
+
     @app.post("/api/videos")
     async def upload_video(request: Request, file: UploadFile = File(...)):
         p = principal_of(request)
         lang = _lang(request, p)
         pol_now = modelconfig.policy(db, settings)
-        limit_mb = int(pol_now.get("max_upload_mb", 512))
+        limit_mb = int(pol_now.get("max_upload_mb", 4096))
         name = Path(file.filename or "video.mp4").name
         if not name:
             raise ApiError("upload_missing", 400, lang)
@@ -883,160 +1042,221 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
             if size == 0:
                 raise ApiError("upload_missing", 400, lang)
 
-            # 056 US4：存储配额预检（0=不限；软执行，超额拒绝且不删既有数据）。
-            quota = int(p.user.get("storage_quota_bytes") or 0)
-            if quota > 0:
-                used = repo.storage_usage_bytes(db, user_id=p.user_id)
-                if used + size > quota:
-                    audit(request, "quota_reject", p=p, result="rejected",
-                          detail=f"used={used} incoming={size} quota={quota}")
-                    raise ApiError("storage_quota_exceeded", 413, lang)
 
-            # 056 US1：任意容器受理——真实 MIME 由 ffprobe 容器派生（禁写死 video/mp4）。
-            from ..media.probe import VideoProbeError, container_mime, probe
-            from ..media.normalize import file_sha256, normalize_video
-
-            origin_sha = await run_in_threadpool(file_sha256, tmp)
-            try:
-                quick = await run_in_threadpool(probe, tmp, count_frames=False)
-            except VideoProbeError as exc:
-                # 056 LOW：依赖缺失（ffprobe 不在）是服务端问题→503；文件不可读→422。
-                if getattr(exc, "dependency_missing", False):
-                    raise ApiError("probe_dependency_missing", 503, lang, detail=redact(str(exc))[:200])
-                raise ApiError("video_unreadable", 422, lang, detail=redact(str(exc))[:200])
-            real_mime = container_mime(quick.container, filename=name)
-
-            video_id = security.gen_id("v_")
-            key = video_key(p.tenant_id, p.user_id, video_id, name)
-            try:
-                await run_in_threadpool(
-                    storage.put, key, tmp, content_type=real_mime,
-                    scope=(p.tenant_id, p.user_id))
-            except StorageError as exc:
-                raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
-
-            # 归一化（cv2 经验门 + remux/转码分析副本）；原件从不被修改。
-            work_dir = settings.var_dir / "normalized" / p.tenant_id / p.user_id / video_id
-            norm = await run_in_threadpool(
-                normalize_video, tmp, work_dir=work_dir, origin_sha256=origin_sha)
-            if norm.ingest_status == "failed" or norm.output_path is None:
-                try:
-                    storage.delete(key, scope=(p.tenant_id, p.user_id))
-                except Exception:  # noqa: BLE001
-                    pass
-                raise ApiError("video_unreadable", 422, lang,
-                               detail=redact(norm.reject_reason or "undecodable")[:200])
-
-            analysis_path = norm.output_path
-            out_profile = norm.profile or quick
-            analysis_key = key
-            normalized_key = ""
-            if analysis_path != tmp and norm.disposition in ("remuxed", "transcoded_analysis_copy"):
-                nkey = video_key(p.tenant_id, p.user_id, video_id, f"analysis_{video_id}.mp4")
-                try:
-                    ninfo = await run_in_threadpool(
-                        storage.put, nkey, analysis_path, content_type="video/mp4",
-                        scope=(p.tenant_id, p.user_id))
-                except StorageError as exc:
-                    raise ApiError("storage_unavailable", 503, lang, detail=exc.code)
-                analysis_key = nkey
-                normalized_key = nkey
-                repo.upsert_storage_object(
-                    db, tenant_id=p.tenant_id, user_id=p.user_id,
-                    kind="analysis_video" if norm.disposition == "transcoded_analysis_copy" else "normalized_video",
-                    object_key=nkey, size_bytes=analysis_path.stat().st_size,
-                    sha256=str(ninfo.get("sha256") or ""), content_type="video/mp4",
-                    video_id=video_id)
-
-            try:
-                video = repo.create_video(
-                    db, tenant_id=p.tenant_id, user_id=p.user_id, name=name,
-                    rel_path="", video_id=video_id, storage_key=analysis_key,
-                    sha256=origin_sha,  # 原件哈希恒原件（不可变）
-                    size_bytes=size,
-                    probe={"duration_s": out_profile.duration_s, "fps": out_profile.fps,
-                           "width": out_profile.width, "height": out_profile.height,
-                           "n_frames": out_profile.n_frames},
-                    notes=list(out_profile.notes or []),
-                    media_meta={"provenance": norm.provenance},
-                )
-            except Exception:
-                try:
-                    storage.delete(key, scope=(p.tenant_id, p.user_id))
-                except Exception:  # noqa: BLE001
-                    pass
-                raise
-            repo.upsert_storage_object(
-                db, tenant_id=p.tenant_id, user_id=p.user_id, kind="original_video",
-                object_key=key, size_bytes=size, sha256=origin_sha,
-                content_type=real_mime, video_id=video_id)
-            repo.update_video_ingest(db, p.tenant_id, p.user_id, video_id, {
-                "source_container": quick.container, "content_type": real_mime,
-                "ingest_status": norm.ingest_status, "normalized_key": normalized_key,
-                "analysis_key": analysis_key if analysis_key != key else "",
-                "audio_status": str(norm.provenance.get("audio_status") or ""),
-            })
-            # 本地 staging：分析就绪文件落盘（引擎子进程读；compose api/worker 共享 /data）。
-            rel = Path("uploads") / p.tenant_id / p.user_id / video_id / safe_name(name)
-            dest = settings.var_dir / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if analysis_path == tmp:
-                shutil.move(str(tmp), str(dest))
-            else:
-                shutil.copy2(str(analysis_path), str(dest))
-            repo.set_video_path(db, video_id, str(rel))
-            # 056 M2：后台精确计数（不阻塞 201；失败只记日志不写假值）。
-            spawn_video_recount(db, tenant_id=p.tenant_id, user_id=p.user_id,
-                                video_id=video_id, path=dest)
-            video = repo.get_video(db, p.tenant_id, video_id, p.user_id) or video
-            # 061 P1：受控后台目录/分段预构建（严格受 PANOPTES_CATALOG_AUTO_BUILD 与 leader 锁门控）。
-            try:
-                from ..catalog import long_video as catalog_long
-
-                _autobuild_video = dict(video) if video else {"id": video_id, "rel_path": str(rel)}
-
-                def _autobuild_runner() -> dict[str, Any]:
-                    try:
-                        from ..retrieval import segment_service
-
-                        return segment_service.build_index(
-                            db, settings,
-                            tenant_id=p.tenant_id, user_id=p.user_id, video=_autobuild_video,
-                            rebuild=False,
-                        )
-                    except Exception:  # noqa: BLE001
-                        return {"status": "failed", "video_id": video_id}
-
-                catalog_long.schedule_catalog_autobuild(
-                    video_id=video_id,
-                    settings=settings,
-                    auto_build=bool(getattr(settings, "catalog_auto_build", False)),
-                    resume_leader=bool(getattr(settings, "resume_leader", True)),
-                    build_runner=_autobuild_runner,
-                    run_async=True,
-                )
-            except Exception:  # noqa: BLE001 - 后台预构建失败绝不阻塞或失败 201 上传响应
-                pass
-            audit(request, "video_upload", p=p, target=video_id,
-                  detail=f"{name} {size}B container={quick.container} disp={norm.disposition} key={key}")
-            notes = ([
-                "已识别真实容器并归一化为分析就绪媒体；原始文件不可变地存入对象存储（sha256=原件）。",
-                "时长/帧率/分辨率取自 ffprobe 实测；精确帧数后台校准。",
-            ] if lang != "en" else [
-                "Real container detected and normalized to analysis-ready media; the original is stored immutably (sha256=original).",
-                "Duration/fps/resolution come from ffprobe; exact frame count is calibrated in the background.",
-            ])
-            # 056 H6：capability_gap 是诚实终态——原件可播、分析受限声明（不删原件）。
-            if norm.ingest_status == "capability_gap":
-                limit_note = (getattr(norm, "analysis_limit_zh", "") if lang != "en"
-                              else getattr(norm, "analysis_limit_en", ""))
-                if limit_note:
-                    notes.append(limit_note)
+            video, notes = await _ingest_video_file(request, p, lang, tmp, name, size)
             return lang_response(request, {"video": _public_video(video), "notes": notes},
                                  p, status=201)
         finally:
             if tmp.exists():
                 tmp.unlink(missing_ok=True)
+
+    # ---- 062：分片上传（大文件；contracts/chunked-upload.md）----
+    # 状态单一权威 = V38 upload_sessions；分片落磁盘卷（非 tmpfs，不记容器内存）。
+    # complete 复用 _ingest_video_file，与单请求上传产物零差异（宪法 VII）。
+
+    def _upload_ttl_cutoff() -> str:
+        return (datetime.now(timezone.utc)
+                - timedelta(hours=settings.upload_session_ttl_h)
+                ).astimezone().isoformat(timespec="seconds")
+
+    def _chunk_dir(sess: dict) -> Path:
+        return (settings.var_dir / "tmp" / "chunked" / sess["tenant_id"]
+                / sess["user_id"] / sess["id"])
+
+    def _upload_payload(sess: dict) -> dict:
+        chunk_size = int(sess["chunk_size"])
+        total = int(sess["total_size"])
+        total_chunks = (total + chunk_size - 1) // chunk_size
+        expires = (datetime.fromisoformat(sess["updated_at"])
+                   + timedelta(hours=settings.upload_session_ttl_h))
+        return {
+            "id": sess["id"], "filename": sess["filename"],
+            "total_size": total, "chunk_size": chunk_size,
+            "total_chunks": total_chunks,
+            "received_chunks": list(sess["received_chunks"]),
+            "received_bytes": int(sess["received_bytes"]),
+            "status": sess["status"], "video_id": sess.get("video_id") or "",
+            "created_at": sess["created_at"], "updated_at": sess["updated_at"],
+            "expires_at": expires.isoformat(timespec="seconds"),
+        }
+
+    def _upload_session_or_error(p, lang: str, upload_id: str) -> dict:
+        sess = repo.get_upload_session(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                       upload_id=upload_id)
+        if not sess:
+            raise ApiError("not_found", 404, lang)
+        if sess["status"] == "expired":
+            raise ApiError("upload_session_expired", 410, lang,
+                           ttl_h=settings.upload_session_ttl_h)
+        if sess["status"] != "uploading":
+            # 终态与不存在同形 404（FR-005）。
+            raise ApiError("not_found", 404, lang)
+        return sess
+
+    def _sweep_expired_uploads(p=None) -> int:
+        kwargs = {}
+        if p is not None:
+            kwargs = {"tenant_id": p.tenant_id, "user_id": p.user_id}
+        expired = repo.expire_upload_sessions(db, cutoff_iso=_upload_ttl_cutoff(), **kwargs)
+        for sess in expired:
+            shutil.rmtree(_chunk_dir(sess), ignore_errors=True)
+        return len(expired)
+
+    @app.post("/api/videos/uploads")
+    async def upload_init(request: Request):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        body = await _json_body(request)
+        name = Path(str(body.get("filename") or "")).name
+        if not name:
+            raise ApiError("upload_missing", 400, lang)
+        try:
+            total_size = int(body.get("total_size") or 0)
+        except (TypeError, ValueError):
+            raise ApiError("validation_failed", 422, lang, detail="total_size")
+        if total_size <= 0:
+            raise ApiError("validation_failed", 422, lang, detail="total_size")
+        pol_now = modelconfig.policy(db, settings)
+        limit_mb = int(pol_now.get("max_upload_mb", 4096))
+        if total_size > limit_mb * 1024 * 1024:
+            raise ApiError("upload_too_large", 413, lang, limit_mb=limit_mb)
+        try:
+            chunk_mb = int(body.get("chunk_size_mb") or settings.upload_chunk_mb)
+        except (TypeError, ValueError):
+            raise ApiError("validation_failed", 422, lang, detail="chunk_size_mb")
+        chunk_size = min(64, max(4, chunk_mb)) * 1024 * 1024
+        # 配额预检：发起即拒，不白传（complete 时复检）。
+        quota = int(p.user.get("storage_quota_bytes") or 0)
+        if quota > 0:
+            used = repo.storage_usage_bytes(db, user_id=p.user_id)
+            if used + total_size > quota:
+                audit(request, "quota_reject", p=p, result="rejected",
+                      detail=f"used={used} incoming={total_size} quota={quota}")
+                raise ApiError("storage_quota_exceeded", 413, lang)
+        _sweep_expired_uploads(p)
+        active = repo.list_active_upload_sessions(db, tenant_id=p.tenant_id, user_id=p.user_id)
+        if len(active) >= settings.upload_max_active:
+            raise ApiError("too_many_uploads", 429, lang, limit=settings.upload_max_active)
+        sess = repo.create_upload_session(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                          filename=name, total_size=total_size,
+                                          chunk_size=chunk_size)
+        _chunk_dir(sess).mkdir(parents=True, exist_ok=True)
+        audit(request, "upload_init", p=p, target=sess["id"],
+              detail=f"{name} {total_size}B chunk={chunk_size}")
+        return lang_response(request, {"upload": _upload_payload(sess)}, p, status=201)
+
+    @app.put("/api/videos/uploads/{upload_id}/chunks/{index}")
+    async def upload_chunk(request: Request, upload_id: str, index: int):
+        # 独立限流桶：4GB/8MiB=512 片不被会话桶 300/min 误伤，仍有界（FR-006）。
+        p = authenticate(request)
+        lang = _lang(request, p)
+        allowed, retry = app.state.limiter.check(
+            f"up:{p.tenant_id}:{p.user_id}", per_minute=2400, burst=120)
+        if not allowed:
+            raise ApiError("rate_limited", 429, lang, retry_after=retry)
+        sess = _upload_session_or_error(p, lang, upload_id)
+        chunk_size = int(sess["chunk_size"])
+        total = int(sess["total_size"])
+        total_chunks = (total + chunk_size - 1) // chunk_size
+        if index < 0 or index >= total_chunks:
+            raise ApiError("validation_failed", 422, lang, detail="index")
+        expected = min(chunk_size, total - index * chunk_size)
+        cdir = _chunk_dir(sess)
+        cdir.mkdir(parents=True, exist_ok=True)
+        part_tmp = cdir / f"{index:06d}.part.tmp"
+        size = 0
+        try:
+            with open(part_tmp, "wb") as f:
+                async for data in request.stream():
+                    size += len(data)
+                    if size > expected:
+                        raise ApiError("chunk_size_mismatch", 422, lang,
+                                       expected=expected, actual=size)
+                    f.write(data)
+            if size != expected:
+                raise ApiError("chunk_size_mismatch", 422, lang,
+                               expected=expected, actual=size)
+            os.replace(part_tmp, cdir / f"{index:06d}.part")
+        finally:
+            part_tmp.unlink(missing_ok=True)
+        sess = repo.mark_upload_chunk(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                      upload_id=upload_id, index=index, size=size)
+        return lang_response(request, {
+            "received_chunks": sess["received_chunks"],
+            "received_bytes": int(sess["received_bytes"]),
+            "total_chunks": total_chunks}, p)
+
+    @app.get("/api/videos/uploads/{upload_id}")
+    async def upload_status(request: Request, upload_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        sess = repo.get_upload_session(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                       upload_id=upload_id)
+        if not sess:
+            raise ApiError("not_found", 404, lang)
+        return lang_response(request, {"upload": _upload_payload(sess)}, p)
+
+    @app.post("/api/videos/uploads/{upload_id}/complete")
+    async def upload_complete(request: Request, upload_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        sess = _upload_session_or_error(p, lang, upload_id)
+        chunk_size = int(sess["chunk_size"])
+        total = int(sess["total_size"])
+        total_chunks = (total + chunk_size - 1) // chunk_size
+        received = {int(i) for i in sess["received_chunks"]}
+        cdir = _chunk_dir(sess)
+        missing = []
+        for i in range(total_chunks):
+            part = cdir / f"{i:06d}.part"
+            expected = min(chunk_size, total - i * chunk_size)
+            if i not in received or not part.is_file() or part.stat().st_size != expected:
+                missing.append(i)
+        if missing:
+            raise ApiError("chunks_missing", 422, lang, count=len(missing),
+                           missing=", ".join(str(i) for i in missing[:20]))
+        quota = int(p.user.get("storage_quota_bytes") or 0)
+        if quota > 0:
+            used = repo.storage_usage_bytes(db, user_id=p.user_id)
+            if used + total > quota:
+                audit(request, "quota_reject", p=p, result="rejected",
+                      detail=f"used={used} incoming={total} quota={quota}")
+                raise ApiError("storage_quota_exceeded", 413, lang)
+        tmp_dir = settings.var_dir / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"upload_{os.urandom(8).hex()}_{sess['filename']}"
+        try:
+            # 流式装配（磁盘→磁盘，O(1MB) 内存）；ingest 失败会话保持 uploading 可重试。
+            with open(tmp, "wb") as out:
+                for i in range(total_chunks):
+                    with open(cdir / f"{i:06d}.part", "rb") as part:
+                        shutil.copyfileobj(part, out, 1 << 20)
+            if tmp.stat().st_size != total:
+                raise ApiError("validation_failed", 422, lang,
+                               detail="assembled size mismatch")
+            video, notes = await _ingest_video_file(request, p, lang, tmp,
+                                                    sess["filename"], total)
+        finally:
+            tmp.unlink(missing_ok=True)
+        repo.finish_upload_session(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                   upload_id=upload_id, status="completed",
+                                   video_id=video["id"])
+        shutil.rmtree(cdir, ignore_errors=True)
+        audit(request, "upload_complete", p=p, target=upload_id,
+              detail=f"video={video['id']} {total}B")
+        return lang_response(request, {"video": _public_video(video), "notes": notes},
+                             p, status=201)
+
+    @app.delete("/api/videos/uploads/{upload_id}")
+    async def upload_abort(request: Request, upload_id: str):
+        p = principal_of(request)
+        lang = _lang(request, p)
+        sess = _upload_session_or_error(p, lang, upload_id)
+        repo.finish_upload_session(db, tenant_id=p.tenant_id, user_id=p.user_id,
+                                   upload_id=upload_id, status="aborted")
+        shutil.rmtree(_chunk_dir(sess), ignore_errors=True)
+        audit(request, "upload_abort", p=p, target=upload_id)
+        return lang_response(request, {"ok": True}, p)
 
     @app.get("/api/videos/{video_id}/ingest")
     async def video_ingest(request: Request, video_id: str):

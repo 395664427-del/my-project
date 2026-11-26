@@ -283,7 +283,9 @@ export function uploadImage(file, { onProgress } = {}) {
   });
 }
 
-export function uploadVideo(file, { onProgress } = {}) {
+export function uploadVideo(file, { onProgress, onResume } = {}) {
+  // 062：大文件自动分片（断点续传）；小文件保持单请求（下方原路径零变化）。
+  if (file.size > CHUNK_THRESHOLD) return uploadVideoChunked(file, { onProgress, onResume });
   const form = new FormData();
   form.append("file", file);
   // 进度只在浏览器支持 XHR 上传事件时可得；fetch 无上传进度，故这里用 XHR（仍走同一端点）
@@ -317,6 +319,123 @@ export function uploadVideo(file, { onProgress } = {}) {
 }
 
 export const deleteVideo = (id) => req(`/api/videos/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+// ---- 062：分片上传（>64MiB 自动走分片；断点续传 + 逐片重试）----
+// 契约：specs/062-large-upload-16-sources/contracts/chunked-upload.md。
+// 小文件保持原单请求路径（零变化）；所有入口经 uploadVideo 自动路由。
+const CHUNK_THRESHOLD = 64 * 1024 * 1024;
+const RESUME_KEY = "panoptes.upload.resume";
+
+function _readResume(file) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RESUME_KEY) || "null");
+    if (raw && raw.name === file.name && raw.size === file.size
+        && raw.lastModified === file.lastModified) return raw;
+  } catch { /* 损坏即弃 */ }
+  return null;
+}
+function _writeResume(file, sess) {
+  try {
+    localStorage.setItem(RESUME_KEY, JSON.stringify({
+      id: sess.id, name: file.name, size: file.size, lastModified: file.lastModified,
+    }));
+  } catch { /* 隐私模式等场景不可写则放弃跨刷新续传 */ }
+}
+function _clearResume() {
+  try { localStorage.removeItem(RESUME_KEY); } catch { /* ignore */ }
+}
+
+/** 单片 PUT（原始字节，非 multipart）；XHR 才有上传进度。 */
+function _putChunk(uploadId, index, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", `/api/videos/uploads/${encodeURIComponent(uploadId)}/chunks/${index}`);
+    xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(HEADERS())) xhr.setRequestHeader(k, v);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => {
+      if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* 忽略 */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data || {});
+      else reject(new ApiError({
+        code: (data && data.error && data.error.code) || "http_" + xhr.status,
+        message: (data && data.error && data.error.message) || `HTTP ${xhr.status}`,
+        status: xhr.status,
+      }));
+    };
+    xhr.onerror = () => reject(new ApiError({
+      code: "unreachable",
+      message: LANG === "en" ? "Upload interrupted: the data plane is unreachable" : "上传中断：无法连接数据面",
+    }));
+    xhr.send(blob);
+  });
+}
+
+/** 分片上传：init（或续传旧会话）→ 逐片 PUT（3 次重试 + 状态对齐）→ complete。 */
+export async function uploadVideoChunked(file, { onProgress, onResume } = {}) {
+  let sess = null;
+  const saved = _readResume(file);
+  if (saved) {
+    try {
+      const st = await req(`/api/videos/uploads/${encodeURIComponent(saved.id)}`, { timeout: 15000 });
+      if (st.upload && st.upload.status === "uploading" && st.upload.total_size === file.size) {
+        sess = st.upload;
+        if (onResume) onResume(sess);
+      }
+    } catch { /* 会话不存在/过期则重新发起 */ }
+  }
+  if (!sess) {
+    const init = await req("/api/videos/uploads", {
+      method: "POST", body: { filename: file.name, total_size: file.size }, timeout: 20000,
+    });
+    sess = init.upload;
+    _writeResume(file, sess);
+  }
+  const chunkSize = sess.chunk_size;
+  const totalChunks = sess.total_chunks;
+  const received = new Set(sess.received_chunks || []);
+  const report = () => { if (onProgress) onProgress(Math.round((received.size / totalChunks) * 100)); };
+  report();
+  for (let i = 0; i < totalChunks; i += 1) {
+    if (received.has(i)) continue;
+    const start = i * chunkSize;
+    const blob = file.slice(start, Math.min(file.size, start + chunkSize));
+    let ok = false;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3 && !ok; attempt += 1) {
+      try {
+        const r = await _putChunk(sess.id, i, blob, (pct) => {
+          if (onProgress) onProgress(Math.round(((received.size + pct / 100) / totalChunks) * 100));
+        });
+        (r.received_chunks || []).forEach((x) => received.add(x));
+        ok = true;
+      } catch (e) {
+        lastErr = e;
+        // 终态/限额类错误不可重试，直接上抛（服务端消息已双语）。
+        if (e.status === 404 || e.status === 410 || e.status === 413
+            || e.code === "too_many_uploads") throw e;
+        await new Promise((r) => setTimeout(r, 500 * Math.pow(3, attempt)));
+        // 对齐状态：上一次尝试可能已成功落盘。
+        try {
+          const st = await req(`/api/videos/uploads/${encodeURIComponent(sess.id)}`, { timeout: 15000 });
+          (st.upload.received_chunks || []).forEach((x) => received.add(x));
+          if (received.has(i)) ok = true;
+        } catch { /* 状态也拿不到则按失败重试 */ }
+      }
+    }
+    if (!ok) throw lastErr || new ApiError({ code: "unreachable", message: "chunk upload failed" });
+    report();
+  }
+  // complete 含装配 + 归一化，大文件可能数分钟（NFR-002）：给足 30 分钟。
+  const done = await req(`/api/videos/uploads/${encodeURIComponent(sess.id)}/complete`, {
+    method: "POST", body: {}, timeout: 1800000,
+  });
+  _clearResume();
+  return Object.assign({}, done.video, { notes: done.notes || [] });
+}
 
 export async function submitTask(payload) {
   const d = await req("/api/tasks", { method: "POST", body: payload, timeout: 30000 });

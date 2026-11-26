@@ -127,6 +127,15 @@ ERRORS: dict[str, dict[str, str]] = {
     # ---- 上传与视频 ----
     "upload_missing": {"zh": "请选择要上传的视频文件。", "en": "Please choose a video file to upload."},
     "upload_too_large": {"zh": "文件超过上限（{limit_mb} MB）。", "en": "The file exceeds the {limit_mb} MB limit."},
+    # 062：分片上传（contracts/chunked-upload.md）
+    "too_many_uploads": {"zh": "进行中的分片上传已达上限（{limit} 个）。请先完成或放弃旧的上传，再发起新的。",
+                         "en": "You have reached the limit of {limit} active chunked uploads. Finish or abort an existing one before starting another."},
+    "chunk_size_mismatch": {"zh": "分片尺寸与协议不符（期望 {expected} 字节，实际 {actual} 字节）。请从缺失/损坏的分片续传。",
+                            "en": "Chunk size does not match the protocol (expected {expected} bytes, got {actual}). Resume from the missing or corrupt chunk."},
+    "chunks_missing": {"zh": "还缺 {count} 个分片（如 index {missing}），无法装配。请续传缺失分片后重试。",
+                       "en": "{count} chunk(s) still missing (e.g. index {missing}); cannot assemble. Upload the missing chunks and retry."},
+    "upload_session_expired": {"zh": "该上传会话已超过 {ttl_h} 小时有效期，分片已清理。请重新发起上传。",
+                               "en": "This upload session expired after {ttl_h} hours and its chunks were cleaned up. Please start a new upload."},
     "video_unreadable": {"zh": "该文件无法解析为视频（容器损坏、零帧或并非视频）：{detail}",
                          "en": "The file cannot be parsed as video (corrupt container, no frames, or not a video): {detail}"},
     "unsupported_image": {"zh": "不支持的影像格式；可用格式：{allowed}",

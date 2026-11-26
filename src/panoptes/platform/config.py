@@ -262,7 +262,18 @@ class PlatformSettings:
     resume_leader: bool = field(default_factory=lambda: _env_bool("PANOPTES_RESUME_LEADER", True))
 
     # -- 上传与执行 --
-    max_upload_mb: int = field(default_factory=lambda: _env_int("PANOPTES_MAX_UPLOAD_MB", 512))
+    #: 062：单文件上限默认 512→4096 MB。前提（同批落地）：compose 给 api/worker 设
+    #: TMPDIR=/data/tmp（UploadFile spool 落磁盘卷，不再记 tmpfs 进容器内存 cgroup），
+    #: 否则大文件会先 OOM API 容器（2026-11-26 实测：常驻 1.86GiB/2GiB + tmpfs 记账）。
+    max_upload_mb: int = field(default_factory=lambda: _env_int("PANOPTES_MAX_UPLOAD_MB", 4096))
+    #: 062：分片上传参数（会话式，contracts/chunked-upload.md）。
+    #: 单片默认 8 MiB（钳制 4–64）；会话 TTL 24h；每用户活跃会话上限 4。
+    upload_chunk_mb: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_UPLOAD_CHUNK_MB", 8)))
+    upload_session_ttl_h: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_UPLOAD_SESSION_TTL_H", 24)))
+    upload_max_active: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_UPLOAD_MAX_ACTIVE", 4)))
+    #: 062：单轮多视频执行上限 8→16（055 MAX_CHILDREN 语义不变：超出显式"未提交"）。
+    #: 这是并发/预算投影参数，不是执行循环分支（宪法 X）。
+    max_children: int = field(default_factory=lambda: max(1, _env_int("PANOPTES_MAX_CHILDREN", 16)))
     #: 全局任务工位并发（003）。默认 1 = 平台任务串行排队（诚实基线）。
     #: 055 T029：区域 N 路 fan-out（监测/统计逐源任务）默认按本值排队；
     #: N×30min 基线实跑如需并行，必须显式设置 PANOPTES_TASK_CONCURRENCY 并在

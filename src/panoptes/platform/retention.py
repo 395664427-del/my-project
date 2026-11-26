@@ -18,7 +18,9 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+import shutil
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import repo
 from .db import Database
@@ -131,10 +133,46 @@ def _write_gc_audit(db: Database, facts: dict[str, dict], *,
                    detail=_audit_detail(f, dry_run=dry_run))
 
 
+def purge_expired_uploads(db: Database, settings, *, dry_run: bool = True) -> dict:
+    """062：清扫过期分片上传会话与孤儿分片目录（TTL 由 settings.upload_session_ttl_h）。
+
+    dry-run 只计数不写库不删目录；apply 先置 expired 再删目录（幂等）。
+    孤儿目录 = 磁盘有目录但库无对应 uploading 会话（崩溃/手工残留），一并清扫。
+    """
+    cutoff = (datetime.now(timezone.utc)
+              - timedelta(hours=int(getattr(settings, "upload_session_ttl_h", 24)))
+              ).astimezone().isoformat(timespec="seconds")
+    expired_rows = repo.list_expired_upload_sessions(db, cutoff_iso=cutoff)
+    root = Path(settings.var_dir) / "tmp" / "chunked"
+    orphans: list[Path] = []
+    if root.is_dir():
+        for up_dir in root.glob("*/*/*"):
+            if not up_dir.is_dir():
+                continue
+            sess = repo.get_upload_session_by_id(db, up_dir.name)
+            if sess is None or sess.get("status") != "uploading":
+                orphans.append(up_dir)
+    if dry_run:
+        return {"upload_sessions_expired": len(expired_rows),
+                "orphan_chunk_dirs": len(orphans), "removed_chunk_dirs": 0}
+    repo.expire_upload_sessions(db, cutoff_iso=cutoff)
+    removed = 0
+    for sess in expired_rows:
+        d = (root / sess["tenant_id"] / sess["user_id"] / sess["id"])
+        shutil.rmtree(d, ignore_errors=True)
+        removed += 1
+    for d in orphans:
+        shutil.rmtree(d, ignore_errors=True)
+        removed += 1
+    return {"upload_sessions_expired": len(expired_rows),
+            "orphan_chunk_dirs": len(orphans), "removed_chunk_dirs": removed}
+
+
 def plan(db: Database, storage, *, tenant_id: str | None = None, now: str | None = None,
-         audit: bool = False) -> dict:
+         audit: bool = False, settings=None) -> dict:
     """dry-run：只统计，不删任何东西。`audit=True` 时额外记一条 gc_dry_run 审计
-    （仍不删对象、不改任务/视频行）；默认 False 保持纯只读。"""
+    （仍不删对象、不改任务/视频行）；默认 False 保持纯只读。
+    062：传 settings 时附带过期分片上传会话/孤儿目录计数（仍不写不删）。"""
     tasks = expired_tasks(db, tenant_id=tenant_id, now=now)
     videos = expired_videos(db, tenant_id=tenant_id, now=now)
     facts: dict[str, dict] = {}
@@ -159,7 +197,7 @@ def plan(db: Database, storage, *, tenant_id: str | None = None, now: str | None
         f["keys"].extend(str(o.get("object_key") or "") for o in objs)
     if audit:
         _write_gc_audit(db, facts, tenant_id=tenant_id, dry_run=True)
-    return {
+    out = {
         "dry_run": True,
         "tasks": [t["id"] for t in tasks],
         "videos": [v["id"] for v in videos],
@@ -168,13 +206,18 @@ def plan(db: Database, storage, *, tenant_id: str | None = None, now: str | None
         "tenant_id": tenant_id or "",
         "note": "retention_days=0 的租户不会被选择；dry-run 不写库、不删除对象。",
     }
+    if settings is not None:
+        out["uploads"] = purge_expired_uploads(db, settings, dry_run=True)
+    return out
 
 
-def apply(db: Database, storage, *, tenant_id: str | None = None, now: str | None = None) -> dict:
+def apply(db: Database, storage, *, tenant_id: str | None = None, now: str | None = None,
+          settings=None) -> dict:
     """执行清理：先删对象（幂等），再标对象/任务墓碑并清任务级内容。
 
     056 M3：每次执行按受影响租户写 `gc_apply` 追加式审计（删了什么、保留期、
     失败清单、双语说明）；审计本身永不被 GC 清理。`__main__ gc --apply` 经此自然留痕。
+    062：传 settings 时同时清扫过期分片上传会话与孤儿分片目录（计数进结果）。
     """
     result = plan(db, storage, tenant_id=tenant_id, now=now)
     removed_objects, errors = 0, []
@@ -221,6 +264,8 @@ def apply(db: Database, storage, *, tenant_id: str | None = None, now: str | Non
             f["removed"] += 1
         repo.soft_delete_video(db, video["tenant_id"], video["id"])
     result.update({"dry_run": False, "removed_objects": removed_objects, "errors": errors})
+    if settings is not None:
+        result["uploads"] = purge_expired_uploads(db, settings, dry_run=False)
     _write_gc_audit(db, facts, tenant_id=tenant_id, dry_run=False)
     return result
 

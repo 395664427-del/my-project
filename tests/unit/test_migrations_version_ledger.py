@@ -110,7 +110,7 @@ def test_v36_schema_and_defaults(tmp_path):
             "INSERT INTO videos (id,tenant_id,user_id,name,rel_path,created_at)"
             " VALUES ('v1','t1','u1','n','uploads/n.mp4','2026-11-24T00:00:00')")
     u = dict(db.one("SELECT storage_quota_bytes,max_running_tasks FROM users WHERE id='u1'"))
-    assert u["storage_quota_bytes"] == migrations.DEFAULT_STORAGE_QUOTA_BYTES == 20 * 1024**3
+    assert u["storage_quota_bytes"] == migrations.DEFAULT_STORAGE_QUOTA_BYTES == 100 * 1024**3  # 062
     assert u["max_running_tasks"] == migrations.DEFAULT_MAX_RUNNING_TASKS == 2
     v = dict(db.one("SELECT ingest_status,content_type,source_container FROM videos WHERE id='v1'"))
     assert v["ingest_status"] == "ready" and v["content_type"] == "" and v["source_container"] == ""
@@ -160,7 +160,7 @@ def test_v37_quota_defaults_no_backfill(tmp_path):
                            storage_quota_bytes=0, max_running_tasks=0)
     # 新注册：运营默认（双方言一致——repo 显式写列，不依赖列默认）
     fresh = repo.create_user(db, tenant_id=t["id"], username="new", password="Nimei1234!")
-    assert fresh["storage_quota_bytes"] == 20 * 1024**3
+    assert fresh["storage_quota_bytes"] == 100 * 1024**3  # 062 运营默认
     assert fresh["max_running_tasks"] == 2
     # 再跑迁移（含 V37）：旧行不被回填
     migrations.apply(db)

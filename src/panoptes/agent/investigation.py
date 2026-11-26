@@ -975,7 +975,8 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
       `artifact` 执行器（模型/运行时不可用时的诚实回退）；
     - `executor_name`：执行器口径。生产真实循环传 `video_agent_loop`；测试注入
       合成执行器时留空（按 `injected` 记，仍标口径不一致）；
-    - `max_children`：提交上限（默认 `multisource.MAX_CHILDREN=8`），超出部分按
+    - `max_children`：提交上限（默认读 `settings.max_children`，062 起 16；兜底
+      `multisource.MAX_CHILDREN`），超出部分按
       "未提交"计入覆盖并集（FR-077/080）；
     - `merge_cost` / `review_cost`：父成本分列输入；
     - `effort`：055 T026/T027 投入度（medium/high/max，缺省 high）。并发上限由
@@ -986,7 +987,10 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
       tenant+user+源集合派生确定性 id；
     - `model_profile_id`：子勘查缓存审计的显式模型档案指纹项（可选）。
     """
-    cap = multisource_mod.MAX_CHILDREN if max_children is None else int(max_children)
+    # 062：默认 cap 读平台设置（PANOPTES_MAX_CHILDREN，默认 16）；库常量兜底。
+    # 显式 max_children 参数优先（测试/调用方口径不变）。
+    default_cap = int(getattr(settings, "max_children", 0) or multisource_mod.MAX_CHILDREN)
+    cap = default_cap if max_children is None else int(max_children)
     if cap < 1:
         raise ValueError("max_children 必须 ≥1")
     if videos is None:

@@ -49,8 +49,11 @@ MERGE_LABELS: dict[str, tuple[str, str]] = {
 #: 成本轴（与 `loop/cost.py` 的条目字段对齐）。
 COST_AXES = ("tokens", "wall_ms", "cpu_s", "frames", "amount")
 
-#: 多源并发上限（design §11.1：N = min(len(videos), max_children=8)）。
-MAX_CHILDREN = 8
+#: 多源并发上限（design §11.1：N = min(len(videos), max_children)）。
+#: 062：8→16（用户决议 2026-11-26）；平台可经 PANOPTES_MAX_CHILDREN 覆盖
+#: （settings.max_children → investigation.investigate 默认 cap）。
+#: 超出部分仍按 055 语义显式"未提交、计入未看覆盖"，不静默丢弃。
+MAX_CHILDREN = 16
 
 
 class MultisourceError(ValueError):

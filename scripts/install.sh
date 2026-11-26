@@ -512,10 +512,12 @@ cmd_install() {
     missing_example) die 1 "缺少 deploy/.env.example 模板" "deploy/.env.example template missing" ;;
   esac
   if [ -n "${APT_MIRROR:-}" ] && [ "${APT_MIRROR}" != deb.debian.org ]; then
-    bi "使用自定义 apt 源：${APT_MIRROR}（国内镜像可配）" "Using custom apt mirror: $APT_MIRROR (CN mirrors configurable)"
+    bi "apt 源：${APT_MIRROR}（默认国内阿里云；海外可设 deb.debian.org）" \
+       "apt mirror: $APT_MIRROR (CN default Aliyun; overseas may set deb.debian.org)"
   fi
   if [ -n "${PIP_INDEX_URL:-}" ]; then
-    bi "使用自定义 pip 源（国内镜像可配）" "Using custom pip index (CN mirrors configurable)"
+    bi "pip 源：${PIP_INDEX_URL}（默认国内清华 TUNA；海外可设 https://pypi.org/simple）" \
+       "pip index: $PIP_INDEX_URL (CN default Tsinghua TUNA; overseas may set https://pypi.org/simple)"
   fi
   if [ "$PULL_IMAGES" = 1 ]; then
     local digests="${PANOPTES_NEW_IMAGE_DIGESTS:-}"

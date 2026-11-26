@@ -2157,3 +2157,119 @@ def list_event_corroborations(db: Database, *, tenant_id: str, user_id: str,
         (fused_event_id, tenant_id, user_id),
     )
     return [row_to_dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# 分片上传会话（062；V38 upload_sessions）
+# 状态单一权威在库；分片文件在磁盘卷（var/tmp/chunked/...），GC 按库清扫。
+# 所有查询双收窄 tenant_id + user_id；取不到返回 None → 接口层同形 404。
+# ---------------------------------------------------------------------------
+def create_upload_session(db: Database, *, tenant_id: str, user_id: str, filename: str,
+                          total_size: int, chunk_size: int) -> dict:
+    upload_id = gen_id("up_")
+    now = now_iso()
+    with db.tx() as cur:
+        cur.execute(
+            "INSERT INTO upload_sessions (id, tenant_id, user_id, filename, total_size,"
+            " chunk_size, received_chunks, received_bytes, status, video_id,"
+            " created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,'[]',0,'uploading','',?,?)",
+            (upload_id, tenant_id, user_id, filename, int(total_size), int(chunk_size),
+             now, now),
+        )
+    return get_upload_session(db, tenant_id=tenant_id, user_id=user_id,
+                              upload_id=upload_id) or {}
+
+
+def get_upload_session(db: Database, *, tenant_id: str, user_id: str,
+                       upload_id: str) -> dict | None:
+    row = db.one(
+        "SELECT * FROM upload_sessions WHERE id = ? AND tenant_id = ? AND user_id = ?",
+        (upload_id, tenant_id, user_id),
+    )
+    if not row:
+        return None
+    out = row_to_dict(row)
+    out["received_chunks"] = loads(out.get("received_chunks") or "[]", [])
+    return out
+
+
+def list_active_upload_sessions(db: Database, *, tenant_id: str, user_id: str) -> list[dict]:
+    rows = db.query(
+        "SELECT * FROM upload_sessions WHERE tenant_id = ? AND user_id = ?"
+        " AND status = 'uploading' ORDER BY created_at",
+        (tenant_id, user_id),
+    )
+    out = []
+    for r in rows:
+        d = row_to_dict(r)
+        d["received_chunks"] = loads(d.get("received_chunks") or "[]", [])
+        out.append(d)
+    return out
+
+
+def mark_upload_chunk(db: Database, *, tenant_id: str, user_id: str, upload_id: str,
+                      index: int, size: int) -> dict | None:
+    """幂等登记一片：同 index 重传不重复计数；received_bytes 按去重后清单重算。"""
+    sess = get_upload_session(db, tenant_id=tenant_id, user_id=user_id, upload_id=upload_id)
+    if not sess or sess["status"] != "uploading":
+        return None
+    received = sorted({*(int(i) for i in sess["received_chunks"]), int(index)})
+    # 每片尺寸由协议决定（末片可短）；这里按 index 重算期望总字节，避免覆盖漂移。
+    chunk_size = int(sess["chunk_size"])
+    total = int(sess["total_size"])
+    nbytes = sum(min(chunk_size, total - i * chunk_size) for i in received)
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE upload_sessions SET received_chunks = ?, received_bytes = ?,"
+            " updated_at = ? WHERE id = ? AND tenant_id = ? AND user_id = ?",
+            (json.dumps(received), nbytes, now_iso(), upload_id, tenant_id, user_id),
+        )
+    return get_upload_session(db, tenant_id=tenant_id, user_id=user_id, upload_id=upload_id)
+
+
+def finish_upload_session(db: Database, *, tenant_id: str, user_id: str, upload_id: str,
+                          status: str, video_id: str = "") -> dict | None:
+    if status not in ("completed", "aborted", "expired"):
+        raise ValueError("终态必须是 completed/aborted/expired")
+    with db.tx() as cur:
+        cur.execute(
+            "UPDATE upload_sessions SET status = ?, video_id = ?, updated_at = ?"
+            " WHERE id = ? AND tenant_id = ? AND user_id = ? AND status = 'uploading'",
+            (status, video_id, now_iso(), upload_id, tenant_id, user_id),
+        )
+    return get_upload_session(db, tenant_id=tenant_id, user_id=user_id, upload_id=upload_id)
+
+
+def list_expired_upload_sessions(db: Database, *, cutoff_iso: str) -> list[dict]:
+    """只读：updated_at 早于 cutoff 的 uploading 会话（GC dry-run 用）。"""
+    rows = db.query(
+        "SELECT * FROM upload_sessions WHERE status = 'uploading' AND updated_at < ?",
+        (cutoff_iso,))
+    return [row_to_dict(r) for r in rows]
+
+
+def get_upload_session_by_id(db: Database, upload_id: str) -> dict | None:
+    """仅 GC 孤儿清扫用（平台级运维，不按租户收窄；业务路径一律走双收窄版本）。"""
+    row = db.one("SELECT * FROM upload_sessions WHERE id = ?", (upload_id,))
+    return row_to_dict(row) if row else None
+
+
+def expire_upload_sessions(db: Database, *, cutoff_iso: str,
+                           tenant_id: str = "", user_id: str = "") -> list[dict]:
+    """把 updated_at 早于 cutoff 的 uploading 会话置 expired，返回被置的行（含路径信息）。"""
+    sql = ("SELECT * FROM upload_sessions WHERE status = 'uploading' AND updated_at < ?")
+    args: list = [cutoff_iso]
+    if tenant_id and user_id:
+        sql += " AND tenant_id = ? AND user_id = ?"
+        args += [tenant_id, user_id]
+    rows = db.query(sql, tuple(args))
+    out = [row_to_dict(r) for r in rows]
+    for d in out:
+        with db.tx() as cur:
+            cur.execute(
+                "UPDATE upload_sessions SET status = 'expired', updated_at = ?"
+                " WHERE id = ? AND status = 'uploading'",
+                (now_iso(), d["id"]),
+            )
+    return out

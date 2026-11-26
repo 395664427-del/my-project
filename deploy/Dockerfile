@@ -17,13 +17,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src \
     PANOPTES_VAR_DIR=/data
 
-# 构建期 apt 源；默认官方源，华为云可设 APT_MIRROR=mirrors.huaweicloud.com。
-# Build-time apt mirror; default official, on Huawei Cloud set APT_MIRROR=mirrors.huaweicloud.com.
-ARG APT_MIRROR=deb.debian.org
-# 构建期 pip 索引（056 T023 新增）；国内可设华为/清华/阿里镜像，例如
-# Build-time pip index (new in 056 T023); in China use e.g.
+# 构建期 apt 源：默认国内镜像（阿里云，2026-11-26 实测可达）；海外/华为云可覆盖：
+#   官方源 --build-arg APT_MIRROR=deb.debian.org；华为云内网 APT_MIRROR=mirrors.huaweicloud.com
+# Build-time apt mirror: CN default (Aliyun, reachability verified 2026-11-26). Overseas/Huawei
+# overrides: official --build-arg APT_MIRROR=deb.debian.org; Huawei intranet mirrors.huaweicloud.com.
+ARG APT_MIRROR=mirrors.aliyun.com
+# 构建期 pip 索引（056 T023）：默认国内清华 TUNA；海外可覆盖
+#   PIP_INDEX_URL=https://pypi.org/simple；华为云内网可用
 #   PIP_INDEX_URL=https://mirrors.huaweicloud.com/repository/pypi/simple
-ARG PIP_INDEX_URL=https://pypi.org/simple
+# 依赖仍按 uv.lock 的 sha256 哈希门安装（--require-hashes）：镜像只换来源，不改字节。
+# Build-time pip index (056 T023): CN default = Tsinghua TUNA; overseas override
+#   PIP_INDEX_URL=https://pypi.org/simple; Huawei intranet mirrors.huaweicloud.com/repository/pypi/simple.
+# Deps still install under the uv.lock sha256 hash gate (--require-hashes): mirrors change the
+# source, never the bytes.
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 
 # ffmpeg/ffprobe 是引擎与上传体检的硬依赖；libgl1 供 OpenCV；
 # postgresql-client 提供 pg_dump/psql；procps 提供 pgrep；curl 用于 compose 健康检查。

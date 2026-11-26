@@ -154,7 +154,7 @@ services:
       resources:
         limits:
           cpus: "${PANOPTES_API_CPUS:-2.0}"
-          memory: ${PANOPTES_API_MEMORY:-2g}
+          memory: ${PANOPTES_API_MEMORY:-4g}  # 062：与基础同口径（常驻 ~1.9GiB + 余量）
 
   worker:
     image: *app-image

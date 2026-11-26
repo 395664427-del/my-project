@@ -163,20 +163,49 @@ AIVideoPlatform/
 
 ## 六、快速开始
 
-### 1. 环境准备（Python 3.11+，推荐 3.13 + `uv`）
+### 1. 一键本地拉起（推荐，默认国内镜像）
 
 ```bash
-# 基础环境（引擎 + FastAPI 平台）
+bash scripts/quickstart.sh
+```
+
+一条命令完成：预检 → `.venv`（Python 3.11+，优先 uv 托管 3.13）→ 从 `uv.lock` 哈希锁定安装依赖
+（默认清华 TUNA 镜像）→ 拉取 YOLOX-S 小模型权重（默认 gh-proxy/hf-mirror 国内候选，sha256 门）→
+启动平台并验证就绪。浏览器访问 `http://127.0.0.1:18898/web/index.html`；首次启动随机管理员口令
+**只展示一次**。海外或镜像故障加 `--official`；只装不启动加 `--setup-only`；全量依赖（含
+torch/EmbeddingGemma-2 语义检索，~1.5GB 权重）加 `--full`。详见
+[`deploy/installer/local-dev.md`](deploy/installer/local-dev.md)（镜像矩阵/覆盖开关/排障）。
+
+> 形态边界：quickstart 是**开发/体验**形态（SQLite + LocalStorage，无 Docker）；
+> **生产部署仍走 `docker compose`**：`bash scripts/install.sh`（在线/离线一键，见
+> [`deploy/installer/README.md`](deploy/installer/README.md)）。华为云 ECS 一键与镜像覆盖见
+> [`deploy/installer/local-dev.md`](deploy/installer/local-dev.md) §6.1。
+
+装好后的日常维护（一键启动前后端/管理员口令/诊断）：
+
+```bash
+bash scripts/ctl.sh start              # 后台启动前后端（零构建前端由平台同进程伺服）并验证就绪
+bash scripts/ctl.sh passwd --generate  # 随机强管理员口令（只展示一次）；交互式：ctl.sh passwd
+bash scripts/ctl.sh doctor             # 平台自检 + 国内镜像可达性/权重/ffmpeg/磁盘诊断
+bash scripts/ctl.sh status|stop|restart|logs
+```
+
+### 2. 手动环境准备（等价路径，Python 3.11+，推荐 3.13 + `uv`）
+
+```bash
+# 基础环境（引擎 + FastAPI 平台）；国内网络可先 export UV_DEFAULT_INDEX/PANOPTES_PIP_INDEX_URL
 uv venv .venv --python 3.13
 uv sync --frozen --all-extras   # 含 openjiuwen ReAct / onnxruntime / embeddinggemma 依赖
 
-# 可选：拉取本地小模型权重（YOLOX-S ONNX 等，权重不随仓库提交，放 var/models/）
+# 可选：拉取本地小模型权重（权重不随仓库提交，放 var/models/；默认国内镜像候选 + sha256 门）
 bash scripts/fetch_smallmodel.sh
+# 语义检索编码器（Apache-2.0，~1.5GB，默认 hf-mirror.com）
+bash scripts/fetch_embedding_model.sh
 ```
 
-> 说明：不装 `agent` extra 时对话会诚实回退单次模型问答；不装 `perception` extra 时小模型检测会明确标为不可用而不伪造“未检出”。生产容器化编排可参考 [`deploy/compose.yaml`](deploy/compose.yaml) 与 [`deploy/.env.example`](deploy/.env.example)。
+> 说明：不装 `agent` extra 时对话会诚实回退单次模型问答；不装 `perception` extra 时小模型检测会明确标为不可用而不伪造“未检出”。生产容器化编排参考 [`deploy/compose.yaml`](deploy/compose.yaml) 与 [`deploy/.env.example`](deploy/.env.example)（构建源默认国内镜像，可覆盖）。
 
-### 2. 启动 BS 平台服务与控制台
+### 3. 启动 BS 平台服务与控制台
 
 ```bash
 .venv/bin/python -m panoptes.platform serve --port 18898
@@ -184,9 +213,9 @@ bash scripts/fetch_smallmodel.sh
 .venv/bin/uvicorn panoptes.platform.app:create_app --factory --host 127.0.0.1 --port 18898
 ```
 
-浏览器访问 `http://127.0.0.1:18898/web/index.html`（内置默认管理员账号 `jamespang`；部署前请修改口令，详见 [`SECURITY.md`](SECURITY.md)）。模型 API Key 仅在运行时经控制台“模型与接入”配置并加密入库，绝不写入代码或日志。
+浏览器访问 `http://127.0.0.1:18898/web/index.html`。quickstart 首次启动会生成**随机管理员口令（只展示一次）**；手动路径使用内置默认管理员账号 `jamespang`，部署前必须修改口令（详见 [`SECURITY.md`](SECURITY.md)）。模型 API Key 仅在运行时经控制台“模型与接入”配置并加密入库，绝不写入代码或日志。
 
-### 3. CLI 常用命令
+### 4. CLI 常用命令
 
 ```bash
 .venv/bin/panoptes doctor                                        # 环境、依赖、双语与凭证路径自检
@@ -198,7 +227,7 @@ bash scripts/fetch_smallmodel.sh
 .venv/bin/panoptes station <video>                               # 048 地铁站台拥挤分析（默认关 HUD 盲测，可加 --hud）
 ```
 
-### 4. 代码与契约校验（修改后必跑）
+### 5. 代码与契约校验（修改后必跑）
 
 ```bash
 ruff check src tests                                             # 代码规范检查

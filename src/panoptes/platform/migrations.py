@@ -30,10 +30,12 @@ CREATE TABLE IF NOT EXISTS schema_meta (
 )
 """
 
-#: 056 M5 运营默认配额（spec 056「每用户配额默认值」：存储 20GB/用户、并发 2/用户）。
+#: 056 M5 运营默认配额（spec 056「每用户配额默认值」）；062 上调存储默认 20→100 GiB
+#: （16 路 × 4 GB = 64 GB 必须可用；V38 仅回填仍等于旧默认 20 GiB 的行，自定义/0=不限不动）。
 #: **只影响新行**：既有 0=不限 的行不回填（加法迁移纪律）；管理员仍可显式置 0=不限。
-#: 与 platform/config.py 的运营默认口径一致（20GB/2，lead 侧）。
-DEFAULT_STORAGE_QUOTA_BYTES = 20 * 1024**3  # 21474836480
+#: 与 platform/config.py 的运营默认口径一致。
+LEGACY_STORAGE_QUOTA_BYTES = 20 * 1024**3  # 056 旧默认（V38 回填判定锚点）
+DEFAULT_STORAGE_QUOTA_BYTES = 100 * 1024**3  # 107374182400（062）
 DEFAULT_MAX_RUNNING_TASKS = 2
 
 #: 版本 2：存储对象、幂等键、worker 心跳，以及 tasks/videos/tenants/api_keys 的加法列。
@@ -1444,6 +1446,27 @@ def apply(db: "Database") -> dict:
         _record(db, 37, "operational default quotas for new user rows (20GB storage / 2 running tasks); no backfill of existing 0=unlimited rows")
         applied.append(37)
 
+    if _needs(db, 38):
+        # 062：分片上传会话表 + 存储配额默认 20→100 GiB。
+        # 配额回填**只动仍等于旧默认 20GiB 的行**（0=不限与自定义值是运营决定，不覆盖）。
+        for stmt in V38_TABLES[db.dialect]:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        for stmt in V38_INDEXES:
+            with db.tx() as cur:
+                cur.execute(stmt)
+        if db.dialect == "postgresql":
+            with db.tx() as cur:
+                cur.execute(
+                    "ALTER TABLE users ALTER COLUMN storage_quota_bytes"
+                    f" SET DEFAULT {DEFAULT_STORAGE_QUOTA_BYTES}")
+        with db.tx() as cur:
+            cur.execute(
+                "UPDATE users SET storage_quota_bytes = ? WHERE storage_quota_bytes = ?",
+                (DEFAULT_STORAGE_QUOTA_BYTES, LEGACY_STORAGE_QUOTA_BYTES))
+        _record(db, 38, "chunked upload sessions (062) + storage quota default 20->100GiB (backfill only rows at legacy default)")
+        applied.append(38)
+
     return {
         "from": started or 1,
         "to": _version(db),
@@ -2582,4 +2605,33 @@ V36_COLUMNS: list[tuple[str, str, str]] = [
 V36_INDEXES: list[str] = [
     "CREATE INDEX IF NOT EXISTS idx_invite_tenant ON invite_credentials(tenant_id)",
     "CREATE INDEX IF NOT EXISTS idx_storage_user ON storage_objects(user_id)",
+]
+
+# ---------------------------------------------------------------------------
+# V38（062）：分片上传会话（大文件 ≥4GB；状态单一权威，分片文件在磁盘卷）
+# ---------------------------------------------------------------------------
+
+_V38_SQLITE = [
+    """CREATE TABLE IF NOT EXISTS upload_sessions (
+  id              TEXT PRIMARY KEY,
+  tenant_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  filename        TEXT NOT NULL,
+  total_size      BIGINT NOT NULL,
+  chunk_size      INTEGER NOT NULL,
+  received_chunks TEXT NOT NULL DEFAULT '[]',
+  received_bytes  BIGINT NOT NULL DEFAULT 0,
+  status          TEXT NOT NULL DEFAULT 'uploading',
+  video_id        TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+)""",
+]
+V38_TABLES: dict[str, list[str]] = {
+    "sqlite": list(_V38_SQLITE),
+    "postgresql": list(_V38_SQLITE),
+}
+V38_INDEXES: list[str] = [
+    "CREATE INDEX IF NOT EXISTS idx_upload_sessions_owner ON upload_sessions(tenant_id, user_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_upload_sessions_sweep ON upload_sessions(status, updated_at)",
 ]

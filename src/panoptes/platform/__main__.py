@@ -176,8 +176,8 @@ def main(argv: list[str] | None = None) -> int:
 
         storage = make_storage(settings)
         tenant = args.tenant or None
-        result = (retention.apply(db, storage, tenant_id=tenant) if args.apply
-                  else retention.plan(db, storage, tenant_id=tenant, audit=True))
+        result = (retention.apply(db, storage, tenant_id=tenant, settings=settings) if args.apply
+                  else retention.plan(db, storage, tenant_id=tenant, audit=True, settings=settings))
         mode = "apply" if args.apply else "dry-run（未删除；留审计）"
         print(f"✔ GC {mode}：任务 {len(result['tasks'])} 个、视频 {len(result['videos'])} 个、"
               f"对象 {result['objects']} 个、{result['bytes']} 字节")

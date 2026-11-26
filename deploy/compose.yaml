@@ -42,7 +42,22 @@ x-app-env: &app-env
   PANOPTES_ADMIN_PASSWORD: ${PANOPTES_ADMIN_PASSWORD:?set PANOPTES_ADMIN_PASSWORD}
   PANOPTES_ADMIN_TENANT: ${PANOPTES_ADMIN_TENANT:-九问百目}
   PANOPTES_DEFAULT_LANG: ${PANOPTES_DEFAULT_LANG:-zh}
-  PANOPTES_MAX_UPLOAD_MB: ${PANOPTES_MAX_UPLOAD_MB:-512}
+  # ---- 模型接入：镜像形态默认「一套共享配置」（2026-11-26 收敛）----
+  # 管理员在「模型与接入」页配一套 URL+Key（模型列表自动获取、保存即带图验证），全员共用；
+  # 用户自配多套档案与本机 CLI 兜底默认关闭。确需多用户各自配模型时显式设 =1（旧形态保留）。
+  # Model access: image default = ONE shared config (admin enters URL+Key once on the
+  # Models & access page, model list auto-fetched, vision-tested on save; everyone shares it).
+  # Per-user multi-profile config and the local CLI fallback are OFF by default; set =1
+  # explicitly to restore the legacy multi-config form.
+  PANOPTES_ALLOW_USER_CONFIG: ${PANOPTES_ALLOW_USER_CONFIG:-0}
+  PANOPTES_ALLOW_LOCAL_GATEWAY: ${PANOPTES_ALLOW_LOCAL_GATEWAY:-0}
+  PANOPTES_MAX_UPLOAD_MB: ${PANOPTES_MAX_UPLOAD_MB:-4096}
+  # 062：单轮多视频执行上限（055 语义：超出显式"未提交、计入未看覆盖"）。
+  PANOPTES_MAX_CHILDREN: ${PANOPTES_MAX_CHILDREN:-16}
+  # 062：临时文件（含 FastAPI UploadFile spool）落磁盘卷，不走 /tmp tmpfs。
+  # 实测 tmpfs 记账进容器内存 cgroup：API 常驻 ~1.9GiB/2GiB 时 >~200MB 上传即 OOM。
+  # TMPDIR on the disk volume: upload spool must NOT charge the container memory cgroup.
+  TMPDIR: /data/tmp
   # 帧缓存与权重受控拉取（只读运行配置，非凭证）：引擎子进程经 tasks.py 白名单继承。
   # Frame cache + controlled weight fetch (read-only runtime config, not credentials);
   # engine subprocesses inherit them via the tasks.py passthrough whitelist.
@@ -89,10 +104,14 @@ x-app-build: &app-build
   context: ..
   dockerfile: deploy/Dockerfile
   args:
-    APT_MIRROR: ${APT_MIRROR:-deb.debian.org}
-    # 056 T023：国内 pip 镜像可配（华为云示例见 deploy/huawei/.env.huawei.example）。
-    # 056 T023: configurable pip index for China networks (Huawei example in deploy/huawei/).
-    PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    # 构建源默认国内镜像（2026-11-26）；海外覆盖 APT_MIRROR=deb.debian.org。
+    # Build sources default to CN mirrors; overseas override APT_MIRROR=deb.debian.org.
+    APT_MIRROR: ${APT_MIRROR:-mirrors.aliyun.com}
+    # 056 T023：pip 镜像可配，默认清华 TUNA（华为云示例见 deploy/huawei/.env.huawei.example）；
+    # 海外覆盖 PIP_INDEX_URL=https://pypi.org/simple。哈希门（--require-hashes）不随镜像放宽。
+    # 056 T023: configurable pip index, CN default Tsinghua TUNA (Huawei example in deploy/huawei/);
+    # overseas override PIP_INDEX_URL=https://pypi.org/simple. Hash gate never relaxed by mirrors.
+    PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
 
 # 单一应用镜像（H2）：api/worker/migrate/gc 共用同一引用，杜绝逐服务版本漂移。
 # 本地构建仍走 build（产物 tag 到该名字）；离线/升级安装器把 load/pull 的镜像 retag
@@ -288,11 +307,13 @@ services:
       retries: 20
       start_period: 20s
     # 056 T024：资源上限。/ Resource limits.
+    # 062：2g→4g。API 进程常驻 anon≈1.9GiB（2026-11-26 实测），2g 几乎无余量；
+    # 分片上传已把 spool 移出内存（TMPDIR），4g 是常驻 + 并发请求的安全余量。
     deploy:
       resources:
         limits:
           cpus: "${PANOPTES_API_CPUS:-2.0}"
-          memory: ${PANOPTES_API_MEMORY:-2g}
+          memory: ${PANOPTES_API_MEMORY:-4g}
     restart: unless-stopped
 
   worker:

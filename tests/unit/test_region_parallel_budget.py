@@ -194,11 +194,12 @@ def test_all_children_failed_degraded() -> None:
 
 
 def test_max_children_cap_and_skipped_declaration() -> None:
+    # 062：MAX_CHILDREN 8→16；用 18 路验证封顶与显式未提交声明（055 语义不变）。
     probe = _ConcurrencyProbe(delay=0.0)
-    result = _investigate(_videos(10), probe)
-    assert result["migration"]["children_submitted"] == multisource_mod.MAX_CHILDREN == 8
+    result = _investigate(_videos(18), probe)
+    assert result["migration"]["children_submitted"] == multisource_mod.MAX_CHILDREN == 16
     assert result["migration"]["children_skipped"] == 2
-    assert len(probe.calls) == 8
+    assert len(probe.calls) == 16
     not_submitted = [row for row in result["merge"]["coverage"]["videos"]
                      if row["status"] == "not_submitted"]
     assert len(not_submitted) == 2

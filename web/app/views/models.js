@@ -287,6 +287,13 @@ registerDict({
     "models.keys.revokeB": "吊销后立即失效且不可恢复：集成方下一次调用会收到 401，请先替换其配置。",
     "models.keys.revokeOk": "已吊销「{label}」。",
     "models.saveEnable": "保存并启用",
+    "models.single.title": "模型配置（一套 · 全员共用）",
+    "models.single.lead": "只需填网关 URL 与 API Key：模型列表自动获取、快/强自动建议。点「保存并启用」后全体用户共用这套配置。",
+    "models.single.shared": "全员共用",
+    "models.single.secLead": "一套共享模型配置：管理员填 URL + API Key，模型列表自动获取，保存并启用后全员共用",
+    "models.single.tiers": "高级：快/强模型（已自动建议，一般无需修改）",
+    "models.single.userNotice": "模型由管理员统一配置，本账号无需单独配置；当前生效配置见下方。",
+    "models.single.userEmpty": "尚未配置模型：请联系管理员在本页完成配置（填 URL + API Key，模型列表自动获取）。",
     "models.enable.pending": "保存并验证中…",
     "models.enable.verified": "已验证并设为默认",
     "models.enable.visionMissing": "已保存·缺视觉",
@@ -569,6 +576,13 @@ registerDict({
     "models.keys.revokeB": "Revocation takes effect immediately and cannot be undone: the integration's next call will get a 401, so update its configuration first.",
     "models.keys.revokeOk": "Revoked “{label}”.",
     "models.saveEnable": "Save & enable",
+    "models.single.title": "Model configuration (one setup, shared by all)",
+    "models.single.lead": "Just enter the gateway URL and API key: the model list is fetched automatically and fast/strong are suggested. After “Save & enable”, all users share this configuration.",
+    "models.single.shared": "Shared by all users",
+    "models.single.secLead": "One shared model configuration: the administrator enters URL + API key, the model list is auto-fetched, and everyone shares it once saved and enabled",
+    "models.single.tiers": "Advanced: fast/strong models (auto-suggested; usually no change needed)",
+    "models.single.userNotice": "Models are configured centrally by the administrator; no per-account setup is needed. The effective configuration is shown below.",
+    "models.single.userEmpty": "No model configured yet: ask your administrator to complete setup on this page (URL + API key, model list auto-fetched).",
     "models.enable.pending": "Saving & verifying…",
     "models.enable.verified": "Verified & set as default",
     "models.enable.visionMissing": "Saved, vision missing",
@@ -621,6 +635,16 @@ function formModelIds() {
 }
 /** 409 model_not_verified：激活被拒（未验证）——归入"缺视觉"而非硬失败 */
 const isNotVerified = (e) => !!e && (e.code === "model_not_verified" || e.status === 409);
+
+/* ---------- 一套共享配置（镜像形态，2026-11-26 收敛） ----------
+   allow_user_config=false 时产品面退化为「管理员配一套、全员共用」：
+   管理员的主表单直接写系统档案（scope=system，走既有 create/update→test→activate），
+   普通用户只读生效状态。后端解析/加密/SSRF/验证机制一律不变，只是不再暴露多档案的复杂性。
+   开关来自服务端策略（presets.allow_user_config），前端不自行推断权限。 */
+const singleMode = () => !!S && (S.presets || {}).allow_user_config === false;
+const isAdmin = () => !!(Store.session && Store.session.capabilities && Store.session.capabilities.admin);
+/** 单配置模式下唯一的配置实体 = 系统默认档案（GET /api/model/config 的 system_default） */
+const singleProfile = () => (S.config && S.config.system_default) || null;
 
 /** 能力学习状态（056 T031/T035）：只展示服务端持久化的 capabilities
     （supports_thinking: auto|yes|no；supports_reasoning_effort: bool），不推断、不本地探测。 */
@@ -686,6 +710,22 @@ async function load({ force = true } = {}) {
 /* ---------- 表单（草稿是唯一写入侧真值，DOM 只是它的投影） ---------- */
 function seedForm() {
   if (DRAFT) { S.form = { ...DRAFT }; S.editId = EDIT_ID; return; }
+  // 一套共享配置：直接以系统默认档案播种（管理员编辑的就是全员用的那套）。
+  if (singleMode()) {
+    const sp = singleProfile();
+    S.editId = EDIT_ID = sp ? sp.id : "";
+    S.form = sp ? {
+      preset: sp.preset || "custom",
+      base_url: sp.base_url || "",
+      api_key: "",       // 永远空：接口不回显密钥，留空 = 沿用已存值（契约 §7.3）
+      models: (sp.models || []).map(modelId).filter(Boolean).join("\n"),
+      fast: sp.fast_model || "",
+      strong: sp.strong_model || "",
+      kind: sp.kind || "openai",
+    } : { preset: "custom", base_url: "", api_key: "", models: "", fast: "", strong: "", kind: "openai" };
+    normalizeForm();
+    return;
+  }
   // 真正生效的是档案（resolve 只读档案）：优先用"用户默认档案"播种，主保存按钮随之走档案路径。
   const def = ((S.profiles && S.profiles.profiles) || []).find((p) => p.scope === "user" && p.is_default);
   if (def) {
@@ -1029,13 +1069,14 @@ function formVaultBadges() {
 
 /* ---------- ③ 自有配置表单 ---------- */
 function formCard() {
-  return card(esc(t("models.form.title")),
+  return card(esc(t(singleMode() ? "models.single.title" : "models.form.title")),
     `${S.errs.presets ? `<div style="margin-bottom:12px;">${notice(`${esc(t("models.load.presets"))}：${errHtml(S.errs.presets)}`, "bad")}</div>` : ""}
-     ${formBody()}`, { right: formVaultBadges() });
+     ${formBody()}`, { right: singleMode() ? pill(esc(t("models.single.shared")), "blue") : formVaultBadges() });
 }
 
-/** 没有预设（或平台关掉 allow_user_config）时表单只读：缺预设就填不出合法的 base_url */
-const formAllowed = () => !S.errs.presets && (S.presets || {}).allow_user_config !== false;
+/** 没有预设（或平台关掉 allow_user_config）时表单只读：缺预设就填不出合法的 base_url。
+    单配置模式例外：管理员仍可编辑那套共享配置（写系统档案），普通用户不渲染表单。 */
+const formAllowed = () => !S.errs.presets && (singleMode() ? isAdmin() : (S.presets || {}).allow_user_config !== false);
 
 const fastOptsHtml = (ids) => ids
   .map((id) => `<option value="${esc(id)}" ${id === S.form.fast ? "selected" : ""}>${esc(id)}</option>`).join("")
@@ -1108,9 +1149,22 @@ function formBody() {
   const fastOpts = fastOptsHtml(ids);
   const strongOpts = strongOptsHtml(ids);
   const hasChips = availIds().length > 0;
-  // 已存密钥提示：编辑档案时取该档案的掩码，否则取旧自有配置的掩码（留空 = 沿用）
-  const editPf = S.editId ? (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null) : null;
-  const stored = (S.config && S.config.user) || null;
+  // 快/强两个下拉：单配置模式折叠进「高级」（已自动建议，普通管理员不需要理解快/强）
+  const tierFields = `
+      <label class="field" for="mfFast"><span data-i18n="models.form.fast">${esc(t("models.form.fast"))}</span>
+        <select id="mfFast" ${dis} ${ids.length ? "" : "disabled"}>${fastOpts}</select></label>
+      <label class="field" for="mfStrong"><span data-i18n="models.form.strong">${esc(t("models.form.strong"))}</span>
+        <select id="mfStrong" ${dis} ${ids.length ? "" : "disabled"}>${strongOpts}</select></label>`;
+  const tiersHtml = singleMode()
+    ? `<details class="field full" id="mfTiers"><summary class="hint" style="cursor:pointer;">${esc(t("models.single.tiers"))}</summary>
+        <div class="mdl-grid" style="margin-top:6px;">${tierFields}</div></details>`
+    : tierFields;
+  // 已存密钥提示：编辑档案时取该档案的掩码，否则取旧自有配置的掩码（留空 = 沿用）；
+  // 单配置模式下唯一实体是系统默认档案。
+  const editPf = S.editId ? (singleMode()
+      ? (singleProfile() && singleProfile().id === S.editId ? singleProfile() : null)
+      : (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null)) : null;
+  const stored = singleMode() ? singleProfile() : ((S.config && S.config.user) || null);
   const storedHint = (editPf && editPf.api_key_hint) || (stored && stored.api_key_hint) || "";
   const unreadable = vaultUnreadable();
   const keyPh = unreadable ? t("models.form.key.phUnreadable")
@@ -1129,7 +1183,7 @@ function formBody() {
         </div>
       </div>` : "";
   return `
-    <div class="hint-ink">${esc(t("models.form.lead"))}</div>
+    <div class="hint-ink">${esc(t(singleMode() ? "models.single.lead" : "models.form.lead"))}</div>
     ${allowed ? "" : `<div style="margin-top:10px;">${notice(esc(t("models.form.off")), "warn")}</div>`}
     ${unreadable ? `<div style="margin-top:10px;">${notice(esc(vaultWarn()), "warn")}</div>` : ""}
     ${S.msg && S.msg.inline ? `<div style="margin-top:10px;">${notice(S.msg.html, S.msg.tone)}</div>` : ""}
@@ -1154,16 +1208,13 @@ function formBody() {
             style="margin-top:6px;">${esc(S.form.models)}</textarea>
         </details>
         <span class="hint">${esc(t("models.auto.lead"))}</span></div>
-      <label class="field" for="mfFast"><span data-i18n="models.form.fast">${esc(t("models.form.fast"))}</span>
-        <select id="mfFast" ${dis} ${ids.length ? "" : "disabled"}>${fastOpts}</select></label>
-      <label class="field" for="mfStrong"><span data-i18n="models.form.strong">${esc(t("models.form.strong"))}</span>
-        <select id="mfStrong" ${dis} ${ids.length ? "" : "disabled"}>${strongOpts}</select></label>
+      ${tiersHtml}
     </div>
     <div class="hint" style="margin-top:8px;">${esc(t("models.form.kindNote", { kind }))}</div>
     <div class="mdl-actions">
-      <button class="btn sm" data-act="test-fast" ${dis || busy ? "disabled" : ""}>
+      ${singleMode() ? "" : `<button class="btn sm" data-act="test-fast" ${dis || busy ? "disabled" : ""}>
         ${icon("sparkle", { size: 14 })}${esc(t("models.test.btn"))}</button>
-      <button class="btn sm" data-act="test-strong" ${dis || busy ? "disabled" : ""}>${esc(t("models.test.btnStrong"))}</button>
+      <button class="btn sm" data-act="test-strong" ${dis || busy ? "disabled" : ""}>${esc(t("models.test.btnStrong"))}</button>`}
       <button class="btn sm" data-act="doctor" ${dis || busy ? "disabled" : ""}>
         ${icon("sparkle", { size: 14 })}${esc(t("models.doctor.btn"))}</button>
       <button class="btn sm" data-act="pull" ${dis || busy ? "disabled" : ""}>
@@ -1177,10 +1228,10 @@ function formBody() {
     ${testRes()}
     ${doctorRes()}
     ${availRes()}
-    <div class="mdl-actions">
+    ${singleMode() ? "" : `<div class="mdl-actions">
       <button class="btn sm" data-act="clear-open" ${dis || busy ? "disabled" : ""}>
         ${icon("trash", { size: 14 })}${esc(t("models.form.clear"))}</button>
-    </div>
+    </div>`}
     ${confirm}`;
 }
 
@@ -1518,6 +1569,13 @@ function deploymentCard() {
     <div class="hint" style="margin-top:8px;">${esc((profile.limits || {})[LANG] || (profile.limits || {}).zh || "")}</div>`);
 }
 
+/** 单配置模式 · 普通用户：不渲染表单，只说清「谁在配、当前生效什么」 */
+function singleUserNotice() {
+  const src = (S.config && S.config.source) || "none";
+  return notice(esc(t(src === "none" ? "models.single.userEmpty" : "models.single.userNotice")),
+    src === "none" ? "warn" : "");
+}
+
 function draw() {
   const g = gate();
   const modeKey = Store.mode === "api" ? "models.mode.api" : Store.mode === "dev" ? "models.mode.dev" : "models.mode.demo";
@@ -1528,9 +1586,11 @@ function draw() {
         <button class="btn sm" data-act="reload">${icon("refresh", { size: 14 })}${esc(t("common.refresh"))}</button></div>`)}
     ${S.msg && !S.msg.inline ? notice(S.msg.html, S.msg.tone) : ""}
     ${deploymentCard()}
-    ${g.ok ? sectionHead("models.secA", "models.secA.lead") : ""}
+    ${g.ok ? sectionHead("models.secA", singleMode() ? "models.single.secLead" : "models.secA.lead") : ""}
     ${g.ok
-      ? `<div class="stack cfg-stack">${profilesCard()}${effectiveCard()}${systemCard()}${formCard()}${vaultCard()}</div>`
+      ? (singleMode()
+        ? `<div class="stack cfg-stack">${isAdmin() ? formCard() : singleUserNotice()}${effectiveCard()}</div>`
+        : `<div class="stack cfg-stack">${profilesCard()}${effectiveCard()}${systemCard()}${formCard()}${vaultCard()}</div>`)
       : card(esc(t("models.secA")), gateBody("A"))}
     ${g.ok ? sectionHead("models.secB", "models.secB.lead") : ""}
     ${g.ok ? keysCard() : card(esc(t("models.secB")), gateBody("B"))}`;
@@ -1733,7 +1793,9 @@ async function doSaveEnable() {
     : (!S.form.fast || !ids.includes(S.form.fast)) ? t("models.form.fast.pick")
     : (!S.editId && !S.form.api_key.trim()) ? t("models.form.needKey") : "";
   if (bad) { S.msg = { tone: "bad", html: esc(bad), inline: true }; return draw(); }
-  const editPf = S.editId ? (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null) : null;
+  const editPf = S.editId ? (singleMode()
+      ? (singleProfile() && singleProfile().id === S.editId ? singleProfile() : null)
+      : (((S.profiles && S.profiles.profiles) || []).find((x) => x.id === S.editId) || null)) : null;
   const pr = presetById(S.form.preset);
   let host = S.form.base_url.trim();
   try { host = new URL(host).hostname || host; } catch { /* 非合法 URL 时用原文兜底 */ }
@@ -1742,6 +1804,8 @@ async function doSaveEnable() {
     preset: S.form.preset, base_url: S.form.base_url.trim(),
     models: ids, fast_model: S.form.fast, strong_model: S.form.strong || S.form.fast,
   };
+  // 一套共享配置：主保存写系统档案（scope=system，仅管理员可达），全员 resolve 到它。
+  if (singleMode()) payload.scope = "system";
   if (S.form.api_key.trim()) payload.api_key = S.form.api_key.trim();
   S.enable = { pending: true }; S.msg = null; draw();
   try {
@@ -1896,7 +1960,9 @@ async function autoFetchModels(kind) {
   const key = (f.api_key || "").trim();
   const stored = kind === "pf"
     ? !!(((S.profiles && S.profiles.profiles) || []).find((p) => p.id === f.id) || {}).api_key_hint
-    : !!((S.config && S.config.user) || {}).api_key_hint && !vaultUnreadable();
+    : singleMode()
+      ? !!(singleProfile() || {}).api_key_hint
+      : !!((S.config && S.config.user) || {}).api_key_hint && !vaultUnreadable();
   if (!key && !stored) {
     if (kind === "pf") S.pfAuto = { unsupported: false, note: "" };
     // 无密钥：不请求，只提示（编辑已有档案时服务端可用已存密钥，走 profile_id）
@@ -1909,6 +1975,8 @@ async function autoFetchModels(kind) {
   const q = { base_url: base };
   if (key) q.api_key = key;
   if (kind === "pf" && f.id) q.profile_id = f.id;
+  // 单配置模式：编辑共享配置时留空 Key = 沿用系统档案已存密钥（服务端按 profile_id 取，管理员鉴权）
+  if (kind === "form" && singleMode() && S.editId) q.profile_id = S.editId;
   if (kind === "pf") S.pfAuto = { pending: true }; else S.formAuto = { pending: true };
   paintAuto(kind);
   let d = null;
@@ -1941,6 +2009,8 @@ async function autoFetchModels(kind) {
     } else {
       S.formAuto = { ok: true, n: ids.length };
       S.avail = { data: d };   // 芯片选择器与快/强下拉 union 读 S.avail（原 form 分支只写 S.formAuto，未落 S.avail）
+      const md = document.getElementById("mfManual");
+      if (md) md.open = false; // 自动获取成功 → 收起手动录入（需要时仍可展开，同等可用）
       if (!S.form.fast && d.suggested_fast) S.form.fast = d.suggested_fast;         // 建议仅在空时填，绝不覆盖已选值
       if (!S.form.strong && d.suggested_strong) S.form.strong = d.suggested_strong; // 同上
       normalizeForm();

@@ -92,9 +92,9 @@ def test_claim_zero_means_unlimited(tmp_path):
 
 
 def test_new_user_gets_operational_default_quota(tmp_path):
-    """056 M5：新注册默认 20GB 存储 / 2 并发（运营默认，管理员可改）。"""
+    """056 M5 / 062：新注册默认 100GiB 存储 / 2 并发（运营默认，管理员可改）。"""
     db, t, u = _setup(tmp_path)
-    assert u["storage_quota_bytes"] == 20 * 1024**3
+    assert u["storage_quota_bytes"] == 100 * 1024**3
     assert u["max_running_tasks"] == 2
     # 默认 2 并发：第 3 个 running 被挡（0=不限 语义见上例）。
     v = repo.create_video(db, tenant_id=t["id"], user_id=u["id"], name="n", rel_path="uploads/n",

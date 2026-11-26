@@ -167,7 +167,8 @@ class Client:
         return self._request("GET", f"/api/conversations/{conversation_id}")
 
     def chat_async(self, *, conversation_id: str, text: str, video_ids: list[str],
-                   lang: str, effort: str, mode: str, timeout: float = 120) -> dict:
+                   lang: str, effort: str, mode: str, timeout: float = 120,
+                   profile_id: str = "", model: str = "") -> dict:
         body = {
             "conversation_id": conversation_id,
             "text": text,
@@ -176,12 +177,17 @@ class Client:
             "mode": mode,
             "respond_async": True,
         }
+        if profile_id:
+            body["model_profile_id"] = profile_id
+        if model:
+            body["model"] = model
         return self._request("POST", f"/api/agent/chat?lang={urllib.parse.quote(lang)}",
                              json_body=body, headers={"Prefer": "respond-async"},
                              timeout=timeout)
 
     def chat_sync(self, *, conversation_id: str, text: str, video_ids: list[str],
-                  lang: str, effort: str, mode: str, timeout: float = 600) -> dict:
+                  lang: str, effort: str, mode: str, timeout: float = 600,
+                  profile_id: str = "", model: str = "") -> dict:
         body = {
             "conversation_id": conversation_id,
             "text": text,
@@ -189,6 +195,10 @@ class Client:
             "effort": effort,
             "mode": mode,
         }
+        if profile_id:
+            body["model_profile_id"] = profile_id
+        if model:
+            body["model"] = model
         return self._request("POST", f"/api/agent/chat?lang={urllib.parse.quote(lang)}",
                              json_body=body, timeout=timeout)
 

@@ -17,6 +17,7 @@ offline verification only — they do not impersonate real-machine results.
 
 | 文档 / Doc | 内容 / Content |
 |---|---|
+| [local-dev.md](local-dev.md) | **本地一键拉起（开发/体验，无 Docker）**：`scripts/quickstart.sh`，默认国内镜像 / **one-click local dev bootstrap**, CN mirrors by default |
 | [macos.md](macos.md) | macOS 引导：Colima/Docker Desktop/OrbStack 检测，默认开源运行时 / macOS guidance |
 | [windows-wsl2.md](windows-wsl2.md) | Windows WSL2 引导；原生 Windows 服务不在 v1 的如实声明 / WSL2 guidance |
 | [distribution.md](distribution.md) | 分发渠道矩阵、私有鉴权、重包大小门、发布流水线与 CI / Distribution channels & release |
@@ -24,6 +25,16 @@ offline verification only — they do not impersonate real-machine results.
 ## 快速用法 / Quick usage
 
 ```bash
+# 本地开发/体验一键（无 Docker；默认国内镜像装依赖与权重，然后启动平台）
+# Local dev one-shot (no Docker; CN mirrors by default for deps & weights, then starts the platform)
+bash scripts/quickstart.sh            # 详见 local-dev.md / see local-dev.md
+
+# 装好后的维护命令：一键启动前后端 / 管理员口令 / 诊断 / 状态 / 日志
+# Maintenance after setup: one-click start / admin password / doctor / status / logs
+bash scripts/ctl.sh start
+bash scripts/ctl.sh passwd --generate
+bash scripts/ctl.sh doctor
+
 # Linux 在线一键（预检→随机 .env→串行构建→等就绪→打印一次性管理员口令）
 # Linux online one-shot (preflight -> random .env -> serial build -> wait ready -> one-time admin password)
 bash scripts/install.sh
