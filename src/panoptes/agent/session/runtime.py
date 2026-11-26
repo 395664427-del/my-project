@@ -243,14 +243,18 @@ def _conclusion_bullets_from_claims(claims: Sequence[Any], lang: str) -> list[st
     return picked
 
 
-def _ensure_lead_conclusion_text(text: str, lang: str, claims: Sequence[Any]) -> str:
+def _ensure_lead_conclusion_text(text: str, lang: str, claims: Sequence[Any],
+                                 fallback_bullets: Sequence[str] = ()) -> str:
     """Guarantee the lead ``## 核心结论 / Direct Answer`` section is never empty.
 
     Deterministic safety net for an intermittent synthesis-adherence gap (present both pre-
     and post-054) where the model emits an empty lead heading straight into a summary table,
     leaving the GUI "direct answer" card blank. A lead with substantive content (>= 10 chars)
     is returned unchanged; an empty/missing lead is filled from the *verified* evidence-graph
-    claims. With no truthful claims available the text is left untouched (never fabricate).
+    claims. When no active claim is available (e.g. all claims withdrawn after verification
+    rejection), ``fallback_bullets`` (caller-built, explicitly-labelled real observation
+    excerpts) is used so the card is never blank. With neither available the text is left
+    untouched (never fabricate).
     """
     text = str(text or "")
     if not text.strip():
@@ -262,6 +266,8 @@ def _ensure_lead_conclusion_text(text: str, lang: str, claims: Sequence[Any]) ->
         if len("\n".join(lines[body_start:body_end]).strip()) >= 10:
             return text
     bullets = _conclusion_bullets_from_claims(claims, lang)
+    if not bullets:
+        bullets = [str(b) for b in fallback_bullets if str(b).strip()]
     if not bullets:
         return text
     is_en = str(lang or "").lower().startswith("en")
@@ -4109,6 +4115,14 @@ class SessionRuntimeAdapter:
             multi_reply=self._build_multi_reply(result),
         )
 
+    def _source_ordinal_map(self) -> dict[str, int]:
+        """附件顺序段号映射（source_id → 1-based 段号）。
+
+        来源顺序取自会话指纹（= 创建会话时的附件顺序），与提示词段号对照表同一依据，
+        保证综合阶段"第 N 段"与主循环一致，不随观察采集顺序漂移。
+        """
+        return {sid: i for i, sid in enumerate(getattr(self, "_authorized_source_ids", ()) or (), 1)}
+
     def _collect_observations_for_wrapup(self) -> list[dict[str, Any]]:
         """Collect accepted real observations from C0 memory, WorkingSet, and 041 projection."""
         entries: dict[str, dict[str, Any]] = {}
@@ -4127,6 +4141,7 @@ class SessionRuntimeAdapter:
                 "t_start": float(win.get("t_start") or 0.0),
                 "t_end": float(win.get("t_end") or 0.0),
                 "text": txt,
+                "source_id": str(item.get("source_id") or ""),
             }
 
         def _ingest_env(env: Mapping[str, Any], fallback_id: str = "") -> None:
@@ -4157,12 +4172,19 @@ class SessionRuntimeAdapter:
             params = tp.get("parameters") if isinstance(tp.get("parameters"), Mapping) else {}
             t0 = float(win.get("t_start") if win.get("t_start") is not None else (params.get("start_s") or 0.0))
             t1 = float(win.get("t_end") if win.get("t_end") is not None else (params.get("end_s") or t0))
+            src_nested = env.get("source")
             entries[oid] = {
                 "observation_id": oid,
                 "tool": str(tp.get("tool") or env.get("observation_type") or "visual"),
                 "t_start": t0,
                 "t_end": t1,
                 "text": txt,
+                "source_id": str(
+                    env.get("source_id")
+                    or (src_nested.get("source_id") if isinstance(src_nested, Mapping) else "")
+                    or tp.get("source_id")
+                    or ""
+                ),
             }
 
         cube = self.working_set.coverage_cube if isinstance(self.working_set.coverage_cube, Mapping) else {}
@@ -4431,13 +4453,22 @@ class SessionRuntimeAdapter:
                 chosen_idxs = sorted(dict.fromkeys([chosen_idxs[0], *sampled_idxs, len(items) - 1]))
             sampled_items = [items[i] for i in chosen_idxs]
         per_item_cap = max(320, min(3000, 60000 // max(1, len(sampled_items))))
+        ordinal_map = self._source_ordinal_map()
+        multi_source = len(ordinal_map) > 1
         digest_lines: list[str] = []
         for it in sampled_items:
             t0, t1 = float(it["t_start"]), float(it["t_end"])
             win_lbl = f"{t0:.1f}–{t1:.1f}s" if t1 > t0 else f"{t0:.1f}s"
             excerpt = _clip_obs_excerpt(
                 _normalize_obs_markdown(str(it["text"]).replace("\r", " ")), per_item_cap)
-            digest_lines.append(f"- [{win_lbl} | {it['tool']}] {excerpt}")
+            # 多源时每条观察必须带段号+来源，否则四段 0–14s 观察混在一起无法绑定（实测缺陷）。
+            src = str(it.get("source_id") or "")
+            if multi_source and src:
+                seg = ordinal_map.get(src, 0)
+                seg_lbl = (f"第{seg}段 " if seg else "") + f"{src} | "
+                digest_lines.append(f"- [{seg_lbl}{win_lbl} | {it['tool']}] {excerpt}")
+            else:
+                digest_lines.append(f"- [{win_lbl} | {it['tool']}] {excerpt}")
         digest = "\n".join(digest_lines)
 
         # Prefer one bounded text-only synthesis call over the already-collected observations
@@ -4467,6 +4498,28 @@ class SessionRuntimeAdapter:
                 "每条事实命题必须标注其依据的具体观察窗口 t=X.X–Y.Ys。"
                 "严禁编造未看区间的事实，** bold 必须成对闭合，严禁输出任何内部 ID（obs_/clm_/cov_/run_）。"
             )
+            if multi_source:
+                roster = "；".join(
+                    f"第{i}段={sid}" for sid, i in sorted(ordinal_map.items(), key=lambda kv: kv[1]))
+                if is_en:
+                    roster_en = "; ".join(
+                        f"segment {i} = {sid}"
+                        for sid, i in sorted(ordinal_map.items(), key=lambda kv: kv[1]))
+                    sys_msg += (
+                        f"\n\n[Video segment numbering (user attachment order, the ONLY numbering basis)] {roster_en}. "
+                        "Each observation is labelled with its segment and source video. When writing the answer: "
+                        "'segment N' from the user means row N of this table; bind every per-segment conclusion and "
+                        "table row strictly to that video, never renumber by the order observations appear; label each "
+                        "conclusion with its segment. Coverage must be declared per segment (watched/sampled/unwatched), "
+                        "never merged into one global coverage assertion."
+                    )
+                else:
+                    sys_msg += (
+                        f"\n\n【视频段号对照（按用户附件顺序，唯一编号依据）】{roster}。"
+                        "每条观察已标注其段号与来源视频。撰写答案时：用户说“第N段”即本表第N行；"
+                        "逐段结论与表格必须严格按此段号绑定对应视频，严禁按观察出现的先后重新编号；"
+                        "每条结论标明段号。覆盖声明必须逐段分别给出（看过/抽样/未看），不得把多段合并成一条全局覆盖断言。"
+                    )
             user_msg = (
                 f"User request:\n{query}\n\nCollected real observations ({len(items)}):\n{digest}"
                 + (f"\n\n{prior_digest}" if prior_digest else "")
@@ -4531,17 +4584,55 @@ class SessionRuntimeAdapter:
         )
         return header + digest
 
+    def _lead_fallback_from_observations(self, lang: str) -> list[str]:
+        """无通过复核的 active 命题时，用本轮真实观察摘录兜底 lead（明确标未独立复核）。
+
+        宪法 V：绝不伪造结论。这里只搬已采集的真实观察文本，并显式声明"未独立复核、
+        不作已验证结论"，避免复核全拒后 lead 留空（容器多视频实测 lead_empty 缺陷）。
+        """
+        is_en = str(lang or "").lower().startswith("en")
+        try:
+            items = self._collect_observations_for_wrapup()
+        except Exception:  # noqa: BLE001 - 兜底失败不破坏本轮
+            return []
+        if not items:
+            return []
+        note = (
+            "- [No claim passed independent verification this turn; the excerpts below are real "
+            "collected observations, NOT verified conclusions.]"
+            if is_en else
+            "- 【本轮没有通过独立复核的结论；以下为已采集的真实观察摘录，未独立复核，不作已验证结论。】"
+        )
+        bullets = [note]
+        for it in items[:3]:
+            t0, t1 = float(it.get("t_start") or 0.0), float(it.get("t_end") or 0.0)
+            win = f"{t0:.1f}–{t1:.1f}s" if t1 > t0 else f"{t0:.1f}s"
+            txt = _clip_obs_excerpt(str(it.get("text") or ""), 200)
+            if txt:
+                bullets.append(f"- [{win}] {txt}")
+        return bullets if len(bullets) > 1 else []
+
     def _ensure_lead_conclusion(self, text: str, lang: str) -> str:
         """Deterministic lead-conclusion safety net (see ``_ensure_lead_conclusion_text``).
 
         Fills an empty ``## 核心结论 / Direct Answer`` lead from this turn's verified
-        evidence-graph claims so the GUI direct-answer card is never blank. Never breaks
-        the turn: any failure returns the original text unchanged.
+        evidence-graph claims so the GUI direct-answer card is never blank. When no active
+        claim survives verification, falls back to explicitly-labelled real observation
+        excerpts. Never breaks the turn: any failure returns the original text unchanged.
         """
         try:
             graph = getattr(self, "_evidence_graph", None)
             claims = list(getattr(graph, "claims", []) or []) if graph is not None else []
-            return _ensure_lead_conclusion_text(text, lang, claims)
+            # 只用 confirmed（已验证）命题填 lead：suspected/被拒命题随后会被
+            # core.reconcile_verified_answer_body 的 _scrub_rejected_lines 擦除，
+            # 若拿它们填 lead 会再次留空（容器实测 lead_empty 的真正成因）。
+            confirmed = [c for c in claims
+                         if str(getattr(c, "status", "")) == "confirmed"
+                         and str(getattr(c, "lifecycle_state", "active")) == "active"]
+            fallback: list[str] = []
+            if not confirmed:
+                fallback = self._lead_fallback_from_observations(lang)
+            return _ensure_lead_conclusion_text(text, lang, confirmed, fallback_bullets=fallback)
         except Exception:  # noqa: BLE001 - safety net must never break the turn
             return str(text or "")
 

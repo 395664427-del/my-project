@@ -38,6 +38,7 @@ def build_timeline(videos: list[dict], events_by_video: dict[str, list[dict]], *
             entries.append({
                 "video_id": video_id,
                 "video_name": video.get("name", ""),
+                "source_ordinal": int(video.get("source_ordinal") or 0),
                 "event_id": event.get("event_id", ""),
                 "label": {
                     "zh": event.get("name_zh") or event.get("type") or "事件",
@@ -52,8 +53,12 @@ def build_timeline(videos: list[dict], events_by_video: dict[str, list[dict]], *
                 "camera_id": str(video.get("camera_id") or ""),
                 "site_id": str(video.get("site_id") or ""),
             })
+    # 有稳定段号（附件顺序）时按段号排；无段号的旧调用方退回 video_id 顺序（行为不变）。
     entries.sort(key=lambda item: (
-        item.get("wall_clock") or "", item.get("video_id", ""), item.get("t_start", 0.0)))
+        item.get("wall_clock") or "",
+        0 if int(item.get("source_ordinal") or 0) else 1,
+        int(item.get("source_ordinal") or 0),
+        item.get("video_id", ""), item.get("t_start", 0.0)))
     return {
         "timezone": timezone,
         "alignment": "exact" if any(a["alignment"] == "exact" for a in assumptions) else "unknown",

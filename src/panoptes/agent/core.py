@@ -2406,6 +2406,7 @@ def _coverage_map_from_working_set(
     duration_s: float = 0.0,
     *,
     source_id: str = "",
+    _include_per_source: bool = True,
 ) -> dict[str, Any]:
     """Project authoritative ``WorkingSet.coverage_cube`` into user-facing coverage fields."""
     if working_set is None:
@@ -2583,6 +2584,33 @@ def _coverage_map_from_working_set(
         unseen_list = agent_loop_runtime.unseen(cov)
         not_fine_list = agent_loop_runtime.not_fine(cov)
         summary_dict = agent_loop_runtime.summary(cov)
+
+    # 多源覆盖（容器"覆盖自相矛盾"缺陷修复）：从原始 cube（未经 source_id 过滤）检测
+    # 多来源，逐源投影覆盖并附在 cov 上，供 answer_footer 逐段渲染，不再合并到单时间轴。
+    if _include_per_source and isinstance(cov, dict) and cov:
+        raw_src_ids: list[str] = []
+        for rec in raw_records:
+            if isinstance(rec, Mapping):
+                sid = str(rec.get("source_id") or "")
+                if sid and sid not in raw_src_ids:
+                    raw_src_ids.append(sid)
+        if not raw_src_ids:
+            for lane in coverage_mod.LANES:
+                for seg in (raw_partitions.get(lane) or ()):
+                    if isinstance(seg, Mapping):
+                        sid = str(seg.get("source_id") or "")
+                        if sid and sid not in raw_src_ids:
+                            raw_src_ids.append(sid)
+        if len(raw_src_ids) >= 2:
+            order = [str(fp.get("source_id") or "") for fp in (ws.get("fingerprints") or ())
+                     if isinstance(fp, Mapping) and str(fp.get("source_id") or "")]
+            ordinal = {sid: i for i, sid in enumerate(order, 1)}
+            per_source: dict[str, Any] = {}
+            for sid in raw_src_ids:
+                sub = _coverage_map_from_working_set(ws, source_id=sid, _include_per_source=False)
+                per_source[sid] = {"ordinal": ordinal.get(sid, 0),
+                                   "coverage": sub.get("coverage") or {}}
+            cov["per_source_coverage"] = per_source
 
     return {
         "coverage": cov,

@@ -111,3 +111,39 @@ def test_method_safe_without_graph() -> None:
     adapter._evidence_graph = None  # noqa: SLF001
     text = "## 核心结论\n\n\n## 汇总表\n"
     assert adapter._ensure_lead_conclusion(text, "zh") == text  # noqa: SLF001
+
+
+# --- 回归：复核全拒（命题撤回）后 lead 不得留空（容器多视频 lead_empty 缺陷） ---
+
+def test_empty_lead_filled_from_labelled_observation_fallback() -> None:
+    text = "## 核心结论\n\n\n## 汇总表\n\n| a |\n|---|\n| 1 |\n"
+    fallback = [
+        "- 【本轮没有通过独立复核的结论；以下为已采集的真实观察摘录，未独立复核，不作已验证结论。】",
+        "- [0.0–14.0s] 站台列车驶过，未见越线。",
+    ]
+    out = _ensure_lead_conclusion_text(text, "zh", [], fallback_bullets=fallback)
+    body = _lead_body(out, "核心结论")
+    assert len(body) >= 10, f"lead still empty: {out!r}"
+    assert "未独立复核" in body
+    assert "## 汇总表" in out
+
+
+def test_no_claims_no_fallback_still_untouched() -> None:
+    text = "## 核心结论\n\n\n## 汇总表\n"
+    assert _ensure_lead_conclusion_text(text, "zh", [], fallback_bullets=[]) == text
+
+
+def test_method_falls_back_to_observations_when_all_claims_withdrawn() -> None:
+    adapter = SessionRuntimeAdapter.__new__(SessionRuntimeAdapter)
+    adapter._evidence_graph = SimpleNamespace(  # noqa: SLF001
+        claims=[_claim("被撤回的命题", lifecycle="withdrawn")],
+    )
+    adapter._collect_observations_for_wrapup = lambda: [  # noqa: SLF001
+        {"t_start": 0.0, "t_end": 14.0, "text": "站台列车驶过，未见越线。", "source_id": "v1"},
+    ]
+    text = "## 核心结论\n\n\n## 汇总表\n"
+    out = adapter._ensure_lead_conclusion(text, "zh")  # noqa: SLF001
+    body = _lead_body(out, "核心结论")
+    assert len(body) >= 10
+    assert "未独立复核" in body
+    assert "被撤回的命题" not in body

@@ -55,20 +55,23 @@ def child_goal(query: str, video: Mapping[str, Any], *, lang: str = "zh") -> str
     """给单个 child 的目标：保留用户原话，但明确只看这一段。"""
     video_id = str(video.get("id") or "")
     duration = float(video.get("duration_s") or 0.0)
+    ordinal = int(video.get("source_ordinal") or 0)
     if str(lang).lower().startswith("en"):
+        seg = f"segment {ordinal} (attachment order), " if ordinal else ""
         return (
             "Multi-video joint investigation. Overall goal: "
             f"{query or '(not stated)'}\n"
-            f"You are responsible ONLY for video {video_id} ({duration:.1f}s). "
+            f"You are responsible ONLY for {seg}video {video_id} ({duration:.1f}s). "
             "First scan the whole video (motion_map/scan), then locate and closely inspect "
             "suspicious windows (zoom/dense_frames). Your answer must state the seconds you "
             "inspected and the spans you did NOT inspect/see closely. Do not infer what "
             "another video shows and do not confirm identity."
         )
+    seg = f"第 {ordinal} 段（按用户附件顺序），" if ordinal else ""
     return (
         "多视频联合调查。总目标："
         f"{query or '（未说明）'}\n"
-        f"你只负责视频 {video_id}（{duration:.1f}s）。先粗看全片（motion_map/scan），"
+        f"你只负责{seg}视频 {video_id}（{duration:.1f}s）。先粗看全片（motion_map/scan），"
         "再定位并精看可疑窗口（zoom/dense_frames）。"
         "回答必须写出你看过的秒数区间，以及没有看/没有细看的区间；"
         "不要推断其它视频的内容，也不要确认身份。"
@@ -165,29 +168,50 @@ def _detector_measurement(reply: Any) -> dict | None:
     }
 
 
+#: claim 状态中需要证据引用的集合（与 loop.multisource.normalize_claim 的库层门一致）。
+_EVIDENCE_REQUIRED_STATES = ("confirmed", "rejected", "suspected", "unreviewed")
+
+
 def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
-           fine_spans: list[dict[str, float]], lang: str) -> dict:
+           fine_spans: list[dict[str, float]], lang: str,
+           sampled_spans: list[dict[str, float]] | None = None) -> dict:
     video_id = str(video.get("id") or "")
     answer = str(getattr(reply, "text", "") or "").strip()
     span_zh = "、".join(f"{s['t_start']:.1f}–{s['t_end']:.1f}s" for s in fine_spans[:6]) or "无细看窗口"
+    # 证据优先用细看/测量窗口；没有细看时退回真实抽样窗口（kind 如实标 sampled_window，
+    # 不冒充细看）。两者都没有时，claim 不得带 confirmed/suspected 等需证据态——
+    # 诚实降为 unknown（"不知道"的落点），避免库层 normalize_claim 拒收导致整轮 500。
     evidence = [
         {"video_id": video_id, "t_start": s["t_start"], "t_end": s["t_end"],
          "tool": "video_agent_loop", "kind": "observed_window"}
         for s in fine_spans[:6]
     ]
+    if not evidence and sampled_spans:
+        evidence = [
+            {"video_id": video_id, "t_start": s["t_start"], "t_end": s["t_end"],
+             "tool": "video_agent_loop", "kind": "sampled_window"}
+            for s in sampled_spans[:6]
+        ]
+    state = claim_state_for_reply(reply, fine_spans)
+    downgrade_zh = downgrade_en = ""
+    if state in _EVIDENCE_REQUIRED_STATES and not evidence:
+        state = "unknown"
+        downgrade_zh = "（本子勘查有文字回答但没有可引用的取证窗口，结论按未知处理，不作疑似/确认。）"
+        downgrade_en = (" (this child produced text but no citable evidence window; the claim is "
+                        "downgraded to unknown, not suspected/confirmed.)")
     statement_zh = (
         f"视频 {video_id} 的独立观察：{answer[:500] or '（模型未返回文字）'}"
-        " 仅凭本段不能确认跨视频同一对象。"
+        " 仅凭本段不能确认跨视频同一对象。" + downgrade_zh
     )
     statement_en = (
         f"Independent observation on video {video_id}: {len(fine_spans)} fine-inspected "
         f"window(s) ({span_zh}); the original model wording is in Chinese. This does not "
-        "confirm that an object in another video is the same one."
+        "confirm that an object in another video is the same one." + downgrade_en
     )
     claim: dict[str, Any] = {
         "claim_id": f"claim_{video_id}_obs",
         "claim_key": CLAIM_KEY,
-        "state": claim_state_for_reply(reply, fine_spans),
+        "state": state,
         "statement_zh": statement_zh,
         "statement_en": statement_en,
         "evidence": evidence,
@@ -197,6 +221,9 @@ def _claim(video: Mapping[str, Any], reply: Any, *, goal: str,
         "t_end": (fine_spans[-1]["t_end"] if fine_spans else None),
         "goal": str(goal or ""),
     }
+    if downgrade_zh:
+        claim["downgrade_reason_zh"] = downgrade_zh
+        claim["downgrade_reason_en"] = downgrade_en
     measurement = _detector_measurement(reply)
     if measurement is not None:
         claim["measurement"] = measurement
@@ -231,7 +258,8 @@ def child_view_from_reply(reply: Any, video: Mapping[str, Any], *,
         "not_fine": not_fine,
         "observed_windows": [*fine_spans, *sampled_spans],
         "fine_windows": fine_spans,
-        "claims": ([_claim(video, reply, goal=goal, fine_spans=fine_spans, lang=lang)]
+        "claims": ([_claim(video, reply, goal=goal, fine_spans=fine_spans, lang=lang,
+                           sampled_spans=sampled_spans)]
                    if ok else []),
         "cost": {
             "calls": len(trace) + 1 if ok else len(trace),

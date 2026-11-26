@@ -229,6 +229,9 @@ def should_use_agent_loop(
 _TOOL_LANES = {
     "motion_map": "indexed",
     "scan": "sampled",
+    # inspect_video_window 是取证包装器：未指明内部工具时按真实抽样保守计 sampled，
+    # 不再静默丢弃窗口（此前导致多视频子勘查 evidence 为空 → 库层拒收 → 整轮 500）。
+    "inspect_video_window": "sampled",
     "dense_frames": "inspected",
     "zoom": "inspected",
     "posture": "sampled",
@@ -751,12 +754,8 @@ def coverage_block(cov: dict[str, Any], *, lang: str = "zh", goal: str = "") -> 
     )
 
 
-def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
-    """回答末尾的未看提示（只一行；没有未看就不加）。
-
-    详细分区数据仍在 `evidence_coverage` 结构化字段里；正文不再自动贴整段统计，
-    避免“覆盖声明”盖过回答本身（用户反馈：读起来还是观察档）。
-    """
+def _footer_spans(cov: dict[str, Any]) -> list[dict[str, Any]]:
+    """合并 unseen + not_fine 的去重区间列表（answer_footer 的内部助手）。"""
     u = unseen(cov)
     nf = not_fine(cov)
     merged: list[dict[str, Any]] = []
@@ -770,12 +769,49 @@ def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
             dedup[-1]["t_end"] = max(dedup[-1]["t_end"], item["t_end"])
         else:
             dedup.append(dict(item))
+    return dedup
+
+
+def _footer_line(cov: dict[str, Any], lang: str) -> str:
+    """单条覆盖尾注文本（不含前导换行）；没有缺口返回空串。"""
+    dedup = _footer_spans(cov)
     if not dedup:
         return ""
     spans = "、".join(f"{g['t_start']:.1f}–{g['t_end']:.1f}s" for g in dedup[:8])
     if str(lang).lower() == "en":
-        return f"\n\nUnseen / not closely inspected: {spans} (this is not evidence of absence)."
-    return f"\n\n未看/未细看区间：{spans}（这部分不能当作“没有”）。"
+        return f"Unseen / not closely inspected: {spans} (this is not evidence of absence)."
+    return f"未看/未细看区间：{spans}（这部分不能当作“没有”）。"
+
+
+def answer_footer(cov: dict[str, Any], *, lang: str = "zh") -> str:
+    """回答末尾的未看提示（只一行；没有未看就不加）。
+
+    详细分区数据仍在 `evidence_coverage` 结构化字段里；正文不再自动贴整段统计，
+    避免“覆盖声明”盖过回答本身（用户反馈：读起来还是观察档）。
+
+    多源（cov 带 ``per_source_coverage``）时逐段分别声明，不合并到单时间轴——
+    否则会产生"全局未看 0–14s"与模型"已扫完全片"冲突的断言（容器实测缺陷）。
+    """
+    per_source = cov.get("per_source_coverage") if isinstance(cov, Mapping) else None
+    if isinstance(per_source, Mapping) and len(per_source) >= 2:
+        is_en = str(lang).lower() == "en"
+        rows: list[str] = []
+        for sid, item in sorted(per_source.items(),
+                                key=lambda kv: (kv[1] or {}).get("ordinal", 999)):
+            sub_cov = (item or {}).get("coverage") or {}
+            line = _footer_line(sub_cov, lang)
+            if not line:
+                continue
+            seg = int((item or {}).get("ordinal") or 0)
+            label = (f"segment {seg} ({sid})" if is_en else f"第{seg}段（{sid}）") if seg else str(sid)
+            rows.append(f"- {label}: {line}")
+        if not rows:
+            return ""
+        header = ("Per-source coverage (not merged across videos):" if is_en
+                  else "逐源覆盖声明（不跨视频合并）：")
+        return "\n\n" + header + "\n" + "\n".join(rows)
+    line = _footer_line(cov, lang)
+    return ("\n\n" + line) if line else ""
 
 
 def memory_state(

@@ -35,6 +35,28 @@ def test_timeline_uses_capture_time_when_present() -> None:
     assert result["assumptions"][0]["timezone"] == "Asia/Shanghai"
 
 
+def test_timeline_orders_by_attachment_ordinal_not_video_id() -> None:
+    """无拍摄时间时按附件段号排序，而非 video_id 字母序（容器多视频顺序错乱缺陷）。"""
+    videos = [
+        {"id": "vZ", "duration_s": 14.0, "source_ordinal": 1},
+        {"id": "vA", "duration_s": 14.0, "source_ordinal": 2},
+    ]
+    result = timeline.build_timeline(videos, {
+        "vZ": [{"event_id": "e1", "t_start": 1.0, "t_end": 2.0}],
+        "vA": [{"event_id": "e2", "t_start": 1.0, "t_end": 2.0}],
+    })
+    assert [e["video_id"] for e in result["entries"]] == ["vZ", "vA"]
+
+
+def test_timeline_without_ordinal_keeps_legacy_video_id_order() -> None:
+    videos = [{"id": "vZ", "duration_s": 14.0}, {"id": "vA", "duration_s": 14.0}]
+    result = timeline.build_timeline(videos, {
+        "vZ": [{"event_id": "e1", "t_start": 1.0, "t_end": 2.0}],
+        "vA": [{"event_id": "e2", "t_start": 1.0, "t_end": 2.0}],
+    })
+    assert [e["video_id"] for e in result["entries"]] == ["vA", "vZ"]
+
+
 def test_gaps_and_unexplained_periods_distinguish_no_analysis() -> None:
     videos = [{"id": "v1", "name": "a.mp4", "duration_s": 100.0},
               {"id": "v2", "name": "b.mp4", "duration_s": 100.0}]

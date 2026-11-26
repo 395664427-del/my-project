@@ -248,9 +248,54 @@ def _artifact_child_view(video: Mapping[str, Any], tasks: Sequence[Mapping[str, 
     }
 
 
+def _sanitize_view_claims(view: dict) -> None:
+    """防御性净化子勘查 claim：库层 ``normalize_claim`` 是宪法 I 的入口门（必须严），
+    但执行器偶发产出"需证据态却无证据"的 claim 时，整轮 dossier 不应 500。
+
+    逐条试规整；失败的 claim 诚实降为 ``unknown``（保留 claim_id/claim_key 与双语说明），
+    并把降级原因记进 ``view["claim_downgrades"]`` 供审计。绝不伪造证据，也不静默丢弃。
+    """
+    raw_claims = view.get("claims") or ()
+    if not raw_claims:
+        return
+    cleaned: list[dict] = []
+    downgrades: list[dict] = []
+    for claim in raw_claims:
+        if not isinstance(claim, Mapping):
+            continue
+        try:
+            multisource_mod.normalize_claim(claim)
+            cleaned.append(dict(claim))
+            continue
+        except multisource_mod.MultisourceError as exc:
+            reason = str(exc)
+        claim_id = str(claim.get("claim_id") or "")
+        claim_key = str(claim.get("claim_key") or "cross_video_observation")
+        note_zh = f"原结论被库层拒收（{reason}），按未知处理；不伪造证据。"
+        note_en = f"original claim rejected by the library gate ({reason}); treated as unknown, no evidence fabricated."
+        cleaned.append({
+            "claim_id": claim_id or f"claim_{view.get('video_id', '')}_obs",
+            "claim_key": claim_key or "cross_video_observation",
+            "state": "unknown",
+            "statement_zh": str(claim.get("statement_zh") or "") + " " + note_zh,
+            "statement_en": str(claim.get("statement_en") or "") + " " + note_en,
+            "evidence": [],
+            "quote_zh": str(claim.get("quote_zh") or ""),
+            "quote_en": str(claim.get("quote_en") or ""),
+            "t_start": claim.get("t_start"),
+            "t_end": claim.get("t_end"),
+        })
+        downgrades.append({"claim_id": claim_id, "reason": reason})
+    view["claims"] = cleaned
+    if downgrades:
+        view["claim_downgrades"] = downgrades
+
+
 def _child_run_from_view(view: Mapping[str, Any], *, video: Mapping[str, Any],
                          tenant_id: str) -> "multisource_mod.ChildRun":
     video_id = str(video.get("id") or "")
+    if isinstance(view, dict):
+        _sanitize_view_claims(view)
     return multisource_mod.ChildRun(
         video_id=video_id,
         duration_s=float(view.get("duration_s", video.get("duration_s") or 0.0)),
@@ -953,6 +998,13 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
         wanted = {str(item) for item in video_ids if str(item)}
         videos = [dict(video) for video in videos
                   if not wanted or str(video.get("id")) in wanted]
+    # 稳定段号（容器多视频实测缺陷修复）：按用户请求/附件顺序重排，而非 DB 返回顺序；
+    # 并给每段注入 1-based source_ordinal，供 child_goal/时间线/dossier 统一编号，
+    # 使"第 N 段"始终绑定附件第 N 个视频，不随子勘查执行/完成顺序漂移。
+    if video_ids:
+        _order = {str(item): i for i, item in enumerate(video_ids) if str(item)}
+        videos = sorted(videos, key=lambda v: _order.get(str(v.get("id")), len(_order)))
+    videos = [{**dict(v), "source_ordinal": i + 1} for i, v in enumerate(videos)]
     if not videos:
         return {
             "status": "unavailable",
@@ -1008,6 +1060,7 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
     cache_audits: dict[str, dict] = {}
     for video, view in zip(submitted, child_views, strict=True):
         children.append(_child_run_from_view(view, video=video, tenant_id=tenant_id))
+        view["source_ordinal"] = int(video.get("source_ordinal") or 0)
         events_by_video[str(video.get("id") or "")] = list(view.get("events") or [])
         # 055 T028：显式七项指纹 + CacheLookup 命中声明（执行器已带则验证透传）。
         audit = _cache_reuse_audit(
@@ -1058,6 +1111,13 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
             for key in ("started_at", "finished_at", "queue_position",
                         "queue_wait_s", "child_wall_s"):
                 row.setdefault(key, sched.get(key))
+    # 稳定段号回填：合并/覆盖行按 video_id 排序，但都带上附件顺序段号，
+    # 消费方（dossier/前端）可据此稳定呈现"第 N 段"，不随执行顺序漂移。
+    ordinal_by_id = {str(v.get("id") or ""): int(v.get("source_ordinal") or 0) for v in videos}
+    for row in merged.get("children") or []:
+        row["source_ordinal"] = ordinal_by_id.get(str(row.get("video_id") or ""), 0)
+    for row in (merged.get("coverage") or {}).get("videos") or []:
+        row["source_ordinal"] = ordinal_by_id.get(str(row.get("video_id") or ""), 0)
 
     timezone = str(videos[0].get("timezone") or "UTC")
     timeline = timeline_mod.build_timeline(list(videos), events_by_video, timezone=timezone)
@@ -1132,6 +1192,7 @@ def investigate(db: Database | None, settings: PlatformSettings, *, tenant_id: s
     dossier.update(consistency)
     dossier["videos"] = [{
         "video_id": v.get("id"), "name": v.get("name"),
+        "source_ordinal": v.get("source_ordinal"),
         "duration_s": v.get("duration_s"), "camera_id": v.get("camera_id") or "",
         "site_id": v.get("site_id") or "", "capture_time": v.get("capture_time") or "",
         "submitted": str(v.get("id")) in {str(item.get("id")) for item in submitted},

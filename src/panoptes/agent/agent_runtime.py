@@ -6654,7 +6654,31 @@ def _ctx_lines_for_prompt(ctx: Mapping[str, Any], lang: str) -> str:
         if ctx.get(k)
     )
     if ctx.get("video_ids"):
-        ctx_lines += "\n- video_ids: " + ", ".join(str(v) for v in ctx["video_ids"])
+        ids = [str(v) for v in ctx["video_ids"] if str(v)]
+        ctx_lines += "\n- video_ids: " + ", ".join(ids)
+        # 稳定段号对照表（容器多视频实测缺陷修复）：多视频时给模型唯一的编号依据，
+        # 杜绝按查看/完成先后自行编号导致"第 N 段"错绑。
+        if len(ids) > 1:
+            durs = ctx.get("video_durations") if isinstance(ctx.get("video_durations"), Mapping) else {}
+            if str(lang).lower().startswith("en"):
+                rows = "; ".join(
+                    f"segment {i} = {vid}" + (f" ({float(durs[vid]):.1f}s)" if vid in durs else "")
+                    for i, vid in enumerate(ids, 1))
+                ctx_lines += (
+                    f"\n- Video segment numbering (user attachment order, the ONLY numbering basis): {rows}."
+                    "\n  Rule: when the user says 'segment N' it means row N of this table; every "
+                    "observation/conclusion must carry its segment number; never renumber by the order "
+                    "you happened to inspect them."
+                )
+            else:
+                rows = "；".join(
+                    f"第{i}段={vid}" + (f"（{float(durs[vid]):.1f}s）" if vid in durs else "")
+                    for i, vid in enumerate(ids, 1))
+                ctx_lines += (
+                    f"\n- 视频段号对照（按用户附件顺序，唯一编号依据）：{rows}。"
+                    "\n  规则：用户说“第N段”即本表第N行；每条观察/结论必须标明段号；"
+                    "严禁按你查看的先后顺序自行重新编号。"
+                )
     return ctx_lines or ("- (none)" if lang == "en" else "- （无）")
 
 
